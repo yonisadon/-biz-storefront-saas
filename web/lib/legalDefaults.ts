@@ -2,12 +2,6 @@ export const LEGAL_DOCS = ['terms_of_use', 'privacy_policy', 'accessibility_stat
 export type LegalDoc = (typeof LEGAL_DOCS)[number];
 export const isLegalDoc = (v: string): v is LegalDoc => (LEGAL_DOCS as readonly string[]).includes(v);
 export const LEGAL_LAST_UPDATED = '11.11.2026';
-export const LEGAL_TITLES: Record<LegalDoc, string> = {
-  terms_of_use: 'תנאי שימוש',
-  privacy_policy: 'מדיניות פרטיות',
-  accessibility_statement: 'הצהרת נגישות',
-};
-
 /**
  * Fixed platform-provided sections shown on every storefront legal page.
  * These strings are platform-owned and are never stored in a seller's config.
