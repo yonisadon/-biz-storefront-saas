@@ -6,6 +6,7 @@ on:
     paths:
       - 'backend/src/provisioning.ts'
       - 'backend/src/routes/admin.ts'
+      - 'backend/src/routes/auth.ts'
       - 'backend/integration-tests/platformAuth.integration.ts'
       - 'backend/migrations/**'
       - '.github/workflows/business-lifecycle-integration.yml'
@@ -14,6 +15,7 @@ on:
     paths:
       - 'backend/src/provisioning.ts'
       - 'backend/src/routes/admin.ts'
+      - 'backend/src/routes/auth.ts'
       - 'backend/integration-tests/platformAuth.integration.ts'
       - 'backend/migrations/**'
       - '.github/workflows/business-lifecycle-integration.yml'
