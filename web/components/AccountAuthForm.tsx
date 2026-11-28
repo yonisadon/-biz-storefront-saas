@@ -42,6 +42,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
   const [password, setPassword] = useState('');
   const [legalAccepted, setLegalAccepted] = useState(false);
   const [legalDocumentsAvailable, setLegalDocumentsAvailable] = useState(false);
+  const [legalDocumentsVersion, setLegalDocumentsVersion] = useState<string | null>(null);
   const [marketingEmail, setMarketingEmail] = useState(false);
   const [marketingSms, setMarketingSms] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -54,13 +55,21 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
     setLegalAccepted(false);
     let active = true;
     setLegalDocumentsAvailable(false);
+    setLegalDocumentsVersion(null);
     fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store' })
       .then(async response => response.ok ? response.json() : null)
       .then(data => {
-        if (active) setLegalDocumentsAvailable(data?.available === true);
+        if (active) {
+          const version = typeof data?.version === 'string' && data.version.trim() ? data.version : null;
+          setLegalDocumentsVersion(version);
+          setLegalDocumentsAvailable(data?.available === true && Boolean(version));
+        }
       })
       .catch(() => {
-        if (active && language === 'he') setLegalDocumentsAvailable(true);
+        if (active) {
+          setLegalDocumentsAvailable(false);
+          setLegalDocumentsVersion(null);
+        }
       });
     return () => { active = false; };
   }, [isRegister, language]);
@@ -79,7 +88,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
       const response = await fetch(`/api/auth/${isRegister ? 'register' : 'login'}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password, ...(isRegister ? { phone, termsAccepted: legalAccepted, privacyAccepted: legalAccepted, consentLocale: language, marketingEmail, marketingSms } : {}) }),
+        body: JSON.stringify({ email, password, ...(isRegister ? { phone, termsAccepted: legalAccepted, privacyAccepted: legalAccepted, consentLocale: language, consentVersion: legalDocumentsVersion, marketingEmail, marketingSms } : {}) }),
         cache: 'no-store',
       });
       const data = await response.json().catch(() => null);
@@ -94,6 +103,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
           email_already_registered: t('emailAlreadyRegistered'),
           registration_failed: t('genericError'),
           legal_documents_unavailable: language === 'en' ? 'The legal documents for this language have not been published yet.' : 'Юридические документы на выбранном языке ещё не опубликованы.',
+          legal_documents_version_changed: language === 'he' ? 'המסמכים המשפטיים עודכנו. רעננו את הדף וקראו את הגרסה החדשה לפני ההרשמה.' : language === 'en' ? 'The legal documents were updated. Refresh the page and review the new version before registering.' : 'Юридические документы обновились. Обновите страницу и ознакомьтесь с новой версией перед регистрацией.',
           login_failed: t('invalidCredentials'),
         };
         throw new Error(messages[data?.error] ?? t('genericError'));
@@ -214,7 +224,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
               </p>}
               <label className="flex items-start gap-2">
                 <input type="checkbox" required checked={legalAccepted} disabled={!legalDocumentsAvailable} onChange={e=>setLegalAccepted(e.target.checked)} className="mt-1 h-4 w-4" />
-                <span>{t('termsIntro')} <Link href={`/platform-legal?returnTo=${legalReturnTo}#terms_of_use`} target="_blank" className="font-semibold text-blue-700 underline">{t('terms')}</Link> {t('and')} <Link href={`/platform-legal?returnTo=${legalReturnTo}#privacy_policy`} target="_blank" className="font-semibold text-blue-700 underline">{t('privacy')}</Link> {t('ofBtime')}</span>
+                <span>{t('termsIntro')} <Link href={`/platform-legal?returnTo=${legalReturnTo}#terms_of_use`} target="_blank" className="font-semibold text-blue-700 underline">{t('terms')}</Link> {t('and')} <Link href={`/platform-legal?returnTo=${legalReturnTo}#privacy_policy`} target="_blank" className="font-semibold text-blue-700 underline">{t('privacy')}</Link> {t('ofBtime')} <Link href={`/platform-legal?returnTo=${legalReturnTo}#accessibility_statement`} target="_blank" className="font-semibold text-blue-700 underline">{language === 'he' ? 'הצהרת הנגישות' : language === 'en' ? 'Accessibility statement' : 'Заявление о доступности'}</Link>.</span>
               </label>
               <div className="border-t border-slate-200 pt-3">
                 <p className="mb-2 font-semibold">{t('marketingOptional')}</p>
