@@ -163,7 +163,7 @@ export default function AccountDashboard() {
   async function createBusiness(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setSaving(true);setError('');setMessage('');
     try{
-      const response=await fetch('/api/auth/business',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name,slug, ...(whatsapp.trim()?{whatsapp_number:whatsapp.trim()}:{})}),cache:'no-store'});
+      const response=await fetch('/api/auth/business',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name,slug,storefront_language:language, ...(whatsapp.trim()?{whatsapp_number:whatsapp.trim()}:{})}),cache:'no-store'});
       const data=await response.json().catch(()=>null);
       const messages:Record<string,string>={
         business_already_exists:t('businessAlreadyExists'),
