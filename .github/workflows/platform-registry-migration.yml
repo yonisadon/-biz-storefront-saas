@@ -14,6 +14,7 @@ on:
       - 'backend/migrations/007_platform_push_retention.sql'
       - 'backend/migrations/008_platform_language_preferences.sql'
       - 'backend/migrations/009_platform_message_localization.sql'
+      - 'backend/migrations/010_platform_consent_locale.sql'
       - 'backend/migrations/tenant-013-web-push.sql'
       - 'backend/migrations/tenant-schema.sql'
       - 'backend/src/pushCrypto.ts'
@@ -126,6 +127,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/009_platform_message_localization.sql
+      - name: Apply platform consent locale migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/010_platform_consent_locale.sql
+      - name: Re-run platform consent locale migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/010_platform_consent_locale.sql
       - name: Create a new unfinished business before migration rerun
         env:
           PGPASSWORD: postgres
