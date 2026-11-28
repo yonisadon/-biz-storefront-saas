@@ -764,6 +764,17 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(superAdminAccess.statusCode, 200);
 
     // Admin messages use one resolved recipient language for both in-app and email.
+    const ownerRecipientCheck = await pool.query(
+      `SELECT u.id, u.role, u.disabled_at, u.preferred_language, u.email, bo.tenant_id
+         FROM public.platform_users u
+         JOIN public.platform_business_owners bo ON bo.user_id = u.id
+        WHERE bo.tenant_id = $1`,
+      [provisioned!.id],
+    );
+    assert.equal(ownerRecipientCheck.rowCount, 1, JSON.stringify(ownerRecipientCheck.rows));
+    assert.equal(ownerRecipientCheck.rows[0].role, 'owner');
+    assert.equal(ownerRecipientCheck.rows[0].disabled_at, null);
+    assert.equal(ownerRecipientCheck.rows[0].preferred_language, 'ru');
     const localizedAdminMessage = await app.inject({
       method: 'POST',
       url: '/api/admin/messages',
@@ -783,7 +794,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         audience: { type: 'selected', businessIds: [provisioned!.id] },
       },
     });
-    assert.equal(localizedAdminMessage.statusCode, 201);
+    assert.equal(localizedAdminMessage.statusCode, 201, JSON.stringify(localizedAdminMessage.json()));
     const localizedRecipient = await pool.query(
       'SELECT language, localized_title, localized_body, email_status FROM public.platform_message_recipients WHERE message_id = $1',
       [localizedAdminMessage.json().id],
