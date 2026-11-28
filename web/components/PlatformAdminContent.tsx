@@ -19,7 +19,9 @@ type MarketingContent = {
   demoBusinessTitle: string;
   demoBusinessDescription: string;
 };
-type OwnerContent = { welcomeTitle: string; welcomeMessage: string };
+type ContentLanguage = 'he' | 'en' | 'ru';
+type OwnerTranslation = { welcomeTitle: string; welcomeMessage: string };
+type OwnerContent = { welcomeTitle: string; welcomeMessage: string; translations: Record<ContentLanguage, OwnerTranslation> };
 type Business = { id: string; name: string; slug: string; owner_email?: string | null };
 type MessageRecipient = {
   business_name: string | null; email: string | null; language?: 'he' | 'en' | 'ru'; email_status: string; email_error: string | null;
@@ -33,7 +35,7 @@ type Message = {
   email_skipped_count: number; email_delivered_count: number; email_opened_count: number; in_app_read_count: number;
   recipients: MessageRecipient[];
 };
-type MessageLanguage = 'he' | 'en' | 'ru';
+type MessageLanguage = ContentLanguage;
 type MessageTranslation = { title: string; body: string };
 type MessageTranslations = Record<MessageLanguage, MessageTranslation>;
 const EMPTY_MESSAGE_TRANSLATIONS: MessageTranslations = {
@@ -55,7 +57,32 @@ const DEFAULT_MARKETING: MarketingContent = {
 const DEFAULT_OWNER: OwnerContent = {
   welcomeTitle: 'ברוכים הבאים לאזור האישי של BTime',
   welcomeMessage: 'מכאן אפשר להיכנס לניהול העסק, לעדכן פרטים ולעקוב אחר מצב החשבון והמנוי.',
+  translations: {
+    he: {
+      welcomeTitle: 'ברוכים הבאים לאזור האישי של BTime',
+      welcomeMessage: 'מכאן אפשר להיכנס לניהול העסק, לעדכן פרטים ולעקוב אחר מצב החשבון והמנוי.',
+    },
+    en: { welcomeTitle: '', welcomeMessage: '' },
+    ru: { welcomeTitle: '', welcomeMessage: '' },
+  },
 };
+
+function normalizeOwnerContent(value: Partial<OwnerContent> | null | undefined): OwnerContent {
+  const translations = value?.translations;
+  const he = {
+    welcomeTitle: translations?.he?.welcomeTitle ?? value?.welcomeTitle ?? DEFAULT_OWNER.welcomeTitle,
+    welcomeMessage: translations?.he?.welcomeMessage ?? value?.welcomeMessage ?? DEFAULT_OWNER.welcomeMessage,
+  };
+  return {
+    welcomeTitle: he.welcomeTitle,
+    welcomeMessage: he.welcomeMessage,
+    translations: {
+      he,
+      en: { ...DEFAULT_OWNER.translations.en, ...(translations?.en ?? {}) },
+      ru: { ...DEFAULT_OWNER.translations.ru, ...(translations?.ru ?? {}) },
+    },
+  };
+}
 
 function normalizeMarketingContent(value: Partial<MarketingContent> | null | undefined): MarketingContent {
   const merged = { ...DEFAULT_MARKETING, ...(value ?? {}) };
@@ -131,7 +158,7 @@ export default function PlatformAdminContent() {
         throw new Error(errorMessage(marketingData ?? ownerData ?? historyData, 'לא ניתן לטעון את נתוני התוכן והתקשורת.'));
       }
       setMarketing(normalizeMarketingContent(marketingData?.content));
-      setOwner({ ...DEFAULT_OWNER, ...(ownerData?.content ?? {}) });
+      setOwner(normalizeOwnerContent(ownerData?.content));
       setBusinesses((businessData?.businesses ?? []) as Business[]);
       setHistory((historyData?.messages ?? []) as Message[]);
     } catch (err) {
@@ -226,11 +253,15 @@ export default function PlatformAdminContent() {
     try {
       const response = await fetch('/api/admin/platform-content/owner_dashboard', {
         method: 'PUT', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(owner), cache: 'no-store',
+        body: JSON.stringify({
+          welcomeTitle: owner.translations.he.welcomeTitle,
+          welcomeMessage: owner.translations.he.welcomeMessage,
+          translations: owner.translations,
+        }), cache: 'no-store',
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(errorMessage(data, 'שמירת הודעת בעל העסק נכשלה.'));
-      setOwner({ ...DEFAULT_OWNER, ...data.content });
+      setOwner(normalizeOwnerContent(data.content));
       setMessage('תוכן מסך בעל העסק נשמר.');
     } catch (err) { setError(err instanceof Error ? err.message : 'השמירה נכשלה.'); }
     finally { setSaving(false); }
@@ -321,8 +352,22 @@ export default function PlatformAdminContent() {
       <section className="bac-section">
         <div className="bac-section-heading"><div><span>02 / OWNER HOME</span><h2>מסך הבית של בעל העסק</h2><p>הודעת פתיחה קצרה שמופיעה באזור החשבון לאחר התחברות.</p></div></div>
         <form onSubmit={saveOwner} className="bac-form bac-owner-form">
-          <label>כותרת<input value={owner.welcomeTitle} maxLength={120} onChange={e=>setOwner(current=>({...current,welcomeTitle:e.target.value}))} /></label>
-          <label>הודעה<textarea rows={3} maxLength={500} value={owner.welcomeMessage} onChange={e=>setOwner(current=>({...current,welcomeMessage:e.target.value}))} /></label>
+          {(['he', 'en', 'ru'] as ContentLanguage[]).map(language => (
+            <fieldset className="bac-audience" key={language}>
+              <legend>{MESSAGE_LANGUAGE_LABELS[language]}</legend>
+              <label>כותרת<input maxLength={120} value={owner.translations[language].welcomeTitle} onChange={e=>setOwner(current=>({
+                ...current,
+                welcomeTitle: language === 'he' ? e.target.value : current.welcomeTitle,
+                translations: { ...current.translations, [language]: { ...current.translations[language], welcomeTitle: e.target.value } },
+              }))} /></label>
+              <label>הודעה<textarea rows={3} maxLength={500} value={owner.translations[language].welcomeMessage} onChange={e=>setOwner(current=>({
+                ...current,
+                welcomeMessage: language === 'he' ? e.target.value : current.welcomeMessage,
+                translations: { ...current.translations, [language]: { ...current.translations[language], welcomeMessage: e.target.value } },
+              }))} /></label>
+            </fieldset>
+          ))}
+          <p className="bac-note">בעל העסק יראה את הגרסה לפי שפת החשבון שלו. אם תרגום חסר, תוצג גרסת המקור בעברית.</p>
           <button type="submit" disabled={saving} className="bac-primary">{saving?'שומר…':'שמירת מסך בעל העסק'}</button>
         </form>
       </section>
