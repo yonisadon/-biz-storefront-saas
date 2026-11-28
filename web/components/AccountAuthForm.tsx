@@ -80,7 +80,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
     setError('');
     if (isRegister && password !== confirmPassword) { setError(t('passwordMismatch')); return; }
     if (isRegister && !legalDocumentsAvailable) {
-      setError(language === 'en' ? 'The legal documents for this language have not been published yet. Please switch to Hebrew or try again later.' : 'Юридические документы на выбранном языке ещё не опубликованы. Переключите язык на иврит или попробуйте позже.');
+      setError(language === 'he' ? 'המסמכים המשפטיים בשפה הזו עדיין לא פורסמו. אפשר לנסות שוב מאוחר יותר.' : language === 'en' ? 'The legal documents for this language have not been published yet. Please try again later.' : 'Юридические документы на выбранном языке ещё не опубликованы. Попробуйте позже.');
       return;
     }
     setLoading(true);
@@ -102,7 +102,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
           validation_error: t('invalidField'),
           email_already_registered: t('emailAlreadyRegistered'),
           registration_failed: t('genericError'),
-          legal_documents_unavailable: language === 'en' ? 'The legal documents for this language have not been published yet.' : 'Юридические документы на выбранном языке ещё не опубликованы.',
+          legal_documents_unavailable: language === 'he' ? 'המסמכים המשפטיים בשפה הזו עדיין לא פורסמו.' : language === 'en' ? 'The legal documents for this language have not been published yet.' : 'Юридические документы на выбранном языке ещё не опубликованы.',
           legal_documents_version_changed: language === 'he' ? 'המסמכים המשפטיים עודכנו. רעננו את הדף וקראו את הגרסה החדשה לפני ההרשמה.' : language === 'en' ? 'The legal documents were updated. Refresh the page and review the new version before registering.' : 'Юридические документы обновились. Обновите страницу и ознакомьтесь с новой версией перед регистрацией.',
           login_failed: t('invalidCredentials'),
         };
