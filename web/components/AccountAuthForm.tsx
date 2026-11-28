@@ -231,7 +231,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
           </>}
           {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
           {message && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
-          <button type="submit" disabled={loading} className="w-full rounded-xl bg-slate-900 px-4 py-3 font-semibold text-white disabled:opacity-60">
+          <button type="submit" disabled={loading || (isRegister && !legalDocumentsAvailable)} className="w-full rounded-xl bg-slate-900 px-4 py-3 font-semibold text-white disabled:opacity-60">
             {loading ? t('loading') : isRegister ? t('createAccount') : t('loginAction')}
           </button>
           {!isRegister && error === t('emailNotVerified') && <button type="button" disabled={loading || !email}
