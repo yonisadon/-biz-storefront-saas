@@ -119,7 +119,7 @@ export const PLATFORM_MESSAGES = {
     designTitle: 'עיצוב האתר', designIntro: 'כאן משנים את המראה של האתר שהלקוחות רואים. השינויים אינם משנים את פרטי העסק או את המוצרים והשירותים.',
     designSaveFailed: 'שמירת העיצוב נכשלה. נסו שוב.', designSaved: 'הגדרות העיצוב נשמרו.', googleCalendarTitle: 'סנכרון ל-Google Calendar',
     pushTitle: 'התראות העסק', pushSeller: 'התראות למוכר', pushCustomers: 'התראות ללקוחות', pushLoadFailed: 'לא הצלחנו לטעון את הגדרות ההתראות.',
-    businessDetailsTitle: 'פרטי העסק', businessSaved: 'השינויים נשמרו.', businessSaveFailed: 'השמירה נכשלה. נסו שוב.',
+    businessDetailsTitle: 'פרטי העסק', storefrontLanguageTitle: 'שפת אתר הלקוחות', storefrontLanguageLabel: 'שפת ברירת המחדל באתר', storefrontLanguageHint: 'השפה שבה לקוחות חדשים יראו את ממשק BTime באתר. לקוחות יוכלו לבחור שפה אחרת בעצמם.', businessSaved: 'השינויים נשמרו.', businessSaveFailed: 'השמירה נכשלה. נסו שוב.',
 
         businessPhone: 'טלפון', businessWhatsappLabel: 'מספר WhatsApp', businessEmail: 'דוא״ל', instagramOptional: 'קישור Instagram (לא חובה)', facebookOptional: 'קישור Facebook (לא חובה)',
     businessAddress: 'כתובת העסק', city: 'עיר', streetAndNumber: 'רחוב ומספר בית', showAddress: 'הצגת הכתובת באתר הלקוחות',
@@ -408,7 +408,7 @@ export const PLATFORM_MESSAGES = {
     designTitle: 'Website design', designIntro: 'Customize the appearance customers see on your website. These changes do not affect your business details or products and services.',
     designSaveFailed: 'Could not save the design. Please try again.', designSaved: 'Design settings saved.', googleCalendarTitle: 'Google Calendar sync',
     pushTitle: 'Business notifications', pushSeller: 'Seller notifications', pushCustomers: 'Customer notifications', pushLoadFailed: 'We could not load notification settings.',
-    businessDetailsTitle: 'Business details', businessSaved: 'Changes saved.', businessSaveFailed: 'Could not save changes. Please try again.',
+    businessDetailsTitle: 'Business details', storefrontLanguageTitle: 'Customer website language', storefrontLanguageLabel: 'Default website language', storefrontLanguageHint: 'The default language for BTime interface text on the customer website. Customers can choose another language themselves.', businessSaved: 'Changes saved.', businessSaveFailed: 'Could not save changes. Please try again.',
 
         businessPhone: 'Phone', businessWhatsappLabel: 'WhatsApp number', businessEmail: 'Email', instagramOptional: 'Instagram link (optional)', facebookOptional: 'Facebook link (optional)',
     businessAddress: 'Business address', city: 'City', streetAndNumber: 'Street and house number', showAddress: 'Show address on customer website',
@@ -697,7 +697,7 @@ export const PLATFORM_MESSAGES = {
     designTitle: 'Дизайн сайта', designIntro: 'Настройте внешний вид сайта для клиентов. Эти изменения не затрагивают данные бизнеса, товары и услуги.',
     designSaveFailed: 'Не удалось сохранить дизайн. Попробуйте снова.', designSaved: 'Настройки дизайна сохранены.', googleCalendarTitle: 'Синхронизация с Google Calendar',
     pushTitle: 'Уведомления бизнеса', pushSeller: 'Уведомления продавцу', pushCustomers: 'Уведомления клиентам', pushLoadFailed: 'Не удалось загрузить настройки уведомлений.',
-    businessDetailsTitle: 'Данные бизнеса', businessSaved: 'Изменения сохранены.', businessSaveFailed: 'Не удалось сохранить изменения. Попробуйте снова.',
+    businessDetailsTitle: 'Данные бизнеса', storefrontLanguageTitle: 'Язык сайта для клиентов', storefrontLanguageLabel: 'Язык сайта по умолчанию', storefrontLanguageHint: 'Язык интерфейса BTime на сайте для новых посетителей. Клиенты смогут выбрать другой язык самостоятельно.', businessSaved: 'Изменения сохранены.', businessSaveFailed: 'Не удалось сохранить изменения. Попробуйте снова.',
 
         businessPhone: 'Телефон', businessWhatsappLabel: 'Номер WhatsApp', businessEmail: 'Электронная почта', instagramOptional: 'Ссылка Instagram (необязательно)', facebookOptional: 'Ссылка Facebook (необязательно)',
     businessAddress: 'Адрес бизнеса', city: 'Город', streetAndNumber: 'Улица и номер дома', showAddress: 'Показывать адрес на сайте для клиентов',
