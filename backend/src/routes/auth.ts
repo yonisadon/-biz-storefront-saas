@@ -726,7 +726,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, 'unauthorized');
     const result = await registry().query(
-      `SELECT r.id, m.title, m.body, m.created_at, r.in_app_read_at
+      `SELECT r.id, COALESCE(r.localized_title, m.title) AS title,
+              COALESCE(r.localized_body, m.body) AS body,
+              r.language, m.created_at, r.in_app_read_at
          FROM public.platform_message_recipients r
          JOIN public.platform_messages m ON m.id = r.message_id
         WHERE r.user_id = $1 AND m.channel IN ('in_app', 'both')
