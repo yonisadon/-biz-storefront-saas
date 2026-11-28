@@ -130,9 +130,19 @@ const PlatformMarketingContentInput = z.object({
   message: 'A published demo business requires a verified business slug.',
 });
 
+const OwnerDashboardTranslationInput = z.object({
+  welcomeTitle: z.string().trim().max(120),
+  welcomeMessage: z.string().trim().max(500),
+}).strict();
+
 const OwnerDashboardContentInput = z.object({
   welcomeTitle: z.string().trim().max(120),
   welcomeMessage: z.string().trim().max(500),
+  translations: z.object({
+    he: OwnerDashboardTranslationInput,
+    en: OwnerDashboardTranslationInput,
+    ru: OwnerDashboardTranslationInput,
+  }).strict().optional(),
 }).strict();
 
 const PlatformMessageTranslationInput = z.object({
