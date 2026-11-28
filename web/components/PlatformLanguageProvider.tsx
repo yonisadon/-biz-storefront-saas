@@ -12,12 +12,32 @@ export default function PlatformLanguageProvider({ children }: { children: React
   const pathname = usePathname();
   const isCustomerStorefront = pathname.startsWith('/biz/');
   const [language, setLanguageState] = useState<PlatformLanguage>('he');
+  const [hydrated, setHydrated] = useState(false);
+  const [accountLanguageLoaded, setAccountLanguageLoaded] = useState(false);
+  const isAccountArea = pathname.startsWith('/account') || pathname.startsWith('/manage') || pathname.startsWith('/platform-admin');
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem(STORAGE_KEY);
       if (stored === 'he' || stored === 'en' || stored === 'ru') setLanguageState(stored);
     } catch { /* Storage may be unavailable; Hebrew remains the safe default. */ }
+    setHydrated(true);
   }, []);
+  useEffect(() => {
+    if (!hydrated || !isAccountArea) { setAccountLanguageLoaded(true); return; }
+    let cancelled = false;
+    fetch('/api/auth/me', { cache: 'no-store', credentials: 'same-origin' })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        const preferred = data?.user?.preferred_language;
+        if (!cancelled && (preferred === 'he' || preferred === 'en' || preferred === 'ru')) {
+          setLanguageState(preferred);
+          try { window.localStorage.setItem(STORAGE_KEY, preferred); } catch { /* Account preference still applies in this session. */ }
+        }
+      })
+      .catch(() => { /* Keep the browser preference if the account service is unavailable. */ })
+      .finally(() => { if (!cancelled) setAccountLanguageLoaded(true); });
+    return () => { cancelled = true; };
+  }, [hydrated, isAccountArea]);
   useEffect(() => {
     const direction = platformDirection(language);
     if (!isCustomerStorefront) {
@@ -25,7 +45,14 @@ export default function PlatformLanguageProvider({ children }: { children: React
       document.documentElement.dir = direction;
     }
     try { window.localStorage.setItem(STORAGE_KEY, language); } catch { /* Language still works for this session. */ }
-  }, [language, isCustomerStorefront]);
+    if (hydrated && isAccountArea && accountLanguageLoaded) {
+      void fetch('/api/auth/language', {
+        method: 'PUT', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ language }),
+      }).catch(() => { /* Browser preference remains available if account sync fails. */ });
+    }
+  }, [language, isCustomerStorefront, hydrated, isAccountArea, accountLanguageLoaded]);
   const setLanguage = useCallback((next: PlatformLanguage) => setLanguageState(next), []);
   const t = useCallback((key: PlatformMessageKey) => translatePlatform(language, key), [language]);
   return <Context.Provider value={{ language, setLanguage, t }}>{children}</Context.Provider>;
