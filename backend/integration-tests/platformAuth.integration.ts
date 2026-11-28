@@ -763,6 +763,47 @@ test('platform account lifecycle and independent marketing consents', async () =
     });
     assert.equal(superAdminAccess.statusCode, 200);
 
+    // Admin messages use one resolved recipient language for both in-app and email.
+    const localizedAdminMessage = await app.inject({
+      method: 'POST',
+      url: '/api/admin/messages',
+      headers: { cookie: superAdminCookie },
+      payload: {
+        requestKey: randomUUID(),
+        title: 'הודעת מקור',
+        body: 'תוכן מקור',
+        sourceLanguage: 'he',
+        translations: {
+          he: { title: 'כותרת בעברית', body: 'תוכן בעברית' },
+          en: { title: 'English title', body: 'English body' },
+          ru: { title: 'Заголовок на русском', body: 'Текст на русском' },
+        },
+        channel: 'both',
+        category: 'service',
+        audience: { type: 'selected', businessIds: [provisioned!.id] },
+      },
+    });
+    assert.equal(localizedAdminMessage.statusCode, 201);
+    const localizedRecipient = await pool.query(
+      'SELECT language, localized_title, localized_body, email_status FROM public.platform_message_recipients WHERE message_id = $1',
+      [localizedAdminMessage.json().id],
+    );
+    assert.equal(localizedRecipient.rowCount, 1);
+    assert.equal(localizedRecipient.rows[0].language, 'ru');
+    assert.equal(localizedRecipient.rows[0].localized_title, 'Заголовок на русском');
+    assert.equal(localizedRecipient.rows[0].localized_body, 'Текст на русском');
+    assert.equal(localizedRecipient.rows[0].email_status, 'accepted');
+    const localizedEmail = sentEmails.at(-1)!;
+    assert.equal(localizedEmail.subject, 'Заголовок на русском');
+    assert.match(localizedEmail.htmlContent, /lang="ru" dir="ltr"/);
+    assert.match(localizedEmail.htmlContent, /Текст на русском/);
+
+    const ownerNotifications = await app.inject({ method: 'GET', url: '/api/auth/notifications', headers: { cookie: sessionCookie } });
+    assert.equal(ownerNotifications.statusCode, 200);
+    assert.equal(ownerNotifications.json().notifications[0].title, 'Заголовок на русском');
+    assert.equal(ownerNotifications.json().notifications[0].body, 'Текст на русском');
+    assert.equal(ownerNotifications.json().notifications[0].language, 'ru');
+
     // Exercise ownerless/manual business visibility and the two-step deletion flow.
     const adminToken = 't'.repeat(48);
     process.env.SUPERADMIN_API_TOKEN = adminToken;
