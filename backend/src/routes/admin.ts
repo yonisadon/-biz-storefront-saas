@@ -178,7 +178,7 @@ async function sendPlatformEmail(to: string, subject: string, body: string, lang
   const footer = language === 'he' ? 'הודעה זו נשלחה ממערכת BTime.'
     : language === 'ru' ? 'Это сообщение отправлено из системы BTime.'
     : 'This message was sent from BTime.';
-  const html = `<!doctype html><html lang="${language}" dir="${direction}"><body dir="${direction}" style="font-family:Arial,sans-serif;line-height:1.8;white-space:pre-line"><h2>${escapeHtml(subject)}</h2><p>${escapeHtml(body).replace(/\\n/g, '<br>')}</p><p style="color:#777;font-size:12px">${escapeHtml(footer)}</p></body></html>`;
+  const html = `<!doctype html><html lang="${language}" dir="${direction}"><body dir="${direction}" style="font-family:Arial,sans-serif;line-height:1.8;white-space:pre-line"><h2>${escapeHtml(subject)}</h2><p>${escapeHtml(body).replace(/\n/g, '<br>')}</p><p style="color:#777;font-size:12px">${escapeHtml(footer)}</p></body></html>`;
   return sendBrevoEmail({ to, subject, html, textContent: body });
 }
 
