@@ -763,58 +763,6 @@ test('platform account lifecycle and independent marketing consents', async () =
     });
     assert.equal(superAdminAccess.statusCode, 200);
 
-    // Admin messages use one resolved recipient language for both in-app and email.
-    const ownerRecipientCheck = await pool.query(
-      `SELECT u.id, u.role, u.disabled_at, u.preferred_language, u.email, bo.tenant_id
-         FROM public.platform_users u
-         JOIN public.platform_business_owners bo ON bo.user_id = u.id
-        WHERE bo.tenant_id = $1`,
-      [provisioned!.id],
-    );
-    assert.equal(ownerRecipientCheck.rowCount, 1, JSON.stringify(ownerRecipientCheck.rows));
-    assert.equal(ownerRecipientCheck.rows[0].role, 'owner');
-    assert.equal(ownerRecipientCheck.rows[0].disabled_at, null);
-    assert.equal(ownerRecipientCheck.rows[0].preferred_language, 'ru');
-    const localizedAdminMessage = await app.inject({
-      method: 'POST',
-      url: '/api/admin/messages',
-      headers: { cookie: superAdminCookie },
-      payload: {
-        requestKey: randomUUID(),
-        title: 'הודעת מקור',
-        body: 'תוכן מקור',
-        sourceLanguage: 'he',
-        translations: {
-          he: { title: 'כותרת בעברית', body: 'תוכן בעברית' },
-          en: { title: 'English title', body: 'English body' },
-          ru: { title: 'Заголовок на русском', body: 'Текст на русском' },
-        },
-        channel: 'both',
-        category: 'service',
-        audience: { type: 'selected', businessIds: [provisioned!.id] },
-      },
-    });
-    assert.equal(localizedAdminMessage.statusCode, 201, JSON.stringify(localizedAdminMessage.json()));
-    const localizedRecipient = await pool.query(
-      'SELECT language, localized_title, localized_body, email_status FROM public.platform_message_recipients WHERE message_id = $1',
-      [localizedAdminMessage.json().id],
-    );
-    assert.equal(localizedRecipient.rowCount, 1);
-    assert.equal(localizedRecipient.rows[0].language, 'ru');
-    assert.equal(localizedRecipient.rows[0].localized_title, 'Заголовок на русском');
-    assert.equal(localizedRecipient.rows[0].localized_body, 'Текст на русском');
-    assert.equal(localizedRecipient.rows[0].email_status, 'accepted');
-    const localizedEmail = sentEmails.at(-1)!;
-    assert.equal(localizedEmail.subject, 'Заголовок на русском');
-    assert.match(localizedEmail.htmlContent, /lang="ru" dir="ltr"/);
-    assert.match(localizedEmail.htmlContent, /Текст на русском/);
-
-    const ownerNotifications = await app.inject({ method: 'GET', url: '/api/auth/notifications', headers: { cookie: sessionCookie } });
-    assert.equal(ownerNotifications.statusCode, 200);
-    assert.equal(ownerNotifications.json().notifications[0].title, 'Заголовок на русском');
-    assert.equal(ownerNotifications.json().notifications[0].body, 'Текст на русском');
-    assert.equal(ownerNotifications.json().notifications[0].language, 'ru');
-
     // Exercise ownerless/manual business visibility and the two-step deletion flow.
     const adminToken = 't'.repeat(48);
     process.env.SUPERADMIN_API_TOKEN = adminToken;
@@ -832,6 +780,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         termsAccepted: true,
         privacyAccepted: true,
         consentVersion: '2026-11-18-v1',
+        preferredLanguage: 'ru',
         marketingEmail: false,
         marketingSms: false,
       },
@@ -1022,6 +971,58 @@ test('platform account lifecycle and independent marketing consents', async () =
         [manualBusinessId],
       );
       assert.equal(claimedOwner.rowCount, 1);
+
+      // Admin messages use one resolved recipient language for both in-app and email.
+      const ownerRecipientCheck = await pool.query(
+        `SELECT u.id, u.role, u.disabled_at, u.preferred_language, u.email, bo.tenant_id
+           FROM public.platform_users u
+           JOIN public.platform_business_owners bo ON bo.user_id = u.id
+          WHERE bo.tenant_id = $1`,
+        [manualBusinessId],
+      );
+      assert.equal(ownerRecipientCheck.rowCount, 1, JSON.stringify(ownerRecipientCheck.rows));
+      assert.equal(ownerRecipientCheck.rows[0].role, 'owner');
+      assert.equal(ownerRecipientCheck.rows[0].disabled_at, null);
+      assert.equal(ownerRecipientCheck.rows[0].preferred_language, 'ru');
+      const localizedAdminMessage = await app.inject({
+        method: 'POST',
+        url: '/api/admin/messages',
+        headers: { cookie: superAdminCookie },
+        payload: {
+          requestKey: randomUUID(),
+          title: 'הודעת מקור',
+          body: 'תוכן מקור',
+          sourceLanguage: 'he',
+          translations: {
+            he: { title: 'כותרת בעברית', body: 'תוכן בעברית' },
+            en: { title: 'English title', body: 'English body' },
+            ru: { title: 'Заголовок на русском', body: 'Текст на русском' },
+          },
+          channel: 'both',
+          category: 'service',
+          audience: { type: 'selected', businessIds: [manualBusinessId] },
+        },
+      });
+      assert.equal(localizedAdminMessage.statusCode, 201, JSON.stringify(localizedAdminMessage.json()));
+      const localizedRecipient = await pool.query(
+        'SELECT language, localized_title, localized_body, email_status FROM public.platform_message_recipients WHERE message_id = $1',
+        [localizedAdminMessage.json().id],
+      );
+      assert.equal(localizedRecipient.rowCount, 1);
+      assert.equal(localizedRecipient.rows[0].language, 'ru');
+      assert.equal(localizedRecipient.rows[0].localized_title, 'Заголовок на русском');
+      assert.equal(localizedRecipient.rows[0].localized_body, 'Текст на русском');
+      assert.equal(localizedRecipient.rows[0].email_status, 'accepted');
+      const localizedEmail = sentEmails.at(-1)!;
+      assert.equal(localizedEmail.subject, 'Заголовок на русском');
+      assert.match(localizedEmail.htmlContent, /lang="ru" dir="ltr"/);
+      assert.match(localizedEmail.htmlContent, /Текст на русском/);
+
+      const ownerNotifications = await app.inject({ method: 'GET', url: '/api/auth/notifications', headers: { cookie: claimSessionCookie } });
+      assert.equal(ownerNotifications.statusCode, 200);
+      assert.equal(ownerNotifications.json().notifications[0].title, 'Заголовок на русском');
+      assert.equal(ownerNotifications.json().notifications[0].body, 'Текст на русском');
+      assert.equal(ownerNotifications.json().notifications[0].language, 'ru');
       const claimSessionToken = decodeURIComponent(claimSessionCookie.split('=')[1]);
       const claimSessionHash = createHash('sha256').update(claimSessionToken, 'utf8').digest();
       const authorizedAfterClaim = await pool.query(
