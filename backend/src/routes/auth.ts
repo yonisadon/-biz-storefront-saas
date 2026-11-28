@@ -218,8 +218,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         `INSERT INTO public.platform_user_consents (user_id, consent_type, granted, consent_version, consent_locale, source)
          VALUES ($1, 'terms_of_use', true, $2, $3, 'registration'),
                 ($1, 'privacy_policy', true, $2, $3, 'registration'),
-                ($1, 'marketing_email', $4, $2, $3, 'registration'),
-                ($1, 'marketing_sms', $5, $2, $3, 'registration')`,
+                ($1, 'marketing_email', $4, $2, NULL, 'registration'),
+                ($1, 'marketing_sms', $5, $2, NULL, 'registration')`,
         [userId, consentVersion, input.consentLocale, input.marketingEmail, input.marketingSms],
       );
       // Keep account creation, consent records and verification token atomic.
