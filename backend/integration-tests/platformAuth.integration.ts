@@ -68,6 +68,31 @@ test('platform account lifecycle and independent marketing consents', async () =
     app = await buildServer();
     await app.ready();
 
+    const hebrewLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=he' });
+    assert.equal(hebrewLegal.statusCode, 200);
+    assert.equal(hebrewLegal.json().available, true);
+    assert.equal(hebrewLegal.json().version, '2026-11-18-v1');
+    const englishLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=en' });
+    assert.equal(englishLegal.statusCode, 200);
+    assert.equal(englishLegal.json().available, false);
+
+    const blockedEnglishRegistration = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        email: `unpublished-language-${randomUUID()}@example.test`,
+        phone: '0501234567',
+        password: 'correct-horse-battery',
+        termsAccepted: true,
+        privacyAccepted: true,
+        consentLocale: 'en',
+        marketingEmail: false,
+        marketingSms: false,
+      },
+    });
+    assert.equal(blockedEnglishRegistration.statusCode, 409);
+    assert.equal(blockedEnglishRegistration.json().error, 'legal_documents_unavailable');
+
     const registration = await app.inject({
       method: 'POST',
       url: '/api/auth/register',
