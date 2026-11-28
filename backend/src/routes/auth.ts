@@ -170,30 +170,35 @@ async function currentUser(req: FastifyRequest): Promise<any | null> {
 }
 
 async function getPublishedLegalDocuments(language: 'he' | 'en' | 'ru'): Promise<{ available: boolean; version: string | null; documents: unknown }> {
-  const result = await registry().query(
-    "SELECT content FROM public.platform_content WHERE content_key = 'legal_documents' LIMIT 1",
-  );
-  const stored = result.rows[0]?.content;
-  if (!stored) {
-    return language === 'he'
-      ? { available: true, version: '2026-11-18-v1', documents: null }
-      : { available: false, version: null, documents: null };
-  }
+  const client = await connectRegistryClient();
+  try {
+    const result = await client.query(
+      "SELECT content FROM public.platform_content WHERE content_key = 'legal_documents' LIMIT 1",
+    );
+    const stored = result.rows[0]?.content;
+    if (!stored) {
+      return language === 'he'
+        ? { available: true, version: '2026-11-18-v1', documents: null }
+        : { available: false, version: null, documents: null };
+    }
 
-  const version = typeof stored.version?.[language] === 'string' ? stored.version[language].trim() : '';
-  const documents = stored.documents;
-  const required = ['terms_of_use', 'privacy_policy', 'accessibility_statement'] as const;
-  const complete = required.every((key) => {
-    const item = documents?.[key]?.[language];
-    return typeof item?.title === 'string' && Boolean(item.title.trim())
-      && typeof item?.body === 'string' && Boolean(item.body.trim());
-  });
-  const available = stored.published?.[language] === true && Boolean(version) && complete;
-  return {
-    available,
-    version: available ? version : null,
-    documents: available ? Object.fromEntries(required.map((key) => [key, documents[key][language]])) : null,
-  };
+    const version = typeof stored.version?.[language] === 'string' ? stored.version[language].trim() : '';
+    const documents = stored.documents;
+    const required = ['terms_of_use', 'privacy_policy', 'accessibility_statement'] as const;
+    const complete = required.every((key) => {
+      const item = documents?.[key]?.[language];
+      return typeof item?.title === 'string' && Boolean(item.title.trim())
+        && typeof item?.body === 'string' && Boolean(item.body.trim());
+    });
+    const available = stored.published?.[language] === true && Boolean(version) && complete;
+    return {
+      available,
+      version: available ? version : null,
+      documents: available ? Object.fromEntries(required.map((key) => [key, documents[key][language]])) : null,
+    };
+  } finally {
+    client.release();
+  }
 }
 
 async function sendEmail(to: string, subject: string, html: string, textContent: string): Promise<void> {
