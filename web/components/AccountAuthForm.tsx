@@ -41,7 +41,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [legalAccepted, setLegalAccepted] = useState(false);
-  const [legalDocumentsAvailable, setLegalDocumentsAvailable] = useState(language === 'he');
+  const [legalDocumentsAvailable, setLegalDocumentsAvailable] = useState(false);
   const [marketingEmail, setMarketingEmail] = useState(false);
   const [marketingSms, setMarketingSms] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -53,8 +53,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
     if (!isRegister) return;
     setLegalAccepted(false);
     let active = true;
-    if (language === 'he') setLegalDocumentsAvailable(true);
-    else setLegalDocumentsAvailable(false);
+    setLegalDocumentsAvailable(false);
     fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store' })
       .then(async response => response.ok ? response.json() : null)
       .then(data => {
