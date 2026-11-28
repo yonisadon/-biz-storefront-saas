@@ -104,6 +104,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         termsAccepted: true,
         privacyAccepted: true,
         consentLocale: 'en',
+        consentVersion: '2026-11-18-v1',
         marketingEmail: false,
         marketingSms: false,
       },
