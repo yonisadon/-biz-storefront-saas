@@ -3,6 +3,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { PLATFORM_LEGAL_SECTIONS } from '@/lib/platformLegalDefaults';
 
 type MarketingTranslation = {
   heroEyebrow: string;
@@ -29,6 +30,48 @@ type MarketingContent = {
   translations: Record<ContentLanguage, MarketingTranslation>;
 };
 type ContentLanguage = 'he' | 'en' | 'ru';
+type LegalDocumentKey = 'terms_of_use' | 'privacy_policy' | 'accessibility_statement';
+type LegalDocumentText = { title: string; body: string };
+type LegalLanguageContent = Record<LegalDocumentKey, LegalDocumentText>;
+type PlatformLegalContent = {
+  version: Record<ContentLanguage, string>;
+  published: Record<ContentLanguage, boolean>;
+  documents: Record<ContentLanguage, LegalLanguageContent>;
+};
+const LEGAL_DOCUMENT_LABELS: Record<LegalDocumentKey, string> = {
+  terms_of_use: 'תנאי שימוש',
+  privacy_policy: 'מדיניות פרטיות',
+  accessibility_statement: 'הצהרת נגישות',
+};
+function createDefaultLegalContent(): PlatformLegalContent {
+  const hebrew = Object.fromEntries(PLATFORM_LEGAL_SECTIONS.map(section => [
+    section.id,
+    { title: section.title, body: section.paragraphs.join('\n\n') },
+  ])) as LegalLanguageContent;
+  const empty: LegalLanguageContent = {
+    terms_of_use: { title: '', body: '' },
+    privacy_policy: { title: '', body: '' },
+    accessibility_statement: { title: '', body: '' },
+  };
+  return {
+    version: { he: '2026-11-18-v1', en: '', ru: '' },
+    published: { he: true, en: false, ru: false },
+    documents: { he: hebrew, en: empty, ru: empty },
+  };
+}
+const DEFAULT_LEGAL_CONTENT = createDefaultLegalContent();
+function normalizeLegalContent(value: Partial<PlatformLegalContent> | null | undefined): PlatformLegalContent {
+  const defaults = createDefaultLegalContent();
+  return {
+    version: { ...defaults.version, ...(value?.version ?? {}) },
+    published: { ...defaults.published, ...(value?.published ?? {}) },
+    documents: {
+      he: { ...defaults.documents.he, ...(value?.documents?.he ?? {}) },
+      en: { ...defaults.documents.en, ...(value?.documents?.en ?? {}) },
+      ru: { ...defaults.documents.ru, ...(value?.documents?.ru ?? {}) },
+    },
+  };
+}
 type Business = { id: string; name: string; slug: string; owner_email?: string | null };
 type MessageRecipient = {
   business_name: string | null; email: string | null; language?: 'he' | 'en' | 'ru'; email_status: string; email_error: string | null;
@@ -127,6 +170,7 @@ export default function PlatformAdminContent() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [marketing, setMarketing] = useState<MarketingContent>(DEFAULT_MARKETING);
+  const [legalContent, setLegalContent] = useState<PlatformLegalContent>(DEFAULT_LEGAL_CONTENT);
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [history, setHistory] = useState<Message[]>([]);
   const [translations, setTranslations] = useState<MessageTranslations>(EMPTY_MESSAGE_TRANSLATIONS);
@@ -148,19 +192,22 @@ export default function PlatformAdminContent() {
         return;
       }
       setAllowed(true);
-      const [marketingResponse, businessResponse, historyResponse] = await Promise.all([
+      const [marketingResponse, legalResponse, businessResponse, historyResponse] = await Promise.all([
         fetch('/api/admin/platform-content/marketing_page', { cache: 'no-store' }),
+        fetch('/api/admin/platform-content/legal_documents', { cache: 'no-store' }),
         fetch('/api/admin/businesses', { cache: 'no-store' }),
         fetch('/api/admin/messages', { cache: 'no-store' }),
       ]);
-      const [marketingData, businessData, historyData] = await Promise.all([
+      const [marketingData, legalData, businessData, historyData] = await Promise.all([
         marketingResponse.json().catch(() => null),
+        legalResponse.json().catch(() => null),
         businessResponse.json().catch(() => null), historyResponse.json().catch(() => null),
       ]);
-      if (!marketingResponse.ok || !businessResponse.ok || !historyResponse.ok) {
+      if (!marketingResponse.ok || !legalResponse.ok || !businessResponse.ok || !historyResponse.ok) {
         throw new Error(errorMessage(marketingData ?? historyData, 'לא ניתן לטעון את נתוני התוכן והתקשורת.'));
       }
       setMarketing(normalizeMarketingContent(marketingData?.content));
+      setLegalContent(normalizeLegalContent(legalData?.content));
       setBusinesses((businessData?.businesses ?? []) as Business[]);
       setHistory((historyData?.messages ?? []) as Message[]);
     } catch (err) {
@@ -174,6 +221,7 @@ export default function PlatformAdminContent() {
     const clearProtectedState = () => {
       setAllowed(false);
       setMarketing(DEFAULT_MARKETING);
+      setLegalContent(DEFAULT_LEGAL_CONTENT);
       setBusinesses([]);
       setHistory([]);
       setSelectedIds([]);
@@ -319,6 +367,34 @@ export default function PlatformAdminContent() {
     finally { setSaving(false); }
   }
 
+  function updateLegalDocument(language: ContentLanguage, document: LegalDocumentKey, field: keyof LegalDocumentText, value: string) {
+    setLegalContent(current => ({
+      ...current,
+      documents: {
+        ...current.documents,
+        [language]: {
+          ...current.documents[language],
+          [document]: { ...current.documents[language][document], [field]: value },
+        },
+      },
+    }));
+  }
+
+  async function saveLegalContent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setError(''); setMessage('');
+    try {
+      const response = await fetch('/api/admin/platform-content/legal_documents', {
+        method: 'PUT', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(legalContent), cache: 'no-store',
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(errorMessage(data, 'שמירת המסמכים המשפטיים נכשלה.'));
+      setLegalContent(normalizeLegalContent(data.content));
+      setMessage('מסמכי BTime נשמרו.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'השמירה נכשלה.'); }
+    finally { setSaving(false); }
+  }
+
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const sourceTitle = translations[sourceLanguage].title.trim();
@@ -419,7 +495,32 @@ export default function PlatformAdminContent() {
       </section>
 
       <section className="bac-section">
-        <div className="bac-section-heading"><div><span>02 / COMMUNICATION</span><h2>שליחת הודעה לבעלי עסקים</h2><p>הודעות בתוך המערכת, דוא״ל דרך Brevo או שניהם. SMS אינו נשלח.</p></div></div>
+        <div className="bac-section-heading"><div><span>02 / LEGAL DOCUMENTS</span><h2>מסמכי BTime</h2><p>תנאי שימוש, פרטיות ונגישות של הפלטפורמה. תרגומים אינם מתפרסמים עד שמסמנים אותם כמאושרים.</p></div><a href="/platform-legal" target="_blank" rel="noreferrer">צפייה במסמכים ↗</a></div>
+        <form onSubmit={saveLegalContent} className="bac-form">
+          {(['he', 'en', 'ru'] as ContentLanguage[]).map(language => (
+            <fieldset className="bac-audience" key={language}>
+              <legend>{MESSAGE_LANGUAGE_LABELS[language]}</legend>
+              <label>גרסת מסמכים<input required={legalContent.published[language]} maxLength={64} value={legalContent.version[language]} onChange={e=>setLegalContent(current=>({...current,version:{...current.version,[language]:e.target.value}}))} /></label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={legalContent.published[language]} onChange={e=>setLegalContent(current=>({...current,published:{...current.published,[language]:e.target.checked}}))} />
+                <span>פרסום ואישור השפה הזו</span>
+              </label>
+              {(['terms_of_use','privacy_policy','accessibility_statement'] as LegalDocumentKey[]).map(document => (
+                <div key={document} className="mt-3">
+                  <h3 className="font-semibold">{LEGAL_DOCUMENT_LABELS[document]}</h3>
+                  <label>כותרת<input maxLength={180} value={legalContent.documents[language][document].title} onChange={e=>updateLegalDocument(language,document,'title',e.target.value)} /></label>
+                  <label>תוכן מלא<textarea rows={10} maxLength={30000} value={legalContent.documents[language][document].body} onChange={e=>updateLegalDocument(language,document,'body',e.target.value)} /></label>
+                </div>
+              ))}
+              <p className="bac-note">{language === 'he' ? 'הנוסח הקיים בעברית נטען כבסיס. עריכה ושמירה אינן מחליפות סקירה משפטית.' : 'השפה תישאר חסומה להרשמה עד שכל שלושת המסמכים ימולאו, יאושרו ויפורסמו.'}</p>
+            </fieldset>
+          ))}
+          <button type="submit" disabled={saving} className="bac-primary">{saving?'שומר…':'שמירת מסמכי BTime'}</button>
+        </form>
+      </section>
+
+      <section className="bac-section">
+        <div className="bac-section-heading"><div><span>03 / COMMUNICATION</span><h2>שליחת הודעה לבעלי עסקים</h2><p>הודעות בתוך המערכת, דוא״ל דרך Brevo או שניהם. SMS אינו נשלח.</p></div></div>
         <form onSubmit={sendMessage} className="bac-form">
           <label>שפת המקור של ההודעה
             <select value={sourceLanguage} onChange={e=>setSourceLanguage(e.target.value as MessageLanguage)}>
@@ -461,7 +562,7 @@ export default function PlatformAdminContent() {
       </section>
 
       <section className="bac-section">
-        <div className="bac-section-heading"><div><span>03 / HISTORY</span><h2>היסטוריית הודעות ושליחות</h2><p>אישור ספק אינו מעיד על מסירה או פתיחה. פתיחה בתוך המערכת נספרת רק לאחר שבעל העסק סימן את ההודעה כנקראה.</p></div></div>
+        <div className="bac-section-heading"><div><span>04 / HISTORY</span><h2>היסטוריית הודעות ושליחות</h2><p>אישור ספק אינו מעיד על מסירה או פתיחה. פתיחה בתוך המערכת נספרת רק לאחר שבעל העסק סימן את ההודעה כנקראה.</p></div></div>
         {history.length===0?<p className="bac-empty">עדיין לא נשלחו הודעות.</p>:<div className="bac-history">{history.map(item=><article key={item.id}>
           <div className="bac-history-top"><div><b>{item.title}</b><p>{new Date(item.created_at).toLocaleString('he-IL')}</p></div><span>{item.status==='sent'?'נשלח במערכת':item.status==='accepted'?'התקבל אצל ספק הדוא״ל':item.status==='partial'?'נשלח חלקית':item.status==='failed'?'נכשל':item.status==='skipped'?'לא נשלח — הוחרג':'בתהליך'}</span></div>
           <p className="bac-history-body">{item.body}</p>
