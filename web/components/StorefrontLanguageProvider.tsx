@@ -51,7 +51,7 @@ export default function StorefrontLanguageProvider({
   );
 }
 
-function useStorefrontLanguage() {
+export function useStorefrontLanguage() {
   const context = useContext(StorefrontLanguageContext);
   if (!context) throw new Error("Storefront language components must be inside StorefrontLanguageProvider");
   return context;
