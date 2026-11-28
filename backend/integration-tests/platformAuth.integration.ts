@@ -76,6 +76,24 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(englishLegal.statusCode, 200);
     assert.equal(englishLegal.json().available, false);
 
+    const staleLegalRegistration = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        email: `stale-legal-version-${randomUUID()}@example.test`,
+        phone: '0501234567',
+        password: 'correct-horse-battery',
+        termsAccepted: true,
+        privacyAccepted: true,
+        consentLocale: 'he',
+        consentVersion: 'stale-version',
+        marketingEmail: false,
+        marketingSms: false,
+      },
+    });
+    assert.equal(staleLegalRegistration.statusCode, 409);
+    assert.equal(staleLegalRegistration.json().error, 'legal_documents_version_changed');
+
     const blockedEnglishRegistration = await app.inject({
       method: 'POST',
       url: '/api/auth/register',
@@ -102,6 +120,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'correct-horse-battery',
         termsAccepted: true,
         privacyAccepted: true,
+        consentVersion: '2026-11-18-v1',
         marketingEmail: false,
         marketingSms: false,
       },
