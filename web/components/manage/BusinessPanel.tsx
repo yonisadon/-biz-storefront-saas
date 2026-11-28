@@ -108,7 +108,7 @@ export default function BusinessPanel({ token, biz, onSaved }: {
               ...latestFlow,
               whatsapp_enabled: f.productWa || f.serviceWa,
               site_inquiry_enabled: f.productCrm,
-              whatsapp_intro: f.whatsappIntro.trim(),
+              whatsapp_intro: customWhatsAppIntro || whatsappIntroEdited ? f.whatsappIntro.trim() : '',
             },
             branding: {
               ...(latest.config.branding ?? {}),
