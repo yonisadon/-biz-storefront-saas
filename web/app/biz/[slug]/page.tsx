@@ -38,7 +38,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   try { data = await getStorefront(ctx); } catch { /* backend down: fall through */ }
   if (!data) return { title: 'העסק לא נמצא', robots: { index: false } };
   const { og, business } = data;
-  const storefrontLanguage = normalizeStorefrontLanguage(business?.locale);
+  const storefrontLanguage = normalizeStorefrontLanguage(business?.storefront_language);
   const openGraphLocale = storefrontLanguage === 'en' ? 'en_US' : storefrontLanguage === 'ru' ? 'ru_RU' : 'he_IL';
   const description = og?.description ?? undefined;
   const images = og?.image_url ? [{ url: og.image_url, alt: og?.title || '' }] : undefined;
@@ -143,7 +143,7 @@ export default async function StorefrontPage({ params }: Props) {
     
   );
 
-  return <StorefrontLanguageProvider slug={resolvedParams.slug} businessLocale={b?.locale}><div className="brand-root min-h-screen overflow-x-clip bg-surface text-ink" data-font-style={data.branding?.font_style ?? 'modern'} data-storefront-theme={data.branding?.storefront_theme ?? 'soft'} data-business-title-color={data.branding?.business_title_color === 'black' ? 'black' : 'brand'} data-storefront-profile="default" style={themeVars(data.branding?.colors)}>
+  return <StorefrontLanguageProvider slug={resolvedParams.slug} businessDefaultLanguage={b?.storefront_language}><div className="brand-root min-h-screen overflow-x-clip bg-surface text-ink" data-font-style={data.branding?.font_style ?? 'modern'} data-storefront-theme={data.branding?.storefront_theme ?? 'soft'} data-business-title-color={data.branding?.business_title_color === 'black' ? 'black' : 'brand'} data-storefront-profile="default" style={themeVars(data.branding?.colors)}>
     <a href="#storefront-main" className="sr-only z-[100] rounded-md bg-white px-4 py-3 font-bold text-black focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:outline-4 focus:outline-offset-2 focus:outline-black"><StorefrontText message="skipToMainContent" /></a>
     <StorefrontLanguageSwitcher />
     <StorefrontAccessibilityToolbar statementHref={ctx.base ? `${ctx.base}/legal#accessibility_statement` : '/biz/_site/legal#accessibility_statement'} />
