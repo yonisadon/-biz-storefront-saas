@@ -630,7 +630,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(registryState.rows[0].database_name, provisioned.database);
       assert.ok(new Date(registryState.rows[0].trial_ends_at).getTime() > Date.now());
       await assert.rejects(
-        provisionBusinessForOwner({ id: userId, email, phone: '+972501234567' }, { name: 'Duplicate Business', slug: `duplicate-${businessSlug}` }),
+        provisionBusinessForOwner({ id: userId, email, phone: '+972501234567' }, { name: 'Duplicate Business', slug: `duplicate-${businessSlug}`, storefront_language: 'he' }),
         /business_already_exists/,
       );
 
@@ -714,7 +714,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         termsAccepted: true,
         privacyAccepted: true,
         consentVersion: '2026-11-18-v1',
-        consentVersion: '2026-11-18-v1',
         marketingEmail: false,
         marketingSms: false,
       },
@@ -755,7 +754,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'new-correct-horse-battery',
         termsAccepted: true,
         privacyAccepted: true,
-        consentVersion: '2026-11-18-v1',
         consentVersion: '2026-11-18-v1',
         marketingEmail: false,
         marketingSms: false,
