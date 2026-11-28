@@ -51,6 +51,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
 
   useEffect(() => {
     if (!isRegister) return;
+    setLegalAccepted(false);
     let active = true;
     if (language === 'he') setLegalDocumentsAvailable(true);
     else setLegalDocumentsAvailable(false);
