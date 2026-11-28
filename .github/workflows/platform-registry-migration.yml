@@ -23,6 +23,8 @@ on:
       - 'backend/tests/fixtures/platform-registry-assertions.sql'
       - 'backend/integration-tests/**'
       - 'backend/src/routes/auth.ts'
+      - 'backend/src/platformMessageLocalization.ts'
+      - 'backend/tests/platformMessageLocalization.test.ts'
       - 'backend/src/routes/admin.ts'
       - 'backend/src/provisioning.ts'
       - 'backend/src/server.ts'
