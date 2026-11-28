@@ -13,7 +13,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const ctx = await getCtx(slug);
   const biz = await getStorefront(ctx);
-  const language = normalizeStorefrontLanguage(biz?.business?.locale);
+  const language = normalizeStorefrontLanguage(biz?.business?.storefront_language);
   const title = language === 'en' ? 'Legal & Accessibility Information' : language === 'ru' ? 'Юридическая информация и доступность' : 'מידע משפטי ונגישות';
   return { title: biz?.business?.name ? `${title} | ${biz.business.name}` : title, robots: { index: false } };
 }
@@ -42,7 +42,7 @@ export default async function LegalPage({ params }: Props) {
   }));
 
   return (
-    <StorefrontLanguageProvider slug={slug} businessLocale={biz.business.locale}>
+    <StorefrontLanguageProvider slug={slug} businessDefaultLanguage={biz.business.storefront_language}>
     <div className="brand-root min-h-screen bg-surface text-ink" style={themeVars(biz.branding?.colors)}>
       <StorefrontLanguageSwitcher />
       <a href="#legal-main" className="sr-only z-[100] rounded-md bg-white px-4 py-3 font-bold text-black focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:outline-4 focus:outline-offset-2 focus:outline-black"><StorefrontText message="skipToMainContent" /></a>
