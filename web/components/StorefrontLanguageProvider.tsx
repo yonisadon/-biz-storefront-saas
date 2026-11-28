@@ -21,15 +21,15 @@ const StorefrontLanguageContext = createContext<StorefrontLanguageContextValue |
 
 export default function StorefrontLanguageProvider({
   slug,
-  businessLocale,
+  businessDefaultLanguage,
   children,
 }: {
   slug: string;
-  businessLocale: string | null | undefined;
+  businessDefaultLanguage: string | null | undefined;
   children: ReactNode;
 }) {
   const [language, setLanguageState] = useState<StorefrontLanguage>(() =>
-    normalizeStorefrontLanguage(businessLocale),
+    normalizeStorefrontLanguage(businessDefaultLanguage),
   );
 
   useEffect(() => {
