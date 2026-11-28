@@ -42,19 +42,20 @@ BTime מספקת את התשתית הטכנולוגית ואינה צד להתק
 - מועד מבוקש או מועד שנקבע, כאשר מדובר בבקשת תור.
 - הודעה או פרטים נוספים שהלקוח בוחר לכתוב.
 
-הלקוח עשוי גם לבחור להצטרף לרשימת המתנה כאשר אין מועד מתאים. במקרה כזה יישמרו מספר טלפון, השירותים המבוקשים, תאריך ושעה מועדפת אחת (אם נמסרה) והערה שהלקוח בחר למסור. בקשת המתנה נפרדת מפנייה רגילה ומשריון ביומן, אינה קובעת תור ואינה מבטיחה מקום. העסק מטפל בבקשה באופן ידני; בשלב זה לא נשלחות הודעות אוטומטיות ולא מתבצע שיבוץ אוטומטי.
+הלקוח עשוי גם לבחור להצטרף לרשימת המתנה כאשר אין מועד מתאים. במקרה כזה יישמרו מספר טלפון, השירותים המבוקשים, תאריך ושעה מועדפת אחת (אם נמסרה) והערה שהלקוח בחר למסור. בקשת המתנה נפרדת מפנייה רגילה ומשריון ביומן, אינה קובעת תור ואינה מבטיחה מקום. העסק מטפל בבקשה ובאישור השיבוץ באופן ידני. אם הלקוח הצטרף לקבלת התראות Push, נתן לכך הסכמה וההתראות מופעלות עבור העסק, ייתכן שתישלח למכשירו התראה כאשר העסק יאשר את הבקשה. ההתראה אינה מבצעת שיבוץ אוטומטי.
 
 המידע משמש להעברת הפנייה לעסק, לניהול פניות, בקשות המתנה ותורים ולהפעלת השירותים הרלוונטיים בפלטפורמה.
 
 במסלול קביעת תור ביומן בלבד, המידע שנשמר כולל בדרך כלל מספר טלפון, השירות או השירותים שנבחרו ומועד התור; שם וכתובת דוא״ל אינם נדרשים במסלול זה.
 
-תקופות שמירה ומחיקה:
-- פניות CRM פתוחות נמחקות בדרך כלל לאחר 60 ימים ממועד יצירתן. פניות שנסגרו, נדחו, בוטלו או הושלמו נשמרות 24 שעות לפחות ממועד הסגירה או ההשלמה ואז נמחקות בניקוי האוטומטי. אם פנייה נפתחת מחדש, היא חוזרת למסלול השמירה של פנייה פתוחה; אם תיסגר שוב, תחל תקופת שמירה חדשה של 24 שעות. המידע עשוי להימחק מוקדם יותר.
-- בקשות רשימת המתנה כוללות מספר טלפון, שירותים מבוקשים, תאריך ושעה מועדפת אחת (אופציונלית) והערה אופציונלית; שם אינו חובה. בקשה ממתינה תימחק 24 שעות לאחר שחלף המועד המבוקש. בקשה שנדחתה או נקבעה ללא שריון תישמר 24 שעות לפחות ממועד שינוי הסטטוס ואז תימחק בניקוי האוטומטי.
-- כאשר בקשת המתנה משובצת לתור, נוצר עבורה רישום תור נפרד ביומן. רשומת בקשת ההמתנה נסגרת עם יצירת התור ונשמרת עד 24 שעות לאחר סיום התור. רישום התור ביומן נמחק 24 שעות לאחר סיום התור.
-- פרטי תור ביומן כוללים בדרך כלל מספר טלפון, שירות ומועד התור. תור שבוטל נשמר 24 שעות ממועד הביטול לפני מחיקתו.
+תקופות שמירה ומחיקה נקבעות לפי מסלול העסק ולפי מדיניות השמירה שמוגדרת ב-BTime. ברירות המחדל הנוכחיות הן:
+- במסלול Basic: פניות CRM פתוחות נשמרות עד 60 ימים ממועד יצירתן; פניות CRM שנסגרו, נדחו, בוטלו או הושלמו נשמרות עד 30 ימים ממועד שינוי הסטטוס.
+- במסלול Basic: תורים שהסתיימו או בוטלו ובקשות רשימת המתנה שפג תוקפן או שנסגרו נשמרים יום אחד בהתאם לסוג הרשומה ולסטטוס שלה.
+- במסלול Plus: מחיקה אוטומטית של פניות CRM, תורים ובקשות רשימת המתנה אינה מופעלת כברירת מחדל.
+- מדיניות השמירה ניתנת להגדרה על ידי מנהל הפלטפורמה, ולכן ייתכנו תקופות שונות בהתאם למסלול ולהגדרות הפעילות בעסק.
+- פניות CRM, תורים ובקשות רשימת המתנה הם סוגי רשומות נפרדים. מחיקת פנייה אינה מוחקת תור או בקשת המתנה, ומחיקת בקשת המתנה אינה מוחקת תור שנוצר ממנה.
 
-תקופות אלה מתארות את כללי המערכת במועד העדכון; ייתכן שהמידע יימחק מוקדם יותר עקב בקשת מחיקה, צורך תפעולי או דרישה לפי דין, בכפוף לחובות שמירה החלות על העסק או על BTime.
+המידע עשוי להימחק מוקדם יותר בעקבות בקשת מחיקה, צורך תפעולי או דרישה לפי דין, בכפוף לחובות השמירה החלות על העסק או על BTime.
 
 אם בעל העסק מחבר את Google Calendar, BTime מעבירה ל-Google רק את שם השירות ואת מועד התור (שעת התחלה וסיום) לצורך יצירת, עדכון ומחיקת אירועים ביומן של בעל העסק. שם הלקוח, מספר הטלפון ופרטי קשר אחרים אינם נשלחים לאירועי Google Calendar. ההרשאה הטכנית של Google מאפשרת לאפליקציה לצפות, ליצור, לשנות ולמחוק אירועים ביומנים שבבעלות בעל העסק; בפועל BTime משתמשת בה רק לטיפול באירועים המקושרים לתורים שנוצרו ב-BTime, אינה מייבאת אירועים אחרים ואינה משתמשת ביומן לחישוב זמינות. Google מעבדת את המידע בהתאם לתנאיה ולמדיניות הפרטיות שלה.
 
@@ -120,19 +121,20 @@ Depending on the inquiry flow and the action selected by the customer, the infor
 - A requested or scheduled date and time, where an appointment is involved.
 - A message or other details the customer chooses to provide.
 
-A customer may also choose to join a waitlist when no suitable time is available. In that case, the phone number, requested services, one preferred date and time (if provided) and an optional note may be stored. A waitlist request is separate from an ordinary inquiry and from a calendar reservation; it does not create an appointment or guarantee a place. The business handles the request manually; at this time, no automatic messages are sent and no automatic scheduling takes place.
+A customer may also choose to join a waitlist when no suitable time is available. In that case, the phone number, requested services, one preferred date and time (if provided) and an optional note may be stored. A waitlist request is separate from an ordinary inquiry and from a calendar reservation; it does not create an appointment or guarantee a place. The business handles the request and any scheduling approval manually. If the customer has opted in to push notifications and push notifications are enabled for the business, the customer's device may receive a notification when the business approves the request. The notification does not schedule an appointment automatically.
 
 The information is used to transfer the inquiry to the business, manage inquiries, waitlist requests and appointments, and operate the relevant platform services.
 
 In the calendar-only appointment flow, the information generally stored includes the phone number, selected service or services and appointment time; a name and email address are not required in that flow.
 
-Retention and deletion periods:
-- Open CRM inquiries are generally deleted 60 days after creation. Inquiries that are closed, rejected, cancelled or completed are retained for at least 24 hours after closure or completion and are then deleted by the automated cleanup process. If an inquiry is reopened, it returns to the open-inquiry retention process; if it is closed again, a new 24-hour period begins. Information may be deleted earlier.
-- Waitlist requests include a phone number, requested services, one preferred date and time (optional) and an optional note; a name is not required. A waiting request is deleted 24 hours after its requested date and time has passed. A rejected request or one scheduled without a calendar reservation is retained for at least 24 hours after its status changes and is then deleted by automated cleanup.
-- When a waitlist request is converted into an appointment, a separate appointment record is created in the calendar. The waitlist record is closed when the appointment is created and is retained until 24 hours after the appointment ends. The calendar appointment record is deleted 24 hours after the appointment ends.
-- Calendar appointment details generally include a phone number, service and appointment time. A cancelled appointment is retained for 24 hours after cancellation before deletion.
+Retention and deletion periods depend on the business plan and the retention policy configured in BTime. The current defaults are:
+- On the Basic plan: open CRM inquiries are retained for up to 60 days after creation; CRM inquiries that are closed, rejected, cancelled or completed are retained for up to 30 days after the status changes.
+- On the Basic plan: ended or cancelled appointments and expired or closed waitlist requests are retained for one day, according to the record type and its status.
+- On the Plus plan: automatic deletion of CRM inquiries, appointments and waitlist requests is disabled by default.
+- The platform administrator can configure retention policies, so actual periods may differ according to the plan and the settings active for the business.
+- CRM inquiries, appointments and waitlist requests are separate record types. Deleting an inquiry does not delete an appointment or waitlist request, and deleting a waitlist request does not delete an appointment created from it.
 
-These periods describe the system rules as of the date of this notice. Information may be deleted earlier due to a deletion request, operational need or legal requirement, subject to retention obligations applicable to the business or BTime.
+Information may be deleted earlier following a deletion request, for operational reasons or due to a legal requirement, subject to retention obligations applicable to the business or BTime.
 
 If the business owner connects Google Calendar, BTime sends Google only the service name and appointment time (start and end) to create, update and delete events in the business owner's calendar. The customer's name, phone number and other contact details are not sent to Google Calendar events. Google's technical authorization allows the application to view, create, modify and delete events in calendars owned by the business owner; in practice, BTime uses it only to handle events linked to appointments created through BTime, does not import other events and does not use the calendar to calculate availability. Google processes information in accordance with its own terms and privacy policy.
 
@@ -188,19 +190,20 @@ BTime предоставляет технологическую инфрастр
 - Желаемую или назначенную дату и время, если речь идёт о записи.
 - Сообщение или другие сведения, которые клиент решит предоставить.
 
-Если подходящего времени нет, клиент также может выбрать вступление в лист ожидания. В этом случае могут сохраняться номер телефона, запрошенные услуги, одна предпочтительная дата и время (если указаны), а также необязательный комментарий. Запрос в лист ожидания отделён от обычного обращения и от бронирования в календаре; он не создаёт запись и не гарантирует место. Предприятие обрабатывает такой запрос вручную; на данный момент автоматические сообщения не отправляются и автоматическое назначение времени не выполняется.
+Если подходящего времени нет, клиент также может выбрать вступление в лист ожидания. В этом случае могут сохраняться номер телефона, запрошенные услуги, одна предпочтительная дата и время (если указаны), а также необязательный комментарий. Запрос в лист ожидания отделён от обычного обращения и от бронирования в календаре; он не создаёт запись и не гарантирует место. Предприятие вручную обрабатывает запрос и подтверждает возможное назначение времени. Если клиент согласился получать push-уведомления и они включены для предприятия, на устройство клиента может быть отправлено уведомление об одобрении запроса. Само уведомление не создаёт запись автоматически.
 
 Информация используется для передачи обращения предприятию, управления обращениями, запросами листа ожидания и записями, а также для работы соответствующих функций платформы.
 
 В сценарии записи только через календарь обычно сохраняются номер телефона, выбранная услуга или услуги и время записи; имя и адрес электронной почты в этом сценарии не требуются.
 
-Сроки хранения и удаления:
-- Открытые обращения CRM обычно удаляются через 60 дней после создания. Закрытые, отклонённые, отменённые или завершённые обращения хранятся не менее 24 часов после закрытия или завершения, после чего удаляются автоматической очисткой. Если обращение открыто повторно, для него снова применяется срок хранения открытого обращения; после повторного закрытия начинается новый 24-часовой период. Информация может быть удалена раньше.
-- Запросы листа ожидания включают номер телефона, запрошенные услуги, одну предпочтительную дату и время (необязательно) и необязательный комментарий; имя не является обязательным. Ожидающий запрос удаляется через 24 часа после истечения указанной даты и времени. Отклонённый запрос или запрос, назначенный без бронирования в календаре, хранится не менее 24 часов после изменения статуса, а затем удаляется автоматической очисткой.
-- Когда запрос листа ожидания преобразуется в запись, в календаре создаётся отдельная запись. Запись листа ожидания закрывается при создании записи и хранится до истечения 24 часов после окончания встречи. Запись в календаре удаляется через 24 часа после окончания встречи.
-- Данные записи в календаре обычно включают номер телефона, услугу и время записи. Отменённая запись хранится 24 часа после отмены, а затем удаляется.
+Сроки хранения и удаления зависят от тарифного плана предприятия и политики хранения, настроенной в BTime. Текущие значения по умолчанию:
+- На тарифе Basic: открытые обращения CRM хранятся до 60 дней с момента создания; закрытые, отклонённые, отменённые или завершённые обращения CRM хранятся до 30 дней с момента изменения статуса.
+- На тарифе Basic: завершённые или отменённые записи и просроченные либо закрытые запросы листа ожидания хранятся один день в зависимости от типа записи и её статуса.
+- На тарифе Plus: автоматическое удаление обращений CRM, записей и запросов листа ожидания по умолчанию отключено.
+- Администратор платформы может настраивать сроки хранения, поэтому фактические периоды могут отличаться в зависимости от тарифа и настроек предприятия.
+- Обращения CRM, записи и запросы листа ожидания являются отдельными типами записей. Удаление обращения не удаляет запись или запрос листа ожидания, а удаление запроса листа ожидания не удаляет созданную из него запись.
 
-Эти сроки описывают правила системы на дату настоящего уведомления. Информация может быть удалена раньше по запросу на удаление, по операционной необходимости или в силу закона, с учётом обязательств по хранению, применимых к предприятию или BTime.
+Информация может быть удалена раньше по запросу на удаление, по операционной необходимости или в силу закона, с учётом обязательств по хранению, применимых к предприятию или BTime.
 
 Если владелец предприятия подключает Google Calendar, BTime передаёт Google только название услуги и время записи (начало и окончание) для создания, обновления и удаления событий в календаре владельца. Имя клиента, номер телефона и другие контактные данные не передаются в события Google Calendar. Техническое разрешение Google позволяет приложению просматривать, создавать, изменять и удалять события в календарях, принадлежащих владельцу предприятия; фактически BTime использует его только для работы с событиями, связанными с записями, созданными через BTime, не импортирует другие события и не использует календарь для расчёта доступности. Google обрабатывает информацию в соответствии со своими условиями и политикой конфиденциальности.
 
