@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { mcallWithTimeout } from '@/lib/manageApi';
-import { LEGAL_DEFAULTS, LEGAL_LAST_UPDATED } from '@/lib/legalDefaults';
+import { LEGAL_DEFAULTS_BY_LANGUAGE, LEGAL_LAST_UPDATED } from '@/lib/legalDefaults';
 import type { ManageBusiness } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
@@ -42,7 +42,7 @@ function readLegal(biz: ManageBusiness): LegalValues {
 export default function LegalPanel({ token, biz, onSaved }: {
   token: string; biz: ManageBusiness; onSaved: (b: ManageBusiness) => void;
 }) {
-  const { t } = usePlatformLanguage();
+  const { t, language } = usePlatformLanguage();
   const [values, setValues] = useState<LegalValues>(() => readLegal(biz));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -91,7 +91,7 @@ export default function LegalPanel({ token, biz, onSaved }: {
               {t('legalFixedTitle')}
             </summary>
             <p className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-ink/75">
-              {LEGAL_DEFAULTS[key]}
+              {LEGAL_DEFAULTS_BY_LANGUAGE[language][key]}
             </p>
           </details>
 
