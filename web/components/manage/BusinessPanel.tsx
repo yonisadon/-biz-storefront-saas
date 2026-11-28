@@ -50,6 +50,7 @@ export default function BusinessPanel({ token, biz, onSaved }: {
   const flow = biz.config.order_flow ?? {};
   const businessStorefrontLanguage: StorefrontLanguage = biz.config.storefront_language === 'en' || biz.config.storefront_language === 'ru' ? biz.config.storefront_language : 'he';
   const customWhatsAppIntro = hasCustomWhatsAppIntro(flow);
+  const [whatsappIntroEdited, setWhatsAppIntroEdited] = useState(false);
   const contact = biz.config.contact_options ?? { products: { whatsapp_enabled: flow.whatsapp_enabled === true, crm_enabled: biz.config.crm_enabled !== false }, services: { calendar_enabled: false, whatsapp_enabled: flow.whatsapp_enabled === true, crm_enabled: biz.config.crm_enabled !== false } };
   const [f, setF] = useState({
     name: biz.name,
@@ -179,7 +180,7 @@ export default function BusinessPanel({ token, biz, onSaved }: {
         <fieldset className="space-y-2 rounded-xl border border-gray-200 p-3">
           <legend className="px-1 text-sm font-semibold">{t('storefrontLanguageTitle')}</legend>
           <label className="block text-sm font-medium">{t('storefrontLanguageLabel')}
-            <select className={input} value={f.storefrontLanguage} onChange={(e) => { const next = e.target.value as StorefrontLanguage; set('storefrontLanguage', next); if (!customWhatsAppIntro) set('whatsappIntro', defaultWhatsAppIntro(next)); }}>
+            <select className={input} value={f.storefrontLanguage} onChange={(e) => { const next = e.target.value as StorefrontLanguage; set('storefrontLanguage', next); if (!customWhatsAppIntro && !whatsappIntroEdited) set('whatsappIntro', defaultWhatsAppIntro(next)); }}>
               <option value="he">עברית</option>
               <option value="en">English</option>
               <option value="ru">Русский</option>
@@ -208,7 +209,7 @@ export default function BusinessPanel({ token, biz, onSaved }: {
         {(f.productWa || f.serviceWa) && (
           <label className="block text-sm font-medium">{t('whatsappTemplate')}
             <textarea className={input} rows={2} maxLength={1000} value={f.whatsappIntro}
-              onChange={(e) => set('whatsappIntro', e.target.value)} />
+              onChange={(e) => { setWhatsAppIntroEdited(true); set('whatsappIntro', e.target.value); }} />
             <span className="mt-1 block text-xs font-normal leading-5 text-gray-500">{t('whatsappTemplateHint')}</span>
           </label>
         )}
