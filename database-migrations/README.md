@@ -24,7 +24,7 @@ The `migrate-tenant-schemas` command preflights all mapped tenant databases firs
 
 ## Central Platform Registry migrations
 
-- Central Registry migrations live in the numbered files `backend/migrations/000_tenant_registry.sql` through `backend/migrations/007_platform_push_retention.sql`.
+- Central Registry migrations live in the numbered files `backend/migrations/000_tenant_registry.sql` through `backend/migrations/009_platform_message_localization.sql`.
 - Migration 003 creates the super-admin-controlled retention matrix by plan/type/status. `standard` (Basic) defaults to 60 days for open CRM leads, 30 days for closed CRM leads, and one day for ended/cancelled appointments and expired/closed waitlist entries. `plus` defaults to no automatic deletion for CRM and calendar records. Migration 007 adds an independent Push-history policy for each plan; both plans default to 30 days for completed events. These values are editable in `/platform-admin/retention`; runtime reads the central policy table.
 - They are **not run during API startup or Railway restarts**. The API's `prestart` migration hook has been removed.
 - Run them only through the manual GitHub Actions workflow **Platform registry migrations**. The workflow takes a database preflight, serializes concurrent runs with a PostgreSQL advisory lock, and records completed files in `public.platform_registry_schema_migrations`.
@@ -36,6 +36,9 @@ The `migrate-tenant-schemas` command preflights all mapped tenant databases firs
 - Migration 004, `backend/migrations/004_management_access_and_encrypted_tokens.sql`, adds encrypted permanent seller-link storage and the shared owner-session authorization function. It is registered in the controlled migration script and smoke-tested for idempotence. It is not applied during startup or deployment.
 - Before deploying code that creates or redisplays permanent seller links, configure the dedicated `MANAGEMENT_TOKEN_ENCRYPTION_KEY` backend environment variable (64 hexadecimal characters representing 32 random bytes). Keep it stable and do not reuse other encryption or API secrets.
 - Migration 005, `backend/migrations/005_seller_onboarding_state.sql`, stores whether a business completed the guided seller setup. Existing businesses are backfilled as already onboarded only when the column is first introduced; rerunning the migration does not mark newly created businesses as complete.
+
+- Migration 008, `backend/migrations/008_platform_language_preferences.sql`, stores each platform account's preferred interface language independently of business locale and storefront language.
+- Migration 009, `backend/migrations/009_platform_message_localization.sql`, stores the source language and authored translations for platform messages, plus the exact language/title/body selected for each recipient at send time. Existing messages remain readable through their original title/body columns.
 
 - `tenant-018-customer-device-push-consent.sql` renames per-booking capability/consent tables to target-link terminology and adds persistent operational consent scoped to one tenant and one browser subscription. It deliberately does not promote historical per-target opt-ins into persistent device consent. Fresh tenant creation runs the same numbered migration chain; because the initial Push settings backfill runs before the tenant business row is inserted, provisioning must create the tenant's `push_settings` row after inserting that row.
 - `tenant-019-push-retention-index.sql` adds a partial index for completed Push events with a processing timestamp, allowing retention cleanup to find expired history without scanning pending/retrying events.
