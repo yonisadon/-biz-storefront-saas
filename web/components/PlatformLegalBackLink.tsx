@@ -50,7 +50,7 @@ export default function PlatformLegalBackLink() {
     >
       {t('backToBtime')}
     </a>
-    {language !== 'he' && <p className="basis-full text-sm text-amber-800">{t('legalFixedLanguageNote')}</p>}
+    
     </div>
   );
 }
