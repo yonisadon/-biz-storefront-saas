@@ -142,6 +142,9 @@ jobs:
       - name: Install backend dependencies
         working-directory: backend
         run: npm ci
+      - name: Test platform message language selection and fallback
+        working-directory: backend
+        run: npx tsx --test tests/platformMessageLocalization.test.ts
       - name: Exercise account registration, verification, sessions, password reset and consent API
         working-directory: backend
         env:
