@@ -1349,7 +1349,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   app.put('/platform-content/:key', async (req) => {
     const key = String((req.params as { key: string }).key);
-    if (!['marketing_page', 'owner_dashboard'].includes(key)) throw new HttpError(404, 'platform_content_not_found');
+    if (key !== 'marketing_page') throw new HttpError(404, 'platform_content_not_found');
     const content = PlatformMarketingContentInput.parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'admin_not_configured');
     let registry: pg.Client | undefined;
