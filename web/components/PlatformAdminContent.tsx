@@ -29,8 +29,6 @@ type MarketingContent = {
   translations: Record<ContentLanguage, MarketingTranslation>;
 };
 type ContentLanguage = 'he' | 'en' | 'ru';
-type OwnerTranslation = { welcomeTitle: string; welcomeMessage: string };
-type OwnerContent = { welcomeTitle: string; welcomeMessage: string; translations: Record<ContentLanguage, OwnerTranslation> };
 type Business = { id: string; name: string; slug: string; owner_email?: string | null };
 type MessageRecipient = {
   business_name: string | null; email: string | null; language?: 'he' | 'en' | 'ru'; email_status: string; email_error: string | null;
@@ -73,36 +71,6 @@ const DEFAULT_MARKETING: MarketingContent = {
     ru: { heroEyebrow: '', heroTitle: '', heroDescription: '', announcements: [], demoBusinessTitle: '', demoBusinessDescription: '' },
   },
 };
-const DEFAULT_OWNER: OwnerContent = {
-  welcomeTitle: 'ברוכים הבאים לאזור האישי של BTime',
-  welcomeMessage: 'מכאן אפשר להיכנס לניהול העסק, לעדכן פרטים ולעקוב אחר מצב החשבון והמנוי.',
-  translations: {
-    he: {
-      welcomeTitle: 'ברוכים הבאים לאזור האישי של BTime',
-      welcomeMessage: 'מכאן אפשר להיכנס לניהול העסק, לעדכן פרטים ולעקוב אחר מצב החשבון והמנוי.',
-    },
-    en: { welcomeTitle: '', welcomeMessage: '' },
-    ru: { welcomeTitle: '', welcomeMessage: '' },
-  },
-};
-
-function normalizeOwnerContent(value: Partial<OwnerContent> | null | undefined): OwnerContent {
-  const translations = value?.translations;
-  const he = {
-    welcomeTitle: translations?.he?.welcomeTitle ?? value?.welcomeTitle ?? DEFAULT_OWNER.welcomeTitle,
-    welcomeMessage: translations?.he?.welcomeMessage ?? value?.welcomeMessage ?? DEFAULT_OWNER.welcomeMessage,
-  };
-  return {
-    welcomeTitle: he.welcomeTitle,
-    welcomeMessage: he.welcomeMessage,
-    translations: {
-      he,
-      en: { ...DEFAULT_OWNER.translations.en, ...(translations?.en ?? {}) },
-      ru: { ...DEFAULT_OWNER.translations.ru, ...(translations?.ru ?? {}) },
-    },
-  };
-}
-
 function normalizeMarketingContent(value: Partial<MarketingContent> | null | undefined): MarketingContent {
   const merged = { ...DEFAULT_MARKETING, ...(value ?? {}) };
   if (!Array.isArray(value?.announcements)) {
@@ -159,7 +127,6 @@ export default function PlatformAdminContent() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [marketing, setMarketing] = useState<MarketingContent>(DEFAULT_MARKETING);
-  const [owner, setOwner] = useState<OwnerContent>(DEFAULT_OWNER);
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [history, setHistory] = useState<Message[]>([]);
   const [translations, setTranslations] = useState<MessageTranslations>(EMPTY_MESSAGE_TRANSLATIONS);
@@ -181,21 +148,19 @@ export default function PlatformAdminContent() {
         return;
       }
       setAllowed(true);
-      const [marketingResponse, ownerResponse, businessResponse, historyResponse] = await Promise.all([
+      const [marketingResponse, businessResponse, historyResponse] = await Promise.all([
         fetch('/api/admin/platform-content/marketing_page', { cache: 'no-store' }),
-        fetch('/api/admin/platform-content/owner_dashboard', { cache: 'no-store' }),
         fetch('/api/admin/businesses', { cache: 'no-store' }),
         fetch('/api/admin/messages', { cache: 'no-store' }),
       ]);
-      const [marketingData, ownerData, businessData, historyData] = await Promise.all([
-        marketingResponse.json().catch(() => null), ownerResponse.json().catch(() => null),
+      const [marketingData, businessData, historyData] = await Promise.all([
+        marketingResponse.json().catch(() => null),
         businessResponse.json().catch(() => null), historyResponse.json().catch(() => null),
       ]);
-      if (!marketingResponse.ok || !ownerResponse.ok || !businessResponse.ok || !historyResponse.ok) {
+      if (!marketingResponse.ok || !businessResponse.ok || !historyResponse.ok) {
         throw new Error(errorMessage(marketingData ?? ownerData ?? historyData, 'לא ניתן לטעון את נתוני התוכן והתקשורת.'));
       }
       setMarketing(normalizeMarketingContent(marketingData?.content));
-      setOwner(normalizeOwnerContent(ownerData?.content));
       setBusinesses((businessData?.businesses ?? []) as Business[]);
       setHistory((historyData?.messages ?? []) as Message[]);
     } catch (err) {
@@ -209,7 +174,6 @@ export default function PlatformAdminContent() {
     const clearProtectedState = () => {
       setAllowed(false);
       setMarketing(DEFAULT_MARKETING);
-      setOwner(DEFAULT_OWNER);
       setBusinesses([]);
       setHistory([]);
       setSelectedIds([]);
@@ -355,25 +319,6 @@ export default function PlatformAdminContent() {
     finally { setSaving(false); }
   }
 
-  async function saveOwner(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setSaving(true); setError(''); setMessage('');
-    try {
-      const response = await fetch('/api/admin/platform-content/owner_dashboard', {
-        method: 'PUT', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          welcomeTitle: owner.translations.he.welcomeTitle,
-          welcomeMessage: owner.translations.he.welcomeMessage,
-          translations: owner.translations,
-        }), cache: 'no-store',
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(errorMessage(data, 'שמירת הודעת בעל העסק נכשלה.'));
-      setOwner(normalizeOwnerContent(data.content));
-      setMessage('תוכן מסך בעל העסק נשמר.');
-    } catch (err) { setError(err instanceof Error ? err.message : 'השמירה נכשלה.'); }
-    finally { setSaving(false); }
-  }
-
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const sourceTitle = translations[sourceLanguage].title.trim();
@@ -474,30 +419,7 @@ export default function PlatformAdminContent() {
       </section>
 
       <section className="bac-section">
-        <div className="bac-section-heading"><div><span>02 / OWNER HOME</span><h2>מסך הבית של בעל העסק</h2><p>הודעת פתיחה קצרה שמופיעה באזור החשבון לאחר התחברות.</p></div></div>
-        <form onSubmit={saveOwner} className="bac-form bac-owner-form">
-          {(['he', 'en', 'ru'] as ContentLanguage[]).map(language => (
-            <fieldset className="bac-audience" key={language}>
-              <legend>{MESSAGE_LANGUAGE_LABELS[language]}</legend>
-              <label>כותרת<input maxLength={120} value={owner.translations[language].welcomeTitle} onChange={e=>setOwner(current=>({
-                ...current,
-                welcomeTitle: language === 'he' ? e.target.value : current.welcomeTitle,
-                translations: { ...current.translations, [language]: { ...current.translations[language], welcomeTitle: e.target.value } },
-              }))} /></label>
-              <label>הודעה<textarea rows={3} maxLength={500} value={owner.translations[language].welcomeMessage} onChange={e=>setOwner(current=>({
-                ...current,
-                welcomeMessage: language === 'he' ? e.target.value : current.welcomeMessage,
-                translations: { ...current.translations, [language]: { ...current.translations[language], welcomeMessage: e.target.value } },
-              }))} /></label>
-            </fieldset>
-          ))}
-          <p className="bac-note">בעל העסק יראה את הגרסה לפי שפת החשבון שלו. אם תרגום חסר, תוצג גרסת המקור בעברית.</p>
-          <button type="submit" disabled={saving} className="bac-primary">{saving?'שומר…':'שמירת מסך בעל העסק'}</button>
-        </form>
-      </section>
-
-      <section className="bac-section">
-        <div className="bac-section-heading"><div><span>03 / COMMUNICATION</span><h2>שליחת הודעה לבעלי עסקים</h2><p>הודעות בתוך המערכת, דוא״ל דרך Brevo או שניהם. SMS אינו נשלח.</p></div></div>
+        <div className="bac-section-heading"><div><span>02 / COMMUNICATION</span><h2>שליחת הודעה לבעלי עסקים</h2><p>הודעות בתוך המערכת, דוא״ל דרך Brevo או שניהם. SMS אינו נשלח.</p></div></div>
         <form onSubmit={sendMessage} className="bac-form">
           <label>שפת המקור של ההודעה
             <select value={sourceLanguage} onChange={e=>setSourceLanguage(e.target.value as MessageLanguage)}>
@@ -539,7 +461,7 @@ export default function PlatformAdminContent() {
       </section>
 
       <section className="bac-section">
-        <div className="bac-section-heading"><div><span>04 / HISTORY</span><h2>היסטוריית הודעות ושליחות</h2><p>אישור ספק אינו מעיד על מסירה או פתיחה. פתיחה בתוך המערכת נספרת רק לאחר שבעל העסק סימן את ההודעה כנקראה.</p></div></div>
+        <div className="bac-section-heading"><div><span>03 / HISTORY</span><h2>היסטוריית הודעות ושליחות</h2><p>אישור ספק אינו מעיד על מסירה או פתיחה. פתיחה בתוך המערכת נספרת רק לאחר שבעל העסק סימן את ההודעה כנקראה.</p></div></div>
         {history.length===0?<p className="bac-empty">עדיין לא נשלחו הודעות.</p>:<div className="bac-history">{history.map(item=><article key={item.id}>
           <div className="bac-history-top"><div><b>{item.title}</b><p>{new Date(item.created_at).toLocaleString('he-IL')}</p></div><span>{item.status==='sent'?'נשלח במערכת':item.status==='accepted'?'התקבל אצל ספק הדוא״ל':item.status==='partial'?'נשלח חלקית':item.status==='failed'?'נכשל':item.status==='skipped'?'לא נשלח — הוחרג':'בתהליך'}</span></div>
           <p className="bac-history-body">{item.body}</p>
