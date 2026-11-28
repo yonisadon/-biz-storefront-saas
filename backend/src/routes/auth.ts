@@ -178,9 +178,7 @@ async function getPublishedLegalDocuments(language: 'he' | 'en' | 'ru'): Promise
     );
     const stored = result.rows[0]?.content;
     if (!stored) {
-      return language === 'he'
-        ? { available: true, version: '2026-11-18-v1', documents: null }
-        : { available: false, version: null, documents: null };
+      return { available: false, version: null, documents: null };
     }
 
     const version = typeof stored.version?.[language] === 'string' ? stored.version[language].trim() : '';
