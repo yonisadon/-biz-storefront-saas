@@ -254,6 +254,33 @@ export default function PlatformAdminContent() {
     });
   }
 
+  function addMarketingAnnouncement() {
+    setMarketing(current => {
+      const blank = { title: '', body: '' };
+      return {
+        ...current,
+        announcements: [...current.announcements, blank],
+        translations: {
+          he: { ...current.translations.he, announcements: [...current.translations.he.announcements, blank] },
+          en: { ...current.translations.en, announcements: [...current.translations.en.announcements, blank] },
+          ru: { ...current.translations.ru, announcements: [...current.translations.ru.announcements, blank] },
+        },
+      };
+    });
+  }
+
+  function removeMarketingAnnouncement(index: number) {
+    setMarketing(current => ({
+      ...current,
+      announcements: current.announcements.filter((_, i) => i !== index),
+      translations: {
+        he: { ...current.translations.he, announcements: current.translations.he.announcements.filter((_, i) => i !== index) },
+        en: { ...current.translations.en, announcements: current.translations.en.announcements.filter((_, i) => i !== index) },
+        ru: { ...current.translations.ru, announcements: current.translations.ru.announcements.filter((_, i) => i !== index) },
+      },
+    }));
+  }
+
   function updateMarketingTranslation<K extends keyof MarketingTranslation>(
     language: Exclude<ContentLanguage, 'he'>,
     key: K,
@@ -438,9 +465,9 @@ export default function PlatformAdminContent() {
             {marketing.announcements.map((item,index)=><div className="bac-announcement-item" key={index}>
               <label>כותרת עדכון {index+1}<input value={item.title} maxLength={100} onChange={e=>updateMarketing('announcements',marketing.announcements.map((current,i)=>i===index?{...current,title:e.target.value}:current))} /></label>
               <label>תוכן עדכון {index+1}<textarea rows={2} maxLength={500} value={item.body} onChange={e=>updateMarketing('announcements',marketing.announcements.map((current,i)=>i===index?{...current,body:e.target.value}:current))} /></label>
-              <button type="button" className="bac-remove-announcement" onClick={()=>updateMarketing('announcements',marketing.announcements.filter((_,i)=>i!==index))}>הסרת העדכון</button>
+              <button type="button" className="bac-remove-announcement" onClick={()=>removeMarketingAnnouncement(index)}>הסרת העדכון</button>
             </div>)}
-            {marketing.announcements.length<5&&<button type="button" className="bac-add-announcement" onClick={()=>updateMarketing('announcements',[...marketing.announcements,{title:'',body:''}])}>+ הוספת עדכון ({marketing.announcements.length}/5)</button>}
+            {marketing.announcements.length<5&&<button type="button" className="bac-add-announcement" onClick={addMarketingAnnouncement}>+ הוספת עדכון ({marketing.announcements.length}/5)</button>}
           </div>
           <button type="submit" disabled={saving} className="bac-primary">{saving?'שומר…':'שמירת העמוד השיווקי'}</button>
         </form>
