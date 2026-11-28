@@ -34,8 +34,8 @@ export default function StorefrontLanguageProvider({
 
   useEffect(() => {
     const stored = getStoredStorefrontLanguage(slug);
-    if (stored) setLanguageState(stored);
-  }, [slug]);
+    setLanguageState(stored ?? normalizeStorefrontLanguage(businessDefaultLanguage));
+  }, [slug, businessDefaultLanguage]);
 
   const setLanguage = (next: StorefrontLanguage) => {
     setLanguageState(next);
