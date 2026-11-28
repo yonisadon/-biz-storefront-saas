@@ -15,8 +15,23 @@ import { hashPushCapability, isSupportedPushEndpoint, type BrowserPushSubscripti
 import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability, savePushSubscription } from '../pushService';
 import { publicWaitlistRoutes } from './waitlist';
 
-const DEFAULT_WA_INTRO = 'שלום, אשמח לקבל פרטים נוספים לגבי המוצרים או השירותים הבאים:';
-const DEFAULT_QUOTE_LABEL = 'להצעת מחיר';
+type StorefrontLanguage = 'he' | 'en' | 'ru';
+function storefrontLanguage(value: unknown): StorefrontLanguage {
+  return value === 'en' || value === 'ru' ? value : 'he';
+}
+function defaultWhatsappIntro(language: StorefrontLanguage, serviceOnly = false): string {
+  if (serviceOnly) {
+    return language === 'he' ? 'שלום, אשמח לקבל פרטים נוספים לגבי השירות:'
+      : language === 'ru' ? 'Здравствуйте, я хотел(а) бы получить дополнительную информацию об этой услуге:'
+      : 'Hello, I would like more information about this service:';
+  }
+  return language === 'he' ? 'שלום, אשמח לקבל פרטים נוספים לגבי המוצרים או השירותים הבאים:'
+    : language === 'ru' ? 'Здравствуйте, я хотел(а) бы получить дополнительную информацию о следующих товарах или услугах:'
+    : 'Hello, I would like more information about the following products or services:';
+}
+function defaultQuoteLabel(language: StorefrontLanguage): string {
+  return language === 'he' ? 'להצעת מחיר' : language === 'ru' ? 'Цена по запросу' : 'Price on request';
+}
 
 const PUBLIC_CATALOG_PAGE_SIZE = 12;
 async function loadPublicCatalog(db: pg.PoolClient, kind: 'product' | 'service' | null, limit: number | null, offset = 0, search = '') {
@@ -60,6 +75,7 @@ async function buildPublicPayload(db: pg.PoolClient) {
   const biz = await loadBusiness(db);
   const cfg = biz.config ?? {};
   const flow = cfg.order_flow ?? {};
+  const language = storefrontLanguage(cfg.storefront_language);
   // Missing flags preserve legacy behavior for existing businesses.
   const hours = cfg.opening_hours ?? {};
 
@@ -98,7 +114,7 @@ async function buildPublicPayload(db: pg.PoolClient) {
       name: biz.name, slug: biz.slug, phone: biz.phone,
       whatsapp_number: biz.whatsapp_number, email: biz.email,
       locale: biz.locale, timezone: biz.timezone,
-      storefront_language: ['he', 'en', 'ru'].includes(cfg.storefront_language) ? cfg.storefront_language : 'he',
+      storefront_language: language,
     },
     about: biz.about_text,                       // null => component hidden
     branding: cfg.branding ?? {},
@@ -113,7 +129,7 @@ async function buildPublicPayload(db: pg.PoolClient) {
       whatsapp_enabled: contactOptions.products.whatsapp_enabled || contactOptions.services.whatsapp_enabled,
       site_inquiry_enabled: contactOptions.products.crm_enabled,
       // The same seller-defined opening is used for general contact and order messages.
-      whatsapp_intro: String(flow.whatsapp_intro ?? '').trim() || DEFAULT_WA_INTRO,
+      whatsapp_intro: String(flow.whatsapp_intro ?? '').trim() || defaultWhatsappIntro(language),
     },
     opening_hours: {
       days: hours.days ?? null,
@@ -121,7 +137,7 @@ async function buildPublicPayload(db: pg.PoolClient) {
       show_out_of_hours_banner: hours.out_of_hours_banner?.enabled !== false && openNow === false,
       banner_message: hours.out_of_hours_banner?.message ?? null,
     },
-    catalog: { quote_label: cfg.catalog?.quote_label ?? DEFAULT_QUOTE_LABEL, products, services },
+    catalog: { quote_label: cfg.catalog?.quote_label ?? defaultQuoteLabel(language), products, services },
     gallery,                                      // [] => component hidden
     sections: { about: !!biz.about_text, gallery: gallery.length > 0 },
     og: {
@@ -707,7 +723,8 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           } else if (body.route === 'site') {
             out.success_message = 'הפנייה נשלחה בהצלחה, נחזור אליך בהקדם.';
           } else {
-            const quoteLabel = biz.config?.catalog?.quote_label ?? DEFAULT_QUOTE_LABEL;
+            const language = storefrontLanguage(biz.config?.storefront_language);
+            const quoteLabel = biz.config?.catalog?.quote_label ?? defaultQuoteLabel(language);
             const itemsText = found.map((item) => {
               const quantity = qty.get(item.id)!;
               const price = item.price_agorot === null ? quoteLabel : ils(item.price_agorot * quantity);
@@ -715,7 +732,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               return `• ${item.name} × ${quantity}${duration} — ${price}`;
             }).join('\n');
             const totalText = estimated === null ? quoteLabel : hasQuote ? `${ils(estimated)} + ${quoteLabel}` : ils(estimated);
-            const intro = String(flow.whatsapp_intro ?? '').trim() || (domain === 'services' ? 'שלום, אשמח לקבל פרטים נוספים לגבי השירות:' : DEFAULT_WA_INTRO);
+            const intro = String(flow.whatsapp_intro ?? '').trim() || defaultWhatsappIntro(language, domain === 'services');
             const messageLines = [intro, '', domain === 'services' ? 'שירותים שנבחרו:' : 'פריטים שנבחרו:', itemsText || '-'];
             if (body.customer_name) messageLines.push(`שם: ${body.customer_name}`);
             if (body.customer_phone) messageLines.push(`טלפון: ${toLocalPhone(body.customer_phone)}`);
