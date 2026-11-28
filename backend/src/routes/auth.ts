@@ -36,6 +36,7 @@ const OwnerBusinessInput = z.object({
   name: z.string().trim().min(2).max(120),
   slug: z.string().trim().toLowerCase().min(2).max(63).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
   whatsapp_number: z.string().trim().max(40).optional(),
+  storefront_language: z.enum(['he', 'en', 'ru']).default('he'),
 }).strict();
 const ManagementLinkAssociationInput = z.object({ management_url: z.string().url().max(2000) }).strict();
 const ClaimBusinessInput = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/) }).strict();
@@ -145,7 +146,7 @@ async function currentUser(req: FastifyRequest): Promise<any | null> {
   const token = cookieValue(req);
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const result = await registry().query(
-    `SELECT u.id, u.email, u.phone, u.role, u.email_verified_at, u.created_at,
+    `SELECT u.id, u.email, u.phone, u.role, u.email_verified_at, u.created_at, u.preferred_language,
             b.id AS business_id, b.name AS business_name, b.slug AS business_slug, b.status AS business_status,
             s.status AS subscription_status, s.trial_ends_at, s.current_period_ends_at,
             (SELECT dr.status FROM public.business_deletion_requests dr WHERE dr.tenant_id = b.id ORDER BY dr.requested_at DESC LIMIT 1) AS deletion_request_status
@@ -344,6 +345,17 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, 'not_authenticated');
     return { user };
+  });
+
+  app.put('/language', async (req) => {
+    const user = await currentUser(req);
+    if (!user) throw new HttpError(401, 'not_authenticated');
+    const input = z.object({ language: z.enum(['he', 'en', 'ru']) }).strict().parse(req.body);
+    await registry().query(
+      'UPDATE public.platform_users SET preferred_language = $2, updated_at = now() WHERE id = $1',
+      [user.id, input.language],
+    );
+    return { language: input.language };
   });
 
   app.get('/consents', async (req) => {
