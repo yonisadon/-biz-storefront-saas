@@ -40,12 +40,12 @@ const LABELS = {
 export default function PlatformLegalContent() {
   const { language } = usePlatformLanguage();
   const [state, setState] = useState<{ loading: boolean; available: boolean; version: string | null; documents: Record<LegalDocumentKey, LegalDocument> | null }>({
-    loading: true, available: language === 'he', version: null, documents: null,
+    loading: true, available: false, version: null, documents: null,
   });
 
   useEffect(() => {
     let active = true;
-    setState({ loading: true, available: language === 'he', version: null, documents: null });
+    setState({ loading: true, available: false, version: null, documents: null });
     fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store' })
       .then(async response => {
         if (!response.ok) throw new Error('legal_content_unavailable');
@@ -62,8 +62,8 @@ export default function PlatformLegalContent() {
       .catch(() => {
         if (active) setState({
           loading: false,
-          available: language === 'he',
-          version: language === 'he' ? '2026-11-18-v1' : null,
+          available: false,
+          version: null,
           documents: null,
         });
       });
