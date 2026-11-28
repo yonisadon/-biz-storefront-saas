@@ -144,6 +144,42 @@ const PlatformMarketingContentInput = z.object({
   message: 'A published demo business requires a verified business slug.',
 });
 
+const PlatformLegalDocumentTextInput = z.object({
+  title: z.string().trim().max(180),
+  body: z.string().max(30000),
+}).strict();
+
+const PlatformLegalContentInput = z.object({
+  version: z.object({
+    he: z.string().trim().max(64),
+    en: z.string().trim().max(64),
+    ru: z.string().trim().max(64),
+  }).strict(),
+  published: z.object({
+    he: z.boolean(),
+    en: z.boolean(),
+    ru: z.boolean(),
+  }).strict(),
+  documents: z.object({
+    terms_of_use: z.object({ he: PlatformLegalDocumentTextInput, en: PlatformLegalDocumentTextInput, ru: PlatformLegalDocumentTextInput }).strict(),
+    privacy_policy: z.object({ he: PlatformLegalDocumentTextInput, en: PlatformLegalDocumentTextInput, ru: PlatformLegalDocumentTextInput }).strict(),
+    accessibility_statement: z.object({ he: PlatformLegalDocumentTextInput, en: PlatformLegalDocumentTextInput, ru: PlatformLegalDocumentTextInput }).strict(),
+  }).strict(),
+}).strict().superRefine((value, ctx) => {
+  for (const language of ['he', 'en', 'ru'] as const) {
+    if (!value.published[language]) continue;
+    if (!value.version[language]) {
+      ctx.addIssue({ code: 'custom', path: ['version', language], message: 'A published legal language requires a version.' });
+    }
+    for (const document of ['terms_of_use', 'privacy_policy', 'accessibility_statement'] as const) {
+      const text = value.documents[document][language];
+      if (!text.title.trim() || !text.body.trim()) {
+        ctx.addIssue({ code: 'custom', path: ['documents', document, language], message: 'A published legal language requires every document.' });
+      }
+    }
+  }
+});
+
 const PlatformMessageTranslationInput = z.object({
   title: z.string().trim().max(160),
   body: z.string().trim().max(5000),
@@ -1330,7 +1366,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   // ---- Platform-owned marketing content and owner communications ----
   app.get('/platform-content/:key', async (req) => {
     const key = String((req.params as { key: string }).key);
-    if (key !== 'marketing_page') throw new HttpError(404, 'platform_content_not_found');
+    if (!['marketing_page', 'legal_documents'].includes(key)) throw new HttpError(404, 'platform_content_not_found');
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'admin_not_configured');
     let registry: pg.Client | undefined;
     try {
@@ -1349,8 +1385,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   app.put('/platform-content/:key', async (req) => {
     const key = String((req.params as { key: string }).key);
-    if (key !== 'marketing_page') throw new HttpError(404, 'platform_content_not_found');
-    const content = PlatformMarketingContentInput.parse(req.body);
+    if (!['marketing_page', 'legal_documents'].includes(key)) throw new HttpError(404, 'platform_content_not_found');
+    const content = key === 'marketing_page' ? PlatformMarketingContentInput.parse(req.body) : PlatformLegalContentInput.parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'admin_not_configured');
     let registry: pg.Client | undefined;
     try {
