@@ -305,10 +305,6 @@ export default function AccountDashboard() {
       </header>
       {error&&<p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {message&&<p role="status" className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
-      {dashboardContent&&(dashboardContent.welcomeTitle||dashboardContent.welcomeMessage)&&<section className="mb-5 rounded-2xl border border-indigo-100 bg-white p-5 shadow-sm sm:p-6">
-        {dashboardContent.welcomeTitle&&<h2 className="font-bold">{dashboardContent.welcomeTitle}</h2>}
-        {dashboardContent.welcomeMessage&&<p className="mt-2 whitespace-pre-line text-sm leading-7 text-slate-600">{dashboardContent.welcomeMessage}</p>}
-      </section>}
       {notifications.length>0&&<section aria-labelledby="platform-notifications-title" className="mb-5 rounded-2xl border border-indigo-100 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="platform-notifications-title" className="font-bold">{t('updatesFromBtime')}</h2>
