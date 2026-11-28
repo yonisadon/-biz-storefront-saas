@@ -26,10 +26,23 @@ type MessageRecipient = {
   delivered_at: string | null; opened_at: string | null; in_app_read_at: string | null;
 };
 type Message = {
-  id: string; title: string; body: string; channel: string; category: string; status: string;
+  id: string; title: string; body: string; source_language?: 'he' | 'en' | 'ru';
+  translations?: Record<'he' | 'en' | 'ru', { title: string; body: string }>;
+  channel: string; category: string; status: string;
   created_at: string; recipient_count: number; email_accepted_count: number; email_failed_count: number;
   email_skipped_count: number; email_delivered_count: number; email_opened_count: number; in_app_read_count: number;
   recipients: MessageRecipient[];
+};
+type MessageLanguage = 'he' | 'en' | 'ru';
+type MessageTranslation = { title: string; body: string };
+type MessageTranslations = Record<MessageLanguage, MessageTranslation>;
+const EMPTY_MESSAGE_TRANSLATIONS: MessageTranslations = {
+  he: { title: '', body: '' },
+  en: { title: '', body: '' },
+  ru: { title: '', body: '' },
+};
+const MESSAGE_LANGUAGE_LABELS: Record<MessageLanguage, string> = {
+  he: 'עברית', en: 'English', ru: 'Русский',
 };
 
 const DEFAULT_MARKETING: MarketingContent = {
@@ -85,8 +98,8 @@ export default function PlatformAdminContent() {
   const [owner, setOwner] = useState<OwnerContent>(DEFAULT_OWNER);
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [history, setHistory] = useState<Message[]>([]);
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
+  const [translations, setTranslations] = useState<MessageTranslations>(EMPTY_MESSAGE_TRANSLATIONS);
+  const [sourceLanguage, setSourceLanguage] = useState<MessageLanguage>('he');
   const [channel, setChannel] = useState<'in_app' | 'email' | 'both'>('in_app');
   const [category, setCategory] = useState<'service' | 'marketing'>('service');
   const [audience, setAudience] = useState<'all' | 'selected'>('all');
@@ -136,8 +149,8 @@ export default function PlatformAdminContent() {
       setBusinesses([]);
       setHistory([]);
       setSelectedIds([]);
-      setTitle('');
-      setBody('');
+      setTranslations(EMPTY_MESSAGE_TRANSLATIONS);
+      setSourceLanguage('he');
       setRequestKey('');
     };
     const endSession = () => {
@@ -166,6 +179,13 @@ export default function PlatformAdminContent() {
 
   function updateMarketing<K extends keyof MarketingContent>(key: K, value: MarketingContent[K]) {
     setMarketing(current => ({ ...current, [key]: value }));
+  }
+
+  function updateMessageTranslation(language: MessageLanguage, field: keyof MessageTranslation, value: string) {
+    setTranslations(current => ({
+      ...current,
+      [language]: { ...current[language], [field]: value },
+    }));
   }
 
   async function uploadImage(event: ChangeEvent<HTMLInputElement>, target: 'hero' | 'screenshot') {
@@ -218,6 +238,12 @@ export default function PlatformAdminContent() {
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const sourceTitle = translations[sourceLanguage].title.trim();
+    const sourceBody = translations[sourceLanguage].body.trim();
+    if (!sourceTitle || !sourceBody) {
+      setError('יש למלא כותרת ותוכן בשפת המקור שנבחרה.');
+      return;
+    }
     const recipients = audience === 'all' ? businesses.filter(item => Boolean(item.owner_email)).length : selectedIds.length;
     if (!recipients) { setError('יש לבחור לפחות עסק אחד.'); return; }
     const channelLabel = channel === 'in_app' ? 'הודעה בתוך המערכת' : channel === 'email' ? 'דוא״ל' : 'הודעה ודוא״ל';
@@ -229,7 +255,7 @@ export default function PlatformAdminContent() {
       const response = await fetch('/api/admin/messages', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          requestKey: key, title, body, channel, category,
+          requestKey: key, title: sourceTitle, body: sourceBody, sourceLanguage, translations, channel, category,
           audience: audience === 'all' ? { type: 'all' } : { type: 'selected', businessIds: selectedIds },
         }),
         cache: 'no-store',
@@ -237,7 +263,7 @@ export default function PlatformAdminContent() {
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(errorMessage(data, 'שליחת ההודעה נכשלה.'));
       setMessage('ההודעה נוצרה. נמענים: ' + data.recipient_count + '. דוא״ל שהתקבל אצל הספק: ' + data.email_accepted_count + ', כשלונות: ' + data.email_failed_count + '. קבלה אצל הספק אינה אישור מסירה או פתיחה.');
-      setTitle(''); setBody(''); setRequestKey(''); setSelectedIds([]);
+      setTranslations(EMPTY_MESSAGE_TRANSLATIONS); setSourceLanguage('he'); setRequestKey(''); setSelectedIds([]);
       await loadData();
     } catch (err) { setError(err instanceof Error ? err.message : 'שליחת ההודעה נכשלה.'); }
     finally { setSaving(false); }
@@ -304,8 +330,19 @@ export default function PlatformAdminContent() {
       <section className="bac-section">
         <div className="bac-section-heading"><div><span>03 / COMMUNICATION</span><h2>שליחת הודעה לבעלי עסקים</h2><p>הודעות בתוך המערכת, דוא״ל דרך Brevo או שניהם. SMS אינו נשלח.</p></div></div>
         <form onSubmit={sendMessage} className="bac-form">
-          <label>כותרת ההודעה<input required maxLength={160} value={title} onChange={e=>setTitle(e.target.value)} /></label>
-          <label>תוכן ההודעה<textarea required rows={5} maxLength={5000} value={body} onChange={e=>setBody(e.target.value)} /></label>
+          <label>שפת המקור של ההודעה
+            <select value={sourceLanguage} onChange={e=>setSourceLanguage(e.target.value as MessageLanguage)}>
+              <option value="he">עברית</option><option value="en">English</option><option value="ru">Русский</option>
+            </select>
+          </label>
+          <p className="bac-note">מלא כותרת ותוכן בשפת המקור. אפשר להוסיף גרסאות בשפות האחרות; אם חסרה גרסה, בעל העסק יקבל את נוסח המקור. אין תרגום אוטומטי.</p>
+          {(['he', 'en', 'ru'] as MessageLanguage[]).map(language => (
+            <fieldset className="bac-audience" key={language}>
+              <legend>{MESSAGE_LANGUAGE_LABELS[language]}{language === sourceLanguage ? ' · שפת מקור' : ''}</legend>
+              <label>כותרת<input maxLength={160} value={translations[language].title} onChange={e=>updateMessageTranslation(language,'title',e.target.value)} /></label>
+              <label>תוכן<textarea rows={4} maxLength={5000} value={translations[language].body} onChange={e=>updateMessageTranslation(language,'body',e.target.value)} /></label>
+            </fieldset>
+          ))}
           <div className="bac-two-col">
             <label>ערוץ שליחה<select value={channel} onChange={e=>setChannel(e.target.value as typeof channel)}><option value="in_app">הודעה בתוך המערכת</option><option value="email">דוא״ל</option><option value="both">הודעה + דוא״ל</option></select></label>
             <label>סוג הודעה<select value={category} onChange={e=>setCategory(e.target.value as typeof category)}><option value="service">הודעת שירות/תפעול</option><option value="marketing">הודעה שיווקית</option></select></label>
@@ -316,7 +353,7 @@ export default function PlatformAdminContent() {
             <label className="bac-check"><input type="radio" name="audience" checked={audience==='selected'} onChange={()=>setAudience('selected')} /> בחירת עסקים</label>
             {audience==='selected'&&<div className="bac-business-picker">{businesses.map(item=><label key={item.id} className="bac-check"><input type="checkbox" disabled={!item.owner_email} checked={selectedIds.includes(item.id)} onChange={e=>setSelectedIds(current=>e.target.checked?[...current,item.id]:current.filter(id=>id!==item.id))} /><span>{item.name} <small>/biz/{item.slug}{item.owner_email ? "" : " · ללא חשבון בעלים משויך"}</small></span></label>)}</div>}
           </fieldset>
-          <button type="submit" disabled={saving||!title.trim()||!body.trim()||(audience==='selected'&&!selectedIds.length)} className="bac-primary">{saving?'שולח…':'בדיקה ואישור שליחה'}</button>
+          <button type="submit" disabled={saving||!translations[sourceLanguage].title.trim()||!translations[sourceLanguage].body.trim()||(audience==='selected'&&!selectedIds.length)} className="bac-primary">{saving?'שולח…':'בדיקה ואישור שליחה'}</button>
         </form>
       </section>
 
