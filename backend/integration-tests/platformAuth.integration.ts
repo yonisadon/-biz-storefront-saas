@@ -735,6 +735,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         termsAccepted: true,
         privacyAccepted: true,
         consentVersion: '2026-11-18-v1',
+        preferredLanguage: 'ru',
         marketingEmail: false,
         marketingSms: false,
       },
@@ -752,6 +753,9 @@ test('platform account lifecycle and independent marketing consents', async () =
       "UPDATE public.platform_users SET role = 'super_admin' WHERE email = $1",
       [superAdminEmail],
     );
+    const superAdminMe = await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: superAdminCookie } });
+    assert.equal(superAdminMe.statusCode, 200);
+    assert.equal(superAdminMe.json().user.preferred_language, 'ru', 'registration must persist the selected interface language independently of the consent locale');
     const superAdminAccess = await app.inject({
       method: 'GET',
       url: '/api/admin/overview',
