@@ -23,6 +23,7 @@ const RegisterInput = z.object({
   privacyAccepted: z.literal(true),
   consentLocale: z.enum(['he', 'en', 'ru']).default('he'),
   consentVersion: z.string().trim().min(1).max(64),
+  preferredLanguage: z.enum(['he', 'en', 'ru']).default('he'),
   marketingEmail: z.boolean().default(false),
   marketingSms: z.boolean().default(false),
 }).strict();
@@ -243,8 +244,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       await client.query('BEGIN');
       const role = 'owner';
       const inserted = await client.query(
-        'INSERT INTO public.platform_users (email, phone, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id',
-        [email, phone, passwordHash(input.password), role],
+        'INSERT INTO public.platform_users (email, phone, password_hash, role, preferred_language) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+        [email, phone, passwordHash(input.password), role, input.preferredLanguage],
       );
       const userId = inserted.rows[0].id as string;
       const consentVersion = legalDocuments.version;
