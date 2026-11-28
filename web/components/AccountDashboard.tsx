@@ -7,7 +7,6 @@ import Link from 'next/link';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
 type PlatformNotification = { id: string; title: string; body: string; created_at: string; in_app_read_at: string | null };
-type OwnerDashboardContent = { welcomeTitle?: string; welcomeMessage?: string };
 
 type AccountUser = {
   id: string;
@@ -53,7 +52,6 @@ export default function AccountDashboard() {
   const { t, language } = usePlatformLanguage();
   const [user,setUser]=useState<AccountUser|null>(null);
   const [notifications,setNotifications]=useState<PlatformNotification[]>([]);
-  const [dashboardContent,setDashboardContent]=useState<OwnerDashboardContent|null>(null);
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
@@ -97,11 +95,6 @@ export default function AccountDashboard() {
     if(notificationResponse?.ok){
       const notificationData=await notificationResponse.json().catch(()=>null);
       setNotifications((notificationData?.notifications??[]) as PlatformNotification[]);
-    }
-    const dashboardResponse=await fetch('/api/auth/platform-content',{cache:'no-store',credentials:'same-origin'}).catch(()=>null);
-    if(dashboardResponse?.ok){
-      const dashboardData=await dashboardResponse.json().catch(()=>null);
-      setDashboardContent(dashboardData?.content??null);
     }
     const consentResponse=await fetch('/api/auth/consents',{cache:'no-store',credentials:'same-origin'});
     const consentData=await consentResponse.json().catch(()=>null);
