@@ -88,7 +88,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
       const response = await fetch(`/api/auth/${isRegister ? 'register' : 'login'}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password, ...(isRegister ? { phone, termsAccepted: legalAccepted, privacyAccepted: legalAccepted, consentLocale: language, consentVersion: legalDocumentsVersion, marketingEmail, marketingSms } : {}) }),
+        body: JSON.stringify({ email, password, ...(isRegister ? { phone, termsAccepted: legalAccepted, privacyAccepted: legalAccepted, consentLocale: language, consentVersion: legalDocumentsVersion, preferredLanguage: language, marketingEmail, marketingSms } : {}) }),
         cache: 'no-store',
       });
       const data = await response.json().catch(() => null);
