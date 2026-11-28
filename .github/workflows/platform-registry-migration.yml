@@ -13,6 +13,7 @@ on:
       - 'backend/migrations/006_platform_channel_entitlements.sql'
       - 'backend/migrations/007_platform_push_retention.sql'
       - 'backend/migrations/008_platform_language_preferences.sql'
+      - 'backend/migrations/009_platform_message_localization.sql'
       - 'backend/migrations/tenant-013-web-push.sql'
       - 'backend/migrations/tenant-schema.sql'
       - 'backend/src/pushCrypto.ts'
@@ -115,6 +116,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/008_platform_language_preferences.sql
+      - name: Apply localized platform messages migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/009_platform_message_localization.sql
+      - name: Re-run localized platform messages migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/009_platform_message_localization.sql
       - name: Create a new unfinished business before migration rerun
         env:
           PGPASSWORD: postgres
