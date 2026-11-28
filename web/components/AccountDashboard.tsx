@@ -70,7 +70,6 @@ export default function AccountDashboard() {
   function clearAccountState() {
     setUser(null);
     setNotifications([]);
-    setDashboardContent(null);
     setConsentsLoaded(false);
     setManagementUrl('');
     setLegacyManagementUrl('');
