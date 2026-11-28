@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { sameOriginManagementPath } from '@/lib/managementUrl';
@@ -41,6 +41,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [legalAccepted, setLegalAccepted] = useState(false);
+  const [legalDocumentsAvailable, setLegalDocumentsAvailable] = useState(language === 'he');
   const [marketingEmail, setMarketingEmail] = useState(false);
   const [marketingSms, setMarketingSms] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -48,17 +49,37 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (!isRegister) return;
+    let active = true;
+    if (language === 'he') setLegalDocumentsAvailable(true);
+    else setLegalDocumentsAvailable(false);
+    fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store' })
+      .then(async response => response.ok ? response.json() : null)
+      .then(data => {
+        if (active) setLegalDocumentsAvailable(data?.available === true);
+      })
+      .catch(() => {
+        if (active && language === 'he') setLegalDocumentsAvailable(true);
+      });
+    return () => { active = false; };
+  }, [isRegister, language]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage('');
     setError('');
     if (isRegister && password !== confirmPassword) { setError(t('passwordMismatch')); return; }
+    if (isRegister && !legalDocumentsAvailable) {
+      setError(language === 'en' ? 'The legal documents for this language have not been published yet. Please switch to Hebrew or try again later.' : 'Юридические документы на выбранном языке ещё не опубликованы. Переключите язык на иврит или попробуйте позже.');
+      return;
+    }
     setLoading(true);
     try {
       const response = await fetch(`/api/auth/${isRegister ? 'register' : 'login'}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password, ...(isRegister ? { phone, termsAccepted: legalAccepted, privacyAccepted: legalAccepted, consentLocale: 'he', marketingEmail, marketingSms } : {}) }),
+        body: JSON.stringify({ email, password, ...(isRegister ? { phone, termsAccepted: legalAccepted, privacyAccepted: legalAccepted, consentLocale: language, marketingEmail, marketingSms } : {}) }),
         cache: 'no-store',
       });
       const data = await response.json().catch(() => null);
@@ -185,13 +206,13 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
               onChange={setConfirmPassword} autoComplete="new-password" minLength={10} />
             <p className="mt-1 text-xs text-slate-500">{t('passwordHint')}</p>
             <div className="space-y-3 rounded-xl border border-slate-200 p-3 text-sm">
-              {language !== 'he' && <p className="rounded-lg bg-amber-50 p-2 text-xs leading-5 text-amber-900">
+              {language !== 'he' && !legalDocumentsAvailable && <p className="rounded-lg bg-amber-50 p-2 text-xs leading-5 text-amber-900">
                 {language === 'en'
-                  ? 'BTime legal documents are currently available in Hebrew only. The consent recorded below refers to the Hebrew documents.'
-                  : 'Юридические документы BTime пока доступны только на иврите. Согласие ниже относится к документам на иврите.'}
+                  ? 'BTime legal documents have not yet been published in this language. Registration is unavailable until an approved translation is published.'
+                  : 'Юридические документы BTime ещё не опубликованы на этом языке. Регистрация будет доступна после публикации утверждённого перевода.'}
               </p>}
               <label className="flex items-start gap-2">
-                <input type="checkbox" required checked={legalAccepted} onChange={e=>setLegalAccepted(e.target.checked)} className="mt-1 h-4 w-4" />
+                <input type="checkbox" required checked={legalAccepted} disabled={!legalDocumentsAvailable} onChange={e=>setLegalAccepted(e.target.checked)} className="mt-1 h-4 w-4" />
                 <span>{t('termsIntro')} <Link href={`/platform-legal?returnTo=${legalReturnTo}#terms_of_use`} target="_blank" className="font-semibold text-blue-700 underline">{t('terms')}</Link> {t('and')} <Link href={`/platform-legal?returnTo=${legalReturnTo}#privacy_policy`} target="_blank" className="font-semibold text-blue-700 underline">{t('privacy')}</Link> {t('ofBtime')}</span>
               </label>
               <div className="border-t border-slate-200 pt-3">
