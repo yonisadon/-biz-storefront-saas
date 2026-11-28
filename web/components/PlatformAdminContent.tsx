@@ -242,7 +242,50 @@ export default function PlatformAdminContent() {
   }, []);
 
   function updateMarketing<K extends keyof MarketingContent>(key: K, value: MarketingContent[K]) {
-    setMarketing(current => ({ ...current, [key]: value }));
+    setMarketing(current => {
+      const he = { ...current.translations.he };
+      if (key === 'heroEyebrow') he.heroEyebrow = value as string;
+      if (key === 'heroTitle') he.heroTitle = value as string;
+      if (key === 'heroDescription') he.heroDescription = value as string;
+      if (key === 'announcements') he.announcements = value as Array<{ title: string; body: string }>;
+      if (key === 'demoBusinessTitle') he.demoBusinessTitle = value as string;
+      if (key === 'demoBusinessDescription') he.demoBusinessDescription = value as string;
+      return { ...current, [key]: value, translations: { ...current.translations, he } };
+    });
+  }
+
+  function updateMarketingTranslation<K extends keyof MarketingTranslation>(
+    language: Exclude<ContentLanguage, 'he'>,
+    key: K,
+    value: MarketingTranslation[K],
+  ) {
+    setMarketing(current => ({
+      ...current,
+      translations: {
+        ...current.translations,
+        [language]: { ...current.translations[language], [key]: value },
+      },
+    }));
+  }
+
+  function updateMarketingAnnouncement(
+    language: Exclude<ContentLanguage, 'he'>,
+    index: number,
+    field: 'title' | 'body',
+    value: string,
+  ) {
+    setMarketing(current => {
+      const announcements = [...current.translations[language].announcements];
+      while (announcements.length <= index) announcements.push({ title: '', body: '' });
+      announcements[index] = { ...announcements[index], [field]: value };
+      return {
+        ...current,
+        translations: {
+          ...current.translations,
+          [language]: { ...current.translations[language], announcements },
+        },
+      };
+    });
   }
 
   function updateMessageTranslation(language: MessageLanguage, field: keyof MessageTranslation, value: string) {
@@ -355,6 +398,23 @@ export default function PlatformAdminContent() {
           <label>כותרת קטנה מעל הכותרת הראשית<input value={marketing.heroEyebrow} maxLength={100} onChange={e=>updateMarketing('heroEyebrow',e.target.value)} /></label>
           <label>כותרת ראשית<textarea required rows={2} maxLength={180} value={marketing.heroTitle} onChange={e=>updateMarketing('heroTitle',e.target.value)} /></label>
           <label>תיאור ראשי<textarea required rows={3} maxLength={700} value={marketing.heroDescription} onChange={e=>updateMarketing('heroDescription',e.target.value)} /></label>
+          {(['en', 'ru'] as const).map(language => (
+            <fieldset className="bac-audience" key={language}>
+              <legend>{MESSAGE_LANGUAGE_LABELS[language]} · תרגום העמוד</legend>
+              <label>כותרת קטנה מעל הכותרת הראשית<input maxLength={100} value={marketing.translations[language].heroEyebrow} onChange={e=>updateMarketingTranslation(language,'heroEyebrow',e.target.value)} /></label>
+              <label>כותרת ראשית<textarea rows={2} maxLength={180} value={marketing.translations[language].heroTitle} onChange={e=>updateMarketingTranslation(language,'heroTitle',e.target.value)} /></label>
+              <label>תיאור ראשי<textarea rows={3} maxLength={700} value={marketing.translations[language].heroDescription} onChange={e=>updateMarketingTranslation(language,'heroDescription',e.target.value)} /></label>
+              {marketing.announcements.map((item,index) => (
+                <div key={index}>
+                  <label>כותרת עדכון {index+1}<input maxLength={100} value={marketing.translations[language].announcements[index]?.title ?? ''} onChange={e=>updateMarketingAnnouncement(language,index,'title',e.target.value)} /></label>
+                  <label>תוכן עדכון {index+1}<textarea rows={2} maxLength={500} value={marketing.translations[language].announcements[index]?.body ?? ''} onChange={e=>updateMarketingAnnouncement(language,index,'body',e.target.value)} /></label>
+                </div>
+              ))}
+              <label>כותרת עסק לדוגמה<input maxLength={100} value={marketing.translations[language].demoBusinessTitle} onChange={e=>updateMarketingTranslation(language,'demoBusinessTitle',e.target.value)} /></label>
+              <label>תיאור עסק לדוגמה<textarea rows={2} maxLength={300} value={marketing.translations[language].demoBusinessDescription} onChange={e=>updateMarketingTranslation(language,'demoBusinessDescription',e.target.value)} /></label>
+              <p className="bac-note">שדות ריקים יוצגו בשפת המקור בעברית עד להשלמת התרגום.</p>
+            </fieldset>
+          ))}
           <div className="bac-media-field">
             <div><b>תמונה ראשית (אופציונלי)</b><p>JPEG, PNG או WebP עד 8MB. התמונה תעבור אופטימיזציה ותישמר כ-JPEG.</p></div>
             {marketing.heroImageUrl&&<div className="bac-image-preview"><Image src={marketing.heroImageUrl} alt="תמונה ראשית נוכחית" width={560} height={360} unoptimized /><button type="button" onClick={()=>updateMarketing('heroImageUrl',null)}>הסרת תמונה</button></div>}
