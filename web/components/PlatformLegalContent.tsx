@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import PlatformLegalBackLink from '@/components/PlatformLegalBackLink';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
-import { PLATFORM_LEGAL_SECTIONS } from '@/lib/platformLegalDefaults';
 
 type LegalDocumentKey = 'terms_of_use' | 'privacy_policy' | 'accessibility_statement';
 type LegalDocument = { title: string; body: string };
@@ -16,21 +15,21 @@ type LegalResponse = {
 const LABELS = {
   he: {
     pageTitle: 'תנאי שימוש, פרטיות ונגישות',
-    draft: 'טיוטת מסמכי הפלטפורמה. יש להשלים אימות ספקים, תקופות שמירה וסקירה משפטית לפני פרסום מחייב.',
+    draft: 'מסמכי BTime בשפה שנבחרה. גרסת המסמכים מוצגת בראש העמוד.',
     updated: 'גרסת מסמכים',
     unavailable: 'המסמכים המשפטיים בשפה זו עדיין לא אושרו ופורסמו. ניתן לעבור לעברית כדי לעיין בנוסח הזמין.',
     loading: 'טוען מסמכים…',
   },
   en: {
     pageTitle: 'Terms, privacy and accessibility',
-    draft: 'Draft platform documents. Provider details, retention periods and legal review must be completed before binding publication.',
+    draft: 'BTime platform documents in the selected language. The document version is shown above.',
     updated: 'Document version',
     unavailable: 'The legal documents in this language have not yet been approved and published. Switch to Hebrew to read the currently available version.',
     loading: 'Loading documents…',
   },
   ru: {
     pageTitle: 'Условия использования, конфиденциальность и доступность',
-    draft: 'Проект документов платформы. Перед публикацией необходимо проверить поставщиков, сроки хранения данных и провести юридическую проверку.',
+    draft: 'Документы платформы BTime на выбранном языке. Версия документов указана выше.',
     updated: 'Версия документов',
     unavailable: 'Юридические документы на этом языке ещё не утверждены и не опубликованы. Переключитесь на иврит, чтобы ознакомиться с доступной версией.',
     loading: 'Загрузка документов…',
@@ -77,9 +76,7 @@ export default function PlatformLegalContent() {
         title: state.documents![id].title,
         paragraphs: state.documents![id].body.split(/\n\s*\n/).filter(Boolean),
       }))
-    : language === 'he' && state.available
-      ? PLATFORM_LEGAL_SECTIONS
-      : [];
+    : [];
 
   return (
     <main dir={language === 'he' ? 'rtl' : 'ltr'} lang={language} className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900">
