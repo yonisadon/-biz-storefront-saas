@@ -144,21 +144,6 @@ const PlatformMarketingContentInput = z.object({
   message: 'A published demo business requires a verified business slug.',
 });
 
-const OwnerDashboardTranslationInput = z.object({
-  welcomeTitle: z.string().trim().max(120),
-  welcomeMessage: z.string().trim().max(500),
-}).strict();
-
-const OwnerDashboardContentInput = z.object({
-  welcomeTitle: z.string().trim().max(120),
-  welcomeMessage: z.string().trim().max(500),
-  translations: z.object({
-    he: OwnerDashboardTranslationInput,
-    en: OwnerDashboardTranslationInput,
-    ru: OwnerDashboardTranslationInput,
-  }).strict().optional(),
-}).strict();
-
 const PlatformMessageTranslationInput = z.object({
   title: z.string().trim().max(160),
   body: z.string().trim().max(5000),
@@ -1345,7 +1330,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   // ---- Platform-owned marketing content and owner communications ----
   app.get('/platform-content/:key', async (req) => {
     const key = String((req.params as { key: string }).key);
-    if (!['marketing_page', 'owner_dashboard'].includes(key)) throw new HttpError(404, 'platform_content_not_found');
+    if (key !== 'marketing_page') throw new HttpError(404, 'platform_content_not_found');
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'admin_not_configured');
     let registry: pg.Client | undefined;
     try {
@@ -1365,9 +1350,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.put('/platform-content/:key', async (req) => {
     const key = String((req.params as { key: string }).key);
     if (!['marketing_page', 'owner_dashboard'].includes(key)) throw new HttpError(404, 'platform_content_not_found');
-    const content = key === 'marketing_page'
-      ? PlatformMarketingContentInput.parse(req.body)
-      : OwnerDashboardContentInput.parse(req.body);
+    const content = PlatformMarketingContentInput.parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'admin_not_configured');
     let registry: pg.Client | undefined;
     try {
