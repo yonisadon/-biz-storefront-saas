@@ -22,6 +22,7 @@ const RegisterInput = z.object({
   termsAccepted: z.literal(true),
   privacyAccepted: z.literal(true),
   consentLocale: z.enum(['he', 'en', 'ru']).default('he'),
+  consentVersion: z.string().trim().min(1).max(64),
   marketingEmail: z.boolean().default(false),
   marketingSms: z.boolean().default(false),
 }).strict();
@@ -237,6 +238,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (!phone) throw new HttpError(400, 'invalid_phone');
     const legalDocuments = await getPublishedLegalDocuments(input.consentLocale);
     if (!legalDocuments.available || !legalDocuments.version) throw new HttpError(409, 'legal_documents_unavailable');
+    if (input.consentVersion !== legalDocuments.version) throw new HttpError(409, 'legal_documents_version_changed');
     const client = await connectRegistryClient();
     let token: string;
     try {
