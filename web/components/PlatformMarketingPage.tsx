@@ -5,6 +5,14 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
+type MarketingTranslation = {
+  heroEyebrow?: string;
+  heroTitle?: string;
+  heroDescription?: string;
+  announcements?: Array<{ title?: string; body?: string }>;
+  demoBusinessTitle?: string;
+  demoBusinessDescription?: string;
+};
 type MarketingContent = {
   heroEyebrow: string;
   heroTitle: string;
@@ -19,6 +27,7 @@ type MarketingContent = {
   demoBusinessSlug: string | null;
   demoBusinessTitle: string;
   demoBusinessDescription: string;
+  translations?: Partial<Record<'he' | 'en' | 'ru', MarketingTranslation>>;
 };
 type ContactDetails = { email: string | null; phone: string | null };
 
@@ -37,10 +46,23 @@ export default function PlatformMarketingPage() {
   const [contact, setContact] = useState<ContactDetails>({ email: null, phone: null });
   const [activeAnnouncementIndex, setActiveAnnouncementIndex] = useState(0);
   const [announcementPaused, setAnnouncementPaused] = useState(false);
-  const announcements = content.announcementEnabled
+  const sourceAnnouncements = content.announcementEnabled
     ? (content.announcements?.length ? content.announcements : content.announcementBody
       ? [{ title: content.announcementTitle, body: content.announcementBody }] : [])
     : [];
+  const localizedTranslation = language === 'he' ? undefined : content.translations?.[language];
+  const announcements = sourceAnnouncements.map((item, index) => ({
+    title: localizedTranslation?.announcements?.[index]?.title?.trim() || item.title,
+    body: localizedTranslation?.announcements?.[index]?.body?.trim() || item.body,
+  }));
+  const localizedContent = {
+    ...content,
+    heroEyebrow: localizedTranslation?.heroEyebrow?.trim() || content.heroEyebrow,
+    heroTitle: localizedTranslation?.heroTitle?.trim() || content.heroTitle,
+    heroDescription: localizedTranslation?.heroDescription?.trim() || content.heroDescription,
+    demoBusinessTitle: localizedTranslation?.demoBusinessTitle?.trim() || content.demoBusinessTitle,
+    demoBusinessDescription: localizedTranslation?.demoBusinessDescription?.trim() || content.demoBusinessDescription,
+  };
 
   useEffect(() => {
     setActiveAnnouncementIndex(current => Math.min(current, Math.max(0, announcements.length - 1)));
@@ -97,9 +119,9 @@ export default function PlatformMarketingPage() {
       <section className="bm-hero">
         <div className="bm-hero-inner">
           <div className="bm-hero-copy">
-            <p className="bm-eyebrow">{content.heroEyebrow}</p>
-            <h1>{content.heroTitle}</h1>
-            <p className="bm-hero-lead">{content.heroDescription}</p>
+            <p className="bm-eyebrow">{localizedContent.heroEyebrow}</p>
+            <h1>{localizedContent.heroTitle}</h1>
+            <p className="bm-hero-lead">{localizedContent.heroDescription}</p>
             <Link href="/register" className="bm-button">{t('openAccount')} <span aria-hidden="true">{language === 'he' ? '←' : '→'}</span></Link>
             <p className="bm-reassurance">{t('trial')}</p>
           </div>
@@ -125,8 +147,8 @@ export default function PlatformMarketingPage() {
       </section>}
 
       {content.demoBusinessEnabled && content.demoBusinessSlug && <section className="bm-demo">
-        <div><p className="bm-eyebrow">{t('demoEyebrow')}</p><h2>{content.demoBusinessTitle || t('demoFallback')}</h2>
-          {content.demoBusinessDescription && <p>{content.demoBusinessDescription}</p>}</div>
+        <div><p className="bm-eyebrow">{t('demoEyebrow')}</p><h2>{localizedContent.demoBusinessTitle || t('demoFallback')}</h2>
+          {localizedContent.demoBusinessDescription && <p>{localizedContent.demoBusinessDescription}</p>}</div>
         <Link href={'/biz/' + content.demoBusinessSlug} target="_blank" rel="noreferrer" className="bm-text-link">{t('viewSite')} <span aria-hidden="true">↗</span></Link>
       </section>}
 
