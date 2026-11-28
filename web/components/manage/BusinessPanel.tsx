@@ -40,6 +40,7 @@ export default function BusinessPanel({ token, biz, onSaved }: {
   const contact = biz.config.contact_options ?? { products: { whatsapp_enabled: flow.whatsapp_enabled === true, crm_enabled: biz.config.crm_enabled !== false }, services: { calendar_enabled: false, whatsapp_enabled: flow.whatsapp_enabled === true, crm_enabled: biz.config.crm_enabled !== false } };
   const [f, setF] = useState({
     name: biz.name,
+    storefrontLanguage: (biz.config.storefront_language === 'en' || biz.config.storefront_language === 'ru' ? biz.config.storefront_language : 'he') as 'he' | 'en' | 'ru',
     phone: toLocalPhone(biz.phone),
     whatsapp: toLocalPhone(biz.whatsapp_number),
     email: biz.email ?? '',
@@ -84,6 +85,7 @@ export default function BusinessPanel({ token, biz, onSaved }: {
           about_text: f.about.trim() || null,
           config: {
             crm_enabled: f.productCrm || f.serviceCrm,
+            storefront_language: f.storefrontLanguage,
             contact_options: {
               products: { whatsapp_enabled: f.productWa, crm_enabled: f.productCrm },
               services: { calendar_enabled: f.serviceCalendar, whatsapp_enabled: f.serviceWa, crm_enabled: f.serviceCrm },
@@ -161,6 +163,18 @@ export default function BusinessPanel({ token, biz, onSaved }: {
           </label>
           <p className="text-xs text-gray-500">{t('addressHiddenNote')}</p>
         </fieldset>
+        <fieldset className="space-y-2 rounded-xl border border-gray-200 p-3">
+          <legend className="px-1 text-sm font-semibold">{t('storefrontLanguageTitle')}</legend>
+          <label className="block text-sm font-medium">{t('storefrontLanguageLabel')}
+            <select className={input} value={f.storefrontLanguage} onChange={(e) => set('storefrontLanguage', e.target.value as 'he' | 'en' | 'ru')}>
+              <option value="he">עברית</option>
+              <option value="en">English</option>
+              <option value="ru">Русский</option>
+            </select>
+          </label>
+          <p className="text-xs leading-5 text-gray-500">{t('storefrontLanguageHint')}</p>
+        </fieldset>
+
         <label className="block text-sm font-medium">{t('businessDescription')}
           <textarea className={input} rows={4} maxLength={5000} placeholder={t('businessDescriptionPlaceholder')} value={f.about} onChange={(e) => set('about', e.target.value)} />
           <span className="mt-1 block text-xs font-normal text-gray-500">{t('businessDescriptionHint')}</span>
