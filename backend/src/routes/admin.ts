@@ -134,10 +134,21 @@ const OwnerDashboardContentInput = z.object({
   welcomeMessage: z.string().trim().max(500),
 }).strict();
 
+const PlatformMessageTranslationInput = z.object({
+  title: z.string().trim().max(160),
+  body: z.string().trim().max(5000),
+}).strict();
+
 const SendPlatformMessageInput = z.object({
   requestKey: z.string().uuid(),
   title: z.string().trim().min(1).max(160),
   body: z.string().trim().min(1).max(5000),
+  sourceLanguage: z.enum(['he', 'en', 'ru']).default('he'),
+  translations: z.object({
+    he: PlatformMessageTranslationInput,
+    en: PlatformMessageTranslationInput,
+    ru: PlatformMessageTranslationInput,
+  }).strict().optional(),
   channel: z.enum(['in_app', 'email', 'both']),
   category: z.enum(['service', 'marketing']),
   audience: z.discriminatedUnion('type', [
@@ -146,14 +157,18 @@ const SendPlatformMessageInput = z.object({
   ]),
 }).strict();
 
-async function sendPlatformEmail(to: string, subject: string, body: string): Promise<{ messageId: string | null }> {
+async function sendPlatformEmail(to: string, subject: string, body: string, language: 'he' | 'en' | 'ru'): Promise<{ messageId: string | null }> {
   const escapeHtml = (value: string) => value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-  const html = `<!doctype html><html lang="he" dir="rtl"><body dir="rtl" style="font-family:Arial,sans-serif;line-height:1.8;white-space:pre-line"><h2>${escapeHtml(subject)}</h2><p>${escapeHtml(body).replace(/\n/g, '<br>')}</p><p style="color:#777;font-size:12px">הודעה זו נשלחה ממערכת BTime.</p></body></html>`;
+  const direction = language === 'he' ? 'rtl' : 'ltr';
+  const footer = language === 'he' ? 'הודעה זו נשלחה ממערכת BTime.'
+    : language === 'ru' ? 'Это сообщение отправлено из системы BTime.'
+    : 'This message was sent from BTime.';
+  const html = `<!doctype html><html lang="${language}" dir="${direction}"><body dir="${direction}" style="font-family:Arial,sans-serif;line-height:1.8;white-space:pre-line"><h2>${escapeHtml(subject)}</h2><p>${escapeHtml(body).replace(/\\n/g, '<br>')}</p><p style="color:#777;font-size:12px">${escapeHtml(footer)}</p></body></html>`;
   return sendBrevoEmail({ to, subject, html, textContent: body });
 }
 
@@ -1387,7 +1402,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
       });
       const result = await registry.query(
-        `SELECT m.id, m.title, m.body, m.channel, m.category, m.audience, m.status, m.created_at, m.completed_at,
+        `SELECT m.id, m.title, m.body, m.source_language, m.translations, m.channel, m.category, m.audience, m.status, m.created_at, m.completed_at,
                 count(r.id)::int AS recipient_count,
                 count(r.id) FILTER (WHERE r.email_status = 'accepted')::int AS email_accepted_count,
                 count(r.id) FILTER (WHERE r.email_status = 'failed')::int AS email_failed_count,
@@ -1432,16 +1447,18 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       await registry.query('BEGIN');
       try {
         const inserted = await registry.query(
-          `INSERT INTO public.platform_messages (request_key, title, body, channel, category, audience, status)
-           VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'queued')
+          `INSERT INTO public.platform_messages
+             (request_key, title, body, source_language, translations, channel, category, audience, status)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8::jsonb, 'queued')
            ON CONFLICT (request_key) DO NOTHING
            RETURNING id`,
-          [input.requestKey, input.title, input.body, input.channel, input.category, JSON.stringify(input.audience)],
+          [input.requestKey, input.title, input.body, input.sourceLanguage,
+            JSON.stringify(input.translations ?? {}), input.channel, input.category, JSON.stringify(input.audience)],
         );
         messageId = inserted.rows[0]?.id as string | undefined;
         if (!messageId) throw new HttpError(409, 'duplicate_message_submission');
         const recipients = await registry.query(
-          `SELECT u.id AS user_id, bo.tenant_id, u.email,
+          `SELECT u.id AS user_id, bo.tenant_id, u.email, u.preferred_language,
                   COALESCE(consent.granted, false) AS marketing_email
              FROM public.platform_users u
              JOIN public.platform_business_owners bo ON bo.user_id = u.id
@@ -1460,11 +1477,24 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           const wantsEmail = input.channel === 'email' || input.channel === 'both';
           const consented = input.category === 'service' || recipient.marketing_email === true;
           const emailStatus = !wantsEmail ? 'not_requested' : !recipient.email || !consented ? 'skipped_consent' : 'pending';
+          const preferredLanguage = ['he', 'en', 'ru'].includes(recipient.preferred_language)
+            ? recipient.preferred_language as 'he' | 'en' | 'ru'
+            : input.sourceLanguage;
+          const preferredTranslation = input.translations?.[preferredLanguage];
+          const sourceTranslation = input.translations?.[input.sourceLanguage];
+          const isPreferredTranslationComplete = Boolean(preferredTranslation?.title.trim() && preferredTranslation?.body.trim());
+          const selectedTranslation = isPreferredTranslationComplete
+            ? preferredTranslation!
+            : sourceTranslation?.title.trim() && sourceTranslation?.body.trim()
+              ? sourceTranslation
+              : { title: input.title, body: input.body };
+          const selectedLanguage = isPreferredTranslationComplete ? preferredLanguage : input.sourceLanguage;
           await registry.query(
             `INSERT INTO public.platform_message_recipients
-              (message_id, user_id, tenant_id, email_address, email_status)
-             VALUES ($1, $2, $3, $4, $5)`,
-            [messageId, recipient.user_id, recipient.tenant_id, recipient.email, emailStatus],
+              (message_id, user_id, tenant_id, email_address, email_status, language, localized_title, localized_body)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [messageId, recipient.user_id, recipient.tenant_id, recipient.email, emailStatus,
+              selectedLanguage, selectedTranslation.title, selectedTranslation.body],
           );
         }
         await registry.query('UPDATE public.platform_messages SET status = $2 WHERE id = $1', [messageId, 'sending']);
@@ -1475,7 +1505,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const pending = await registry.query(
-        `SELECT r.id, r.email_address
+        `SELECT r.id, r.email_address, r.language, r.localized_title, r.localized_body
            FROM public.platform_message_recipients r
           WHERE r.message_id = $1 AND r.email_status = 'pending'
           ORDER BY r.created_at ASC`,
@@ -1483,7 +1513,12 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       );
       for (const recipient of pending.rows) {
         try {
-          const result = await sendPlatformEmail(recipient.email_address, input.title, input.body);
+          const result = await sendPlatformEmail(
+            recipient.email_address,
+            recipient.localized_title || input.title,
+            recipient.localized_body || input.body,
+            recipient.language,
+          );
           await registry.query(
             `UPDATE public.platform_message_recipients
                 SET email_status = 'accepted', email_provider_message_id = $2, email_accepted_at = now(), email_error = NULL
