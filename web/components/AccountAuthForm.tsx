@@ -58,7 +58,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
       const response = await fetch(`/api/auth/${isRegister ? 'register' : 'login'}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password, ...(isRegister ? { phone, termsAccepted: legalAccepted, privacyAccepted: legalAccepted, marketingEmail, marketingSms } : {}) }),
+        body: JSON.stringify({ email, password, ...(isRegister ? { phone, termsAccepted: legalAccepted, privacyAccepted: legalAccepted, consentLocale: 'he', marketingEmail, marketingSms } : {}) }),
         cache: 'no-store',
       });
       const data = await response.json().catch(() => null);
@@ -185,6 +185,11 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
               onChange={setConfirmPassword} autoComplete="new-password" minLength={10} />
             <p className="mt-1 text-xs text-slate-500">{t('passwordHint')}</p>
             <div className="space-y-3 rounded-xl border border-slate-200 p-3 text-sm">
+              {language !== 'he' && <p className="rounded-lg bg-amber-50 p-2 text-xs leading-5 text-amber-900">
+                {language === 'en'
+                  ? 'BTime legal documents are currently available in Hebrew only. The consent recorded below refers to the Hebrew documents.'
+                  : 'Юридические документы BTime пока доступны только на иврите. Согласие ниже относится к документам на иврите.'}
+              </p>}
               <label className="flex items-start gap-2">
                 <input type="checkbox" required checked={legalAccepted} onChange={e=>setLegalAccepted(e.target.checked)} className="mt-1 h-4 w-4" />
                 <span>{t('termsIntro')} <Link href={`/platform-legal?returnTo=${legalReturnTo}#terms_of_use`} target="_blank" className="font-semibold text-blue-700 underline">{t('terms')}</Link> {t('and')} <Link href={`/platform-legal?returnTo=${legalReturnTo}#privacy_policy`} target="_blank" className="font-semibold text-blue-700 underline">{t('privacy')}</Link> {t('ofBtime')}</span>
