@@ -1414,6 +1414,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                   'business_name', b.name,
                   'email', r.email_address,
                   'email_status', r.email_status,
+                  'language', r.language,
                   'email_error', r.email_error,
                   'delivered_at', r.email_delivered_at,
                   'opened_at', r.email_opened_at,
