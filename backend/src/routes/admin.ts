@@ -13,6 +13,7 @@ import { applyTenantMigrations } from '../tenantMigrations';
 import { normalizeDomain } from '../domain';
 import { storage, variantKeys } from '../storage';
 import { sendBrevoEmail } from '../email';
+import { resolvePlatformMessageTranslation } from '../platformMessageLocalization';
 import { decryptGoogleToken, isGoogleCalendarConfigured } from '../googleCalendarService';
 import { createManagementToken, decryptManagementToken, encryptManagementToken, extractManagementTokenFromUrl, managementTokenMatches } from '../managementTokenCrypto';
 
@@ -1478,24 +1479,19 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           const wantsEmail = input.channel === 'email' || input.channel === 'both';
           const consented = input.category === 'service' || recipient.marketing_email === true;
           const emailStatus = !wantsEmail ? 'not_requested' : !recipient.email || !consented ? 'skipped_consent' : 'pending';
-          const preferredLanguage = ['he', 'en', 'ru'].includes(recipient.preferred_language)
-            ? recipient.preferred_language as 'he' | 'en' | 'ru'
-            : input.sourceLanguage;
-          const preferredTranslation = input.translations?.[preferredLanguage];
-          const sourceTranslation = input.translations?.[input.sourceLanguage];
-          const isPreferredTranslationComplete = Boolean(preferredTranslation?.title.trim() && preferredTranslation?.body.trim());
-          const selectedTranslation = isPreferredTranslationComplete
-            ? preferredTranslation!
-            : sourceTranslation?.title.trim() && sourceTranslation?.body.trim()
-              ? sourceTranslation
-              : { title: input.title, body: input.body };
-          const selectedLanguage = isPreferredTranslationComplete ? preferredLanguage : input.sourceLanguage;
+          const selectedTranslation = resolvePlatformMessageTranslation({
+            preferredLanguage: recipient.preferred_language,
+            sourceLanguage: input.sourceLanguage,
+            translations: input.translations,
+            fallbackTitle: input.title,
+            fallbackBody: input.body,
+          });
           await registry.query(
             `INSERT INTO public.platform_message_recipients
               (message_id, user_id, tenant_id, email_address, email_status, language, localized_title, localized_body)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
             [messageId, recipient.user_id, recipient.tenant_id, recipient.email, emailStatus,
-              selectedLanguage, selectedTranslation.title, selectedTranslation.body],
+              selectedTranslation.language, selectedTranslation.title, selectedTranslation.body],
           );
         }
         await registry.query('UPDATE public.platform_messages SET status = $2 WHERE id = $1', [messageId, 'sending']);
