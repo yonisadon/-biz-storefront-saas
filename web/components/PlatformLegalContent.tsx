@@ -75,7 +75,7 @@ export default function PlatformLegalContent() {
     ? (['terms_of_use', 'privacy_policy', 'accessibility_statement'] as LegalDocumentKey[]).map(id => ({
         id,
         title: state.documents![id].title,
-        paragraphs: state.documents![id].body.split(/\\n\\s*\\n/).filter(Boolean),
+        paragraphs: state.documents![id].body.split(/\n\s*\n/).filter(Boolean),
       }))
     : language === 'he' && state.available
       ? PLATFORM_LEGAL_SECTIONS
