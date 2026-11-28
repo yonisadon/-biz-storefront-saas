@@ -95,6 +95,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(englishLegal.json().available, false);
 
     const staleLegalRegistration = await app.inject({
+      remoteAddress: '127.0.0.2',
       method: 'POST',
       url: '/api/auth/register',
       payload: {
@@ -113,6 +114,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(staleLegalRegistration.json().error, 'legal_documents_version_changed');
 
     const blockedEnglishRegistration = await app.inject({
+      remoteAddress: '127.0.0.3',
       method: 'POST',
       url: '/api/auth/register',
       payload: {
@@ -1177,6 +1179,7 @@ test('platform account lifecycle and independent marketing consents', async () =
 
     const rejectedEmail = `no-consent-${randomUUID()}@example.test`;
     const rejectedRegistration = await app.inject({
+      remoteAddress: '127.0.0.4',
       method: 'POST',
       url: '/api/auth/register',
       payload: {
