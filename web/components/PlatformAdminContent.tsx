@@ -54,8 +54,8 @@ function createDefaultLegalContent(): PlatformLegalContent {
     accessibility_statement: { title: '', body: '' },
   };
   return {
-    version: { he: '2026-11-18-v1', en: '', ru: '' },
-    published: { he: true, en: false, ru: false },
+    version: { he: '', en: '', ru: '' },
+    published: { he: false, en: false, ru: false },
     documents: { he: hebrew, en: empty, ru: empty },
   };
 }
@@ -513,7 +513,7 @@ export default function PlatformAdminContent() {
                   <label>תוכן מלא<textarea rows={10} maxLength={30000} value={legalContent.documents[language][document].body} onChange={e=>updateLegalDocument(language,document,'body',e.target.value)} /></label>
                 </div>
               ))}
-              <p className="bac-note">{language === 'he' ? 'הנוסח הקיים בעברית נטען כבסיס ומשמש כרגע להרשמה. הוא עדיין טיוטה ודורש אימות וסקירה משפטית.' : 'השפה תישאר חסומה להרשמה עד שכל שלושת המסמכים ימולאו, ייבדקו ויפורסמו.'}</p>
+              <p className="bac-note">טיוטת הבסיס אינה זמינה להרשמה. השפה תישאר חסומה עד שכל שלושת המסמכים יושלמו, ייבדקו, יקבלו מספר גרסה ויסומנו במפורש כזמינים.</p>
             </fieldset>
           ))}
           <button type="submit" disabled={saving} className="bac-primary">{saving?'שומר…':'שמירת מסמכי BTime'}</button>
