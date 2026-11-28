@@ -98,6 +98,7 @@ async function buildPublicPayload(db: pg.PoolClient) {
       name: biz.name, slug: biz.slug, phone: biz.phone,
       whatsapp_number: biz.whatsapp_number, email: biz.email,
       locale: biz.locale, timezone: biz.timezone,
+      storefront_language: ['he', 'en', 'ru'].includes(cfg.storefront_language) ? cfg.storefront_language : 'he',
     },
     about: biz.about_text,                       // null => component hidden
     branding: cfg.branding ?? {},
