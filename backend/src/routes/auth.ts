@@ -758,24 +758,6 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   });
 
 
-  app.get('/platform-content', async (req) => {
-    const user = await currentUser(req);
-    if (!user) throw new HttpError(401, 'unauthorized');
-    const result = await registry().query(
-      "SELECT content FROM public.platform_content WHERE content_key = 'owner_dashboard' LIMIT 1",
-    );
-    const stored = result.rows[0]?.content ?? null;
-    if (!stored) return { content: null };
-    const language = ['he', 'en', 'ru'].includes(user.preferred_language)
-      ? user.preferred_language as 'he' | 'en' | 'ru'
-      : 'he';
-    const localized = stored.translations?.[language];
-    return {
-      content: {
-        welcomeTitle: localized?.welcomeTitle?.trim() || stored.welcomeTitle || '',
-        welcomeMessage: localized?.welcomeMessage?.trim() || stored.welcomeMessage || '',
-      },
-    };
-  });
+
 
 };
