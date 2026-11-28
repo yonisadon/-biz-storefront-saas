@@ -20,6 +20,7 @@ const migrations = [
   'migrations/008_platform_language_preferences.sql',
   'migrations/009_platform_message_localization.sql',
   'migrations/010_platform_consent_locale.sql',
+  'migrations/011_platform_legal_content.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
