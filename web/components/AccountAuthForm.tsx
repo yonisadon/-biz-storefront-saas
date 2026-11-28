@@ -93,6 +93,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
           validation_error: t('invalidField'),
           email_already_registered: t('emailAlreadyRegistered'),
           registration_failed: t('genericError'),
+          legal_documents_unavailable: language === 'en' ? 'The legal documents for this language have not been published yet.' : 'Юридические документы на выбранном языке ещё не опубликованы.',
           login_failed: t('invalidCredentials'),
         };
         throw new Error(messages[data?.error] ?? t('genericError'));
