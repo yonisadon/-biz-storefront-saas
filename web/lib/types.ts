@@ -23,7 +23,7 @@ export type GalleryImage = {
 export type PublicPayload = {
   business: {
     name: string; slug: string; phone: string | null; whatsapp_number: string | null;
-    email: string | null; locale: string; timezone: string;
+    email: string | null; locale: string; timezone: string; storefront_language: 'he' | 'en' | 'ru';
   };
   about: string | null;
   storefront_profile: 'default' | 'nails' | 'hair_salon' | 'beauty_institute' | 'treatment_professional' | 'proposal_planning' | 'jewelry' | 'gifts_cosmetics' | 'other';
