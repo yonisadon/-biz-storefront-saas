@@ -1393,6 +1393,26 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
         ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
       });
+      if (key === 'legal_documents') {
+        const next = content as z.infer<typeof PlatformLegalContentInput>;
+        const previousResult = await registry.query(
+          'SELECT content FROM public.platform_content WHERE content_key = $1 FOR UPDATE',
+          [key],
+        );
+        const previous = previousResult.rows[0]?.content;
+        if (previous) {
+          for (const language of ['he', 'en', 'ru'] as const) {
+            const changed = (['terms_of_use', 'privacy_policy', 'accessibility_statement'] as const).some(document => {
+              const before = previous.documents?.[document]?.[language];
+              const after = next.documents[document][language];
+              return (before?.title ?? '') !== after.title || (before?.body ?? '') !== after.body;
+            });
+            if (changed && previous.version?.[language] === next.version[language]) {
+              throw new HttpError(409, 'legal_version_must_change');
+            }
+          }
+        }
+      }
       const result = await registry.query(
         `INSERT INTO public.platform_content (content_key, content, updated_at)
          VALUES ($1, $2::jsonb, now())
