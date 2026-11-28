@@ -44,7 +44,9 @@ export default function PlatformLanguageProvider({ children }: { children: React
       document.documentElement.lang = language;
       document.documentElement.dir = direction;
     }
-    try { window.localStorage.setItem(STORAGE_KEY, language); } catch { /* Language still works for this session. */ }
+    if (hydrated) {
+      try { window.localStorage.setItem(STORAGE_KEY, language); } catch { /* Language still works for this session. */ }
+    }
     if (hydrated && isAccountArea && accountLanguageLoadedPath === pathname) {
       void fetch('/api/auth/language', {
         method: 'PUT', credentials: 'same-origin', cache: 'no-store',
