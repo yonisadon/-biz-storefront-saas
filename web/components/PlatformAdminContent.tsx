@@ -22,7 +22,7 @@ type MarketingContent = {
 type OwnerContent = { welcomeTitle: string; welcomeMessage: string };
 type Business = { id: string; name: string; slug: string; owner_email?: string | null };
 type MessageRecipient = {
-  business_name: string | null; email: string | null; email_status: string; email_error: string | null;
+  business_name: string | null; email: string | null; language?: 'he' | 'en' | 'ru'; email_status: string; email_error: string | null;
   delivered_at: string | null; opened_at: string | null; in_app_read_at: string | null;
 };
 type Message = {
@@ -343,6 +343,18 @@ export default function PlatformAdminContent() {
               <label>תוכן<textarea rows={4} maxLength={5000} value={translations[language].body} onChange={e=>updateMessageTranslation(language,'body',e.target.value)} /></label>
             </fieldset>
           ))}
+          <details className="bac-recipient-details">
+            <summary>תצוגה מקדימה לפי שפה</summary>
+            {(['he', 'en', 'ru'] as MessageLanguage[]).map(language => {
+              const complete = Boolean(translations[language].title.trim() && translations[language].body.trim());
+              const preview = complete ? translations[language] : translations[sourceLanguage];
+              return <article key={language} className="bac-history" dir={language === 'he' ? 'rtl' : 'ltr'}>
+                <b>{MESSAGE_LANGUAGE_LABELS[language]}{complete ? '' : ' · יוצג נוסח המקור'}</b>
+                <h3>{preview.title || '—'}</h3>
+                <p className="bac-history-body">{preview.body || '—'}</p>
+              </article>;
+            })}
+          </details>
           <div className="bac-two-col">
             <label>ערוץ שליחה<select value={channel} onChange={e=>setChannel(e.target.value as typeof channel)}><option value="in_app">הודעה בתוך המערכת</option><option value="email">דוא״ל</option><option value="both">הודעה + דוא״ל</option></select></label>
             <label>סוג הודעה<select value={category} onChange={e=>setCategory(e.target.value as typeof category)}><option value="service">הודעת שירות/תפעול</option><option value="marketing">הודעה שיווקית</option></select></label>
@@ -367,6 +379,7 @@ export default function PlatformAdminContent() {
             <div className="bac-recipient-list">{(item.recipients ?? []).map((recipient,index)=><div key={item.id+'-'+index} className="bac-recipient">
               <div><b>{recipient.business_name || 'חשבון בעל עסק'}</b>{recipient.email&&<p dir="ltr">{recipient.email}</p>}</div>
               <div className="bac-recipient-status">
+                {recipient.language&&<small>שפה שנבחרה: {MESSAGE_LANGUAGE_LABELS[recipient.language]}</small>}
                 <span>{recipient.email_status==='accepted'?'התקבל אצל ספק':recipient.email_status==='failed'?'שליחה נכשלה':recipient.email_status==='skipped_consent'?'הוחרג — אין הסכמה או כתובת':recipient.email_status==='pending'?'ממתין לשליחה':'לא נשלח דוא״ל'}</span>
                 {recipient.email_error&&<small className="bac-recipient-error">{recipient.email_error}</small>}
                 {recipient.delivered_at&&<small>נמסר: {dateTimeLabel(recipient.delivered_at)}</small>}
