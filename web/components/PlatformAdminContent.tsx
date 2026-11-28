@@ -503,7 +503,7 @@ export default function PlatformAdminContent() {
               <label>גרסת מסמכים<input required={legalContent.published[language]} maxLength={64} value={legalContent.version[language]} onChange={e=>setLegalContent(current=>({...current,version:{...current.version,[language]:e.target.value}}))} /></label>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={legalContent.published[language]} onChange={e=>setLegalContent(current=>({...current,published:{...current.published,[language]:e.target.checked}}))} />
-                <span>פרסום ואישור השפה הזו</span>
+                <span>זמינות המסמכים להרשמה בשפה הזו</span>
               </label>
               {(['terms_of_use','privacy_policy','accessibility_statement'] as LegalDocumentKey[]).map(document => (
                 <div key={document} className="mt-3">
@@ -512,7 +512,7 @@ export default function PlatformAdminContent() {
                   <label>תוכן מלא<textarea rows={10} maxLength={30000} value={legalContent.documents[language][document].body} onChange={e=>updateLegalDocument(language,document,'body',e.target.value)} /></label>
                 </div>
               ))}
-              <p className="bac-note">{language === 'he' ? 'הנוסח הקיים בעברית נטען כבסיס. עריכה ושמירה אינן מחליפות סקירה משפטית.' : 'השפה תישאר חסומה להרשמה עד שכל שלושת המסמכים ימולאו, יאושרו ויפורסמו.'}</p>
+              <p className="bac-note">{language === 'he' ? 'הנוסח הקיים בעברית נטען כבסיס ומשמש כרגע להרשמה. הוא עדיין טיוטה ודורש אימות וסקירה משפטית.' : 'השפה תישאר חסומה להרשמה עד שכל שלושת המסמכים ימולאו, ייבדקו ויפורסמו.'}</p>
             </fieldset>
           ))}
           <button type="submit" disabled={saving} className="bac-primary">{saving?'שומר…':'שמירת מסמכי BTime'}</button>
