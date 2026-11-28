@@ -117,6 +117,18 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(me.statusCode, 200);
     assert.equal(me.json().user.email, email);
 
+    assert.equal(me.json().user.preferred_language, 'he', 'new accounts must default to Hebrew');
+    const saveLanguage = await app.inject({
+      method: 'PUT',
+      url: '/api/auth/language',
+      headers: { cookie: sessionCookie },
+      payload: { language: 'ru' },
+    });
+    assert.equal(saveLanguage.statusCode, 200);
+    assert.deepEqual(saveLanguage.json(), { language: 'ru' });
+    const meAfterLanguage = await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: sessionCookie } });
+    assert.equal(meAfterLanguage.json().user.preferred_language, 'ru', 'account language preference must persist');
+
     const preferences = await app.inject({ method: 'GET', url: '/api/auth/consents', headers: { cookie: sessionCookie } });
     assert.equal(preferences.statusCode, 200);
     assert.deepEqual(preferences.json(), { marketingEmail: false, marketingSms: false });
@@ -216,7 +228,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     try {
       provisioned = await provisionBusinessForOwner(
         { id: userId, email, phone: '+972501234567' },
-        { name: 'Integration Test Business', slug: businessSlug },
+        { name: 'Integration Test Business', slug: businessSlug, storefront_language: 'en' },
       );
       assert.match(provisioned.database, /^biz_[a-f0-9]{24}$/);
       assert.equal(provisioned.slug, businessSlug);
@@ -257,6 +269,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(tenantBusinessConfig.rows[0].config.contact_options.products.crm_enabled, true);
         assert.equal(tenantBusinessConfig.rows[0].config.contact_options.services.calendar_enabled, true);
+        assert.equal(tenantBusinessConfig.rows[0].config.storefront_language, 'en', 'new business storefront language must follow the selected owner language');
         const retentionClosedAt = await tenantDb.query(
           "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'leads' AND column_name = 'retention_closed_at'",
         );
