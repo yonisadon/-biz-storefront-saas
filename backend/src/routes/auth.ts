@@ -169,6 +169,33 @@ async function currentUser(req: FastifyRequest): Promise<any | null> {
   return result.rows[0];
 }
 
+async function getPublishedLegalDocuments(language: 'he' | 'en' | 'ru'): Promise<{ available: boolean; version: string | null; documents: unknown }> {
+  const result = await registry().query(
+    "SELECT content FROM public.platform_content WHERE content_key = 'legal_documents' LIMIT 1",
+  );
+  const stored = result.rows[0]?.content;
+  if (!stored) {
+    return language === 'he'
+      ? { available: true, version: '2026-11-18-v1', documents: null }
+      : { available: false, version: null, documents: null };
+  }
+
+  const version = typeof stored.version?.[language] === 'string' ? stored.version[language].trim() : '';
+  const documents = stored.documents;
+  const required = ['terms_of_use', 'privacy_policy', 'accessibility_statement'] as const;
+  const complete = required.every((key) => {
+    const item = documents?.[key]?.[language];
+    return typeof item?.title === 'string' && Boolean(item.title.trim())
+      && typeof item?.body === 'string' && Boolean(item.body.trim());
+  });
+  const available = stored.published?.[language] === true && Boolean(version) && complete;
+  return {
+    available,
+    version: available ? version : null,
+    documents: available ? Object.fromEntries(required.map((key) => [key, documents[key][language]])) : null,
+  };
+}
+
 async function sendEmail(to: string, subject: string, html: string, textContent: string): Promise<void> {
   if (!env.PUBLIC_BASE_URL) throw new HttpError(503, 'email_service_not_configured');
   await sendBrevoEmail({ to, subject, html, textContent });
@@ -203,6 +230,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const email = input.email.toLowerCase();
     const phone = normalizeInternationalPhone(input.phone);
     if (!phone) throw new HttpError(400, 'invalid_phone');
+    const legalDocuments = await getPublishedLegalDocuments(input.consentLocale);
+    if (!legalDocuments.available || !legalDocuments.version) throw new HttpError(409, 'legal_documents_unavailable');
     const client = await connectRegistryClient();
     let token: string;
     try {
@@ -213,7 +242,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         [email, phone, passwordHash(input.password), role],
       );
       const userId = inserted.rows[0].id as string;
-      const consentVersion = '2026-11-18-v1';
+      const consentVersion = legalDocuments.version;
       await client.query(
         `INSERT INTO public.platform_user_consents (user_id, consent_type, granted, consent_version, consent_locale, source)
          VALUES ($1, 'terms_of_use', true, $2, $3, 'registration'),
@@ -722,6 +751,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     });
   });
 
+
+  app.get('/platform-legal', async (req) => {
+    const query = z.object({ language: z.enum(['he', 'en', 'ru']).default('he') }).parse(req.query);
+    return getPublishedLegalDocuments(query.language);
+  });
 
   app.get('/notifications', async (req) => {
     const user = await currentUser(req);
