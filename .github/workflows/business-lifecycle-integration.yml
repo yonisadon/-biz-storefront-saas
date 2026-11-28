@@ -69,7 +69,8 @@ jobs:
             backend/migrations/007_platform_push_retention.sql \
             backend/migrations/008_platform_language_preferences.sql \
             backend/migrations/009_platform_message_localization.sql \
-            backend/migrations/010_platform_consent_locale.sql; do
+            backend/migrations/010_platform_consent_locale.sql \
+            backend/migrations/011_platform_legal_content.sql; do
             psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Run end-to-end provisioning and deletion integration test
