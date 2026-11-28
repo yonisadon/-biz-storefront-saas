@@ -18,6 +18,7 @@ const migrations = [
   'migrations/006_platform_channel_entitlements.sql',
   'migrations/007_platform_push_retention.sql',
   'migrations/008_platform_language_preferences.sql',
+  'migrations/009_platform_message_localization.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
