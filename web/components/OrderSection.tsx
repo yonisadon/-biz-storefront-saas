@@ -76,10 +76,8 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const t = useStorefrontTranslation();
   const storefrontLocale = useStorefrontLocale();
   const storefrontDirection = useStorefrontDirection();
-  // Calendar week layout follows the business location, not the visitor's UI language.
-  // Israeli business calendars start on Sunday, including when the visitor selects Russian.
-  const businessTimeZone = new Intl.DateTimeFormat('en', { timeZone: businessTimezone }).resolvedOptions().timeZone;
-  const firstDayOffset = businessTimeZone === 'Asia/Jerusalem' ? 0 : storefrontLocale.toLowerCase().startsWith('ru') ? 1 : 0;
+  // Keep the customer booking calendar Monday-first in every UI language and business time zone.
+  const firstDayOffset = 1;
 
   const dlg = useRef<HTMLDialogElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
