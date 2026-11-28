@@ -7,15 +7,26 @@ import type { ManageBusiness } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 import { BRAND_PALETTES } from '@/lib/palettes';
 
-function initialWhatsAppIntro(flow: Record<string, unknown>): string {
-  if (typeof flow.whatsapp_intro === 'string') return flow.whatsapp_intro;
-  // Migrate old configurations by preserving only the opening before the item placeholder.
+type StorefrontLanguage = 'he' | 'en' | 'ru';
+function defaultWhatsAppIntro(language: StorefrontLanguage): string {
+  return language === 'he' ? 'שלום, אשמח לקבל פרטים נוספים לגבי המוצרים או השירותים הבאים:'
+    : language === 'ru' ? 'Здравствуйте, я хотел(а) бы получить дополнительную информацию о следующих товарах или услугах:'
+    : 'Hello, I would like more information about the following products or services:';
+}
+function legacyWhatsAppIntro(flow: Record<string, unknown>): string {
   const legacy = typeof flow.whatsapp_message_template === 'string' ? flow.whatsapp_message_template : '';
-  const intro = legacy.split('{items}')[0]
+  return legacy.split('{items}')[0]
     .replace(/\\n/g, '\n')
     .replace(/\{(?:customer_name|customer_phone|estimated_total|message)\}/g, '')
     .trim();
-  return intro || 'שלום, אשמח לקבל פרטים נוספים לגבי המוצרים או השירותים הבאים:';
+}
+function initialWhatsAppIntro(flow: Record<string, unknown>, language: StorefrontLanguage): string {
+  const configured = typeof flow.whatsapp_intro === 'string' ? flow.whatsapp_intro.trim() : '';
+  return configured || legacyWhatsAppIntro(flow) || defaultWhatsAppIntro(language);
+}
+function hasCustomWhatsAppIntro(flow: Record<string, unknown>): boolean {
+  return (typeof flow.whatsapp_intro === 'string' && Boolean(flow.whatsapp_intro.trim()))
+    || Boolean(legacyWhatsAppIntro(flow));
 }
 
 function saveError(err: unknown, t: (key: import('@/lib/platformI18n').PlatformMessageKey) => string): string {
@@ -37,6 +48,8 @@ export default function BusinessPanel({ token, biz, onSaved }: {
 }) {
   const { t } = usePlatformLanguage();
   const flow = biz.config.order_flow ?? {};
+  const businessStorefrontLanguage: StorefrontLanguage = biz.config.storefront_language === 'en' || biz.config.storefront_language === 'ru' ? biz.config.storefront_language : 'he';
+  const customWhatsAppIntro = hasCustomWhatsAppIntro(flow);
   const contact = biz.config.contact_options ?? { products: { whatsapp_enabled: flow.whatsapp_enabled === true, crm_enabled: biz.config.crm_enabled !== false }, services: { calendar_enabled: false, whatsapp_enabled: flow.whatsapp_enabled === true, crm_enabled: biz.config.crm_enabled !== false } };
   const [f, setF] = useState({
     name: biz.name,
@@ -55,7 +68,7 @@ export default function BusinessPanel({ token, biz, onSaved }: {
     serviceCalendar: contact.services.calendar_enabled === true,
     serviceWa: contact.services.whatsapp_enabled === true,
     serviceCrm: contact.services.crm_enabled === true,
-    whatsappIntro: initialWhatsAppIntro(flow),
+    whatsappIntro: initialWhatsAppIntro(flow, businessStorefrontLanguage),
     announcementEnabled: biz.config.business_announcement?.enabled === true,
     announcementMessage: typeof biz.config.business_announcement?.message === 'string' ? biz.config.business_announcement.message : '',
   });
@@ -166,7 +179,7 @@ export default function BusinessPanel({ token, biz, onSaved }: {
         <fieldset className="space-y-2 rounded-xl border border-gray-200 p-3">
           <legend className="px-1 text-sm font-semibold">{t('storefrontLanguageTitle')}</legend>
           <label className="block text-sm font-medium">{t('storefrontLanguageLabel')}
-            <select className={input} value={f.storefrontLanguage} onChange={(e) => set('storefrontLanguage', e.target.value as 'he' | 'en' | 'ru')}>
+            <select className={input} value={f.storefrontLanguage} onChange={(e) => { const next = e.target.value as StorefrontLanguage; set('storefrontLanguage', next); if (!customWhatsAppIntro) set('whatsappIntro', defaultWhatsAppIntro(next)); }}>
               <option value="he">עברית</option>
               <option value="en">English</option>
               <option value="ru">Русский</option>
