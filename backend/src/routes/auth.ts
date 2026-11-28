@@ -21,6 +21,7 @@ const RegisterInput = z.object({
   password: z.string().min(10).max(128),
   termsAccepted: z.literal(true),
   privacyAccepted: z.literal(true),
+  consentLocale: z.enum(['he', 'en', 'ru']).default('he'),
   marketingEmail: z.boolean().default(false),
   marketingSms: z.boolean().default(false),
 }).strict();
@@ -214,12 +215,12 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       const userId = inserted.rows[0].id as string;
       const consentVersion = '2026-11-18-v1';
       await client.query(
-        `INSERT INTO public.platform_user_consents (user_id, consent_type, granted, consent_version, source)
-         VALUES ($1, 'terms_of_use', true, $2, 'registration'),
-                ($1, 'privacy_policy', true, $2, 'registration'),
-                ($1, 'marketing_email', $3, $2, 'registration'),
-                ($1, 'marketing_sms', $4, $2, 'registration')`,
-        [userId, consentVersion, input.marketingEmail, input.marketingSms],
+        `INSERT INTO public.platform_user_consents (user_id, consent_type, granted, consent_version, consent_locale, source)
+         VALUES ($1, 'terms_of_use', true, $2, $3, 'registration'),
+                ($1, 'privacy_policy', true, $2, $3, 'registration'),
+                ($1, 'marketing_email', $4, $2, $3, 'registration'),
+                ($1, 'marketing_sms', $5, $2, $3, 'registration')`,
+        [userId, consentVersion, input.consentLocale, input.marketingEmail, input.marketingSms],
       );
       // Keep account creation, consent records and verification token atomic.
       // Only connection acquisition/health check is retried; this transaction is not.
