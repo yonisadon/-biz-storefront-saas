@@ -496,7 +496,7 @@ export default function PlatformAdminContent() {
       </section>
 
       <section className="bac-section">
-        <div className="bac-section-heading"><div><span>02 / LEGAL DOCUMENTS</span><h2>מסמכי BTime</h2><p>תנאי שימוש, פרטיות ונגישות של הפלטפורמה. תרגומים לא יוצגו ולא יאפשרו הרשמה עד שמסמנים אותם כזמינים.</p></div><a href="/platform-legal" target="_blank" rel="noreferrer">צפייה במסמכים ↗</a></div>
+        <div className="bac-section-heading"><div><span>02 / LEGAL DOCUMENTS</span><h2>מסמכי BTime</h2><p>תנאי שימוש, פרטיות ונגישות של הפלטפורמה. תרגומים לא יוצגו ולא יאפשרו הרשמה עד שמסמנים אותם כזמינים. בכל שינוי תוכן יש לעדכן גם את מספר הגרסה של אותה שפה.</p></div><a href="/platform-legal" target="_blank" rel="noreferrer">צפייה במסמכים ↗</a></div>
         <form onSubmit={saveLegalContent} className="bac-form">
           {(['he', 'en', 'ru'] as ContentLanguage[]).map(language => (
             <fieldset className="bac-audience" key={language}>
