@@ -100,7 +100,8 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(initialConsents.rowCount, 4);
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'terms_of_use')?.granted, true);
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'privacy_policy')?.granted, true);
-    assert.ok(initialConsents.rows.every((row) => row.consent_locale === 'he'), 'registration records the language of the Hebrew legal documents shown');
+    assert.ok(initialConsents.rows.filter((row) => ['terms_of_use', 'privacy_policy'].includes(row.consent_type)).every((row) => row.consent_locale === 'he'), 'registration records the language of the Hebrew legal documents shown');
+    assert.ok(initialConsents.rows.filter((row) => ['marketing_email', 'marketing_sms'].includes(row.consent_type)).every((row) => row.consent_locale === null), 'marketing preferences are not legal document acknowledgements');
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'marketing_email')?.granted, false);
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'marketing_sms')?.granted, false);
 
