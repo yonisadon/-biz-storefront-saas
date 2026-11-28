@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getCtx, getLegal, getStorefront } from '@/lib/api';
-import { LEGAL_DOCS, LEGAL_DEFAULTS, LEGAL_LAST_UPDATED } from '@/lib/legalDefaults';
+import { LEGAL_DOCS, LEGAL_LAST_UPDATED } from '@/lib/legalDefaults';
 import { themeVars } from '@/lib/theme';
 import StorefrontLanguageProvider, { StorefrontLanguageSwitcher, StorefrontText } from '@/components/StorefrontLanguageProvider';
+import StorefrontLegalDefaultText from '@/components/StorefrontLegalDefaultText';
 import { normalizeStorefrontLanguage } from '@/lib/storefrontI18n';
 
 export const revalidate = 60;
@@ -37,7 +38,7 @@ export default async function LegalPage({ params }: Props) {
       : doc === 'privacy_policy'
         ? <StorefrontText message="legalPrivacyTitle" />
         : <StorefrontText message="legalAccessibilityTitle" />,
-    platformText: LEGAL_DEFAULTS[doc],
+    platformText: <StorefrontLegalDefaultText doc={doc} />,
     businessText: documents[i]?.custom_text?.trim() || '',
   }));
 
