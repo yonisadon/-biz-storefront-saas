@@ -4,6 +4,14 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 
+type MarketingTranslation = {
+  heroEyebrow: string;
+  heroTitle: string;
+  heroDescription: string;
+  announcements: Array<{ title: string; body: string }>;
+  demoBusinessTitle: string;
+  demoBusinessDescription: string;
+};
 type MarketingContent = {
   heroEyebrow: string;
   heroTitle: string;
@@ -18,6 +26,7 @@ type MarketingContent = {
   demoBusinessSlug: string | null;
   demoBusinessTitle: string;
   demoBusinessDescription: string;
+  translations: Record<ContentLanguage, MarketingTranslation>;
 };
 type ContentLanguage = 'he' | 'en' | 'ru';
 type OwnerTranslation = { welcomeTitle: string; welcomeMessage: string };
@@ -53,6 +62,16 @@ const DEFAULT_MARKETING: MarketingContent = {
   heroDescription: 'אתר עסקי שאפשר לשתף עם לקוחות, יחד עם כלים נוחים להצגת מוצרים ושירותים, לקבלת פניות ולניהול תורים — בלי להסתבך עם בניית אתר.',
   announcementEnabled: false, announcementTitle: '', announcementBody: '', announcements: [], heroImageUrl: null, screenshotUrls: [],
   demoBusinessEnabled: false, demoBusinessSlug: null, demoBusinessTitle: '', demoBusinessDescription: '',
+  translations: {
+    he: {
+      heroEyebrow: 'העסק שלך. פשוט יותר.',
+      heroTitle: 'כל מה שהעסק שלך צריך כדי להיות נוכח ולהתנהל.',
+      heroDescription: 'אתר עסקי שאפשר לשתף עם לקוחות, יחד עם כלים נוחים להצגת מוצרים ושירותים, לקבלת פניות ולניהול תורים — בלי להסתבך עם בניית אתר.',
+      announcements: [], demoBusinessTitle: '', demoBusinessDescription: '',
+    },
+    en: { heroEyebrow: '', heroTitle: '', heroDescription: '', announcements: [], demoBusinessTitle: '', demoBusinessDescription: '' },
+    ru: { heroEyebrow: '', heroTitle: '', heroDescription: '', announcements: [], demoBusinessTitle: '', demoBusinessDescription: '' },
+  },
 };
 const DEFAULT_OWNER: OwnerContent = {
   welcomeTitle: 'ברוכים הבאים לאזור האישי של BTime',
@@ -91,7 +110,25 @@ function normalizeMarketingContent(value: Partial<MarketingContent> | null | und
       ? [{ title: merged.announcementTitle, body: merged.announcementBody }]
       : [];
   }
-  return merged;
+  const stored = value?.translations;
+  const he = {
+    ...DEFAULT_MARKETING.translations.he,
+    ...(stored?.he ?? {}),
+    heroEyebrow: stored?.he?.heroEyebrow ?? merged.heroEyebrow,
+    heroTitle: stored?.he?.heroTitle ?? merged.heroTitle,
+    heroDescription: stored?.he?.heroDescription ?? merged.heroDescription,
+    announcements: stored?.he?.announcements ?? merged.announcements,
+    demoBusinessTitle: stored?.he?.demoBusinessTitle ?? merged.demoBusinessTitle,
+    demoBusinessDescription: stored?.he?.demoBusinessDescription ?? merged.demoBusinessDescription,
+  };
+  return {
+    ...merged,
+    translations: {
+      he,
+      en: { ...DEFAULT_MARKETING.translations.en, ...(stored?.en ?? {}) },
+      ru: { ...DEFAULT_MARKETING.translations.ru, ...(stored?.ru ?? {}) },
+    },
+  };
 }
 
 function dateTimeLabel(value: string | null) {
