@@ -829,7 +829,7 @@ const messages = {
 
 export type StorefrontMessageKey = keyof (typeof messages)["he"];
 
-/** Convert a stored business locale or browser choice to a supported language. */
+/** Convert a stored storefront-language setting or visitor choice to a supported language. */
 export function normalizeStorefrontLanguage(value: string | null | undefined): StorefrontLanguage {
   const language = (value ?? "").trim().toLowerCase().split(/[-_]/, 1)[0];
 
@@ -842,11 +842,11 @@ export function normalizeStorefrontLanguage(value: string | null | undefined): S
 
 /** A visitor choice takes precedence; otherwise use the business default. */
 export function resolveStorefrontLanguage(
-  businessLocale: string | null | undefined,
+  businessDefaultLanguage: string | null | undefined,
   visitorChoice?: string | null,
 ): StorefrontLanguage {
   if (visitorChoice) return normalizeStorefrontLanguage(visitorChoice);
-  return normalizeStorefrontLanguage(businessLocale);
+  return normalizeStorefrontLanguage(businessDefaultLanguage);
 }
 
 export function getStorefrontLocale(language: StorefrontLanguage): string {
