@@ -204,7 +204,7 @@ export default function PlatformAdminContent() {
         businessResponse.json().catch(() => null), historyResponse.json().catch(() => null),
       ]);
       if (!marketingResponse.ok || !legalResponse.ok || !businessResponse.ok || !historyResponse.ok) {
-        throw new Error(errorMessage(marketingData ?? historyData, 'לא ניתן לטעון את נתוני התוכן והתקשורת.'));
+        throw new Error(errorMessage(marketingData ?? legalData ?? historyData, 'לא ניתן לטעון את נתוני התוכן והתקשורת.'));
       }
       setMarketing(normalizeMarketingContent(marketingData?.content));
       setLegalContent(normalizeLegalContent(legalData?.content));
