@@ -111,6 +111,15 @@ const PlatformMediaUrl = z.string().url().max(2000).refine((value) => {
   }
 }, 'platform_media_url_required');
 
+const PlatformMarketingTranslationInput = z.object({
+  heroEyebrow: z.string().trim().max(100),
+  heroTitle: z.string().trim().max(180),
+  heroDescription: z.string().trim().max(700),
+  announcements: z.array(z.object({ title: z.string().trim().max(100), body: z.string().trim().max(500) }).strict()).max(5),
+  demoBusinessTitle: z.string().trim().max(100),
+  demoBusinessDescription: z.string().trim().max(300),
+}).strict();
+
 const PlatformMarketingContentInput = z.object({
   heroEyebrow: z.string().trim().max(100),
   heroTitle: z.string().trim().min(5).max(180),
@@ -125,6 +134,11 @@ const PlatformMarketingContentInput = z.object({
   demoBusinessSlug: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).nullable(),
   demoBusinessTitle: z.string().trim().max(100),
   demoBusinessDescription: z.string().trim().max(300),
+  translations: z.object({
+    he: PlatformMarketingTranslationInput,
+    en: PlatformMarketingTranslationInput,
+    ru: PlatformMarketingTranslationInput,
+  }).strict().optional(),
 }).strict().refine(value => !value.demoBusinessEnabled || Boolean(value.demoBusinessSlug), {
   path: ['demoBusinessSlug'],
   message: 'A published demo business requires a verified business slug.',
