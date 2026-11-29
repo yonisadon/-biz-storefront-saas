@@ -574,9 +574,8 @@ export default function PlatformAdminContent() {
         </div>
       </details>
 
-      <details className="bac-section bac-collapsible">
-        <summary className="bac-section-summary"><div><span>03 / COMMUNICATION</span><h2>שליחת הודעה לבעלי עסקים</h2><p>שליחת הודעות לבעלי העסקים דרך המערכת או בדוא״ל.</p></div><span className="bac-summary-hint">פתיחה / סגירה</span></summary>
-        <div className="bac-section-content">
+      <section className="bac-section">
+        <div className="bac-section-heading"><div><span>03 / COMMUNICATION</span><h2>שליחת הודעה לבעלי עסקים</h2><p>הודעות בתוך המערכת, דוא״ל דרך Brevo או שניהם. SMS אינו נשלח.</p></div></div>
         <form onSubmit={sendMessage} className="bac-form">
           <label>שפת ברירת המחדל להודעה
             <select value={sourceLanguage} onChange={e=>setSourceLanguage(e.target.value as MessageLanguage)}>
@@ -615,12 +614,10 @@ export default function PlatformAdminContent() {
           </fieldset>
           <button type="submit" disabled={saving||!translations[sourceLanguage].title.trim()||!translations[sourceLanguage].body.trim()||(audience==='selected'&&!selectedIds.length)} className="bac-primary">{saving?'שולח…':'בדיקה ואישור שליחה'}</button>
         </form>
-        </div>
-      </details>
+      </section>
 
-      <details className="bac-section bac-collapsible">
-        <summary className="bac-section-summary"><div><span>04 / HISTORY</span><h2>היסטוריית הודעות ושליחות</h2><p>תוצאות השליחה, מסירה, פתיחה ופרטי נמענים.</p></div><span className="bac-summary-hint">פתיחה / סגירה</span></summary>
-        <div className="bac-section-content">
+      <section className="bac-section">
+        <div className="bac-section-heading"><div><span>04 / HISTORY</span><h2>היסטוריית הודעות ושליחות</h2><p>אישור ספק אינו מעיד על מסירה או פתיחה. פתיחה בתוך המערכת נספרת רק לאחר שבעל העסק סימן את ההודעה כנקראה.</p></div></div>
         {history.length===0?<p className="bac-empty">עדיין לא נשלחו הודעות.</p>:<div className="bac-history">{history.map(item=><article key={item.id}>
           <div className="bac-history-top"><div><b>{item.title}</b><p>{new Date(item.created_at).toLocaleString('he-IL')}</p></div><span>{item.status==='sent'?'נשלח במערכת':item.status==='accepted'?'התקבל אצל ספק הדוא״ל':item.status==='partial'?'נשלח חלקית':item.status==='failed'?'נכשל':item.status==='skipped'?'לא נשלח — הוחרג':'בתהליך'}</span></div>
           <p className="bac-history-body">{item.body}</p>
@@ -639,8 +636,7 @@ export default function PlatformAdminContent() {
             </div>)}</div>
           </details>
         </article>)}</div>}
-        </div>
-      </details>
+      </section>
     </div>
   </main>;
 }
