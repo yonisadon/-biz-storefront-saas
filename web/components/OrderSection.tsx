@@ -198,7 +198,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       const response = await fetch(`${apiBase}/push/subscriptions/customer`, {
         method: 'DELETE',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ endpoint: subscription.endpoint, language: storefrontLanguage }),
+        body: JSON.stringify({ endpoint: subscription.endpoint }),
       });
       if (!response.ok) throw new Error('push_revoke_failed');
       setCustomerPushActive(false);
@@ -207,7 +207,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
     } catch {
       setCustomerPushManageStatus(t('pushCancelFailed'));
     }
-  }, [apiBase, storefrontLanguage, t]);
+  }, [apiBase, t]);
 
   useStorefrontPushManagement(kind === 'service', customerPushActive, customerPushManageStatus, cancelCustomerPush);
 
