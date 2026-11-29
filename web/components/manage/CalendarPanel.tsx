@@ -109,7 +109,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     } catch {
       setError(t('calendarLoadFailed'));
     } finally { setBusy(false); }
-  }, [token, range.from, range.to]);
+  }, [token, range.from, range.to, t]);
 
   useEffect(() => { void load(); }, [load]);
 
