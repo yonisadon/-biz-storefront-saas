@@ -46,7 +46,7 @@ const messages = {
     legalDocumentUnavailable: "לא ניתן לטעון את המסמך כרגע. נסו לרענן את הדף.",
     legalDocumentsNavigation: "ניווט במסמכים",
     legalBusinessAdditions: "השלמות מטעם העסק",
-    legalDocumentLanguageNote: "הנוסח המשפטי המקורי מוצג בעברית. השלמות שהעסק הוסיף מוצגות כפי שנמסרו.",
+    legalDocumentLanguageNote: "מסמכי BTime מוצגים בשפה שנבחרה כאשר פורסם בה תרגום; אחרת תוצג גרסה זמינה בשפה אחרת. השלמות שהעסק הוסיף מוצגות כפי שנמסרו."
     legalTermsTitle: "תנאי שימוש",
     legalPrivacyTitle: "מדיניות פרטיות",
     legalAccessibilityTitle: "הצהרת נגישות",
@@ -314,7 +314,7 @@ const messages = {
     legalDocumentUnavailable: "The legal document could not be loaded. Please refresh the page.",
     legalDocumentsNavigation: "Document navigation",
     legalBusinessAdditions: "Additional information from the business",
-    legalDocumentLanguageNote: "The original legal text is displayed in Hebrew. Business-provided additions are shown as submitted.",
+    legalDocumentLanguageNote: "BTime documents are displayed in the selected language when a translation has been published; otherwise, an available version in another language is shown. Business-provided additions are displayed as submitted."
     legalTermsTitle: "Terms of use",
     legalPrivacyTitle: "Privacy policy",
     legalAccessibilityTitle: "Accessibility statement",
@@ -582,7 +582,7 @@ const messages = {
     legalDocumentUnavailable: "Не удалось загрузить документ. Обновите страницу и попробуйте снова.",
     legalDocumentsNavigation: "Навигация по документам",
     legalBusinessAdditions: "Дополнительная информация от компании",
-    legalDocumentLanguageNote: "Оригинальный юридический текст отображается на иврите. Дополнения компании показаны без изменений.",
+    legalDocumentLanguageNote: "Документы BTime отображаются на выбранном языке, если перевод опубликован; в противном случае показывается доступная версия на другом языке. Дополнения компании отображаются без изменений."
     legalTermsTitle: "Условия использования",
     legalPrivacyTitle: "Политика конфиденциальности",
     legalAccessibilityTitle: "Заявление о доступности",
