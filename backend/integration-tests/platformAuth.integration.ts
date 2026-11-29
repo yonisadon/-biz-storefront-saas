@@ -129,11 +129,14 @@ test('platform account lifecycle and independent marketing consents', async () =
         privacyAccepted: true,
         consentLocale: 'en',
         consentVersion: '2026-11-18-v1',
+        preferredLanguage: 'en',
         marketingEmail: false,
         marketingSms: false,
       },
     });
     assert.equal(englishFallbackRegistration.statusCode, 202, 'English visitors can register after being shown the complete Hebrew fallback');
+    assert.match(sentEmails[0].subject, /Verify your BTime email address/);
+    assert.match(sentEmails[0].htmlContent, /lang="en" dir="ltr"/);
     const englishFallbackUser = await pool.query(
       'SELECT id FROM public.platform_users WHERE email = $1',
       [englishFallbackEmail],
@@ -158,15 +161,14 @@ test('platform account lifecycle and independent marketing consents', async () =
         termsAccepted: true,
         privacyAccepted: true,
         consentVersion: '2026-11-18-v1',
-        preferredLanguage: 'en',
         marketingEmail: false,
         marketingSms: false,
       },
     });
     assert.equal(registration.statusCode, 202);
     assert.equal(sentEmails.length, 1);
-    assert.match(sentEmails[0].subject, /Verify your BTime email address/);
-    assert.match(sentEmails[0].htmlContent, /lang="en" dir="ltr"/);
+    assert.match(sentEmails[0].subject, /אימות/);
+    assert.match(sentEmails[0].htmlContent, /lang="he" dir="rtl"/);
 
     const registrationRow = await pool.query(
       'SELECT id, email_verified_at FROM public.platform_users WHERE email = $1',
