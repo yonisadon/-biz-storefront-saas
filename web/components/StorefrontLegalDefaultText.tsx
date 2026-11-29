@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type React from 'react';
 import { useStorefrontLanguage } from '@/components/StorefrontLanguageProvider';
 import { translateStorefront } from '@/lib/storefrontI18n';
 import { fetchPlatformLegalDocuments, type PlatformLegalDocumentKey } from '@/lib/platformLegalClient';
@@ -29,6 +30,22 @@ export default function StorefrontLegalDefaultText({ doc }: { doc: PlatformLegal
   return <span role={status === 'error' ? 'alert' : 'status'}>
     {translateStorefront(language, status === 'error' ? 'legalDocumentUnavailable' : 'legalDocumentLoading')}
   </span>;
+}
+
+export function StorefrontLegalDocumentTitle({ doc, fallback }: { doc: PlatformLegalDocumentKey; fallback: React.ReactNode }) {
+  const { language } = useStorefrontLanguage();
+  const [title, setTitle] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    setTitle('');
+    fetchPlatformLegalDocuments(language).then((result) => {
+      if (!cancelled) setTitle(result.documents![doc].title);
+    }).catch(() => {
+      if (!cancelled) setTitle('');
+    });
+    return () => { cancelled = true; };
+  }, [doc, language]);
+  return <>{title || fallback}</>;
 }
 
 export function StorefrontLegalVersion() {
