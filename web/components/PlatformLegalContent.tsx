@@ -42,13 +42,13 @@ const LABELS = {
 
 export default function PlatformLegalContent() {
   const { language } = usePlatformLanguage();
-  const [state, setState] = useState<{ loading: boolean; available: boolean; requestedLanguage: 'he' | 'en' | 'ru'; language: 'he' | 'en' | 'ru' | null; version: string | null; documents: Record<LegalDocumentKey, LegalDocument> | null }>({
-    loading: true, available: false, requestedLanguage: language, language: null, version: null, documents: null,
+  const [state, setState] = useState<{ loading: boolean; available: boolean; language: 'he' | 'en' | 'ru' | null; version: string | null; documents: Record<LegalDocumentKey, LegalDocument> | null }>({
+    loading: true, available: false, language: null, version: null, documents: null,
   });
 
   useEffect(() => {
     let active = true;
-    setState({ loading: true, available: false, requestedLanguage: language, language: null, version: null, documents: null });
+    setState({ loading: true, available: false, language: null, version: null, documents: null });
     fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store' })
       .then(async response => {
         if (!response.ok) throw new Error('legal_content_unavailable');
@@ -58,7 +58,6 @@ export default function PlatformLegalContent() {
         if (active) setState({
           loading: false,
           available: data.available === true,
-          requestedLanguage: data.requestedLanguage ?? language,
           language: data.language ?? null,
           version: data.version,
           documents: data.documents,
@@ -68,7 +67,6 @@ export default function PlatformLegalContent() {
         if (active) setState({
           loading: false,
           available: false,
-          requestedLanguage: language,
           language: null,
           version: null,
           documents: null,
