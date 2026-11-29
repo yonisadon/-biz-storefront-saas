@@ -371,6 +371,7 @@ CREATE TABLE IF NOT EXISTS public.push_subscriptions (
   endpoint_ciphertext text NOT NULL,
   p256dh_ciphertext text NOT NULL,
   auth_ciphertext text NOT NULL,
+  language text NOT NULL DEFAULT 'he' CHECK (language IN ('he', 'en', 'ru')),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   last_used_at timestamptz,
@@ -401,6 +402,7 @@ CREATE TABLE IF NOT EXISTS public.push_consents (
   target_type text NOT NULL CHECK (target_type IN ('appointment', 'waitlist')),
   target_id uuid NOT NULL,
   subscription_id uuid NOT NULL,
+  language text NOT NULL DEFAULT 'he' CHECK (language IN ('he', 'en', 'ru')),
   consented_at timestamptz NOT NULL DEFAULT now(),
   revoked_at timestamptz,
   FOREIGN KEY (tenant_id, subscription_id)
