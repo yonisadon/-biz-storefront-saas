@@ -168,7 +168,6 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
         body: JSON.stringify({ email }),
         cache: 'no-store',
       });
-      const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(t('resendFailed'));
       setMessage(t('resendSuccess'));
     } catch (err) {
