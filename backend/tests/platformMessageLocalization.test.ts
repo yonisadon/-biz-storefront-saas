@@ -18,7 +18,7 @@ test('uses the owner preferred language when a complete translation exists', () 
   }), { language: 'en', title: 'Update', body: 'English content' });
 });
 
-test('falls back to the administrator source language when a translation is incomplete', () => {
+test('falls back to the administrator-selected default language when a translation is incomplete', () => {
   assert.deepEqual(resolvePlatformMessageTranslation({
     preferredLanguage: 'ru',
     sourceLanguage: 'en',
