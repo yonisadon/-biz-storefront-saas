@@ -402,7 +402,7 @@ CREATE TABLE IF NOT EXISTS public.push_consents (
   target_type text NOT NULL CHECK (target_type IN ('appointment', 'waitlist')),
   target_id uuid NOT NULL,
   subscription_id uuid NOT NULL,
-  language text NOT NULL DEFAULT 'he' CHECK (language IN ('he', 'en', 'ru')),
+  language text NOT NULL DEFAULT 'he',
   consented_at timestamptz NOT NULL DEFAULT now(),
   revoked_at timestamptz,
   FOREIGN KEY (tenant_id, subscription_id)
