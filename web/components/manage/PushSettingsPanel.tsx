@@ -34,7 +34,7 @@ function withPushTimeout<T>(promise: Promise<T>, milliseconds: number, onTimeout
 }
 
 export default function PushSettingsPanel({ token }: { token: string }) {
-  const { t } = usePlatformLanguage();
+  const { t, language } = usePlatformLanguage();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -177,7 +177,7 @@ export default function PushSettingsPanel({ token }: { token: string }) {
       const controller = new AbortController();
       await withPushTimeout(mcall(token, 'push/subscriptions', {
         method: 'POST',
-        body: JSON.stringify({ subscription: { endpoint: json.endpoint, keys: json.keys } }),
+        body: JSON.stringify({ language, subscription: { endpoint: json.endpoint, keys: json.keys } }),
         signal: controller.signal,
       }), 15000, () => controller.abort());
       if (!isCurrent()) return;
