@@ -17,10 +17,13 @@ export function fetchPlatformLegalDocuments(language: PlatformLegalLanguage): Pr
   const cached = requestCache.get(language);
   if (cached) return cached;
 
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15_000);
   const request = fetch(`/api/auth/platform-legal?language=${encodeURIComponent(language)}`, {
     method: 'GET',
     cache: 'no-store',
     credentials: 'same-origin',
+    signal: controller.signal,
   }).then(async (response) => {
     if (!response.ok) throw new Error('platform_legal_unavailable');
     const data = await response.json() as PlatformLegalDocumentsResponse;
@@ -29,6 +32,8 @@ export function fetchPlatformLegalDocuments(language: PlatformLegalLanguage): Pr
   }).catch((error) => {
     requestCache.delete(language);
     throw error;
+  }).finally(() => {
+    window.clearTimeout(timeout);
   });
 
   requestCache.set(language, request);
