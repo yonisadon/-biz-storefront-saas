@@ -197,6 +197,7 @@ const SendPlatformMessageInput = z.object({
   requestKey: z.string().uuid(),
   title: z.string().trim().min(1).max(160),
   body: z.string().trim().min(1).max(5000),
+  // Kept as source_language in the database for compatibility; this is the admin-selected fallback language.
   sourceLanguage: z.enum(['he', 'en', 'ru']).default('he'),
   translations: z.object({
     he: PlatformMessageTranslationInput,
