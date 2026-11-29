@@ -455,7 +455,7 @@ export default function PlatformAdminContent() {
               <option value="he">עברית</option><option value="en">English</option><option value="ru">Русский</option>
             </select>
           </label>
-          <p className="bac-note">המבקר יראה תרגום בשפה שבחר, אם הוזן. כשאין תרגום לשדה מסוים, יוצג הנוסח בשפת ברירת המחדל. כדי לבחור אנגלית או רוסית כברירת מחדל, יש למלא לפחות כותרת ותיאור ראשיים בשפה הזו.</p>
+          <p className="bac-note">המבקר יראה תרגום בשפה שבחר, אם הוזן. כשאין תרגום לשדה מסוים, יוצג הנוסח בשפת ברירת המחדל. כדי לבחור אנגלית או רוסית כברירת מחדל, יש להשלים בשפה הזו את כל התוכן הפעיל שמוצג באתר: כותרת ותיאור, עדכונים ופרטי עסק לדוגמה אם הם מופעלים.</p>
           <label>כותרת קטנה מעל הכותרת הראשית<input value={marketing.heroEyebrow} maxLength={100} onChange={e=>updateMarketing('heroEyebrow',e.target.value)} /></label>
           <label>כותרת ראשית<textarea required rows={2} maxLength={180} value={marketing.heroTitle} onChange={e=>updateMarketing('heroTitle',e.target.value)} /></label>
           <label>תיאור ראשי<textarea required rows={3} maxLength={700} value={marketing.heroDescription} onChange={e=>updateMarketing('heroDescription',e.target.value)} /></label>
