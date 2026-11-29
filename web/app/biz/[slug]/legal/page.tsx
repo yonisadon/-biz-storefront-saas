@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getCtx, getLegal, getStorefront } from '@/lib/api';
-import { LEGAL_DOCS, LEGAL_LAST_UPDATED } from '@/lib/legalDefaults';
+import { LEGAL_DOCS } from '@/lib/legalDefaults';
 import { themeVars } from '@/lib/theme';
 import StorefrontLanguageProvider, { StorefrontLanguageSwitcher, StorefrontText } from '@/components/StorefrontLanguageProvider';
-import StorefrontLegalDefaultText from '@/components/StorefrontLegalDefaultText';
+import StorefrontLegalDefaultText, { StorefrontLegalVersion } from '@/components/StorefrontLegalDefaultText';
 import { normalizeStorefrontLanguage } from '@/lib/storefrontI18n';
 
 export const revalidate = 60;
@@ -54,7 +54,7 @@ export default async function LegalPage({ params }: Props) {
           <h1 id="legal-page-title" className="mt-2 text-3xl font-black tracking-tight sm:text-4xl"><StorefrontText message="legalAndAccessibility" /></h1>
           <p className="mt-3 text-sm leading-6 text-ink/70"><StorefrontText message="legalPageIntro" /></p>
           <p className="mt-2 text-xs leading-5 text-ink/60"><StorefrontText message="legalDocumentLanguageNote" /></p>
-          <p className="mt-2 text-xs text-ink/60"><StorefrontText message="legalUpdated" />: {LEGAL_LAST_UPDATED}</p>
+          <p className="mt-2 text-xs text-ink/60"><StorefrontText message="legalUpdated" />: <StorefrontLegalVersion /></p>
           <nav aria-labelledby="legal-page-title" className="mt-5 flex flex-wrap gap-2">
             {entries.map(({ doc, title }) => <a key={doc} href={`#${doc}`} className="rounded-full border border-ink/15 px-3 py-2 text-sm font-semibold hover:bg-primary/5">{title}</a>)}
           </nav>
