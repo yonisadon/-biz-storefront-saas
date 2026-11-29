@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type React from 'react';
+import type { ReactNode } from 'react';
 import { useStorefrontLanguage } from '@/components/StorefrontLanguageProvider';
 import { translateStorefront } from '@/lib/storefrontI18n';
 import { fetchPlatformLegalDocuments, type PlatformLegalDocumentKey } from '@/lib/platformLegalClient';
@@ -32,7 +32,7 @@ export default function StorefrontLegalDefaultText({ doc }: { doc: PlatformLegal
   </span>;
 }
 
-export function StorefrontLegalDocumentTitle({ doc, fallback }: { doc: PlatformLegalDocumentKey; fallback: React.ReactNode }) {
+export function StorefrontLegalDocumentTitle({ doc, fallback }: { doc: PlatformLegalDocumentKey; fallback: ReactNode }) {
   const { language } = useStorefrontLanguage();
   const [title, setTitle] = useState('');
   useEffect(() => {
