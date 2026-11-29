@@ -19,6 +19,7 @@ const isCompleteTranslation = (value: PlatformMessageTranslation | undefined): v
 
 export function resolvePlatformMessageTranslation(input: {
   preferredLanguage: unknown;
+  // The administrator-selected fallback language for recipients without a complete preferred-language translation.
   sourceLanguage: unknown;
   translations?: Partial<Record<PlatformMessageLanguage, PlatformMessageTranslation>>;
   fallbackTitle: string;
