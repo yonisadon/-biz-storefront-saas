@@ -24,6 +24,11 @@ export default function LegalPanel({ token, biz, onSaved }: {
   token: string; biz: ManageBusiness; onSaved: (b: ManageBusiness) => void;
 }) {
   const { t, language } = usePlatformLanguage();
+  const languageNames = language === 'he'
+    ? { he: 'עברית', en: 'אנגלית', ru: 'רוסית' }
+    : language === 'ru'
+      ? { he: 'иврит', en: 'английский', ru: 'русский' }
+      : { he: 'Hebrew', en: 'English', ru: 'Russian' };
   const [values, setValues] = useState<LegalValues>(() => readLegal(biz));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -68,7 +73,12 @@ export default function LegalPanel({ token, biz, onSaved }: {
         <h2 className="text-lg font-bold">{t("legalDocuments")}</h2>
         <p className="mt-2 text-sm leading-6 text-ink/70">
           {t('legalIntro')} {platformLegal?.version ? `${t('legalUpdatedAt')} ${platformLegal.version}. ` : ''}{t('legalAdvice')}
-        </p>        <p className="mt-2 text-sm leading-6 text-ink/70">
+        </p>
+        {platformLegal?.language && platformLegal.language !== language && (
+          <p role="status" className="mt-2 text-sm leading-6 text-ink/70">
+            {t('legalFallbackNotice').replace('{language}', languageNames[platformLegal.language])}
+          </p>
+        )}        <p className="mt-2 text-sm leading-6 text-ink/70">
           {t('legalDuplicateWarning')}
         </p>
       </div>
