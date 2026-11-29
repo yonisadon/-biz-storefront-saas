@@ -3,7 +3,7 @@
 ## מצב נוכחי — 2026-11-29 — שילוב שפות והכנה ל-Preview
 
 - ענף העבודה: `feature/customer-storefront-multilingual`; PR #118 פתוח לצורך בדיקת Preview בלבד, ללא merge.
-- שפת אתר העסק (`storefront_language`) נפרדת מהעדפת שפת החשבון (`platform_users.preferred_language`). שינוי שפה באתר אינו מתרגם או משנה שם עסק, שירותים, מוצרים, תיאורים או כל תוכן שהעסק כתב. כל מסכי הסופר-אדמין נשארים בעברית בלבד.
+- שפת אתר העסק (`storefront_language`) נפרדת מהעדפת שפת החשבון (`platform_users.preferred_language`). שינוי שפה באתר אינו מתרגם או משנה שם עסק, שירותים, מוצרים, תיאורים או כל תוכן שהעסק כתב. כל מסכי הסופר-אדמין נשארים בעברית ובכיווניות RTL, ללא תלות בהעדפת שפת החשבון או בשפה שנבחרה במכשיר.
 - תוכן האתר הציבורי של BTime שהאדמין מזין (כותרות, הסברים, עדכונים ותוכן עסק לדוגמה) תומך בהזנה ידנית ב-he/en/ru ובשפת ברירת מחדל אחת. למבקר מוצג תרגום בשפה שבחר כאשר הוא קיים; שדה חסר נופל לנוסח בשפת ברירת המחדל. לפני בחירת en/ru כברירת מחדל חייבים להשלים את כל שדות התוכן הפעילים בשפה הזו, כדי שלא יוצג טקסט עברי במקום ברירת מחדל חסרה. אין תרגום אוטומטי. ממשק האדמין עצמו נשאר בעברית.
 - הודעות פלטפורמה נכתבות ידנית בשפה אחת או יותר. האדמין בוחר שפת ברירת מחדל; לבעל העסק נבחרת קודם גרסה מלאה לפי `preferred_language`, אחרת גרסת ברירת המחדל. אין תרגום אוטומטי ואין שליחת תוכן ריק.
 - מסמכי הפלטפורמה (תנאי שימוש, פרטיות ונגישות) מפורסמים כסט מלא בלבד. סדר הבחירה: שפת המבקר אם פורסמה, שפת ברירת המחדל של האדמין, ואז עברית/אנגלית/רוסית. אין הצגת מסמך חלקי. בהרשמה נשמרות השפה והגרסה שהוצגו בפועל; אם אין אף שפה מלאה ומפורסמת, ההרשמה נחסמת.
@@ -11,7 +11,7 @@
 - Tenant migration `tenant-023-push-notification-language.sql` מוסיפה שפה למכשיר מוכר וליעד Push של לקוח, עם ברירת מחדל עברית לרשומות קיימות. היא נבדקה ב-CI כולל הרצה כפולה, RLS ועמודות נדרשות; טרם הורצה במסדי Railway.
 - יומן לקוחות ויומן מוכר נשארים Sunday-first בכל שפה. שפת ממשק אינה משנה את סדר ימי השבוע.
 - מייל אימות הרשמה ושליחה חוזרת נשלחים לפי `platform_users.preferred_language` (או השפה שנבחרה בהרשמה); מיילים אחרים של האדמין נשארים בעברית בשלב זה.
-- כל בדיקות ה-CI עברו על commit `ba2ed25`, הכולל את כל שינויי הקוד; לאחריו בוצעו רק עדכוני תיעוד. עברו Backend build/unit tests, Frontend build/lint, Platform registry migration + registration integration, Business provisioning/deletion integration, Tenant Push migration smoke test, Platform account accessibility smoke test ו-Validate.
+- כל בדיקות ה-CI עברו על commit `32e5cec`, הכולל את כל שינויי הקוד; לאחריו בוצעו רק עדכוני תיעוד. עברו Backend build/unit tests, Frontend build/lint, Platform registry migration + registration integration, Business provisioning/deletion integration, Tenant Push migration smoke test, Platform account accessibility smoke test ו-Validate.
 - נדרשת עדיין בדיקה ידנית ב-Vercel Preview לממשקי האדמין והמוכר, תרחישי הודעות/מסמכים ופושים. בדיקת ממשק הלקוח לשפות הושלמה בסבב הקודם.
 
 
