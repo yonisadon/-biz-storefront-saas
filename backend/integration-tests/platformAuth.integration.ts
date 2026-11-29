@@ -80,7 +80,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(englishLegal.json().language, 'he');
     assert.equal(englishLegal.json().requestedLanguage, 'en');
 
-    const staleLegalRegistration = = await app.inject({
+    const staleLegalRegistration = await app.inject({
       remoteAddress: '127.0.0.2',
       method: 'POST',
       url: '/api/auth/register',
