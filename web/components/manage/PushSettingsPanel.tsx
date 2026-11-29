@@ -75,11 +75,11 @@ export default function PushSettingsPanel({ token }: { token: string }) {
     }
     const status = await withPushTimeout(mcall<{ active: boolean }>(token, 'push/subscriptions/status', {
       method: 'POST',
-      body: JSON.stringify({ endpoint: subscription.endpoint }),
+      body: JSON.stringify({ endpoint: subscription.endpoint, language }),
     }), 10000);
     if (!isLatestRefresh()) return;
     setDeviceSubscribed(status.active);
-  }, [token]);
+  }, [token, language]);
 
   const load = useCallback(async () => {
     try {
