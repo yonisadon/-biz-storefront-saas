@@ -1,7 +1,7 @@
 'use client';
 
 import StorefrontCatalogItem from '@/components/StorefrontCatalogItem';
-import { useStorefrontTranslation, useStorefrontLocale, useStorefrontDirection } from '@/components/StorefrontLanguageProvider';
+import { useStorefrontTranslation, useStorefrontLocale, useStorefrontDirection, useStorefrontLanguage } from '@/components/StorefrontLanguageProvider';
 import type { StorefrontMessageKey } from '@/lib/storefrontI18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ils, normalizeILPhone } from '@/lib/format';
@@ -74,6 +74,7 @@ function dateInTimezone(timezone: string): string {
 
 export default function OrderSection({ apiBase, items: initialItems, quoteLabel, contactOptions, kind, businessTimezone, openingHours, catalogTotal, hasMore: initiallyHasMore, productLayout, serviceLayout }: Props) {
   const t = useStorefrontTranslation();
+  const { language: storefrontLanguage } = useStorefrontLanguage();
   const storefrontLocale = useStorefrontLocale();
   const storefrontDirection = useStorefrontDirection();
   // Keep the customer booking calendar Sunday-first in every UI language and business time zone.
@@ -265,6 +266,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           token: capabilityToken,
+          language: storefrontLanguage,
           explicit_consent: explicitConsent,
           subscription: { endpoint: json.endpoint, keys: json.keys },
         }),
