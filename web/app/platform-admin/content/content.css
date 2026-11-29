@@ -79,3 +79,28 @@
 @media(max-width:650px) { .bac-recipient { flex-direction: column; gap: 8px; } }
 
 .bac-upload:has(input:focus-visible) { outline: 3px solid rgb(82 107 208 / 35%); outline-offset: 3px; }
+
+/* Compact admin content editor: keep secondary language and legal panels collapsed. */
+.bac-collapsible { padding: 0; overflow: hidden; }
+.bac-section-summary { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 25px 27px; cursor: pointer; list-style: none; }
+.bac-section-summary::-webkit-details-marker,.bac-language-details summary::-webkit-details-marker,.bac-legal-language summary::-webkit-details-marker { display: none; }
+.bac-section-summary::marker,.bac-language-details summary::marker,.bac-legal-language summary::marker { content: ""; }
+.bac-section-summary h2 { margin: 7px 0 0; font-size: 21px; font-weight: 800; }
+.bac-section-summary p { max-width: 650px; margin: 8px 0 0; color: #718097; font-size: 13px; line-height: 1.8; }
+.bac-summary-hint { flex: none; color: #4057b5; font-size: 12px; font-weight: 700; }
+.bac-section-content { padding: 0 27px 27px; }
+.bac-language-details,.bac-legal-language { border: 1px solid #e8edf4; border-radius: 10px; background: #fbfcfe; }
+.bac-language-details > summary,.bac-legal-language > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; color: #34425b; font-size: 13px; font-weight: 700; cursor: pointer; }
+.bac-language-details[open] > summary,.bac-legal-language[open] > summary { border-bottom: 1px solid #e8edf4; }
+.bac-legal-language { padding: 0 14px 14px; }
+.bac-legal-language > summary { margin: 0 -14px 14px; }
+.bac-legal-language > summary small { color: #718097; font-size: 11px; font-weight: 500; }
+.bac-legal-document { display: grid; gap: 10px; padding: 14px 0; border-bottom: 1px solid #edf0f5; }
+.bac-legal-document:last-child { border-bottom: 0; }
+.bac-legal-document h3 { margin: 0; color: #34425b; font-size: 14px; font-weight: 800; }
+.bac-legal-document label { display: grid; gap: 7px; color: #3d4b62; font-size: 12px; font-weight: 700; }
+@media(max-width:650px) {
+  .bac-section-summary { align-items: flex-start; padding: 19px 15px; }
+  .bac-section-content { padding: 0 15px 19px; }
+  .bac-summary-hint { font-size: 10px; }
+}

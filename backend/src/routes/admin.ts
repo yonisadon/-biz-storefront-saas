@@ -201,6 +201,10 @@ const PlatformLegalContentInput = z.object({
     accessibility_statement: z.object({ he: PlatformLegalDocumentTextInput, en: PlatformLegalDocumentTextInput, ru: PlatformLegalDocumentTextInput }).strict(),
   }).strict(),
 }).strict().superRefine((value, ctx) => {
+  const sharedVersion = value.version.he;
+  if (value.version.en !== sharedVersion || value.version.ru !== sharedVersion) {
+    ctx.addIssue({ code: 'custom', path: ['version'], message: 'All legal languages must use the same release version.' });
+  }
   const publishedLanguages = (['he', 'en', 'ru'] as const).filter(language => value.published[language]);
   if (publishedLanguages.length === 0) {
     ctx.addIssue({ code: 'custom', path: ['published'], message: 'At least one complete legal language must remain published.' });
