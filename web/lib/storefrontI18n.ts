@@ -46,7 +46,8 @@ const messages = {
     legalDocumentUnavailable: "לא ניתן לטעון את המסמך כרגע. נסו לרענן את הדף.",
     legalDocumentsNavigation: "ניווט במסמכים",
     legalBusinessAdditions: "השלמות מטעם העסק",
-    legalDocumentLanguageNote: "מסמכי BTime מוצגים בשפה שנבחרה כאשר פורסם בה תרגום; אחרת תוצג גרסה זמינה בשפה אחרת. השלמות שהעסק הוסיף מוצגות כפי שנמסרו."
+    legalDocumentLanguageNote: "מסמכי BTime מוצגים בשפה שנבחרה כאשר פורסם בה תרגום; אחרת תוצג גרסה זמינה בשפה אחרת. השלמות שהעסק הוסיף מוצגות כפי שנמסרו.",
+    legalFallbackNotice: "התרגום לשפה שבחרתם עדיין לא פורסם. מוצגת כרגע הגרסה הזמינה בשפה: {language}.",
     legalTermsTitle: "תנאי שימוש",
     legalPrivacyTitle: "מדיניות פרטיות",
     legalAccessibilityTitle: "הצהרת נגישות",
@@ -314,7 +315,8 @@ const messages = {
     legalDocumentUnavailable: "The legal document could not be loaded. Please refresh the page.",
     legalDocumentsNavigation: "Document navigation",
     legalBusinessAdditions: "Additional information from the business",
-    legalDocumentLanguageNote: "BTime documents are displayed in the selected language when a translation has been published; otherwise, an available version in another language is shown. Business-provided additions are displayed as submitted."
+    legalDocumentLanguageNote: "BTime documents are displayed in the selected language when a translation has been published; otherwise, an available version in another language is shown. Business-provided additions are displayed as submitted.",
+    legalFallbackNotice: "A translation in your selected language has not been published yet. The available version is currently shown in: {language}.",
     legalTermsTitle: "Terms of use",
     legalPrivacyTitle: "Privacy policy",
     legalAccessibilityTitle: "Accessibility statement",
@@ -582,7 +584,8 @@ const messages = {
     legalDocumentUnavailable: "Не удалось загрузить документ. Обновите страницу и попробуйте снова.",
     legalDocumentsNavigation: "Навигация по документам",
     legalBusinessAdditions: "Дополнительная информация от компании",
-    legalDocumentLanguageNote: "Документы BTime отображаются на выбранном языке, если перевод опубликован; в противном случае показывается доступная версия на другом языке. Дополнения компании отображаются без изменений."
+    legalDocumentLanguageNote: "Документы BTime отображаются на выбранном языке, если перевод опубликован; в противном случае показывается доступная версия на другом языке. Дополнения компании отображаются без изменений.",
+    legalFallbackNotice: "Перевод на выбранный язык ещё не опубликован. Сейчас отображается доступная версия на языке: {language}.",
     legalTermsTitle: "Условия использования",
     legalPrivacyTitle: "Политика конфиденциальности",
     legalAccessibilityTitle: "Заявление о доступности",
