@@ -116,13 +116,14 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(staleLegalRegistration.statusCode, 409);
     assert.equal(staleLegalRegistration.json().error, 'legal_documents_version_changed');
 
-    const blockedEnglishRegistration = await app.inject({
+    const englishFallbackEmail = `english-fallback-${randomUUID()}@example.test`;
+    const englishFallbackRegistration = await app.inject({
       remoteAddress: '127.0.0.3',
       method: 'POST',
       url: '/api/auth/register',
       payload: {
-        email: `unpublished-language-${randomUUID()}@example.test`,
-        phone: '0501234567',
+        email: englishFallbackEmail,
+        phone: '0501234568',
         password: 'correct-horse-battery',
         termsAccepted: true,
         privacyAccepted: true,
@@ -132,8 +133,20 @@ test('platform account lifecycle and independent marketing consents', async () =
         marketingSms: false,
       },
     });
-    assert.equal(blockedEnglishRegistration.statusCode, 409);
-    assert.equal(blockedEnglishRegistration.json().error, 'legal_documents_unavailable');
+    assert.equal(englishFallbackRegistration.statusCode, 202, 'English visitors can register after being shown the complete Hebrew fallback');
+    const englishFallbackUser = await pool.query(
+      'SELECT id FROM public.platform_users WHERE email = $1',
+      [englishFallbackEmail],
+    );
+    assert.equal(englishFallbackUser.rowCount, 1);
+    const englishFallbackConsents = await pool.query(
+      "SELECT consent_locale, consent_version FROM public.platform_user_consents WHERE user_id = $1 AND consent_type IN ('terms_of_use', 'privacy_policy')",
+      [englishFallbackUser.rows[0].id],
+    );
+    assert.equal(englishFallbackConsents.rowCount, 2);
+    assert.ok(englishFallbackConsents.rows.every((row) => row.consent_locale === 'he' && row.consent_version === '2026-11-18-v1'),
+      'registration stores the actual Hebrew fallback language and version shown to the English visitor');
+    sentEmails.length = 0;
 
     const registration = await app.inject({
       method: 'POST',
