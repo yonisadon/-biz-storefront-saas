@@ -204,7 +204,7 @@ export default function Dashboard({ token, initialBusiness, initialLeads, initia
             <p className="mt-1 text-sm text-ink/65">{t('sellerManagementSubtitle')}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2"><PlatformLanguageSwitcher />
-            <PwaInstallButton label={t('installManagement')} />
+            <PwaInstallButton label={t('installManagement')} translate={(key) => t(key as PlatformMessageKey)} />
             <a href="/account" className="min-h-10 rounded-full border border-primary/40 bg-primary/5 px-4 py-2 text-sm font-bold text-primary hover:bg-primary/10">
               {t('accountTitle')}
             </a>

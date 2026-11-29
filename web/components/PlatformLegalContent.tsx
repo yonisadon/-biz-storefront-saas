@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import PlatformLegalBackLink from '@/components/PlatformLegalBackLink';
-import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
 type LegalDocumentKey = 'terms_of_use' | 'privacy_policy' | 'accessibility_statement';
 type LegalDocument = { title: string; body: string };
@@ -41,15 +41,17 @@ const LABELS = {
 } as const;
 
 export default function PlatformLegalContent() {
-  const { language } = usePlatformLanguage();
-  const [state, setState] = useState<{ loading: boolean; available: boolean; language: 'he' | 'en' | 'ru' | null; version: string | null; documents: Record<LegalDocumentKey, LegalDocument> | null }>({
-    loading: true, available: false, language: null, version: null, documents: null,
+  const { language, t } = usePlatformLanguage();
+  const [state, setState] = useState<{ loading: boolean; available: boolean; loadError: boolean; language: 'he' | 'en' | 'ru' | null; version: string | null; documents: Record<LegalDocumentKey, LegalDocument> | null }>({
+    loading: true, available: false, loadError: false, language: null, version: null, documents: null,
   });
 
   useEffect(() => {
     let active = true;
-    setState({ loading: true, available: false, language: null, version: null, documents: null });
-    fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store' })
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
+    setState({ loading: true, available: false, loadError: false, language: null, version: null, documents: null });
+    fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store', signal: controller.signal })
       .then(async response => {
         if (!response.ok) throw new Error('legal_content_unavailable');
         return response.json() as Promise<LegalResponse>;
@@ -58,6 +60,7 @@ export default function PlatformLegalContent() {
         if (active) setState({
           loading: false,
           available: data.available === true,
+          loadError: false,
           language: data.language ?? null,
           version: data.version,
           documents: data.documents,
@@ -67,12 +70,13 @@ export default function PlatformLegalContent() {
         if (active) setState({
           loading: false,
           available: false,
+          loadError: true,
           language: null,
           version: null,
           documents: null,
         });
-      });
-    return () => { active = false; };
+      }).finally(() => window.clearTimeout(timeout));
+    return () => { active = false; controller.abort(); window.clearTimeout(timeout); };
   }, [language]);
 
   const copy = LABELS[language];
@@ -89,7 +93,7 @@ export default function PlatformLegalContent() {
   return (
     <main dir={language === 'he' ? 'rtl' : 'ltr'} lang={language} className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900">
       <div className="mx-auto max-w-3xl">
-        <PlatformLegalBackLink />
+        <div className="flex items-center justify-between gap-3"><PlatformLegalBackLink /><PlatformLanguageSwitcher /></div>
         <header dir={language === 'he' ? 'rtl' : 'ltr'} lang={language} className="mt-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <p className="text-sm font-semibold text-blue-700">BTime</p>
           <h1 className="mt-2 text-3xl font-bold">{copy.pageTitle}</h1>
@@ -97,7 +101,7 @@ export default function PlatformLegalContent() {
           {state.version && <p className="mt-2 text-xs text-slate-500">{copy.updated}: {state.version}</p>}
           {!state.loading && state.available && state.language !== language && <p role="status" className="mt-3 rounded-xl bg-blue-50 p-3 text-sm leading-6 text-blue-900">{copy.fallback(languageNames[state.language!])}</p>}
           {state.loading && <p role="status" className="mt-4 text-sm text-slate-600">{copy.loading}</p>}
-          {!state.loading && !state.available && <p role="alert" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">{copy.unavailable}</p>}
+          {!state.loading && !state.available && <p role="alert" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">{state.loadError ? t('serverUnavailable') : copy.unavailable}</p>}
           {sections.length > 0 && <nav aria-label={copy.pageTitle} className="mt-4 flex flex-wrap gap-2">
             {sections.map(section => <a key={section.id} href={`#${section.id}`} className="rounded-full border border-slate-300 px-3 py-2 text-sm font-semibold">{section.title}</a>)}
           </nav>}

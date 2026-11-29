@@ -29,6 +29,14 @@ test('uses the requested language when all documents are published', () => {
   assert.equal(result.version, 'he-v1');
 });
 
+test('serves a published English set while Russian remains a draft', () => {
+  const result = resolvePublishedPlatformLegalDocuments(legal, 'en');
+  assert.equal(result.available, true);
+  assert.equal(result.language, 'en');
+  assert.equal(result.version, 'en-v2');
+  assert.equal(result.documents?.privacy_policy.body, 'English privacy');
+});
+
 test('uses the administrator-selected default when the requested language is unavailable', () => {
   const result = resolvePublishedPlatformLegalDocuments(legal, 'ru');
   assert.equal(result.available, true);

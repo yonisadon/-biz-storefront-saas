@@ -3,6 +3,8 @@ A Hebrew-first SaaS platform for small business storefronts. One shared applicat
 
 See [`SYSTEM_SPEC.md`](./SYSTEM_SPEC.md) for the product and architecture specification, provisioning flow, environment variables, and migration procedure.
 
+See [`docs/LOCALIZATION_AND_LEGAL_CONTENT.md`](./docs/LOCALIZATION_AND_LEGAL_CONTENT.md) for the Hebrew/English/Russian localization scope, legal-document publishing rules, language fallbacks, and verification checklist.
+
 
 ## Operations
 
