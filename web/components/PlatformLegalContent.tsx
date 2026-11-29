@@ -17,7 +17,7 @@ type LegalResponse = {
 const LABELS = {
   he: {
     pageTitle: 'תנאי שימוש, פרטיות ונגישות',
-    draft: 'מסמכי BTime בשפה שנבחרה. גרסת המסמכים מוצגת בראש העמוד.',
+    draft: 'מסמכי BTime. אם אין גרסה בשפה שבחרת, תוצג גרסת ברירת המחדל הזמינה.',
     updated: 'גרסת מסמכים',
     unavailable: 'עדיין לא פורסמו מסמכים משפטיים מלאים באף שפה. ההרשמה אינה זמינה כרגע; יש לפנות למנהל הפלטפורמה.',
     loading: 'טוען מסמכים…',
@@ -25,7 +25,7 @@ const LABELS = {
   },
   en: {
     pageTitle: 'Terms, privacy and accessibility',
-    draft: 'BTime platform documents in the selected language. The document version is shown above.',
+    draft: 'BTime platform legal documents. If your selected language is unavailable, the configured fallback version is shown.',
     updated: 'Document version',
     unavailable: 'No complete legal documents are currently published. Registration is unavailable; please contact the platform administrator.',
     loading: 'Loading documents…',
@@ -33,7 +33,7 @@ const LABELS = {
   },
   ru: {
     pageTitle: 'Условия использования, конфиденциальность и доступность',
-    draft: 'Документы платформы BTime на выбранном языке. Версия документов указана выше.',
+    draft: 'Юридические документы платформы BTime. Если выбранный язык недоступен, будет показана настроенная резервная версия.',
     updated: 'Версия документов',
     unavailable: 'Полный комплект юридических документов пока не опубликован ни на одном языке. Регистрация временно недоступна; обратитесь к администратору платформы.',
     loading: 'Загрузка документов…',
@@ -90,10 +90,10 @@ export default function PlatformLegalContent() {
     : [];
 
   return (
-    <main dir={displayedLanguage === 'he' ? 'rtl' : 'ltr'} lang={displayedLanguage} className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900">
+    <main dir={language === 'he' ? 'rtl' : 'ltr'} lang={language} className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900">
       <div className="mx-auto max-w-3xl">
         <PlatformLegalBackLink />
-        <header className="mt-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+        <header dir={language === 'he' ? 'rtl' : 'ltr'} lang={language} className="mt-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <p className="text-sm font-semibold text-blue-700">BTime</p>
           <h1 className="mt-2 text-3xl font-bold">{copy.pageTitle}</h1>
           <p className="mt-3 text-sm leading-6 text-slate-600">{copy.draft}</p>
@@ -106,7 +106,7 @@ export default function PlatformLegalContent() {
           </nav>}
         </header>
         {sections.length > 0 && <div className="mt-4 space-y-4">
-          {sections.map(section => <section key={section.id} id={section.id} className="scroll-mt-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          {sections.map(section => <section key={section.id} id={section.id} dir={displayedLanguage === 'he' ? 'rtl' : 'ltr'} lang={displayedLanguage} className="scroll-mt-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-xl font-bold">{section.title}</h2>
             <div className="mt-4 space-y-3 text-sm leading-7 text-slate-700">{section.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>
           </section>)}
