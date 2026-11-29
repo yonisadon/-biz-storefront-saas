@@ -23,10 +23,19 @@ const DEFAULT_CONTENT: MarketingContent = {
 export default function PlatformMarketingPage() {
   const { t, language } = usePlatformLanguage();
   const [content, setContent] = useState<MarketingContent>(DEFAULT_CONTENT);
+  const [marketingLoaded, setMarketingLoaded] = useState(false);
   const [contact, setContact] = useState<ContactDetails>({ email: null, phone: null });
   const [activeAnnouncementIndex, setActiveAnnouncementIndex] = useState(0);
   const [announcementPaused, setAnnouncementPaused] = useState(false);
   const { announcements, localizedContent } = resolvePlatformMarketingContent(content, language);
+  // If the public content API is unavailable, use the localized built-in copy
+  // instead of leaking the Hebrew source text into an English/Russian page.
+  const pageContent = marketingLoaded ? localizedContent : {
+    ...localizedContent,
+    heroEyebrow: t('heroEyebrow'),
+    heroTitle: t('heroTitle'),
+    heroDescription: t('heroDescription'),
+  };
 
   useEffect(() => {
     setActiveAnnouncementIndex(current => Math.min(current, Math.max(0, announcements.length - 1)));
@@ -40,14 +49,19 @@ export default function PlatformMarketingPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
+    Promise.allSettled([
       fetch('/api/platform-content/marketing', { cache: 'no-store' }).then(response => response.ok ? response.json() : null),
       fetch('/api/platform-content/contact', { cache: 'no-store' }).then(response => response.ok ? response.json() : null),
-    ]).then(([marketingData, contactData]) => {
+    ]).then(([marketingResult, contactResult]) => {
       if (!active) return;
-      if (marketingData?.content) setContent({ ...DEFAULT_CONTENT, ...marketingData.content });
+      const marketingData = marketingResult.status === 'fulfilled' ? marketingResult.value : null;
+      const contactData = contactResult.status === 'fulfilled' ? contactResult.value : null;
+      if (marketingData?.content) {
+        setContent({ ...DEFAULT_CONTENT, ...marketingData.content });
+        setMarketingLoaded(true);
+      }
       if (contactData) setContact({ email: contactData.email ?? null, phone: contactData.phone ?? null });
-    }).catch(() => {});
+    });
     return () => { active = false; };
   }, []);
 
@@ -83,9 +97,9 @@ export default function PlatformMarketingPage() {
       <section className="bm-hero">
         <div className="bm-hero-inner">
           <div className="bm-hero-copy">
-            <p className="bm-eyebrow">{localizedContent.heroEyebrow}</p>
-            <h1>{localizedContent.heroTitle}</h1>
-            <p className="bm-hero-lead">{localizedContent.heroDescription}</p>
+            <p className="bm-eyebrow">{pageContent.heroEyebrow}</p>
+            <h1>{pageContent.heroTitle}</h1>
+            <p className="bm-hero-lead">{pageContent.heroDescription}</p>
             <Link href="/register" className="bm-button">{t('openAccount')} <span aria-hidden="true">{language === 'he' ? '←' : '→'}</span></Link>
             <p className="bm-reassurance">{t('trial')}</p>
           </div>
@@ -111,8 +125,8 @@ export default function PlatformMarketingPage() {
       </section>}
 
       {content.demoBusinessEnabled && content.demoBusinessSlug && <section className="bm-demo">
-        <div><p className="bm-eyebrow">{t('demoEyebrow')}</p><h2>{localizedContent.demoBusinessTitle || t('demoFallback')}</h2>
-          {localizedContent.demoBusinessDescription && <p>{localizedContent.demoBusinessDescription}</p>}</div>
+        <div><p className="bm-eyebrow">{t('demoEyebrow')}</p><h2>{pageContent.demoBusinessTitle || t('demoFallback')}</h2>
+          {pageContent.demoBusinessDescription && <p>{pageContent.demoBusinessDescription}</p>}</div>
         <Link href={'/biz/' + content.demoBusinessSlug} target="_blank" rel="noreferrer" className="bm-text-link">{t('viewSite')} <span aria-hidden="true">↗</span></Link>
       </section>}
 
