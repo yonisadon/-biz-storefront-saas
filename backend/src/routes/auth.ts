@@ -289,7 +289,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       client.release();
     }
 
-    const verifyUrl = `${env.PUBLIC_BASE_URL!.replace(/\\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
+    const verifyUrl = `${env.PUBLIC_BASE_URL!.replace(/\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
     const verificationEmail = verificationEmailContent(input.preferredLanguage, verifyUrl);
     await sendEmail(email, verificationEmail.subject, verificationEmail.html, verificationEmail.textContent);
     return reply.code(202).send({ message: 'בקשת ההרשמה התקבלה. אם ניתן להשלים הרשמה עם כתובת הדוא״ל הזו, נשלח אליה קישור לאימות ולהמשך הקמת העסק. כדאי לבדוק גם בתיקיית הספאם.' });
@@ -304,7 +304,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (result.rows[0] && env.BREVO_API_KEY && env.EMAIL_FROM && env.PUBLIC_BASE_URL) {
       try {
         const token = await issueEmailToken(result.rows[0].id, 'verify_email');
-        const verifyUrl = `${env.PUBLIC_BASE_URL!.replace(/\\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
+        const verifyUrl = `${env.PUBLIC_BASE_URL!.replace(/\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
         const language: VerificationLanguage = result.rows[0].preferred_language === 'en' || result.rows[0].preferred_language === 'ru'
           ? result.rows[0].preferred_language
           : 'he';
