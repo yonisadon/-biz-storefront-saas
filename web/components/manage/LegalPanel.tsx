@@ -85,7 +85,11 @@ export default function LegalPanel({ token, biz, onSaved }: {
             <summary className="cursor-pointer text-sm font-semibold">
               {t('legalFixedTitle')}
             </summary>
-            <p className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-ink/75">
+            <p
+              dir={platformLegal?.language === 'he' ? 'rtl' : platformLegal?.language ? 'ltr' : language === 'he' ? 'rtl' : 'ltr'}
+              lang={platformLegal?.language ?? language}
+              className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-ink/75"
+            >
               {platformLegal ? platformLegal.documents![key].body : platformLegalError ? t('genericApiError') : t('loading')}
             </p>
           </details>
