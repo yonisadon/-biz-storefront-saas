@@ -404,7 +404,7 @@ export default function PlatformAdminContent() {
     const sourceTitle = translations[sourceLanguage].title.trim();
     const sourceBody = translations[sourceLanguage].body.trim();
     if (!sourceTitle || !sourceBody) {
-      setError('יש למלא כותרת ותוכן בשפת המקור שנבחרה.');
+      setError('יש למלא כותרת ותוכן בשפת ברירת המחדל שנבחרה.');
       return;
     }
     const recipients = audience === 'all' ? businesses.filter(item => Boolean(item.owner_email)).length : selectedIds.length;
@@ -464,7 +464,7 @@ export default function PlatformAdminContent() {
               ))}
               <label>כותרת עסק לדוגמה<input maxLength={100} value={marketing.translations[language].demoBusinessTitle} onChange={e=>updateMarketingTranslation(language,'demoBusinessTitle',e.target.value)} /></label>
               <label>תיאור עסק לדוגמה<textarea rows={2} maxLength={300} value={marketing.translations[language].demoBusinessDescription} onChange={e=>updateMarketingTranslation(language,'demoBusinessDescription',e.target.value)} /></label>
-              <p className="bac-note">שדות ריקים יוצגו בשפת המקור בעברית עד להשלמת התרגום.</p>
+              <p className="bac-note">שדות ריקים יוצגו בשפת ברירת המחדל בעברית עד להשלמת התרגום.</p>
             </fieldset>
           ))}
           <div className="bac-media-field">
@@ -551,7 +551,7 @@ export default function PlatformAdminContent() {
               const complete = Boolean(translations[language].title.trim() && translations[language].body.trim());
               const preview = complete ? translations[language] : translations[sourceLanguage];
               return <article key={language} className="bac-history" dir={language === 'he' ? 'rtl' : 'ltr'}>
-                <b>{MESSAGE_LANGUAGE_LABELS[language]}{complete ? '' : ' · יוצג נוסח המקור'}</b>
+                <b>{MESSAGE_LANGUAGE_LABELS[language]}{complete ? '' : ' · יוצג נוסח ברירת המחדל'}</b>
                 <h3>{preview.title || '—'}</h3>
                 <p className="bac-history-body">{preview.body || '—'}</p>
               </article>;
