@@ -14,6 +14,7 @@ type MarketingTranslation = {
   demoBusinessDescription?: string;
 };
 type MarketingContent = {
+  defaultLanguage?: 'he' | 'en' | 'ru';
   heroEyebrow: string;
   heroTitle: string;
   heroDescription: string;
@@ -32,6 +33,7 @@ type MarketingContent = {
 type ContactDetails = { email: string | null; phone: string | null };
 
 const DEFAULT_CONTENT: MarketingContent = {
+  defaultLanguage: 'he',
   heroEyebrow: 'העסק שלך. פשוט יותר.',
   heroTitle: 'כל מה שהעסק שלך צריך, במקום אחד.',
   heroDescription: 'אתר עסקי להצגת השירותים והמוצרים שלך, יחד עם כלים פשוטים לניהול פניות ותורים.',
@@ -50,18 +52,29 @@ export default function PlatformMarketingPage() {
     ? (content.announcements?.length ? content.announcements : content.announcementBody
       ? [{ title: content.announcementTitle, body: content.announcementBody }] : [])
     : [];
-  const localizedTranslation = language === 'he' ? undefined : content.translations?.[language];
+  const requestedTranslation = content.translations?.[language];
+  const defaultTranslation = content.translations?.[content.defaultLanguage ?? 'he'];
+  const localizedValue = (requested: string | undefined, fallback: string | undefined, source: string) =>
+    requested?.trim() || fallback?.trim() || source;
   const announcements = sourceAnnouncements.map((item, index) => ({
-    title: localizedTranslation?.announcements?.[index]?.title?.trim() || item.title,
-    body: localizedTranslation?.announcements?.[index]?.body?.trim() || item.body,
+    title: localizedValue(
+      requestedTranslation?.announcements?.[index]?.title,
+      defaultTranslation?.announcements?.[index]?.title,
+      item.title,
+    ),
+    body: localizedValue(
+      requestedTranslation?.announcements?.[index]?.body,
+      defaultTranslation?.announcements?.[index]?.body,
+      item.body,
+    ),
   }));
   const localizedContent = {
     ...content,
-    heroEyebrow: localizedTranslation?.heroEyebrow?.trim() || content.heroEyebrow,
-    heroTitle: localizedTranslation?.heroTitle?.trim() || content.heroTitle,
-    heroDescription: localizedTranslation?.heroDescription?.trim() || content.heroDescription,
-    demoBusinessTitle: localizedTranslation?.demoBusinessTitle?.trim() || content.demoBusinessTitle,
-    demoBusinessDescription: localizedTranslation?.demoBusinessDescription?.trim() || content.demoBusinessDescription,
+    heroEyebrow: localizedValue(requestedTranslation?.heroEyebrow, defaultTranslation?.heroEyebrow, content.heroEyebrow),
+    heroTitle: localizedValue(requestedTranslation?.heroTitle, defaultTranslation?.heroTitle, content.heroTitle),
+    heroDescription: localizedValue(requestedTranslation?.heroDescription, defaultTranslation?.heroDescription, content.heroDescription),
+    demoBusinessTitle: localizedValue(requestedTranslation?.demoBusinessTitle, defaultTranslation?.demoBusinessTitle, content.demoBusinessTitle),
+    demoBusinessDescription: localizedValue(requestedTranslation?.demoBusinessDescription, defaultTranslation?.demoBusinessDescription, content.demoBusinessDescription),
   };
 
   useEffect(() => {
@@ -93,7 +106,7 @@ export default function PlatformMarketingPage() {
     <main className="btime-marketing" dir={language === 'he' ? 'rtl' : 'ltr'}>
       <header className="bm-header">
         <div className="bm-header-inner">
-          <Link href="/" className="bm-brand" aria-label="BTime — עמוד הבית">
+          <Link href="/" className="bm-brand" aria-label={t('homeLabel')}>
             <span className="bm-brand-mark" aria-hidden="true">B</span><span>BTime</span>
           </Link>
           <nav className="bm-nav" aria-label={t('navBenefits')}>
@@ -104,7 +117,7 @@ export default function PlatformMarketingPage() {
         </div>
       </header>
 
-      {announcements.length > 0 && <aside className="bm-announcement" role="region" aria-label="עדכונים מ-BTime"
+      {announcements.length > 0 && <aside className="bm-announcement" role="region" aria-label={t('announcementsLabel')}
         onMouseEnter={() => setAnnouncementPaused(true)} onMouseLeave={() => setAnnouncementPaused(false)}
         onFocus={() => setAnnouncementPaused(true)} onBlur={() => setAnnouncementPaused(false)}>
         <strong>{announcements[activeAnnouncementIndex]?.title || t('announcement')}</strong>
@@ -137,11 +150,11 @@ export default function PlatformMarketingPage() {
         <span>{t('ownSite')}</span><i /><span>{t('productsServices')}</span><i /><span>{t('inquiriesAppointments')}</span><i /><span>{t('mobileManagement')}</span>
       </section>
 
-      {content.screenshotUrls.length > 0 && <section className="bm-gallery" id="gallery" aria-label="גלריית תמונות של BTime">
+      {content.screenshotUrls.length > 0 && <section className="bm-gallery" id="gallery" aria-label={t('galleryLabel')}>
         <div className="bm-gallery-heading"><p className="bm-eyebrow">{t('galleryEyebrow')}</p><h2>{t('galleryTitle')}</h2></div>
         <div className="bm-gallery-grid">
           {content.screenshotUrls.map((url, index) => <figure key={url}>
-            <Image src={url} alt={'דוגמה ' + (index + 1) + ' מתוך מערכת BTime'} width={1200} height={850} sizes="(max-width: 700px) 92vw, 45vw" unoptimized />
+            <Image src={url} alt={t('screenshotAlt').replace('{index}', String(index + 1))} width={1200} height={850} sizes="(max-width: 700px) 92vw, 45vw" unoptimized />
           </figure>)}
         </div>
       </section>}
