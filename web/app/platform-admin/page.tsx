@@ -28,13 +28,7 @@ type ManagementLinkInfo = { available: boolean; requires_association: boolean; m
 
 export default function PlatformAdminPage() {
   const [accessState, setAccessState] = useState<'checking' | 'allowed'>('checking');
-  const [checkingLanguage, setCheckingLanguage] = useState<PlatformLanguage>('he');
-  useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem('btime-platform-language');
-      if (stored === 'he' || stored === 'en' || stored === 'ru') setCheckingLanguage(stored);
-    } catch { /* Hebrew remains the safe fallback when storage is unavailable. */ }
-  }, []);
+  const [checkingLanguage, setCheckingLanguage] = useState<PlatformLanguage | null>(null);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [phone, setPhone] = useState('');
@@ -107,6 +101,8 @@ export default function PlatformAdminPage() {
           return;
         }
         const data = await response.json().catch(() => null);
+        const preferredLanguage = data?.user?.preferred_language;
+        if (!cancelled) setCheckingLanguage(preferredLanguage === 'en' || preferredLanguage === 'ru' ? preferredLanguage : 'he');
         if (data?.user?.role !== 'super_admin') {
           clearProtectedState();
           if (!cancelled) window.location.replace('/account');
@@ -407,7 +403,7 @@ export default function PlatformAdminPage() {
   if (accessState !== 'allowed') {
     return (
       <main dir="rtl" className="flex min-h-screen items-center justify-center bg-slate-50 px-4 text-slate-700">
-        <p role="status" aria-live="polite">{translatePlatform(checkingLanguage, 'checkingAdminAccess')}</p>
+        <p role="status" aria-live="polite">{checkingLanguage ? translatePlatform(checkingLanguage, 'checkingAdminAccess') : null}</p>
       </main>
     );
   }
