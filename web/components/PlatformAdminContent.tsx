@@ -397,6 +397,9 @@ export default function PlatformAdminContent() {
   function updateLegalDocument(language: ContentLanguage, document: LegalDocumentKey, field: keyof LegalDocumentText, value: string) {
     setLegalContent(current => ({
       ...current,
+      // Any legal-text edit starts a new shared release: keep Hebrew live,
+      // but unpublish the other languages until all translations are reviewed again.
+      published: { he: true, en: false, ru: false },
       documents: {
         ...current.documents,
         [language]: {
@@ -539,11 +542,11 @@ export default function PlatformAdminContent() {
           <div className="bac-section-heading"><div><p>המסמכים יוצגו בשפת המבקר. אם תרגום מסוים עדיין לא פורסם, תוצג גרסת העברית הקיימת. פרסום של גרסה חדשה בכל השפות נעשה יחד, לאחר השלמת התרגומים.</p></div><a href="/platform-legal" target="_blank" rel="noreferrer">צפייה במסמכים ↗</a></div>
           <form onSubmit={saveLegalContent} className="bac-form">
             <label>מספר גרסה משותף לכל השפות
-              <input required maxLength={64} value={legalContent.version.he} onChange={e=>setLegalContent(current=>({...current,version:{he:e.target.value,en:e.target.value,ru:e.target.value}}))} />
+              <input required maxLength={64} value={legalContent.version.he} onChange={e=>setLegalContent(current=>({...current,version:{he:e.target.value,en:e.target.value,ru:e.target.value},published:{he:true,en:false,ru:false}}))} />
             </label>
             <p className="bac-note">כל שינוי בתוכן של אחת השפות מחייב מספר גרסה חדש. אותו מספר גרסה יישמר בעברית, באנגלית וברוסית. אין תרגום אוטומטי — יש להזין ולבדוק את הנוסח בכל שפה.</p>
             <label className="bac-check">
-              <input type="checkbox" checked={legalContent.published.he && legalContent.published.en && legalContent.published.ru} onChange={e=>setLegalContent(current=>({...current,published:{he:e.target.checked,en:e.target.checked,ru:e.target.checked}}))} />
+              <input type="checkbox" checked={legalContent.published.he && legalContent.published.en && legalContent.published.ru} onChange={e=>setLegalContent(current=>({...current,published:{he:true,en:e.target.checked,ru:e.target.checked}}))} />
               <span>פרסום אותה גרסה בשלוש השפות יחד</span>
             </label>
             <p className="bac-note">עד שכל שלושת המסמכים בכל שלוש השפות מלאים, השאר את האפשרות הזו כבויה. המסמכים שכבר פורסמו בעברית ימשיכו להיות זמינים, והמבקרים באנגלית וברוסית יקבלו את גרסת העברית עד לפרסום המשותף.</p>
@@ -571,8 +574,9 @@ export default function PlatformAdminContent() {
         </div>
       </details>
 
-      <section className="bac-section">
-        <div className="bac-section-heading"><div><span>03 / COMMUNICATION</span><h2>שליחת הודעה לבעלי עסקים</h2><p>הודעות בתוך המערכת, דוא״ל דרך Brevo או שניהם. SMS אינו נשלח.</p></div></div>
+      <details className="bac-section bac-collapsible">
+        <summary className="bac-section-summary"><div><span>03 / COMMUNICATION</span><h2>שליחת הודעה לבעלי עסקים</h2><p>שליחת הודעות לבעלי העסקים דרך המערכת או בדוא״ל.</p></div><span className="bac-summary-hint">פתיחה / סגירה</span></summary>
+        <div className="bac-section-content">
         <form onSubmit={sendMessage} className="bac-form">
           <label>שפת ברירת המחדל להודעה
             <select value={sourceLanguage} onChange={e=>setSourceLanguage(e.target.value as MessageLanguage)}>
@@ -611,10 +615,12 @@ export default function PlatformAdminContent() {
           </fieldset>
           <button type="submit" disabled={saving||!translations[sourceLanguage].title.trim()||!translations[sourceLanguage].body.trim()||(audience==='selected'&&!selectedIds.length)} className="bac-primary">{saving?'שולח…':'בדיקה ואישור שליחה'}</button>
         </form>
-      </section>
+        </div>
+      </details>
 
-      <section className="bac-section">
-        <div className="bac-section-heading"><div><span>04 / HISTORY</span><h2>היסטוריית הודעות ושליחות</h2><p>אישור ספק אינו מעיד על מסירה או פתיחה. פתיחה בתוך המערכת נספרת רק לאחר שבעל העסק סימן את ההודעה כנקראה.</p></div></div>
+      <details className="bac-section bac-collapsible">
+        <summary className="bac-section-summary"><div><span>04 / HISTORY</span><h2>היסטוריית הודעות ושליחות</h2><p>תוצאות השליחה, מסירה, פתיחה ופרטי נמענים.</p></div><span className="bac-summary-hint">פתיחה / סגירה</span></summary>
+        <div className="bac-section-content">
         {history.length===0?<p className="bac-empty">עדיין לא נשלחו הודעות.</p>:<div className="bac-history">{history.map(item=><article key={item.id}>
           <div className="bac-history-top"><div><b>{item.title}</b><p>{new Date(item.created_at).toLocaleString('he-IL')}</p></div><span>{item.status==='sent'?'נשלח במערכת':item.status==='accepted'?'התקבל אצל ספק הדוא״ל':item.status==='partial'?'נשלח חלקית':item.status==='failed'?'נכשל':item.status==='skipped'?'לא נשלח — הוחרג':'בתהליך'}</span></div>
           <p className="bac-history-body">{item.body}</p>
@@ -633,7 +639,8 @@ export default function PlatformAdminContent() {
             </div>)}</div>
           </details>
         </article>)}</div>}
-      </section>
+        </div>
+      </details>
     </div>
   </main>;
 }
