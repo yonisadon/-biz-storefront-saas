@@ -103,6 +103,7 @@ No database migration is required for independent publication: the existing JSON
 - The registration checkbox remains disabled until a complete published legal document set and version are loaded.
 - The public legal page distinguishes a backend/load failure from the case where no legal language is published. Both messages are localized.
 - The public legal page exposes the language switcher, so the visitor can change language without returning to the marketing page.
+- When a fallback language is served, the public legal page and seller legal panel identify the actual language shown.
 
 ### Shared legal-document client
 
@@ -115,6 +116,7 @@ No database migration is required for independent publication: the existing JSON
 - Seller API errors are normalized through `manageApi` and the platform translation dictionary; UI-specific flows provide localized messages for their known validation and conflict cases.
 - Customer order, appointment and waiting-list errors are mapped to storefront translation keys instead of exposing backend technical messages.
 - Push permission, capability, provider, and timeout states use the storefront's localized message keys.
+- Seller PWA installation feedback uses platform-language messages; customer PWA installation feedback uses storefront-language messages.
 - The platform and storefront translation dictionaries are separate so customer language choices do not overwrite seller/account language preferences.
 
 ## Code and documentation cleanup in this release
@@ -125,6 +127,7 @@ No database migration is required for independent publication: the existing JSON
 - Business storefront legal headings now use the title stored with the published BTime document, with the existing localized heading as a safe fallback.
 - Central marketing API failure no longer causes a Hebrew-only hero fallback on an English or Russian page.
 - Legal-document backend failures now have explicit localized loading/error states and bounded requests.
+- Removed two unused legacy gallery components that contained Hebrew-only accessibility labels; the active storefront gallery remains the localized `StorefrontGallery`.
 - Updated `database-migrations/README.md` so its publication description matches the current independent-language behavior.
 
 No changes in this release are intended for:
