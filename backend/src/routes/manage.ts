@@ -112,15 +112,19 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.post('/push/subscriptions/status', async (req) => {
-    const input = z.object({ endpoint: z.string().url().max(2048) }).strict().parse(req.body);
+    const input = z.object({
+      endpoint: z.string().url().max(2048),
+      language: z.enum(['he', 'en', 'ru']).default('he'),
+    }).strict().parse(req.body);
     if (!isSupportedPushEndpoint(input.endpoint)) throw new HttpError(400, 'invalid_push_subscription');
     return withTenant(req.tenantId, async (db) => {
       const result = await db.query(
-        "SELECT EXISTS (SELECT 1 FROM public.push_subscriptions WHERE tenant_id = app.current_tenant_id() " +
-        "AND audience = 'seller' AND endpoint_hash = $1 AND disabled_at IS NULL) AS active",
-        [hashPushCapability(input.endpoint)],
+        "UPDATE public.push_subscriptions SET language = $1, updated_at = now() " +
+        "WHERE tenant_id = app.current_tenant_id() AND audience = 'seller' AND endpoint_hash = $2 AND disabled_at IS NULL " +
+        "RETURNING id",
+        [input.language, hashPushCapability(input.endpoint)],
       );
-      return { active: result.rows[0]?.active === true };
+      return { active: result.rowCount === 1 };
     });
   });
 
