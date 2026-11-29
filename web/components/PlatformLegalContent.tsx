@@ -8,6 +8,8 @@ type LegalDocumentKey = 'terms_of_use' | 'privacy_policy' | 'accessibility_state
 type LegalDocument = { title: string; body: string };
 type LegalResponse = {
   available: boolean;
+  requestedLanguage: 'he' | 'en' | 'ru';
+  language: 'he' | 'en' | 'ru' | null;
   version: string | null;
   documents: Record<LegalDocumentKey, LegalDocument> | null;
 };
@@ -19,6 +21,7 @@ const LABELS = {
     updated: 'גרסת מסמכים',
     unavailable: 'המסמכים המשפטיים בשפה זו עדיין לא אושרו ופורסמו. ניתן לעבור לעברית כדי לעיין בנוסח הזמין.',
     loading: 'טוען מסמכים…',
+    fallback: (language: string) => `המסמכים בשפה שבחרת עדיין לא פורסמו. מוצגת גרסת המסמכים הזמינה: ${language}.`,
   },
   en: {
     pageTitle: 'Terms, privacy and accessibility',
@@ -26,6 +29,7 @@ const LABELS = {
     updated: 'Document version',
     unavailable: 'The legal documents in this language have not yet been approved and published. Switch to Hebrew to read the currently available version.',
     loading: 'Loading documents…',
+    fallback: (language: string) => `The documents in your selected language are not published yet. Showing the available ${language} version.`,
   },
   ru: {
     pageTitle: 'Условия использования, конфиденциальность и доступность',
@@ -33,18 +37,19 @@ const LABELS = {
     updated: 'Версия документов',
     unavailable: 'Юридические документы на этом языке ещё не утверждены и не опубликованы. Переключитесь на иврит, чтобы ознакомиться с доступной версией.',
     loading: 'Загрузка документов…',
+    fallback: (language: string) => `Документы на выбранном языке ещё не опубликованы. Показана доступная версия: ${language}.`,
   },
 } as const;
 
 export default function PlatformLegalContent() {
   const { language } = usePlatformLanguage();
-  const [state, setState] = useState<{ loading: boolean; available: boolean; version: string | null; documents: Record<LegalDocumentKey, LegalDocument> | null }>({
-    loading: true, available: false, version: null, documents: null,
+  const [state, setState] = useState<{ loading: boolean; available: boolean; requestedLanguage: 'he' | 'en' | 'ru'; language: 'he' | 'en' | 'ru' | null; version: string | null; documents: Record<LegalDocumentKey, LegalDocument> | null }>({
+    loading: true, available: false, requestedLanguage: language, language: null, version: null, documents: null,
   });
 
   useEffect(() => {
     let active = true;
-    setState({ loading: true, available: false, version: null, documents: null });
+    setState({ loading: true, available: false, requestedLanguage: language, language: null, version: null, documents: null });
     fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store' })
       .then(async response => {
         if (!response.ok) throw new Error('legal_content_unavailable');
@@ -54,6 +59,8 @@ export default function PlatformLegalContent() {
         if (active) setState({
           loading: false,
           available: data.available === true,
+          requestedLanguage: data.requestedLanguage ?? language,
+          language: data.language ?? null,
           version: data.version,
           documents: data.documents,
         });
@@ -62,6 +69,8 @@ export default function PlatformLegalContent() {
         if (active) setState({
           loading: false,
           available: false,
+          requestedLanguage: language,
+          language: null,
           version: null,
           documents: null,
         });
@@ -70,6 +79,8 @@ export default function PlatformLegalContent() {
   }, [language]);
 
   const copy = LABELS[language];
+  const displayedLanguage = state.language ?? language;
+  const languageNames = { he: 'עברית', en: 'English', ru: 'Русский' } as const;
   const sections = state.documents
     ? (['terms_of_use', 'privacy_policy', 'accessibility_statement'] as LegalDocumentKey[]).map(id => ({
         id,
@@ -79,7 +90,7 @@ export default function PlatformLegalContent() {
     : [];
 
   return (
-    <main dir={language === 'he' ? 'rtl' : 'ltr'} lang={language} className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900">
+    <main dir={displayedLanguage === 'he' ? 'rtl' : 'ltr'} lang={displayedLanguage} className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900">
       <div className="mx-auto max-w-3xl">
         <PlatformLegalBackLink />
         <header className="mt-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -87,6 +98,7 @@ export default function PlatformLegalContent() {
           <h1 className="mt-2 text-3xl font-bold">{copy.pageTitle}</h1>
           <p className="mt-3 text-sm leading-6 text-slate-600">{copy.draft}</p>
           {state.version && <p className="mt-2 text-xs text-slate-500">{copy.updated}: {state.version}</p>}
+          {!state.loading && state.available && state.language !== language && <p role="status" className="mt-3 rounded-xl bg-blue-50 p-3 text-sm leading-6 text-blue-900">{copy.fallback(languageNames[state.language!])}</p>}
           {state.loading && <p role="status" className="mt-4 text-sm text-slate-600">{copy.loading}</p>}
           {!state.loading && !state.available && <p role="alert" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">{copy.unavailable}</p>}
           {sections.length > 0 && <nav aria-label={copy.pageTitle} className="mt-4 flex flex-wrap gap-2">
