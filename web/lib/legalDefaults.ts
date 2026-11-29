@@ -122,7 +122,7 @@ The business is responsible for its use of customer information, including purpo
 
 As of this policy version, the platform does not process payments or request credit-card details through inquiry or appointment forms. Payments collected separately by the business or through an external provider are the responsibility of the business and its payment provider.
 
-For privacy questions or requests concerning the BTime platform, contact: matchmakeradm1992@gmail.com.`,,
+For privacy questions or requests concerning the BTime platform, contact: matchmakeradm1992@gmail.com.`,
     accessibility_statement: `BTime provides businesses with infrastructure for creating websites that includes basic accessibility components, including an accessibility toolbar on business websites.
 
 We work to improve the accessibility and usability of the platform. However, the mere presence of accessibility tools does not by itself mean that every website, item of content or component complies with every applicable accessibility requirement.
@@ -179,7 +179,7 @@ BTime предоставляет технологическую инфрастр
 
 На дату этой редакции платформа не обрабатывает платежи и не запрашивает данные банковских карт в формах обращений и записи. Платежи, принимаемые предприятием отдельно или через внешнего поставщика, находятся в зоне ответственности предприятия и его платёжного провайдера.
 
-По вопросам конфиденциальности и запросам, касающимся платформы BTime, обращайтесь по адресу: matchmakeradm1992@gmail.com.`,,
+По вопросам конфиденциальности и запросам, касающимся платформы BTime, обращайтесь по адресу: matchmakeradm1992@gmail.com.`,
     accessibility_statement: `BTime предоставляет предприятиям инфраструктуру для создания сайтов, включающую базовые компоненты доступности, в том числе панель специальных возможностей на сайтах предприятий.
 
 Мы работаем над улучшением доступности и удобства использования платформы. Однако само наличие инструментов доступности не означает, что каждый сайт, материал или компонент автоматически соответствует всем применимым требованиям доступности.
