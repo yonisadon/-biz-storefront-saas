@@ -73,6 +73,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(unpublishedHebrewLegal.json().available, false, 'Hebrew must not be implicitly published from draft defaults');
 
     const publishedHebrewLegalContent = {
+      defaultLanguage: 'he',
       version: { he: '2026-11-18-v1', en: '', ru: '' },
       published: { he: true, en: false, ru: false },
       documents: {
@@ -92,7 +93,9 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(hebrewLegal.json().version, '2026-11-18-v1');
     const englishLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=en' });
     assert.equal(englishLegal.statusCode, 200);
-    assert.equal(englishLegal.json().available, false);
+    assert.equal(englishLegal.json().available, true, 'English visitors must receive the complete administrator-selected Hebrew fallback');
+    assert.equal(englishLegal.json().language, 'he');
+    assert.equal(englishLegal.json().requestedLanguage, 'en');
 
     const staleLegalRegistration = await app.inject({
       remoteAddress: '127.0.0.2',
