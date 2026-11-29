@@ -76,8 +76,8 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const t = useStorefrontTranslation();
   const storefrontLocale = useStorefrontLocale();
   const storefrontDirection = useStorefrontDirection();
-  // Keep the customer booking calendar Monday-first in every UI language and business time zone.
-  const firstDayOffset = 1;
+  // Keep the customer booking calendar Sunday-first in every UI language and business time zone.
+  const firstDayOffset = 0;
 
   const dlg = useRef<HTMLDialogElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
