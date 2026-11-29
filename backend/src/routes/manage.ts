@@ -85,6 +85,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/push/subscriptions', async (req) => {
     const input = z.object({
+      language: z.enum(['he', 'en', 'ru']).default('he'),
       subscription: z.object({
         endpoint: z.string().url().max(2048),
         keys: z.object({ p256dh: z.string().min(80).max(120), auth: z.string().min(20).max(40) }).strict(),
@@ -105,7 +106,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         "SELECT seller_enabled FROM public.push_settings WHERE tenant_id = app.current_tenant_id()",
       )).rows[0];
       if (settings?.seller_enabled !== true) throw new HttpError(403, 'seller_push_disabled');
-      const id = await savePushSubscription(db, req.tenantId, 'seller', input.subscription as BrowserPushSubscription);
+      const id = await savePushSubscription(db, req.tenantId, 'seller', input.subscription as BrowserPushSubscription, input.language);
       return { ok: true, subscription_id: id };
     });
   });
