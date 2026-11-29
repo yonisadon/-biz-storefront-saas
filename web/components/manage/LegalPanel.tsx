@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { mcallWithTimeout } from '@/lib/manageApi';
-import { LEGAL_DEFAULTS_BY_LANGUAGE, LEGAL_LAST_UPDATED } from '@/lib/legalDefaults';
+import { fetchPlatformLegalDocuments, type PlatformLegalDocumentsResponse } from '@/lib/platformLegalClient';
 import type { ManageBusiness } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
@@ -26,7 +26,7 @@ export default function LegalPanel({ token, biz, onSaved }: {
   const { t, language } = usePlatformLanguage();
   const [values, setValues] = useState<LegalValues>(() => readLegal(biz));
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);\n  const [platformLegal, setPlatformLegal] = useState<PlatformLegalDocumentsResponse | null>(null);\n  const [platformLegalError, setPlatformLegalError] = useState(false);\n\n  useEffect(() => {\n    let cancelled = false;\n    setPlatformLegal(null);\n    setPlatformLegalError(false);\n    fetchPlatformLegalDocuments(language).then((result) => {\n      if (!cancelled) setPlatformLegal(result);\n    }).catch(() => {\n      if (!cancelled) setPlatformLegalError(true);\n    });\n    return () => { cancelled = true; };\n  }, [language]);
 
   async function save() {
     setSaving(true); setMessage(null);
@@ -53,7 +53,7 @@ export default function LegalPanel({ token, biz, onSaved }: {
       <div className="rounded-2xl border border-ink/10 bg-white p-4 sm:p-5">
         <h2 className="text-lg font-bold">{t("legalDocuments")}</h2>
         <p className="mt-2 text-sm leading-6 text-ink/70">
-          {t('legalIntro')} {t('legalUpdatedAt')} {LEGAL_LAST_UPDATED}. {t('legalAdvice')}
+          {t('legalIntro')} {platformLegal?.version ? `${t('legalUpdatedAt')} ${platformLegal.version}. ` : ''}{t('legalAdvice')}
         </p>        <p className="mt-2 text-sm leading-6 text-ink/70">
           {t('legalDuplicateWarning')}
         </p>
@@ -72,7 +72,7 @@ export default function LegalPanel({ token, biz, onSaved }: {
               {t('legalFixedTitle')}
             </summary>
             <p className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-ink/75">
-              {LEGAL_DEFAULTS_BY_LANGUAGE[language][key]}
+              {platformLegal ? platformLegal.documents![key].body : platformLegalError ? t('genericApiError') : t('loading')}
             </p>
           </details>
 
