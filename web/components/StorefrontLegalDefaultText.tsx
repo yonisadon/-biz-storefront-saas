@@ -56,6 +56,30 @@ export function StorefrontLegalDocumentTitle({ doc, fallback }: { doc: PlatformL
   return <span dir={title ? (resolvedLanguage === 'he' ? 'rtl' : 'ltr') : (language === 'he' ? 'rtl' : 'ltr')} lang={title ? (resolvedLanguage ?? language) : language}>{title || fallback}</span>;
 }
 
+export function StorefrontLegalLanguageNotice() {
+  const { language } = useStorefrontLanguage();
+  const [resolvedLanguage, setResolvedLanguage] = useState<'he' | 'en' | 'ru' | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setResolvedLanguage(null);
+    fetchPlatformLegalDocuments(language).then((result) => {
+      if (!cancelled) setResolvedLanguage(result.language);
+    }).catch(() => {
+      if (!cancelled) setResolvedLanguage(null);
+    });
+    return () => { cancelled = true; };
+  }, [language]);
+  if (!resolvedLanguage || resolvedLanguage === language) return null;
+  const names = language === 'he'
+    ? { he: 'עברית', en: 'אנגלית', ru: 'רוסית' }
+    : language === 'ru'
+      ? { he: 'иврит', en: 'английский', ru: 'русский' }
+      : { he: 'Hebrew', en: 'English', ru: 'Russian' };
+  return <p role="status" className="mt-2 text-xs leading-5 text-ink/65">
+    {translateStorefront(language, 'legalFallbackNotice').replace('{language}', names[resolvedLanguage])}
+  </p>;
+}
+
 export function StorefrontLegalVersion() {
   const { language } = useStorefrontLanguage();
   const [version, setVersion] = useState('');
