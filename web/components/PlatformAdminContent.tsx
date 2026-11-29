@@ -399,7 +399,7 @@ export default function PlatformAdminContent() {
       ...current,
       // Any legal-text edit starts a new shared release: keep Hebrew live,
       // but unpublish the other languages until all translations are reviewed again.
-      published: { he: true, en: false, ru: false },
+      published: { he: current.published.he, en: false, ru: false },
       documents: {
         ...current.documents,
         [language]: {
@@ -542,7 +542,7 @@ export default function PlatformAdminContent() {
           <div className="bac-section-heading"><div><p>המסמכים יוצגו בשפת המבקר. אם תרגום מסוים עדיין לא פורסם, תוצג גרסת העברית הקיימת. פרסום של גרסה חדשה בכל השפות נעשה יחד, לאחר השלמת התרגומים.</p></div><a href="/platform-legal" target="_blank" rel="noreferrer">צפייה במסמכים ↗</a></div>
           <form onSubmit={saveLegalContent} className="bac-form">
             <label>מספר גרסה משותף לכל השפות
-              <input required maxLength={64} value={legalContent.version.he} onChange={e=>setLegalContent(current=>({...current,version:{he:e.target.value,en:e.target.value,ru:e.target.value},published:{he:true,en:false,ru:false}}))} />
+              <input required maxLength={64} value={legalContent.version.he} onChange={e=>setLegalContent(current=>({...current,version:{he:e.target.value,en:e.target.value,ru:e.target.value},published:{he:current.published.he,en:false,ru:false}}))} />
             </label>
             <p className="bac-note">כל שינוי בתוכן של אחת השפות מחייב מספר גרסה חדש. אותו מספר גרסה יישמר בעברית, באנגלית וברוסית. אין תרגום אוטומטי — יש להזין ולבדוק את הנוסח בכל שפה.</p>
             <label className="bac-check">
