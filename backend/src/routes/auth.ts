@@ -215,7 +215,7 @@ function verificationEmailContent(language: VerificationLanguage, verifyUrl: str
     },
   }[language];
   const direction = language === 'he' ? 'rtl' : 'ltr';
-  const textContent = [copy.heading, '', copy.intro, verifyUrl, '', copy.expiry, copy.ignore].filter(Boolean).join('\\n');
+  const textContent = [copy.heading, '', copy.intro, verifyUrl, '', copy.expiry, copy.ignore].filter(Boolean).join('\n');
   const html = `<!doctype html><html lang="${language}" dir="${direction}"><body dir="${direction}" style="font-family:Arial,sans-serif;line-height:1.7"><h2>${copy.heading}</h2><p>${copy.intro}</p><p><a href="${verifyUrl}">${copy.action}</a></p><p>${copy.expiry}</p>${copy.ignore ? `<p>${copy.ignore}</p>` : ''}</body></html>`;
   return { subject: copy.subject, html, textContent };
 }
