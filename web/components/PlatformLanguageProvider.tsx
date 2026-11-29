@@ -11,12 +11,14 @@ const STORAGE_KEY = 'btime-platform-language';
 export default function PlatformLanguageProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const isCustomerStorefront = pathname.startsWith('/biz/');
+  const isPlatformAdmin = pathname.startsWith('/platform-admin');
   const [language, setLanguageState] = useState<PlatformLanguage>('he');
   const [hydrated, setHydrated] = useState(false);
   const [accountLanguageLoaded, setAccountLanguageLoaded] = useState(false);
   const [shouldPersistAccountLanguage, setShouldPersistAccountLanguage] = useState(false);
   const userChangedLanguageRef = useRef(false);
-  const isAccountArea = pathname.startsWith('/account') || pathname.startsWith('/manage') || pathname.startsWith('/platform-admin');
+  const isAccountArea = pathname.startsWith('/account') || pathname.startsWith('/manage');
+  const displayLanguage: PlatformLanguage = isPlatformAdmin ? 'he' : language;
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem(STORAGE_KEY);
@@ -56,15 +58,15 @@ export default function PlatformLanguageProvider({ children }: { children: React
   }, [hydrated, isAccountArea, accountLanguageLoaded]);
 
   useEffect(() => {
-    const direction = platformDirection(language);
+    const direction = platformDirection(displayLanguage);
     if (!isCustomerStorefront) {
-      document.documentElement.lang = language;
+      document.documentElement.lang = displayLanguage;
       document.documentElement.dir = direction;
     }
-    if (hydrated) {
-      try { window.localStorage.setItem(STORAGE_KEY, language); } catch { /* Language still works for this session. */ }
+    if (hydrated && !isPlatformAdmin) {
+      try { window.localStorage.setItem(STORAGE_KEY, displayLanguage); } catch { /* Language still works for this session. */ }
     }
-  }, [language, isCustomerStorefront, hydrated]);
+  }, [displayLanguage, isCustomerStorefront, isPlatformAdmin, hydrated]);
 
   useEffect(() => {
     if (!hydrated || !isAccountArea || !accountLanguageLoaded || !shouldPersistAccountLanguage) return;
@@ -77,13 +79,13 @@ export default function PlatformLanguageProvider({ children }: { children: React
   }, [language, hydrated, isAccountArea, accountLanguageLoaded, shouldPersistAccountLanguage]);
 
   const setLanguage = useCallback((next: PlatformLanguage) => {
-    if (next === language) return;
+    if (isPlatformAdmin || next === language) return;
     userChangedLanguageRef.current = true;
     setLanguageState(next);
     if (isAccountArea) setShouldPersistAccountLanguage(true);
-  }, [isAccountArea, language]);
-  const t = useCallback((key: PlatformMessageKey) => translatePlatform(language, key), [language]);
-  return <Context.Provider value={{ language, setLanguage, t }}>{children}</Context.Provider>;
+  }, [isAccountArea, isPlatformAdmin, language]);
+  const t = useCallback((key: PlatformMessageKey) => translatePlatform(displayLanguage, key), [displayLanguage]);
+  return <Context.Provider value={{ language: displayLanguage, setLanguage, t }}>{children}</Context.Provider>;
 }
 
 export function usePlatformLanguage() {
