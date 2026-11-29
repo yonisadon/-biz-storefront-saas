@@ -150,6 +150,7 @@ const PlatformLegalDocumentTextInput = z.object({
 }).strict();
 
 const PlatformLegalContentInput = z.object({
+  defaultLanguage: z.enum(['he', 'en', 'ru']).default('he'),
   version: z.object({
     he: z.string().trim().max(64),
     en: z.string().trim().max(64),
@@ -166,6 +167,13 @@ const PlatformLegalContentInput = z.object({
     accessibility_statement: z.object({ he: PlatformLegalDocumentTextInput, en: PlatformLegalDocumentTextInput, ru: PlatformLegalDocumentTextInput }).strict(),
   }).strict(),
 }).strict().superRefine((value, ctx) => {
+  const publishedLanguages = (['he', 'en', 'ru'] as const).filter(language => value.published[language]);
+  if (publishedLanguages.length === 0) {
+    ctx.addIssue({ code: 'custom', path: ['published'], message: 'At least one complete legal language must remain published.' });
+  }
+  if (!value.published[value.defaultLanguage]) {
+    ctx.addIssue({ code: 'custom', path: ['defaultLanguage'], message: 'The default legal language must be published.' });
+  }
   for (const language of ['he', 'en', 'ru'] as const) {
     if (!value.published[language]) continue;
     if (!value.version[language]) {
