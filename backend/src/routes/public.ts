@@ -186,6 +186,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
     app.post('/push/consent', async (req) => {
       const input = z.object({
         token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+        language: z.enum(['he', 'en', 'ru']).default('he'),
         explicit_consent: z.boolean().default(false),
         subscription: z.object({
           endpoint: z.string().url().max(2048),
@@ -216,7 +217,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         if (!capability) throw new HttpError(404, 'push_consent_expired');
 
         const subscriptionId = await savePushSubscription(
-          db, req.tenantId, 'customer', input.subscription as BrowserPushSubscription,
+          db, req.tenantId, 'customer', input.subscription as BrowserPushSubscription, input.language,
         );
         const deviceConsent = (await db.query(
           "SELECT id, revoked_at FROM public.push_device_consents " +
@@ -246,11 +247,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           throw new HttpError(409, 'push_target_already_linked');
         }
         await db.query(
-          "INSERT INTO public.push_subscription_targets (tenant_id, target_type, target_id, subscription_id, revoked_at) " +
-          "VALUES (app.current_tenant_id(), $1, $2, $3, NULL) " +
+          "INSERT INTO public.push_subscription_targets (tenant_id, target_type, target_id, subscription_id, language, revoked_at) " +
+          "VALUES (app.current_tenant_id(), $1, $2, $3, $4, NULL) " +
           "ON CONFLICT (tenant_id, target_type, target_id, subscription_id) " +
-          "DO UPDATE SET revoked_at = NULL, consented_at = now()",
-          [capability.target_type, capability.target_id, subscriptionId],
+          "DO UPDATE SET language = EXCLUDED.language, revoked_at = NULL, consented_at = now()",
+          [capability.target_type, capability.target_id, subscriptionId, input.language],
         );
         await db.query(
           "UPDATE public.push_target_link_capabilities SET linked_at = COALESCE(linked_at, now()), subscription_id = $1 WHERE id = $2",
