@@ -11,7 +11,7 @@
 - Tenant migration `tenant-023-push-notification-language.sql` מוסיפה שפה למכשיר מוכר וליעד Push של לקוח, עם ברירת מחדל עברית לרשומות קיימות. היא נבדקה ב-CI כולל הרצה כפולה, RLS ועמודות נדרשות; טרם הורצה במסדי Railway.
 - יומן לקוחות ויומן מוכר נשארים Sunday-first בכל שפה. שפת ממשק אינה משנה את סדר ימי השבוע.
 - מייל אימות הרשמה ושליחה חוזרת נשלחים לפי `platform_users.preferred_language` (או השפה שנבחרה בהרשמה); מיילים אחרים של האדמין נשארים בעברית בשלב זה.
-- בדיקות CI של baseline `3c53ffe` עברו. לאחר השלמת תרגומי התוכן השיווקי ומיילי אימות ההרשמה, יש להתייחס רק לסטטוס CI של ה-HEAD העדכני לפני סגירת הפיתוח.
+- כל בדיקות ה-CI עברו על commit `ba2ed25`, הכולל את כל שינויי הקוד; לאחריו בוצעו רק עדכוני תיעוד. עברו Backend build/unit tests, Frontend build/lint, Platform registry migration + registration integration, Business provisioning/deletion integration, Tenant Push migration smoke test, Platform account accessibility smoke test ו-Validate.
 - נדרשת עדיין בדיקה ידנית ב-Vercel Preview לממשקי האדמין והמוכר, תרחישי הודעות/מסמכים ופושים. בדיקת ממשק הלקוח לשפות הושלמה בסבב הקודם.
 
 
