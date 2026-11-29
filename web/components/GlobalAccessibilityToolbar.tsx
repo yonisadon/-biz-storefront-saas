@@ -47,7 +47,7 @@ export default function GlobalAccessibilityToolbar() {
   return (
     <AccessibilityToolbar
       statementHref={`/platform-legal${returnTo}#accessibility_statement`}
-      translate={(key) => ACCESSIBILITY_LABELS[language][key]}
+      translate={(key) => ACCESSIBILITY_LABELS[language][key as keyof typeof ACCESSIBILITY_LABELS.he]}
     />
   );
 }
