@@ -34,6 +34,7 @@ type LegalDocumentKey = 'terms_of_use' | 'privacy_policy' | 'accessibility_state
 type LegalDocumentText = { title: string; body: string };
 type LegalLanguageContent = Record<LegalDocumentKey, LegalDocumentText>;
 type PlatformLegalContent = {
+  defaultLanguage: ContentLanguage;
   version: Record<ContentLanguage, string>;
   published: Record<ContentLanguage, boolean>;
   documents: Record<ContentLanguage, LegalLanguageContent>;
@@ -54,6 +55,7 @@ function createDefaultLegalContent(): PlatformLegalContent {
     accessibility_statement: { title: '', body: '' },
   };
   return {
+    defaultLanguage: 'he',
     version: { he: '', en: '', ru: '' },
     published: { he: false, en: false, ru: false },
     documents: { he: hebrew, en: empty, ru: empty },
@@ -63,6 +65,7 @@ const DEFAULT_LEGAL_CONTENT = createDefaultLegalContent();
 function normalizeLegalContent(value: Partial<PlatformLegalContent> | null | undefined): PlatformLegalContent {
   const defaults = createDefaultLegalContent();
   return {
+    defaultLanguage: value?.defaultLanguage === 'en' || value?.defaultLanguage === 'ru' ? value.defaultLanguage : 'he',
     version: { ...defaults.version, ...(value?.version ?? {}) },
     published: { ...defaults.published, ...(value?.published ?? {}) },
     documents: {
@@ -496,8 +499,14 @@ export default function PlatformAdminContent() {
       </section>
 
       <section className="bac-section">
-        <div className="bac-section-heading"><div><span>02 / LEGAL DOCUMENTS</span><h2>מסמכי BTime</h2><p>תנאי שימוש, פרטיות ונגישות של הפלטפורמה. תרגומים לא יוצגו ולא יאפשרו הרשמה עד שמסמנים אותם כזמינים. בכל שינוי תוכן יש לעדכן גם את מספר הגרסה של אותה שפה.</p></div><a href="/platform-legal" target="_blank" rel="noreferrer">צפייה במסמכים ↗</a></div>
+        <div className="bac-section-heading"><div><span>02 / LEGAL DOCUMENTS</span><h2>מסמכי BTime</h2><p>תנאי שימוש, פרטיות ונגישות של הפלטפורמה. אפשר לפרסם עברית, אנגלית ורוסית בנפרד. חייבת להישאר לפחות שפה אחת מלאה ומפורסמת כדי שתמיד יוצגו מסמכים; שפת ברירת המחדל תשמש כשאין תרגום לשפת המבקר. בכל שינוי תוכן יש לעדכן גם את מספר הגרסה של אותה שפה.</p></div><a href="/platform-legal" target="_blank" rel="noreferrer">צפייה במסמכים ↗</a></div>
         <form onSubmit={saveLegalContent} className="bac-form">
+          <label>שפת ברירת המחדל למסמכים משפטיים
+            <select value={legalContent.defaultLanguage} onChange={e=>setLegalContent(current=>({...current,defaultLanguage:e.target.value as ContentLanguage}))}>
+              <option value="he">עברית</option><option value="en">English</option><option value="ru">Русский</option>
+            </select>
+          </label>
+          <p className="bac-note">אם מסמך בשפת המבקר עדיין לא פורסם, יוצגו המסמכים המלאים בשפת ברירת המחדל. חייבת להישאר לפחות שפה אחת מפורסמת, ושפת ברירת המחדל חייבת להיות מפורסמת.</p>
           {(['he', 'en', 'ru'] as ContentLanguage[]).map(language => (
             <fieldset className="bac-audience" key={language}>
               <legend>{MESSAGE_LANGUAGE_LABELS[language]}</legend>
@@ -523,15 +532,15 @@ export default function PlatformAdminContent() {
       <section className="bac-section">
         <div className="bac-section-heading"><div><span>03 / COMMUNICATION</span><h2>שליחת הודעה לבעלי עסקים</h2><p>הודעות בתוך המערכת, דוא״ל דרך Brevo או שניהם. SMS אינו נשלח.</p></div></div>
         <form onSubmit={sendMessage} className="bac-form">
-          <label>שפת המקור של ההודעה
+          <label>שפת ברירת המחדל להודעה
             <select value={sourceLanguage} onChange={e=>setSourceLanguage(e.target.value as MessageLanguage)}>
               <option value="he">עברית</option><option value="en">English</option><option value="ru">Русский</option>
             </select>
           </label>
-          <p className="bac-note">מלא כותרת ותוכן בשפת המקור. אפשר להוסיף גרסאות בשפות האחרות; אם חסרה גרסה, בעל העסק יקבל את נוסח המקור. אין תרגום אוטומטי.</p>
+          <p className="bac-note">מלא כותרת ותוכן בשפת ברירת המחדל. אפשר למלא שפה אחת, שתיים או את שלושתן. בעל העסק יקבל תחילה את השפה המועדפת עליו אם קיימת גרסה מלאה; אחרת יקבל את שפת ברירת המחדל שבחרת כאן. אין תרגום אוטומטי, ולא תישלח הודעה ריקה.</p>
           {(['he', 'en', 'ru'] as MessageLanguage[]).map(language => (
             <fieldset className="bac-audience" key={language}>
-              <legend>{MESSAGE_LANGUAGE_LABELS[language]}{language === sourceLanguage ? ' · שפת מקור' : ''}</legend>
+              <legend>{MESSAGE_LANGUAGE_LABELS[language]}{language === sourceLanguage ? ' · ברירת מחדל' : ''}</legend>
               <label>כותרת<input maxLength={160} value={translations[language].title} onChange={e=>updateMessageTranslation(language,'title',e.target.value)} /></label>
               <label>תוכן<textarea rows={4} maxLength={5000} value={translations[language].body} onChange={e=>updateMessageTranslation(language,'body',e.target.value)} /></label>
             </fieldset>
