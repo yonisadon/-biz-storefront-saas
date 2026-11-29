@@ -177,7 +177,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         const response = await fetch(`${apiBase}/push/subscriptions/customer/status`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ endpoint: subscription.endpoint }),
+          body: JSON.stringify({ endpoint: subscription.endpoint, language: storefrontLanguage }),
         });
         const status = await response.json().catch(() => null) as { active?: boolean } | null;
         if (!cancelled && response.ok) setCustomerPushActive(status?.active === true);
@@ -186,7 +186,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       }
     })();
     return () => { cancelled = true; };
-  }, [apiBase, pushPublicKey, pushEnvironment]);
+  }, [apiBase, pushPublicKey, pushEnvironment, storefrontLanguage]);
 
   const cancelCustomerPush = useCallback(async () => {
     setCustomerPushManageStatus(null);
