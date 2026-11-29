@@ -189,6 +189,37 @@ async function sendEmail(to: string, subject: string, html: string, textContent:
   await sendBrevoEmail({ to, subject, html, textContent });
 }
 
+type VerificationLanguage = 'he' | 'en' | 'ru';
+function verificationEmailContent(language: VerificationLanguage, verifyUrl: string, resend = false) {
+  const copy = {
+    he: {
+      subject: 'אימות כתובת המייל שלך ב-BTime',
+      heading: resend ? 'השלמת ההרשמה ל-BTime' : 'ברוכים הבאים ל-BTime',
+      intro: resend ? 'כדי להשלים את ההרשמה, יש לאמת את כתובת הדוא״ל באמצעות הקישור:' : 'כדי להשלים את פתיחת החשבון ולהמשיך להקמת העסק, יש לאמת את כתובת הדוא״ל באמצעות הקישור:',
+      action: 'אימות כתובת הדוא״ל', expiry: 'הקישור תקף ל-24 שעות.',
+      ignore: 'אם לא ביקשת להירשם, אפשר להתעלם מההודעה.',
+    },
+    en: {
+      subject: 'Verify your BTime email address',
+      heading: resend ? 'Complete your BTime registration' : 'Welcome to BTime',
+      intro: 'To complete your account registration and continue setting up your business, verify your email address using this link:',
+      action: 'Verify email address', expiry: 'This link is valid for 24 hours.',
+      ignore: resend ? '' : 'If you did not request an account, you can ignore this email.',
+    },
+    ru: {
+      subject: 'Подтвердите адрес электронной почты в BTime',
+      heading: resend ? 'Завершение регистрации в BTime' : 'Добро пожаловать в BTime',
+      intro: 'Чтобы завершить регистрацию аккаунта и продолжить настройку бизнеса, подтвердите адрес электронной почты по ссылке:',
+      action: 'Подтвердить адрес электронной почты', expiry: 'Ссылка действительна в течение 24 часов.',
+      ignore: resend ? '' : 'Если вы не запрашивали создание аккаунта, просто проигнорируйте это письмо.',
+    },
+  }[language];
+  const direction = language === 'he' ? 'rtl' : 'ltr';
+  const textContent = [copy.heading, '', copy.intro, verifyUrl, '', copy.expiry, copy.ignore].filter(Boolean).join('\\n');
+  const html = `<!doctype html><html lang="${language}" dir="${direction}"><body dir="${direction}" style="font-family:Arial,sans-serif;line-height:1.7"><h2>${copy.heading}</h2><p>${copy.intro}</p><p><a href="${verifyUrl}">${copy.action}</a></p><p>${copy.expiry}</p>${copy.ignore ? `<p>${copy.ignore}</p>` : ''}</body></html>`;
+  return { subject: copy.subject, html, textContent };
+}
+
 async function issueEmailToken(userId: string, purpose: 'verify_email' | 'reset_password'): Promise<string> {
   const token = randomToken();
   const interval = purpose === 'verify_email' ? `interval '${VERIFY_HOURS} hours'` : `interval '${RESET_MINUTES} minutes'`;
@@ -258,26 +289,27 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       client.release();
     }
 
-    const verifyUrl = `${env.PUBLIC_BASE_URL!.replace(/\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
-    await sendEmail(email, 'אימות כתובת המייל שלך ב-BTime',
-      `<!doctype html><html lang="he" dir="rtl"><body dir="rtl" style="font-family:Arial,sans-serif;line-height:1.7"><h2>ברוכים הבאים ל-BTime</h2><p>כדי להשלים את פתיחת החשבון ולהמשיך להקמת העסק, יש לאמת את כתובת הדוא״ל באמצעות הקישור:</p><p><a href="${verifyUrl}">אימות כתובת הדוא״ל</a></p><p>הקישור תקף ל-24 שעות. אם לא ביקשת להירשם, אפשר להתעלם מההודעה.</p></body></html>`,
-      `ברוכים הבאים ל-BTime\n\nכדי להשלים את פתיחת החשבון ולהמשיך להקמת העסק, יש לאמת את כתובת הדוא״ל באמצעות הקישור:\n${verifyUrl}\n\nהקישור תקף ל-24 שעות. אם לא ביקשת להירשם, אפשר להתעלם מההודעה.`);
+    const verifyUrl = `${env.PUBLIC_BASE_URL!.replace(/\\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
+    const verificationEmail = verificationEmailContent(input.preferredLanguage, verifyUrl);
+    await sendEmail(email, verificationEmail.subject, verificationEmail.html, verificationEmail.textContent);
     return reply.code(202).send({ message: 'בקשת ההרשמה התקבלה. אם ניתן להשלים הרשמה עם כתובת הדוא״ל הזו, נשלח אליה קישור לאימות ולהמשך הקמת העסק. כדאי לבדוק גם בתיקיית הספאם.' });
   });
 
   app.post('/resend-verification', { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (req, reply) => {
     const { email } = z.object({ email: z.string().trim().email().max(254) }).strict().parse(req.body);
     const result = await registry().query(
-      'SELECT id, email FROM public.platform_users WHERE email = $1 AND email_verified_at IS NULL AND disabled_at IS NULL LIMIT 1',
+      'SELECT id, email, preferred_language FROM public.platform_users WHERE email = $1 AND email_verified_at IS NULL AND disabled_at IS NULL LIMIT 1',
       [email.toLowerCase()],
     );
     if (result.rows[0] && env.BREVO_API_KEY && env.EMAIL_FROM && env.PUBLIC_BASE_URL) {
       try {
         const token = await issueEmailToken(result.rows[0].id, 'verify_email');
-    const verifyUrl = `${env.PUBLIC_BASE_URL!.replace(/\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
-        await sendEmail(result.rows[0].email, 'אימות כתובת המייל שלך ב-BTime',
-          `<!doctype html><html lang="he" dir="rtl"><body dir="rtl" style="font-family:Arial,sans-serif;line-height:1.7"><h2>השלמת ההרשמה ל-BTime</h2><p>כדי להשלים את ההרשמה, יש לאמת את כתובת הדוא״ל באמצעות הקישור:</p><p><a href="${verifyUrl}">אימות כתובת הדוא״ל</a></p><p>הקישור תקף ל-24 שעות.</p></body></html>`,
-          `השלמת ההרשמה ל-BTime\n\nכדי להשלים את ההרשמה, יש לאמת את כתובת הדוא״ל באמצעות הקישור:\n${verifyUrl}\n\nהקישור תקף ל-24 שעות.`);
+        const verifyUrl = `${env.PUBLIC_BASE_URL!.replace(/\\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
+        const language: VerificationLanguage = result.rows[0].preferred_language === 'en' || result.rows[0].preferred_language === 'ru'
+          ? result.rows[0].preferred_language
+          : 'he';
+        const verificationEmail = verificationEmailContent(language, verifyUrl, true);
+        await sendEmail(result.rows[0].email, verificationEmail.subject, verificationEmail.html, verificationEmail.textContent);
       } catch (error) {
         req.log.warn({ err: error }, 'verification email could not be resent');
       }
