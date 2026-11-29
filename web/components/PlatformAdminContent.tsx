@@ -76,9 +76,10 @@ function normalizeLegalContent(value: PlatformLegalApiContent | null | undefined
       };
     }
   }
+  const sharedVersion = value?.version?.he || value?.version?.en || value?.version?.ru || '';
   return {
     defaultLanguage: value?.defaultLanguage === 'en' || value?.defaultLanguage === 'ru' ? value.defaultLanguage : 'he',
-    version: { ...defaults.version, ...(value?.version ?? {}) },
+    version: { he: sharedVersion, en: sharedVersion, ru: sharedVersion },
     published: { ...defaults.published, ...(value?.published ?? {}) },
     documents,
   };
@@ -180,7 +181,7 @@ function errorMessage(data: unknown, fallback: string) {
     email_service_not_configured: 'שירות הדוא״ל אינו מוגדר כרגע בשרת.',
     duplicate_message_submission: 'הבקשה הזו כבר נשלחה או נמצאת בתהליך. בדוק את היסטוריית השליחות.',
     no_message_recipients: 'לא נמצאו בעלי עסקים מתאימים לקהל שנבחר.',
-    legal_version_must_change: 'תוכן המסמך השתנה. יש לעדכן גם את מספר הגרסה של אותה שפה.',
+    legal_version_must_change: 'תוכן המסמכים השתנה. יש לעדכן את מספר הגרסה המשותף לכל השפות.',
   };
   if (!data || typeof data !== 'object') return fallback;
   const payload = data as { error?: unknown; message?: unknown };
@@ -396,6 +397,9 @@ export default function PlatformAdminContent() {
   function updateLegalDocument(language: ContentLanguage, document: LegalDocumentKey, field: keyof LegalDocumentText, value: string) {
     setLegalContent(current => ({
       ...current,
+      // Any legal-text edit starts a new shared release: keep Hebrew live,
+      // but unpublish the other languages until all translations are reviewed again.
+      published: { he: current.published.he, en: false, ru: false },
       documents: {
         ...current.documents,
         [language]: {
@@ -479,8 +483,10 @@ export default function PlatformAdminContent() {
           <label>כותרת ראשית<textarea required rows={2} maxLength={180} value={marketing.heroTitle} onChange={e=>updateMarketing('heroTitle',e.target.value)} /></label>
           <label>תיאור ראשי<textarea required rows={3} maxLength={700} value={marketing.heroDescription} onChange={e=>updateMarketing('heroDescription',e.target.value)} /></label>
           {(['en', 'ru'] as const).map(language => (
-            <fieldset className="bac-audience" key={language}>
-              <legend>{MESSAGE_LANGUAGE_LABELS[language]} · תרגום העמוד</legend>
+            <details className="bac-language-details" key={language}>
+              <summary>{MESSAGE_LANGUAGE_LABELS[language]} · תרגום העמוד</summary>
+              <fieldset className="bac-audience">
+                <legend>{MESSAGE_LANGUAGE_LABELS[language]}</legend>
               <label>כותרת קטנה מעל הכותרת הראשית<input maxLength={100} value={marketing.translations[language].heroEyebrow} onChange={e=>updateMarketingTranslation(language,'heroEyebrow',e.target.value)} /></label>
               <label>כותרת ראשית<textarea rows={2} maxLength={180} value={marketing.translations[language].heroTitle} onChange={e=>updateMarketingTranslation(language,'heroTitle',e.target.value)} /></label>
               <label>תיאור ראשי<textarea rows={3} maxLength={700} value={marketing.translations[language].heroDescription} onChange={e=>updateMarketingTranslation(language,'heroDescription',e.target.value)} /></label>
@@ -493,7 +499,8 @@ export default function PlatformAdminContent() {
               <label>כותרת עסק לדוגמה<input maxLength={100} value={marketing.translations[language].demoBusinessTitle} onChange={e=>updateMarketingTranslation(language,'demoBusinessTitle',e.target.value)} /></label>
               <label>תיאור עסק לדוגמה<textarea rows={2} maxLength={300} value={marketing.translations[language].demoBusinessDescription} onChange={e=>updateMarketingTranslation(language,'demoBusinessDescription',e.target.value)} /></label>
               
-            </fieldset>
+              </fieldset>
+            </details>
           ))}
           <div className="bac-media-field">
             <div><b>תמונה ראשית (אופציונלי)</b><p>JPEG, PNG או WebP עד 8MB. התמונה תעבור אופטימיזציה ותישמר כ-JPEG.</p></div>
@@ -526,28 +533,46 @@ export default function PlatformAdminContent() {
         </form>
       </section>
 
-      <section className="bac-section">
-        <div className="bac-section-heading"><div><span>02 / LEGAL DOCUMENTS</span><h2>מסמכי BTime</h2><p>נוסח הבסיס של תנאי השימוש, הפרטיות והנגישות משותף לבעלי העסקים וללקוחות הקצה באתרי BTime. בשלב זה מנהלים ומפרסמים עברית בלבד; באנגלית וברוסית תוצג גרסת העברית עד להזנת תרגומים. תוספות שבעל העסק כותב נשמרות בנפרד ואינן נדרסות.</p></div><a href="/platform-legal" target="_blank" rel="noreferrer">צפייה במסמכים ↗</a></div>
-        <form onSubmit={saveLegalContent} className="bac-form">
-          <fieldset className="bac-audience">
-            <legend>עברית</legend>
-            <label>גרסת מסמכים<input required={legalContent.published.he} maxLength={64} value={legalContent.version.he} onChange={e=>setLegalContent(current=>({...current,version:{...current.version,he:e.target.value}}))} /></label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={legalContent.published.he} onChange={e=>setLegalContent(current=>({...current,published:{...current.published,he:e.target.checked}}))} />
-              <span>פרסום המסמכים והרשאת הצגתם</span>
+      <details className="bac-section bac-collapsible">
+        <summary className="bac-section-summary">
+          <div><span>02 / LEGAL DOCUMENTS</span><h2>מסמכי BTime</h2><p>תנאי השימוש, מדיניות הפרטיות והצהרת הנגישות — נוסח משותף לכל העסקים והלקוחות. מנהלים כאן את שלוש השפות יחד; תוספות שבעל העסק כותב נשארות נפרדות.</p></div>
+          <span className="bac-summary-hint">פתיחה / סגירה</span>
+        </summary>
+        <div className="bac-section-content">
+          <div className="bac-section-heading"><div><p>המסמכים יוצגו בשפת המבקר. אם תרגום מסוים עדיין לא פורסם, תוצג גרסת העברית הקיימת. פרסום של גרסה חדשה בכל השפות נעשה יחד, לאחר השלמת התרגומים.</p></div><a href="/platform-legal" target="_blank" rel="noreferrer">צפייה במסמכים ↗</a></div>
+          <form onSubmit={saveLegalContent} className="bac-form">
+            <label>מספר גרסה משותף לכל השפות
+              <input required maxLength={64} value={legalContent.version.he} onChange={e=>setLegalContent(current=>({...current,version:{he:e.target.value,en:e.target.value,ru:e.target.value},published:{he:current.published.he,en:false,ru:false}}))} />
             </label>
-            {(['terms_of_use','privacy_policy','accessibility_statement'] as LegalDocumentKey[]).map(document => (
-              <div key={document} className="mt-3">
-                <h3 className="font-semibold">{LEGAL_DOCUMENT_LABELS[document]}</h3>
-                <label>כותרת<input required maxLength={180} value={legalContent.documents.he[document].title} onChange={e=>updateLegalDocument('he',document,'title',e.target.value)} /></label>
-                <label>תוכן מלא<textarea required rows={10} maxLength={30000} value={legalContent.documents.he[document].body} onChange={e=>updateLegalDocument('he',document,'body',e.target.value)} /></label>
-              </div>
+            <p className="bac-note">כל שינוי בתוכן של אחת השפות מחייב מספר גרסה חדש. אותו מספר גרסה יישמר בעברית, באנגלית וברוסית. אין תרגום אוטומטי — יש להזין ולבדוק את הנוסח בכל שפה.</p>
+            <label className="bac-check">
+              <input type="checkbox" checked={legalContent.published.he && legalContent.published.en && legalContent.published.ru} onChange={e=>setLegalContent(current=>({...current,published:{he:true,en:e.target.checked,ru:e.target.checked}}))} />
+              <span>פרסום אותה גרסה בשלוש השפות יחד</span>
+            </label>
+            <p className="bac-note">עד שכל שלושת המסמכים בכל שלוש השפות מלאים, השאר את האפשרות הזו כבויה. המסמכים שכבר פורסמו בעברית ימשיכו להיות זמינים, והמבקרים באנגלית וברוסית יקבלו את גרסת העברית עד לפרסום המשותף.</p>
+            {(['he','en','ru'] as ContentLanguage[]).map(language => (
+              <details className="bac-legal-language" key={language} open={language==='he'}>
+                <summary>
+                  <span>{MESSAGE_LANGUAGE_LABELS[language]}</span>
+                  <small>{legalContent.published[language] ? 'פורסם' : 'טיוטה / תרגום בהכנה'}</small>
+                </summary>
+                {(['terms_of_use','privacy_policy','accessibility_statement'] as LegalDocumentKey[]).map(document => (
+                  <div className="bac-legal-document" key={document}>
+                    <h3>{LEGAL_DOCUMENT_LABELS[document]}</h3>
+                    <label>כותרת
+                      <input required={legalContent.published[language]} maxLength={180} value={legalContent.documents[language][document].title} onChange={e=>updateLegalDocument(language,document,'title',e.target.value)} />
+                    </label>
+                    <label>תוכן מלא
+                      <textarea required={legalContent.published[language]} rows={9} maxLength={30000} dir={language==='he'?'rtl':'ltr'} value={legalContent.documents[language][document].body} onChange={e=>updateLegalDocument(language,document,'body',e.target.value)} />
+                    </label>
+                  </div>
+                ))}
+              </details>
             ))}
-            <p className="bac-note">המסמכים יוצגו רק לאחר שכל שלושת הנוסחים מלאים, נבדקו ופורסמו. בכל שינוי תוכן יש לעדכן גם את מספר הגרסה.</p>
-          </fieldset>
-          <button type="submit" disabled={saving} className="bac-primary">{saving?'שומר…':'שמירת מסמכי BTime'}</button>
-        </form>
-      </section>
+            <button type="submit" disabled={saving} className="bac-primary">{saving?'שומר…':'שמירת מסמכי BTime'}</button>
+          </form>
+        </div>
+      </details>
 
       <section className="bac-section">
         <div className="bac-section-heading"><div><span>03 / COMMUNICATION</span><h2>שליחת הודעה לבעלי עסקים</h2><p>הודעות בתוך המערכת, דוא״ל דרך Brevo או שניהם. SMS אינו נשלח.</p></div></div>
