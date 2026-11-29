@@ -68,36 +68,19 @@ test('platform account lifecycle and independent marketing consents', async () =
     app = await buildServer();
     await app.ready();
 
-    const unpublishedHebrewLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=he' });
-    assert.equal(unpublishedHebrewLegal.statusCode, 200);
-    assert.equal(unpublishedHebrewLegal.json().available, false, 'Hebrew must not be implicitly published from draft defaults');
+    const seededHebrewLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=he' });
+    assert.equal(seededHebrewLegal.statusCode, 200);
+    assert.equal(seededHebrewLegal.json().available, true, 'the registry migration publishes the initial Hebrew legal set');
+    assert.equal(seededHebrewLegal.json().version, '2026-11-29-v1');
+    assert.match(seededHebrewLegal.json().documents.privacy_policy.body, /Brevo/);
 
-    const publishedHebrewLegalContent = {
-      defaultLanguage: 'he',
-      version: { he: '2026-11-18-v1', en: '', ru: '' },
-      published: { he: true, en: false, ru: false },
-      documents: {
-        terms_of_use: { he: { title: 'תנאי שימוש', body: 'נוסח תנאי שימוש מאושר לבדיקה.' }, en: { title: '', body: '' }, ru: { title: '', body: '' } },
-        privacy_policy: { he: { title: 'מדיניות פרטיות', body: 'נוסח מדיניות פרטיות מאושר לבדיקה.' }, en: { title: '', body: '' }, ru: { title: '', body: '' } },
-        accessibility_statement: { he: { title: 'הצהרת נגישות', body: 'נוסח הצהרת נגישות מאושר לבדיקה.' }, en: { title: '', body: '' }, ru: { title: '', body: '' } },
-      },
-    };
-    await pool.query(
-      'INSERT INTO public.platform_content (content_key, content) VALUES ($1, $2::jsonb)',
-      ['legal_documents', JSON.stringify(publishedHebrewLegalContent)],
-    );
-
-    const hebrewLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=he' });
-    assert.equal(hebrewLegal.statusCode, 200);
-    assert.equal(hebrewLegal.json().available, true);
-    assert.equal(hebrewLegal.json().version, '2026-11-18-v1');
     const englishLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=en' });
     assert.equal(englishLegal.statusCode, 200);
     assert.equal(englishLegal.json().available, true, 'English visitors must receive the complete administrator-selected Hebrew fallback');
     assert.equal(englishLegal.json().language, 'he');
     assert.equal(englishLegal.json().requestedLanguage, 'en');
 
-    const staleLegalRegistration = await app.inject({
+    const staleLegalRegistration = = await app.inject({
       remoteAddress: '127.0.0.2',
       method: 'POST',
       url: '/api/auth/register',
@@ -128,7 +111,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         termsAccepted: true,
         privacyAccepted: true,
         consentLocale: 'en',
-        consentVersion: '2026-11-18-v1',
+        consentVersion: '2026-11-29-v1',
         preferredLanguage: 'en',
         marketingEmail: false,
         marketingSms: false,
@@ -147,7 +130,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       [englishFallbackUser.rows[0].id],
     );
     assert.equal(englishFallbackConsents.rowCount, 2);
-    assert.ok(englishFallbackConsents.rows.every((row) => row.consent_locale === 'he' && row.consent_version === '2026-11-18-v1'),
+    assert.ok(englishFallbackConsents.rows.every((row) => row.consent_locale === 'he' && row.consent_version === '2026-11-29-v1'),
       'registration stores the actual Hebrew fallback language and version shown to the English visitor');
     const resentVerification = await app.inject({
       method: 'POST',
@@ -169,7 +152,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'correct-horse-battery',
         termsAccepted: true,
         privacyAccepted: true,
-        consentVersion: '2026-11-18-v1',
+        consentVersion: '2026-11-29-v1',
         marketingEmail: false,
         marketingSms: false,
       },
@@ -195,7 +178,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'terms_of_use')?.granted, true);
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'privacy_policy')?.granted, true);
     assert.ok(initialConsents.rows.filter((row) => ['terms_of_use', 'privacy_policy'].includes(row.consent_type)).every((row) => row.consent_locale === 'he'), 'registration records the language of the Hebrew legal documents shown');
-    assert.ok(initialConsents.rows.filter((row) => ['terms_of_use', 'privacy_policy'].includes(row.consent_type)).every((row) => row.consent_version === '2026-11-18-v1'), 'registration records the exact legal document version');
+    assert.ok(initialConsents.rows.filter((row) => ['terms_of_use', 'privacy_policy'].includes(row.consent_type)).every((row) => row.consent_version === '2026-11-29-v1'), 'registration records the exact legal document version');
     assert.ok(initialConsents.rows.filter((row) => ['marketing_email', 'marketing_sms'].includes(row.consent_type)).every((row) => row.consent_locale === null), 'marketing preferences are not legal document acknowledgements');
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'marketing_email')?.granted, false);
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'marketing_sms')?.granted, false);
@@ -763,7 +746,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'correct-horse-admin-password',
         termsAccepted: true,
         privacyAccepted: true,
-        consentVersion: '2026-11-18-v1',
+        consentVersion: '2026-11-29-v1',
         preferredLanguage: 'ru',
         marketingEmail: false,
         marketingSms: false,
@@ -810,7 +793,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'new-correct-horse-battery',
         termsAccepted: true,
         privacyAccepted: true,
-        consentVersion: '2026-11-18-v1',
+        consentVersion: '2026-11-29-v1',
         preferredLanguage: 'ru',
         marketingEmail: false,
         marketingSms: false,
