@@ -8,7 +8,6 @@ type LegalDocumentKey = 'terms_of_use' | 'privacy_policy' | 'accessibility_state
 type LegalDocument = { title: string; body: string };
 type LegalResponse = {
   available: boolean;
-  requestedLanguage: 'he' | 'en' | 'ru';
   language: 'he' | 'en' | 'ru' | null;
   version: string | null;
   documents: Record<LegalDocumentKey, LegalDocument> | null;
