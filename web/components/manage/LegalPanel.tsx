@@ -6,28 +6,9 @@ import { LEGAL_DEFAULTS_BY_LANGUAGE, LEGAL_LAST_UPDATED } from '@/lib/legalDefau
 import type { ManageBusiness } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
-const DOCS = [
-  {
-    key: 'accessibility_statement',
-    title: 'הצהרת נגישות',
-    hint: 'תארו את התאמות הנגישות באתר העסק, מגבלות ידועות ודרך יצירת קשר בנושא נגישות.',
-    placeholder: 'לדוגמה: התאמות שבוצעו באתר, מגבלות שידועות לכם, ואיך ניתן לפנות אליכם בנושא נגישות.',
-  },
-  {
-    key: 'terms_of_use',
-    title: 'תנאי שימוש / תקנון',
-    hint: 'הוסיפו את התנאים המסחריים של העסק, בהתאם לאופן הפעילות שלו.',
-    placeholder: 'לדוגמה: אופן הזמנה, תשלום, אספקה או קבלת השירות, ביטולים, החזרות, אחריות ותנאים מיוחדים.',
-  },
-  {
-    key: 'privacy_policy',
-    title: 'מדיניות פרטיות',
-    hint: 'פרטו מידע נוסף שהעסק אוסף או שומר, מטרות השימוש בו וגורמים שעשויים לקבל אותו.',
-    placeholder: 'לדוגמה: מידע שנאסף מחוץ לטופס באתר, שימושים נוספים במידע, העברה לספקים או לגורמים אחרים, תקופות שמירה ודרך לפנות לעסק בנושא פרטיות.',
-  },
-] as const;
+const DOCS = ['accessibility_statement', 'terms_of_use', 'privacy_policy'] as const;
 
-type DocKey = (typeof DOCS)[number]['key'];
+type DocKey = (typeof DOCS)[number];
 type LegalValues = Record<DocKey, string>;
 
 function readLegal(biz: ManageBusiness): LegalValues {
@@ -51,7 +32,7 @@ export default function LegalPanel({ token, biz, onSaved }: {
     setSaving(true); setMessage(null);
     try {
       const latest = await mcallWithTimeout<ManageBusiness>(token, 'business');
-      const legal = Object.fromEntries(DOCS.map(({ key }) => [
+      const legal = Object.fromEntries(DOCS.map((key) => [
         key, { custom_text: values[key].trim() || '' },
       ]));
       const saved = await mcallWithTimeout<Partial<ManageBusiness>>(token, 'business', {
@@ -77,7 +58,7 @@ export default function LegalPanel({ token, biz, onSaved }: {
           {t('legalDuplicateWarning')}
         </p>
       </div>
-      {DOCS.map(({ key }) => {
+      {DOCS.map((key) => {
         const title = key === 'accessibility_statement' ? t('accessibilityDoc') : key === 'terms_of_use' ? t('termsDoc') : t('privacyDoc');
         const hint = key === 'accessibility_statement' ? t('accessibilityHint') : key === 'terms_of_use' ? t('termsBusinessHint') : t('privacyBusinessHint');
         const placeholder = key === 'accessibility_statement' ? t('accessibilityPlaceholder') : key === 'terms_of_use' ? t('termsBusinessPlaceholder') : t('privacyBusinessPlaceholder');
