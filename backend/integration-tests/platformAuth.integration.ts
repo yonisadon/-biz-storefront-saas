@@ -781,6 +781,30 @@ test('platform account lifecycle and independent marketing consents', async () =
     const adminToken = 't'.repeat(48);
     process.env.SUPERADMIN_API_TOKEN = adminToken;
     const adminHeaders = { authorization: `Bearer ${adminToken}` };
+    const legalAdminRead = await app.inject({
+      method: 'GET', url: '/api/admin/platform-content/legal_documents', headers: adminHeaders,
+    });
+    assert.equal(legalAdminRead.statusCode, 200);
+    const legalAdminContent = legalAdminRead.json().content;
+    const sharedLegalVersion = legalAdminContent.version.he;
+    const synchronizedLegalContent = {
+      ...legalAdminContent,
+      version: { he: sharedLegalVersion, en: sharedLegalVersion, ru: sharedLegalVersion },
+    };
+    const synchronizedLegalSave = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/platform-content/legal_documents',
+      headers: { ...adminHeaders, 'content-type': 'application/json' },
+      payload: synchronizedLegalContent,
+    });
+    assert.equal(synchronizedLegalSave.statusCode, 200, 'the legal editor must save a single shared release version across all languages');
+    const mismatchedLegalSave = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/platform-content/legal_documents',
+      headers: { ...adminHeaders, 'content-type': 'application/json' },
+      payload: { ...synchronizedLegalContent, version: { he: sharedLegalVersion, en: 'different-version', ru: sharedLegalVersion } },
+    });
+    assert.equal(mismatchedLegalSave.statusCode, 400, 'the API must reject mismatched legal-document versions');
     const manualSlug = `manual-${randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const manualName = 'Manual Integration Business';
     const claimEmail = `claim-${randomUUID()}@example.test`;
