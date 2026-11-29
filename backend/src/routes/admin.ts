@@ -121,6 +121,7 @@ const PlatformMarketingTranslationInput = z.object({
 }).strict();
 
 const PlatformMarketingContentInput = z.object({
+  defaultLanguage: z.enum(['he', 'en', 'ru']).default('he'),
   heroEyebrow: z.string().trim().max(100),
   heroTitle: z.string().trim().min(5).max(180),
   heroDescription: z.string().trim().min(10).max(700),
@@ -139,9 +140,19 @@ const PlatformMarketingContentInput = z.object({
     en: PlatformMarketingTranslationInput,
     ru: PlatformMarketingTranslationInput,
   }).strict().optional(),
-}).strict().refine(value => !value.demoBusinessEnabled || Boolean(value.demoBusinessSlug), {
-  path: ['demoBusinessSlug'],
-  message: 'A published demo business requires a verified business slug.',
+}).strict().superRefine((value, ctx) => {
+  const fallback = value.defaultLanguage === 'he'
+    ? { heroTitle: value.heroTitle, heroDescription: value.heroDescription }
+    : value.translations?.[value.defaultLanguage];
+  if (!fallback?.heroTitle?.trim() || fallback.heroTitle.trim().length < 5) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['translations', value.defaultLanguage, 'heroTitle'], message: 'The default language requires a complete marketing title.' });
+  }
+  if (!fallback?.heroDescription?.trim() || fallback.heroDescription.trim().length < 10) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['translations', value.defaultLanguage, 'heroDescription'], message: 'The default language requires a complete marketing description.' });
+  }
+  if (value.demoBusinessEnabled && !value.demoBusinessSlug) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['demoBusinessSlug'], message: 'A published demo business requires a verified business slug.' });
+  }
 });
 
 const PlatformLegalDocumentTextInput = z.object({
