@@ -80,14 +80,14 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     const d = new Date(date + 'T12:00:00Z');
     if (viewMode === 'day') return { from: date, to: date };
     if (viewMode === 'week') {
-      const offset = (d.getUTCDay() + 6) % 7;
+      const offset = d.getUTCDay();
       d.setUTCDate(d.getUTCDate() - offset);
       const from = d.toISOString().slice(0, 10);
       d.setUTCDate(d.getUTCDate() + 6);
       return { from, to: d.toISOString().slice(0, 10) };
     }
     d.setUTCDate(1);
-    const offset = (d.getUTCDay() + 6) % 7;
+    const offset = d.getUTCDay();
     d.setUTCDate(d.getUTCDate() - offset);
     const from = d.toISOString().slice(0, 10);
     d.setUTCDate(d.getUTCDate() + 41);
@@ -250,7 +250,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         <div className="flex items-center gap-2"><button type="button" onClick={() => {setDate(todayInTimezone(calendarTimezone));setViewMode('day');}} className="min-h-10 flex-1 rounded-full border border-gray-300 bg-white px-4 py-2 text-sm font-semibold">{t('today')}</button><button type="button" onClick={() => void load()} disabled={busy} className="min-h-10 flex-1 rounded-full border border-gray-300 bg-white px-4 py-2 text-sm">{t('refresh')}</button></div>
       </div>
     </div>
-    {viewMode === 'month' && <div className="rounded-2xl border border-gray-200 bg-white p-3"><div className="mb-2 grid grid-cols-7 gap-1 text-center text-xs font-semibold text-gray-500">{[t('weekdayMon'),t('weekdayTue'),t('weekdayWed'),t('weekdayThu'),t('weekdayFri'),t('weekdaySat'),t('weekdaySun')].map((x) => <span key={x}>{x}</span>)}</div><div className="grid grid-cols-7 gap-1">{visibleDates.map((day) => { const events = (calendar?.appointments ?? []).filter((a) => a.start_at.slice(0,10) === day && a.status === 'reserved'); return <button key={day} type="button" onClick={() => {setDate(day);setViewMode('day');}} aria-pressed={date === day} className={`min-h-16 rounded-xl border p-1 text-center ${date === day ? 'border-gray-900 bg-primary text-primary-fg' : 'border-gray-100 bg-white'}`}><span className="text-sm font-semibold">{Number(day.slice(8,10))}</span><span className={`mt-1 block text-[10px] ${date === day ? 'text-primary-fg/75' : 'text-gray-500'}`}>{events.length ? `${events.length} ${t('appointmentsCount')}` : '—'}</span>{events.slice(0,2).map((event) => <span key={event.id} className={`mt-1 block truncate rounded px-1 text-[9px] ${date === day ? 'bg-white/15' : 'bg-blue-50 text-blue-800'}`}>{localLabel(event.start_at)} {event.service_name}</span>)}</button>;})}</div></div>}
+    {viewMode === 'month' && <div className="rounded-2xl border border-gray-200 bg-white p-3"><div className="mb-2 grid grid-cols-7 gap-1 text-center text-xs font-semibold text-gray-500">{[t('weekdaySun'),t('weekdayMon'),t('weekdayTue'),t('weekdayWed'),t('weekdayThu'),t('weekdayFri'),t('weekdaySat')].map((x) => <span key={x}>{x}</span>)}</div><div className="grid grid-cols-7 gap-1">{visibleDates.map((day) => { const events = (calendar?.appointments ?? []).filter((a) => a.start_at.slice(0,10) === day && a.status === 'reserved'); return <button key={day} type="button" onClick={() => {setDate(day);setViewMode('day');}} aria-pressed={date === day} className={`min-h-16 rounded-xl border p-1 text-center ${date === day ? 'border-gray-900 bg-primary text-primary-fg' : 'border-gray-100 bg-white'}`}><span className="text-sm font-semibold">{Number(day.slice(8,10))}</span><span className={`mt-1 block text-[10px] ${date === day ? 'text-primary-fg/75' : 'text-gray-500'}`}>{events.length ? `${events.length} ${t('appointmentsCount')}` : '—'}</span>{events.slice(0,2).map((event) => <span key={event.id} className={`mt-1 block truncate rounded px-1 text-[9px] ${date === day ? 'bg-white/15' : 'bg-blue-50 text-blue-800'}`}>{localLabel(event.start_at)} {event.service_name}</span>)}</button>;})}</div></div>}
     {timelineDates.length > 0 && (
       <CalendarTimeline
         mode={viewMode === 'week' ? 'week' : 'day'}
