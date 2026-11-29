@@ -6,6 +6,7 @@ import PlatformLanguageProvider from "@/components/PlatformLanguageProvider";
 export const metadata: Metadata = {
   title: "BTime — נוכחות דיגיטלית וניהול פשוט לעסק",
   description: "אתר עסקי, הצגת מוצרים ושירותים, פניות וניהול תורים — במקום אחד.",
+  icons: { icon: "/btime-icon.svg", shortcut: "/btime-icon.svg" },
 };
 
 export default function RootLayout({

@@ -58,16 +58,40 @@ function createDefaultLegalContent(): PlatformLegalContent {
   };
 }
 const DEFAULT_LEGAL_CONTENT = createDefaultLegalContent();
-function normalizeLegalContent(value: Partial<PlatformLegalContent> | null | undefined): PlatformLegalContent {
+type PlatformLegalApiContent = {
+  defaultLanguage?: ContentLanguage;
+  version?: Partial<Record<ContentLanguage, string>>;
+  published?: Partial<Record<ContentLanguage, boolean>>;
+  documents?: Partial<Record<LegalDocumentKey, Partial<Record<ContentLanguage, LegalDocumentText>>>>;
+};
+function normalizeLegalContent(value: PlatformLegalApiContent | null | undefined): PlatformLegalContent {
   const defaults = createDefaultLegalContent();
+  const documents = { ...defaults.documents };
+  for (const language of ['he', 'en', 'ru'] as const) {
+    for (const document of ['terms_of_use', 'privacy_policy', 'accessibility_statement'] as const) {
+      const stored = value?.documents?.[document]?.[language];
+      if (stored) documents[language][document] = {
+        title: typeof stored.title === 'string' ? stored.title : '',
+        body: typeof stored.body === 'string' ? stored.body : '',
+      };
+    }
+  }
   return {
-    defaultLanguage: 'he',
+    defaultLanguage: value?.defaultLanguage === 'en' || value?.defaultLanguage === 'ru' ? value.defaultLanguage : 'he',
     version: { ...defaults.version, ...(value?.version ?? {}) },
-    published: { ...defaults.published, ...(value?.published ?? {}), en: false, ru: false },
+    published: { ...defaults.published, ...(value?.published ?? {}) },
+    documents,
+  };
+}
+function serializeLegalContent(value: PlatformLegalContent): PlatformLegalApiContent {
+  return {
+    defaultLanguage: value.defaultLanguage,
+    version: value.version,
+    published: value.published,
     documents: {
-      he: { ...defaults.documents.he, ...(value?.documents?.he ?? {}) },
-      en: { ...defaults.documents.en, ...(value?.documents?.en ?? {}) },
-      ru: { ...defaults.documents.ru, ...(value?.documents?.ru ?? {}) },
+      terms_of_use: { he: value.documents.he.terms_of_use, en: value.documents.en.terms_of_use, ru: value.documents.ru.terms_of_use },
+      privacy_policy: { he: value.documents.he.privacy_policy, en: value.documents.en.privacy_policy, ru: value.documents.ru.privacy_policy },
+      accessibility_statement: { he: value.documents.he.accessibility_statement, en: value.documents.en.accessibility_statement, ru: value.documents.ru.accessibility_statement },
     },
   };
 }
@@ -387,7 +411,7 @@ export default function PlatformAdminContent() {
     try {
       const response = await fetch('/api/admin/platform-content/legal_documents', {
         method: 'PUT', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(legalContent), cache: 'no-store',
+        body: JSON.stringify(serializeLegalContent(legalContent)), cache: 'no-store',
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(errorMessage(data, 'שמירת המסמכים המשפטיים נכשלה.'));
