@@ -3,7 +3,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { PLATFORM_LEGAL_SECTIONS } from '@/lib/platformLegalDefaults';
 
 type MarketingTranslation = {
   heroEyebrow: string;
@@ -46,29 +45,25 @@ const LEGAL_DOCUMENT_LABELS: Record<LegalDocumentKey, string> = {
   accessibility_statement: 'הצהרת נגישות',
 };
 function createDefaultLegalContent(): PlatformLegalContent {
-  const hebrew = Object.fromEntries(PLATFORM_LEGAL_SECTIONS.map(section => [
-    section.id,
-    { title: section.title, body: section.paragraphs.join('\n\n') },
-  ])) as LegalLanguageContent;
-  const empty: LegalLanguageContent = {
+  const empty = (): LegalLanguageContent => ({
     terms_of_use: { title: '', body: '' },
     privacy_policy: { title: '', body: '' },
     accessibility_statement: { title: '', body: '' },
-  };
+  });
   return {
     defaultLanguage: 'he',
     version: { he: '', en: '', ru: '' },
     published: { he: false, en: false, ru: false },
-    documents: { he: hebrew, en: empty, ru: empty },
+    documents: { he: empty(), en: empty(), ru: empty() },
   };
 }
 const DEFAULT_LEGAL_CONTENT = createDefaultLegalContent();
 function normalizeLegalContent(value: Partial<PlatformLegalContent> | null | undefined): PlatformLegalContent {
   const defaults = createDefaultLegalContent();
   return {
-    defaultLanguage: value?.defaultLanguage === 'en' || value?.defaultLanguage === 'ru' ? value.defaultLanguage : 'he',
+    defaultLanguage: 'he',
     version: { ...defaults.version, ...(value?.version ?? {}) },
-    published: { ...defaults.published, ...(value?.published ?? {}) },
+    published: { ...defaults.published, ...(value?.published ?? {}), en: false, ru: false },
     documents: {
       he: { ...defaults.documents.he, ...(value?.documents?.he ?? {}) },
       en: { ...defaults.documents.en, ...(value?.documents?.en ?? {}) },
@@ -508,32 +503,24 @@ export default function PlatformAdminContent() {
       </section>
 
       <section className="bac-section">
-        <div className="bac-section-heading"><div><span>02 / LEGAL DOCUMENTS</span><h2>מסמכי BTime</h2><p>תנאי שימוש, פרטיות ונגישות של הפלטפורמה. אפשר לפרסם עברית, אנגלית ורוסית בנפרד. חייבת להישאר לפחות שפה אחת מלאה ומפורסמת כדי שתמיד יוצגו מסמכים; שפת ברירת המחדל תשמש כשאין תרגום לשפת המבקר. בכל שינוי תוכן יש לעדכן גם את מספר הגרסה של אותה שפה.</p></div><a href="/platform-legal" target="_blank" rel="noreferrer">צפייה במסמכים ↗</a></div>
+        <div className="bac-section-heading"><div><span>02 / LEGAL DOCUMENTS</span><h2>מסמכי BTime</h2><p>נוסח הבסיס של תנאי השימוש, הפרטיות והנגישות משותף לבעלי העסקים וללקוחות הקצה באתרי BTime. בשלב זה מנהלים ומפרסמים עברית בלבד; באנגלית וברוסית תוצג גרסת העברית עד להזנת תרגומים. תוספות שבעל העסק כותב נשמרות בנפרד ואינן נדרסות.</p></div><a href="/platform-legal" target="_blank" rel="noreferrer">צפייה במסמכים ↗</a></div>
         <form onSubmit={saveLegalContent} className="bac-form">
-          <label>שפת ברירת המחדל למסמכים משפטיים
-            <select value={legalContent.defaultLanguage} onChange={e=>setLegalContent(current=>({...current,defaultLanguage:e.target.value as ContentLanguage}))}>
-              <option value="he">עברית</option><option value="en">English</option><option value="ru">Русский</option>
-            </select>
-          </label>
-          <p className="bac-note">אם מסמך בשפת המבקר עדיין לא פורסם, יוצגו המסמכים המלאים בשפת ברירת המחדל. חייבת להישאר לפחות שפה אחת מפורסמת, ושפת ברירת המחדל חייבת להיות מפורסמת.</p>
-          {(['he', 'en', 'ru'] as ContentLanguage[]).map(language => (
-            <fieldset className="bac-audience" key={language}>
-              <legend>{MESSAGE_LANGUAGE_LABELS[language]}</legend>
-              <label>גרסת מסמכים<input required={legalContent.published[language]} maxLength={64} value={legalContent.version[language]} onChange={e=>setLegalContent(current=>({...current,version:{...current.version,[language]:e.target.value}}))} /></label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={legalContent.published[language]} onChange={e=>setLegalContent(current=>({...current,published:{...current.published,[language]:e.target.checked}}))} />
-                <span>זמינות המסמכים להרשמה בשפה הזו</span>
-              </label>
-              {(['terms_of_use','privacy_policy','accessibility_statement'] as LegalDocumentKey[]).map(document => (
-                <div key={document} className="mt-3">
-                  <h3 className="font-semibold">{LEGAL_DOCUMENT_LABELS[document]}</h3>
-                  <label>כותרת<input maxLength={180} value={legalContent.documents[language][document].title} onChange={e=>updateLegalDocument(language,document,'title',e.target.value)} /></label>
-                  <label>תוכן מלא<textarea rows={10} maxLength={30000} value={legalContent.documents[language][document].body} onChange={e=>updateLegalDocument(language,document,'body',e.target.value)} /></label>
-                </div>
-              ))}
-              <p className="bac-note">טיוטת הבסיס אינה זמינה להרשמה. השפה תישאר חסומה עד שכל שלושת המסמכים יושלמו, ייבדקו, יקבלו מספר גרסה ויסומנו במפורש כזמינים.</p>
-            </fieldset>
-          ))}
+          <fieldset className="bac-audience">
+            <legend>עברית</legend>
+            <label>גרסת מסמכים<input required={legalContent.published.he} maxLength={64} value={legalContent.version.he} onChange={e=>setLegalContent(current=>({...current,version:{...current.version,he:e.target.value}}))} /></label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={legalContent.published.he} onChange={e=>setLegalContent(current=>({...current,published:{...current.published,he:e.target.checked}}))} />
+              <span>פרסום המסמכים והרשאת הצגתם</span>
+            </label>
+            {(['terms_of_use','privacy_policy','accessibility_statement'] as LegalDocumentKey[]).map(document => (
+              <div key={document} className="mt-3">
+                <h3 className="font-semibold">{LEGAL_DOCUMENT_LABELS[document]}</h3>
+                <label>כותרת<input required maxLength={180} value={legalContent.documents.he[document].title} onChange={e=>updateLegalDocument('he',document,'title',e.target.value)} /></label>
+                <label>תוכן מלא<textarea required rows={10} maxLength={30000} value={legalContent.documents.he[document].body} onChange={e=>updateLegalDocument('he',document,'body',e.target.value)} /></label>
+              </div>
+            ))}
+            <p className="bac-note">המסמכים יוצגו רק לאחר שכל שלושת הנוסחים מלאים, נבדקו ופורסמו. בכל שינוי תוכן יש לעדכן גם את מספר הגרסה.</p>
+          </fieldset>
           <button type="submit" disabled={saving} className="bac-primary">{saving?'שומר…':'שמירת מסמכי BTime'}</button>
         </form>
       </section>
