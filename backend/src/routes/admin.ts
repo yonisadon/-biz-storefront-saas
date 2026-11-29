@@ -160,7 +160,6 @@ const PlatformMarketingContentInput = z.object({
       : value.announcementBody.trim() ? [{ title: value.announcementTitle, body: value.announcementBody }] : [];
     sourceAnnouncements.forEach((announcement, index) => {
       const translated = value.defaultLanguage === 'he' ? announcement : defaultTranslation?.announcements?.[index];
-      defaultText('heroEyebrow', announcement.title, ['translations', value.defaultLanguage, 'announcements', index, 'title']);
       if (announcement.title.trim() && value.defaultLanguage !== 'he' && !translated?.title?.trim()) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['translations', value.defaultLanguage, 'announcements', index, 'title'], message: 'The selected default language must contain every visible announcement title.' });
       }
