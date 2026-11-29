@@ -1,7 +1,7 @@
 export const LEGAL_DOCS = ['terms_of_use', 'privacy_policy', 'accessibility_statement'] as const;
 export type LegalDoc = (typeof LEGAL_DOCS)[number];
 export const isLegalDoc = (v: string): v is LegalDoc => (LEGAL_DOCS as readonly string[]).includes(v);
-export const LEGAL_LAST_UPDATED = '11.11.2026';
+export const LEGAL_LAST_UPDATED = '29.11.2026';
 /**
  * Fixed platform-provided sections shown on every storefront legal page.
  * These strings are platform-owned and are never stored in a seller's config.
@@ -31,7 +31,7 @@ BTime מספקת את התשתית הטכנולוגית ואינה צד להתק
 תשלומים ואחריות העסק: BTime אינה מבצעת סליקת תשלומים ואינה גובה תשלום מלקוחות בשם העסק. אם העסק גובה תשלום מחוץ ל-BTime או באמצעות ספק תשלומים נפרד, העסק אחראי לגבייה, למסירת מידע ללקוח, לאבטחת אמצעי התשלום, לביטולים ולהחזרים ולכל דין החל על פעילותו.
 
 בעל העסק אחראי לבדוק מעת לעת את פרטי העסק, המוצרים, השירותים, המחירים, ההגדרות והמסמכים שהוא מפרסם, ולעדכן אותם כאשר פעילותו או הדין מחייבים זאת. עדכוני הפלטפורמה אינם מחליפים את אחריות העסק לתוכן ולפעילותו.`,
-  privacy_policy: `  privacy_policy: `אתר זה מופעל על ידי העסק המוצג בו באמצעות פלטפורמת BTime.
+  privacy_policy: `אתר זה מופעל על ידי העסק המוצג בו באמצעות פלטפורמת BTime.
 
 הפלטפורמה מאפשרת לעסקים להציג מוצרים ושירותים ולקבל פניות ובקשות תור. כאשר לקוח שולח פנייה או מבקש לקבוע תור, המידע שהוא מוסר מועבר לעסק הרלוונטי וזמין לו לצורך טיפול בבקשה.
 
@@ -55,7 +55,7 @@ BTime מספקת את התשתית הטכנולוגית ואינה צד להתק
 
 נכון למועד עדכון נוסח זה, הפלטפורמה אינה מבצעת סליקת תשלומים ואינה מבקשת פרטי כרטיסי אשראי במסגרת טופסי הפנייה והתורים. תשלומים שהעסק גובה בנפרד או באמצעות ספק חיצוני נמצאים באחריות העסק וספק התשלומים שלו.
 
-לשאלות או לפניות בנושא פרטיות ומידע הנוגע לפלטפורמת BTime ניתן לפנות לכתובת: matchmakeradm1992@gmail.com.``,
+לשאלות או לפניות בנושא פרטיות ומידע הנוגע לפלטפורמת BTime ניתן לפנות לכתובת: matchmakeradm1992@gmail.com.`,
   accessibility_statement: `BTime מספקת לעסקים תשתית להקמת אתרים הכוללת רכיבי נגישות בסיסיים, לרבות סרגל נגישות באתרי העסק.
 
 אנו פועלים לשיפור הנגישות והשימושיות של הפלטפורמה. עם זאת, עצם קיומם של כלי נגישות אינו מעיד כשלעצמו שכל אתר, תוכן או רכיב עומד בכל דרישות הנגישות החלות עליו.
@@ -98,7 +98,7 @@ Incidents, infrastructure providers and support: BTime relies on external infras
 Payments and business responsibility: BTime does not process payments and does not collect payments from customers on behalf of the business. If the business collects payment outside BTime or through a separate payment provider, the business is responsible for collection, customer disclosures, payment-method security, cancellations, refunds and compliance with applicable law.
 
 The business owner is responsible for periodically checking and updating the business details, products, services, prices, settings and documents published on the website whenever its activities or applicable law require an update. Platform updates do not replace the business's responsibility for its content and operations.`,
-    privacy_policy: `    privacy_policy: `This website is operated by the business presented on it through the BTime platform.
+    privacy_policy: `This website is operated by the business presented on it through the BTime platform.
 
 The platform allows businesses to display products and services and receive inquiries and appointment requests. When a customer submits an inquiry or requests an appointment, the information provided is transferred to the relevant business and made available to it so that it can handle the request.
 
@@ -155,7 +155,7 @@ BTime предоставляет технологическую инфрастр
 Платежи и ответственность предприятия: BTime не обрабатывает платежи и не принимает оплату от клиентов от имени предприятия. Если предприятие принимает оплату вне BTime или через отдельного платёжного провайдера, оно отвечает за приём платежей, информирование клиентов, безопасность платёжных средств, отмены, возвраты и соблюдение применимого законодательства.
 
 Владелец предприятия обязан периодически проверять и обновлять сведения о предприятии, товарах, услугах, ценах, настройках и документах, опубликованных на сайте, когда этого требуют его деятельность или применимое законодательство. Обновления платформы не заменяют ответственность предприятия за собственный контент и деятельность.`,
-    privacy_policy: `    privacy_policy: `Этот сайт управляется представленным на нём предприятием с использованием платформы BTime.
+    privacy_policy: `Этот сайт управляется представленным на нём предприятием с использованием платформы BTime.
 
 Платформа позволяет предприятиям размещать товары и услуги, а также получать обращения и запросы на запись. Когда клиент отправляет обращение или запрашивает запись, предоставленная им информация передаётся соответствующему предприятию для обработки запроса.
 
