@@ -21,6 +21,7 @@ const migrations = [
   'migrations/009_platform_message_localization.sql',
   'migrations/010_platform_consent_locale.sql',
   'migrations/011_platform_legal_content.sql',
+  'migrations/012_seed_platform_legal_documents.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
