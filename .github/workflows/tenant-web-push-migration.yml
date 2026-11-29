@@ -38,6 +38,20 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: backend
+      - name: Run backend unit tests
+        run: npm test
+        working-directory: backend
+      - name: Build backend TypeScript
+        run: npm run build
+        working-directory: backend
       - name: Create disposable tenant prerequisites
         env:
           PGPASSWORD: postgres
