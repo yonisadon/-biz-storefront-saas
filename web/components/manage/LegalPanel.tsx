@@ -26,7 +26,21 @@ export default function LegalPanel({ token, biz, onSaved }: {
   const { t, language } = usePlatformLanguage();
   const [values, setValues] = useState<LegalValues>(() => readLegal(biz));
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);\n  const [platformLegal, setPlatformLegal] = useState<PlatformLegalDocumentsResponse | null>(null);\n  const [platformLegalError, setPlatformLegalError] = useState(false);\n\n  useEffect(() => {\n    let cancelled = false;\n    setPlatformLegal(null);\n    setPlatformLegalError(false);\n    fetchPlatformLegalDocuments(language).then((result) => {\n      if (!cancelled) setPlatformLegal(result);\n    }).catch(() => {\n      if (!cancelled) setPlatformLegalError(true);\n    });\n    return () => { cancelled = true; };\n  }, [language]);
+  const [message, setMessage] = useState<string | null>(null);
+  const [platformLegal, setPlatformLegal] = useState<PlatformLegalDocumentsResponse | null>(null);
+  const [platformLegalError, setPlatformLegalError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPlatformLegal(null);
+    setPlatformLegalError(false);
+    fetchPlatformLegalDocuments(language).then((result) => {
+      if (!cancelled) setPlatformLegal(result);
+    }).catch(() => {
+      if (!cancelled) setPlatformLegalError(true);
+    });
+    return () => { cancelled = true; };
+  }, [language]);
 
   async function save() {
     setSaving(true); setMessage(null);
