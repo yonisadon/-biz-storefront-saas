@@ -371,7 +371,7 @@ CREATE TABLE IF NOT EXISTS public.push_subscriptions (
   endpoint_ciphertext text NOT NULL,
   p256dh_ciphertext text NOT NULL,
   auth_ciphertext text NOT NULL,
-  language text NOT NULL DEFAULT 'he' CHECK (language IN ('he', 'en', 'ru')),
+  language text NOT NULL DEFAULT 'he',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   last_used_at timestamptz,
