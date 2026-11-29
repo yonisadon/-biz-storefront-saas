@@ -43,6 +43,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
   const [legalAccepted, setLegalAccepted] = useState(false);
   const [legalDocumentsAvailable, setLegalDocumentsAvailable] = useState(false);
   const [legalDocumentsVersion, setLegalDocumentsVersion] = useState<string | null>(null);
+  const [legalDocumentsLanguage, setLegalDocumentsLanguage] = useState<'he' | 'en' | 'ru' | null>(null);
   const [marketingEmail, setMarketingEmail] = useState(false);
   const [marketingSms, setMarketingSms] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -56,12 +57,14 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
     let active = true;
     setLegalDocumentsAvailable(false);
     setLegalDocumentsVersion(null);
+    setLegalDocumentsLanguage(null);
     fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store' })
       .then(async response => response.ok ? response.json() : null)
       .then(data => {
         if (active) {
           const version = typeof data?.version === 'string' && data.version.trim() ? data.version : null;
           setLegalDocumentsVersion(version);
+          setLegalDocumentsLanguage(data?.language === 'he' || data?.language === 'en' || data?.language === 'ru' ? data.language : null);
           setLegalDocumentsAvailable(data?.available === true && Boolean(version));
         }
       })
@@ -221,6 +224,13 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
                 {language === 'en'
                   ? 'BTime legal documents have not yet been published in this language. Registration is unavailable until an approved translation is published.'
                   : 'Юридические документы BTime ещё не опубликованы на этом языке. Регистрация будет доступна после публикации утверждённого перевода.'}
+              </p>}
+              {legalDocumentsAvailable && legalDocumentsLanguage && legalDocumentsLanguage !== language && <p role="status" className="rounded-lg bg-blue-50 p-2 text-xs leading-5 text-blue-900">
+                {language === 'he'
+                  ? `המסמכים בשפה שבחרת עדיין לא פורסמו. ההרשמה תתבצע לאחר הצגת ואישור הגרסה הזמינה בשפה: ${legalDocumentsLanguage === 'en' ? 'אנגלית' : 'רוסית'}.`
+                  : language === 'en'
+                    ? `The documents in your selected language are not published yet. Registration will use the available ${legalDocumentsLanguage === 'he' ? 'Hebrew' : 'Russian'} version after you review and accept it.`
+                    : `Документы на выбранном языке ещё не опубликованы. Регистрация будет использовать доступную версию на языке: ${legalDocumentsLanguage === 'he' ? 'иврит' : 'английский'} после ознакомления и подтверждения.`}
               </p>}
               <label className="flex items-start gap-2">
                 <input type="checkbox" required checked={legalAccepted} disabled={!legalDocumentsAvailable} onChange={e=>setLegalAccepted(e.target.checked)} className="mt-1 h-4 w-4" />
