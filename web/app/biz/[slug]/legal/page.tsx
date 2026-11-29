@@ -4,7 +4,7 @@ import { getCtx, getLegal, getStorefront } from '@/lib/api';
 import { LEGAL_DOCS } from '@/lib/legalDefaults';
 import { themeVars } from '@/lib/theme';
 import StorefrontLanguageProvider, { StorefrontLanguageSwitcher, StorefrontText } from '@/components/StorefrontLanguageProvider';
-import StorefrontLegalDefaultText, { StorefrontLegalVersion } from '@/components/StorefrontLegalDefaultText';
+import StorefrontLegalDefaultText, { StorefrontLegalDocumentTitle, StorefrontLegalVersion } from '@/components/StorefrontLegalDefaultText';
 import { normalizeStorefrontLanguage } from '@/lib/storefrontI18n';
 
 export const revalidate = 60;
@@ -33,11 +33,14 @@ export default async function LegalPage({ params }: Props) {
 
   const entries = LEGAL_DOCS.map((doc, i) => ({
     doc,
-    title: doc === 'terms_of_use'
-      ? <StorefrontText message="legalTermsTitle" />
-      : doc === 'privacy_policy'
-        ? <StorefrontText message="legalPrivacyTitle" />
-        : <StorefrontText message="legalAccessibilityTitle" />,
+    title: <StorefrontLegalDocumentTitle
+      doc={doc}
+      fallback={doc === 'terms_of_use'
+        ? <StorefrontText message="legalTermsTitle" />
+        : doc === 'privacy_policy'
+          ? <StorefrontText message="legalPrivacyTitle" />
+          : <StorefrontText message="legalAccessibilityTitle" />}
+    />,
     platformText: <StorefrontLegalDefaultText doc={doc} />,
     businessText: documents[i]?.custom_text?.trim() || '',
   }));
