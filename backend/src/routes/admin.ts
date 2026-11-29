@@ -141,17 +141,41 @@ const PlatformMarketingContentInput = z.object({
     ru: PlatformMarketingTranslationInput,
   }).strict().optional(),
 }).strict().superRefine((value, ctx) => {
-  const fallback = value.defaultLanguage === 'he'
-    ? { heroTitle: value.heroTitle, heroDescription: value.heroDescription }
-    : value.translations?.[value.defaultLanguage];
-  if (!fallback?.heroTitle?.trim() || fallback.heroTitle.trim().length < 5) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['translations', value.defaultLanguage, 'heroTitle'], message: 'The default language requires a complete marketing title.' });
+  const defaultTranslation = value.defaultLanguage === 'he' ? null : value.translations?.[value.defaultLanguage];
+  const defaultText = (field: keyof z.infer<typeof PlatformMarketingTranslationInput>, source: string, path: (string | number)[], minimum = 1) => {
+    if (!source.trim()) return;
+    const translated = value.defaultLanguage === 'he' ? source : defaultTranslation?.[field];
+    if (typeof translated !== 'string' || translated.trim().length < minimum) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path, message: 'The selected default language must contain every visible marketing field.' });
+    }
+  };
+
+  defaultText('heroEyebrow', value.heroEyebrow, ['translations', value.defaultLanguage, 'heroEyebrow']);
+  defaultText('heroTitle', value.heroTitle, ['translations', value.defaultLanguage, 'heroTitle'], 5);
+  defaultText('heroDescription', value.heroDescription, ['translations', value.defaultLanguage, 'heroDescription'], 10);
+
+  if (value.announcementEnabled) {
+    const sourceAnnouncements = value.announcements.length
+      ? value.announcements
+      : value.announcementBody.trim() ? [{ title: value.announcementTitle, body: value.announcementBody }] : [];
+    sourceAnnouncements.forEach((announcement, index) => {
+      const translated = value.defaultLanguage === 'he' ? announcement : defaultTranslation?.announcements?.[index];
+      defaultText('heroEyebrow', announcement.title, ['translations', value.defaultLanguage, 'announcements', index, 'title']);
+      if (announcement.title.trim() && value.defaultLanguage !== 'he' && !translated?.title?.trim()) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['translations', value.defaultLanguage, 'announcements', index, 'title'], message: 'The selected default language must contain every visible announcement title.' });
+      }
+      if (announcement.body.trim() && value.defaultLanguage !== 'he' && !translated?.body?.trim()) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['translations', value.defaultLanguage, 'announcements', index, 'body'], message: 'The selected default language must contain every visible announcement body.' });
+      }
+    });
   }
-  if (!fallback?.heroDescription?.trim() || fallback.heroDescription.trim().length < 10) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['translations', value.defaultLanguage, 'heroDescription'], message: 'The default language requires a complete marketing description.' });
-  }
+
   if (value.demoBusinessEnabled && !value.demoBusinessSlug) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['demoBusinessSlug'], message: 'A published demo business requires a verified business slug.' });
+  }
+  if (value.demoBusinessEnabled) {
+    defaultText('demoBusinessTitle', value.demoBusinessTitle, ['translations', value.defaultLanguage, 'demoBusinessTitle']);
+    defaultText('demoBusinessDescription', value.demoBusinessDescription, ['translations', value.defaultLanguage, 'demoBusinessDescription']);
   }
 });
 
