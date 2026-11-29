@@ -181,7 +181,7 @@ function errorMessage(data: unknown, fallback: string) {
     email_service_not_configured: 'שירות הדוא״ל אינו מוגדר כרגע בשרת.',
     duplicate_message_submission: 'הבקשה הזו כבר נשלחה או נמצאת בתהליך. בדוק את היסטוריית השליחות.',
     no_message_recipients: 'לא נמצאו בעלי עסקים מתאימים לקהל שנבחר.',
-    legal_version_must_change: 'תוכן המסמך השתנה. יש לעדכן גם את מספר הגרסה של אותה שפה.',
+    legal_version_must_change: 'תוכן המסמכים השתנה. יש לעדכן את מספר הגרסה המשותף לכל השפות.',
   };
   if (!data || typeof data !== 'object') return fallback;
   const payload = data as { error?: unknown; message?: unknown };
