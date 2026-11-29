@@ -198,7 +198,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       const response = await fetch(`${apiBase}/push/subscriptions/customer`, {
         method: 'DELETE',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ endpoint: subscription.endpoint }),
+        body: JSON.stringify({ endpoint: subscription.endpoint, language: storefrontLanguage }),
       });
       if (!response.ok) throw new Error('push_revoke_failed');
       setCustomerPushActive(false);
@@ -332,7 +332,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       const response = await fetch(`${apiBase}/push/subscriptions/customer`, {
         method: 'DELETE',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ endpoint: subscription.endpoint }),
+        body: JSON.stringify({ endpoint: subscription.endpoint, language: storefrontLanguage }),
       });
       if (!response.ok) throw new Error('push_revoke_failed');
       setPushRevoked((current) => ({ ...current, [target]: true }));
@@ -354,7 +354,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       const statusResponse = await fetch(`${apiBase}/push/subscriptions/customer/status`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ endpoint: subscription.endpoint }),
+        body: JSON.stringify({ endpoint: subscription.endpoint, language: storefrontLanguage }),
       });
       const status = await statusResponse.json().catch(() => null) as { active?: boolean } | null;
       if (statusResponse.ok && status?.active) {
