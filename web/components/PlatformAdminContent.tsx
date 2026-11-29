@@ -394,12 +394,20 @@ export default function PlatformAdminContent() {
     finally { setSaving(false); }
   }
 
+  function isLegalLanguageComplete(language: ContentLanguage, content = legalContent) {
+    return (['terms_of_use', 'privacy_policy', 'accessibility_statement'] as LegalDocumentKey[])
+      .every(document => Boolean(
+        content.documents[language][document].title.trim()
+        && content.documents[language][document].body.trim()
+      ));
+  }
+
   function updateLegalDocument(language: ContentLanguage, document: LegalDocumentKey, field: keyof LegalDocumentText, value: string) {
     setLegalContent(current => ({
       ...current,
-      // Any legal-text edit starts a new shared release: keep Hebrew live,
-      // but unpublish the other languages until all translations are reviewed again.
-      published: { he: current.published.he, en: false, ru: false },
+      // Editing a language unpublishes only that language until it is reviewed
+      // and explicitly republished. Other complete translations stay available.
+      published: { ...current.published, [language]: language === 'he' ? current.published.he : false },
       documents: {
         ...current.documents,
         [language]: {
@@ -545,17 +553,27 @@ export default function PlatformAdminContent() {
               <input required maxLength={64} value={legalContent.version.he} onChange={e=>setLegalContent(current=>({...current,version:{he:e.target.value,en:e.target.value,ru:e.target.value},published:{he:current.published.he,en:false,ru:false}}))} />
             </label>
             <p className="bac-note">כל שינוי בתוכן של אחת השפות מחייב מספר גרסה חדש. אותו מספר גרסה יישמר בעברית, באנגלית וברוסית. אין תרגום אוטומטי — יש להזין ולבדוק את הנוסח בכל שפה.</p>
-            <label className="bac-check">
-              <input type="checkbox" checked={legalContent.published.he && legalContent.published.en && legalContent.published.ru} onChange={e=>setLegalContent(current=>({...current,published:{he:true,en:e.target.checked,ru:e.target.checked}}))} />
-              <span>פרסום אותה גרסה בשלוש השפות יחד</span>
-            </label>
-            <p className="bac-note">עד שכל שלושת המסמכים בכל שלוש השפות מלאים, השאר את האפשרות הזו כבויה. המסמכים שכבר פורסמו בעברית ימשיכו להיות זמינים, והמבקרים באנגלית וברוסית יקבלו את גרסת העברית עד לפרסום המשותף.</p>
+            <p className="bac-note">אפשר לפרסם כל שפה בנפרד לאחר השלמת שלושת המסמכים שלה. עריכת מסמך בשפה מסוימת מחזירה רק את אותה שפה לטיוטה; שפות אחרות שכבר פורסמו ממשיכות להיות זמינות. עברית נשארת שפת ברירת המחדל.</p>
             {(['he','en','ru'] as ContentLanguage[]).map(language => (
               <details className="bac-legal-language" key={language} open={language==='he'}>
                 <summary>
                   <span>{MESSAGE_LANGUAGE_LABELS[language]}</span>
                   <small>{legalContent.published[language] ? 'פורסם' : 'טיוטה / תרגום בהכנה'}</small>
                 </summary>
+                {language !== 'he' && (
+                  <label className="bac-check">
+                    <input
+                      type="checkbox"
+                      checked={legalContent.published[language]}
+                      disabled={!isLegalLanguageComplete(language)}
+                      onChange={e=>setLegalContent(current=>({...current,published:{...current.published,[language]:e.target.checked}}))}
+                    />
+                    <span>{'פרסום גרסת ' + MESSAGE_LANGUAGE_LABELS[language]}</span>
+                  </label>
+                )}
+                {!isLegalLanguageComplete(language) && language !== 'he' && (
+                  <p className="bac-note">כדי לפרסם שפה זו יש למלא כותרת ותוכן בכל שלושת המסמכים שלה.</p>
+                )}
                 {(['terms_of_use','privacy_policy','accessibility_statement'] as LegalDocumentKey[]).map(document => (
                   <div className="bac-legal-document" key={document}>
                     <h3>{LEGAL_DOCUMENT_LABELS[document]}</h3>
