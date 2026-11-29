@@ -158,13 +158,15 @@ test('platform account lifecycle and independent marketing consents', async () =
         termsAccepted: true,
         privacyAccepted: true,
         consentVersion: '2026-11-18-v1',
+        preferredLanguage: 'en',
         marketingEmail: false,
         marketingSms: false,
       },
     });
     assert.equal(registration.statusCode, 202);
     assert.equal(sentEmails.length, 1);
-    assert.match(sentEmails[0].subject, /אימות/);
+    assert.match(sentEmails[0].subject, /Verify your BTime email address/);
+    assert.match(sentEmails[0].htmlContent, /lang="en" dir="ltr"/);
 
     const registrationRow = await pool.query(
       'SELECT id, email_verified_at FROM public.platform_users WHERE email = $1',
@@ -757,6 +759,8 @@ test('platform account lifecycle and independent marketing consents', async () =
       },
     });
     assert.equal(superAdminRegistration.statusCode, 202);
+    assert.match(sentEmails[2].subject, /Подтвердите адрес электронной почты/);
+    assert.match(sentEmails[2].htmlContent, /lang="ru" dir="ltr"/);
     const superAdminVerifyToken = extractToken(sentEmails[2].htmlContent, 'verify-email');
     const superAdminVerification = await app.inject({
       method: 'POST',
