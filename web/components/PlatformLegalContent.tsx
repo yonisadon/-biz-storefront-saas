@@ -48,8 +48,10 @@ export default function PlatformLegalContent() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
     setState({ loading: true, available: false, loadError: false, language: null, version: null, documents: null });
-    fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store' })
+    fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store', signal: controller.signal })
       .then(async response => {
         if (!response.ok) throw new Error('legal_content_unavailable');
         return response.json() as Promise<LegalResponse>;
@@ -73,8 +75,8 @@ export default function PlatformLegalContent() {
           version: null,
           documents: null,
         });
-      });
-    return () => { active = false; };
+      }).finally(() => window.clearTimeout(timeout));
+    return () => { active = false; controller.abort(); window.clearTimeout(timeout); };
   }, [language]);
 
   const copy = LABELS[language];
