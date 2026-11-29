@@ -169,7 +169,10 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
     });
 
     app.post('/push/subscriptions/customer/status', async (req) => {
-      const input = z.object({ endpoint: z.string().url().max(2048) }).strict().parse(req.body);
+      const input = z.object({
+        endpoint: z.string().url().max(2048),
+        language: z.enum(['he', 'en', 'ru']).default('he'),
+      }).strict().parse(req.body);
       if (!isSupportedPushEndpoint(input.endpoint)) throw new HttpError(400, 'invalid_push_subscription');
       return withTenant(req.tenantId, async (db) => {
         const result = await db.query(
@@ -179,7 +182,15 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           "AND s.endpoint_hash = $1 AND s.disabled_at IS NULL AND c.revoked_at IS NULL",
           [hashPushCapability(input.endpoint)],
         );
-        return { active: result.rows.length > 0 };
+        const subscriptionId = result.rows[0]?.id as string | undefined;
+        if (subscriptionId) {
+          await db.query(
+            "UPDATE public.push_subscription_targets SET language = $1 " +
+            "WHERE tenant_id = app.current_tenant_id() AND subscription_id = $2 AND revoked_at IS NULL",
+            [input.language, subscriptionId],
+          );
+        }
+        return { active: Boolean(subscriptionId) };
       });
     });
 
