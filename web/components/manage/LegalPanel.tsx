@@ -78,7 +78,8 @@ export default function LegalPanel({ token, biz, onSaved }: {
           <p role="status" className="mt-2 text-sm leading-6 text-ink/70">
             {t('legalFallbackNotice').replace('{language}', languageNames[platformLegal.language])}
           </p>
-        )}        <p className="mt-2 text-sm leading-6 text-ink/70">
+        )}
+        <p className="mt-2 text-sm leading-6 text-ink/70">
           {t('legalDuplicateWarning')}
         </p>
       </div>
