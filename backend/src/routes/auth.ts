@@ -9,6 +9,7 @@ import { provisionBusinessForOwner } from '../provisioning';
 import { createManagementToken, decryptManagementToken, encryptManagementToken, extractManagementTokenFromUrl, managementTokenMatches } from '../managementTokenCrypto';
 import { sendBrevoEmail } from '../email';
 import { retryTransientOperation } from '../retryTransient';
+import { resolvePublishedPlatformLegalDocuments } from '../platformLegalLocalization';
 
 const SESSION_COOKIE = 'btime_session';
 const SESSION_DAYS = 3;
@@ -171,31 +172,13 @@ async function currentUser(req: FastifyRequest): Promise<any | null> {
   return result.rows[0];
 }
 
-async function getPublishedLegalDocuments(language: 'he' | 'en' | 'ru'): Promise<{ available: boolean; version: string | null; documents: unknown }> {
+async function getPublishedLegalDocuments(language: 'he' | 'en' | 'ru') {
   const client = await connectRegistryClient();
   try {
     const result = await client.query(
       "SELECT content FROM public.platform_content WHERE content_key = 'legal_documents' LIMIT 1",
     );
-    const stored = result.rows[0]?.content;
-    if (!stored) {
-      return { available: false, version: null, documents: null };
-    }
-
-    const version = typeof stored.version?.[language] === 'string' ? stored.version[language].trim() : '';
-    const documents = stored.documents;
-    const required = ['terms_of_use', 'privacy_policy', 'accessibility_statement'] as const;
-    const complete = required.every((key) => {
-      const item = documents?.[key]?.[language];
-      return typeof item?.title === 'string' && Boolean(item.title.trim())
-        && typeof item?.body === 'string' && Boolean(item.body.trim());
-    });
-    const available = stored.published?.[language] === true && Boolean(version) && complete;
-    return {
-      available,
-      version: available ? version : null,
-      documents: available ? Object.fromEntries(required.map((key) => [key, documents[key][language]])) : null,
-    };
+    return resolvePublishedPlatformLegalDocuments(result.rows[0]?.content, language);
   } finally {
     client.release();
   }
@@ -255,7 +238,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
                 ($1, 'privacy_policy', true, $2, $3, 'registration'),
                 ($1, 'marketing_email', $4, $2, NULL, 'registration'),
                 ($1, 'marketing_sms', $5, $2, NULL, 'registration')`,
-        [userId, consentVersion, input.consentLocale, input.marketingEmail, input.marketingSms],
+        [userId, consentVersion, legalDocuments.language, input.marketingEmail, input.marketingSms],
       );
       // Keep account creation, consent records and verification token atomic.
       // Only connection acquisition/health check is retried; this transaction is not.
