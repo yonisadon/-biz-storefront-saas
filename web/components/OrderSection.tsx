@@ -207,7 +207,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
     } catch {
       setCustomerPushManageStatus(t('pushCancelFailed'));
     }
-  }, [apiBase, t]);
+  }, [apiBase, storefrontLanguage, t]);
 
   useStorefrontPushManagement(kind === 'service', customerPushActive, customerPushManageStatus, cancelCustomerPush);
 
@@ -369,11 +369,15 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
     const token = done?.pushCapabilityToken;
     if (!token || !pushPublicKey) return;
     void autoLinkExistingPush(token, 'appointment');
+  // Intentionally run only when the completed appointment target changes; language refresh is handled by the status effect above.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [done?.pushCapabilityToken, pushPublicKey, apiBase, pushEnvironment]);
 
   useEffect(() => {
     if (!waitlistPushCapability || !waitlistDone || !pushPublicKey) return;
     void autoLinkExistingPush(waitlistPushCapability, 'waitlist');
+  // Intentionally run only when the completed waitlist target changes; language refresh is handled by the status effect above.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitlistPushCapability, waitlistDone, pushPublicKey, apiBase, pushEnvironment]);
 
   useEffect(() => {
