@@ -11,6 +11,7 @@ export type OwnerBusinessInput = {
   name: string;
   slug: string;
   whatsapp_number?: string;
+  storefront_language: 'he' | 'en' | 'ru';
 };
 
 export type OwnerIdentity = {
@@ -98,6 +99,7 @@ export async function provisionBusinessForOwner(
           input.name,
           whatsapp,
           JSON.stringify({
+            storefront_language: input.storefront_language,
             contact_options: {
               products: { whatsapp_enabled: false, crm_enabled: true },
               services: { calendar_enabled: true, whatsapp_enabled: false, crm_enabled: true },

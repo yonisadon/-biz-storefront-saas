@@ -46,6 +46,15 @@ BEGIN
     RAISE EXCEPTION 'target-link capability must use linked_at rather than per-booking consent terminology';
   END IF;
   IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'push_subscriptions' AND column_name = 'language'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'push_subscription_targets' AND column_name = 'language'
+  ) THEN
+    RAISE EXCEPTION 'seller device and customer target Push language columns are required';
+  END IF;
+  IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
      WHERE conrelid = 'public.push_target_link_capabilities'::regclass
        AND contype = 'f'

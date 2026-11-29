@@ -12,6 +12,13 @@ on:
       - 'backend/migrations/005_seller_onboarding_state.sql'
       - 'backend/migrations/006_platform_channel_entitlements.sql'
       - 'backend/migrations/007_platform_push_retention.sql'
+      - 'backend/migrations/008_platform_language_preferences.sql'
+      - 'backend/migrations/009_platform_message_localization.sql'
+      - 'backend/migrations/010_platform_consent_locale.sql'
+      - 'backend/migrations/011_platform_legal_content.sql'
+      - 'backend/migrations/012_seed_platform_legal_documents.sql'
+      - 'backend/src/platformLegalLocalization.ts'
+      - 'backend/tests/platformLegalLocalization.test.ts'
       - 'backend/migrations/tenant-013-web-push.sql'
       - 'backend/migrations/tenant-schema.sql'
       - 'backend/src/pushCrypto.ts'
@@ -21,6 +28,8 @@ on:
       - 'backend/tests/fixtures/platform-registry-assertions.sql'
       - 'backend/integration-tests/**'
       - 'backend/src/routes/auth.ts'
+      - 'backend/src/platformMessageLocalization.ts'
+      - 'backend/tests/platformMessageLocalization.test.ts'
       - 'backend/src/routes/admin.ts'
       - 'backend/src/provisioning.ts'
       - 'backend/src/server.ts'
@@ -105,6 +114,53 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/007_platform_push_retention.sql
+
+      - name: Apply platform language preferences migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/008_platform_language_preferences.sql
+      - name: Re-run platform language preferences migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/008_platform_language_preferences.sql
+      - name: Apply localized platform messages migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/009_platform_message_localization.sql
+      - name: Re-run localized platform messages migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/009_platform_message_localization.sql
+      - name: Apply platform consent locale migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/010_platform_consent_locale.sql
+      - name: Re-run platform consent locale migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/010_platform_consent_locale.sql
+
+      - name: Apply platform legal content migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/011_platform_legal_content.sql
+      - name: Re-run platform legal content migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/011_platform_legal_content.sql
+
+      - name: Apply initial Hebrew BTime legal documents
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/012_seed_platform_legal_documents.sql
+      - name: Re-run initial Hebrew BTime legal documents migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/012_seed_platform_legal_documents.sql
+      - name: Verify initial legal documents are published in Hebrew only
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT (SELECT (content->'published'->>'he')::boolean AND NOT (content->'published'->>'en')::boolean AND NOT (content->'published'->>'ru')::boolean FROM public.platform_content WHERE content_key='legal_documents') THEN RAISE EXCEPTION 'Expected Hebrew-only published legal documents'; END IF; END \$\$;"
       - name: Create a new unfinished business before migration rerun
         env:
           PGPASSWORD: postgres
@@ -123,6 +179,12 @@ jobs:
       - name: Install backend dependencies
         working-directory: backend
         run: npm ci
+      - name: Test platform message language selection and fallback
+        working-directory: backend
+        run: npx tsx --test tests/platformMessageLocalization.test.ts
+      - name: Test platform legal language selection and fallback
+        working-directory: backend
+        run: npx tsx --test tests/platformLegalLocalization.test.ts
       - name: Exercise account registration, verification, sessions, password reset and consent API
         working-directory: backend
         env:

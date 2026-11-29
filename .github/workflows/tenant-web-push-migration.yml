@@ -10,6 +10,7 @@ on:
       - 'backend/migrations/tenant-020-media-deletion-tracking.sql'
       - 'backend/migrations/tenant-021-appointment-blocks-range-index.sql'
       - 'backend/migrations/tenant-022-restrict-tenant-rls-policy-roles.sql'
+      - 'backend/migrations/tenant-023-push-notification-language.sql'
       - 'backend/migrations/tenant-schema.sql'
       - 'backend/tests/fixtures/tenant-push-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-push-assertions.sql'
@@ -37,6 +38,20 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: backend
+      - name: Run backend unit tests
+        run: npm test
+        working-directory: backend
+      - name: Build backend TypeScript
+        run: npm run build
+        working-directory: backend
       - name: Create disposable tenant prerequisites
         env:
           PGPASSWORD: postgres
@@ -94,6 +109,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-022-restrict-tenant-rls-policy-roles.sql
+      - name: Apply Push notification language migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-023-push-notification-language.sql
+      - name: Re-run Push notification language migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-023-push-notification-language.sql
       - name: Verify tenant isolation, defaults, and indexes
         env:
           PGPASSWORD: postgres

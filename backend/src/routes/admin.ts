@@ -13,6 +13,7 @@ import { applyTenantMigrations } from '../tenantMigrations';
 import { normalizeDomain } from '../domain';
 import { storage, variantKeys } from '../storage';
 import { sendBrevoEmail } from '../email';
+import { resolvePlatformMessageTranslation } from '../platformMessageLocalization';
 import { decryptGoogleToken, isGoogleCalendarConfigured } from '../googleCalendarService';
 import { createManagementToken, decryptManagementToken, encryptManagementToken, extractManagementTokenFromUrl, managementTokenMatches } from '../managementTokenCrypto';
 
@@ -110,7 +111,17 @@ const PlatformMediaUrl = z.string().url().max(2000).refine((value) => {
   }
 }, 'platform_media_url_required');
 
+const PlatformMarketingTranslationInput = z.object({
+  heroEyebrow: z.string().trim().max(100),
+  heroTitle: z.string().trim().max(180),
+  heroDescription: z.string().trim().max(700),
+  announcements: z.array(z.object({ title: z.string().trim().max(100), body: z.string().trim().max(500) }).strict()).max(5),
+  demoBusinessTitle: z.string().trim().max(100),
+  demoBusinessDescription: z.string().trim().max(300),
+}).strict();
+
 const PlatformMarketingContentInput = z.object({
+  defaultLanguage: z.enum(['he', 'en', 'ru']).default('he'),
   heroEyebrow: z.string().trim().max(100),
   heroTitle: z.string().trim().min(5).max(180),
   heroDescription: z.string().trim().min(10).max(700),
@@ -124,20 +135,109 @@ const PlatformMarketingContentInput = z.object({
   demoBusinessSlug: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).nullable(),
   demoBusinessTitle: z.string().trim().max(100),
   demoBusinessDescription: z.string().trim().max(300),
-}).strict().refine(value => !value.demoBusinessEnabled || Boolean(value.demoBusinessSlug), {
-  path: ['demoBusinessSlug'],
-  message: 'A published demo business requires a verified business slug.',
+  translations: z.object({
+    he: PlatformMarketingTranslationInput,
+    en: PlatformMarketingTranslationInput,
+    ru: PlatformMarketingTranslationInput,
+  }).strict().optional(),
+}).strict().superRefine((value, ctx) => {
+  const defaultTranslation = value.defaultLanguage === 'he' ? null : value.translations?.[value.defaultLanguage];
+  const defaultText = (field: keyof z.infer<typeof PlatformMarketingTranslationInput>, source: string, path: (string | number)[], minimum = 1) => {
+    if (!source.trim()) return;
+    const translated = value.defaultLanguage === 'he' ? source : defaultTranslation?.[field];
+    if (typeof translated !== 'string' || translated.trim().length < minimum) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path, message: 'The selected default language must contain every visible marketing field.' });
+    }
+  };
+
+  defaultText('heroEyebrow', value.heroEyebrow, ['translations', value.defaultLanguage, 'heroEyebrow']);
+  defaultText('heroTitle', value.heroTitle, ['translations', value.defaultLanguage, 'heroTitle'], 5);
+  defaultText('heroDescription', value.heroDescription, ['translations', value.defaultLanguage, 'heroDescription'], 10);
+
+  if (value.announcementEnabled) {
+    const sourceAnnouncements = value.announcements.length
+      ? value.announcements
+      : value.announcementBody.trim() ? [{ title: value.announcementTitle, body: value.announcementBody }] : [];
+    sourceAnnouncements.forEach((announcement, index) => {
+      const translated = value.defaultLanguage === 'he' ? announcement : defaultTranslation?.announcements?.[index];
+      if (announcement.title.trim() && value.defaultLanguage !== 'he' && !translated?.title?.trim()) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['translations', value.defaultLanguage, 'announcements', index, 'title'], message: 'The selected default language must contain every visible announcement title.' });
+      }
+      if (announcement.body.trim() && value.defaultLanguage !== 'he' && !translated?.body?.trim()) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['translations', value.defaultLanguage, 'announcements', index, 'body'], message: 'The selected default language must contain every visible announcement body.' });
+      }
+    });
+  }
+
+  if (value.demoBusinessEnabled && !value.demoBusinessSlug) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['demoBusinessSlug'], message: 'A published demo business requires a verified business slug.' });
+  }
+  if (value.demoBusinessEnabled) {
+    defaultText('demoBusinessTitle', value.demoBusinessTitle, ['translations', value.defaultLanguage, 'demoBusinessTitle']);
+    defaultText('demoBusinessDescription', value.demoBusinessDescription, ['translations', value.defaultLanguage, 'demoBusinessDescription']);
+  }
 });
 
-const OwnerDashboardContentInput = z.object({
-  welcomeTitle: z.string().trim().max(120),
-  welcomeMessage: z.string().trim().max(500),
+const PlatformLegalDocumentTextInput = z.object({
+  title: z.string().trim().max(180),
+  body: z.string().max(30000),
+}).strict();
+
+const PlatformLegalContentInput = z.object({
+  defaultLanguage: z.enum(['he', 'en', 'ru']).default('he'),
+  version: z.object({
+    he: z.string().trim().max(64),
+    en: z.string().trim().max(64),
+    ru: z.string().trim().max(64),
+  }).strict(),
+  published: z.object({
+    he: z.boolean(),
+    en: z.boolean(),
+    ru: z.boolean(),
+  }).strict(),
+  documents: z.object({
+    terms_of_use: z.object({ he: PlatformLegalDocumentTextInput, en: PlatformLegalDocumentTextInput, ru: PlatformLegalDocumentTextInput }).strict(),
+    privacy_policy: z.object({ he: PlatformLegalDocumentTextInput, en: PlatformLegalDocumentTextInput, ru: PlatformLegalDocumentTextInput }).strict(),
+    accessibility_statement: z.object({ he: PlatformLegalDocumentTextInput, en: PlatformLegalDocumentTextInput, ru: PlatformLegalDocumentTextInput }).strict(),
+  }).strict(),
+}).strict().superRefine((value, ctx) => {
+  const publishedLanguages = (['he', 'en', 'ru'] as const).filter(language => value.published[language]);
+  if (publishedLanguages.length === 0) {
+    ctx.addIssue({ code: 'custom', path: ['published'], message: 'At least one complete legal language must remain published.' });
+  }
+  if (!value.published[value.defaultLanguage]) {
+    ctx.addIssue({ code: 'custom', path: ['defaultLanguage'], message: 'The default legal language must be published.' });
+  }
+  for (const language of ['he', 'en', 'ru'] as const) {
+    if (!value.published[language]) continue;
+    if (!value.version[language]) {
+      ctx.addIssue({ code: 'custom', path: ['version', language], message: 'A published legal language requires a version.' });
+    }
+    for (const document of ['terms_of_use', 'privacy_policy', 'accessibility_statement'] as const) {
+      const text = value.documents[document][language];
+      if (!text.title.trim() || !text.body.trim()) {
+        ctx.addIssue({ code: 'custom', path: ['documents', document, language], message: 'A published legal language requires every document.' });
+      }
+    }
+  }
+});
+
+const PlatformMessageTranslationInput = z.object({
+  title: z.string().trim().max(160),
+  body: z.string().trim().max(5000),
 }).strict();
 
 const SendPlatformMessageInput = z.object({
   requestKey: z.string().uuid(),
   title: z.string().trim().min(1).max(160),
   body: z.string().trim().min(1).max(5000),
+  // Kept as source_language in the database for compatibility; this is the admin-selected fallback language.
+  sourceLanguage: z.enum(['he', 'en', 'ru']).default('he'),
+  translations: z.object({
+    he: PlatformMessageTranslationInput,
+    en: PlatformMessageTranslationInput,
+    ru: PlatformMessageTranslationInput,
+  }).strict().optional(),
   channel: z.enum(['in_app', 'email', 'both']),
   category: z.enum(['service', 'marketing']),
   audience: z.discriminatedUnion('type', [
@@ -146,14 +246,18 @@ const SendPlatformMessageInput = z.object({
   ]),
 }).strict();
 
-async function sendPlatformEmail(to: string, subject: string, body: string): Promise<{ messageId: string | null }> {
+async function sendPlatformEmail(to: string, subject: string, body: string, language: 'he' | 'en' | 'ru'): Promise<{ messageId: string | null }> {
   const escapeHtml = (value: string) => value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-  const html = `<!doctype html><html lang="he" dir="rtl"><body dir="rtl" style="font-family:Arial,sans-serif;line-height:1.8;white-space:pre-line"><h2>${escapeHtml(subject)}</h2><p>${escapeHtml(body).replace(/\n/g, '<br>')}</p><p style="color:#777;font-size:12px">הודעה זו נשלחה ממערכת BTime.</p></body></html>`;
+  const direction = language === 'he' ? 'rtl' : 'ltr';
+  const footer = language === 'he' ? 'הודעה זו נשלחה ממערכת BTime.'
+    : language === 'ru' ? 'Это сообщение отправлено из системы BTime.'
+    : 'This message was sent from BTime.';
+  const html = `<!doctype html><html lang="${language}" dir="${direction}"><body dir="${direction}" style="font-family:Arial,sans-serif;line-height:1.8;white-space:pre-line"><h2>${escapeHtml(subject)}</h2><p>${escapeHtml(body).replace(/\n/g, '<br>')}</p><p style="color:#777;font-size:12px">${escapeHtml(footer)}</p></body></html>`;
   return sendBrevoEmail({ to, subject, html, textContent: body });
 }
 
@@ -1305,7 +1409,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   // ---- Platform-owned marketing content and owner communications ----
   app.get('/platform-content/:key', async (req) => {
     const key = String((req.params as { key: string }).key);
-    if (!['marketing_page', 'owner_dashboard'].includes(key)) throw new HttpError(404, 'platform_content_not_found');
+    if (!['marketing_page', 'legal_documents'].includes(key)) throw new HttpError(404, 'platform_content_not_found');
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'admin_not_configured');
     let registry: pg.Client | undefined;
     try {
@@ -1324,25 +1428,50 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   app.put('/platform-content/:key', async (req) => {
     const key = String((req.params as { key: string }).key);
-    if (!['marketing_page', 'owner_dashboard'].includes(key)) throw new HttpError(404, 'platform_content_not_found');
-    const content = key === 'marketing_page'
-      ? PlatformMarketingContentInput.parse(req.body)
-      : OwnerDashboardContentInput.parse(req.body);
+    if (!['marketing_page', 'legal_documents'].includes(key)) throw new HttpError(404, 'platform_content_not_found');
+    const content = key === 'marketing_page' ? PlatformMarketingContentInput.parse(req.body) : PlatformLegalContentInput.parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'admin_not_configured');
     let registry: pg.Client | undefined;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
         ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
       });
-      const result = await registry.query(
-        `INSERT INTO public.platform_content (content_key, content, updated_at)
-         VALUES ($1, $2::jsonb, now())
-         ON CONFLICT (content_key) DO UPDATE
-           SET content = EXCLUDED.content, updated_at = now()
-         RETURNING content, updated_at`,
-        [key, JSON.stringify(content)],
-      );
-      return { content: result.rows[0].content, updated_at: result.rows[0].updated_at };
+      await registry.query('BEGIN');
+      try {
+        if (key === 'legal_documents') {
+          const next = content as z.infer<typeof PlatformLegalContentInput>;
+          const previousResult = await registry.query(
+            'SELECT content FROM public.platform_content WHERE content_key = $1 FOR UPDATE',
+            [key],
+          );
+          const previous = previousResult.rows[0]?.content;
+          if (previous) {
+            for (const language of ['he', 'en', 'ru'] as const) {
+              const changed = (['terms_of_use', 'privacy_policy', 'accessibility_statement'] as const).some(document => {
+                const before = previous.documents?.[document]?.[language];
+                const after = next.documents[document][language];
+                return (before?.title ?? '') !== after.title || (before?.body ?? '') !== after.body;
+              });
+              if (changed && previous.version?.[language] === next.version[language]) {
+                throw new HttpError(409, 'legal_version_must_change');
+              }
+            }
+          }
+        }
+        const result = await registry.query(
+          `INSERT INTO public.platform_content (content_key, content, updated_at)
+           VALUES ($1, $2::jsonb, now())
+           ON CONFLICT (content_key) DO UPDATE
+             SET content = EXCLUDED.content, updated_at = now()
+           RETURNING content, updated_at`,
+          [key, JSON.stringify(content)],
+        );
+        await registry.query('COMMIT');
+        return { content: result.rows[0].content, updated_at: result.rows[0].updated_at };
+      } catch (error) {
+        await registry.query('ROLLBACK').catch(() => {});
+        throw error;
+      }
     } finally {
       if (registry) await registry.end().catch(() => {});
     }
@@ -1387,7 +1516,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
       });
       const result = await registry.query(
-        `SELECT m.id, m.title, m.body, m.channel, m.category, m.audience, m.status, m.created_at, m.completed_at,
+        `SELECT m.id, m.title, m.body, m.source_language, m.translations, m.channel, m.category, m.audience, m.status, m.created_at, m.completed_at,
                 count(r.id)::int AS recipient_count,
                 count(r.id) FILTER (WHERE r.email_status = 'accepted')::int AS email_accepted_count,
                 count(r.id) FILTER (WHERE r.email_status = 'failed')::int AS email_failed_count,
@@ -1399,6 +1528,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                   'business_name', b.name,
                   'email', r.email_address,
                   'email_status', r.email_status,
+                  'language', r.language,
                   'email_error', r.email_error,
                   'delivered_at', r.email_delivered_at,
                   'opened_at', r.email_opened_at,
@@ -1432,16 +1562,18 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       await registry.query('BEGIN');
       try {
         const inserted = await registry.query(
-          `INSERT INTO public.platform_messages (request_key, title, body, channel, category, audience, status)
-           VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'queued')
+          `INSERT INTO public.platform_messages
+             (request_key, title, body, source_language, translations, channel, category, audience, status)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8::jsonb, 'queued')
            ON CONFLICT (request_key) DO NOTHING
            RETURNING id`,
-          [input.requestKey, input.title, input.body, input.channel, input.category, JSON.stringify(input.audience)],
+          [input.requestKey, input.title, input.body, input.sourceLanguage,
+            JSON.stringify(input.translations ?? {}), input.channel, input.category, JSON.stringify(input.audience)],
         );
         messageId = inserted.rows[0]?.id as string | undefined;
         if (!messageId) throw new HttpError(409, 'duplicate_message_submission');
         const recipients = await registry.query(
-          `SELECT u.id AS user_id, bo.tenant_id, u.email,
+          `SELECT u.id AS user_id, bo.tenant_id, u.email, u.preferred_language,
                   COALESCE(consent.granted, false) AS marketing_email
              FROM public.platform_users u
              JOIN public.platform_business_owners bo ON bo.user_id = u.id
@@ -1460,11 +1592,19 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           const wantsEmail = input.channel === 'email' || input.channel === 'both';
           const consented = input.category === 'service' || recipient.marketing_email === true;
           const emailStatus = !wantsEmail ? 'not_requested' : !recipient.email || !consented ? 'skipped_consent' : 'pending';
+          const selectedTranslation = resolvePlatformMessageTranslation({
+            preferredLanguage: recipient.preferred_language,
+            sourceLanguage: input.sourceLanguage,
+            translations: input.translations,
+            fallbackTitle: input.title,
+            fallbackBody: input.body,
+          });
           await registry.query(
             `INSERT INTO public.platform_message_recipients
-              (message_id, user_id, tenant_id, email_address, email_status)
-             VALUES ($1, $2, $3, $4, $5)`,
-            [messageId, recipient.user_id, recipient.tenant_id, recipient.email, emailStatus],
+              (message_id, user_id, tenant_id, email_address, email_status, language, localized_title, localized_body)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [messageId, recipient.user_id, recipient.tenant_id, recipient.email, emailStatus,
+              selectedTranslation.language, selectedTranslation.title, selectedTranslation.body],
           );
         }
         await registry.query('UPDATE public.platform_messages SET status = $2 WHERE id = $1', [messageId, 'sending']);
@@ -1475,7 +1615,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       }
 
       const pending = await registry.query(
-        `SELECT r.id, r.email_address
+        `SELECT r.id, r.email_address, r.language, r.localized_title, r.localized_body
            FROM public.platform_message_recipients r
           WHERE r.message_id = $1 AND r.email_status = 'pending'
           ORDER BY r.created_at ASC`,
@@ -1483,7 +1623,12 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       );
       for (const recipient of pending.rows) {
         try {
-          const result = await sendPlatformEmail(recipient.email_address, input.title, input.body);
+          const result = await sendPlatformEmail(
+            recipient.email_address,
+            recipient.localized_title || input.title,
+            recipient.localized_body || input.body,
+            recipient.language,
+          );
           await registry.query(
             `UPDATE public.platform_message_recipients
                 SET email_status = 'accepted', email_provider_message_id = $2, email_accepted_at = now(), email_error = NULL

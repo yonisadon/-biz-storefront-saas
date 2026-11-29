@@ -15,8 +15,23 @@ import { hashPushCapability, isSupportedPushEndpoint, type BrowserPushSubscripti
 import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability, savePushSubscription } from '../pushService';
 import { publicWaitlistRoutes } from './waitlist';
 
-const DEFAULT_WA_INTRO = 'שלום, אשמח לקבל פרטים נוספים לגבי המוצרים או השירותים הבאים:';
-const DEFAULT_QUOTE_LABEL = 'להצעת מחיר';
+type StorefrontLanguage = 'he' | 'en' | 'ru';
+function storefrontLanguage(value: unknown): StorefrontLanguage {
+  return value === 'en' || value === 'ru' ? value : 'he';
+}
+function defaultWhatsappIntro(language: StorefrontLanguage, serviceOnly = false): string {
+  if (serviceOnly) {
+    return language === 'he' ? 'שלום, אשמח לקבל פרטים נוספים לגבי השירות:'
+      : language === 'ru' ? 'Здравствуйте, я хотел(а) бы получить дополнительную информацию об этой услуге:'
+      : 'Hello, I would like more information about this service:';
+  }
+  return language === 'he' ? 'שלום, אשמח לקבל פרטים נוספים לגבי המוצרים או השירותים הבאים:'
+    : language === 'ru' ? 'Здравствуйте, я хотел(а) бы получить дополнительную информацию о следующих товарах или услугах:'
+    : 'Hello, I would like more information about the following products or services:';
+}
+function defaultQuoteLabel(language: StorefrontLanguage): string {
+  return language === 'he' ? 'להצעת מחיר' : language === 'ru' ? 'Цена по запросу' : 'Price on request';
+}
 
 const PUBLIC_CATALOG_PAGE_SIZE = 12;
 async function loadPublicCatalog(db: pg.PoolClient, kind: 'product' | 'service' | null, limit: number | null, offset = 0, search = '') {
@@ -60,6 +75,7 @@ async function buildPublicPayload(db: pg.PoolClient) {
   const biz = await loadBusiness(db);
   const cfg = biz.config ?? {};
   const flow = cfg.order_flow ?? {};
+  const language = storefrontLanguage(cfg.storefront_language);
   // Missing flags preserve legacy behavior for existing businesses.
   const hours = cfg.opening_hours ?? {};
 
@@ -98,6 +114,7 @@ async function buildPublicPayload(db: pg.PoolClient) {
       name: biz.name, slug: biz.slug, phone: biz.phone,
       whatsapp_number: biz.whatsapp_number, email: biz.email,
       locale: biz.locale, timezone: biz.timezone,
+      storefront_language: language,
     },
     about: biz.about_text,                       // null => component hidden
     branding: cfg.branding ?? {},
@@ -112,7 +129,7 @@ async function buildPublicPayload(db: pg.PoolClient) {
       whatsapp_enabled: contactOptions.products.whatsapp_enabled || contactOptions.services.whatsapp_enabled,
       site_inquiry_enabled: contactOptions.products.crm_enabled,
       // The same seller-defined opening is used for general contact and order messages.
-      whatsapp_intro: String(flow.whatsapp_intro ?? '').trim() || DEFAULT_WA_INTRO,
+      whatsapp_intro: String(flow.whatsapp_intro ?? '').trim() || defaultWhatsappIntro(language),
     },
     opening_hours: {
       days: hours.days ?? null,
@@ -120,7 +137,7 @@ async function buildPublicPayload(db: pg.PoolClient) {
       show_out_of_hours_banner: hours.out_of_hours_banner?.enabled !== false && openNow === false,
       banner_message: hours.out_of_hours_banner?.message ?? null,
     },
-    catalog: { quote_label: cfg.catalog?.quote_label ?? DEFAULT_QUOTE_LABEL, products, services },
+    catalog: { quote_label: cfg.catalog?.quote_label ?? defaultQuoteLabel(language), products, services },
     gallery,                                      // [] => component hidden
     sections: { about: !!biz.about_text, gallery: gallery.length > 0 },
     og: {
@@ -152,7 +169,10 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
     });
 
     app.post('/push/subscriptions/customer/status', async (req) => {
-      const input = z.object({ endpoint: z.string().url().max(2048) }).strict().parse(req.body);
+      const input = z.object({
+        endpoint: z.string().url().max(2048),
+        language: z.enum(['he', 'en', 'ru']).default('he'),
+      }).strict().parse(req.body);
       if (!isSupportedPushEndpoint(input.endpoint)) throw new HttpError(400, 'invalid_push_subscription');
       return withTenant(req.tenantId, async (db) => {
         const result = await db.query(
@@ -162,13 +182,22 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           "AND s.endpoint_hash = $1 AND s.disabled_at IS NULL AND c.revoked_at IS NULL",
           [hashPushCapability(input.endpoint)],
         );
-        return { active: result.rows.length > 0 };
+        const subscriptionId = result.rows[0]?.id as string | undefined;
+        if (subscriptionId) {
+          await db.query(
+            "UPDATE public.push_subscription_targets SET language = $1 " +
+            "WHERE tenant_id = app.current_tenant_id() AND subscription_id = $2 AND revoked_at IS NULL",
+            [input.language, subscriptionId],
+          );
+        }
+        return { active: Boolean(subscriptionId) };
       });
     });
 
     app.post('/push/consent', async (req) => {
       const input = z.object({
         token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+        language: z.enum(['he', 'en', 'ru']).default('he'),
         explicit_consent: z.boolean().default(false),
         subscription: z.object({
           endpoint: z.string().url().max(2048),
@@ -199,7 +228,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         if (!capability) throw new HttpError(404, 'push_consent_expired');
 
         const subscriptionId = await savePushSubscription(
-          db, req.tenantId, 'customer', input.subscription as BrowserPushSubscription,
+          db, req.tenantId, 'customer', input.subscription as BrowserPushSubscription, input.language,
         );
         const deviceConsent = (await db.query(
           "SELECT id, revoked_at FROM public.push_device_consents " +
@@ -229,11 +258,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           throw new HttpError(409, 'push_target_already_linked');
         }
         await db.query(
-          "INSERT INTO public.push_subscription_targets (tenant_id, target_type, target_id, subscription_id, revoked_at) " +
-          "VALUES (app.current_tenant_id(), $1, $2, $3, NULL) " +
+          "INSERT INTO public.push_subscription_targets (tenant_id, target_type, target_id, subscription_id, language, revoked_at) " +
+          "VALUES (app.current_tenant_id(), $1, $2, $3, $4, NULL) " +
           "ON CONFLICT (tenant_id, target_type, target_id, subscription_id) " +
-          "DO UPDATE SET revoked_at = NULL, consented_at = now()",
-          [capability.target_type, capability.target_id, subscriptionId],
+          "DO UPDATE SET language = EXCLUDED.language, revoked_at = NULL, consented_at = now()",
+          [capability.target_type, capability.target_id, subscriptionId, input.language],
         );
         await db.query(
           "UPDATE public.push_target_link_capabilities SET linked_at = COALESCE(linked_at, now()), subscription_id = $1 WHERE id = $2",
@@ -706,7 +735,8 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           } else if (body.route === 'site') {
             out.success_message = 'הפנייה נשלחה בהצלחה, נחזור אליך בהקדם.';
           } else {
-            const quoteLabel = biz.config?.catalog?.quote_label ?? DEFAULT_QUOTE_LABEL;
+            const language = storefrontLanguage(biz.config?.storefront_language);
+            const quoteLabel = biz.config?.catalog?.quote_label ?? defaultQuoteLabel(language);
             const itemsText = found.map((item) => {
               const quantity = qty.get(item.id)!;
               const price = item.price_agorot === null ? quoteLabel : ils(item.price_agorot * quantity);
@@ -714,7 +744,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               return `• ${item.name} × ${quantity}${duration} — ${price}`;
             }).join('\n');
             const totalText = estimated === null ? quoteLabel : hasQuote ? `${ils(estimated)} + ${quoteLabel}` : ils(estimated);
-            const intro = String(flow.whatsapp_intro ?? '').trim() || (domain === 'services' ? 'שלום, אשמח לקבל פרטים נוספים לגבי השירות:' : DEFAULT_WA_INTRO);
+            const intro = String(flow.whatsapp_intro ?? '').trim() || defaultWhatsappIntro(language, domain === 'services');
             const messageLines = [intro, '', domain === 'services' ? 'שירותים שנבחרו:' : 'פריטים שנבחרו:', itemsText || '-'];
             if (body.customer_name) messageLines.push(`שם: ${body.customer_name}`);
             if (body.customer_phone) messageLines.push(`טלפון: ${toLocalPhone(body.customer_phone)}`);

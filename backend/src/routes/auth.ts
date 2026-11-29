@@ -9,6 +9,7 @@ import { provisionBusinessForOwner } from '../provisioning';
 import { createManagementToken, decryptManagementToken, encryptManagementToken, extractManagementTokenFromUrl, managementTokenMatches } from '../managementTokenCrypto';
 import { sendBrevoEmail } from '../email';
 import { retryTransientOperation } from '../retryTransient';
+import { resolvePublishedPlatformLegalDocuments } from '../platformLegalLocalization';
 
 const SESSION_COOKIE = 'btime_session';
 const SESSION_DAYS = 3;
@@ -21,6 +22,9 @@ const RegisterInput = z.object({
   password: z.string().min(10).max(128),
   termsAccepted: z.literal(true),
   privacyAccepted: z.literal(true),
+  consentLocale: z.enum(['he', 'en', 'ru']).default('he'),
+  consentVersion: z.string().trim().min(1).max(64),
+  preferredLanguage: z.enum(['he', 'en', 'ru']).default('he'),
   marketingEmail: z.boolean().default(false),
   marketingSms: z.boolean().default(false),
 }).strict();
@@ -36,6 +40,7 @@ const OwnerBusinessInput = z.object({
   name: z.string().trim().min(2).max(120),
   slug: z.string().trim().toLowerCase().min(2).max(63).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
   whatsapp_number: z.string().trim().max(40).optional(),
+  storefront_language: z.enum(['he', 'en', 'ru']).default('he'),
 }).strict();
 const ManagementLinkAssociationInput = z.object({ management_url: z.string().url().max(2000) }).strict();
 const ClaimBusinessInput = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/) }).strict();
@@ -145,7 +150,7 @@ async function currentUser(req: FastifyRequest): Promise<any | null> {
   const token = cookieValue(req);
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const result = await registry().query(
-    `SELECT u.id, u.email, u.phone, u.role, u.email_verified_at, u.created_at,
+    `SELECT u.id, u.email, u.phone, u.role, u.email_verified_at, u.created_at, u.preferred_language,
             b.id AS business_id, b.name AS business_name, b.slug AS business_slug, b.status AS business_status,
             s.status AS subscription_status, s.trial_ends_at, s.current_period_ends_at,
             (SELECT dr.status FROM public.business_deletion_requests dr WHERE dr.tenant_id = b.id ORDER BY dr.requested_at DESC LIMIT 1) AS deletion_request_status
@@ -167,9 +172,52 @@ async function currentUser(req: FastifyRequest): Promise<any | null> {
   return result.rows[0];
 }
 
+async function getPublishedLegalDocuments(language: 'he' | 'en' | 'ru') {
+  const client = await connectRegistryClient();
+  try {
+    const result = await client.query(
+      "SELECT content FROM public.platform_content WHERE content_key = 'legal_documents' LIMIT 1",
+    );
+    return resolvePublishedPlatformLegalDocuments(result.rows[0]?.content, language);
+  } finally {
+    client.release();
+  }
+}
+
 async function sendEmail(to: string, subject: string, html: string, textContent: string): Promise<void> {
   if (!env.PUBLIC_BASE_URL) throw new HttpError(503, 'email_service_not_configured');
   await sendBrevoEmail({ to, subject, html, textContent });
+}
+
+type VerificationLanguage = 'he' | 'en' | 'ru';
+function verificationEmailContent(language: VerificationLanguage, verifyUrl: string, resend = false) {
+  const copy = {
+    he: {
+      subject: 'אימות כתובת המייל שלך ב-BTime',
+      heading: resend ? 'השלמת ההרשמה ל-BTime' : 'ברוכים הבאים ל-BTime',
+      intro: resend ? 'כדי להשלים את ההרשמה, יש לאמת את כתובת הדוא״ל באמצעות הקישור:' : 'כדי להשלים את פתיחת החשבון ולהמשיך להקמת העסק, יש לאמת את כתובת הדוא״ל באמצעות הקישור:',
+      action: 'אימות כתובת הדוא״ל', expiry: 'הקישור תקף ל-24 שעות.',
+      ignore: 'אם לא ביקשת להירשם, אפשר להתעלם מההודעה.',
+    },
+    en: {
+      subject: 'Verify your BTime email address',
+      heading: resend ? 'Complete your BTime registration' : 'Welcome to BTime',
+      intro: 'To complete your account registration and continue setting up your business, verify your email address using this link:',
+      action: 'Verify email address', expiry: 'This link is valid for 24 hours.',
+      ignore: resend ? '' : 'If you did not request an account, you can ignore this email.',
+    },
+    ru: {
+      subject: 'Подтвердите адрес электронной почты в BTime',
+      heading: resend ? 'Завершение регистрации в BTime' : 'Добро пожаловать в BTime',
+      intro: 'Чтобы завершить регистрацию аккаунта и продолжить настройку бизнеса, подтвердите адрес электронной почты по ссылке:',
+      action: 'Подтвердить адрес электронной почты', expiry: 'Ссылка действительна в течение 24 часов.',
+      ignore: resend ? '' : 'Если вы не запрашивали создание аккаунта, просто проигнорируйте это письмо.',
+    },
+  }[language];
+  const direction = language === 'he' ? 'rtl' : 'ltr';
+  const textContent = [copy.heading, '', copy.intro, verifyUrl, '', copy.expiry, copy.ignore].filter(Boolean).join('\n');
+  const html = `<!doctype html><html lang="${language}" dir="${direction}"><body dir="${direction}" style="font-family:Arial,sans-serif;line-height:1.7"><h2>${copy.heading}</h2><p>${copy.intro}</p><p><a href="${verifyUrl}">${copy.action}</a></p><p>${copy.expiry}</p>${copy.ignore ? `<p>${copy.ignore}</p>` : ''}</body></html>`;
+  return { subject: copy.subject, html, textContent };
 }
 
 async function issueEmailToken(userId: string, purpose: 'verify_email' | 'reset_password'): Promise<string> {
@@ -201,24 +249,27 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const email = input.email.toLowerCase();
     const phone = normalizeInternationalPhone(input.phone);
     if (!phone) throw new HttpError(400, 'invalid_phone');
+    const legalDocuments = await getPublishedLegalDocuments(input.consentLocale);
+    if (!legalDocuments.available || !legalDocuments.version) throw new HttpError(409, 'legal_documents_unavailable');
+    if (input.consentVersion !== legalDocuments.version) throw new HttpError(409, 'legal_documents_version_changed');
     const client = await connectRegistryClient();
     let token: string;
     try {
       await client.query('BEGIN');
       const role = 'owner';
       const inserted = await client.query(
-        'INSERT INTO public.platform_users (email, phone, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id',
-        [email, phone, passwordHash(input.password), role],
+        'INSERT INTO public.platform_users (email, phone, password_hash, role, preferred_language) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+        [email, phone, passwordHash(input.password), role, input.preferredLanguage],
       );
       const userId = inserted.rows[0].id as string;
-      const consentVersion = '2026-11-18-v1';
+      const consentVersion = legalDocuments.version;
       await client.query(
-        `INSERT INTO public.platform_user_consents (user_id, consent_type, granted, consent_version, source)
-         VALUES ($1, 'terms_of_use', true, $2, 'registration'),
-                ($1, 'privacy_policy', true, $2, 'registration'),
-                ($1, 'marketing_email', $3, $2, 'registration'),
-                ($1, 'marketing_sms', $4, $2, 'registration')`,
-        [userId, consentVersion, input.marketingEmail, input.marketingSms],
+        `INSERT INTO public.platform_user_consents (user_id, consent_type, granted, consent_version, consent_locale, source)
+         VALUES ($1, 'terms_of_use', true, $2, $3, 'registration'),
+                ($1, 'privacy_policy', true, $2, $3, 'registration'),
+                ($1, 'marketing_email', $4, $2, NULL, 'registration'),
+                ($1, 'marketing_sms', $5, $2, NULL, 'registration')`,
+        [userId, consentVersion, legalDocuments.language, input.marketingEmail, input.marketingSms],
       );
       // Keep account creation, consent records and verification token atomic.
       // Only connection acquisition/health check is retried; this transaction is not.
@@ -239,25 +290,26 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     }
 
     const verifyUrl = `${env.PUBLIC_BASE_URL!.replace(/\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
-    await sendEmail(email, 'אימות כתובת המייל שלך ב-BTime',
-      `<!doctype html><html lang="he" dir="rtl"><body dir="rtl" style="font-family:Arial,sans-serif;line-height:1.7"><h2>ברוכים הבאים ל-BTime</h2><p>כדי להשלים את פתיחת החשבון ולהמשיך להקמת העסק, יש לאמת את כתובת הדוא״ל באמצעות הקישור:</p><p><a href="${verifyUrl}">אימות כתובת הדוא״ל</a></p><p>הקישור תקף ל-24 שעות. אם לא ביקשת להירשם, אפשר להתעלם מההודעה.</p></body></html>`,
-      `ברוכים הבאים ל-BTime\n\nכדי להשלים את פתיחת החשבון ולהמשיך להקמת העסק, יש לאמת את כתובת הדוא״ל באמצעות הקישור:\n${verifyUrl}\n\nהקישור תקף ל-24 שעות. אם לא ביקשת להירשם, אפשר להתעלם מההודעה.`);
+    const verificationEmail = verificationEmailContent(input.preferredLanguage, verifyUrl);
+    await sendEmail(email, verificationEmail.subject, verificationEmail.html, verificationEmail.textContent);
     return reply.code(202).send({ message: 'בקשת ההרשמה התקבלה. אם ניתן להשלים הרשמה עם כתובת הדוא״ל הזו, נשלח אליה קישור לאימות ולהמשך הקמת העסק. כדאי לבדוק גם בתיקיית הספאם.' });
   });
 
   app.post('/resend-verification', { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (req, reply) => {
     const { email } = z.object({ email: z.string().trim().email().max(254) }).strict().parse(req.body);
     const result = await registry().query(
-      'SELECT id, email FROM public.platform_users WHERE email = $1 AND email_verified_at IS NULL AND disabled_at IS NULL LIMIT 1',
+      'SELECT id, email, preferred_language FROM public.platform_users WHERE email = $1 AND email_verified_at IS NULL AND disabled_at IS NULL LIMIT 1',
       [email.toLowerCase()],
     );
     if (result.rows[0] && env.BREVO_API_KEY && env.EMAIL_FROM && env.PUBLIC_BASE_URL) {
       try {
         const token = await issueEmailToken(result.rows[0].id, 'verify_email');
-    const verifyUrl = `${env.PUBLIC_BASE_URL!.replace(/\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
-        await sendEmail(result.rows[0].email, 'אימות כתובת המייל שלך ב-BTime',
-          `<!doctype html><html lang="he" dir="rtl"><body dir="rtl" style="font-family:Arial,sans-serif;line-height:1.7"><h2>השלמת ההרשמה ל-BTime</h2><p>כדי להשלים את ההרשמה, יש לאמת את כתובת הדוא״ל באמצעות הקישור:</p><p><a href="${verifyUrl}">אימות כתובת הדוא״ל</a></p><p>הקישור תקף ל-24 שעות.</p></body></html>`,
-          `השלמת ההרשמה ל-BTime\n\nכדי להשלים את ההרשמה, יש לאמת את כתובת הדוא״ל באמצעות הקישור:\n${verifyUrl}\n\nהקישור תקף ל-24 שעות.`);
+        const verifyUrl = `${env.PUBLIC_BASE_URL!.replace(/\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
+        const language: VerificationLanguage = result.rows[0].preferred_language === 'en' || result.rows[0].preferred_language === 'ru'
+          ? result.rows[0].preferred_language
+          : 'he';
+        const verificationEmail = verificationEmailContent(language, verifyUrl, true);
+        await sendEmail(result.rows[0].email, verificationEmail.subject, verificationEmail.html, verificationEmail.textContent);
       } catch (error) {
         req.log.warn({ err: error }, 'verification email could not be resent');
       }
@@ -344,6 +396,17 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, 'not_authenticated');
     return { user };
+  });
+
+  app.put('/language', async (req) => {
+    const user = await currentUser(req);
+    if (!user) throw new HttpError(401, 'not_authenticated');
+    const input = z.object({ language: z.enum(['he', 'en', 'ru']) }).strict().parse(req.body);
+    await registry().query(
+      'UPDATE public.platform_users SET preferred_language = $2, updated_at = now() WHERE id = $1',
+      [user.id, input.language],
+    );
+    return { language: input.language };
   });
 
   app.get('/consents', async (req) => {
@@ -710,11 +773,18 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   });
 
 
+  app.get('/platform-legal', async (req) => {
+    const query = z.object({ language: z.enum(['he', 'en', 'ru']).default('he') }).parse(req.query);
+    return getPublishedLegalDocuments(query.language);
+  });
+
   app.get('/notifications', async (req) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, 'unauthorized');
     const result = await registry().query(
-      `SELECT r.id, m.title, m.body, m.created_at, r.in_app_read_at
+      `SELECT r.id, COALESCE(r.localized_title, m.title) AS title,
+              COALESCE(r.localized_body, m.body) AS body,
+              r.language, m.created_at, r.in_app_read_at
          FROM public.platform_message_recipients r
          JOIN public.platform_messages m ON m.id = r.message_id
         WHERE r.user_id = $1 AND m.channel IN ('in_app', 'both')
@@ -744,13 +814,6 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   });
 
 
-  app.get('/platform-content', async (req) => {
-    const user = await currentUser(req);
-    if (!user) throw new HttpError(401, 'unauthorized');
-    const result = await registry().query(
-      "SELECT content FROM public.platform_content WHERE content_key = 'owner_dashboard' LIMIT 1",
-    );
-    return { content: result.rows[0]?.content ?? null };
-  });
+
 
 };

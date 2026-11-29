@@ -6,6 +6,8 @@ on:
     paths:
       - 'backend/src/provisioning.ts'
       - 'backend/src/routes/admin.ts'
+      - 'backend/src/routes/auth.ts'
+      - 'backend/src/routes/public.ts'
       - 'backend/integration-tests/platformAuth.integration.ts'
       - 'backend/migrations/**'
       - '.github/workflows/business-lifecycle-integration.yml'
@@ -14,6 +16,8 @@ on:
     paths:
       - 'backend/src/provisioning.ts'
       - 'backend/src/routes/admin.ts'
+      - 'backend/src/routes/auth.ts'
+      - 'backend/src/routes/public.ts'
       - 'backend/integration-tests/platformAuth.integration.ts'
       - 'backend/migrations/**'
       - '.github/workflows/business-lifecycle-integration.yml'
@@ -66,7 +70,12 @@ jobs:
             backend/migrations/004_management_access_and_encrypted_tokens.sql \
             backend/migrations/005_seller_onboarding_state.sql \
             backend/migrations/006_platform_channel_entitlements.sql \
-            backend/migrations/007_platform_push_retention.sql; do
+            backend/migrations/007_platform_push_retention.sql \
+            backend/migrations/008_platform_language_preferences.sql \
+            backend/migrations/009_platform_message_localization.sql \
+            backend/migrations/010_platform_consent_locale.sql \
+            backend/migrations/011_platform_legal_content.sql \
+            backend/migrations/012_seed_platform_legal_documents.sql; do
             psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Run end-to-end provisioning and deletion integration test

@@ -7,6 +7,10 @@
     "crm_enabled": {
       "type": "boolean"
     },
+    "storefront_language": {
+      "type": "string",
+      "enum": ["he", "en", "ru"]
+    },
     "storefront_type": {
       "type": "string",
       "enum": [

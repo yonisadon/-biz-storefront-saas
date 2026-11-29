@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { StorefrontMessageKey } from '@/lib/storefrontI18n';
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 };
 
-export default function PwaInstallButton({ label }: { label: string }) {
+export default function PwaInstallButton({ label, translate, compact = false }: { label: string; translate?: (key: StorefrontMessageKey) => string; compact?: boolean }) {
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
   const [help, setHelp] = useState('');
@@ -21,7 +22,7 @@ export default function PwaInstallButton({ label }: { label: string }) {
     // private management pages or API responses.
     if ('serviceWorker' in window.navigator && window.isSecureContext) {
       window.navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
-        setHelp('לא הצלחנו להפעיל את רכיב ההתקנה. כדאי לרענן את הדף ולנסות שוב.');
+        setHelp(translate?.('pwaWorkerError') ?? 'לא הצלחנו להפעיל את רכיב ההתקנה. כדאי לרענן את הדף ולנסות שוב.');
       });
     }
 
@@ -41,22 +42,22 @@ export default function PwaInstallButton({ label }: { label: string }) {
       window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
       window.removeEventListener('appinstalled', onInstalled);
     };
-  }, []);
+  }, [translate]);
 
   async function install() {
     if (installPrompt) {
       await installPrompt.prompt();
       const choice = await installPrompt.userChoice;
-      if (choice.outcome === 'accepted') setHelp('אפליקציית הניהול נוספה למכשיר.');
-      else setHelp('ההתקנה לא הושלמה. אפשר לנסות שוב מאותו מסך ניהול.');
+      if (choice.outcome === 'accepted') setHelp(translate?.('pwaInstalled') ?? 'אפליקציית הניהול נוספה למכשיר.');
+      else setHelp(translate?.('pwaDismissed') ?? 'ההתקנה לא הושלמה. אפשר לנסות שוב מאותו מסך ניהול.');
       setInstallPrompt(null);
       return;
     }
 
     const isIos = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
     setHelp(isIos
-      ? 'ב-iPhone/iPad: פתחו ב-Safari, לחצו על שיתוף ואז „הוספה למסך הבית”. לאחר ההתקנה פתחו את האתר מהסמל החדש. כך ניתן לקבל התראות Push (נדרש iOS/iPadOS 16.4 ומעלה).'
-      : 'הדפדפן עדיין לא הציע התקנה כאפליקציה. פתחו את קישור הניהול ב-Chrome ועדכנו את הדף. אם מופיעה רק אפשרות „יצירת קיצור דרך” — אל תבחרו בה; נבדוק מדוע הדפדפן לא מזהה את אפשרות ההתקנה.');
+      ? (translate?.('pwaIosHelp') ?? 'ב-iPhone/iPad: פתחו ב-Safari, לחצו על שיתוף ואז „הוספה למסך הבית”. לאחר ההתקנה פתחו את האתר מהסמל החדש. כך ניתן לקבל התראות Push (נדרש iOS/iPadOS 16.4 ומעלה).')
+      : (translate?.('pwaNoPrompt') ?? 'הדפדפן עדיין לא הציע התקנה כאפליקציה. פתחו את קישור הניהול ב-Chrome ועדכנו את הדף. אם מופיעה רק אפשרות „יצירת קיצור דרך” — אל תבחרו בה; נבדוק מדוע הדפדפן לא מזהה את אפשרות ההתקנה.'));
   }
 
   if (installed) return null;
@@ -64,7 +65,7 @@ export default function PwaInstallButton({ label }: { label: string }) {
   return (
     <div className="flex flex-col items-center gap-1">
       <button type="button" onClick={install}
-        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-current/20 bg-white/90 px-4 py-2 text-sm font-semibold text-ink shadow-sm transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+        className={compact ? "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-current/15 bg-white/75 px-3 py-1 text-xs font-medium text-ink/75 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" : "inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-current/20 bg-white/90 px-4 py-2 text-sm font-semibold text-ink shadow-sm transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"}>
         <span aria-hidden="true">＋</span>{label}
       </button>
       {help && <p role="status" className="max-w-sm text-center text-xs leading-5 text-ink/70">{help}</p>}

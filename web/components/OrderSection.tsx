@@ -1,6 +1,8 @@
 'use client';
 
 import StorefrontCatalogItem from '@/components/StorefrontCatalogItem';
+import { useStorefrontTranslation, useStorefrontLocale, useStorefrontDirection, useStorefrontLanguage } from '@/components/StorefrontLanguageProvider';
+import type { StorefrontMessageKey } from '@/lib/storefrontI18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ils, normalizeILPhone } from '@/lib/format';
 import { getWebPushEnvironment, type WebPushEnvironment } from '@/lib/pushPlatform';
@@ -15,33 +17,35 @@ type Step = 'choose' | 'site' | 'reserve';
 
 type ApiErrorPayload = { issues?: { message: string }[]; error?: string; route?: string; whatsapp_url?: string; success_message?: string; push_capability_token?: string };
 
-function errorText(status: number, d: ApiErrorPayload | null): string {
-  if (status === 429) return 'בוצעו יותר מדי ניסיונות. נסו שוב בעוד דקה.';
-  if (status === 403) return 'הגדרות העסק השתנו מאז פתיחת האתר. רעננו את הדף ונסו שוב.';
-  if (d?.error === 'appointment_required') return 'בחרו תאריך ושעה לשירות שסימנתם.';
-  if (d?.error === 'invalid_appointment_time') return 'התאריך או השעה אינם זמינים בשעות הפעילות. בחרו שוב.';
-  if (d?.error === 'contact_required') return 'כדי לקבוע תור ביומן, יש להזין מספר טלפון.';
-  if (d?.error === 'calendar_booking_disabled' || d?.error === 'route_disabled') return 'מסלול הפנייה הזה אינו פעיל בעסק. רעננו את הדף ונסו שוב.';
-  if (d?.error === 'mixed_catalog_types' || d?.error === 'invalid_contact_flow') return 'יש לבחור מוצרים או שירותים בתהליך נפרד.';
-  if (d?.error === 'whatsapp_not_configured') return 'מספר ה-WhatsApp של העסק אינו מוגדר כרגע.';
+function errorText(status: number, d: ApiErrorPayload | null, t: (key: StorefrontMessageKey) => string): string {
+  if (status === 429) return t('tooManyAttempts');
+  if (status === 403) return t('businessSettingsChanged');
+  if (d?.error === 'appointment_required') return t('chooseAppointment');
+  if (d?.error === 'invalid_appointment_time') return t('appointmentUnavailable');
+  if (d?.error === 'contact_required') return t('phoneForBooking');
+  if (d?.error === 'calendar_booking_disabled' || d?.error === 'route_disabled') return t('routeDisabled');
+  if (d?.error === 'mixed_catalog_types' || d?.error === 'invalid_contact_flow') return t('separateCatalogFlows');
+  if (d?.error === 'whatsapp_not_configured') return t('whatsappNotConfigured');
   const msgs: string[] = (d?.issues ?? []).map((i) => i.message);
-  if (msgs.includes('invalid_il_phone')) return 'מספר הטלפון אינו תקין.';
-  if (msgs.includes('items_or_message_required')) return 'בחרו פריט או כתבו הודעה.';
-  if (msgs.includes('contact_required')) return 'נא להזין מספר טלפון תקין.';
-  if (msgs.includes('appointment_required')) return 'בחרו תאריך ושעה לשירות שסימנתם.';
-  if (msgs.includes('invalid_appointment_time')) return 'התאריך או השעה אינם זמינים בשעות הפעילות. בחרו שוב.';
-  if (d?.error === 'unknown_product') return 'אחד הפריטים כבר אינו זמין. רעננו את הדף ונסו שוב.';
-  if (d?.error === 'slot_taken' || d?.error === 'slot_blocked') return 'המועד כבר אינו זמין. בחרו מועד פנוי אחר.';
-  return 'לא הצלחנו לשלוח. נסו שוב.';
+  if (msgs.includes('invalid_il_phone')) return t('invalidPhone');
+  if (msgs.includes('items_or_message_required')) return t('chooseItemOrMessage');
+  if (msgs.includes('contact_required')) return t('validPhoneRequired');
+  if (msgs.includes('appointment_required')) return t('chooseAppointment');
+  if (msgs.includes('invalid_appointment_time')) return t('appointmentUnavailable');
+  if (d?.error === 'unknown_product' || d?.error === 'invalid_items') return t('itemUnavailable');
+  if (d?.error === 'total_too_large') return t('orderTotalTooLarge');
+  if (d?.error === 'duplicate_request') return t('duplicateOrderRequest');
+  if (d?.error === 'slot_taken' || d?.error === 'slot_blocked') return t('slotUnavailable');
+  return t('sendFailed');
 }
 
-function Stepper({ q, onChange, label, canRemove }: { q: number; onChange: (n: number) => void; label: string; canRemove: boolean }) {
+function Stepper({ q, onChange, label, canRemove, t }: { q: number; onChange: (n: number) => void; label: string; canRemove: boolean; t: (key: StorefrontMessageKey) => string }) {
   const btn = 'h-9 w-9 rounded-full border-0 text-lg leading-none flex items-center justify-center text-primary transition hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40';
   return (
     <div className="flex items-center gap-1" role="group" aria-label={label}>
-      <button type="button" disabled={q <= 1 && !canRemove} className={btn} aria-label="הפחתת כמות" onClick={() => onChange(q - 1)}>−</button>
+      <button type="button" disabled={q <= 1 && !canRemove} className={btn} aria-label={t('removeQuantity')} onClick={() => onChange(q - 1)}>−</button>
       <span className="w-8 text-center font-semibold" aria-live="polite">{q}</span>
-      <button type="button" className={btn} aria-label="הוספת כמות" onClick={() => onChange(q + 1)}>+</button>
+      <button type="button" className={btn} aria-label={t('addQuantity')} onClick={() => onChange(q + 1)}>+</button>
     </div>
   );
 }
@@ -69,6 +73,13 @@ function dateInTimezone(timezone: string): string {
 }
 
 export default function OrderSection({ apiBase, items: initialItems, quoteLabel, contactOptions, kind, businessTimezone, openingHours, catalogTotal, hasMore: initiallyHasMore, productLayout, serviceLayout }: Props) {
+  const t = useStorefrontTranslation();
+  const { language: storefrontLanguage } = useStorefrontLanguage();
+  const storefrontLocale = useStorefrontLocale();
+  const storefrontDirection = useStorefrontDirection();
+  // Keep the customer booking calendar Sunday-first in every UI language and business time zone.
+  const firstDayOffset = 0;
+
   const dlg = useRef<HTMLDialogElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
   const sectionHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -166,7 +177,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         const response = await fetch(`${apiBase}/push/subscriptions/customer/status`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ endpoint: subscription.endpoint }),
+          body: JSON.stringify({ endpoint: subscription.endpoint, language: storefrontLanguage }),
         });
         const status = await response.json().catch(() => null) as { active?: boolean } | null;
         if (!cancelled && response.ok) setCustomerPushActive(status?.active === true);
@@ -175,7 +186,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       }
     })();
     return () => { cancelled = true; };
-  }, [apiBase, pushPublicKey, pushEnvironment]);
+  }, [apiBase, pushPublicKey, pushEnvironment, storefrontLanguage]);
 
   const cancelCustomerPush = useCallback(async () => {
     setCustomerPushManageStatus(null);
@@ -192,11 +203,11 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       if (!response.ok) throw new Error('push_revoke_failed');
       setCustomerPushActive(false);
       setPushRevoked({ appointment: true, waitlist: true });
-      setCustomerPushManageStatus('ההתראות בוטלו לעסק הזה בלבד.');
+      setCustomerPushManageStatus(t('pushCanceled'));
     } catch {
-      setCustomerPushManageStatus('לא הצלחנו לבטל את ההתראות כרגע. נסו שוב.');
+      setCustomerPushManageStatus(t('pushCancelFailed'));
     }
-  }, [apiBase]);
+  }, [apiBase, t]);
 
   useStorefrontPushManagement(kind === 'service', customerPushActive, customerPushManageStatus, cancelCustomerPush);
 
@@ -255,6 +266,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           token: capabilityToken,
+          language: storefrontLanguage,
           explicit_consent: explicitConsent,
           subscription: { endpoint: json.endpoint, keys: json.keys },
         }),
@@ -268,7 +280,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       setPushRevoked((current) => ({ ...current, [target]: false }));
       setCustomerPushActive(true);
       setCustomerPushManageStatus(null);
-      setTargetState({ busy: false, success: true, status: 'ההתראות הופעלו לעסק הזה. תקבלו עדכונים רק על התורים ובקשות ההמתנה שלכם.' });
+      setTargetState({ busy: false, success: true, status: t('pushEnabled') });
     } catch (error) {
       if (!isCurrent()) return;
       const code = error instanceof Error ? error.message : '';
@@ -277,30 +289,30 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         busy: false,
         success: false,
         status: code === 'push_permission_blocked' || code === 'push_permission_denied'
-          ? 'כדי להפעיל התראות, אשרו אותן בהגדרות הדפדפן וחזרו לכאן.'
+          ? t('pushBlocked')
           : code === 'push_not_supported'
-            ? 'הדפדפן אינו תומך בהתראות במצב הנוכחי.'
+            ? t('pushUnsupported')
             : code === 'customer_push_disabled' || code === 'push_not_available'
-              ? 'ההתראות אינן זמינות כרגע בעסק הזה.'
+              ? t('pushUnavailable')
               : code === 'push_consent_expired'
-                ? 'תוקף בקשת ההרשמה להתראות הסתיים. רעננו את הדף ונסו שוב.'
+                ? t('pushConsentExpired')
                 : code === 'push_consent_already_used'
-                  ? 'בקשת ההתראות הזו כבר קושרה למכשיר אחר.'
+                  ? t('pushConsentUsed')
                   : code === 'push_not_configured'
-                    ? 'שירות ההתראות עדיין לא הוגדר בעסק.'
+                    ? t('pushNotConfigured')
                     : code === 'push_timeout'
                       ? pushStage === 'service_worker'
-                        ? 'רכיב ההתראות עדיין נטען. המתינו רגע ונסו שוב.'
+                        ? t('pushWorkerLoading')
                         : pushStage === 'subscription'
-                          ? 'הדפדפן מתעכב ביצירת הרשמת ההתראות. אפשר לנסות שוב.'
+                          ? t('pushSubscriptionSlow')
                           : pushStage === 'consent'
-                            ? 'שמירת ההסכמה בשרת התעכבה. אפשר לנסות שוב.'
-                            : 'בקשת ההרשאה לא הושלמה. אפשר לנסות שוב.'
+                            ? t('pushConsentSlow')
+                            : t('pushPermissionIncomplete')
                       : aborted || code === 'AbortError'
-                        ? 'שמירת ההסכמה בשרת התעכבה. אפשר לנסות שוב.'
+                        ? t('pushConsentSlow')
                       : code === 'push_service_worker_inactive'
-                        ? 'רכיב ההתראות עדיין נטען. המתינו רגע ונסו שוב.'
-                        : 'לא הצלחנו להפעיל התראות כרגע. אפשר לנסות שוב.',
+                        ? t('pushWorkerLoading')
+                        : t('pushEnableFailed'),
       });
     } finally {
       if (timeoutId !== undefined) window.clearTimeout(timeoutId);
@@ -320,15 +332,15 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       const response = await fetch(`${apiBase}/push/subscriptions/customer`, {
         method: 'DELETE',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ endpoint: subscription.endpoint }),
+        body: JSON.stringify({ endpoint: subscription.endpoint, language: storefrontLanguage }),
       });
       if (!response.ok) throw new Error('push_revoke_failed');
       setPushRevoked((current) => ({ ...current, [target]: true }));
       setCustomerPushActive(false);
-      setCustomerPushManageStatus('ההתראות בוטלו לעסק הזה בלבד.');
-      setTargetState({ busy: false, success: false, status: 'ההתראות בוטלו לעסק הזה. לא יישלחו עוד עדכונים למכשיר הזה מהעסק.' });
+      setCustomerPushManageStatus(t('pushCanceled'));
+      setTargetState({ busy: false, success: false, status: t('pushCanceled') });
     } catch {
-      setTargetState((current) => ({ ...current, busy: false, status: 'לא הצלחנו לבטל את ההתראות כרגע. נסו שוב.' }));
+      setTargetState((current) => ({ ...current, busy: false, status: t('pushCancelFailed') }));
     }
   }
 
@@ -342,7 +354,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       const statusResponse = await fetch(`${apiBase}/push/subscriptions/customer/status`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ endpoint: subscription.endpoint }),
+        body: JSON.stringify({ endpoint: subscription.endpoint, language: storefrontLanguage }),
       });
       const status = await statusResponse.json().catch(() => null) as { active?: boolean } | null;
       if (statusResponse.ok && status?.active) {
@@ -357,11 +369,15 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
     const token = done?.pushCapabilityToken;
     if (!token || !pushPublicKey) return;
     void autoLinkExistingPush(token, 'appointment');
+  // Intentionally run only when the completed appointment target changes; language refresh is handled by the status effect above.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [done?.pushCapabilityToken, pushPublicKey, apiBase, pushEnvironment]);
 
   useEffect(() => {
     if (!waitlistPushCapability || !waitlistDone || !pushPublicKey) return;
     void autoLinkExistingPush(waitlistPushCapability, 'waitlist');
+  // Intentionally run only when the completed waitlist target changes; language refresh is handled by the status effect above.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitlistPushCapability, waitlistDone, pushPublicKey, apiBase, pushEnvironment]);
 
   useEffect(() => {
@@ -391,10 +407,10 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         setHasMore(page.has_more);
         setSearchTotal(page.total);
       })
-      .catch(() => { if (!cancelled) setCatalogError('לא הצלחנו לחפש כרגע. נסו שוב.'); })
+      .catch(() => { if (!cancelled) setCatalogError(t('searchFailed')); })
       .finally(() => { if (!cancelled) setSearching(false); });
     return () => { cancelled = true; };
-  }, [apiBase, search, initialItems, initiallyHasMore, catalogTotal, kind]);
+  }, [apiBase, search, initialItems, initiallyHasMore, catalogTotal, kind, t]);
 
   async function loadMore() {
     if (loadingMore || !hasMore) return;
@@ -407,7 +423,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       const page = await response.json() as PublicCatalogPage;
       setItems((current) => { const known = new Set(current.map((item) => item.id)); return [...current, ...page.items.filter((item) => !known.has(item.id))]; });
       setNextOffset(page.offset + page.items.length); setHasMore(page.has_more); setSearchTotal(page.total);
-    } catch { setCatalogError('לא הצלחנו לטעון מוצרים נוספים. נסו שוב.'); }
+    } catch { setCatalogError(t('loadMoreFailed')); }
     finally { setLoadingMore(false); }
   }
   const byId = useMemo(() => new Map(items.map((p) => [p.id, p])), [items]);
@@ -462,25 +478,26 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   }, [apiBase, appointmentMonth, cartSignature, hasAppointmentHours, needsAppointment, step]);
   const monthCells = useMemo(() => {
     const [year, month] = appointmentMonth.split('-').map(Number);
-    const firstWeekday = new Date(Date.UTC(year, month - 1, 1, 12)).getUTCDay();
+    const calendarWeekday = new Date(Date.UTC(year, month - 1, 1, 12)).getUTCDay();
+    const firstWeekday = (calendarWeekday - firstDayOffset + 7) % 7;
     const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
     return Array.from({ length: firstWeekday + count }, (_, index) => {
       if (index < firstWeekday) return null;
       return `${year}-${String(month).padStart(2, '0')}-${String(index - firstWeekday + 1).padStart(2, '0')}`;
     });
-  }, [appointmentMonth]);
+  }, [appointmentMonth, firstDayOffset]);
   const moveAppointmentMonth = (delta: number) => {
     const [year, month] = appointmentMonth.split('-').map(Number);
     const next = new Date(Date.UTC(year, month - 1 + delta, 1, 12));
     setAppointmentMonth(`${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`);
   };
-  const appointmentMonthLabel = new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${appointmentMonth}-01T12:00:00Z`));
+  const appointmentMonthLabel = new Intl.DateTimeFormat(storefrontLocale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${appointmentMonth}-01T12:00:00Z`));
   const todayDate = dateInTimezone(businessTimezone);
   const appointmentSlots = serverAppointmentSlots;
   const appointmentTimeGroups = [
-    { label: 'בוקר', slots: appointmentSlots.filter((slot) => Number(slot.slice(0, 2)) < 12) },
-    { label: 'צהריים', slots: appointmentSlots.filter((slot) => Number(slot.slice(0, 2)) >= 12 && Number(slot.slice(0, 2)) < 17) },
-    { label: 'ערב', slots: appointmentSlots.filter((slot) => Number(slot.slice(0, 2)) >= 17) },
+    { label: t('morning'), slots: appointmentSlots.filter((slot) => Number(slot.slice(0, 2)) < 12) },
+    { label: t('afternoon'), slots: appointmentSlots.filter((slot) => Number(slot.slice(0, 2)) >= 12 && Number(slot.slice(0, 2)) < 17) },
+    { label: t('evening'), slots: appointmentSlots.filter((slot) => Number(slot.slice(0, 2)) >= 17) },
   ];
   useEffect(() => {
     if (!needsAppointment || step !== 'reserve' || !appointmentDate || !cartSignature) {
@@ -510,7 +527,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const total = priced.reduce((s, l) => s + l.p.price_agorot! * l.q, 0);
   const hasQuote = lines.some((l) => l.p.price_agorot === null);
   const totalText = priced.length === 0 ? (hasQuote ? quoteLabel : '')
-    : hasQuote ? `${ils(total)} + ${quoteLabel}` : ils(total);
+    : hasQuote ? `${ils(total, storefrontLocale)} + ${quoteLabel}` : ils(total, storefrontLocale);
 
   const setQty = (product: Product, q: number) => {
     // Keep at least one distinct item in the order so the quantity control
@@ -540,10 +557,10 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   async function submit(route: Route) {
     setError(null);
     const phone = normalizeILPhone(form.phone);
-    if (count === 0) return setError(kind === 'product' ? 'יש לבחור לפחות מוצר אחד.' : 'יש לבחור לפחות שירות אחד.');
-    if (route === 'reserve' && !hasAppointmentHours) return setError('לא הוגדרו שעות פעילות שמאפשרות לקבוע תור. אפשר להצטרף לרשימת המתנה.');
-    if (route === 'reserve' && (!appointmentDate || !appointmentTime)) return setError('בחרו תאריך ושעה לשירות.');
-    if ((route === 'site' || route === 'reserve') && !phone) return setError('נא להזין מספר טלפון ישראלי תקין.');
+    if (count === 0) return setError(kind === 'product' ? t('chooseProduct') : t('chooseService'));
+    if (route === 'reserve' && !hasAppointmentHours) return setError(t('noBookingHours'));
+    if (route === 'reserve' && (!appointmentDate || !appointmentTime)) return setError(t('chooseDateTime'));
+    if ((route === 'site' || route === 'reserve') && !phone) return setError(t('israelPhoneRequired'));
 
     setBusy(route);
     try {
@@ -566,7 +583,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         signal: submitController.signal,
       }), 30000, () => submitController.abort());
       const data = await res.json().catch(() => null) as ApiErrorPayload | null;
-      if (!res.ok) return setError(errorText(res.status, data));
+      if (!res.ok) return setError(errorText(res.status, data, t));
 
       // The server has confirmed persistence. Clear the order immediately so
       // returning from WhatsApp cannot accidentally submit the same cart again.
@@ -576,13 +593,13 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       setAppointmentTime('');
       setServerAppointmentSlots([]);
       if (route === 'whatsapp') {
-        if (!data?.whatsapp_url) return setError('לא הצלחנו להכין קישור WhatsApp. נסו שוב.');
-        setDone({ route: 'whatsapp', url: data.whatsapp_url, message: data.success_message ?? 'הפנייה נשמרה. יש לשלוח את ההודעה כדי להשלים את הפנייה.', pushCapabilityToken: data.push_capability_token });
+        if (!data?.whatsapp_url) return setError(t('whatsappLinkFailed'));
+        setDone({ route: 'whatsapp', url: data.whatsapp_url, message: t('inquirySavedWhatsapp'), pushCapabilityToken: data.push_capability_token });
       } else {
-        setDone({ route, message: data?.success_message ?? (route === 'reserve' ? 'התור נשמר ביומן.' : 'הפנייה נשלחה בהצלחה.'), pushCapabilityToken: data?.push_capability_token });
+        setDone({ route, message: route === 'reserve' ? t('appointmentSavedDetails') : t('inquirySent'), pushCapabilityToken: data?.push_capability_token });
       }
     } catch {
-      setError('שגיאת רשת. נסו שוב.');
+      setError(t('networkError'));
     } finally {
       setBusy(null);
     }
@@ -591,9 +608,9 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   async function submitWaitlist(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setWaitlistError(null);
-    if (!waitlistPreferredDate) return setWaitlistError('בחרו תאריך מועדף.');
+    if (!waitlistPreferredDate) return setWaitlistError(t('choosePreferredDate'));
     const phone = normalizeILPhone(form.phone);
-    if (!phone) return setWaitlistError('נא להזין מספר טלפון ישראלי תקין.');
+    if (!phone) return setWaitlistError(t('israelPhoneRequired'));
     setWaitlistBusy(true);
     try {
       const waitlistController = new AbortController();
@@ -614,15 +631,15 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       const data = await response.json().catch(() => null) as { error?: string; push_capability_token?: string } | null;
       if (!response.ok) {
         if (response.status === 409 || data?.error === 'duplicate_waitlist_request') {
-          setWaitlistError('כבר קיימת בקשת המתנה פעילה עם אותם פרטים.');
+          setWaitlistError(t('duplicateWaitlist'));
         } else if (data?.error === 'preferred_date_in_past') {
-          setWaitlistError('התאריך שנבחר כבר עבר. בחרו תאריך אחר.');
+          setWaitlistError(t('preferredDatePast'));
         } else if (data?.error === 'invalid_waitlist_services' || data?.error === 'calendar_booking_disabled') {
-          setWaitlistError('לא ניתן להצטרף כרגע לרשימת ההמתנה לשירותים שנבחרו. רעננו את הדף ונסו שוב.');
+          setWaitlistError(t('waitlistUnavailable'));
         } else if (response.status === 429) {
-          setWaitlistError('נשלחו יותר מדי בקשות. נסו שוב מאוחר יותר.');
+          setWaitlistError(t('tooManyWaitlist'));
         } else {
-          setWaitlistError('לא הצלחנו להצטרף לרשימת ההמתנה. בדקו את הפרטים ונסו שוב.');
+          setWaitlistError(t('waitlistFailed'));
         }
         return;
       }
@@ -635,7 +652,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       setAppointmentDate('');
       setAppointmentTime('');
     } catch {
-      setWaitlistError('שגיאת רשת. נסו שוב.');
+      setWaitlistError(t('networkError'));
     } finally {
       setWaitlistBusy(false);
     }
@@ -665,18 +682,18 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   return (
     <section aria-labelledby={kind === 'product' ? 'products-h' : 'services-h'} className={count ? (otherCartCount > 0 ? 'pb-40' : 'pb-24') : ''}>
       <div className="flex items-center justify-between gap-3">
-        <h2 ref={sectionHeadingRef} id={kind === 'product' ? 'products-h' : 'services-h'} tabIndex={-1} className="text-2xl font-bold">{kind === 'product' ? 'המוצרים שלנו' : 'השירותים שלנו'}</h2>
+        <h2 ref={sectionHeadingRef} id={kind === 'product' ? 'products-h' : 'services-h'} tabIndex={-1} className="text-2xl font-bold">{kind === 'product' ? t('ourProducts') : t('ourServices')}</h2>
       </div>
-      {(items.length > 0 || search.trim()) && <p className="mt-1 text-sm leading-5 text-ink/65">{kind === 'product' ? 'בחרו מוצר כדי להוסיף אותו להזמנה.' : 'בחרו שירות כדי להוסיף אותו להזמנה.'}</p>}
+      {(items.length > 0 || search.trim()) && <p className="mt-1 text-sm leading-5 text-ink/65">{kind === 'product' ? t('selectProductToAdd') : t('selectServiceToAdd')}</p>}
 
       {catalogTotal >= 5 && (
         <div className="mt-4">
-          <label htmlFor={`storefront-${kind}-search`} className="sr-only">חיפוש {kind === 'product' ? 'חיפוש מוצרים' : 'חיפוש שירותים'}</label>
-          <input id={`storefront-${kind}-search`} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="חיפוש לפי שם או תיאור…" className="min-h-11 w-full rounded-xl border border-ink/20 bg-white px-4 py-2 text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />
+          <label htmlFor={`storefront-${kind}-search`} className="sr-only">{kind === 'product' ? t('searchProducts') : t('searchServices')}</label>
+          <input id={`storefront-${kind}-search`} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('searchByNameOrDescription')} className="min-h-11 w-full rounded-xl border border-ink/20 bg-white px-4 py-2 text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />
         </div>
       )}
-      {searching && <p role="status" className="mt-3 text-sm text-ink/65">מחפשים פריטים…</p>}
-      {!searching && search.trim() && items.length === 0 && !catalogError && <p className="mt-4 text-sm text-ink/65">לא נמצאו פריטים התואמים לחיפוש.</p>}
+      {searching && <p role="status" className="mt-3 text-sm text-ink/65">{t('searchingItems')}</p>}
+      {!searching && search.trim() && items.length === 0 && !catalogError && <p className="mt-4 text-sm text-ink/65">{t('noSearchResults')}</p>}
 
       {items.length > 0 && (
         <div className="mt-3 space-y-5">
@@ -684,8 +701,8 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             const groupItems = items.filter((item) => item.kind === kind);
             if (!groupItems.length) return null;
             const layout = kind === 'product' ? productLayout : serviceLayout;
-            return <section key={kind} id={kind === 'service' ? 'services-subsection' : 'products-subsection'} data-profile-section={kind} aria-label={kind === 'product' ? 'מוצרים' : 'שירותים'}>
-              {items.some((item) => item.kind === 'product') && items.some((item) => item.kind === 'service') && <h3 className="mb-2 text-lg font-bold">{kind === 'product' ? 'מוצרים' : 'שירותים'}</h3>}
+            return <section key={kind} id={kind === 'service' ? 'services-subsection' : 'products-subsection'} data-profile-section={kind} aria-label={kind === 'product' ? t('products') : t('services')}>
+              {items.some((item) => item.kind === 'product') && items.some((item) => item.kind === 'service') && <h3 className="mb-2 text-lg font-bold">{kind === 'product' ? t('products') : t('services')}</h3>}
               <ul data-storefront-list data-kind={kind} data-layout={layout} className="storefront-items-list">
           {groupItems.map((p) => (
             <StorefrontCatalogItem
@@ -708,10 +725,10 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       )}
 
       {(search.trim() ? searchTotal : catalogTotal) > 0 && <div className="mt-5 flex flex-col items-center gap-2">
-        <p className="text-sm text-ink/60">מוצגים {items.length} מתוך {search.trim() ? searchTotal : catalogTotal} פריטים</p>
+        <p className="text-sm text-ink/60">{t('itemsShown')} {items.length} {t('of')} {search.trim() ? searchTotal : catalogTotal} {t('items')}</p>
         {catalogError && <p role="alert" className="text-sm text-red-700">{catalogError}</p>}
         {hasMore && <button type="button" onClick={loadMore} disabled={loadingMore} className="min-h-11 rounded-full border border-ink/25 bg-white px-5 py-2.5 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50">
-          {loadingMore ? 'טוען פריטים…' : 'הצגת עוד פריטים'}
+          {loadingMore ? t('loadingItems') : t('showMoreItems')}
         </button>}
       </div>}
 
@@ -725,20 +742,20 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             <button
               type="button"
               onClick={() => { setCart({}); setStep('choose'); setError(null); }}
-              aria-label={kind === 'product' ? 'ביטול בחירת המוצרים וניקוי ההזמנה' : 'ביטול בחירת השירותים וניקוי ההזמנה'}
-              title={kind === 'product' ? 'ניקוי בחירת המוצרים' : 'ניקוי בחירת השירותים'}
+              aria-label={kind === 'product' ? t('clearProductSelection') : t('clearServiceSelection')}
+              title={kind === 'product' ? t('clearProducts') : t('clearServices')}
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xl text-ink/65 transition hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               <span aria-hidden="true">×</span>
             </button>
             <div className="min-w-0">
-              <div className="text-xs text-ink/70">{count} {kind === 'product' ? 'מוצרים' : 'שירותים'} נבחרו</div>
+              <div className="text-xs text-ink/70">{count} {kind === 'product' ? t('selectedProducts') : t('selectedServices')}</div>
               <div className="font-bold text-lg">{totalText}</div>
             </div>
           </div>
           <button ref={openerRef} type="button" onClick={openContinuation}
             className="min-h-11 shrink-0 rounded-full border-0 bg-primary/10 px-4 py-2.5 text-sm font-medium text-primary transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:px-6">
-            {kind === 'product' ? 'המשך לשליחת פנייה' : 'בחירת דרך תיאום'}
+            {kind === 'product' ? t('continueToInquiry') : t('chooseCoordinationMethod')}
           </button>
         </div>
       )}
@@ -746,85 +763,85 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       {/* Order Modal */}
       <dialog ref={dlg} aria-labelledby={`order-dialog-title-${kind}`} onClose={() => (openerRef.current ?? sectionHeadingRef.current)?.focus()} className="customer-order-dialog m-auto box-border max-h-[calc(100dvh-1rem)] w-[calc(100%-1.5rem)] max-w-[30rem] min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-surface p-3 text-start shadow-xl backdrop:bg-black/50 sm:max-h-[calc(100dvh-2rem)] sm:p-6">
         <div className="mb-4 flex min-w-0 items-center justify-between gap-2">
-          <h3 id={`order-dialog-title-${kind}`} className="min-w-0 text-xl font-bold">{kind === 'product' ? 'שליחת פנייה לגבי המוצרים' : 'בחירת דרך תיאום'}</h3>
-          <button type="button" onClick={() => dlg.current?.close()} aria-label={done ? "סגירת הודעת האישור; התור נשאר שמור" : "סגירת חלון ההזמנה"} className="min-h-11 min-w-11 rounded-lg border border-ink/20 p-2 text-xl focus-visible:outline-2 focus-visible:outline-offset-2">✕</button>
+          <h3 id={`order-dialog-title-${kind}`} className="min-w-0 text-xl font-bold">{kind === 'product' ? t('contactAboutProducts') : t('chooseCoordinationMethod')}</h3>
+          <button type="button" onClick={() => dlg.current?.close()} aria-label={done ? t('closeConfirmation') : t('closeOrderDialog')} className="min-h-11 min-w-11 rounded-lg border border-ink/20 p-2 text-xl focus-visible:outline-2 focus-visible:outline-offset-2">✕</button>
         </div>
 
         {!done && !waitlistDone && (
           <div className="mb-4 rounded-xl bg-gray-50 p-3">
             <ul className="space-y-1.5 text-sm">
               {lines.map(({ p, q }) => {
-                const durationLabel = p.kind === 'service' ? 'משך השירות' : '';
+                const durationLabel = p.kind === 'service' ? t('durationLabel') : '';
                 return <li key={`${p.kind}:${p.id}`} data-cart-item-id={p.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-gray-200 pb-3 last:border-b-0 last:pb-0">
-                  <span className="min-w-0 break-words font-medium">{p.name} × {q}{durationLabel ? <span className="block text-xs font-normal text-ink/60">{durationLabel}: {p.appointment_duration_minutes * q} דקות</span> : null}</span>
-                  <span className="shrink-0 text-end font-medium">{p.price_agorot === null ? quoteLabel : ils(p.price_agorot * q)}</span>
+                  <span dir="auto" className="min-w-0 break-words font-medium">{p.name} × {q}{durationLabel ? <span className="block text-xs font-normal text-ink/60">{durationLabel}: {p.appointment_duration_minutes * q} {t('minutes')}</span> : null}</span>
+                  <span dir="auto" className="shrink-0 text-end font-medium">{p.price_agorot === null ? quoteLabel : ils(p.price_agorot * q, storefrontLocale)}</span>
                   {!done && (
                     <div className="col-span-2 flex min-w-0 items-center justify-between gap-3 border-t border-gray-200 pt-2">
-                      <Stepper q={q} label={`כמות: ${p.name}`} canRemove={lines.length > 1} onChange={(next) => setQty(p, next)} />
-                       {lines.length > 1 && <button type="button" onClick={() => setQty(p, 0)} className="min-h-9 rounded-lg px-3 text-sm font-medium text-red-700 underline underline-offset-2">הסרת הפריט</button>}
+                      <Stepper q={q} label={`${t('quantityLabel')}: ${p.name}`} canRemove={lines.length > 1} onChange={(next) => setQty(p, next)} t={t} />
+                       {lines.length > 1 && <button type="button" onClick={() => setQty(p, 0)} className="min-h-9 rounded-lg px-3 text-sm font-medium text-red-700 underline underline-offset-2">{t('removeItem')}</button>}
                     </div>
                   )}
                 </li>;
               })}
             </ul>
-            {totalText && <div className="mt-3 flex justify-between border-t border-gray-200 pt-2 font-bold"><span>סכום משוער</span><span>{totalText}</span></div>}
+            {totalText && <div className="mt-3 flex justify-between border-t border-gray-200 pt-2 font-bold"><span>{t('estimatedTotal')}</span><span>{totalText}</span></div>}
           </div>
         )}
 
         {!done && !waitlistOpen && !waitlistDone && step === 'reserve' && needsAppointment && (
           <fieldset className="mb-4 space-y-3 rounded-xl border border-ink/15 p-3">
-            <legend className="px-1 text-sm font-semibold">תיאום תור</legend>
+            <legend className="px-1 text-sm font-semibold">{t('appointmentCoordination')}</legend>
             {hasAppointmentHours ? (
               <>
-                <p className="text-xs leading-5 text-ink/65">{`משך התור ביומן לכל השירותים שנבחרו: ${reservedAppointmentDurationMinutes} דקות. בחרו שעה פנויה; התור יישמר ביומן לאחר אישור הבקשה.`}</p>
+                <p className="text-xs leading-5 text-ink/65">{t('appointmentDurationInfo').replace('{minutes}', String(reservedAppointmentDurationMinutes))}</p>
                 <div className="space-y-3">
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-semibold">בחירת תאריך</span>
+                    <span className="text-sm font-semibold">{t('selectDate')}</span>
                     <div className="flex min-w-0 items-center gap-1">
-                      <button type="button" onClick={() => moveAppointmentMonth(-1)} disabled={appointmentMonth <= todayDate.slice(0, 7)} aria-label="חודש קודם" className="grid h-8 w-8 shrink-0 place-items-center rounded-full disabled:cursor-not-allowed disabled:opacity-30">‹</button>
+                      <button type="button" onClick={() => moveAppointmentMonth(-1)} disabled={appointmentMonth <= todayDate.slice(0, 7)} aria-label={t('previousMonth')} className="grid h-8 w-8 shrink-0 place-items-center rounded-full disabled:cursor-not-allowed disabled:opacity-30"><span aria-hidden="true" className={storefrontDirection === 'rtl' ? 'inline-block rotate-180' : 'inline-block'}>‹</span></button>
                       <span aria-live="polite" className="min-w-0 text-center text-sm font-semibold capitalize">{appointmentMonthLabel}</span>
-                      <button type="button" onClick={() => moveAppointmentMonth(1)} aria-label="חודש הבא" className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-ink/20">›</button>
-                      <button type="button" onClick={() => { const month = todayDate.slice(0, 7); setAppointmentMonth(month); if (appointmentDate.slice(0, 7) !== month) { setAppointmentDate(''); setAppointmentTime(''); setIdempotencyKey(''); } }} className="shrink-0 rounded-full px-2 py-2 text-xs font-medium text-primary underline underline-offset-2">החודש</button>
+                      <button type="button" onClick={() => moveAppointmentMonth(1)} aria-label={t('nextMonth')} className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-ink/20"><span aria-hidden="true" className={storefrontDirection === 'rtl' ? 'inline-block rotate-180' : 'inline-block'}>›</span></button>
+                      <button type="button" onClick={() => { const month = todayDate.slice(0, 7); setAppointmentMonth(month); if (appointmentDate.slice(0, 7) !== month) { setAppointmentDate(''); setAppointmentTime(''); setIdempotencyKey(''); } }} className="shrink-0 rounded-full px-2 py-2 text-xs font-medium text-primary underline underline-offset-2">{t('monthNow')}</button>
                     </div>
                   </div>
-                  <div className="grid grid-cols-7 gap-1 text-center text-xs text-ink/55">{['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'].map((day) => <span key={day} className="py-1">{day}</span>)}</div>
-                  <div role="group" aria-label="בחירת יום בחודש" className="grid min-w-0 grid-cols-7 gap-1">
+                  <div className="grid grid-cols-7 gap-1 text-center text-xs text-ink/55">{([t('weekdaySundayShort'), t('weekdayMondayShort'), t('weekdayTuesdayShort'), t('weekdayWednesdayShort'), t('weekdayThursdayShort'), t('weekdayFridayShort'), t('weekdaySaturdayShort')].slice(firstDayOffset).concat([t('weekdaySundayShort'), t('weekdayMondayShort'), t('weekdayTuesdayShort'), t('weekdayWednesdayShort'), t('weekdayThursdayShort'), t('weekdayFridayShort'), t('weekdaySaturdayShort')].slice(0, firstDayOffset))).map((day) => <span key={day} className="py-1">{day}</span>)}</div>
+                  <div role="group" aria-label={t('chooseDay')} className="grid min-w-0 grid-cols-7 gap-1">
                     {monthCells.map((date, index) => {
                       if (!date) return <span key={`empty-${index}`} aria-hidden="true" />;
                       const available = monthAvailableDates.includes(date);
                       const disabled = date < todayDate || !available || monthLoading || monthError;
                       const selected = appointmentDate === date;
                       return <button key={date} type="button" disabled={disabled} aria-pressed={selected} onClick={() => { setIdempotencyKey(''); setAppointmentDate(date); setAppointmentTime(''); }}
-                        aria-label={`יום ${Number(date.slice(-2))}${available ? ', יש שעות פנויות' : ', לא זמין'}`} className={`min-h-11 rounded-xl text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-30 ${selected ? 'bg-primary/10 text-primary ring-1 ring-primary/25' : available ? 'bg-primary/5 text-ink hover:bg-primary/10' : 'text-ink/35'}`}>
+                        aria-label={`${new Intl.DateTimeFormat(storefrontLocale, { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))}, ${available ? t('dayAvailable') : t('dayUnavailable')}`} className={`min-h-11 rounded-xl text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-30 ${selected ? 'bg-primary/10 text-primary ring-1 ring-primary/25' : available ? 'bg-primary/5 text-ink hover:bg-primary/10' : 'text-ink/35'}`}>
                         {Number(date.slice(-2))}{available && <span className="mx-auto mt-0.5 block h-1 w-1 rounded-full bg-current" aria-hidden="true" />}
                       </button>;
                     })}
                   </div>
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink/60"><span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-primary"/> יש שעות פנויות</span><span>ימים אפורים אינם זמינים</span></div>
-                  {monthLoading && <p role="status" className="text-xs text-ink/60">בודקים זמינות לחודש…</p>}
-                  {monthError && <p role="alert" className="text-xs text-red-700">לא הצלחנו לטעון את זמינות החודש. נסו לרענן את הדף.</p>}
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink/60"><span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-primary"/> {t('availableSlots')}</span><span>{t('unavailableDays')}</span></div>
+                  {monthLoading && <p role="status" className="text-xs text-ink/60">{t('checkingMonth')}</p>}
+                  {monthError && <p role="alert" className="text-xs text-red-700">{t('monthLoadError')}</p>}
                 </div>
                 <div className="space-y-2">
-                  <span className="text-sm font-semibold">שעות פנויות</span>
-                  {!appointmentDate && <p className="text-sm text-ink/55">בחרו יום שבו מופיע סימון של זמינות.</p>}
-                  {appointmentDate && slotsLoading && <p role="status" className="text-sm text-ink/55">בודקים שעות פנויות ליום שנבחר…</p>}
-                  {appointmentDate && slotsError && <p role="alert" className="text-sm text-red-700">לא הצלחנו לבדוק את השעות. נסו לבחור את היום מחדש.</p>}
-                  {appointmentDate && !slotsLoading && !slotsError && appointmentSlots.length === 0 && <p className="text-sm text-ink/55">אין כרגע שעות פנויות ביום זה.</p>}
+                  <span className="text-sm font-semibold">{t('availableTimes')}</span>
+                  {!appointmentDate && <p className="text-sm text-ink/55">{t('chooseAvailableDay')}</p>}
+                  {appointmentDate && slotsLoading && <p role="status" className="text-sm text-ink/55">{t('checkingDaySlots')}</p>}
+                  {appointmentDate && slotsError && <p role="alert" className="text-sm text-red-700">{t('slotsLoadError')}</p>}
+                  {appointmentDate && !slotsLoading && !slotsError && appointmentSlots.length === 0 && <p className="text-sm text-ink/55">{t('noSlotsToday')}</p>}
                   {appointmentTimeGroups.map((group) => group.slots.length > 0 && <div key={group.label}><p className="mb-1 text-xs font-medium text-ink/55">{group.label}</p><div className="flex flex-wrap gap-2">{group.slots.map((slot) => <button key={slot} type="button" aria-pressed={appointmentTime === slot} onClick={() => { setIdempotencyKey(''); setAppointmentTime((current) => current === slot ? '' : slot); }} className={`min-h-10 min-w-16 rounded-full px-4 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${appointmentTime === slot ? 'bg-primary/10 text-primary ring-1 ring-primary/25' : 'text-ink hover:bg-primary/5'}`}>{slot}</button>)}</div></div>)}
                 </div>
-                {appointmentDate && appointmentTime && <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm"><p className="font-semibold">סיכום התור</p><p className="mt-1">{reservedAppointmentLines.map(({ p, q }) => `${p.name}${q > 1 ? ` × ${q}` : ''}`).join(', ')}</p><p className="mt-1">{new Intl.DateTimeFormat('he-IL', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${appointmentDate}T12:00:00Z`))} · {appointmentTime}</p><p className="mt-1 text-ink/65">משך: {reservedAppointmentDurationMinutes} דקות · מחיר: {totalText || 'לפי הצעת מחיר'}</p></div>}
+                {appointmentDate && appointmentTime && <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm"><p className="font-semibold">{t('appointmentSummary')}</p><p className="mt-1">{reservedAppointmentLines.map(({ p, q }) => `${p.name}${q > 1 ? ` × ${q}` : ''}`).join(', ')}</p><p className="mt-1">{new Intl.DateTimeFormat(storefrontLocale, { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${appointmentDate}T12:00:00Z`))} · {appointmentTime}</p><p className="mt-1 text-ink/65">{t('appointmentDuration')}: {reservedAppointmentDurationMinutes} {t('minutes')} · {t('priceLabel')}: {totalText || t('quotePrice')}</p></div>}
                 {!appointmentTime && !monthLoading && !monthError && !slotsLoading && !slotsError && (
                   <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
-                    <p className="text-sm font-semibold">לא מצאתם מועד שמתאים לכם?</p>
-                    <p className="mt-1 text-xs leading-5 text-ink/65">אפשר להשאיר בקשת המתנה עם תאריך ושעה מועדפים. העסק יוכל לבדוק את האפשרות וליצור איתכם קשר; הבקשה אינה שומרת תור ביומן.</p>
+                    <p className="text-sm font-semibold">{t('noSuitableTime')}</p>
+                    <p className="mt-1 text-xs leading-5 text-ink/65">{t('waitlistExplain')}</p>
                     <button type="button" onClick={openWaitlist} className="mt-2 min-h-11 w-full rounded-xl border border-primary/30 bg-surface px-4 py-2 text-sm font-semibold text-primary">
-                      בקשת הצטרפות לרשימת המתנה
+                      {t('waitlistRequest')}
                     </button>
                   </div>
                 )}
               </>
             ) : (
-              <p className="text-sm leading-6 text-ink/75">לא הוגדרו שעות פעילות שמאפשרות לקבוע תור. אפשר לבחור בקשת המתנה או לפנות לעסק ב-WhatsApp.</p>
+              <p className="text-sm leading-6 text-ink/75">{t('noBookingHours')}</p>
             )}
           </fieldset>
         )}
@@ -832,34 +849,34 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
 
         {waitlistDone && (
           <div role="status" className="mb-4 rounded-xl bg-green-50 p-3 text-sm text-green-900">
-            <p>הבקשה נוספה לרשימת ההמתנה. העסק יוכל ליצור איתכם קשר; לא נשמר תור ביומן.</p>
+            <p>{t('waitlistSuccess')}</p>
             {waitlistPushCapability && pushPublicKey && (
               <div className="mt-3">
                 {pushRevoked.waitlist ? (
                   <div>
-                    <p role="status" className="text-sm">{waitlistPushState.status ?? 'ההתראות בוטלו לעסק הזה.'}</p>
+                    <p role="status" className="text-sm">{waitlistPushState.status ?? t('pushRevoked')}</p>
                     <button type="button" disabled={waitlistPushState.busy} onClick={() => void optInForPush(waitlistPushCapability, 'waitlist', true)}
-                      className="mt-2 text-xs underline disabled:opacity-50">הפעלת התראות מחדש</button>
+                      className="mt-2 text-xs underline disabled:opacity-50">{t('pushReactivate')}</button>
                   </div>
                 ) : waitlistPushState.success ? (
                   <div>
-                    <p role="status" className="text-sm">ההתראות הופעלו לעסק הזה. תקבלו עדכונים רק על התורים ובקשות ההמתנה שלכם.</p>
+                    <p role="status" className="text-sm">{t('pushEnabled')}</p>
                     <button type="button" disabled={waitlistPushState.busy} onClick={() => void cancelPushForBusiness('waitlist')}
-                      className="mt-2 text-xs underline disabled:opacity-50">{waitlistPushState.busy ? 'מבטלים…' : 'ביטול התראות מהעסק הזה'}</button>
+                      className="mt-2 text-xs underline disabled:opacity-50">{waitlistPushState.busy ? t('pushCancelBusy') : t('pushCancel')}</button>
                   </div>
                 ) : pushEnvironment === 'ios-home-screen-required' ? (
-                  <p className="text-sm leading-6 text-green-900">ב-iPhone או iPad, Push זמין רק באתר שהותקן למסך הבית (iOS/iPadOS 16.4 ומעלה). כדי לקבל התראות על הזמנה חדשה, פתחו ב-Safari, לחצו על שיתוף ואז „הוספה למסך הבית”; לאחר מכן פתחו את האתר מהסמל החדש ובצעו ממנו את ההזמנה. הזמנה שכבר בוצעה בטאב Safari אינה מקושרת אוטומטית לאפליקציה שהותקנה.</p>
+                  <p className="text-sm leading-6 text-green-900">{t('pushIOS')}</p>
                 ) : pushEnvironment === 'checking' ? (
-                  <p className="text-sm text-green-900">בודקים תמיכה בהתראות במכשיר…</p>
+                  <p className="text-sm text-green-900">{t('pushChecking')}</p>
                 ) : pushEnvironment === 'unsupported' ? (
-                  <p className="text-sm text-green-900">הדפדפן או מצב הגלישה הנוכחי אינם תומכים בהתראות Push.</p>
+                  <p className="text-sm text-green-900">{t('pushBrowserUnsupported')}</p>
                 ) : (
                   <>
-                    <p className="font-semibold text-green-950">לקבל עדכונים על התורים שלכם בעסק הזה?</p>
-                    <p className="mt-1 text-xs leading-5 text-green-900/75">באישור חד־פעמי, המכשיר הזה יקבל עדכונים על כל התורים ובקשות ההמתנה שתיצרו בעתיד מאותו מכשיר אצל העסק הזה. אם המכשיר משותף, גם אנשים אחרים שמשתמשים בו עשויים לראות את ההתראות. אפשר לבטל בכל עת. לא יישלחו הודעות שיווקיות.</p>
+                    <p className="font-semibold text-green-950">{t('pushAsk')}</p>
+                    <p className="mt-1 text-xs leading-5 text-green-900/75">{t('pushConsentInfo')}</p>
                     <button type="button" disabled={waitlistPushState.busy} onClick={() => void optInForPush(waitlistPushCapability, 'waitlist')}
                       className="mt-3 min-h-11 rounded-full border border-primary/25 bg-white px-4 py-2 text-sm font-semibold text-primary disabled:opacity-50">
-                      {waitlistPushState.busy ? 'מפעילים…' : 'אישור וקבלת עדכונים'}
+                      {waitlistPushState.busy ? t('pushEnableBusy') : t('pushConfirm')}
                     </button>
                     {waitlistPushState.status && <p role="status" className="mt-2 text-xs">{waitlistPushState.status}</p>}
                   </>
@@ -870,28 +887,28 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         )}
 
         {waitlistOpen ? (
-          <form onSubmit={submitWaitlist} className="mb-4 space-y-3 rounded-xl border border-ink/15 p-3">
-            <h3 className="font-semibold">בקשת הצטרפות לרשימת המתנה</h3>
+          <form onInvalid={(event) => { const field = event.target as HTMLInputElement | HTMLTextAreaElement; field.setCustomValidity(field.validity.valueMissing ? t('requiredField') : field.type === 'email' && field.validity.typeMismatch ? t('invalidEmail') : t('invalidField')); }} onInput={(event) => { (event.target as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(''); }} onSubmit={submitWaitlist} className="mb-4 space-y-3 rounded-xl border border-ink/15 p-3">
+            <h3 className="font-semibold">{t('waitlistRequest')}</h3>
             {waitlistError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{waitlistError}</p>}
-            <label className="block text-sm">שם (רשות)
-              <input type="text" maxLength={100} autoComplete="name" value={waitlistName} onChange={(e) => setWaitlistName(e.target.value)} className={input} placeholder="שם מלא" />
+            <label className="block text-sm">{t('customerNameOptional')}
+              <input type="text" maxLength={100} autoComplete="name" value={waitlistName} onChange={(e) => setWaitlistName(e.target.value)} className={input} placeholder={t('fullName')} />
             </label>
-            <label className="block text-sm">טלפון *
+            <label className="block text-sm">{t('phoneRequired')}
               <input required type="tel" inputMode="tel" dir="ltr" value={form.phone} onChange={setField('phone')} className={input} placeholder="0500000000"/>
             </label>
-            <label className="block min-w-0 text-sm">תאריך מועדף *
-              <input required type="date" min={todayDate} value={waitlistPreferredDate} onChange={(e) => setWaitlistPreferredDate(e.target.value)} className={`${input} block`}/>
+            <label className="block min-w-0 text-sm">{t('preferredDate')}
+              <input required type="date" lang={storefrontLocale} dir="ltr" min={todayDate} value={waitlistPreferredDate} onChange={(e) => setWaitlistPreferredDate(e.target.value)} className={`${input} block`}/>
             </label>
-            <label className="block text-sm">שעה מועדפת (רשות)
-              <input type="time" value={waitlistPreferredTime} onChange={(e) => setWaitlistPreferredTime(e.target.value)} className={input}/>
+            <label className="block text-sm">{t('preferredTimeOptional')}
+              <input type="time" lang={storefrontLocale} dir="ltr" value={waitlistPreferredTime} onChange={(e) => setWaitlistPreferredTime(e.target.value)} className={input}/>
             </label>
-            <label className="block text-sm">הערה (רשות)
+            <label className="block text-sm">{t('noteOptional')}
               <textarea maxLength={500} rows={3} value={waitlistNote} onChange={(e) => setWaitlistNote(e.target.value)} className={input}/>
             </label>
             <div className="flex gap-2">
-              <button type="button" disabled={waitlistBusy} onClick={() => { setWaitlistOpen(false); setWaitlistError(null); }} className="min-h-11 flex-1 rounded-xl border border-ink/20 px-3">{hasAppointmentHours ? 'חזרה ליומן' : 'חזרה'}</button>
+              <button type="button" disabled={waitlistBusy} onClick={() => { setWaitlistOpen(false); setWaitlistError(null); }} className="min-h-11 flex-1 rounded-xl border border-ink/20 px-3">{hasAppointmentHours ? t('backToCalendar') : t('back')}</button>
               <button type="submit" disabled={waitlistBusy} className="min-h-11 flex-1 rounded-xl bg-primary/10 px-3 font-medium text-primary transition hover:bg-primary/10 disabled:opacity-50">
-                {waitlistBusy ? 'שולחים…' : 'שליחת בקשת המתנה'}
+                {waitlistBusy ? t('sending') : t('sendWaitlist')}
               </button>
             </div>
           </form>
@@ -902,34 +919,34 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             <p ref={successRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true" className="mb-4 text-lg font-medium focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
               {done.message}
             </p>
-            {done.route === 'whatsapp' && <a href={done.url} onClick={() => dlg.current?.close()} aria-label="פתיחת WhatsApp עם פרטי ההזמנה" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#168A52]/10 px-5 py-2 font-medium text-[#168A52] transition hover:bg-[#168A52]/10">שליחת פרטי ההזמנה ב־WhatsApp</a>}
+            {done.route === 'whatsapp' && <a href={done.url} onClick={() => dlg.current?.close()} aria-label={t('pushWhatsAppAria')} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#168A52]/10 px-5 py-2 font-medium text-[#168A52] transition hover:bg-[#168A52]/10">{t('pushWhatsAppSend')}</a>}
             {done.pushCapabilityToken && pushPublicKey && (
               <div className="mx-auto mt-4 max-w-md rounded-xl border border-primary/20 bg-primary/5 p-3 text-start">
                 {pushRevoked.appointment ? (
                   <div>
-                    <p role="status" className="text-sm text-ink/75">{appointmentPushState.status ?? 'ההתראות בוטלו לעסק הזה.'}</p>
+                    <p role="status" className="text-sm text-ink/75">{appointmentPushState.status ?? t('pushRevoked')}</p>
                     <button type="button" disabled={appointmentPushState.busy} onClick={() => void optInForPush(done.pushCapabilityToken!, 'appointment', true)}
-                      className="mt-2 text-xs underline disabled:opacity-50">הפעלת התראות מחדש</button>
+                      className="mt-2 text-xs underline disabled:opacity-50">{t('pushReactivate')}</button>
                   </div>
                 ) : appointmentPushState.success ? (
                   <div>
                     <p role="status" className="text-sm text-ink/75">{appointmentPushState.status}</p>
                     <button type="button" disabled={appointmentPushState.busy} onClick={() => void cancelPushForBusiness('appointment')}
-                      className="mt-2 text-xs underline disabled:opacity-50">{appointmentPushState.busy ? 'מבטלים…' : 'ביטול התראות מהעסק הזה'}</button>
+                      className="mt-2 text-xs underline disabled:opacity-50">{appointmentPushState.busy ? t('pushCancelBusy') : t('pushCancel')}</button>
                   </div>
                 ) : pushEnvironment === 'ios-home-screen-required' ? (
-                  <p className="text-sm leading-6 text-ink/75">ב-iPhone או iPad, Push זמין רק באתר שהותקן למסך הבית (iOS/iPadOS 16.4 ומעלה). כדי לקבל התראות על הזמנה חדשה, פתחו ב-Safari, לחצו על שיתוף ואז „הוספה למסך הבית”; לאחר מכן פתחו את האתר מהסמל החדש ובצעו ממנו את ההזמנה. הזמנה שכבר בוצעה בטאב Safari אינה מקושרת אוטומטית לאפליקציה שהותקנה.</p>
+                  <p className="text-sm leading-6 text-ink/75">{t('pushIOS')}</p>
                 ) : pushEnvironment === 'checking' ? (
-                  <p className="text-sm text-ink/75">בודקים תמיכה בהתראות במכשיר…</p>
+                  <p className="text-sm text-ink/75">{t('pushChecking')}</p>
                 ) : pushEnvironment === 'unsupported' ? (
-                  <p className="text-sm text-ink/75">הדפדפן או מצב הגלישה הנוכחי אינם תומכים בהתראות Push.</p>
+                  <p className="text-sm text-ink/75">{t('pushBrowserUnsupported')}</p>
                 ) : (
                   <>
-                    <p className="font-semibold">לקבל עדכונים על התורים שלכם בעסק הזה?</p>
-                    <p className="mt-1 text-xs leading-5 text-ink/65">באישור חד־פעמי, המכשיר הזה יקבל עדכונים על כל התורים ובקשות ההמתנה שתיצרו בעתיד מאותו מכשיר אצל העסק הזה. אם המכשיר משותף, גם אנשים אחרים שמשתמשים בו עשויים לראות את ההתראות. אפשר לבטל בכל עת. לא יישלחו הודעות שיווקיות.</p>
+                    <p className="font-semibold">{t('pushAsk')}</p>
+                    <p className="mt-1 text-xs leading-5 text-ink/65">{t('pushConsentInfo')}</p>
                     <button type="button" disabled={appointmentPushState.busy} onClick={() => void optInForPush(done.pushCapabilityToken!, 'appointment')}
                       className="mt-3 min-h-11 rounded-full border border-primary/25 bg-surface px-4 py-2 text-sm font-semibold text-primary disabled:opacity-50">
-                      {appointmentPushState.busy ? 'מפעילים…' : 'אישור וקבלת עדכונים'}
+                      {appointmentPushState.busy ? t('pushEnableBusy') : t('pushConfirm')}
                     </button>
                     {appointmentPushState.status && <p role="status" className="mt-2 text-xs text-ink/70">{appointmentPushState.status}</p>}
                   </>
@@ -943,62 +960,62 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             {kind === 'service' ? (
               <>
                 {calendarEnabled && hasAppointmentHours && <button type="button" disabled={busy !== null} onClick={() => { setError(null); setStep('reserve'); }}
-                  className="min-h-12 w-full rounded-xl bg-primary/10 px-4 py-3 font-medium text-primary disabled:opacity-50">קביעת תור ביומן</button>}
-                {calendarEnabled && !hasAppointmentHours && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">העסק עדיין לא הגדיר שעות פעילות. אפשר להשאיר בקשת המתנה או לפנות ב-WhatsApp.</p>}
+                  className="min-h-12 w-full rounded-xl bg-primary/10 px-4 py-3 font-medium text-primary disabled:opacity-50">{t('appointmentBooking')}</button>}
+                {calendarEnabled && !hasAppointmentHours && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{t('businessNoHours')}</p>}
                 {calendarEnabled && !hasAppointmentHours && <button type="button" onClick={openWaitlist}
-                  className="min-h-12 w-full rounded-xl border border-primary/25 px-4 py-3 font-medium text-primary">בקשת הצטרפות לרשימת המתנה</button>}
+                  className="min-h-12 w-full rounded-xl border border-primary/25 px-4 py-3 font-medium text-primary">{t('waitlistRequest')}</button>}
                 {whatsappEnabled && <button type="button" disabled={busy !== null} onClick={() => submit('whatsapp')}
                   className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#168A52]/10 px-4 py-3 font-medium text-[#168A52] disabled:opacity-50">
-                  {busy === 'whatsapp' ? 'מכין הודעה…' : 'פנייה ב-WhatsApp'}
+                  {busy === 'whatsapp' ? t('prepareWhatsApp') : t('whatsappContact')}
                 </button>}
               </>
             ) : (
               <>
                 {whatsappEnabled && <button type="button" disabled={busy !== null} onClick={() => submit('whatsapp')}
                   className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#168A52]/10 px-4 py-3 font-medium text-[#168A52] disabled:opacity-50">
-                  {busy === 'whatsapp' ? 'מכין הודעה…' : 'המשך ל־WhatsApp'}
+                  {busy === 'whatsapp' ? t('prepareWhatsApp') : t('continueWhatsApp')}
                 </button>}
                 {crmEnabled && <button type="button" onClick={() => { setError(null); setStep('site'); }}
-                  className="min-h-12 w-full rounded-xl bg-primary/10 px-4 py-3 font-medium text-primary">השארת פנייה באתר</button>}
+                  className="min-h-12 w-full rounded-xl bg-primary/10 px-4 py-3 font-medium text-primary">{t('siteInquiry')}</button>}
               </>
             )}
-            <p className="text-center text-xs leading-5 text-ink/60">{kind === 'service' ? 'בחרו דרך אחת להמשך עבור כל השירותים שנבחרו.' : 'הפריטים שבחרתם יצורפו לפנייה. מעבר ל־WhatsApp אינו שולח את ההודעה במקומכם.'}</p>
+            <p className="text-center text-xs leading-5 text-ink/60">{kind === 'service' ? t('chooseOneMethod') : t('productsInquiryNote')}</p>
           </div>
         ) : step === 'reserve' ? (
-          <form onSubmit={(e) => { e.preventDefault(); submit('reserve'); }} className="space-y-3">
+          <form onInvalid={(event) => { const field = event.target as HTMLInputElement | HTMLTextAreaElement; field.setCustomValidity(field.validity.valueMissing ? t('requiredField') : field.type === 'email' && field.validity.typeMismatch ? t('invalidEmail') : t('invalidField')); }} onInput={(event) => { (event.target as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(''); }} onSubmit={(e) => { e.preventDefault(); submit('reserve'); }} className="space-y-3">
             {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-            <label className="block text-sm font-medium">מספר טלפון לקביעת התור *
+            <label className="block text-sm font-medium">{t('bookingPhone')}
               <input name="tel" autoComplete="tel" dir="ltr" type="tel" required className={input} value={form.phone} onChange={setField('phone')} placeholder="0500000000" />
             </label>
             <div className="flex gap-2">
-              <button type="button" onClick={() => { setError(null); setStep('choose'); }} className="min-h-12 flex-1 rounded-xl border border-ink/20 px-4 py-3">חזרה</button>
+              <button type="button" onClick={() => { setError(null); setStep('choose'); }} className="min-h-12 flex-1 rounded-xl border border-ink/20 px-4 py-3">{t('back')}</button>
               <button type="submit" disabled={busy !== null || !appointmentDate || !appointmentTime || !hasAppointmentHours} className="min-h-12 flex-1 rounded-xl bg-primary/10 px-4 py-3 font-medium text-primary disabled:opacity-50">
-                {busy === 'reserve' ? 'שומר תור…' : 'אישור וקביעת התור'}
+                {busy === 'reserve' ? t('savingAppointment') : t('confirmAppointment')}
               </button>
             </div>
           </form>
         ) : (
-          <form onSubmit={(e) => { e.preventDefault(); submit('site'); }} className="space-y-3">
+          <form onInvalid={(event) => { const field = event.target as HTMLInputElement | HTMLTextAreaElement; field.setCustomValidity(field.validity.valueMissing ? t('requiredField') : field.type === 'email' && field.validity.typeMismatch ? t('invalidEmail') : t('invalidField')); }} onInput={(event) => { (event.target as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(''); }} onSubmit={(e) => { e.preventDefault(); submit('site'); }} className="space-y-3">
             {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
             <input type="text" tabIndex={-1} className="hidden" value={form.hp} onChange={setField('hp')} autoComplete="off" />
             <div>
-              <label htmlFor={`${kind}-lead-name`} className="block text-sm font-medium">שם (רשות)</label>
+              <label htmlFor={`${kind}-lead-name`} className="block text-sm font-medium">{t('customerNameOptional')}</label>
               <input id={`${kind}-lead-name`} name="name" autoComplete="name" type="text" className={input} value={form.name} onChange={setField('name')} />
             </div>
             <div>
-              <label htmlFor={`${kind}-lead-phone`} className="block text-sm font-medium">מספר טלפון *</label>
+              <label htmlFor={`${kind}-lead-phone`} className="block text-sm font-medium">{t('phoneRequired')}</label>
               <input id={`${kind}-lead-phone`} name="tel" autoComplete="tel" dir="ltr" type="tel" required className={input} value={form.phone} onChange={setField('phone')} placeholder="0500000000" />
             </div>
             <div>
-              <label htmlFor={`${kind}-lead-email`} className="block text-sm font-medium">אימייל (רשות)</label>
+              <label htmlFor={`${kind}-lead-email`} className="block text-sm font-medium">{t('emailOptional')}</label>
               <input id={`${kind}-lead-email`} name="email" autoComplete="email" dir="ltr" type="email" className={input} value={form.email} onChange={setField('email')} />
             </div>
             <div className="flex gap-2 pt-2">
               {whatsappEnabled && <button type="button" onClick={() => { setError(null); setStep('choose'); }}
-                className="min-h-12 flex-1 rounded-xl px-4 py-3 font-medium text-ink/70 transition hover:bg-ink/5">חזרה</button>}
+                className="min-h-12 flex-1 rounded-xl px-4 py-3 font-medium text-ink/70 transition hover:bg-ink/5">{t('back')}</button>}
               <button type="submit" disabled={busy !== null}
                 className="min-h-12 flex-1 rounded-xl bg-primary/10 px-4 py-3 font-medium text-primary disabled:opacity-50">
-                {busy === 'site' ? 'שומר…' : 'שליחת הפנייה'}
+                {busy === 'site' ? t('saving') : t('sendInquiry')}
               </button>
             </div>
           </form>

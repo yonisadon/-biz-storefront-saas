@@ -17,6 +17,11 @@ const migrations = [
   'migrations/005_seller_onboarding_state.sql',
   'migrations/006_platform_channel_entitlements.sql',
   'migrations/007_platform_push_retention.sql',
+  'migrations/008_platform_language_preferences.sql',
+  'migrations/009_platform_message_localization.sql',
+  'migrations/010_platform_consent_locale.sql',
+  'migrations/011_platform_legal_content.sql',
+  'migrations/012_seed_platform_legal_documents.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {

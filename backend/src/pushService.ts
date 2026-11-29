@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { env } from './config';
+import { resolvePushNotification } from './pushLocalization';
 import { queryRegistryWithRetry, withTenant } from './db';
 import {
   derivePushCapabilityToken, decryptPushSecret, encryptPushSecret, hashPushCapability,
@@ -19,7 +20,8 @@ export type PushEventType =
 
 const CAPABILITY_TTL_DAYS = 7;
 const MAX_DELIVERIES = 10;
-const MAX_ATTEMPTS = 8;
+// One initial delivery attempt plus exactly one automatic retry.
+const MAX_ATTEMPTS = 2;
 
 function runtimeConfigured(): boolean {
   return Boolean(env.WEB_PUSH_VAPID_PUBLIC_KEY && env.WEB_PUSH_VAPID_PRIVATE_KEY &&
@@ -102,7 +104,7 @@ export async function enqueuePushEvent(
 
 type Delivery = {
   id: string; subscription_id: string; endpoint_ciphertext: string;
-  p256dh_ciphertext: string; auth_ciphertext: string; attempts: number;
+  p256dh_ciphertext: string; auth_ciphertext: string; attempts: number; language: string;
 };
 
 function backoff(attempt: number): Date {
@@ -232,7 +234,7 @@ export async function processPushOutboxEvent(tenantId: string, eventId: string):
         )).rows[0];
         if (capability) {
           await db.query(
-            "UPDATE public.push_outbox SET status = 'pending', next_attempt_at = now() + interval '30 minutes', " +
+            "UPDATE public.push_outbox SET status = 'pending', next_attempt_at = now() + interval '24 hours', " +
             "locked_until = NULL, last_error = 'awaiting_customer_consent' WHERE id = $1",
             [eventId],
           );
@@ -243,7 +245,7 @@ export async function processPushOutboxEvent(tenantId: string, eventId: string):
       return null;
     }
     if (!runtimeConfigured()) {
-      await db.query("UPDATE public.push_outbox SET status = 'pending', next_attempt_at = now() + interval '30 minutes', locked_until = NULL, last_error = 'push_runtime_not_configured' WHERE id = $1", [eventId]);
+      await db.query("UPDATE public.push_outbox SET status = 'pending', next_attempt_at = now() + interval '24 hours', locked_until = NULL, last_error = 'push_runtime_not_configured' WHERE id = $1", [eventId]);
       return null;
     }
     await db.query("UPDATE public.push_outbox SET status = 'processing', attempts = attempts + 1, locked_until = now() + interval '1 minute' WHERE id = $1", [eventId]);
@@ -255,13 +257,16 @@ export async function processPushOutboxEvent(tenantId: string, eventId: string):
       [eventId, subscriptions.map((sub: { id: string }) => sub.id)],
     );
     const deliveries = (await db.query(
-      "SELECT d.id, d.subscription_id, d.attempts, s.endpoint_ciphertext, s.p256dh_ciphertext, s.auth_ciphertext " +
+      "SELECT d.id, d.subscription_id, d.attempts, s.endpoint_ciphertext, s.p256dh_ciphertext, s.auth_ciphertext, " +
+      "COALESCE(CASE WHEN s.audience = 'seller' THEN s.language ELSE target.language END, 'he') AS language " +
       "FROM public.push_deliveries d JOIN public.push_subscriptions s " +
       "ON s.tenant_id = d.tenant_id AND s.id = d.subscription_id " +
+      "LEFT JOIN public.push_subscription_targets target ON target.tenant_id = s.tenant_id " +
+      "AND target.subscription_id = s.id AND target.target_type = $2 AND target.target_id = $3 AND target.revoked_at IS NULL " +
       "WHERE d.tenant_id = app.current_tenant_id() AND d.outbox_id = $1 AND s.disabled_at IS NULL " +
       "AND ((d.status = 'pending' AND d.next_attempt_at <= now()) OR (d.status = 'processing' AND d.locked_until < now())) " +
-      "ORDER BY d.created_at LIMIT $2 FOR UPDATE OF d SKIP LOCKED",
-      [eventId, MAX_DELIVERIES],
+      "ORDER BY d.created_at LIMIT $4 FOR UPDATE OF d SKIP LOCKED",
+      [eventId, event.target_type, event.target_id, MAX_DELIVERIES],
     )).rows as Delivery[];
     if (!deliveries.length) {
       await db.query(
@@ -278,6 +283,7 @@ export async function processPushOutboxEvent(tenantId: string, eventId: string):
       [deliveries.map((d) => d.id)],
     );
     return {
+      eventType: event.event_type as PushEventType,
       payload: event.payload as Record<string, unknown>,
       deliveries: deliveries.map((d) => ({ ...d, attempts: d.attempts + 1 })),
     };
@@ -294,7 +300,8 @@ export async function processPushOutboxEvent(tenantId: string, eventId: string):
           auth: decryptPushSecret(delivery.auth_ciphertext, key),
         },
       };
-      const status = await sendWebPush(subscription, claimed.payload, {
+      const localizedPayload = resolvePushNotification(claimed.eventType, delivery.language, claimed.payload);
+      const status = await sendWebPush(subscription, localizedPayload, {
         vapidPublicKey: env.WEB_PUSH_VAPID_PUBLIC_KEY!,
         vapidPrivateKey: env.WEB_PUSH_VAPID_PRIVATE_KEY!,
         vapidSubject: env.WEB_PUSH_VAPID_SUBJECT!,
@@ -353,6 +360,7 @@ export async function dispatchPushEventAfterCommit(
 
 export async function savePushSubscription(
   db: pg.PoolClient, tenantId: string, audience: PushAudience, subscription: BrowserPushSubscription,
+  language: 'he' | 'en' | 'ru' = 'he',
 ): Promise<string> {
   if (!isSupportedPushEndpoint(subscription.endpoint)) throw new Error('Unsupported Push service endpoint.');
   if (!/^[A-Za-z0-9_-]+$/.test(subscription.keys.p256dh) ||
@@ -368,12 +376,12 @@ export async function savePushSubscription(
   if (!key) throw new Error('Push subscription encryption is not configured.');
   const endpointHash = hashPushCapability(subscription.endpoint);
   const result = await db.query(
-    "INSERT INTO public.push_subscriptions (tenant_id, audience, endpoint_hash, endpoint_ciphertext, p256dh_ciphertext, auth_ciphertext) " +
-    "VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (tenant_id, audience, endpoint_hash) DO UPDATE SET " +
+    "INSERT INTO public.push_subscriptions (tenant_id, audience, endpoint_hash, endpoint_ciphertext, p256dh_ciphertext, auth_ciphertext, language) " +
+    "VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (tenant_id, audience, endpoint_hash) DO UPDATE SET " +
     "endpoint_ciphertext = EXCLUDED.endpoint_ciphertext, p256dh_ciphertext = EXCLUDED.p256dh_ciphertext, " +
-    "auth_ciphertext = EXCLUDED.auth_ciphertext, disabled_at = NULL, updated_at = now() RETURNING id",
+    "auth_ciphertext = EXCLUDED.auth_ciphertext, language = EXCLUDED.language, disabled_at = NULL, updated_at = now() RETURNING id",
     [tenantId, audience, endpointHash, encryptPushSecret(subscription.endpoint, key),
-      encryptPushSecret(subscription.keys.p256dh, key), encryptPushSecret(subscription.keys.auth, key)],
+      encryptPushSecret(subscription.keys.p256dh, key), encryptPushSecret(subscription.keys.auth, key), language],
   );
   return result.rows[0].id as string;
 }

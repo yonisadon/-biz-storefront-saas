@@ -68,6 +68,81 @@ test('platform account lifecycle and independent marketing consents', async () =
     app = await buildServer();
     await app.ready();
 
+    const seededHebrewLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=he' });
+    assert.equal(seededHebrewLegal.statusCode, 200);
+    assert.equal(seededHebrewLegal.json().available, true, 'the registry migration publishes the initial Hebrew legal set');
+    assert.equal(seededHebrewLegal.json().version, '2026-11-29-v1');
+    assert.match(seededHebrewLegal.json().documents.privacy_policy.body, /Brevo/);
+
+    const englishLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=en' });
+    assert.equal(englishLegal.statusCode, 200);
+    assert.equal(englishLegal.json().available, true, 'English visitors must receive the complete administrator-selected Hebrew fallback');
+    assert.equal(englishLegal.json().language, 'he');
+    assert.equal(englishLegal.json().requestedLanguage, 'en');
+
+    const staleLegalRegistration = await app.inject({
+      remoteAddress: '127.0.0.2',
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        email: `stale-legal-version-${randomUUID()}@example.test`,
+        phone: '0501234567',
+        password: 'correct-horse-battery',
+        termsAccepted: true,
+        privacyAccepted: true,
+        consentLocale: 'he',
+        consentVersion: 'stale-version',
+        marketingEmail: false,
+        marketingSms: false,
+      },
+    });
+    assert.equal(staleLegalRegistration.statusCode, 409);
+    assert.equal(staleLegalRegistration.json().error, 'legal_documents_version_changed');
+
+    const englishFallbackEmail = `english-fallback-${randomUUID()}@example.test`;
+    const englishFallbackRegistration = await app.inject({
+      remoteAddress: '127.0.0.3',
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        email: englishFallbackEmail,
+        phone: '0501234568',
+        password: 'correct-horse-battery',
+        termsAccepted: true,
+        privacyAccepted: true,
+        consentLocale: 'en',
+        consentVersion: '2026-11-29-v1',
+        preferredLanguage: 'en',
+        marketingEmail: false,
+        marketingSms: false,
+      },
+    });
+    assert.equal(englishFallbackRegistration.statusCode, 202, 'English visitors can register after being shown the complete Hebrew fallback');
+    assert.match(sentEmails[0].subject, /Verify your BTime email address/);
+    assert.match(sentEmails[0].htmlContent, /lang="en" dir="ltr"/);
+    const englishFallbackUser = await pool.query(
+      'SELECT id FROM public.platform_users WHERE email = $1',
+      [englishFallbackEmail],
+    );
+    assert.equal(englishFallbackUser.rowCount, 1);
+    const englishFallbackConsents = await pool.query(
+      "SELECT consent_locale, consent_version FROM public.platform_user_consents WHERE user_id = $1 AND consent_type IN ('terms_of_use', 'privacy_policy')",
+      [englishFallbackUser.rows[0].id],
+    );
+    assert.equal(englishFallbackConsents.rowCount, 2);
+    assert.ok(englishFallbackConsents.rows.every((row) => row.consent_locale === 'he' && row.consent_version === '2026-11-29-v1'),
+      'registration stores the actual Hebrew fallback language and version shown to the English visitor');
+    const resentVerification = await app.inject({
+      method: 'POST',
+      url: '/api/auth/resend-verification',
+      payload: { email: englishFallbackEmail },
+    });
+    assert.equal(resentVerification.statusCode, 202);
+    assert.equal(sentEmails.length, 2);
+    assert.match(sentEmails[1].subject, /Verify your BTime email address/);
+    assert.match(sentEmails[1].htmlContent, /lang="en" dir="ltr"/);
+    sentEmails.length = 0;
+
     const registration = await app.inject({
       method: 'POST',
       url: '/api/auth/register',
@@ -77,6 +152,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'correct-horse-battery',
         termsAccepted: true,
         privacyAccepted: true,
+        consentVersion: '2026-11-29-v1',
         marketingEmail: false,
         marketingSms: false,
       },
@@ -84,6 +160,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(registration.statusCode, 202);
     assert.equal(sentEmails.length, 1);
     assert.match(sentEmails[0].subject, /אימות/);
+    assert.match(sentEmails[0].htmlContent, /lang="he" dir="rtl"/);
 
     const registrationRow = await pool.query(
       'SELECT id, email_verified_at FROM public.platform_users WHERE email = $1',
@@ -94,12 +171,15 @@ test('platform account lifecycle and independent marketing consents', async () =
     const userId = registrationRow.rows[0].id as string;
 
     const initialConsents = await pool.query(
-      'SELECT consent_type, granted FROM public.platform_user_consents WHERE user_id = $1',
+      'SELECT consent_type, granted, consent_locale, consent_version FROM public.platform_user_consents WHERE user_id = $1',
       [userId],
     );
     assert.equal(initialConsents.rowCount, 4);
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'terms_of_use')?.granted, true);
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'privacy_policy')?.granted, true);
+    assert.ok(initialConsents.rows.filter((row) => ['terms_of_use', 'privacy_policy'].includes(row.consent_type)).every((row) => row.consent_locale === 'he'), 'registration records the language of the Hebrew legal documents shown');
+    assert.ok(initialConsents.rows.filter((row) => ['terms_of_use', 'privacy_policy'].includes(row.consent_type)).every((row) => row.consent_version === '2026-11-29-v1'), 'registration records the exact legal document version');
+    assert.ok(initialConsents.rows.filter((row) => ['marketing_email', 'marketing_sms'].includes(row.consent_type)).every((row) => row.consent_locale === null), 'marketing preferences are not legal document acknowledgements');
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'marketing_email')?.granted, false);
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'marketing_sms')?.granted, false);
 
@@ -116,6 +196,18 @@ test('platform account lifecycle and independent marketing consents', async () =
     const me = await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: sessionCookie } });
     assert.equal(me.statusCode, 200);
     assert.equal(me.json().user.email, email);
+
+    assert.equal(me.json().user.preferred_language, 'he', 'new accounts must default to Hebrew');
+    const saveLanguage = await app.inject({
+      method: 'PUT',
+      url: '/api/auth/language',
+      headers: { cookie: sessionCookie },
+      payload: { language: 'ru' },
+    });
+    assert.equal(saveLanguage.statusCode, 200);
+    assert.deepEqual(saveLanguage.json(), { language: 'ru' });
+    const meAfterLanguage = await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: sessionCookie } });
+    assert.equal(meAfterLanguage.json().user.preferred_language, 'ru', 'account language preference must persist');
 
     const preferences = await app.inject({ method: 'GET', url: '/api/auth/consents', headers: { cookie: sessionCookie } });
     assert.equal(preferences.statusCode, 200);
@@ -216,7 +308,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     try {
       provisioned = await provisionBusinessForOwner(
         { id: userId, email, phone: '+972501234567' },
-        { name: 'Integration Test Business', slug: businessSlug },
+        { name: 'Integration Test Business', slug: businessSlug, storefront_language: 'en' },
       );
       assert.match(provisioned.database, /^biz_[a-f0-9]{24}$/);
       assert.equal(provisioned.slug, businessSlug);
@@ -257,6 +349,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(tenantBusinessConfig.rows[0].config.contact_options.products.crm_enabled, true);
         assert.equal(tenantBusinessConfig.rows[0].config.contact_options.services.calendar_enabled, true);
+        assert.equal(tenantBusinessConfig.rows[0].config.storefront_language, 'en', 'new business storefront language must follow the selected owner language');
         const retentionClosedAt = await tenantDb.query(
           "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'leads' AND column_name = 'retention_closed_at'",
         );
@@ -570,7 +663,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(registryState.rows[0].database_name, provisioned.database);
       assert.ok(new Date(registryState.rows[0].trial_ends_at).getTime() > Date.now());
       await assert.rejects(
-        provisionBusinessForOwner({ id: userId, email, phone: '+972501234567' }, { name: 'Duplicate Business', slug: `duplicate-${businessSlug}` }),
+        provisionBusinessForOwner({ id: userId, email, phone: '+972501234567' }, { name: 'Duplicate Business', slug: `duplicate-${businessSlug}`, storefront_language: 'he' }),
         /business_already_exists/,
       );
 
@@ -653,11 +746,15 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'correct-horse-admin-password',
         termsAccepted: true,
         privacyAccepted: true,
+        consentVersion: '2026-11-29-v1',
+        preferredLanguage: 'ru',
         marketingEmail: false,
         marketingSms: false,
       },
     });
     assert.equal(superAdminRegistration.statusCode, 202);
+    assert.match(sentEmails[2].subject, /Подтвердите адрес электронной почты/);
+    assert.match(sentEmails[2].htmlContent, /lang="ru" dir="ltr"/);
     const superAdminVerifyToken = extractToken(sentEmails[2].htmlContent, 'verify-email');
     const superAdminVerification = await app.inject({
       method: 'POST',
@@ -670,6 +767,9 @@ test('platform account lifecycle and independent marketing consents', async () =
       "UPDATE public.platform_users SET role = 'super_admin' WHERE email = $1",
       [superAdminEmail],
     );
+    const superAdminMe = await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: superAdminCookie } });
+    assert.equal(superAdminMe.statusCode, 200);
+    assert.equal(superAdminMe.json().user.preferred_language, 'ru', 'registration must persist the selected interface language independently of the consent locale');
     const superAdminAccess = await app.inject({
       method: 'GET',
       url: '/api/admin/overview',
@@ -693,6 +793,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'new-correct-horse-battery',
         termsAccepted: true,
         privacyAccepted: true,
+        consentVersion: '2026-11-29-v1',
+        preferredLanguage: 'ru',
         marketingEmail: false,
         marketingSms: false,
       },
@@ -883,6 +985,58 @@ test('platform account lifecycle and independent marketing consents', async () =
         [manualBusinessId],
       );
       assert.equal(claimedOwner.rowCount, 1);
+
+      // Admin messages use one resolved recipient language for both in-app and email.
+      const ownerRecipientCheck = await pool.query(
+        `SELECT u.id, u.role, u.disabled_at, u.preferred_language, u.email, bo.tenant_id
+           FROM public.platform_users u
+           JOIN public.platform_business_owners bo ON bo.user_id = u.id
+          WHERE bo.tenant_id = $1`,
+        [manualBusinessId],
+      );
+      assert.equal(ownerRecipientCheck.rowCount, 1, JSON.stringify(ownerRecipientCheck.rows));
+      assert.equal(ownerRecipientCheck.rows[0].role, 'owner');
+      assert.equal(ownerRecipientCheck.rows[0].disabled_at, null);
+      assert.equal(ownerRecipientCheck.rows[0].preferred_language, 'ru');
+      const localizedAdminMessage = await app.inject({
+        method: 'POST',
+        url: '/api/admin/messages',
+        headers: { cookie: superAdminCookie },
+        payload: {
+          requestKey: randomUUID(),
+          title: 'הודעת מקור',
+          body: 'תוכן מקור',
+          sourceLanguage: 'he',
+          translations: {
+            he: { title: 'כותרת בעברית', body: 'תוכן בעברית' },
+            en: { title: 'English title', body: 'English body' },
+            ru: { title: 'Заголовок на русском', body: 'Текст на русском' },
+          },
+          channel: 'both',
+          category: 'service',
+          audience: { type: 'selected', businessIds: [manualBusinessId] },
+        },
+      });
+      assert.equal(localizedAdminMessage.statusCode, 201, JSON.stringify(localizedAdminMessage.json()));
+      const localizedRecipient = await pool.query(
+        'SELECT language, localized_title, localized_body, email_status FROM public.platform_message_recipients WHERE message_id = $1',
+        [localizedAdminMessage.json().id],
+      );
+      assert.equal(localizedRecipient.rowCount, 1);
+      assert.equal(localizedRecipient.rows[0].language, 'ru');
+      assert.equal(localizedRecipient.rows[0].localized_title, 'Заголовок на русском');
+      assert.equal(localizedRecipient.rows[0].localized_body, 'Текст на русском');
+      assert.equal(localizedRecipient.rows[0].email_status, 'accepted');
+      const localizedEmail = sentEmails.at(-1)!;
+      assert.equal(localizedEmail.subject, 'Заголовок на русском');
+      assert.match(localizedEmail.htmlContent, /lang="ru" dir="ltr"/);
+      assert.match(localizedEmail.htmlContent, /Текст на русском/);
+
+      const ownerNotifications = await app.inject({ method: 'GET', url: '/api/auth/notifications', headers: { cookie: claimSessionCookie } });
+      assert.equal(ownerNotifications.statusCode, 200);
+      assert.equal(ownerNotifications.json().notifications[0].title, 'Заголовок на русском');
+      assert.equal(ownerNotifications.json().notifications[0].body, 'Текст на русском');
+      assert.equal(ownerNotifications.json().notifications[0].language, 'ru');
       const claimSessionToken = decodeURIComponent(claimSessionCookie.split('=')[1]);
       const claimSessionHash = createHash('sha256').update(claimSessionToken, 'utf8').digest();
       const authorizedAfterClaim = await pool.query(
@@ -1096,6 +1250,7 @@ test('platform account lifecycle and independent marketing consents', async () =
 
     const rejectedEmail = `no-consent-${randomUUID()}@example.test`;
     const rejectedRegistration = await app.inject({
+      remoteAddress: '127.0.0.4',
       method: 'POST',
       url: '/api/auth/register',
       payload: {
