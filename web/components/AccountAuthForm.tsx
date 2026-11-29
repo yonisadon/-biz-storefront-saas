@@ -42,6 +42,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
   const [password, setPassword] = useState('');
   const [legalAccepted, setLegalAccepted] = useState(false);
   const [legalDocumentsAvailable, setLegalDocumentsAvailable] = useState(false);
+  const [legalDocumentsLoadFailed, setLegalDocumentsLoadFailed] = useState(false);
   const [legalDocumentsVersion, setLegalDocumentsVersion] = useState<string | null>(null);
   const [legalDocumentsLanguage, setLegalDocumentsLanguage] = useState<'he' | 'en' | 'ru' | null>(null);
   const [marketingEmail, setMarketingEmail] = useState(false);
@@ -56,21 +57,27 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
     setLegalAccepted(false);
     let active = true;
     setLegalDocumentsAvailable(false);
+    setLegalDocumentsLoadFailed(false);
     setLegalDocumentsVersion(null);
     setLegalDocumentsLanguage(null);
     fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store' })
-      .then(async response => response.ok ? response.json() : null)
+      .then(async response => {
+        if (!response.ok) throw new Error('legal_documents_load_failed');
+        return response.json();
+      })
       .then(data => {
         if (active) {
           const version = typeof data?.version === 'string' && data.version.trim() ? data.version : null;
           setLegalDocumentsVersion(version);
           setLegalDocumentsLanguage(data?.language === 'he' || data?.language === 'en' || data?.language === 'ru' ? data.language : null);
           setLegalDocumentsAvailable(data?.available === true && Boolean(version));
+          setLegalDocumentsLoadFailed(false);
         }
       })
       .catch(() => {
         if (active) {
           setLegalDocumentsAvailable(false);
+          setLegalDocumentsLoadFailed(true);
           setLegalDocumentsVersion(null);
         }
       });
@@ -83,7 +90,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
     setError('');
     if (isRegister && password !== confirmPassword) { setError(t('passwordMismatch')); return; }
     if (isRegister && !legalDocumentsAvailable) {
-      setError(language === 'he' ? 'המסמכים המשפטיים בשפה הזו עדיין לא פורסמו. אפשר לנסות שוב מאוחר יותר.' : language === 'en' ? 'The legal documents for this language have not been published yet. Please try again later.' : 'Юридические документы на выбранном языке ещё не опубликованы. Попробуйте позже.');
+      setError(legalDocumentsLoadFailed ? t('legalDocumentsLoadFailed') : t('legalDocumentsNotPublished'));
       return;
     }
     setLoading(true);
@@ -219,10 +226,8 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
               onChange={setConfirmPassword} autoComplete="new-password" minLength={10} />
             <p className="mt-1 text-xs text-slate-500">{t('passwordHint')}</p>
             <div className="space-y-3 rounded-xl border border-slate-200 p-3 text-sm">
-              {language !== 'he' && !legalDocumentsAvailable && <p className="rounded-lg bg-amber-50 p-2 text-xs leading-5 text-amber-900">
-                {language === 'en'
-                  ? 'BTime legal documents have not yet been published in this language. Registration is unavailable until an approved translation is published.'
-                  : 'Юридические документы BTime ещё не опубликованы на этом языке. Регистрация будет доступна после публикации утверждённого перевода.'}
+              {!legalDocumentsAvailable && <p role="alert" className="rounded-lg bg-amber-50 p-2 text-xs leading-5 text-amber-900">
+                {legalDocumentsLoadFailed ? t('legalDocumentsLoadFailed') : t('legalDocumentsNotPublished')}
               </p>}
               {legalDocumentsAvailable && legalDocumentsLanguage && legalDocumentsLanguage !== language && <p role="status" className="rounded-lg bg-blue-50 p-2 text-xs leading-5 text-blue-900">
                 {language === 'he'
