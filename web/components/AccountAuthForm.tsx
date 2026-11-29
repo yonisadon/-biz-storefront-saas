@@ -56,11 +56,13 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
     if (!isRegister) return;
     setLegalAccepted(false);
     let active = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
     setLegalDocumentsAvailable(false);
     setLegalDocumentsLoadFailed(false);
     setLegalDocumentsVersion(null);
     setLegalDocumentsLanguage(null);
-    fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store' })
+    fetch(`/api/auth/platform-legal?language=${language}`, { cache: 'no-store', signal: controller.signal })
       .then(async response => {
         if (!response.ok) throw new Error('legal_documents_load_failed');
         return response.json();
@@ -80,8 +82,8 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
           setLegalDocumentsLoadFailed(true);
           setLegalDocumentsVersion(null);
         }
-      });
-    return () => { active = false; };
+      }).finally(() => window.clearTimeout(timeout));
+    return () => { active = false; controller.abort(); window.clearTimeout(timeout); };
   }, [isRegister, language]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
