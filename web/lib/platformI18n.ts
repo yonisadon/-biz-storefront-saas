@@ -261,6 +261,10 @@ export const PLATFORM_MESSAGES = {
     retentionOverdue: 'פניות עברו את תקופת השמירה וממתינות לניקוי המתוזמן.', retention24Hours: 'פניות צפויות להימחק בתוך 24 שעות.',
     retention7Days: 'פניות צפויות להימחק בתוך 7 ימים.', minutes: 'דקות', replace: 'החלפה', additionalImage: 'תמונה נוספת',
     mainImage: 'תמונה ראשית', pwaIcon: 'אייקון PWA',
+    pwaWorkerError: 'לא הצלחנו להפעיל את רכיב ההתקנה. כדאי לרענן את הדף ולנסות שוב.',
+    pwaInstalled: 'אפליקציית הניהול נוספה למכשיר.', pwaDismissed: 'ההתקנה לא הושלמה. אפשר לנסות שוב.',
+    pwaIosHelp: 'ב-iPhone/iPad: פתחו את קישור הניהול ב-Safari, לחצו על שיתוף ואז „הוספה למסך הבית”. לאחר ההתקנה פתחו את ממשק הניהול מהסמל החדש. לקבלת התראות Push נדרש iOS/iPadOS 16.4 ומעלה.',
+    pwaNoPrompt: 'הדפדפן עדיין לא הציע התקנה כאפליקציה. פתחו את קישור הניהול ב-Chrome ועדכנו את הדף. אם מופיעה רק אפשרות „יצירת קיצור דרך” — אל תבחרו בה; הדפדפן עדיין לא זיהה את אפשרות ההתקנה.',
 
         accessibility: 'הצהרת נגישות', otherAccountLogin: 'התחברות לחשבון אחר', characters: 'תווים',
 
@@ -550,6 +554,10 @@ export const PLATFORM_MESSAGES = {
     retentionOverdue: 'inquiries are past the retention period and are waiting for scheduled cleanup.', retention24Hours: 'inquiries are scheduled for deletion within 24 hours.',
     retention7Days: 'inquiries are scheduled for deletion within 7 days.', minutes: 'minutes', replace: 'Replace', additionalImage: 'Additional image',
     mainImage: 'Main image', pwaIcon: 'PWA icon',
+    pwaWorkerError: 'Could not start the installation component. Refresh the page and try again.',
+    pwaInstalled: 'The management app was added to your device.', pwaDismissed: 'Installation was not completed. You can try again.',
+    pwaIosHelp: 'On iPhone/iPad: open the management link in Safari, tap Share, then “Add to Home Screen”. After installation, open the management interface using the new icon. Push notifications require iOS/iPadOS 16.4 or later.',
+    pwaNoPrompt: 'Your browser has not offered to install the app yet. Open the management link in Chrome and refresh. If you only see “Create shortcut”, do not choose it; the browser has not recognized the install option.',
 
         accessibility: 'Accessibility statement', otherAccountLogin: 'Sign in to another account', characters: 'characters',
 
@@ -839,6 +847,10 @@ export const PLATFORM_MESSAGES = {
     retentionOverdue: 'обращений превысили срок хранения и ожидают плановой очистки.', retention24Hours: 'обращений будут удалены в течение 24 часов.',
     retention7Days: 'обращений будут удалены в течение 7 дней.', minutes: 'минут', replace: 'Заменить', additionalImage: 'Дополнительное изображение',
     mainImage: 'Главное изображение', pwaIcon: 'Значок PWA',
+    pwaWorkerError: 'Не удалось запустить компонент установки. Обновите страницу и попробуйте снова.',
+    pwaInstalled: 'Приложение управления добавлено на устройство.', pwaDismissed: 'Установка не завершена. Попробуйте ещё раз.',
+    pwaIosHelp: 'На iPhone/iPad: откройте ссылку управления в Safari, нажмите «Поделиться», затем «На экран Домой». После установки откройте интерфейс управления через новый значок. Для Push-уведомлений требуется iOS/iPadOS 16.4 или новее.',
+    pwaNoPrompt: 'Браузер пока не предложил установить приложение. Откройте ссылку управления в Chrome и обновите страницу. Если доступно только «Создать ярлык», не выбирайте этот вариант; браузер ещё не распознал возможность установки.',
 
         accessibility: 'Заявление о доступности', otherAccountLogin: 'Войти в другой аккаунт', characters: 'символов',
 
