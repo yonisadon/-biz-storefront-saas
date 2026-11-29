@@ -9,15 +9,18 @@ import { fetchPlatformLegalDocuments, type PlatformLegalDocumentKey } from '@/li
 export default function StorefrontLegalDefaultText({ doc }: { doc: PlatformLegalDocumentKey }) {
   const { language } = useStorefrontLanguage();
   const [body, setBody] = useState('');
+  const [resolvedLanguage, setResolvedLanguage] = useState<'he' | 'en' | 'ru' | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
   useEffect(() => {
     let cancelled = false;
     setBody('');
+    setResolvedLanguage(null);
     setStatus('loading');
     fetchPlatformLegalDocuments(language).then((result) => {
       if (!cancelled) {
         setBody(result.documents![doc].body);
+        setResolvedLanguage(result.language);
         setStatus('ready');
       }
     }).catch(() => {
@@ -26,7 +29,7 @@ export default function StorefrontLegalDefaultText({ doc }: { doc: PlatformLegal
     return () => { cancelled = true; };
   }, [doc, language]);
 
-  if (status === 'ready') return <>{body}</>;
+  if (status === 'ready') return <div dir={resolvedLanguage === 'he' ? 'rtl' : 'ltr'} lang={resolvedLanguage ?? language}>{body}</div>;
   return <span role={status === 'error' ? 'alert' : 'status'}>
     {translateStorefront(language, status === 'error' ? 'legalDocumentUnavailable' : 'legalDocumentLoading')}
   </span>;
@@ -35,17 +38,22 @@ export default function StorefrontLegalDefaultText({ doc }: { doc: PlatformLegal
 export function StorefrontLegalDocumentTitle({ doc, fallback }: { doc: PlatformLegalDocumentKey; fallback: ReactNode }) {
   const { language } = useStorefrontLanguage();
   const [title, setTitle] = useState('');
+  const [resolvedLanguage, setResolvedLanguage] = useState<'he' | 'en' | 'ru' | null>(null);
   useEffect(() => {
     let cancelled = false;
     setTitle('');
+    setResolvedLanguage(null);
     fetchPlatformLegalDocuments(language).then((result) => {
-      if (!cancelled) setTitle(result.documents![doc].title);
+      if (!cancelled) {
+        setTitle(result.documents![doc].title);
+        setResolvedLanguage(result.language);
+      }
     }).catch(() => {
       if (!cancelled) setTitle('');
     });
     return () => { cancelled = true; };
   }, [doc, language]);
-  return <>{title || fallback}</>;
+  return <span dir={title ? (resolvedLanguage === 'he' ? 'rtl' : 'ltr') : (language === 'he' ? 'rtl' : 'ltr')} lang={title ? (resolvedLanguage ?? language) : language}>{title || fallback}</span>;
 }
 
 export function StorefrontLegalVersion() {
