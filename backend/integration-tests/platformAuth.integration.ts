@@ -149,6 +149,15 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(englishFallbackConsents.rowCount, 2);
     assert.ok(englishFallbackConsents.rows.every((row) => row.consent_locale === 'he' && row.consent_version === '2026-11-18-v1'),
       'registration stores the actual Hebrew fallback language and version shown to the English visitor');
+    const resentVerification = await app.inject({
+      method: 'POST',
+      url: '/api/auth/resend-verification',
+      payload: { email: englishFallbackEmail },
+    });
+    assert.equal(resentVerification.statusCode, 202);
+    assert.equal(sentEmails.length, 2);
+    assert.match(sentEmails[1].subject, /Verify your BTime email address/);
+    assert.match(sentEmails[1].htmlContent, /lang="en" dir="ltr"/);
     sentEmails.length = 0;
 
     const registration = await app.inject({
