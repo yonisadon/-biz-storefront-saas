@@ -14,6 +14,7 @@ type MarketingTranslation = {
   demoBusinessDescription: string;
 };
 type MarketingContent = {
+  defaultLanguage: ContentLanguage;
   heroEyebrow: string;
   heroTitle: string;
   heroDescription: string;
@@ -101,6 +102,7 @@ const MESSAGE_LANGUAGE_LABELS: Record<MessageLanguage, string> = {
 };
 
 const DEFAULT_MARKETING: MarketingContent = {
+  defaultLanguage: 'he',
   heroEyebrow: 'העסק שלך. פשוט יותר.',
   heroTitle: 'כל מה שהעסק שלך צריך כדי להיות נוכח ולהתנהל.',
   heroDescription: 'אתר עסקי שאפשר לשתף עם לקוחות, יחד עם כלים נוחים להצגת מוצרים ושירותים, לקבלת פניות ולניהול תורים — בלי להסתבך עם בניית אתר.',
@@ -137,6 +139,7 @@ function normalizeMarketingContent(value: Partial<MarketingContent> | null | und
   };
   return {
     ...merged,
+    defaultLanguage: value?.defaultLanguage === 'en' || value?.defaultLanguage === 'ru' ? value.defaultLanguage : 'he',
     translations: {
       he,
       en: { ...DEFAULT_MARKETING.translations.en, ...(stored?.en ?? {}) },
@@ -447,6 +450,12 @@ export default function PlatformAdminContent() {
       <section className="bac-section">
         <div className="bac-section-heading"><div><span>01 / MARKETING</span><h2>העמוד השיווקי</h2><p>התוכן מתפרסם בדומיין הפלטפורמה בלבד. תמונות שמעלים נשמרות באחסון הפלטפורמה, לא במסד של עסק.</p></div><a href="/" target="_blank" rel="noreferrer">צפייה בעמוד השיווקי ↗</a></div>
         <form onSubmit={saveMarketing} className="bac-form">
+          <label>שפת ברירת המחדל לתוכן השיווקי
+            <select value={marketing.defaultLanguage} onChange={e=>updateMarketing('defaultLanguage',e.target.value as ContentLanguage)}>
+              <option value="he">עברית</option><option value="en">English</option><option value="ru">Русский</option>
+            </select>
+          </label>
+          <p className="bac-note">המבקר יראה תרגום בשפה שבחר, אם הוזן. כשאין תרגום לשדה מסוים, יוצג הנוסח בשפת ברירת המחדל. כדי לבחור אנגלית או רוסית כברירת מחדל, יש למלא לפחות כותרת ותיאור ראשיים בשפה הזו.</p>
           <label>כותרת קטנה מעל הכותרת הראשית<input value={marketing.heroEyebrow} maxLength={100} onChange={e=>updateMarketing('heroEyebrow',e.target.value)} /></label>
           <label>כותרת ראשית<textarea required rows={2} maxLength={180} value={marketing.heroTitle} onChange={e=>updateMarketing('heroTitle',e.target.value)} /></label>
           <label>תיאור ראשי<textarea required rows={3} maxLength={700} value={marketing.heroDescription} onChange={e=>updateMarketing('heroDescription',e.target.value)} /></label>
@@ -464,7 +473,7 @@ export default function PlatformAdminContent() {
               ))}
               <label>כותרת עסק לדוגמה<input maxLength={100} value={marketing.translations[language].demoBusinessTitle} onChange={e=>updateMarketingTranslation(language,'demoBusinessTitle',e.target.value)} /></label>
               <label>תיאור עסק לדוגמה<textarea rows={2} maxLength={300} value={marketing.translations[language].demoBusinessDescription} onChange={e=>updateMarketingTranslation(language,'demoBusinessDescription',e.target.value)} /></label>
-              <p className="bac-note">שדות ריקים יוצגו בשפת ברירת המחדל בעברית עד להשלמת התרגום.</p>
+              
             </fieldset>
           ))}
           <div className="bac-media-field">
