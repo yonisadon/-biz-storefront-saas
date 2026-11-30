@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { themeVars } from '@/lib/theme';
 import { mcallWithTimeout } from '@/lib/manageApi';
 import PwaInstallButton from '@/components/PwaInstallButton';
-import type { CrmRetentionSummary, LeadsResponse, ManageBusiness } from '@/lib/types';
+import type { CrmRetentionSummary, ManageBusiness } from '@/lib/types';
 import BusinessPanel from './BusinessPanel';
 import DesignPanel from './DesignPanel';
 import CalendarPanel from './CalendarPanel';
@@ -31,15 +31,16 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, tim
 }
 
 const TABS: [Tab, PlatformMessageKey][] = [
-  ['leads', 'tabLeads'], ['calendar', 'tabCalendar'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
+  ['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
 ];
 
-export default function Dashboard({ token, initialBusiness, initialLeads, initialRetention }: {
-  token: string; initialBusiness: ManageBusiness; initialLeads: LeadsResponse; initialRetention: CrmRetentionSummary;
+export default function Dashboard({ token, initialBusiness }: {
+  token: string; initialBusiness: ManageBusiness;
 }) {
   const { t, language } = usePlatformLanguage();
-  const [tab, setTab] = useState<Tab>('leads');
+  const [tab, setTab] = useState<Tab>('calendar');
   const [biz, setBiz] = useState(initialBusiness);
+  const [retention, setRetention] = useState<CrmRetentionSummary | null>(null);
   const [claimState, setClaimState] = useState<'checking' | 'claimable' | 'connected'>('checking');
   const [claiming, setClaiming] = useState(false);
   const [claimMessage, setClaimMessage] = useState('');
@@ -52,6 +53,17 @@ export default function Dashboard({ token, initialBusiness, initialLeads, initia
   const [onboardingCounts, setOnboardingCounts] = useState<{ products: number; gallery: number } | null>(null);
   const [onboardingCountsError, setOnboardingCountsError] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  // CRM retention data is only needed when the seller opens the CRM tab.
+  // A CRM endpoint failure must never prevent the rest of the management UI from rendering.
+  useEffect(() => {
+    if (tab !== 'leads') return;
+    let cancelled = false;
+    mcallWithTimeout<CrmRetentionSummary>(token, 'crm-retention')
+      .then((result) => { if (!cancelled) setRetention(result); })
+      .catch(() => { if (!cancelled) setRetention(null); });
+    return () => { cancelled = true; };
+  }, [tab, token]);
 
   useEffect(() => {
     if (!onboardingVisible) return;
@@ -291,12 +303,12 @@ export default function Dashboard({ token, initialBusiness, initialLeads, initia
 
         {onboardingCompleted && onboardingMessage && <p role="status" className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{onboardingMessage}</p>}
 
-        {(initialRetention.due_within_7_days > 0 || initialRetention.overdue > 0) && (
+        {retention && (retention.due_within_7_days > 0 || retention.overdue > 0) && (
           <section role="status" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
             <p className="font-bold">{t('retentionReminder')}</p>
-            {initialRetention.overdue > 0 && <p className="mt-1">{initialRetention.overdue} {t('retentionOverdue')}</p>}
-            {initialRetention.overdue === 0 && initialRetention.due_within_24_hours > 0 && <p className="mt-1">{initialRetention.due_within_24_hours} {t('retention24Hours')}</p>}
-            {initialRetention.overdue === 0 && initialRetention.due_within_24_hours === 0 && initialRetention.due_within_7_days > 0 && <p className="mt-1">{initialRetention.due_within_7_days} {t('retention7Days')}</p>}
+            {retention.overdue > 0 && <p className="mt-1">{retention.overdue} {t('retentionOverdue')}</p>}
+            {retention.overdue === 0 && retention.due_within_24_hours > 0 && <p className="mt-1">{retention.due_within_24_hours} {t('retention24Hours')}</p>}
+            {retention.overdue === 0 && retention.due_within_24_hours === 0 && retention.due_within_7_days > 0 && <p className="mt-1">{retention.due_within_7_days} {t('retention7Days')}</p>}
             <p className="mt-1">{t('exportBeforeDelete')}</p>
             <button type="button" onClick={() => setTab('leads')} className="mt-2 rounded-full border border-amber-700 px-3 py-1.5 font-semibold">{t('goToLeads')}</button>
           </section>
@@ -322,7 +334,7 @@ export default function Dashboard({ token, initialBusiness, initialLeads, initia
         </nav>
 
         <div className="mt-5">
-          {tab === 'leads' && <LeadsPanel token={token} initial={initialLeads} />}
+          {tab === 'leads' && <LeadsPanel token={token} />}
           {tab === 'calendar' && <><GoogleCalendarPanel token={token} /><CalendarPanel token={token} biz={biz} /></>}
           {tab === 'waitlist' && <WaitlistPanel token={token} />}
           {tab === 'products' && <ProductsPanel token={token} />}
