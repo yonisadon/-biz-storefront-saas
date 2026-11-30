@@ -105,6 +105,101 @@ BEGIN
 END
 $push_schema$;
 
+-- Customer PII schema must provide encrypted storage and tenant-scoped blind indexes.
+DO $customer_pii_schema$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'leads' AND column_name = 'customer_name_encrypted'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'leads' AND column_name = 'customer_phone_encrypted'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'appointments' AND column_name = 'customer_phone_encrypted'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'waitlist_entries' AND column_name = 'customer_name_encrypted'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'waitlist_entries' AND column_name = 'customer_phone_encrypted'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'waitlist_entries' AND column_name = 'customer_phone_lookup_hash'
+  ) THEN
+    RAISE EXCEPTION 'customer PII ciphertext and waitlist blind-index columns are missing';
+  END IF;
+  IF to_regclass('public.lead_customer_search_grams') IS NULL
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_indexes
+        WHERE schemaname = 'public' AND indexname = 'idx_lead_customer_search_grams_lookup'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_indexes
+        WHERE schemaname = 'public' AND indexname = 'uq_waitlist_active_request_pii'
+     ) THEN
+    RAISE EXCEPTION 'customer PII blind-index tables/indexes are missing';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class
+     WHERE oid = 'public.lead_customer_search_grams'::regclass
+       AND relrowsecurity AND relforcerowsecurity
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_policies
+     WHERE schemaname = 'public' AND tablename = 'lead_customer_search_grams'
+       AND policyname = 'tenant_isolation'
+       AND roles::text[] @> ARRAY['app_runtime']::text[]
+  ) THEN
+    RAISE EXCEPTION 'CRM blind-index table must enforce tenant RLS for app_runtime';
+  END IF;
+  IF NOT has_table_privilege('app_runtime', 'public.lead_customer_search_grams', 'SELECT')
+     OR NOT has_table_privilege('app_runtime', 'public.lead_customer_search_grams', 'INSERT') THEN
+    RAISE EXCEPTION 'app_runtime CRM blind-index privileges are incomplete';
+  END IF;
+END
+$customer_pii_schema$;
+
+DO $customer_pii_rls$
+DECLARE
+  v_lead_one uuid;
+  v_lead_two uuid;
+BEGIN
+  INSERT INTO public.leads (tenant_id, customer_name, customer_phone)
+  VALUES ('00000000-0000-0000-0000-000000000101', NULL, NULL)
+  RETURNING id INTO v_lead_one;
+  INSERT INTO public.leads (tenant_id, customer_name, customer_phone)
+  VALUES ('00000000-0000-0000-0000-000000000102', NULL, NULL)
+  RETURNING id INTO v_lead_two;
+  INSERT INTO public.lead_customer_search_grams (tenant_id, lead_id, token)
+  VALUES
+    ('00000000-0000-0000-0000-000000000101', v_lead_one, repeat('a', 64)),
+    ('00000000-0000-0000-0000-000000000102', v_lead_two, repeat('b', 64));
+END
+$customer_pii_rls$;
+
+BEGIN;
+SET ROLE app_runtime;
+SELECT set_config('app.current_tenant', '00000000-0000-0000-0000-000000000101', true);
+DO $customer_pii_tenant_check$
+BEGIN
+  IF (SELECT count(*) FROM public.lead_customer_search_grams) <> 1 THEN
+    RAISE EXCEPTION 'CRM search index must expose only the current tenant rows';
+  END IF;
+  BEGIN
+    INSERT INTO public.lead_customer_search_grams (tenant_id, lead_id, token)
+    VALUES (
+      '00000000-0000-0000-0000-000000000102',
+      (SELECT id FROM public.leads WHERE tenant_id = '00000000-0000-0000-0000-000000000102' LIMIT 1),
+      repeat('c', 64)
+    );
+    RAISE EXCEPTION 'cross-tenant CRM blind-index write unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END
+$customer_pii_tenant_check$;
+ROLLBACK;
+
 -- A pending deletion keeps the storage key durable until the object is removed.
 DO $media_deletion$
 DECLARE
