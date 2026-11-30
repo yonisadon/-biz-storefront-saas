@@ -15,7 +15,7 @@ export default function PlatformLegalBackLink() {
     const requested = params.get('returnTo') ?? '';
     const safeInternalPath = requested.startsWith('/')
       && !requested.startsWith('//')
-      && !requested.includes('\\\\')
+      && !requested.includes('\\')
       && !requested.startsWith('/platform-legal');
 
     if (safeInternalPath) {
