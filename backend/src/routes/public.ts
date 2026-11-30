@@ -14,6 +14,7 @@ import { processGoogleCalendarJobs } from '../googleCalendarService';
 import { hashPushCapability, isSupportedPushEndpoint, type BrowserPushSubscription } from '../pushCrypto';
 import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability, savePushSubscription } from '../pushService';
 import { publicWaitlistRoutes } from './waitlist';
+import { customerLeadSearchTokens, encryptCustomerPii } from '../customerPiiCrypto';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -611,12 +612,14 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           let leadId: string | null = null;
           if (shouldCreateLead) {
             const lead = await db.query(
-              `INSERT INTO leads (tenant_id, customer_name, customer_phone, customer_email, message,
+              `INSERT INTO leads (tenant_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted, customer_email, message,
                                   submission_channel, status, estimated_total_agorot, metadata, idempotency_key)
-               VALUES (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::uuid)
+               VALUES (app.current_tenant_id(), NULL, NULL, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::uuid)
                ON CONFLICT DO NOTHING
                RETURNING id`,
-              [body.customer_name ?? null, body.customer_phone ?? null, body.customer_email ?? null,
+              [encryptCustomerPii(req.tenantId, 'leads', 'customer_name', body.customer_name ?? null),
+               encryptCustomerPii(req.tenantId, 'leads', 'customer_phone', body.customer_phone ?? null),
+               body.customer_email ?? null,
                body.message ?? null, body.route === 'whatsapp' ? 'whatsapp' : 'site', status, estimated,
                JSON.stringify({
                  domain,
@@ -657,6 +660,13 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               };
             }
             leadId = lead.rows[0].id as string;
+            const leadTokens = customerLeadSearchTokens(req.tenantId, body.customer_name ?? null, body.customer_phone ?? null);
+            if (leadTokens.length) {
+              await db.query(
+                'INSERT INTO lead_customer_search_grams (tenant_id, lead_id, token) SELECT app.current_tenant_id(), $1, token FROM unnest($2::text[]) AS token ON CONFLICT DO NOTHING',
+                [leadId, leadTokens],
+              );
+            }
             if (found.length) {
               await db.query(
                 `INSERT INTO lead_items (tenant_id, lead_id, product_id, item_name, unit_price_agorot, quantity)
@@ -674,16 +684,16 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             try {
               const inserted = await db.query(
                 `INSERT INTO appointments
-                   (tenant_id, lead_id, service_id, service_name, customer_phone, start_at, end_at, source, status, idempotency_key)
+                   (tenant_id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, idempotency_key)
                  VALUES
-                   (app.current_tenant_id(), $1, $2, $3, $4,
+                   (app.current_tenant_id(), $1, $2, $3, NULL, $4,
                     ($5::timestamp AT TIME ZONE $6),
                     (($5::timestamp AT TIME ZONE $6) + ($7::int * interval '1 minute')),
                     'website', 'reserved', $8::uuid)
                  ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                  RETURNING id`,
                 [leadId, found.length === 1 ? found[0].id : null,
-                 found.map((item) => item.name).join(' + '), body.customer_phone,
+                 found.map((item) => item.name).join(' + '), encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', body.customer_phone),
                  body.appointment_at, biz.timezone, serviceDurationMinutes, body.idempotency_key],
               );
               if (inserted.rows[0]) {
