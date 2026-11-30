@@ -57,9 +57,8 @@ This is the completed targeted repository scan for the current branch. Confirmed
 
 Use authenticated encryption with AES-256-GCM through Node's maintained built-in crypto implementation (or an already-approved maintained wrapper; do not implement primitives manually).
 
-Each encrypted value must have:
-- format/version identifier;
-- key identifier/version;
+Each encrypted value currently has:
+- format/version identifier (`btime-pii:v1:`);
 - fresh cryptographically random 96-bit nonce;
 - authentication tag;
 - ciphertext.
@@ -82,7 +81,7 @@ Use separate, independently generated keys:
 
 Do not reuse existing Push, management-token, or Google Calendar keys. Keys must not be committed to Git or stored in tenant databases. For the initial deployment, use Railway's protected secret/environment-variable facility only after confirming it is configured as a secret and is available to every backend instance and migration runner that needs it. A dedicated external KMS/secret manager is a future hardening option, not a prerequisite for the first implementation.
 
-Include key IDs in ciphertext metadata and define a tested rotation procedure before production use. Missing keys must fail closed for encrypted values; never silently return ciphertext as customer data.
+The initial implementation uses one stable encryption key for the v1 envelope; key IDs and automated rotation are not implemented in this phase. Treat the configured key as long-lived: do not rotate it by simply replacing the Railway variable. A future rotation must be a separate planned migration that can decrypt with the old key, re-encrypt with the new key, and rebuild HMAC indexes if their key changes. Missing keys must fail closed for encrypted values; never silently return ciphertext as customer data.
 
 ### 3.3 Legacy compatibility and new writes
 
@@ -126,9 +125,9 @@ Use a separate phone blind index:
 Prefer additive, reversible migrations:
 1. Migration `tenant-024-customer-pii-encryption.sql` adds ciphertext-capable columns, a CRM gram-index table, a waitlist phone HMAC column, and an HMAC-backed unique index without dropping existing plaintext columns.
 2. Add the new exact-phone and CRM-search indexes/tables.
-3. Deploy dual-compatible backend logic: read legacy plaintext or recognized ciphertext; write new values encrypted and maintain indexes transactionally.
-4. Run `backend/scripts/backfill-customer-pii-indexes.ts` after all backend instances use the new code. It backfills only derived CRM HMAC grams and waitlist exact-phone HMACs; it does not encrypt, alter, or delete existing plaintext values. It is safe to rerun.
-5. Validate index coverage and duplicate conflicts before enabling the new uniqueness constraint.
+3. Deploy dual-compatible backend logic only after both secrets and migration 024 are ready: read legacy plaintext or recognized ciphertext; write new values encrypted and maintain indexes transactionally.
+4. Run `backend/scripts/backfill-customer-pii-indexes.ts` after all backend instances use the new code. It backfills only derived CRM HMAC grams and waitlist exact-phone HMACs; it does not encrypt, alter, or delete existing plaintext values. It is safe to rerun. It also verifies coverage and stops before commit if it detects invalid phone data or duplicate active waitlist requests that would collide under normalized phone hashing.
+5. Confirm the script reports successful coverage and rerun it once to verify idempotence.
 6. Switch reads/writes to the new representation only after compatibility checks pass.
 7. Keep rollback possible until the new paths are proven in production. Do not drop legacy columns in the same release.
 8. Any later removal of plaintext columns requires a separate explicit review/approval and a verified backup/restore plan.
@@ -149,16 +148,7 @@ The current app provisions/migrates tenant databases individually. The migration
 
 ## 7. Key rotation and recovery
 
-Before production rollout, document and test:
-- how to generate keys securely;
-- how to deploy a new key ID while retaining old decryption keys temporarily;
-- how new writes switch to the new key;
-- how/when encrypted records are re-encrypted;
-- how blind indexes are regenerated when the HMAC key changes;
-- how backups made before rotation can be restored;
-- how to respond to a suspected key compromise.
-
-A HMAC key rotation requires rebuilding affected blind indexes; it is not just changing an environment variable. Never remove an old encryption key while data or retained backups still depend on it.
+Key rotation is intentionally not part of the initial rollout. Until a dedicated rotation implementation is delivered, do not replace either key in Railway. If a key is suspected compromised or needs rotation, stop and plan a separate controlled re-encryption/index-rebuild release; changing an environment variable alone would make existing encrypted values unreadable or indexed values unsearchable. Keep a protected recovery copy of both initial keys, and ensure the backup is accessible only to the authorized system owner.
 
 ## 8. Test plan / acceptance criteria
 
@@ -215,10 +205,10 @@ Implemented in the current unmerged branch:
 - Additive tenant migration 024 and a tenant-scoped, rerunnable blind-index backfill script.
 
 Still required before production:
-1. Add both 32-byte secrets to Railway's protected backend environment. Do not reuse the Push, management-token, or Google Calendar keys. Code fails closed for encrypted writes if the required key is missing.
-2. Run the tenant migration through the existing controlled tenant migration process; do not run it against production without explicit approval.
-3. Deploy the backend code only after migration and secrets are ready.
-4. Run `npm run backfill-customer-pii-indexes` after all backend instances run the new version. Verify processed counts and rerun once to confirm idempotence.
+1. Add both 32-byte secrets to Railway's protected backend environment. Do not reuse the Push, management-token, or Google Calendar keys. The app can start without the pair configured, but encrypted writes and CRM search require both; the two variables must be set together before the new version is deployed.
+2. Apply tenant migration 024 through the existing controlled tenant migration process. It is additive and retains legacy plaintext columns. Do not run it against production without explicit approval.
+3. Deploy the backend code only after migration and secrets are ready. New writes immediately maintain encrypted values and indexes; old unindexed leads remain candidates for CRM search, and old waitlist rows are checked through normalized legacy-phone comparison while the backfill is pending.
+4. Run `npm run backfill-customer-pii-indexes` after all backend instances run the new version. Verify processed counts and coverage; the script refuses to commit if active waitlist duplicates collide under normalized phone hashing. Rerun once to confirm idempotence.
 5. Run backend tests/build, tenant migration smoke tests, and end-to-end booking/CRM/waitlist regression tests. Confirm 1-character, 2-character, and longer CRM searches, pagination/counts, and legacy records.
 6. Review residual plaintext in backups and out-of-scope free-text fields. Do not drop legacy plaintext columns or bulk-encrypt old rows in this phase.
 7. No merge, production migration, or deployment without the user's explicit approval.
