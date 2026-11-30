@@ -131,9 +131,40 @@ async function updateDelivery(
   });
 }
 
-async function finishEvent(tenantId: string, eventId: string): Promise<void> {
+export async function cleanupDeletedAppointmentPushTargets(tenantId: string, appointmentId: string): Promise<void> {
   await withTenant(tenantId, async (db) => {
+    const appointmentExists = await db.query(
+      "SELECT EXISTS (SELECT 1 FROM public.appointments WHERE id = $1) AS found",
+      [appointmentId],
+    );
+    if (appointmentExists.rows[0]?.found === true) return;
+
+    const workPending = await db.query(
+      "SELECT EXISTS (SELECT 1 FROM public.push_outbox o WHERE o.tenant_id = app.current_tenant_id() " +
+      "AND o.target_type = 'appointment' AND o.target_id = $1 AND (" +
+      "o.status IN ('pending', 'processing') OR EXISTS (" +
+      "SELECT 1 FROM public.push_deliveries d WHERE d.tenant_id = o.tenant_id AND d.outbox_id = o.id " +
+      "AND d.status IN ('pending', 'processing')))) AS found",
+      [appointmentId],
+    );
+    if (workPending.rows[0]?.found === true) return;
+
     await db.query(
+      "DELETE FROM public.push_subscription_targets WHERE tenant_id = app.current_tenant_id() " +
+      "AND target_type = 'appointment' AND target_id = $1",
+      [appointmentId],
+    );
+    await db.query(
+      "DELETE FROM public.push_target_link_capabilities WHERE tenant_id = app.current_tenant_id() " +
+      "AND target_type = 'appointment' AND target_id = $1",
+      [appointmentId],
+    );
+  });
+}
+
+async function finishEvent(tenantId: string, eventId: string): Promise<void> {
+  const finished = await withTenant(tenantId, async (db) => {
+    const result = await db.query(
       "UPDATE public.push_outbox e SET " +
       "status = CASE WHEN EXISTS (SELECT 1 FROM public.push_deliveries d WHERE d.tenant_id = e.tenant_id " +
       "AND d.outbox_id = e.id AND d.status IN ('pending', 'processing')) THEN 'pending' ELSE 'done' END, " +
@@ -141,10 +172,17 @@ async function finishEvent(tenantId: string, eventId: string): Promise<void> {
       "WHERE d.tenant_id = e.tenant_id AND d.outbox_id = e.id AND d.status IN ('pending', 'processing')), now()), " +
       "locked_until = NULL, processed_at = CASE WHEN EXISTS (SELECT 1 FROM public.push_deliveries d " +
       "WHERE d.tenant_id = e.tenant_id AND d.outbox_id = e.id AND d.status IN ('pending', 'processing')) " +
-      "THEN NULL ELSE now() END WHERE e.id = $1",
+      "THEN NULL ELSE now() END WHERE e.id = $1 RETURNING target_type, target_id, status",
       [eventId],
     );
+    return result.rows[0] as { target_type: string; target_id: string; status: string } | undefined;
   });
+  // A deferred retry may finish after the appointment row has already been
+  // hard-deleted. Remove its orphaned routing link only after every related
+  // outbox event and delivery has reached a terminal state.
+  if (finished?.target_type === 'appointment' && finished.status === 'done') {
+    await cleanupDeletedAppointmentPushTargets(tenantId, finished.target_id);
+  }
 }
 
 export async function processPushOutboxEvent(tenantId: string, eventId: string): Promise<void> {

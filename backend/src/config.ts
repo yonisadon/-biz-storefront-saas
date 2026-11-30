@@ -26,6 +26,9 @@ const Env = z.object({
   WEB_PUSH_VAPID_SUBJECT: z.string().optional(),
   PUSH_SUBSCRIPTION_ENCRYPTION_KEY: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
   PUSH_CAPABILITY_HMAC_KEY: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
+  // Independent keys for end-customer names/phone encryption and blind indexes.
+  CUSTOMER_PII_ENCRYPTION_KEY: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
+  CUSTOMER_PII_SEARCH_HMAC_KEY: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
 
   // שדות חדשים שהתווספו לניהול תמונות ואחסון:
   STORAGE_DRIVER: z.enum(['s3', 'local']).default('local'),
@@ -36,6 +39,12 @@ const Env = z.object({
   S3_ACCESS_KEY_ID: z.string().optional().or(z.literal('')),
   S3_SECRET_ACCESS_KEY: z.string().optional().or(z.literal('')),
   S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true'),
+}).superRefine((value, ctx) => {
+  const encryptionConfigured = Boolean(value.CUSTOMER_PII_ENCRYPTION_KEY);
+  const searchConfigured = Boolean(value.CUSTOMER_PII_SEARCH_HMAC_KEY);
+  if (encryptionConfigured !== searchConfigured) {
+    ctx.addIssue({ code: 'custom', path: ['CUSTOMER_PII_SEARCH_HMAC_KEY'], message: 'Customer PII encryption and search keys must be configured together.' });
+  }
 });
 
 export const env = Env.parse(process.env);

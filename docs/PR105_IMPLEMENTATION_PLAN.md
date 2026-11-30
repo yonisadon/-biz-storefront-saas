@@ -221,8 +221,12 @@
 7. אם אין recipients, האירוע נסגר ללא שליחה. אם אין הגדרת VAPID אך קיימים recipients, האירוע נשאר pending עד ניסיון recovery נוסף.
 8. אם DB אינו זמין ולא ניתן לבצע COMMIT, אין להחזיר הצלחה לפעולה העסקית.
 
-### Retention פתוח להחלטה
-- כרגע לא נמחקים אוטומטית אירועי outbox/deliveries שהסתיימו, capabilities שפגו או subscriptions לא פעילות. יש להחליט על תקופת שמירה לפני הוספת cleanup אוטומטי; לא נקבעה תקופה שרירותית ולא שונתה מדיניות CRM.
+### Retention וניקוי קישורי Push
+- `cleanup-expired-crm.ts` קורא את תקופות השמירה מ-`public.platform_retention_policies`; אין תקופת ניקוי נפרדת או מקודדת לקישורי Push.
+- כאשר תור או בקשת המתנה מגיעים לזכאות למחיקה לפי מדיניות ה-Retention של הרשומה, קישורי `push_subscription_targets` ויכולות `push_target_link_capabilities` נמחקים יחד עם הרשומה — רק לאחר שאין אירוע outbox או delivery במצב `pending`/`processing`.
+- במחיקה ידנית לצמיתות של תור, הקישור למכשיר נמחק מיד אם אין אירוע/מסירה שעדיין בטיפול. אם הודעת הביטול עדיין ממתינה או דורשת ניסיון חוזר, הקישור נשמר עד שאירועי התור מגיעים למצב סופי, ואז נמחק אוטומטית.
+- `push_device_consents` וה-`push_subscriptions` אינם נמחקים כחלק מניקוי קישור לתור; ההסכמה הכללית של המכשיר לעסק נשארת בתוקף עד שהלקוח מבטל אותה.
+- היסטוריית אירועי Push שהושלמו נשמרת בנפרד לפי מדיניות `push:completed` של האדמין (ברירת המחדל המתועדת היא 30 ימים).
 
 ### Delivery guarantee — מגבלה ידועה
 מפתח UNIQUE (tenant_id, outbox_id, subscription_id) ו-leases מונעים יצירת delivery כפולה ומצמצמים כפילויות בזמן concurrency. עם זאת, אם ספק Push קיבל את ההודעה והתהליך נפל לפני עדכון status='sent' ב-DB, recovery עלול לשלוח שוב. ספקי Push סטנדרטיים אינם מספקים idempotency key כללי; לכן ההבטחה היא at-least-once עם חלון קטן לכפילות, ולא exactly-once.

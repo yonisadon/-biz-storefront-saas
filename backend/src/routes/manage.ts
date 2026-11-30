@@ -13,6 +13,7 @@ import { manageWaitlistRoutes } from './waitlist';
 import { googleCalendarManageRoutes } from './googleCalendar';
 import { hashPushCapability, isSupportedPushEndpoint, type BrowserPushSubscription } from '../pushCrypto';
 import { savePushSubscription } from '../pushService';
+import { customerLeadQueryTokens, decryptCustomerPii, normalizeCustomerSearchText } from '../customerPiiCrypto';
 
 export const manageRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('preHandler', resolveByToken);
@@ -287,9 +288,40 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   app.get('/leads', async (req) => {
     const q = LeadListQuery.parse(req.query);
     return withTenant(req.tenantId, async (db) => {
+      const search = normalizeCustomerSearchText(q.search || '');
+      let candidateIds: string[] | null = null;
+      if (search) {
+        const tokens = customerLeadQueryTokens(req.tenantId, search);
+        if (!tokens.length) candidateIds = [];
+        else {
+          const candidates = await db.query(
+            `SELECT lead_id
+               FROM (
+                 SELECT lead_id
+                   FROM lead_customer_search_grams
+                  WHERE tenant_id = app.current_tenant_id() AND token = ANY($1::text[])
+                  GROUP BY lead_id
+                 HAVING count(DISTINCT token) = $2
+                 UNION
+                 SELECT l.id AS lead_id
+                   FROM leads l
+                  WHERE NOT EXISTS (
+                    SELECT 1 FROM lead_customer_search_grams g
+                     WHERE g.tenant_id = l.tenant_id AND g.lead_id = l.id
+                  )
+               ) candidates`,
+            [tokens, tokens.length],
+          );
+          candidateIds = candidates.rows.map((row) => row.lead_id as string);
+        }
+        if (!candidateIds.length) return { total: 0, limit: q.limit, offset: q.offset, leads: [] };
+      }
+
       const { rows } = await db.query(
-        `SELECT l.id, l.customer_name, l.customer_phone, l.customer_email, l.message,
-                l.submission_channel, l.status, l.estimated_total_agorot, l.metadata, l.created_at,
+        `SELECT l.id, l.customer_name AS customer_name_legacy, l.customer_phone AS customer_phone_legacy,
+                l.customer_name_encrypted, l.customer_phone_encrypted,
+                l.customer_email, l.message, l.submission_channel, l.status,
+                l.estimated_total_agorot, l.metadata, l.created_at,
                 COALESCE((
                   SELECT json_agg(json_build_object(
                            'name', i.item_name,
@@ -304,15 +336,25 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
                 count(*) OVER() AS total
            FROM leads l
           WHERE ($1::text IS NULL OR l.status = $1)
-            AND ($2::text IS NULL OR position(lower($2) in lower(coalesce(l.customer_name, '') || ' ' || coalesce(l.customer_phone, ''))) > 0)
+            AND ($2::uuid[] IS NULL OR l.id = ANY($2::uuid[]))
           ORDER BY l.created_at DESC, l.id DESC
-          LIMIT $3 OFFSET $4`,
-        [q.status ?? null, q.search || null, q.limit, q.offset],
+          LIMIT CASE WHEN $2::uuid[] IS NULL THEN $3 ELSE NULL END
+         OFFSET CASE WHEN $2::uuid[] IS NULL THEN $4 ELSE 0 END`,
+        [q.status ?? null, candidateIds, q.limit, q.offset],
       );
-      const total = rows[0] ? Number(rows[0].total) : 0;
+      const totalCandidates = rows[0] ? Number(rows[0].total) : 0;
+      const decrypted = rows.map(({ customer_name_legacy, customer_phone_legacy, customer_name_encrypted, customer_phone_encrypted, total: _total, ...lead }) => ({
+        ...lead,
+        customer_name: decryptCustomerPii(req.tenantId, 'leads', 'customer_name', customer_name_encrypted, customer_name_legacy),
+        customer_phone: decryptCustomerPii(req.tenantId, 'leads', 'customer_phone', customer_phone_encrypted, customer_phone_legacy),
+      }));
+      const filtered = search
+        ? decrypted.filter((lead) => normalizeCustomerSearchText((lead.customer_name ?? '') + ' ' + (lead.customer_phone ?? '')).includes(search))
+        : decrypted;
+      const total = search ? filtered.length : totalCandidates;
       return {
         total, limit: q.limit, offset: q.offset,
-        leads: rows.map(({ total: _t, ...lead }) => lead),
+        leads: search ? filtered.slice(q.offset, q.offset + q.limit) : filtered,
       };
     });
   });

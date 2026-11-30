@@ -5,7 +5,8 @@ import { HttpError } from '../errors';
 import { normalizeILPhone } from '../util';
 import { validateAppointmentSelection, validateCalendarDateRange } from '../appointmentRules';
 import { processGoogleCalendarJobs } from '../googleCalendarService';
-import { dispatchPushEventAfterCommit, enqueuePushEvent } from '../pushService';
+import { cleanupDeletedAppointmentPushTargets, dispatchPushEventAfterCommit, enqueuePushEvent } from '../pushService';
+import { decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/);
@@ -76,7 +77,8 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       const biz = (await db.query('SELECT timezone FROM businesses WHERE id = app.current_tenant_id()')).rows[0];
       if (!biz) throw new HttpError(404, 'not_found');
       const appointments = (await db.query(
-        `SELECT a.id, a.lead_id, a.service_id, a.service_name, a.customer_phone,
+        `SELECT a.id, a.lead_id, a.service_id, a.service_name, a.customer_phone AS customer_phone_legacy,
+                a.customer_phone_encrypted,
                 to_char(a.start_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
                 to_char(a.end_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS end_at,
                 a.source, a.status, a.created_at
@@ -97,7 +99,11 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           ORDER BY start_at`,
         [from, to, biz.timezone],
       )).rows;
-      return { date: from, from, to, timezone: biz.timezone, appointments, blocks };
+      const decryptedAppointments = appointments.map(({ customer_phone_legacy, customer_phone_encrypted, ...appointment }) => ({
+        ...appointment,
+        customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, customer_phone_legacy),
+      }));
+      return { date: from, from, to, timezone: biz.timezone, appointments: decryptedAppointments, blocks };
     });
   });
 
@@ -118,17 +124,19 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         if (!service || service.kind !== 'service') throw new HttpError(400, 'invalid_service');
         const duration = service.appointment_duration_minutes ?? 30;
         validateSlot({ startAt: input.start_at, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone });
-        return (await db.query(
+        const appointment = (await db.query(
           `INSERT INTO appointments
-             (tenant_id, service_id, service_name, customer_phone, start_at, end_at, source, status)
+             (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status)
            VALUES
-             (app.current_tenant_id(), $1, $2, $3,
+             (app.current_tenant_id(), $1, $2, NULL, $3,
               ($4::timestamp AT TIME ZONE $5),
               (($4::timestamp AT TIME ZONE $5) + ($6::int * interval '1 minute')),
               'manual', 'reserved')
-           RETURNING id, service_id, service_name, customer_phone, start_at, end_at, source, status`,
-          [service.id, service.name, input.customer_phone, input.start_at, biz.timezone, duration],
+           RETURNING id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status`,
+          [service.id, service.name, encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', input.customer_phone), input.start_at, biz.timezone, duration],
         )).rows[0];
+        const { customer_phone_encrypted, ...safeAppointment } = appointment;
+        return { ...safeAppointment, customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, appointment.customer_phone) };
       });
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment create failed'));
       return reply.code(201).send(appointment);
@@ -153,7 +161,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0] : null;
         if ((!service || service.kind !== 'service') && patch.status === 'cancelled' && !patch.service_id && !patch.start_at) {
           const cancelled = await db.query(
-            "UPDATE appointments SET status = 'cancelled', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, lead_id, service_id, service_name, customer_phone, start_at, end_at, source, status",
+            "UPDATE appointments SET status = 'cancelled', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status",
             [id],
           );
           let pushEventId: string | null = null;
@@ -174,7 +182,15 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               });
             }
           }
-          return { appointment: cancelled.rows[0] ?? current, push_event_id: pushEventId };
+          const cancelledAppointment = cancelled.rows[0] ?? current;
+          const { customer_phone_encrypted, ...safeCancelledAppointment } = cancelledAppointment;
+          return {
+            appointment: {
+              ...safeCancelledAppointment,
+              customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, cancelledAppointment.customer_phone),
+            },
+            push_event_id: pushEventId,
+          };
         }
         const isMultiServiceAppointment = !service && current.service_id === null && !patch.service_id;
         if ((!service || service.kind !== 'service') && !isMultiServiceAppointment) throw new HttpError(400, 'invalid_service');
@@ -186,24 +202,58 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const duration = service?.appointment_duration_minutes ?? (isMultiServiceAppointment ? preservedDuration : 30);
         const serviceName = service?.name ?? current.service_name;
         const status = patch.status ?? current.status;
-        if (status === 'reserved') validateSlot({
-          startAt, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone,
-        });
+        if (status === 'reserved') {
+          validateSlot({
+            startAt, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone,
+          });
+        }
+
+        // Restoring a cancelled appointment must respect time blocks created
+        // after the original booking. Serialize with block creation and public
+        // booking so the block check cannot race with a new reservation.
+        const restoring = current.status === 'cancelled' && status === 'reserved';
+        if (restoring) {
+          await db.query(
+            "SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))",
+          );
+          const blocked = await db.query(
+            `SELECT EXISTS (
+               SELECT 1
+                 FROM appointment_blocks
+                WHERE tstzrange(start_at, end_at, '[)') &&
+                      tstzrange(
+                        ($1::timestamp AT TIME ZONE $3),
+                        (($1::timestamp AT TIME ZONE $3) + ($2::int * interval '1 minute')),
+                        '[)'
+                      )
+             ) AS blocked`,
+            [startAt, duration, biz.timezone],
+          );
+          if (blocked.rows[0]?.blocked) throw new HttpError(409, 'appointment_blocked');
+        }
         const oldStartAt = (await db.query(
           'SELECT to_char($1::timestamptz AT TIME ZONE $2, \'YYYY-MM-DD"T"HH24:MI\') AS value',
           [current.start_at, biz.timezone],
         )).rows[0].value as string;
-        const nextPhone = patch.customer_phone ?? current.customer_phone;
+        const phoneWasPatched = patch.customer_phone !== undefined;
+        const currentPhone = phoneWasPatched
+          ? decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone)
+          : null;
+        const nextPhone = phoneWasPatched ? patch.customer_phone! : currentPhone;
+        const nextLegacyPhone = phoneWasPatched ? null : current.customer_phone;
+        const nextEncryptedPhone = phoneWasPatched
+          ? encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', nextPhone)
+          : current.customer_phone_encrypted ?? null;
         const nextServiceId = service?.id ?? null;
         const changed = nextServiceId !== current.service_id || serviceName !== current.service_name ||
-          nextPhone !== current.customer_phone || startAt !== oldStartAt || status !== current.status;
+          (phoneWasPatched && nextPhone !== currentPhone) || startAt !== oldStartAt || status !== current.status;
         const updated = await db.query(
-          'UPDATE appointments SET service_id = $1, service_name = $2, customer_phone = $3, status_changed_at = CASE WHEN status IS DISTINCT FROM $7 THEN now() ELSE status_changed_at END, ' +
-          'start_at = ($4::timestamp AT TIME ZONE $5), ' +
-          'end_at = (($4::timestamp AT TIME ZONE $5) + ($6::int * interval \'1 minute\')), ' +
-          'status = $7 WHERE id = $8 ' +
-          'RETURNING id, lead_id, service_id, service_name, customer_phone, start_at, end_at, source, status',
-          [nextServiceId, serviceName, nextPhone, startAt, biz.timezone, duration, status, id],
+          'UPDATE appointments SET service_id = $1, service_name = $2, customer_phone = $3, customer_phone_encrypted = $4, status_changed_at = CASE WHEN status IS DISTINCT FROM $8 THEN now() ELSE status_changed_at END, ' +
+          'start_at = ($5::timestamp AT TIME ZONE $6), ' +
+          'end_at = (($5::timestamp AT TIME ZONE $6) + ($7::int * interval \'1 minute\')), ' +
+          'status = $8 WHERE id = $9 ' +
+          'RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status',
+          [nextServiceId, serviceName, nextLegacyPhone, nextEncryptedPhone, startAt, biz.timezone, duration, status, id],
         );
         let pushEventId: string | null = null;
         const shouldNotifyCustomer = changed && (current.status !== 'cancelled' || status !== 'cancelled');
@@ -230,7 +280,15 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             });
           }
         }
-        return { appointment: updated.rows[0], push_event_id: pushEventId };
+        const updatedAppointment = updated.rows[0];
+        const { customer_phone_encrypted, ...safeAppointment } = updatedAppointment;
+        return {
+          appointment: {
+            ...safeAppointment,
+            customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, updatedAppointment.customer_phone),
+          },
+          push_event_id: pushEventId,
+        };
       });
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment update failed'));
       const response = updateResult as { appointment: Record<string, unknown>; push_event_id: string | null };
@@ -275,6 +333,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
     });
     void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment delete failed'));
     if (result.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, result.push_event_id, req.log);
+    // A hard-deleted appointment no longer needs a device-target link. Keep it
+    // only while an associated Push event/delivery is still pending or processing.
+    await cleanupDeletedAppointmentPushTargets(req.tenantId, id);
     return reply.code(204).send();
   });
 

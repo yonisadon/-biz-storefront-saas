@@ -187,6 +187,8 @@ CREATE TABLE IF NOT EXISTS public.leads (
   tenant_id               uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
   customer_name           text CHECK (customer_name IS NULL OR length(btrim(customer_name)) > 0),
   customer_phone          app.il_phone,
+  customer_name_encrypted text,
+  customer_phone_encrypted text,
   customer_email          text CHECK (customer_email IS NULL
                                       OR customer_email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'),
   message                 text,
@@ -199,8 +201,21 @@ CREATE TABLE IF NOT EXISTS public.leads (
   idempotency_key         uuid,
   created_at              timestamptz NOT NULL DEFAULT now(),
   updated_at              timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (tenant_id, id)
+  UNIQUE (tenant_id, id),
+  CONSTRAINT leads_customer_name_storage_exclusive CHECK (customer_name IS NULL OR customer_name_encrypted IS NULL),
+  CONSTRAINT leads_customer_phone_storage_exclusive CHECK (customer_phone IS NULL OR customer_phone_encrypted IS NULL)
 );
+
+-- CRM substring-search blind index; tokens are tenant-scoped keyed HMAC values.
+CREATE TABLE IF NOT EXISTS public.lead_customer_search_grams (
+  tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+  lead_id uuid NOT NULL,
+  token text NOT NULL CHECK (token ~ '^[a-f0-9]{64}$'),
+  PRIMARY KEY (tenant_id, lead_id, token),
+  FOREIGN KEY (tenant_id, lead_id) REFERENCES public.leads(tenant_id, id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_lead_customer_search_grams_lookup
+  ON public.lead_customer_search_grams (tenant_id, token, lead_id);
 
 -- 3.6 Selected products/services + quantities (snapshot of name/price at submit time)
 CREATE TABLE IF NOT EXISTS public.lead_items (
@@ -228,7 +243,8 @@ CREATE TABLE IF NOT EXISTS public.appointments (
   idempotency_key uuid,
   service_id     uuid,
   service_name   text NOT NULL CHECK (length(btrim(service_name)) > 0),
-  customer_phone app.il_phone NOT NULL,
+  customer_phone app.il_phone,
+  customer_phone_encrypted text,
   start_at       timestamptz NOT NULL,
   end_at         timestamptz NOT NULL,
   source          text NOT NULL CHECK (source IN ('website', 'manual')),
@@ -236,6 +252,7 @@ CREATE TABLE IF NOT EXISTS public.appointments (
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
   CHECK (end_at > start_at),
+  CONSTRAINT appointments_customer_phone_storage_present CHECK ((customer_phone IS NOT NULL) <> (customer_phone_encrypted IS NOT NULL)),
   UNIQUE (tenant_id, id),
   UNIQUE (tenant_id, lead_id),
   FOREIGN KEY (tenant_id, lead_id)
@@ -489,6 +506,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.push_booking_capabilities,
   public.push_consents,
   public.push_device_consents,
+  public.lead_customer_search_grams,
   public.push_outbox,
   public.push_deliveries
 TO app_runtime;
@@ -503,7 +521,7 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['products','leads','lead_items','lead_notes',
                            'media_assets','product_images','portfolio_images','appointments','appointment_blocks',
                            'push_settings','push_subscriptions','push_booking_capabilities',
-                           'push_consents','push_device_consents','push_outbox','push_deliveries']
+                           'push_consents','push_device_consents','lead_customer_search_grams','push_outbox','push_deliveries']
   LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE public.%I FORCE  ROW LEVEL SECURITY', t);

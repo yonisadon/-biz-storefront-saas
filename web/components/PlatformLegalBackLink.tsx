@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
 export default function PlatformLegalBackLink() {
   const { t, language } = usePlatformLanguage();
@@ -41,16 +41,14 @@ export default function PlatformLegalBackLink() {
 
   return (
     <div dir={language === 'he' ? 'rtl' : 'ltr'} className="flex flex-wrap items-center justify-between gap-3">
-    <PlatformLanguageSwitcher />
-    <a
-      href="/login"
-      onClick={(event) => { event.preventDefault(); void goBack(); }}
-      aria-busy={loading}
-      className="text-sm font-semibold text-blue-700 underline"
-    >
-      {t('backToBtime')}
-    </a>
-    
+      <a
+        href="/login"
+        onClick={(event) => { event.preventDefault(); void goBack(); }}
+        aria-busy={loading}
+        className="text-sm font-semibold text-blue-700 underline"
+      >
+        {t('backToBtime')}
+      </a>
     </div>
   );
 }

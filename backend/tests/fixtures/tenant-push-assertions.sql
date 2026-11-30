@@ -105,6 +105,100 @@ BEGIN
 END
 $push_schema$;
 
+-- Customer PII schema must provide encrypted storage and tenant-scoped blind indexes.
+DO $customer_pii_schema$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'leads' AND column_name = 'customer_name_encrypted'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'leads' AND column_name = 'customer_phone_encrypted'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'appointments' AND column_name = 'customer_phone_encrypted'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'waitlist_entries' AND column_name = 'customer_name_encrypted'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'waitlist_entries' AND column_name = 'customer_phone_encrypted'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'waitlist_entries' AND column_name = 'customer_phone_lookup_hash'
+  ) THEN
+    RAISE EXCEPTION 'customer PII ciphertext and waitlist blind-index columns are missing';
+  END IF;
+  IF (SELECT is_nullable FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'appointments' AND column_name = 'customer_phone') <> 'YES'
+     OR (SELECT is_nullable FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'waitlist_entries' AND column_name = 'customer_phone') <> 'YES'
+     OR (SELECT is_nullable FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'waitlist_entries' AND column_name = 'customer_name') <> 'YES' THEN
+    RAISE EXCEPTION 'legacy plaintext columns must remain nullable for encrypted writes';
+  END IF;
+  IF to_regclass('public.lead_customer_search_grams') IS NULL
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_indexes
+        WHERE schemaname = 'public' AND indexname = 'idx_lead_customer_search_grams_lookup'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_indexes
+        WHERE schemaname = 'public' AND indexname = 'uq_waitlist_active_request_pii'
+     ) THEN
+    RAISE EXCEPTION 'customer PII blind-index tables/indexes are missing';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class
+     WHERE oid = 'public.lead_customer_search_grams'::regclass
+       AND relrowsecurity AND relforcerowsecurity
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_policies
+     WHERE schemaname = 'public' AND tablename = 'lead_customer_search_grams'
+       AND policyname = 'tenant_isolation'
+       AND roles::text[] @> ARRAY['app_runtime']::text[]
+  ) THEN
+    RAISE EXCEPTION 'CRM blind-index table must enforce tenant RLS for app_runtime';
+  END IF;
+  IF NOT has_table_privilege('app_runtime', 'public.lead_customer_search_grams', 'SELECT')
+     OR NOT has_table_privilege('app_runtime', 'public.lead_customer_search_grams', 'INSERT') THEN
+    RAISE EXCEPTION 'app_runtime CRM blind-index privileges are incomplete';
+  END IF;
+END
+$customer_pii_schema$;
+
+INSERT INTO public.leads (id, tenant_id, customer_name, customer_phone)
+VALUES
+  ('00000000-0000-0000-0000-000000000201', '00000000-0000-0000-0000-000000000101', NULL, NULL),
+  ('00000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-000000000102', NULL, NULL);
+INSERT INTO public.lead_customer_search_grams (tenant_id, lead_id, token)
+VALUES
+  ('00000000-0000-0000-0000-000000000101', '00000000-0000-0000-0000-000000000201', repeat('a', 64)),
+  ('00000000-0000-0000-0000-000000000102', '00000000-0000-0000-0000-000000000202', repeat('b', 64));
+
+BEGIN;
+SET ROLE app_runtime;
+SELECT set_config('app.current_tenant', '00000000-0000-0000-0000-000000000101', true);
+DO $customer_pii_tenant_check$
+BEGIN
+  IF (SELECT count(*) FROM public.lead_customer_search_grams) <> 1 THEN
+    RAISE EXCEPTION 'CRM search index must expose only the current tenant rows';
+  END IF;
+  BEGIN
+    INSERT INTO public.lead_customer_search_grams (tenant_id, lead_id, token)
+    VALUES (
+      '00000000-0000-0000-0000-000000000102',
+      '00000000-0000-0000-0000-000000000202',
+      repeat('c', 64)
+    );
+    RAISE EXCEPTION 'cross-tenant CRM blind-index write unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END
+$customer_pii_tenant_check$;
+ROLLBACK;
+
 -- A pending deletion keeps the storage key durable until the object is removed.
 DO $media_deletion$
 DECLARE
@@ -230,6 +324,33 @@ BEGIN
   END IF;
 END
 $push_bulk_deliveries$;
+
+-- The HMAC-backed waitlist index must preserve the old uniqueness dimensions.
+DO $customer_pii_waitlist_unique$
+DECLARE
+  v_service uuid := '00000000-0000-0000-0000-000000000301';
+BEGIN
+  INSERT INTO public.waitlist_entries
+    (id, tenant_id, customer_name, customer_phone, customer_phone_encrypted, customer_phone_lookup_hash,
+     service_ids, preferred_date, preferred_time, status)
+  VALUES
+    ('00000000-0000-0000-0000-000000000302',
+     '00000000-0000-0000-0000-000000000101', NULL, NULL, 'ciphertext', repeat('d', 64),
+     ARRAY[v_service], DATE '2026-12-01', NULL, 'waiting');
+  BEGIN
+    INSERT INTO public.waitlist_entries
+      (id, tenant_id, customer_name, customer_phone, customer_phone_encrypted, customer_phone_lookup_hash,
+       service_ids, preferred_date, preferred_time, status)
+    VALUES
+      ('00000000-0000-0000-0000-000000000303',
+       '00000000-0000-0000-0000-000000000101', NULL, NULL, 'ciphertext', repeat('d', 64),
+       ARRAY[v_service], DATE '2026-12-01', NULL, 'waiting');
+    RAISE EXCEPTION 'duplicate active waitlist request unexpectedly succeeded';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
+END
+$customer_pii_waitlist_unique$;
 
 -- Verify tenant-local visibility using the same setting contract as withTenant.
 BEGIN;
