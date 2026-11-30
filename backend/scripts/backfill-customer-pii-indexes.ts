@@ -25,7 +25,7 @@ function expectedDatabaseName(id: string): string {
 
 async function backfillTenant(tenant: Tenant): Promise<{ leads: number; waitlist: number }> {
   if (tenant.database_name !== expectedDatabaseName(tenant.tenant_id)) {
-    throw new Error('Unexpected tenant database mapping; refusing PII index backfill.');
+    throw new Error('Unexpected tenant database mapping; refusing customer contact index backfill.');
   }
   const db = new pg.Client({ connectionString: databaseUrl(tenant.database_name), ssl, connectionTimeoutMillis: 10000 });
   await db.connect();
@@ -39,7 +39,7 @@ async function backfillTenant(tenant: Tenant): Promise<{ leads: number; waitlist
       "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='waitlist_entries' AND column_name='customer_phone_lookup_hash') AS waitlist_hash",
     );
     if (!schema.rows[0]?.grams || !schema.rows[0]?.waitlist_hash) {
-      throw new Error('Tenant ' + tenant.database_name + ' is missing tenant-024 PII index schema; run tenant migrations first.');
+      throw new Error('Tenant ' + tenant.database_name + ' is missing tenant-024 customer PII index schema; run tenant migrations first.');
     }
 
     let lastLeadId: string | null = null;
@@ -53,17 +53,23 @@ async function backfillTenant(tenant: Tenant): Promise<{ leads: number; waitlist
         [lastLeadId],
       );
       if (!leads.rows.length) break;
+      const leadIds: string[] = [];
+      const tokens: string[] = [];
       for (const row of leads.rows) {
         const name = decryptCustomerPii(tenant.tenant_id, 'leads', 'customer_name', row.customer_name_encrypted, row.customer_name);
         const phone = decryptCustomerPii(tenant.tenant_id, 'leads', 'customer_phone', row.customer_phone_encrypted, row.customer_phone);
-        const tokens = customerLeadSearchTokens(tenant.tenant_id, name, phone);
-        if (tokens.length) {
-          await db.query(
-            'INSERT INTO public.lead_customer_search_grams (tenant_id, lead_id, token) SELECT app.current_tenant_id(), $1, token FROM unnest($2::text[]) AS token ON CONFLICT DO NOTHING',
-            [row.id, tokens],
-          );
+        for (const token of customerLeadSearchTokens(tenant.tenant_id, name, phone)) {
+          leadIds.push(row.id as string);
+          tokens.push(token);
         }
         leadCount++;
+      }
+      if (tokens.length) {
+        await db.query(
+          'INSERT INTO public.lead_customer_search_grams (tenant_id, lead_id, token) ' +
+          'SELECT app.current_tenant_id(), x.lead_id, x.token FROM unnest($1::uuid[], $2::text[]) AS x(lead_id, token) ON CONFLICT DO NOTHING',
+          [leadIds, tokens],
+        );
       }
       lastLeadId = leads.rows[leads.rows.length - 1].id as string;
     }
@@ -79,15 +85,25 @@ async function backfillTenant(tenant: Tenant): Promise<{ leads: number; waitlist
         [lastWaitlistId],
       );
       if (!entries.rows.length) break;
+      const ids: string[] = [];
+      const hashes: string[] = [];
       for (const row of entries.rows) {
         const phone = decryptCustomerPii(tenant.tenant_id, 'waitlist_entries', 'customer_phone', row.customer_phone_encrypted, row.customer_phone);
         if (phone) {
           const hash = customerPhoneLookupHash(tenant.tenant_id, phone);
           if (hash !== row.customer_phone_lookup_hash) {
-            await db.query('UPDATE public.waitlist_entries SET customer_phone_lookup_hash = $1 WHERE id = $2', [hash, row.id]);
+            ids.push(row.id as string);
+            hashes.push(hash);
           }
         }
         waitlistCount++;
+      }
+      if (ids.length) {
+        await db.query(
+          'UPDATE public.waitlist_entries w SET customer_phone_lookup_hash = x.hash ' +
+          'FROM unnest($1::uuid[], $2::text[]) AS x(id, hash) WHERE w.id = x.id',
+          [ids, hashes],
+        );
       }
       lastWaitlistId = entries.rows[entries.rows.length - 1].id as string;
     }
@@ -115,16 +131,16 @@ async function main() {
       const counts = await backfillTenant(tenant);
       totalLeads += counts.leads;
       totalWaitlist += counts.waitlist;
-      console.log('PII blind-index backfill completed for ' + tenant.database_name +
+      console.log('Customer contact index backfill completed for ' + tenant.database_name +
         ': processed ' + counts.leads + ' CRM leads and ' + counts.waitlist + ' waitlist entries.');
     }
-    console.log('PII blind-index backfill complete. CRM leads: ' + totalLeads + '; waitlist entries: ' + totalWaitlist + '.');
+    console.log('Customer contact index backfill complete. CRM leads: ' + totalLeads + '; waitlist entries: ' + totalWaitlist + '.');
   } finally {
     await registry.end();
   }
 }
 
 main().catch((error) => {
-  console.error('Customer PII blind-index backfill failed:', error instanceof Error ? error.message : 'unknown_error');
+  console.error('Customer contact index backfill failed:', error instanceof Error ? error.message : 'unknown_error');
   process.exitCode = 1;
 });
