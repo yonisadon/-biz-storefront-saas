@@ -1,6 +1,6 @@
 # Customer PII Encryption — Technical Plan
 
-Status: design only; no application code or database migration is included in this document.
+Status: implementation in progress on PR #122 branch `fix/legal-page-duplicate-language-switcher`. Additive code/schema changes and focused crypto tests have been started; this branch is not merged or deployed. Production secrets, tenant migrations, index backfill, and full regression verification are still pending.
 Scope: end-customer names and phone numbers only. Business-owner/account details and business contact numbers are explicitly excluded.
 
 ## 1. Decisions and scope
@@ -86,7 +86,7 @@ Include key IDs in ciphertext metadata and define a tested rotation procedure be
 
 ### 3.3 Legacy compatibility and new writes
 
-Use an explicit versioned envelope/prefix to distinguish encrypted values from legacy plaintext. Avoid ambiguous heuristics.
+Use an explicit versioned envelope/prefix (`btime-pii:v1:`) to distinguish encrypted values from legacy plaintext. Ciphertext is stored in additive `*_encrypted` columns; legacy plaintext columns remain unchanged for existing rows and are set to NULL on new writes. Avoid ambiguous heuristics.
 
 - New or updated end-customer name/phone values are encrypted before persistence.
 - Existing plaintext values remain readable and are not bulk-encrypted.
@@ -102,7 +102,7 @@ Use an explicit versioned envelope/prefix to distinguish encrypted values from l
 Do not attempt deterministic encryption. It leaks equality and does not provide safe substring search.
 
 Use keyed blind n-gram indexes:
-1. Normalize the CRM searchable string using a documented deterministic normalization function (Unicode normalization, case folding, and consistent whitespace handling). Preserve Hebrew characters and digits. Phone normalization must use the existing Israeli phone normalization rules.
+1. Normalize only with lowercase conversion, preserving whitespace and punctuation exactly as the current case-insensitive SQL substring behavior does. Do not collapse spaces or change punctuation. Phone normalization continues to use the existing Israeli phone normalization rules.
 2. Preserve current CRM search semantics by indexing the normalized combined value equivalent to the existing `customer_name + ' ' + customer_phone` search expression, including null handling.
 3. Generate HMAC-SHA-256 tokens for unique n-grams (minimum lengths 1, 2, and 3) with domain separation and tenant context. Store tokens in a dedicated index table keyed by tenant, lead ID, gram length, and token.
 4. For a query, normalize it and select a rarest/most selective gram (or intersect multiple gram sets) to retrieve candidate lead IDs using database indexes. Then decrypt only those candidates in the backend and perform the exact existing substring comparison as the final correctness check.
@@ -124,10 +124,10 @@ Use a separate phone blind index:
 ## 5. Data model and migration strategy
 
 Prefer additive, reversible migrations:
-1. Add ciphertext-capable storage columns and blind-index storage without dropping existing plaintext columns.
+1. Migration `tenant-024-customer-pii-encryption.sql` adds ciphertext-capable columns, a CRM gram-index table, a waitlist phone HMAC column, and an HMAC-backed unique index without dropping existing plaintext columns.
 2. Add the new exact-phone and CRM-search indexes/tables.
 3. Deploy dual-compatible backend logic: read legacy plaintext or recognized ciphertext; write new values encrypted and maintain indexes transactionally.
-4. Backfill only derived blind-index tokens for existing plaintext rows where required for search/uniqueness. This does not encrypt or alter the existing plaintext values. Do not perform a bulk encryption pass.
+4. Run `backend/scripts/backfill-customer-pii-indexes.ts` after all backend instances use the new code. It backfills only derived CRM HMAC grams and waitlist exact-phone HMACs; it does not encrypt, alter, or delete existing plaintext values. It is safe to rerun.
 5. Validate index coverage and duplicate conflicts before enabling the new uniqueness constraint.
 6. Switch reads/writes to the new representation only after compatibility checks pass.
 7. Keep rollback possible until the new paths are proven in production. Do not drop legacy columns in the same release.
@@ -192,12 +192,22 @@ A HMAC key rotation requires rebuilding affected blind indexes; it is not just c
 - No change to business-account/customer fields or business phone fields.
 - No production migration, deployment, merge, or destructive schema change without explicit approval.
 
-## 9. Implementation gates
+## 9. Implementation status and rollout gates
 
-Gate 1 — finish the whole-repository persistence/logging audit and update this document with confirmed results.
-Gate 2 — review the exact schema and migration design, including index cardinality/performance and short-query behavior.
-Gate 3 — implement crypto helpers and tests only.
-Gate 4 — implement additive tenant migrations and backend integration behind compatibility controls.
-Gate 5 — run automated and manual regression checks; report findings before any merge/deploy.
+Implemented in the current unmerged branch:
+- AES-256-GCM helper with fresh 96-bit nonces, authentication tags, tenant/table/field AAD, and a versioned envelope.
+- Separate environment keys: `CUSTOMER_PII_ENCRYPTION_KEY` and `CUSTOMER_PII_SEARCH_HMAC_KEY` (32-byte hex each).
+- New writes in public booking/inquiry, manual appointment creation/update, and waitlist creation/scheduling use encrypted columns; existing plaintext rows remain readable.
+- Seller API reads decrypt on the backend and preserve the existing plaintext response shape.
+- CRM search uses keyed 1/2/3-character grams, candidate lookup, and final decrypted substring verification. Unindexed legacy rows remain candidates until the backfill is complete.
+- Waitlist duplicate prevention uses a separate exact-phone HMAC, plus a transaction advisory lock and a legacy plaintext fallback during transition.
+- Additive tenant migration 024 and a tenant-scoped, rerunnable blind-index backfill script.
 
-No application code or database schema has been changed as part of this planning document.
+Still required before production:
+1. Add both 32-byte secrets to Railway's protected backend environment. Do not reuse the Push, management-token, or Google Calendar keys. Code fails closed for encrypted writes if the required key is missing.
+2. Run the tenant migration through the existing controlled tenant migration process; do not run it against production without explicit approval.
+3. Deploy the backend code only after migration and secrets are ready.
+4. Run `npm run backfill-customer-pii-indexes` after all backend instances run the new version. Verify processed counts and rerun once to confirm idempotence.
+5. Run backend tests/build, tenant migration smoke tests, and end-to-end booking/CRM/waitlist regression tests. Confirm 1-character, 2-character, and longer CRM searches, pagination/counts, and legacy records.
+6. Review residual plaintext in backups and out-of-scope free-text fields. Do not drop legacy plaintext columns or bulk-encrypt old rows in this phase.
+7. No merge, production migration, or deployment without the user's explicit approval.
