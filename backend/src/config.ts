@@ -39,6 +39,12 @@ const Env = z.object({
   S3_ACCESS_KEY_ID: z.string().optional().or(z.literal('')),
   S3_SECRET_ACCESS_KEY: z.string().optional().or(z.literal('')),
   S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true'),
+}).superRefine((value, ctx) => {
+  const encryptionConfigured = Boolean(value.CUSTOMER_PII_ENCRYPTION_KEY);
+  const searchConfigured = Boolean(value.CUSTOMER_PII_SEARCH_HMAC_KEY);
+  if (encryptionConfigured !== searchConfigured) {
+    ctx.addIssue({ code: 'custom', path: ['CUSTOMER_PII_SEARCH_HMAC_KEY'], message: 'Customer PII encryption and search keys must be configured together.' });
+  }
 });
 
 export const env = Env.parse(process.env);
