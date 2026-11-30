@@ -16,6 +16,31 @@ ALTER TABLE public.waitlist_entries
   ALTER COLUMN customer_name DROP NOT NULL,
   ALTER COLUMN customer_phone DROP NOT NULL;
 
+DO $customer_pii_constraints$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_customer_name_storage_exclusive') THEN
+    ALTER TABLE public.leads ADD CONSTRAINT leads_customer_name_storage_exclusive
+      CHECK (customer_name IS NULL OR customer_name_encrypted IS NULL);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_customer_phone_storage_exclusive') THEN
+    ALTER TABLE public.leads ADD CONSTRAINT leads_customer_phone_storage_exclusive
+      CHECK (customer_phone IS NULL OR customer_phone_encrypted IS NULL);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.appointments'::regclass AND conname = 'appointments_customer_phone_storage_present') THEN
+    ALTER TABLE public.appointments ADD CONSTRAINT appointments_customer_phone_storage_present
+      CHECK ((customer_phone IS NOT NULL) <> (customer_phone_encrypted IS NOT NULL));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.waitlist_entries'::regclass AND conname = 'waitlist_customer_name_storage_exclusive') THEN
+    ALTER TABLE public.waitlist_entries ADD CONSTRAINT waitlist_customer_name_storage_exclusive
+      CHECK (customer_name IS NULL OR customer_name_encrypted IS NULL);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.waitlist_entries'::regclass AND conname = 'waitlist_customer_phone_storage_present') THEN
+    ALTER TABLE public.waitlist_entries ADD CONSTRAINT waitlist_customer_phone_storage_present
+      CHECK ((customer_phone IS NOT NULL) <> (customer_phone_encrypted IS NOT NULL));
+  END IF;
+END
+$customer_pii_constraints$;
+
 CREATE TABLE IF NOT EXISTS public.lead_customer_search_grams (
   tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
   lead_id uuid NOT NULL,
