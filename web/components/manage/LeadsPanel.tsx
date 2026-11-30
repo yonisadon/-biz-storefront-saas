@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { fmtDate, ils, toLocalPhone, waLink } from '@/lib/format';
 import { LEAD_STATUSES } from '@/lib/labels';
 import { mcallWithTimeout } from '@/lib/manageApi';
@@ -10,13 +10,13 @@ import LeadNotes from './LeadNotes';
 
 const PAGE = 25;
 
-export default function LeadsPanel({ token, initial }: { token: string; initial: LeadsResponse }) {
+export default function LeadsPanel({ token, initial }: { token: string; initial?: LeadsResponse }) {
   const { t, language } = usePlatformLanguage();
-  const [data, setData] = useState(initial);
+  const [data, setData] = useState<LeadsResponse>(initial ?? { total: 0, limit: PAGE, offset: 0, leads: [] });
   const [filter, setFilter] = useState<LeadStatus | ''>('');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -43,6 +43,17 @@ export default function LeadsPanel({ token, initial }: { token: string; initial:
     }
   }
 
+
+  useEffect(() => {
+    if (initial) return;
+    let cancelled = false;
+    const qs = new URLSearchParams({ limit: String(PAGE), offset: '0' });
+    mcallWithTimeout<LeadsResponse>(token, `leads?${qs}`)
+      .then((result) => { if (!cancelled) setData(result); })
+      .catch(() => { if (!cancelled) setError(t('leadLoadFailed')); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [token]);
 
   async function exportExcel() {
     setExporting(true); setError(null);
@@ -143,7 +154,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial:
       {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-800">{error}</p>}
 
       <ul className="mt-3 grid gap-3 md:hidden" aria-label={t('leadsList')}>
-        {data.leads.length === 0 && <li className="rounded-2xl border border-dashed border-gray-300 bg-white px-4 py-10 text-center text-sm text-gray-500">{t('noLeads')}</li>}
+        {!loading && data.leads.length === 0 && <li className="rounded-2xl border border-dashed border-gray-300 bg-white px-4 py-10 text-center text-sm text-gray-500">{t('noLeads')}</li>}
         {data.leads.map((l) => (
           <li key={l.id} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
             <label className="mb-2 inline-flex items-center gap-2 text-xs text-gray-500"><input type="checkbox" checked={selectedIds.has(l.id)} onChange={(e) => setSelectedIds((prev) => { const next = new Set(prev); if (e.target.checked) next.add(l.id); else next.delete(l.id); return next; })} />{t('selectLeadExport')}</label>
@@ -191,7 +202,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial:
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {data.leads.length === 0 && (
+            {!loading && data.leads.length === 0 && (
               <tr><td colSpan={8} className="px-3 py-8 text-center text-gray-500">{t('noLeads')}</td></tr>
             )}
             {data.leads.map((l) => (
