@@ -60,7 +60,7 @@ export function decryptCustomerPii(
 }
 
 export function normalizeCustomerSearchText(value: string): string {
-  return value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
+  return value.toLowerCase();
 }
 
 function hmac(tenantId: string, purpose: string, value: string): string {
@@ -80,6 +80,7 @@ export function customerLeadSearchTokens(tenantId: string, name: string | null, 
   for (const size of [1, 2, 3]) {
     for (let i = 0; i + size <= chars.length; i++) grams.add(size + ':' + chars.slice(i, i + size).join(''));
   }
+  if (!grams.size) grams.add('empty:');
   return [...grams].map((gram) => hmac(tenantId, 'lead-search', gram));
 }
 
