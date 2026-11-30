@@ -314,7 +314,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
 
       // PII is encrypted, so exact substring matching must happen after decryption.
       // Read candidates in bounded batches instead of loading every matching candidate at once.
-      const batchSize = 100;
+      const batchSize = 25;
       let candidateOffset = 0;
       let total = 0;
       const page: Record<string, unknown>[] = [];
