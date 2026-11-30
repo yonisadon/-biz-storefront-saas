@@ -186,9 +186,35 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const duration = service?.appointment_duration_minutes ?? (isMultiServiceAppointment ? preservedDuration : 30);
         const serviceName = service?.name ?? current.service_name;
         const status = patch.status ?? current.status;
-        if (status === 'reserved') validateSlot({
-          startAt, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone,
-        });
+        if (status === 'reserved') {
+          validateSlot({
+            startAt, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone,
+          });
+        }
+
+        // Restoring a cancelled appointment must respect time blocks created
+        // after the original booking. Serialize with block creation and public
+        // booking so the block check cannot race with a new reservation.
+        const restoring = current.status === 'cancelled' && status === 'reserved';
+        if (restoring) {
+          await db.query(
+            "SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))",
+          );
+          const blocked = await db.query(
+            `SELECT EXISTS (
+               SELECT 1
+                 FROM appointment_blocks
+                WHERE tstzrange(start_at, end_at, '[)') &&
+                      tstzrange(
+                        ($1::timestamp AT TIME ZONE $3),
+                        (($1::timestamp AT TIME ZONE $3) + ($2::int * interval '1 minute')),
+                        '[)'
+                      )
+             ) AS blocked`,
+            [startAt, duration, biz.timezone],
+          );
+          if (blocked.rows[0]?.blocked) throw new HttpError(409, 'appointment_blocked');
+        }
         const oldStartAt = (await db.query(
           'SELECT to_char($1::timestamptz AT TIME ZONE $2, \'YYYY-MM-DD"T"HH24:MI\') AS value',
           [current.start_at, biz.timezone],
