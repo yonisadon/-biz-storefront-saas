@@ -38,7 +38,9 @@ test('legacy plaintext remains readable and null remains null', () => {
 test('tampered ciphertext fails authentication', () => {
   process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
   const encrypted = encryptCustomerPii('tenant-a', 'appointments', 'customer_phone', '+972501234567')!;
-  const tampered = encrypted.slice(0, -1) + (encrypted.endsWith('A') ? 'B' : 'A');
+  const parts = encrypted.split(':');
+  parts[3] = (parts[3][0] === 'A' ? 'B' : 'A') + parts[3].slice(1);
+  const tampered = parts.join(':');
   assert.throws(() => decryptCustomerPii('tenant-a', 'appointments', 'customer_phone', tampered));
 });
 
