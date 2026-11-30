@@ -235,18 +235,25 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           'SELECT to_char($1::timestamptz AT TIME ZONE $2, \'YYYY-MM-DD"T"HH24:MI\') AS value',
           [current.start_at, biz.timezone],
         )).rows[0].value as string;
-        const currentPhone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
-        const nextPhone = patch.customer_phone ?? currentPhone;
+        const phoneWasPatched = patch.customer_phone !== undefined;
+        const currentPhone = phoneWasPatched
+          ? decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone)
+          : null;
+        const nextPhone = phoneWasPatched ? patch.customer_phone! : currentPhone;
+        const nextLegacyPhone = phoneWasPatched ? null : current.customer_phone;
+        const nextEncryptedPhone = phoneWasPatched
+          ? encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', nextPhone)
+          : current.customer_phone_encrypted ?? null;
         const nextServiceId = service?.id ?? null;
         const changed = nextServiceId !== current.service_id || serviceName !== current.service_name ||
-          nextPhone !== currentPhone || startAt !== oldStartAt || status !== current.status;
+          (phoneWasPatched && nextPhone !== currentPhone) || startAt !== oldStartAt || status !== current.status;
         const updated = await db.query(
-          'UPDATE appointments SET service_id = $1, service_name = $2, customer_phone = NULL, customer_phone_encrypted = $3, status_changed_at = CASE WHEN status IS DISTINCT FROM $7 THEN now() ELSE status_changed_at END, ' +
-          'start_at = ($4::timestamp AT TIME ZONE $5), ' +
-          'end_at = (($4::timestamp AT TIME ZONE $5) + ($6::int * interval \'1 minute\')), ' +
-          'status = $7 WHERE id = $8 ' +
+          'UPDATE appointments SET service_id = $1, service_name = $2, customer_phone = $3, customer_phone_encrypted = $4, status_changed_at = CASE WHEN status IS DISTINCT FROM $8 THEN now() ELSE status_changed_at END, ' +
+          'start_at = ($5::timestamp AT TIME ZONE $6), ' +
+          'end_at = (($5::timestamp AT TIME ZONE $6) + ($7::int * interval \'1 minute\')), ' +
+          'status = $8 WHERE id = $9 ' +
           'RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status',
-          [nextServiceId, serviceName, encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', nextPhone), startAt, biz.timezone, duration, status, id],
+          [nextServiceId, serviceName, nextLegacyPhone, nextEncryptedPhone, startAt, biz.timezone, duration, status, id],
         );
         let pushEventId: string | null = null;
         const shouldNotifyCustomer = changed && (current.status !== 'cancelled' || status !== 'cancelled');
