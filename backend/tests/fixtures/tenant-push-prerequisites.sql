@@ -41,7 +41,8 @@ CREATE TABLE public.leads (
   id uuid PRIMARY KEY,
   tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
   customer_name text,
-  customer_phone text
+  customer_phone text,
+  UNIQUE (tenant_id, id)
 );
 CREATE TABLE public.appointments (
   id uuid PRIMARY KEY,
