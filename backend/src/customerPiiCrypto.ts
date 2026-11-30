@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
+import { HttpError } from './errors';
 
 const ENVELOPE_PREFIX = 'btime-pii:v1:';
 const FIELD_CONTEXTS = new Set([
@@ -12,7 +13,7 @@ const FIELD_CONTEXTS = new Set([
 function readKey(name: 'CUSTOMER_PII_ENCRYPTION_KEY' | 'CUSTOMER_PII_SEARCH_HMAC_KEY'): Buffer {
   const value = process.env[name];
   if (!value || !/^[a-f0-9]{64}$/i.test(value)) {
-    throw new Error('customer_pii_key_not_configured');
+    throw new HttpError(503, 'customer_pii_not_configured');
   }
   return Buffer.from(value, 'hex');
 }
@@ -45,7 +46,7 @@ export function decryptCustomerPii(
   legacyValue?: string | null,
 ): string | null {
   if (encryptedValue === null || encryptedValue === undefined) return legacyValue ?? null;
-  if (!isEncryptedCustomerPii(encryptedValue)) return encryptedValue;
+  if (!isEncryptedCustomerPii(encryptedValue)) throw new Error('customer_pii_ciphertext_invalid');
   const parts = encryptedValue.slice(ENVELOPE_PREFIX.length).split(':');
   if (parts.length !== 3) throw new Error('customer_pii_ciphertext_invalid');
   const [ivText, tagText, ciphertextText] = parts;
