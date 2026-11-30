@@ -26,6 +26,9 @@ const Env = z.object({
   WEB_PUSH_VAPID_SUBJECT: z.string().optional(),
   PUSH_SUBSCRIPTION_ENCRYPTION_KEY: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
   PUSH_CAPABILITY_HMAC_KEY: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
+  // Independent keys for end-customer names/phone encryption and blind indexes.
+  CUSTOMER_PII_ENCRYPTION_KEY: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
+  CUSTOMER_PII_SEARCH_HMAC_KEY: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
 
   // שדות חדשים שהתווספו לניהול תמונות ואחסון:
   STORAGE_DRIVER: z.enum(['s3', 'local']).default('local'),
