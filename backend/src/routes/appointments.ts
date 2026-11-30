@@ -5,7 +5,7 @@ import { HttpError } from '../errors';
 import { normalizeILPhone } from '../util';
 import { validateAppointmentSelection, validateCalendarDateRange } from '../appointmentRules';
 import { processGoogleCalendarJobs } from '../googleCalendarService';
-import { dispatchPushEventAfterCommit, enqueuePushEvent } from '../pushService';
+import { cleanupDeletedAppointmentPushTargets, dispatchPushEventAfterCommit, enqueuePushEvent } from '../pushService';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/);
@@ -301,6 +301,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
     });
     void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment delete failed'));
     if (result.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, result.push_event_id, req.log);
+    // A hard-deleted appointment no longer needs a device-target link. Keep it
+    // only while an associated Push event/delivery is still pending or processing.
+    await cleanupDeletedAppointmentPushTargets(req.tenantId, id);
     return reply.code(204).send();
   });
 
