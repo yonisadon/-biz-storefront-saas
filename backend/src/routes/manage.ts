@@ -288,54 +288,91 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   // ---- Leads ----
   app.get('/leads', async (req) => {
     const q = LeadListQuery.parse(req.query);
+    // The API enforces the same 25-row maximum as the management UI.
+    const limit = Math.min(q.limit, 25);
     return withTenant(req.tenantId, async (db) => {
       const search = normalizeCustomerSearchText(q.search || '');
-      let candidateIds: string[] | null = null;
-      if (search) {
-        const tokens = customerLeadQueryTokens(req.tenantId, search);
-        if (!tokens.length) candidateIds = [];
-        else {
-          const candidates = await db.query(
-            `SELECT lead_id
-               FROM (
-                 SELECT lead_id
-                   FROM lead_customer_search_grams
-                  WHERE tenant_id = app.current_tenant_id() AND token = ANY($1::text[])
-                  GROUP BY lead_id
-                 HAVING count(DISTINCT token) = $2
-                 UNION
-                 SELECT l.id AS lead_id
-                   FROM leads l
-                  WHERE NOT EXISTS (
-                    SELECT 1 FROM lead_customer_search_grams g
-                     WHERE g.tenant_id = l.tenant_id AND g.lead_id = l.id
-                  )
-               ) candidates`,
-            [tokens, tokens.length],
-          );
-          candidateIds = candidates.rows.map((row) => row.lead_id as string);
-        }
-        if (!candidateIds.length) return { total: 0, limit: q.limit, offset: q.offset, leads: [] };
+      if (!search) {
+        const totalResult = await db.query(
+          'SELECT count(*)::int AS total FROM leads WHERE ($1::text IS NULL OR status = $1)',
+          [q.status ?? null],
+        );
+        const { rows } = await db.query(
+          CRM_LEADS_LIST_SQL,
+          [q.status ?? null, null, limit, q.offset],
+        );
+        const leads = rows.map(({ customer_name_legacy, customer_phone_legacy, customer_name_encrypted, customer_phone_encrypted, ...lead }) => ({
+          ...lead,
+          customer_name: decryptCustomerPii(req.tenantId, 'leads', 'customer_name', customer_name_encrypted, customer_name_legacy),
+          customer_phone: decryptCustomerPii(req.tenantId, 'leads', 'customer_phone', customer_phone_encrypted, customer_phone_legacy),
+        }));
+        return { total: Number(totalResult.rows[0]?.total ?? 0), limit, offset: q.offset, leads };
       }
 
-      const { rows } = await db.query(
-        CRM_LEADS_LIST_SQL,
-        [q.status ?? null, candidateIds, q.limit, q.offset],
-      );
-      const totalCandidates = rows[0] ? Number(rows[0].total) : 0;
-      const decrypted = rows.map(({ customer_name_legacy, customer_phone_legacy, customer_name_encrypted, customer_phone_encrypted, total: _total, ...lead }) => ({
-        ...lead,
-        customer_name: decryptCustomerPii(req.tenantId, 'leads', 'customer_name', customer_name_encrypted, customer_name_legacy),
-        customer_phone: decryptCustomerPii(req.tenantId, 'leads', 'customer_phone', customer_phone_encrypted, customer_phone_legacy),
-      }));
-      const filtered = search
-        ? decrypted.filter((lead) => normalizeCustomerSearchText((lead.customer_name ?? '') + ' ' + (lead.customer_phone ?? '')).includes(search))
-        : decrypted;
-      const total = search ? filtered.length : totalCandidates;
-      return {
-        total, limit: q.limit, offset: q.offset,
-        leads: search ? filtered.slice(q.offset, q.offset + q.limit) : filtered,
-      };
+      const tokens = customerLeadQueryTokens(req.tenantId, search);
+      if (!tokens.length) return { total: 0, limit, offset: q.offset, leads: [] };
+
+      // PII is encrypted, so exact substring matching must happen after decryption.
+      // Read candidates in bounded batches instead of loading every matching candidate at once.
+      const batchSize = 100;
+      let candidateOffset = 0;
+      let total = 0;
+      const page: Record<string, unknown>[] = [];
+      while (true) {
+        const batch = await db.query(
+          `SELECT l.id, l.customer_name AS customer_name_legacy, l.customer_phone AS customer_phone_legacy,
+                  l.customer_name_encrypted, l.customer_phone_encrypted,
+                  l.customer_email, l.message, l.submission_channel, l.status,
+                  l.estimated_total_agorot, l.metadata, l.created_at,
+                  COALESCE((
+                    SELECT json_agg(json_build_object(
+                      'name', i.item_name, 'unit_price_agorot', i.unit_price_agorot, 'quantity', i.quantity
+                    ) ORDER BY i.created_at)
+                    FROM lead_items i WHERE i.lead_id = l.id
+                  ), '[]'::json) AS items,
+                  COALESCE((
+                    SELECT json_agg(json_build_object('body', n.body, 'created_at', n.created_at) ORDER BY n.created_at)
+                    FROM lead_notes n WHERE n.lead_id = l.id
+                  ), '[]'::json) AS notes
+             FROM leads l
+            WHERE ($1::text IS NULL OR l.status = $1)
+              AND (
+                l.id IN (
+                  SELECT lead_id
+                    FROM lead_customer_search_grams
+                   WHERE tenant_id = app.current_tenant_id() AND token = ANY($2::text[])
+                   GROUP BY lead_id
+                  HAVING count(DISTINCT token) = $3
+                )
+                OR NOT EXISTS (
+                  SELECT 1 FROM lead_customer_search_grams g
+                   WHERE g.tenant_id = l.tenant_id AND g.lead_id = l.id
+                )
+              )
+            ORDER BY l.created_at DESC, l.id DESC
+            LIMIT $4::bigint OFFSET $5::bigint`,
+          [q.status ?? null, tokens, tokens.length, batchSize, candidateOffset],
+        );
+        if (!batch.rows.length) break;
+        for (const row of batch.rows) {
+          const lead = {
+            ...row,
+            customer_name: decryptCustomerPii(req.tenantId, 'leads', 'customer_name', row.customer_name_encrypted, row.customer_name_legacy),
+            customer_phone: decryptCustomerPii(req.tenantId, 'leads', 'customer_phone', row.customer_phone_encrypted, row.customer_phone_legacy),
+          };
+          const matches = normalizeCustomerSearchText(String(lead.customer_name ?? '') + ' ' + String(lead.customer_phone ?? '')).includes(search);
+          if (matches) {
+            total += 1;
+            if (total > q.offset && page.length < limit) {
+              const { customer_name_legacy: _nameLegacy, customer_phone_legacy: _phoneLegacy,
+                customer_name_encrypted: _nameEncrypted, customer_phone_encrypted: _phoneEncrypted, ...safeLead } = lead;
+              page.push(safeLead);
+            }
+          }
+        }
+        candidateOffset += batch.rows.length;
+      }
+      return { total, limit, offset: q.offset, leads: page };
     });
   });
 
