@@ -192,6 +192,17 @@ A HMAC key rotation requires rebuilding affected blind indexes; it is not just c
 - No change to business-account/customer fields or business phone fields.
 - No production migration, deployment, merge, or destructive schema change without explicit approval.
 
+### Key generation
+
+Generate each secret independently using a cryptographically secure random generator, for example:
+
+```bash
+openssl rand -hex 32
+openssl rand -hex 32
+```
+
+Store the first output as `CUSTOMER_PII_ENCRYPTION_KEY` and the second as `CUSTOMER_PII_SEARCH_HMAC_KEY` in Railway's protected backend environment. Do not commit them, place them in the tenant database, or reuse another BTime key. Keep a protected recovery copy under the platform's secret-management procedure; losing the encryption key makes encrypted contact fields unreadable.
+
 ## 9. Implementation status and rollout gates
 
 Implemented in the current unmerged branch:
