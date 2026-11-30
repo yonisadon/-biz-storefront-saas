@@ -8,6 +8,7 @@ import { processGoogleCalendarJobs } from '../googleCalendarService';
 import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability } from '../pushService';
 import { hasUniqueServiceIds, isValidCalendarDate } from '../waitlistRules';
 import { resolveContactOptions } from '../crmRouting';
+import { customerLeadSearchTokens, customerPhoneLookupHash, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = z.string().refine(isValidCalendarDate, { message: 'invalid_date' });
@@ -73,13 +74,22 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
           const total = services.reduce((sum, service) => sum + (service.price_agorot ?? 0), 0);
           const hasQuote = services.some((service) => service.price_agorot === null);
           const lead = await db.query(
-            `INSERT INTO leads (tenant_id, customer_name, customer_phone, submission_channel, status, estimated_total_agorot, metadata)
-             VALUES (app.current_tenant_id(), $1, $2, 'site', 'pending_approval', $3, $4::jsonb)
+            `INSERT INTO leads (tenant_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted, submission_channel, status, estimated_total_agorot, metadata)
+             VALUES (app.current_tenant_id(), NULL, NULL, $1, $2, 'site', 'pending_approval', $3, $4::jsonb)
              RETURNING id`,
-            [input.customer_name || null, input.customer_phone, total > 0 ? total : null,
+            [encryptCustomerPii(req.tenantId, 'leads', 'customer_name', input.customer_name || null),
+             encryptCustomerPii(req.tenantId, 'leads', 'customer_phone', input.customer_phone),
+             total > 0 ? total : null,
              JSON.stringify({ domain: 'services', action: 'waitlist', has_quote_items: hasQuote, preferred_date: input.preferred_date, preferred_time: input.preferred_time ?? null })],
           );
           leadId = lead.rows[0].id as string;
+          const leadTokens = customerLeadSearchTokens(req.tenantId, input.customer_name || null, input.customer_phone);
+          if (leadTokens.length) {
+            await db.query(
+              'INSERT INTO lead_customer_search_grams (tenant_id, lead_id, token) SELECT app.current_tenant_id(), $1, token FROM unnest($2::text[]) AS token ON CONFLICT DO NOTHING',
+              [leadId, leadTokens],
+            );
+          }
           await db.query(
             `INSERT INTO lead_items (tenant_id, lead_id, product_id, item_name, unit_price_agorot, quantity)
              SELECT app.current_tenant_id(), $1, x.pid, x.nm, x.pr, 1
@@ -88,15 +98,32 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
           );
         }
 
+        const phoneLookupHash = customerPhoneLookupHash(req.tenantId, input.customer_phone);
+        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 724112))', [req.tenantId + ':' + phoneLookupHash]);
+        const duplicate = await db.query(
+          `SELECT EXISTS (
+             SELECT 1 FROM waitlist_entries w
+              WHERE w.status = 'waiting'
+                AND w.service_ids = $3::uuid[]
+                AND w.preferred_date = $4::date
+                AND COALESCE(w.preferred_time, TIME '00:00') = COALESCE($5::time, TIME '00:00')
+                AND (w.customer_phone_lookup_hash = $1 OR (w.customer_phone IS NOT NULL AND w.customer_phone = $2))
+           ) AS found`,
+          [phoneLookupHash, input.customer_phone, services.map((service) => service.id), input.preferred_date, input.preferred_time ?? null],
+        );
+        if (duplicate.rows[0]?.found) throw new HttpError(409, 'duplicate_waitlist_request');
         const entry = (await db.query(
           `INSERT INTO waitlist_entries
-            (tenant_id, lead_id, customer_name, customer_phone, service_ids, service_names, preferred_date,
-             preferred_time, note)
-           VALUES (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8)
+            (tenant_id, lead_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
+             customer_phone_lookup_hash, service_ids, service_names, preferred_date, preferred_time, note)
+           VALUES (app.current_tenant_id(), $1, NULL, NULL, $2, $3, $4, $5, $6, $7, $8, $9)
            RETURNING id, created_at, lead_id`,
           [
-            leadId, input.customer_name || null, input.customer_phone, services.map((service) => service.id),
-            services.map((service) => service.name), input.preferred_date,
+            leadId,
+            encryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_name', input.customer_name || null),
+            encryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', input.customer_phone),
+            phoneLookupHash,
+            services.map((service) => service.id), services.map((service) => service.name), input.preferred_date,
             input.preferred_time ?? null, input.note || null,
           ],
         )).rows[0];
@@ -137,7 +164,8 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
       )).rows[0];
       if (!business) throw new HttpError(404, 'not_found');
       const result = await db.query(
-        `SELECT w.id, w.customer_name, w.customer_phone, w.service_ids, w.service_names, w.preferred_date,
+        `SELECT w.id, w.customer_name AS customer_name_legacy, w.customer_phone AS customer_phone_legacy,
+                w.customer_name_encrypted, w.customer_phone_encrypted, w.service_ids, w.service_names, w.preferred_date,
                 w.preferred_time, w.note, w.status, w.created_at, w.updated_at,
                 w.appointment_id, a.start_at AS appointment_start_at,
                 count(*) OVER()::int AS total
@@ -153,7 +181,11 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         total: result.rows[0] ? Number(result.rows[0].total) : 0,
         limit: query.limit,
         offset: query.offset,
-        entries: result.rows.map(({ total: _total, ...entry }) => entry),
+        entries: result.rows.map(({ total: _total, customer_name_legacy, customer_phone_legacy, customer_name_encrypted, customer_phone_encrypted, ...entry }) => ({
+          ...entry,
+          customer_name: decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_name', customer_name_encrypted, customer_name_legacy),
+          customer_phone: decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', customer_phone_encrypted, customer_phone_legacy),
+        })),
       };
     });
   });
@@ -235,11 +267,12 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         // Existing reserved appointments are still protected by the appointments overlap constraint.
 
         const serviceNames = services.map((service) => service.name);
+        const waitlistPhone = decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', entry.customer_phone_encrypted, entry.customer_phone);
         const appointment = (await db.query(
 `INSERT INTO appointments
-             (tenant_id, lead_id, service_id, service_name, customer_phone, start_at, end_at, source, status)
+             (tenant_id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status)
            VALUES
-             (app.current_tenant_id(), $1, $2, $3, $4,
+             (app.current_tenant_id(), $1, $2, $3, NULL, $4,
               ($5::timestamp AT TIME ZONE $6),
               (($5::timestamp AT TIME ZONE $6) + ($7::int * interval '1 minute')),
               'manual', 'reserved')
@@ -248,7 +281,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
             entry.lead_id ?? null,
             services.length === 1 ? services[0].id : null,
             serviceNames.join(' + '),
-            entry.customer_phone,
+            encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', waitlistPhone),
             input.start_at,
             business.timezone,
             duration,
