@@ -100,18 +100,24 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
 
         const phoneLookupHash = customerPhoneLookupHash(req.tenantId, input.customer_phone);
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 724112))', [req.tenantId + ':' + phoneLookupHash]);
-        const duplicate = await db.query(
-          `SELECT EXISTS (
-             SELECT 1 FROM waitlist_entries w
-              WHERE w.status = 'waiting'
-                AND w.service_ids = $3::uuid[]
-                AND w.preferred_date = $4::date
-                AND COALESCE(w.preferred_time, TIME '00:00') = COALESCE($5::time, TIME '00:00')
-                AND (w.customer_phone_lookup_hash = $1 OR (w.customer_phone IS NOT NULL AND w.customer_phone = $2))
-           ) AS found`,
-          [phoneLookupHash, input.customer_phone, services.map((service) => service.id), input.preferred_date, input.preferred_time ?? null],
+        const possibleDuplicates = await db.query(
+          `SELECT w.id, w.customer_phone, w.customer_phone_encrypted
+             FROM waitlist_entries w
+            WHERE w.status = 'waiting'
+              AND w.service_ids = $2::uuid[]
+              AND w.preferred_date = $3::date
+              AND COALESCE(w.preferred_time, TIME '00:00') = COALESCE($4::time, TIME '00:00')
+              AND (w.customer_phone_lookup_hash = $1 OR w.customer_phone_lookup_hash IS NULL)`,
+          [phoneLookupHash, services.map((service) => service.id), input.preferred_date, input.preferred_time ?? null],
         );
-        if (duplicate.rows[0]?.found) throw new HttpError(409, 'duplicate_waitlist_request');
+        const duplicateFound = possibleDuplicates.rows.some((row) => {
+          const existingPhone = decryptCustomerPii(
+            req.tenantId, 'waitlist_entries', 'customer_phone',
+            row.customer_phone_encrypted, row.customer_phone,
+          );
+          return existingPhone !== null && normalizeILPhone(existingPhone) === input.customer_phone;
+        });
+        if (duplicateFound) throw new HttpError(409, 'duplicate_waitlist_request');
         const entry = (await db.query(
           `INSERT INTO waitlist_entries
             (tenant_id, lead_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
