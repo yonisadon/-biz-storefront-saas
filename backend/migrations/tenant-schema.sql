@@ -201,7 +201,9 @@ CREATE TABLE IF NOT EXISTS public.leads (
   idempotency_key         uuid,
   created_at              timestamptz NOT NULL DEFAULT now(),
   updated_at              timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (tenant_id, id)
+  UNIQUE (tenant_id, id),
+  CONSTRAINT leads_customer_name_storage_exclusive CHECK (customer_name IS NULL OR customer_name_encrypted IS NULL),
+  CONSTRAINT leads_customer_phone_storage_exclusive CHECK (customer_phone IS NULL OR customer_phone_encrypted IS NULL)
 );
 
 -- CRM substring-search blind index; tokens are tenant-scoped keyed HMAC values.
@@ -250,6 +252,7 @@ CREATE TABLE IF NOT EXISTS public.appointments (
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
   CHECK (end_at > start_at),
+  CONSTRAINT appointments_customer_phone_storage_present CHECK ((customer_phone IS NOT NULL) <> (customer_phone_encrypted IS NOT NULL)),
   UNIQUE (tenant_id, id),
   UNIQUE (tenant_id, lead_id),
   FOREIGN KEY (tenant_id, lead_id)
