@@ -204,7 +204,7 @@ CREATE TABLE IF NOT EXISTS public.leads (
   UNIQUE (tenant_id, id)
 );
 
--- 3.6 Selected products/services + quantities (snapshot of name/price at submit time)
+-- CRM substring-search blind index; tokens are tenant-scoped keyed HMAC values.
 CREATE TABLE IF NOT EXISTS public.lead_customer_search_grams (
   tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
   lead_id uuid NOT NULL,
