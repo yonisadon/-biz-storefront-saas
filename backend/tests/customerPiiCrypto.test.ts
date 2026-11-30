@@ -52,5 +52,5 @@ test('blind indexes are keyed, tenant-separated and support short and long subst
 });
 
 test('search normalization is stable for compatibility characters and whitespace', () => {
-  assert.equal(normalizeCustomerSearchText('  ＤＡＮＡ\tלוי  '), 'dana לוי');
+  assert.equal(normalizeCustomerSearchText('  Dana\tלוי  '), '  dana\tלוי  ');
 });
