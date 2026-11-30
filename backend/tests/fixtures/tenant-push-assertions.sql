@@ -159,23 +159,14 @@ BEGIN
 END
 $customer_pii_schema$;
 
-DO $customer_pii_rls$
-DECLARE
-  v_lead_one uuid;
-  v_lead_two uuid;
-BEGIN
-  INSERT INTO public.leads (tenant_id, customer_name, customer_phone)
-  VALUES ('00000000-0000-0000-0000-000000000101', NULL, NULL)
-  RETURNING id INTO v_lead_one;
-  INSERT INTO public.leads (tenant_id, customer_name, customer_phone)
-  VALUES ('00000000-0000-0000-0000-000000000102', NULL, NULL)
-  RETURNING id INTO v_lead_two;
-  INSERT INTO public.lead_customer_search_grams (tenant_id, lead_id, token)
-  VALUES
-    ('00000000-0000-0000-0000-000000000101', v_lead_one, repeat('a', 64)),
-    ('00000000-0000-0000-0000-000000000102', v_lead_two, repeat('b', 64));
-END
-$customer_pii_rls$;
+INSERT INTO public.leads (id, tenant_id, customer_name, customer_phone)
+VALUES
+  ('00000000-0000-0000-0000-000000000201', '00000000-0000-0000-0000-000000000101', NULL, NULL),
+  ('00000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-000000000102', NULL, NULL);
+INSERT INTO public.lead_customer_search_grams (tenant_id, lead_id, token)
+VALUES
+  ('00000000-0000-0000-0000-000000000101', '00000000-0000-0000-0000-000000000201', repeat('a', 64)),
+  ('00000000-0000-0000-0000-000000000102', '00000000-0000-0000-0000-000000000202', repeat('b', 64));
 
 BEGIN;
 SET ROLE app_runtime;
@@ -188,8 +179,7 @@ BEGIN
   BEGIN
     INSERT INTO public.lead_customer_search_grams (tenant_id, lead_id, token)
     VALUES (
-      '00000000-0000-0000-0000-000000000102',
-      (SELECT id FROM public.leads WHERE tenant_id = '00000000-0000-0000-0000-000000000102' LIMIT 1),
+      '00000000-0000-0000-0000-000000000202',
       repeat('c', 64)
     );
     RAISE EXCEPTION 'cross-tenant CRM blind-index write unexpectedly succeeded';
