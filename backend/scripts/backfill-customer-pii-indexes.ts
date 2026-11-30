@@ -4,6 +4,7 @@ import {
   customerPhoneLookupHash,
   decryptCustomerPii,
 } from '../src/customerPiiCrypto';
+import { normalizeILPhone } from '../src/util';
 
 const registryUrl = process.env.APP_DATABASE_URL;
 const encryptionKey = process.env.CUSTOMER_PII_ENCRYPTION_KEY;
@@ -31,6 +32,7 @@ async function backfillTenant(tenant: Tenant): Promise<{ leads: number; waitlist
   await db.connect();
   let leadCount = 0;
   let waitlistCount = 0;
+  const activeWaitlistKeys = new Map<string, string>();
   try {
     await db.query('BEGIN');
     await db.query("SELECT set_config('app.current_tenant', $1, true)", [tenant.tenant_id]);
@@ -81,7 +83,9 @@ async function backfillTenant(tenant: Tenant): Promise<{ leads: number; waitlist
     let lastWaitlistId: string | null = null;
     while (true) {
       const entries = await db.query(
-        `SELECT id, customer_phone, customer_phone_encrypted, customer_phone_lookup_hash
+        `SELECT id, status, service_ids, preferred_date::text AS preferred_date,
+                preferred_time::text AS preferred_time, customer_phone,
+                customer_phone_encrypted, customer_phone_lookup_hash
            FROM public.waitlist_entries
           WHERE ($1::uuid IS NULL OR id > $1::uuid)
           ORDER BY id
@@ -92,13 +96,35 @@ async function backfillTenant(tenant: Tenant): Promise<{ leads: number; waitlist
       const ids: string[] = [];
       const hashes: string[] = [];
       for (const row of entries.rows) {
-        const phone = decryptCustomerPii(tenant.tenant_id, 'waitlist_entries', 'customer_phone', row.customer_phone_encrypted, row.customer_phone);
-        if (phone) {
-          const hash = customerPhoneLookupHash(tenant.tenant_id, phone);
-          if (hash !== row.customer_phone_lookup_hash) {
-            ids.push(row.id as string);
-            hashes.push(hash);
+        const phone = decryptCustomerPii(
+          tenant.tenant_id, 'waitlist_entries', 'customer_phone',
+          row.customer_phone_encrypted, row.customer_phone,
+        );
+        const normalizedPhone = phone ? normalizeILPhone(phone) : null;
+        if (!normalizedPhone) {
+          throw new Error('Waitlist entry ' + row.id + ' has an invalid or missing customer phone; refusing to build a partial lookup index.');
+        }
+        const hash = customerPhoneLookupHash(tenant.tenant_id, normalizedPhone);
+        if (row.status === 'waiting') {
+          const duplicateKey = JSON.stringify([
+            hash,
+            row.service_ids,
+            row.preferred_date,
+            row.preferred_time ?? '00:00:00',
+          ]);
+          const previousId = activeWaitlistKeys.get(duplicateKey);
+          if (previousId) {
+            throw new Error(
+              'Duplicate active waitlist requests detected in ' + tenant.database_name +
+              ' (entry IDs ' + previousId + ' and ' + row.id +
+              '). Resolve these records before retrying the customer PII index backfill.',
+            );
           }
+          activeWaitlistKeys.set(duplicateKey, row.id as string);
+        }
+        if (hash !== row.customer_phone_lookup_hash) {
+          ids.push(row.id as string);
+          hashes.push(hash);
         }
         waitlistCount++;
       }
@@ -110,6 +136,28 @@ async function backfillTenant(tenant: Tenant): Promise<{ leads: number; waitlist
         );
       }
       lastWaitlistId = entries.rows[entries.rows.length - 1].id as string;
+    }
+
+    const verification = await db.query(
+      `SELECT
+         (SELECT count(*)::int
+            FROM public.leads l
+           WHERE NOT EXISTS (
+             SELECT 1 FROM public.lead_customer_search_grams g
+              WHERE g.tenant_id = l.tenant_id AND g.lead_id = l.id
+           )) AS leads_missing_search_index,
+         (SELECT count(*)::int
+            FROM public.waitlist_entries
+           WHERE customer_phone_lookup_hash IS NULL) AS waitlist_missing_phone_hash`,
+    );
+    const missingLeads = Number(verification.rows[0]?.leads_missing_search_index ?? 0);
+    const missingWaitlist = Number(verification.rows[0]?.waitlist_missing_phone_hash ?? 0);
+    if (missingLeads || missingWaitlist) {
+      throw new Error(
+        'Customer PII index verification failed for ' + tenant.database_name +
+        ': leads missing search index=' + missingLeads +
+        ', waitlist entries missing phone hash=' + missingWaitlist + '.',
+      );
     }
 
     await db.query('COMMIT');
