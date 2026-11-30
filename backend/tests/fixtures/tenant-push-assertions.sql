@@ -129,6 +129,14 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'customer PII ciphertext and waitlist blind-index columns are missing';
   END IF;
+  IF (SELECT is_nullable FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'appointments' AND column_name = 'customer_phone') <> 'YES'
+     OR (SELECT is_nullable FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'waitlist_entries' AND column_name = 'customer_phone') <> 'YES'
+     OR (SELECT is_nullable FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'waitlist_entries' AND column_name = 'customer_name') <> 'YES' THEN
+    RAISE EXCEPTION 'legacy plaintext columns must remain nullable for encrypted writes';
+  END IF;
   IF to_regclass('public.lead_customer_search_grams') IS NULL
      OR NOT EXISTS (
        SELECT 1 FROM pg_indexes
@@ -315,6 +323,33 @@ BEGIN
   END IF;
 END
 $push_bulk_deliveries$;
+
+-- The HMAC-backed waitlist index must preserve the old uniqueness dimensions.
+DO $customer_pii_waitlist_unique$
+DECLARE
+  v_service uuid := '00000000-0000-0000-0000-000000000301';
+BEGIN
+  INSERT INTO public.waitlist_entries
+    (id, tenant_id, customer_name, customer_phone, customer_phone_lookup_hash,
+     service_ids, preferred_date, preferred_time, status)
+  VALUES
+    ('00000000-0000-0000-0000-000000000302',
+     '00000000-0000-0000-0000-000000000101', NULL, NULL, repeat('d', 64),
+     ARRAY[v_service], DATE '2026-12-01', NULL, 'waiting');
+  BEGIN
+    INSERT INTO public.waitlist_entries
+      (id, tenant_id, customer_name, customer_phone, customer_phone_lookup_hash,
+       service_ids, preferred_date, preferred_time, status)
+    VALUES
+      ('00000000-0000-0000-0000-000000000303',
+       '00000000-0000-0000-0000-000000000101', NULL, NULL, repeat('d', 64),
+       ARRAY[v_service], DATE '2026-12-01', NULL, 'waiting');
+    RAISE EXCEPTION 'duplicate active waitlist request unexpectedly succeeded';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
+END
+$customer_pii_waitlist_unique$;
 
 -- Verify tenant-local visibility using the same setting contract as withTenant.
 BEGIN;
