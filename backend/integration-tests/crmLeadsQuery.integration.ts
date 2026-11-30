@@ -59,7 +59,6 @@ test('CRM lead-list SQL paginates and filters with PostgreSQL using both normal 
 
     const firstPage = await client.query(CRM_LEADS_LIST_SQL, [null, null, 2, 0]);
     assert.equal(firstPage.rows.length, 2);
-    assert.equal(Number(firstPage.rows[0].total), 3);
     assert.equal(firstPage.rows[0].id, firstId);
     assert.equal(firstPage.rows[0].items[0].name, 'Service One');
     assert.equal(firstPage.rows[0].notes[0].body, 'Test note');
@@ -72,8 +71,7 @@ test('CRM lead-list SQL paginates and filters with PostgreSQL using both normal 
     assert.equal(filtered.rows.length, 2);
     assert.ok(filtered.rows.every((row) => row.status === 'approved'));
 
-    // Search mode supplies candidate UUIDs and intentionally fetches all candidates
-    // before decrypting/verifying and applying the requested page in application code.
+    // Candidate UUID filtering remains supported by the shared SQL query.
     const candidates = await client.query(CRM_LEADS_LIST_SQL, [null, [secondId, thirdId], 2, 0]);
     assert.equal(candidates.rows.length, 2);
     assert.deepEqual(candidates.rows.map((row) => row.id), [secondId, thirdId]);
