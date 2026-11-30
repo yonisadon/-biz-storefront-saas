@@ -45,8 +45,8 @@ test('tampered ciphertext fails authentication', () => {
 test('blind indexes are keyed, tenant-separated and support short and long substring queries', () => {
   process.env.CUSTOMER_PII_SEARCH_HMAC_KEY = hmacKey;
   const tokens = customerLeadSearchTokens('tenant-a', 'דנה לוי', '+972501234567');
-  assert.ok(tokens.includes(...customerLeadQueryTokens('tenant-a', 'דנ')));
-  assert.ok(tokens.includes(...customerLeadQueryTokens('tenant-a', '123')));
+  assert.ok(customerLeadQueryTokens('tenant-a', 'דנ').every((token) => tokens.includes(token)));
+  assert.ok(customerLeadQueryTokens('tenant-a', '123').every((token) => tokens.includes(token)));
   assert.notEqual(customerPhoneLookupHash('tenant-a', '+972501234567'), customerPhoneLookupHash('tenant-b', '+972501234567'));
   assert.notEqual(customerPhoneLookupHash('tenant-a', '+972501234567'), customerPhoneLookupHash('tenant-a', '+972501234568'));
 });
