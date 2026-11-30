@@ -37,7 +37,27 @@ CREATE TABLE public.appointment_blocks (
 );
 
 -- Model the legacy broad-role policies so tenant-022 proves it narrows them.
-CREATE TABLE public.waitlist_entries (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);
+CREATE TABLE public.leads (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+  customer_name text,
+  customer_phone text
+);
+CREATE TABLE public.appointments (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+  customer_phone text NOT NULL
+);
+CREATE TABLE public.waitlist_entries (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+  customer_name text NOT NULL,
+  customer_phone text NOT NULL,
+  service_ids uuid[] NOT NULL,
+  preferred_date date NOT NULL,
+  preferred_time time,
+  status text NOT NULL
+);
 CREATE TABLE public.google_calendar_connections (tenant_id uuid PRIMARY KEY);
 CREATE TABLE public.google_calendar_oauth_states (state_hash text PRIMARY KEY, tenant_id uuid NOT NULL);
 CREATE TABLE public.google_calendar_sync_jobs (tenant_id uuid NOT NULL, appointment_id uuid NOT NULL, PRIMARY KEY (tenant_id, appointment_id));
