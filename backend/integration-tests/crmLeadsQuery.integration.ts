@@ -42,15 +42,20 @@ test('CRM lead-list SQL paginates and filters with PostgreSQL using both normal 
         body text NOT NULL,
         created_at timestamptz NOT NULL DEFAULT now()
       );
-      INSERT INTO leads (id, customer_name, customer_phone, submission_channel, status, metadata, created_at)
-      VALUES
-        ($1, 'Customer One', '+972501111111', 'site', 'pending_approval', '{}'::jsonb, '2026-01-03T10:00:00Z'),
-        ($2, 'Customer Two', '+972502222222', 'site', 'approved', '{}'::jsonb, '2026-01-02T10:00:00Z'),
-        ($3, 'Customer Three', '+972503333333', 'site', 'approved', '{}'::jsonb, '2026-01-01T10:00:00Z');
-      INSERT INTO lead_items (lead_id, item_name, unit_price_agorot, quantity)
-      VALUES ($1, 'Service One', 10000, 1);
-      INSERT INTO lead_notes (lead_id, body) VALUES ($1, 'Test note');
-    `, [firstId, secondId, thirdId]);
+    `);
+    await client.query(
+      `INSERT INTO leads (id, customer_name, customer_phone, submission_channel, status, metadata, created_at)
+       VALUES
+         ($1, 'Customer One', '+972501111111', 'site', 'pending_approval', '{}'::jsonb, '2026-01-03T10:00:00Z'),
+         ($2, 'Customer Two', '+972502222222', 'site', 'approved', '{}'::jsonb, '2026-01-02T10:00:00Z'),
+         ($3, 'Customer Three', '+972503333333', 'site', 'approved', '{}'::jsonb, '2026-01-01T10:00:00Z')`,
+      [firstId, secondId, thirdId],
+    );
+    await client.query(
+      'INSERT INTO lead_items (lead_id, item_name, unit_price_agorot, quantity) VALUES ($1, $2, $3, $4)',
+      [firstId, 'Service One', 10000, 1],
+    );
+    await client.query('INSERT INTO lead_notes (lead_id, body) VALUES ($1, $2)', [firstId, 'Test note']);
 
     const firstPage = await client.query(CRM_LEADS_LIST_SQL, [null, null, 2, 0]);
     assert.equal(firstPage.rows.length, 2);
