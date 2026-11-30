@@ -187,6 +187,7 @@ BEGIN
   BEGIN
     INSERT INTO public.lead_customer_search_grams (tenant_id, lead_id, token)
     VALUES (
+      '00000000-0000-0000-0000-000000000102',
       '00000000-0000-0000-0000-000000000202',
       repeat('c', 64)
     );
