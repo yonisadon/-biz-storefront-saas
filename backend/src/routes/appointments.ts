@@ -99,9 +99,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           ORDER BY start_at`,
         [from, to, biz.timezone],
       )).rows;
-      const decryptedAppointments = appointments.map((appointment) => ({
+      const decryptedAppointments = appointments.map(({ customer_phone_legacy, customer_phone_encrypted, ...appointment }) => ({
         ...appointment,
-        customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', appointment.customer_phone_encrypted, appointment.customer_phone_legacy),
+        customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, customer_phone_legacy),
       }));
       return { date: from, from, to, timezone: biz.timezone, appointments: decryptedAppointments, blocks };
     });
@@ -161,7 +161,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0] : null;
         if ((!service || service.kind !== 'service') && patch.status === 'cancelled' && !patch.service_id && !patch.start_at) {
           const cancelled = await db.query(
-            "UPDATE appointments SET status = 'cancelled', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, lead_id, service_id, service_name, customer_phone, start_at, end_at, source, status",
+            "UPDATE appointments SET status = 'cancelled', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status",
             [id],
           );
           let pushEventId: string | null = null;
@@ -183,10 +183,11 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             }
           }
           const cancelledAppointment = cancelled.rows[0] ?? current;
+          const { customer_phone_encrypted, ...safeCancelledAppointment } = cancelledAppointment;
           return {
             appointment: {
-              ...cancelledAppointment,
-              customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', cancelledAppointment.customer_phone_encrypted, cancelledAppointment.customer_phone),
+              ...safeCancelledAppointment,
+              customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, cancelledAppointment.customer_phone),
             },
             push_event_id: pushEventId,
           };
