@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { mcallWithTimeout } from '@/lib/manageApi';
+import { ApiError, mcallWithTimeout } from '@/lib/manageApi';
 import CalendarTimeline from '@/components/manage/CalendarTimeline';
 import type { ManageBusiness, MProduct, MProductsResponse } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
@@ -178,8 +178,16 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
       await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
       setMessage(status === 'cancelled' ? t('appointmentCanceled') : t('appointmentRestored'));
       await load();
-    } catch { setError(t('updateAppointmentFailed')); }
-    finally { setBusy(false); }
+    } catch (err) {
+      const code = err instanceof ApiError ? err.body?.error : null;
+      setError(code === 'appointment_blocked'
+        ? t('appointmentBlocked')
+        : code === 'invalid_appointment_time'
+          ? t('appointmentRestorePast')
+          : code === 'slot_taken' || (err instanceof ApiError && err.status === 409)
+            ? t('appointmentConflict')
+            : t('updateAppointmentFailed'));
+    } finally { setBusy(false); }
   }
 
   async function saveAppointment(item: Appointment) {
