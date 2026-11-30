@@ -1,0 +1,59 @@
+name: CRM PostgreSQL integration checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/src/routes/manage.ts'
+      - 'backend/src/crmLeadsQuery.ts'
+      - 'backend/integration-tests/crmLeadsQuery.integration.ts'
+      - 'backend/package.json'
+      - 'backend/package-lock.json'
+      - 'web/app/manage/[token]/page.tsx'
+      - 'web/components/manage/Dashboard.tsx'
+      - 'web/components/manage/LeadsPanel.tsx'
+      - '.github/workflows/crm-postgres-integration.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  crm:
+    name: CRM query, backend tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: btime_crm_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d btime_crm_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci --no-audit --no-fund
+      - name: Run backend unit tests
+        working-directory: backend
+        run: npm test
+      - name: Build backend TypeScript
+        working-directory: backend
+        run: npm run build
+      - name: Run CRM SQL integration test against PostgreSQL
+        working-directory: backend
+        env:
+          CRM_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/btime_crm_test
+        run: npm run test:crm-integration
