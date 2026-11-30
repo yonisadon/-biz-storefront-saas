@@ -124,7 +124,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         if (!service || service.kind !== 'service') throw new HttpError(400, 'invalid_service');
         const duration = service.appointment_duration_minutes ?? 30;
         validateSlot({ startAt: input.start_at, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone });
-        return (await db.query(
+        const appointment = (await db.query(
           `INSERT INTO appointments
              (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status)
            VALUES
