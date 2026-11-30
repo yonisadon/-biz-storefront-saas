@@ -296,10 +296,20 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         else {
           const candidates = await db.query(
             `SELECT lead_id
-               FROM lead_customer_search_grams
-              WHERE tenant_id = app.current_tenant_id() AND token = ANY($1::text[])
-              GROUP BY lead_id
-             HAVING count(DISTINCT token) = $2`,
+               FROM (
+                 SELECT lead_id
+                   FROM lead_customer_search_grams
+                  WHERE tenant_id = app.current_tenant_id() AND token = ANY($1::text[])
+                  GROUP BY lead_id
+                 HAVING count(DISTINCT token) = $2
+                 UNION
+                 SELECT l.id AS lead_id
+                   FROM leads l
+                  WHERE NOT EXISTS (
+                    SELECT 1 FROM lead_customer_search_grams g
+                     WHERE g.tenant_id = l.tenant_id AND g.lead_id = l.id
+                  )
+               ) candidates`,
             [tokens, tokens.length],
           );
           candidateIds = candidates.rows.map((row) => row.lead_id as string);
