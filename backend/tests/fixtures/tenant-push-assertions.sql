@@ -330,19 +330,19 @@ DECLARE
   v_service uuid := '00000000-0000-0000-0000-000000000301';
 BEGIN
   INSERT INTO public.waitlist_entries
-    (id, tenant_id, customer_name, customer_phone, customer_phone_lookup_hash,
+    (id, tenant_id, customer_name, customer_phone, customer_phone_encrypted, customer_phone_lookup_hash,
      service_ids, preferred_date, preferred_time, status)
   VALUES
     ('00000000-0000-0000-0000-000000000302',
-     '00000000-0000-0000-0000-000000000101', NULL, NULL, repeat('d', 64),
+     '00000000-0000-0000-0000-000000000101', NULL, NULL, 'ciphertext', repeat('d', 64),
      ARRAY[v_service], DATE '2026-12-01', NULL, 'waiting');
   BEGIN
     INSERT INTO public.waitlist_entries
-      (id, tenant_id, customer_name, customer_phone, customer_phone_lookup_hash,
+      (id, tenant_id, customer_name, customer_phone, customer_phone_encrypted, customer_phone_lookup_hash,
        service_ids, preferred_date, preferred_time, status)
     VALUES
       ('00000000-0000-0000-0000-000000000303',
-       '00000000-0000-0000-0000-000000000101', NULL, NULL, repeat('d', 64),
+       '00000000-0000-0000-0000-000000000101', NULL, NULL, 'ciphertext', repeat('d', 64),
        ARRAY[v_service], DATE '2026-12-01', NULL, 'waiting');
     RAISE EXCEPTION 'duplicate active waitlist request unexpectedly succeeded';
   EXCEPTION WHEN unique_violation THEN
