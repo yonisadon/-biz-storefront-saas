@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import Dashboard from '@/components/manage/Dashboard';
 import AccountAuthForm from '@/components/AccountAuthForm';
-import type { CrmRetentionSummary, LeadsResponse, ManageBusiness } from '@/lib/types';
+import type { ManageBusiness } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -108,20 +108,7 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
   }
   if (!biz) notFound();
 
-  let leads: LeadsResponse | null;
-  let retention: CrmRetentionSummary | null;
-  try {
-    [leads, retention] = await Promise.all([
-      get<LeadsResponse>('leads?limit=25'),
-      get<CrmRetentionSummary>('crm-retention'),
-    ]);
-  } catch (error) {
-    if (error instanceof Error && error.message === 'management_login_required') {
-      return <AccountAuthForm mode="login" returnTo={`/manage/${token}`} />;
-    }
-    throw error;
-  }
-  if (!leads || !retention) notFound(); // invalid token or incomplete CRM retention migration
-
-  return <Dashboard token={token} initialBusiness={biz} initialLeads={leads} initialRetention={retention} />;
+  // Render the management shell after loading only the business profile.
+  // CRM, calendar, waitlist and other panel data are loaded when their tabs are opened.
+  return <Dashboard token={token} initialBusiness={biz} />;
 }
