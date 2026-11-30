@@ -59,3 +59,37 @@ test('blind indexes are keyed, tenant-separated and support short and long subst
 test('search normalization is stable for compatibility characters and whitespace', () => {
   assert.equal(normalizeCustomerSearchText('  Dana\tלוי  '), '  dana\tלוי  ');
 });
+
+test('every substring of the combined CRM name and phone has a matching blind-index token', () => {
+  process.env.CUSTOMER_PII_SEARCH_HMAC_KEY = hmacKey;
+  const name = 'דנה O\'Connor';
+  const phone = '+972-50-1234567';
+  const indexed = customerLeadSearchTokens('tenant-a', name, phone);
+  const combined = normalizeCustomerSearchText(name + ' ' + phone);
+  for (let start = 0; start < combined.length; start++) {
+    for (let end = start + 1; end <= combined.length; end++) {
+      const query = combined.slice(start, end);
+      assert.ok(
+        customerLeadQueryTokens('tenant-a', query).every((token) => indexed.includes(token)),
+        'missing blind-index token for substring: ' + query,
+      );
+    }
+  }
+});
+
+test('encrypted values fail closed when the encryption key is missing or incorrect', () => {
+  process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
+  const encrypted = encryptCustomerPii('tenant-a', 'leads', 'customer_phone', '+972501234567');
+  delete process.env.CUSTOMER_PII_ENCRYPTION_KEY;
+  assert.throws(() => decryptCustomerPii('tenant-a', 'leads', 'customer_phone', encrypted));
+  process.env.CUSTOMER_PII_ENCRYPTION_KEY = '33'.repeat(32);
+  assert.throws(() => decryptCustomerPii('tenant-a', 'leads', 'customer_phone', encrypted));
+  process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
+});
+
+test('blind-index operations fail closed when the HMAC key is missing', () => {
+  delete process.env.CUSTOMER_PII_SEARCH_HMAC_KEY;
+  assert.throws(() => customerLeadSearchTokens('tenant-a', 'דנה', '+972501234567'));
+  assert.throws(() => customerPhoneLookupHash('tenant-a', '+972501234567'));
+  process.env.CUSTOMER_PII_SEARCH_HMAC_KEY = hmacKey;
+});
