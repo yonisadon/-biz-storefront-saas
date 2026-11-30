@@ -207,8 +207,16 @@ CREATE TABLE IF NOT EXISTS public.leads (
 -- 3.6 Selected products/services + quantities (snapshot of name/price at submit time)
 CREATE TABLE IF NOT EXISTS public.lead_customer_search_grams (
   tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
-  lead_id uuid NOT NULL REFERENCES public.leads(id) ON DELETE CASCADE,
-  token text NOT NULL CHECK (token ~ '^[a-f0-9]{64}
+  lead_id uuid NOT NULL,
+  token text NOT NULL CHECK (token ~ '^[a-f0-9]{64}$'),
+  PRIMARY KEY (tenant_id, lead_id, token),
+  FOREIGN KEY (tenant_id, lead_id) REFERENCES public.leads(tenant_id, id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_lead_customer_search_grams_lookup
+  ON public.lead_customer_search_grams (tenant_id, token, lead_id);
+
+-- 3.6 Selected products/services + quantities (snapshot of name/price at submit time)
+CREATE TABLE IF NOT EXISTS public.lead_items (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id          uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
   lead_id            uuid NOT NULL,
