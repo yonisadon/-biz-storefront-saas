@@ -31,14 +31,14 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, tim
 }
 
 const TABS: [Tab, PlatformMessageKey][] = [
-  ['leads', 'tabLeads'], ['calendar', 'tabCalendar'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
+  ['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
 ];
 
 export default function Dashboard({ token, initialBusiness }: {
   token: string; initialBusiness: ManageBusiness;
 }) {
   const { t, language } = usePlatformLanguage();
-  const [tab, setTab] = useState<Tab>('leads');
+  const [tab, setTab] = useState<Tab>('calendar');
   const [biz, setBiz] = useState(initialBusiness);
   const [retention, setRetention] = useState<CrmRetentionSummary | null>(null);
   const [claimState, setClaimState] = useState<'checking' | 'claimable' | 'connected'>('checking');
