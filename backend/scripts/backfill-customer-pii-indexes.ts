@@ -64,6 +64,10 @@ async function backfillTenant(tenant: Tenant): Promise<{ leads: number; waitlist
         }
         leadCount++;
       }
+      await db.query(
+        'DELETE FROM public.lead_customer_search_grams WHERE tenant_id = app.current_tenant_id() AND lead_id = ANY($1::uuid[])',
+        [leads.rows.map((row) => row.id)],
+      );
       if (tokens.length) {
         await db.query(
           'INSERT INTO public.lead_customer_search_grams (tenant_id, lead_id, token) ' +
