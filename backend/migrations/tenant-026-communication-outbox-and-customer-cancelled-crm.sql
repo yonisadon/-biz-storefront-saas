@@ -44,10 +44,21 @@ BEGIN
 END;
 $$;
 
-ALTER TABLE public.sms_outbox RENAME TO communication_outbox;
+DO $
+BEGIN
+  IF to_regclass('public.sms_outbox') IS NOT NULL
+     AND to_regclass('public.communication_outbox') IS NULL THEN
+    ALTER TABLE public.sms_outbox RENAME TO communication_outbox;
+  END IF;
+END;
+$;
+
 ALTER TABLE public.communication_outbox
-  ADD COLUMN channel text NOT NULL DEFAULT 'sms'
-    CHECK (channel IN ('sms', 'whatsapp'));
+  ADD COLUMN IF NOT EXISTS channel text NOT NULL DEFAULT 'sms';
+ALTER TABLE public.communication_outbox
+  DROP CONSTRAINT IF EXISTS communication_outbox_channel_check;
+ALTER TABLE public.communication_outbox
+  ADD CONSTRAINT communication_outbox_channel_check CHECK (channel IN ('sms', 'whatsapp'));
 
 ALTER TABLE public.communication_outbox
   ALTER COLUMN encoding DROP NOT NULL,
@@ -56,7 +67,10 @@ ALTER TABLE public.communication_outbox
 
 ALTER TABLE public.communication_outbox
   DROP CONSTRAINT IF EXISTS sms_outbox_encoding_check,
-  DROP CONSTRAINT IF EXISTS sms_outbox_billable_units_check;
+  DROP CONSTRAINT IF EXISTS sms_outbox_billable_units_check,
+  DROP CONSTRAINT IF EXISTS communication_outbox_encoding_check,
+  DROP CONSTRAINT IF EXISTS communication_outbox_billable_units_check,
+  DROP CONSTRAINT IF EXISTS communication_outbox_channel_metrics_check;
 
 ALTER TABLE public.communication_outbox
   ADD CONSTRAINT communication_outbox_encoding_check
