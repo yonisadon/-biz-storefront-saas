@@ -1,0 +1,83 @@
+export type SmsLanguage = 'he' | 'en' | 'ru';
+export type SmsEvent = 'appointment_confirmation' | 'appointment_reminder' | 'appointment_updated' | 'appointment_cancelled';
+
+export interface AppointmentSmsDetails {
+  language: SmsLanguage;
+  businessName: string;
+  serviceName?: string | null;
+  localDate: string;
+  localTime: string;
+  address?: string | null;
+  managementUrl?: string | null;
+}
+
+export interface SmsLength {
+  encoding: 'GSM-7' | 'UCS-2';
+  units: number;
+  singleUnitLimit: number;
+  fitsSingleUnit: boolean;
+}
+
+const GSM_BASIC = new Set(Array.from(
+  "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ\u001bÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà",
+));
+const GSM_EXTENSION = new Set(Array.from("^{}\\\\[~]|€"));
+
+export function measureSms(text: string): SmsLength {
+  let septets = 0;
+  let gsm = true;
+  for (const character of Array.from(text)) {
+    if (GSM_BASIC.has(character)) septets += 1;
+    else if (GSM_EXTENSION.has(character)) septets += 2;
+    else { gsm = false; break; }
+  }
+  if (gsm) {
+    return { encoding: 'GSM-7', units: septets <= 160 ? 1 : Math.ceil(septets / 153), singleUnitLimit: 160, fitsSingleUnit: septets <= 160 };
+  }
+  const codeUnits = text.length;
+  return { encoding: 'UCS-2', units: codeUnits <= 70 ? 1 : Math.ceil(codeUnits / 67), singleUnitLimit: 70, fitsSingleUnit: codeUnits <= 70 };
+}
+
+const copy: Record<SmsLanguage, Record<SmsEvent, (d: AppointmentSmsDetails) => string>> = {
+  he: {
+    appointment_confirmation: (d) => `התור נקבע ל-${d.localDate} ${d.localTime}.${d.serviceName ? ` ${d.serviceName}.` : ''}${d.address ? ` ${d.address}.` : ''}${d.businessName ? ` ${d.businessName}.` : ''}${d.managementUrl ? ` לניהול: ${d.managementUrl}` : ''}`,
+    appointment_reminder: (d) => `תזכורת: התור שלך ב-${d.localDate} בשעה ${d.localTime}.`,
+    appointment_updated: (d) => `התור שלך עודכן ל-${d.localDate} בשעה ${d.localTime}.`,
+    appointment_cancelled: (d) => `התור שלך ל-${d.localDate} בשעה ${d.localTime} בוטל.`,
+  },
+  en: {
+    appointment_confirmation: (d) => `Appointment: ${d.localDate} at ${d.localTime}.${d.serviceName ? ` ${d.serviceName}.` : ''}${d.address ? ` ${d.address}.` : ''}${d.businessName ? ` ${d.businessName}.` : ''}${d.managementUrl ? ` Manage: ${d.managementUrl}` : ''}`,
+    appointment_reminder: (d) => `Reminder: your appointment is ${d.localDate} at ${d.localTime}.`,
+    appointment_updated: (d) => `Your appointment was updated to ${d.localDate} at ${d.localTime}.`,
+    appointment_cancelled: (d) => `Your appointment on ${d.localDate} at ${d.localTime} was cancelled.`,
+  },
+  ru: {
+    appointment_confirmation: (d) => `Запись: ${d.localDate}, ${d.localTime}.${d.serviceName ? ` ${d.serviceName}.` : ''}${d.address ? ` ${d.address}.` : ''}${d.businessName ? ` ${d.businessName}.` : ''}${d.managementUrl ? ` Управление: ${d.managementUrl}` : ''}`,
+    appointment_reminder: (d) => `Напоминание: запись ${d.localDate} в ${d.localTime}.`,
+    appointment_updated: (d) => `Ваша запись изменена: ${d.localDate}, ${d.localTime}.`,
+    appointment_cancelled: (d) => `Запись на ${d.localDate}, ${d.localTime} отменена.`,
+  },
+};
+
+/**
+ * Builds a single-segment transactional message. Confirmation details are
+ * trimmed in a predictable order to preserve the management link and time.
+ * The caller must persist the returned exact text and length metadata.
+ */
+export function buildAppointmentSms(event: SmsEvent, details: AppointmentSmsDetails): {
+  text: string;
+  length: SmsLength;
+  omitted: string[];
+} {
+  const render = copy[details.language][event];
+  const candidate = { ...details };
+  const omitted: string[] = [];
+  let text = render(candidate);
+  let length = measureSms(text);
+  if (event === 'appointment_confirmation' && !length.fitsSingleUnit) {
+    if (candidate.address) { candidate.address = null; omitted.push('address'); text = render(candidate); length = measureSms(text); }
+    if (!length.fitsSingleUnit && candidate.serviceName) { candidate.serviceName = null; omitted.push('service'); text = render(candidate); length = measureSms(text); }
+    if (!length.fitsSingleUnit && candidate.businessName) { candidate.businessName = ''; omitted.push('business_name'); text = render(candidate); length = measureSms(text); }
+  }
+  return { text, length, omitted };
+}
