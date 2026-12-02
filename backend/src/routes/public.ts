@@ -755,6 +755,10 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 payload: { title: 'BTime', body: 'נקבע תור חדש', url: '/account' },
               });
 
+              const smsPreference = await db.query(
+                "SELECT appointment_confirmation FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()",
+              );
+              if (smsPreference.rows[0]?.appointment_confirmation !== false) {
               // Dry-run only: persist the exact confirmation SMS and a one-time
               // customer capability. No provider adapter or network send is called.
               const access = createCustomerAppointmentAccessToken();
@@ -793,6 +797,7 @@ smsPreview = {
                 encoding: sms.length.encoding, billable_units: sms.length.units,
                 fits_single_unit: sms.length.fitsSingleUnit, omitted_fields: sms.omitted,
               };
+              }
             }
           }
 
