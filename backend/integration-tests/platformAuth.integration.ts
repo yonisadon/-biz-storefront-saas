@@ -837,10 +837,6 @@ test('platform account lifecycle and independent marketing consents', async () =
           "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'appointments' AND column_name = 'cancelled_by'",
         );
         assert.equal(removedCancellationAttribution.rows[0].n, 0, 'manual rollback must remove the cancellation actor column');
-        const removedCancellationAttribution = await tenantDb.query(
-          "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'appointments' AND column_name = 'cancelled_by'",
-        );
-        assert.equal(removedCancellationAttribution.rows[0].n, 0, 'manual rollback must remove the cancellation actor column');
         const removedFeatureColumns = await tenantDb.query(
           `SELECT count(*)::int AS n FROM information_schema.columns
             WHERE table_schema = 'public'
