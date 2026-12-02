@@ -73,7 +73,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     const seededHebrewLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=he' });
     assert.equal(seededHebrewLegal.statusCode, 200);
     assert.equal(seededHebrewLegal.json().available, true, 'the registry migration publishes the initial Hebrew legal set');
-    assert.equal(seededHebrewLegal.json().version, '2026-11-29-v1');
+    assert.equal(seededHebrewLegal.json().version, '2026-12-02-sms-v1');
     assert.match(seededHebrewLegal.json().documents.privacy_policy.body, /Brevo/);
 
     const englishLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=en' });
@@ -113,7 +113,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         termsAccepted: true,
         privacyAccepted: true,
         consentLocale: 'en',
-        consentVersion: '2026-11-29-v1',
+        consentVersion: '2026-12-02-sms-v1',
         preferredLanguage: 'en',
         marketingEmail: false,
         marketingSms: false,
@@ -132,7 +132,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       [englishFallbackUser.rows[0].id],
     );
     assert.equal(englishFallbackConsents.rowCount, 2);
-    assert.ok(englishFallbackConsents.rows.every((row) => row.consent_locale === 'he' && row.consent_version === '2026-11-29-v1'),
+    assert.ok(englishFallbackConsents.rows.every((row) => row.consent_locale === 'he' && row.consent_version === '2026-12-02-sms-v1'),
       'registration stores the actual Hebrew fallback language and version shown to the English visitor');
     const resentVerification = await app.inject({
       method: 'POST',
@@ -154,7 +154,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'correct-horse-battery',
         termsAccepted: true,
         privacyAccepted: true,
-        consentVersion: '2026-11-29-v1',
+        consentVersion: '2026-12-02-sms-v1',
         marketingEmail: false,
         marketingSms: false,
       },
@@ -180,7 +180,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'terms_of_use')?.granted, true);
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'privacy_policy')?.granted, true);
     assert.ok(initialConsents.rows.filter((row) => ['terms_of_use', 'privacy_policy'].includes(row.consent_type)).every((row) => row.consent_locale === 'he'), 'registration records the language of the Hebrew legal documents shown');
-    assert.ok(initialConsents.rows.filter((row) => ['terms_of_use', 'privacy_policy'].includes(row.consent_type)).every((row) => row.consent_version === '2026-11-29-v1'), 'registration records the exact legal document version');
+    assert.ok(initialConsents.rows.filter((row) => ['terms_of_use', 'privacy_policy'].includes(row.consent_type)).every((row) => row.consent_version === '2026-12-02-sms-v1'), 'registration records the exact legal document version');
     assert.ok(initialConsents.rows.filter((row) => ['marketing_email', 'marketing_sms'].includes(row.consent_type)).every((row) => row.consent_locale === null), 'marketing preferences are not legal document acknowledgements');
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'marketing_email')?.granted, false);
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'marketing_sms')?.granted, false);
@@ -939,7 +939,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'correct-horse-admin-password',
         termsAccepted: true,
         privacyAccepted: true,
-        consentVersion: '2026-11-29-v1',
+        consentVersion: '2026-12-02-sms-v1',
         preferredLanguage: 'ru',
         marketingEmail: false,
         marketingSms: false,
@@ -1010,7 +1010,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'new-correct-horse-battery',
         termsAccepted: true,
         privacyAccepted: true,
-        consentVersion: '2026-11-29-v1',
+        consentVersion: '2026-12-02-sms-v1',
         preferredLanguage: 'ru',
         marketingEmail: false,
         marketingSms: false,
