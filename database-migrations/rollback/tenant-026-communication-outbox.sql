@@ -53,9 +53,7 @@ DELETE FROM public.communication_outbox WHERE channel = 'whatsapp';
 
 ALTER TABLE public.communication_outbox
   DROP CONSTRAINT IF EXISTS communication_outbox_channel_metrics_check,
-  DROP CONSTRAINT IF EXISTS communication_outbox_channel_check,
-  DROP CONSTRAINT IF EXISTS communication_outbox_encoding_check,
-  DROP CONSTRAINT IF EXISTS communication_outbox_billable_units_check;
+  DROP CONSTRAINT IF EXISTS communication_outbox_channel_check;
 
 ALTER TABLE public.communication_outbox RENAME TO sms_outbox;
 ALTER TABLE public.sms_outbox DROP COLUMN IF EXISTS channel;
