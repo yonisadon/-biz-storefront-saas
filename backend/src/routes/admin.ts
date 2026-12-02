@@ -410,7 +410,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                            WHERE e.tenant_id = b.id AND e.channel = 'push'), false) AS push_enabled,
                 COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
                            WHERE e.tenant_id = b.id AND e.channel = 'sms'), false)
-                  AND (COALESCE((SELECT l.monthly_limit FROM public.platform_communication_plan_limits l
+                  AND (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
                                   WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
                        + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
                                     WHERE a.tenant_id = b.id AND a.channel = 'sms'
@@ -418,7 +418,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                   AND app.is_tenant_subscription_accessible(b.id) AS sms_enabled,
                 COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
                            WHERE e.tenant_id = b.id AND e.channel = 'whatsapp'), false)
-                  AND (COALESCE((SELECT l.monthly_limit FROM public.platform_communication_plan_limits l
+                  AND (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
                                   WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'whatsapp'), 0)
                        + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
                                     WHERE a.tenant_id = b.id AND a.channel = 'whatsapp'
@@ -431,7 +431,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                  OR COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
                                WHERE a.tenant_id = b.id AND a.channel = 'sms'
                                  AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0) > 0) AS sms_plan_enabled,
-                GREATEST(0, COALESCE((SELECT l.monthly_limit FROM public.platform_communication_plan_limits l
+                GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
                                       WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
                          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
                                       WHERE a.tenant_id = b.id AND a.channel = 'sms'
@@ -441,7 +441,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                  OR COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
                                WHERE a.tenant_id = b.id AND a.channel = 'whatsapp'
                                  AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0) > 0) AS whatsapp_plan_enabled,
-                GREATEST(0, COALESCE((SELECT l.monthly_limit FROM public.platform_communication_plan_limits l
+                GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
                                       WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'whatsapp'), 0)
                          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
                                       WHERE a.tenant_id = b.id AND a.channel = 'whatsapp'
@@ -544,7 +544,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         if (!business.rowCount) throw new HttpError(404, 'business_not_found');
         const periodStart = (await registry.query("SELECT date_trunc('month', now() AT TIME ZONE 'UTC')::date AS value")).rows[0].value;
         const base = await registry.query(
-          `SELECT l.monthly_limit FROM public.businesses b
+          `SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END AS monthly_limit FROM public.businesses b
              LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
              LEFT JOIN public.platform_communication_plan_limits l
                ON l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = $2
