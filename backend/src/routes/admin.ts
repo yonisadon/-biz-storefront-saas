@@ -456,7 +456,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
            monthly_limit = EXCLUDED.monthly_limit,
            updated_at = now()
          RETURNING plan_code, channel, enabled, monthly_limit, updated_at`,
-        [input.plan_code, input.channel, input.enabled, input.enabled ? input.monthly_limit : null],
+        [input.plan_code, input.channel, input.enabled, input.monthly_limit],
       );
       await registry.query(
         "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata) VALUES ('super_admin', 'super_admin', 'communication_plan_limit_updated', $1::jsonb)",
