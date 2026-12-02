@@ -476,6 +476,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(cancellationLedger.rows[0].channel, 'sms');
         assert.ok(String(cancellationLedger.rows[0].message_text).startsWith('btime-pii:v1:'),
           'communication content containing appointment details must be encrypted at rest');
+        const manageHeaders = { cookie: sessionCookie };
         const sellerDeletedCancelledLead = await app.inject({
           method: 'DELETE',
           url: `/api/manage/${permanentToken}/leads/${linkedLead.rows[0].id}`,
@@ -494,7 +495,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(pushConfig.statusCode, 200);
         assert.equal(pushConfig.json().enabled, true, 'fresh tenant Push must be available immediately after provisioning');
 
-        const manageHeaders = { cookie: sessionCookie };
         const initialPushSettings = await app.inject({ method: 'GET', url: `/api/manage/${permanentToken}/push/settings`, headers: manageHeaders });
         assert.equal(initialPushSettings.statusCode, 200);
         assert.equal(initialPushSettings.json().seller_effective, true);
