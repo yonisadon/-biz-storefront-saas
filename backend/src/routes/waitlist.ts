@@ -320,12 +320,12 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         );
         if (waitlistPhone) {
           await db.query(
-            `INSERT INTO sms_outbox
-               (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+            `INSERT INTO communication_outbox
+               (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
                 message_text, management_url, encoding, billable_units, fits_single_unit, status)
-             VALUES (app.current_tenant_id(), $1, 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
+             VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
             [appointment.id, customerLanguage,
-              encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', waitlistPhone),
+              encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', waitlistPhone),
               sms.text, managementUrl, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
               sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
           );
