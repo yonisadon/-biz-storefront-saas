@@ -810,6 +810,47 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             appointment_reserved: Boolean(appointmentId),
             crm_record_created: Boolean(leadId),
         
+  };
+
+          if (body.route === 'reserve') {
+            out.success_message = 'התור נקבע ונשמר ביומן העסק בהצלחה.';
+          } else if (body.route === 'site') {
+            out.success_message = 'הפנייה נשלחה בהצלחה, נחזור אליך בהקדם.';
+          } else {
+            const language = storefrontLanguage(biz.config?.storefront_language);
+            const quoteLabel = biz.config?.catalog?.quote_label ?? defaultQuoteLabel(language);
+            const itemsText = found.map((item) => {
+              const quantity = qty.get(item.id)!;
+              const price = item.price_agorot === null ? quoteLabel : ils(item.price_agorot * quantity);
+              const duration = item.kind === 'service' ? ` · משך השירות: ${(item.appointment_duration_minutes ?? 30) * quantity} דקות` : '';
+              return `• ${item.name} × ${quantity}${duration} — ${price}`;
+            }).join('\n');
+            const totalText = estimated === null ? quoteLabel : hasQuote ? `${ils(estimated)} + ${quoteLabel}` : ils(estimated);
+            const intro = String(flow.whatsapp_intro ?? '').trim() || defaultWhatsappIntro(language, domain === 'services');
+            const messageLines = [intro, '', domain === 'services' ? 'שירותים שנבחרו:' : 'פריטים שנבחרו:', itemsText || '-'];
+            if (body.customer_name) messageLines.push(`שם: ${body.customer_name}`);
+            if (body.customer_phone) messageLines.push(`טלפון: ${toLocalPhone(body.customer_phone)}`);
+            messageLines.push('', `סכום משוער: ${totalText}`);
+            if (body.message) messageLines.push('', `הערה: ${body.message}`);
+            out.whatsapp_url = `https://wa.me/${String(biz.whatsapp_number).replace(/\D/g, '').replace(/^0/, '')}?text=${encodeURIComponent(messageLines.join('\n'))}`;
+            out.success_message = shouldCreateLead
+              ? 'הפנייה תועדה במערכת. יש לשלוח את הודעת WhatsApp כדי להשלים את הפנייה.'
+              : 'הודעת WhatsApp מוכנה. יש לשלוח אותה כדי לפנות לעסק.';
+          }
+          return out;
+        });
+
+        const response = result as Record<string, unknown>;
+        if (response.appointment_reserved === true) {
+          void processGoogleCalendarJobs(req.tenantId, 5).catch((error) =>
+            req.log.warn({ err: error }, 'Google Calendar sync after public reservation failed'));
+        }
+        const pushEventId = typeof response.push_event_id === 'string' ? response.push_event_id : null;
+        delete response.push_event_id;
+        if (pushEventId) await dispatchPushEventAfterCommit(req.tenantId, pushEventId, req.log);
+        return reply.code(201).send(response);
+      },
+    );
     // Customer appointment capability: read-only GET plus explicit POST actions.
     // The token is scoped to one appointment and never grants seller access.
     app.get('/customer-appointments/:token', async (req) => {
@@ -955,45 +996,4 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         return { ok: true, language: current.language };
       });
     });
-  };
-
-          if (body.route === 'reserve') {
-            out.success_message = 'התור נקבע ונשמר ביומן העסק בהצלחה.';
-          } else if (body.route === 'site') {
-            out.success_message = 'הפנייה נשלחה בהצלחה, נחזור אליך בהקדם.';
-          } else {
-            const language = storefrontLanguage(biz.config?.storefront_language);
-            const quoteLabel = biz.config?.catalog?.quote_label ?? defaultQuoteLabel(language);
-            const itemsText = found.map((item) => {
-              const quantity = qty.get(item.id)!;
-              const price = item.price_agorot === null ? quoteLabel : ils(item.price_agorot * quantity);
-              const duration = item.kind === 'service' ? ` · משך השירות: ${(item.appointment_duration_minutes ?? 30) * quantity} דקות` : '';
-              return `• ${item.name} × ${quantity}${duration} — ${price}`;
-            }).join('\n');
-            const totalText = estimated === null ? quoteLabel : hasQuote ? `${ils(estimated)} + ${quoteLabel}` : ils(estimated);
-            const intro = String(flow.whatsapp_intro ?? '').trim() || defaultWhatsappIntro(language, domain === 'services');
-            const messageLines = [intro, '', domain === 'services' ? 'שירותים שנבחרו:' : 'פריטים שנבחרו:', itemsText || '-'];
-            if (body.customer_name) messageLines.push(`שם: ${body.customer_name}`);
-            if (body.customer_phone) messageLines.push(`טלפון: ${toLocalPhone(body.customer_phone)}`);
-            messageLines.push('', `סכום משוער: ${totalText}`);
-            if (body.message) messageLines.push('', `הערה: ${body.message}`);
-            out.whatsapp_url = `https://wa.me/${String(biz.whatsapp_number).replace(/\D/g, '').replace(/^0/, '')}?text=${encodeURIComponent(messageLines.join('\n'))}`;
-            out.success_message = shouldCreateLead
-              ? 'הפנייה תועדה במערכת. יש לשלוח את הודעת WhatsApp כדי להשלים את הפנייה.'
-              : 'הודעת WhatsApp מוכנה. יש לשלוח אותה כדי לפנות לעסק.';
-          }
-          return out;
-        });
-
-        const response = result as Record<string, unknown>;
-        if (response.appointment_reserved === true) {
-          void processGoogleCalendarJobs(req.tenantId, 5).catch((error) =>
-            req.log.warn({ err: error }, 'Google Calendar sync after public reservation failed'));
-        }
-        const pushEventId = typeof response.push_event_id === 'string' ? response.push_event_id : null;
-        delete response.push_event_id;
-        if (pushEventId) await dispatchPushEventAfterCommit(req.tenantId, pushEventId, req.log);
-        return reply.code(201).send(response);
-      },
-    );
   };
