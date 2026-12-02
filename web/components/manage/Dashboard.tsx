@@ -54,6 +54,11 @@ export default function Dashboard({ token, initialBusiness }: {
   const [onboardingCountsError, setOnboardingCountsError] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [customerLinkFeedback, setCustomerLinkFeedback] = useState('');
+  const [customerLinkOrigin, setCustomerLinkOrigin] = useState('');
+
+  useEffect(() => {
+    setCustomerLinkOrigin(window.location.origin);
+  }, []);
 
   // CRM retention data is only needed when the seller opens the CRM tab.
   // A CRM endpoint failure must never prevent the rest of the management UI from rendering.
@@ -244,7 +249,7 @@ export default function Dashboard({ token, initialBusiness }: {
               <p className="mt-1 text-sm leading-6 text-ink/65">{t('publicVsManagementDescription')}</p>
               <a href={`/biz/${biz.slug}`} target="_blank" rel="noopener noreferrer"
                 className="mt-2 block break-all text-sm font-semibold text-primary underline underline-offset-2">
-                {new URL(`/biz/${encodeURIComponent(biz.slug)}`, typeof window !== 'undefined' ? window.location.origin : 'https://example.invalid').toString()}
+                {customerLinkOrigin ? `${customerLinkOrigin}/biz/${biz.slug}` : `/biz/${biz.slug}`}
               </a>
             </div>
             <div className="flex flex-wrap gap-2">
