@@ -4,6 +4,7 @@ import {
   customerLeadQueryTokens,
   customerLeadSearchTokens,
   customerPhoneLookupHash,
+  decryptCommunicationPii,
   decryptCustomerPii,
   encryptCustomerPii,
   normalizeCustomerSearchText,
@@ -92,4 +93,19 @@ test('blind-index operations fail closed when the HMAC key is missing', () => {
   assert.throws(() => customerLeadSearchTokens('tenant-a', 'דנה', '+972501234567'));
   assert.throws(() => customerPhoneLookupHash('tenant-a', '+972501234567'));
   process.env.CUSTOMER_PII_SEARCH_HMAC_KEY = hmacKey;
+});
+
+test('communication ledger content and links are encrypted and legacy SMS phone context remains readable', () => {
+  process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
+  const message = 'תור 02/12 16:00 https://btime.co.il/t/demo/abcdefghijklmnop';
+  const encryptedMessage = encryptCustomerPii('tenant-a', 'communication_outbox', 'message_text', message);
+  const encryptedUrl = encryptCustomerPii('tenant-a', 'communication_outbox', 'management_url', 'https://btime.co.il/t/demo/abcdefghijklmnop');
+  assert.notEqual(encryptedMessage, message);
+  assert.notEqual(encryptedUrl, 'https://btime.co.il/t/demo/abcdefghijklmnop');
+  assert.equal(decryptCommunicationPii('tenant-a', 'message_text', encryptedMessage), message);
+  assert.equal(decryptCommunicationPii('tenant-a', 'management_url', encryptedUrl), 'https://btime.co.il/t/demo/abcdefghijklmnop');
+
+  const legacyPhone = encryptCustomerPii('tenant-a', 'sms_outbox', 'recipient_phone', '+972501234567');
+  assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', legacyPhone), '+972501234567');
+  assert.equal(decryptCommunicationPii('tenant-a', 'message_text', 'legacy preview text'), 'legacy preview text');
 });
