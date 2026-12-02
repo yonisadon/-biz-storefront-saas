@@ -293,3 +293,61 @@ BEGIN
   END IF;
 END
 $communication_plan_limits$;
+
+
+-- Business-specific communication allowances are append-only and admin-only.
+DO $business_communication_allowances$
+DECLARE
+  v_tenant uuid := (SELECT id FROM public.businesses WHERE slug = 'legacy-test');
+BEGIN
+  IF to_regclass('public.platform_business_communication_allowances') IS NULL THEN
+    RAISE EXCEPTION 'business communication allowance ledger is missing';
+  END IF;
+  IF has_table_privilege('app_runtime', 'public.platform_business_communication_allowances', 'SELECT')
+     OR has_table_privilege('app_runtime', 'public.platform_business_communication_allowances', 'INSERT') THEN
+    RAISE EXCEPTION 'runtime must not read or mutate central business allowance records';
+  END IF;
+  IF NOT has_table_privilege('app_superadmin', 'public.platform_business_communication_allowances', 'SELECT')
+     OR NOT has_table_privilege('app_superadmin', 'public.platform_business_communication_allowances', 'INSERT') THEN
+    RAISE EXCEPTION 'Super Admin must be able to read and append business allowance records';
+  END IF;
+  IF has_table_privilege('app_superadmin', 'public.platform_business_communication_allowances', 'UPDATE')
+     OR has_table_privilege('app_superadmin', 'public.platform_business_communication_allowances', 'DELETE') THEN
+    RAISE EXCEPTION 'business allowance history must be append-only';
+  END IF;
+  INSERT INTO public.platform_business_communication_allowances
+    (tenant_id, channel, entry_type, quantity_delta, note, period_start)
+  VALUES
+    (v_tenant, 'sms', 'complimentary_grant', 120, 'test grant', date_trunc('month', now() AT TIME ZONE 'UTC')::date),
+    (v_tenant, 'sms', 'paid_addon', 80, 'test add-on', date_trunc('month', now() AT TIME ZONE 'UTC')::date),
+    (v_tenant, 'sms', 'adjustment', -20, 'test correction', date_trunc('month', now() AT TIME ZONE 'UTC')::date);
+  IF (SELECT sum(quantity_delta) FROM public.platform_business_communication_allowances
+       WHERE tenant_id = v_tenant AND channel = 'sms'
+         AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date) <> 180 THEN
+    RAISE EXCEPTION 'business allowance ledger must sum grants, add-ons and adjustments';
+  END IF;
+  BEGIN
+    INSERT INTO public.platform_business_communication_allowances
+      (tenant_id, channel, entry_type, quantity_delta, period_start)
+    VALUES (v_tenant, 'sms', 'paid_addon', -1, date_trunc('month', now() AT TIME ZONE 'UTC')::date);
+    RAISE EXCEPTION 'negative paid add-on unexpectedly accepted';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END
+$business_communication_allowances$;
+
+-- Operational SMS clauses are appended to existing published legal content.
+DO $operational_sms_legal_notice$
+DECLARE
+  v_content jsonb;
+BEGIN
+  SELECT content INTO v_content FROM public.platform_content WHERE content_key = 'legal_documents';
+  IF COALESCE(v_content #>> '{documents,terms_of_use,he,body}', '') NOT LIKE '%הודעות SMS תפעוליות לגבי תורים%' THEN
+    RAISE EXCEPTION 'Hebrew terms of use are missing the operational appointment SMS notice';
+  END IF;
+  IF COALESCE(v_content #>> '{documents,privacy_policy,he,body}', '') NOT LIKE '%הודעות SMS תפעוליות:%' THEN
+    RAISE EXCEPTION 'Hebrew privacy policy is missing the operational SMS notice';
+  END IF;
+END
+$operational_sms_legal_notice$;
