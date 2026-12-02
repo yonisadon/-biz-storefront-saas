@@ -40,7 +40,7 @@ export function measureSms(text: string): SmsLength {
 
 const copy: Record<SmsLanguage, Record<SmsEvent, (d: AppointmentSmsDetails) => string>> = {
   he: {
-    appointment_confirmation: (d) => `תור ${d.localDate} ${d.localTime}.${d.serviceName ? ` ${d.serviceName}.` : ''}${d.address ? ` ${d.address}.` : ''}${d.businessName ? ` ${d.businessName}.` : ''}${d.managementUrl ? ` ניהול: ${d.managementUrl}` : ''}`,
+    appointment_confirmation: (d) => `תור ${d.localDate} ${d.localTime}.${d.serviceName ? ` ${d.serviceName}.` : ''}${d.address ? ` ${d.address}.` : ''}${d.businessName ? ` ${d.businessName}.` : ''}${d.managementUrl ? ` ${d.managementUrl}` : ''}`,
     appointment_reminder: (d) => `תזכורת: התור שלך ב-${d.localDate} בשעה ${d.localTime}.`,
     appointment_updated: (d) => `התור שלך עודכן ל-${d.localDate} בשעה ${d.localTime}.`,
     appointment_cancelled: (d) => `התור שלך ל-${d.localDate} בשעה ${d.localTime} בוטל.`,
