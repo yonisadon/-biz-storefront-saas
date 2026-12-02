@@ -16,10 +16,15 @@ import ProductsPanel from './ProductsPanel';
 import WaitlistPanel from './WaitlistPanel';
 import GoogleCalendarPanel from './GoogleCalendarPanel';
 import PushSettingsPanel from './PushSettingsPanel';
+import SmsSettingsPanel from './SmsSettingsPanel';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 import type { PlatformMessageKey } from '@/lib/platformI18n';
 
 type Tab = 'leads' | 'calendar' | 'waitlist' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push';
+
+// Keep the Google Calendar connection UI hidden until the feature is explicitly enabled.
+// This only controls the seller-facing panel; calendar booking and backend sync code remain untouched.
+const GOOGLE_CALENDAR_UI_ENABLED = false;
 async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs: number): Promise<Response> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
@@ -34,8 +39,8 @@ const TABS: [Tab, PlatformMessageKey][] = [
   ['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
 ];
 
-export default function Dashboard({ token, initialBusiness }: {
-  token: string; initialBusiness: ManageBusiness;
+export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
+  token: string; initialBusiness: ManageBusiness; publicBaseUrl: string;
 }) {
   const { t, language } = usePlatformLanguage();
   const [tab, setTab] = useState<Tab>('calendar');
@@ -53,6 +58,7 @@ export default function Dashboard({ token, initialBusiness }: {
   const [onboardingCounts, setOnboardingCounts] = useState<{ products: number; gallery: number } | null>(null);
   const [onboardingCountsError, setOnboardingCountsError] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [customerLinkFeedback, setCustomerLinkFeedback] = useState('');
 
   // CRM retention data is only needed when the seller opens the CRM tab.
   // A CRM endpoint failure must never prevent the rest of the management UI from rendering.
@@ -156,12 +162,18 @@ export default function Dashboard({ token, initialBusiness }: {
   }
 
   async function copyCustomerLink() {
-    const customerUrl = `${window.location.origin}/biz/${biz.slug}`;
+    const customerUrl = `${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`;
     try {
-      await navigator.clipboard.writeText(customerUrl);
-      setOnboardingMessage(t('copyCustomerLinkSuccess'));
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(customerUrl);
+      } else {
+        throw new Error('clipboard_unavailable');
+      }
+      setCustomerLinkFeedback(t('copyCustomerLinkSuccess'));
     } catch {
-      setOnboardingError(t('copyCustomerLinkFail'));
+      // Clipboard API can be unavailable outside a secure context or when browser
+      // permissions deny access. Keep a selectable URL visible as a reliable fallback.
+      setCustomerLinkFeedback(t('copyCustomerLinkFail'));
     }
   }
 
@@ -223,12 +235,36 @@ export default function Dashboard({ token, initialBusiness }: {
             <button type="button" onClick={logout} disabled={loggingOut} className="min-h-10 rounded-full border border-ink/20 px-4 py-2 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50">
               {loggingOut ? t('loading') : t('logout')}
             </button>
-            <a href={`/biz/${biz.slug}`} target="_blank" rel="noopener noreferrer"
+            <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer"
               className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:opacity-90">
               {t('viewCustomerSite')} ↗
             </a>
           </div>
         </header>
+
+        <section aria-label={t('publicVsManagement')} className="mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="font-bold">{t('publicVsManagement')}</h2>
+              <p className="mt-1 text-sm leading-6 text-ink/65">{t('publicVsManagementDescription')}</p>
+              <input
+                aria-label={t('copyCustomerSite')}
+                readOnly
+                value={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`}
+                onFocus={(event) => event.currentTarget.select()}
+                className="mt-2 min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink"
+                dir="ltr"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <a href={`/biz/${biz.slug}`} target="_blank" rel="noopener noreferrer"
+                className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg">{t('openCustomerSite')} ↗</a>
+              <button type="button" onClick={copyCustomerLink}
+                className="rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('copyCustomerSite')}</button>
+            </div>
+          </div>
+          {customerLinkFeedback && <p role="status" className="mt-2 text-sm text-ink/70">{customerLinkFeedback}</p>}
+        </section>
 
         {claimState === 'claimable' && <section className="mt-4 rounded-2xl border border-ink/15 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -335,7 +371,7 @@ export default function Dashboard({ token, initialBusiness }: {
 
         <div className="mt-5">
           {tab === 'leads' && <LeadsPanel token={token} />}
-          {tab === 'calendar' && <><GoogleCalendarPanel token={token} /><CalendarPanel token={token} biz={biz} /></>}
+          {tab === 'calendar' && <>{GOOGLE_CALENDAR_UI_ENABLED && <GoogleCalendarPanel token={token} />}<CalendarPanel token={token} biz={biz} /></>}
           {tab === 'waitlist' && <WaitlistPanel token={token} />}
           {tab === 'products' && <ProductsPanel token={token} />}
           {tab === 'gallery' && <GalleryPanel token={token} />}
@@ -343,7 +379,7 @@ export default function Dashboard({ token, initialBusiness }: {
           <div hidden={tab !== 'business'}><BusinessPanel token={token} biz={biz} onSaved={setBiz} /></div>
           <div hidden={tab !== 'design'}><DesignPanel token={token} biz={biz} onSaved={setBiz} /></div>
           {tab === 'legal' && <LegalPanel token={token} biz={biz} onSaved={setBiz} />}
-          {tab === 'push' && <PushSettingsPanel token={token} />}
+          {tab === 'push' && <><PushSettingsPanel token={token} /><SmsSettingsPanel token={token} /></>}
         </div>
       </div>
     </div>

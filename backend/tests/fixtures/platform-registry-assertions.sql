@@ -271,3 +271,103 @@ BEGIN
   END IF;
 END
 $channel_entitlements$;
+
+
+-- Communication quota defaults are safe: no plan grants a channel or quota until configured.
+DO $communication_plan_limits$
+BEGIN
+  IF (SELECT count(*) FROM public.platform_communication_plan_limits) <> 4 THEN
+    RAISE EXCEPTION 'expected four standard/plus SMS/WhatsApp plan limit rows';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.platform_communication_plan_limits
+     WHERE enabled OR monthly_limit IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'communication channels and quotas must remain disabled/unset by default';
+  END IF;
+  IF has_table_privilege('app_runtime', 'public.platform_communication_plan_limits', 'UPDATE') THEN
+    RAISE EXCEPTION 'runtime must not modify plan communication limits';
+  END IF;
+  IF NOT has_table_privilege('app_superadmin', 'public.platform_communication_plan_limits', 'UPDATE') THEN
+    RAISE EXCEPTION 'Super Admin must be able to update plan communication limits';
+  END IF;
+END
+$communication_plan_limits$;
+
+
+-- Business-specific communication allowances are append-only and admin-only.
+DO $business_communication_allowances$
+DECLARE
+  v_tenant uuid := (SELECT id FROM public.businesses WHERE slug = 'legacy-test');
+BEGIN
+  IF to_regclass('public.platform_business_communication_allowances') IS NULL THEN
+    RAISE EXCEPTION 'business communication allowance ledger is missing';
+  END IF;
+  IF has_table_privilege('app_runtime', 'public.platform_business_communication_allowances', 'SELECT')
+     OR has_table_privilege('app_runtime', 'public.platform_business_communication_allowances', 'INSERT') THEN
+    RAISE EXCEPTION 'runtime must not read or mutate central business allowance records';
+  END IF;
+  IF NOT has_table_privilege('app_superadmin', 'public.platform_business_communication_allowances', 'SELECT')
+     OR NOT has_table_privilege('app_superadmin', 'public.platform_business_communication_allowances', 'INSERT') THEN
+    RAISE EXCEPTION 'Super Admin must be able to read and append business allowance records';
+  END IF;
+  IF has_table_privilege('app_superadmin', 'public.platform_business_communication_allowances', 'UPDATE')
+     OR has_table_privilege('app_superadmin', 'public.platform_business_communication_allowances', 'DELETE') THEN
+    RAISE EXCEPTION 'business allowance history must be append-only';
+  END IF;
+  INSERT INTO public.platform_business_communication_allowances
+    (tenant_id, channel, entry_type, quantity_delta, note, period_start)
+  VALUES
+    (v_tenant, 'sms', 'complimentary_grant', 120, 'test grant', date_trunc('month', now() AT TIME ZONE 'UTC')::date),
+    (v_tenant, 'sms', 'paid_addon', 80, 'test add-on', date_trunc('month', now() AT TIME ZONE 'UTC')::date),
+    (v_tenant, 'sms', 'adjustment', -20, 'test correction', date_trunc('month', now() AT TIME ZONE 'UTC')::date);
+  IF (SELECT sum(quantity_delta) FROM public.platform_business_communication_allowances
+       WHERE tenant_id = v_tenant AND channel = 'sms'
+         AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date) <> 180 THEN
+    RAISE EXCEPTION 'business allowance ledger must sum grants, add-ons and adjustments';
+  END IF;
+  BEGIN
+    INSERT INTO public.platform_business_communication_allowances
+      (tenant_id, channel, entry_type, quantity_delta, period_start)
+    VALUES (v_tenant, 'sms', 'paid_addon', -1, date_trunc('month', now() AT TIME ZONE 'UTC')::date);
+    RAISE EXCEPTION 'negative paid add-on unexpectedly accepted';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END
+$business_communication_allowances$;
+
+-- Operational SMS legal notices must be appended to existing terms/privacy text in all languages.
+DO $operational_sms_legal_notice$
+DECLARE
+  v_content jsonb;
+  v_language text;
+BEGIN
+  SELECT content INTO v_content FROM public.platform_content WHERE content_key = 'legal_documents';
+  FOREACH v_language IN ARRAY ARRAY['he', 'en', 'ru'] LOOP
+    IF v_language = 'he' THEN
+      IF COALESCE(v_content #>> ARRAY['documents','terms_of_use',v_language,'body'], '') NOT LIKE '%הודעות SMS תפעוליות לגבי תורים%'
+         OR COALESCE(v_content #>> ARRAY['documents','privacy_policy',v_language,'body'], '') NOT LIKE '%הודעות SMS תפעוליות:%' THEN
+        RAISE EXCEPTION 'Hebrew legal documents are missing the operational SMS clauses';
+      END IF;
+    ELSIF v_language = 'en' THEN
+      IF COALESCE(v_content #>> ARRAY['documents','terms_of_use',v_language,'body'], '') NOT LIKE '%Operational appointment SMS%'
+         OR COALESCE(v_content #>> ARRAY['documents','privacy_policy',v_language,'body'], '') NOT LIKE '%Operational SMS:%' THEN
+        RAISE EXCEPTION 'English legal documents are missing the operational SMS clauses';
+      END IF;
+    ELSE
+      IF COALESCE(v_content #>> ARRAY['documents','terms_of_use',v_language,'body'], '') NOT LIKE '%Служебные SMS о записи%'
+         OR COALESCE(v_content #>> ARRAY['documents','privacy_policy',v_language,'body'], '') NOT LIKE '%Служебные SMS:%' THEN
+        RAISE EXCEPTION 'Russian legal documents are missing the operational SMS clauses';
+      END IF;
+    END IF;
+  END LOOP;
+  IF v_content #>> '{version,he}' <> '2026-12-02-sms-v1'
+     OR v_content #>> '{version,en}' <> '2026-12-02-sms-v1'
+     OR v_content #>> '{version,ru}' <> '2026-12-02-sms-v1' THEN
+    RAISE EXCEPTION 'Legal document shared version was not advanced';
+  END IF;
+END
+$operational_sms_legal_notice$;
+
+

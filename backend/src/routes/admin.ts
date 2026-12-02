@@ -395,39 +395,291 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     if (!authorized(req) && !(await authorizedBySession(req))) throw new HttpError(401, 'unauthorized');
   });
 
-  app.get('/channel-entitlements', async () => {
+  app.get('/channel-entitlements', async (req) => {
+    const { page } = z.object({ page: z.coerce.number().int().min(1).max(10000).default(1) }).parse(req.query);
+    const pageSize = 50;
+    const offset = (page - 1) * pageSize;
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
     try {
-      const result = await registry.query(
-        "SELECT b.id, b.name, b.slug, b.status, COALESCE(e.enabled, false) AS push_enabled, e.updated_at " +
-        "FROM public.businesses b LEFT JOIN public.platform_channel_entitlements e " +
-        "ON e.tenant_id = b.id AND e.channel = 'push' ORDER BY b.created_at DESC, b.name",
+      const businesses = await registry.query(
+        `SELECT b.id, b.name, b.slug, b.status,
+                COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
+                           WHERE e.tenant_id = b.id AND e.channel = 'push'), false) AS push_enabled,
+                COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
+                           WHERE e.tenant_id = b.id AND e.channel = 'sms'), false)
+                  AND (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
+                                  WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
+                       + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
+                                    WHERE a.tenant_id = b.id AND a.channel = 'sms'
+                                      AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) > 0
+                  AND app.is_tenant_subscription_accessible(b.id) AS sms_enabled,
+                COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
+                           WHERE e.tenant_id = b.id AND e.channel = 'whatsapp'), false)
+                  AND (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
+                                  WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'whatsapp'), 0)
+                       + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
+                                    WHERE a.tenant_id = b.id AND a.channel = 'whatsapp'
+                                      AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) > 0
+                  AND app.is_tenant_subscription_accessible(b.id) AS whatsapp_enabled,
+                COALESCE(s.plan_code, 'standard') AS plan_code,
+                app.is_tenant_subscription_accessible(b.id) AS communication_accessible,
+                (GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
+                                               WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
+                          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
+                                       WHERE a.tenant_id = b.id AND a.channel = 'sms'
+                                         AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) > 0) AS sms_plan_enabled,
+                GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
+                                      WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
+                         + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
+                                      WHERE a.tenant_id = b.id AND a.channel = 'sms'
+                                        AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) AS sms_monthly_limit,
+                (GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
+                                               WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'whatsapp'), 0)
+                          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
+                                       WHERE a.tenant_id = b.id AND a.channel = 'whatsapp'
+                                         AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) > 0) AS whatsapp_plan_enabled,
+                GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
+                                      WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'whatsapp'), 0)
+                         + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
+                                      WHERE a.tenant_id = b.id AND a.channel = 'whatsapp'
+                                        AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) AS whatsapp_monthly_limit,
+                COUNT(*) OVER()::int AS total_count
+           FROM public.businesses b
+           LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
+          ORDER BY b.created_at DESC, b.name
+          LIMIT $1 OFFSET $2`,
+        [pageSize, offset],
       );
-      return { businesses: result.rows };
+      const planLimits = await registry.query(
+        'SELECT plan_code, channel, enabled, monthly_limit, updated_at FROM public.platform_communication_plan_limits ORDER BY plan_code, channel',
+      );
+      return { businesses: businesses.rows, plan_limits: planLimits.rows, page, page_size: pageSize, total_count: businesses.rows[0]?.total_count ?? 0 };
     } finally {
       await registry.end().catch(() => {});
     }
   });
 
-  app.put('/businesses/:id/channel-entitlements', async (req) => {
+  app.put('/communication-plan-limits', async (req) => {
+    const input = z.object({
+      plan_code: z.enum(['standard', 'plus']),
+      channel: z.enum(['sms', 'whatsapp']),
+      enabled: z.boolean(),
+      monthly_limit: z.number().int().min(1).max(1000000).nullable(),
+    }).strict().refine((value) => !value.enabled || value.monthly_limit !== null, {
+      message: 'enabled_channel_requires_monthly_limit',
+    }).parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      const saved = await registry.query(
+        `INSERT INTO public.platform_communication_plan_limits
+           (plan_code, channel, enabled, monthly_limit, updated_at)
+         VALUES ($1, $2, $3, $4, now())
+         ON CONFLICT (plan_code, channel) DO UPDATE SET
+           enabled = EXCLUDED.enabled,
+           monthly_limit = EXCLUDED.monthly_limit,
+           updated_at = now()
+         RETURNING plan_code, channel, enabled, monthly_limit, updated_at`,
+        [input.plan_code, input.channel, input.enabled, input.monthly_limit],
+      );
+      await registry.query(
+        "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata) VALUES ('super_admin', 'super_admin', 'communication_plan_limit_updated', $1::jsonb)",
+        [JSON.stringify(input)],
+      );
+      await registry.query('COMMIT');
+      return saved.rows[0];
+    } catch (error) {
+      await registry.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.get('/businesses/:id/communication-allowances', async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
-    const input = z.object({ channel: z.literal('push'), enabled: z.boolean() }).strict().parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
     try {
       const result = await registry.query(
-        "UPDATE public.platform_channel_entitlements SET enabled = $1, updated_at = now() " +
-        "WHERE tenant_id = $2 AND channel = $3 RETURNING tenant_id, channel, enabled, updated_at",
+        `SELECT channel, entry_type, quantity_delta, note, reference, period_start, created_at
+           FROM public.platform_business_communication_allowances
+          WHERE tenant_id = $1 AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date
+          ORDER BY created_at DESC, id DESC`,
+        [id],
+      );
+      return { period_start: new Date().toISOString().slice(0, 7) + '-01', entries: result.rows };
+    } finally { await registry.end().catch(() => {}); }
+  });
+
+  app.post('/businesses/:id/communication-allowances', async (req, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const input = z.object({
+      channel: z.enum(['sms', 'whatsapp']),
+      entry_type: z.enum(['complimentary_grant', 'paid_addon', 'adjustment']),
+      quantity_delta: z.number().int().min(-1000000).max(1000000).refine((n) => n !== 0),
+      note: z.string().trim().max(500).optional(),
+      reference: z.string().trim().max(120).optional(),
+    }).strict().superRefine((value, ctx) => {
+      if (value.entry_type !== 'adjustment' && value.quantity_delta <= 0) {
+        ctx.addIssue({ code: 'custom', path: ['quantity_delta'], message: 'grants_and_addons_must_be_positive' });
+      }
+    }).parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      try {
+        const business = await registry.query('SELECT id FROM public.businesses WHERE id = $1 FOR UPDATE', [id]);
+        if (!business.rowCount) throw new HttpError(404, 'business_not_found');
+        const periodStart = (await registry.query("SELECT date_trunc('month', now() AT TIME ZONE 'UTC')::date AS value")).rows[0].value;
+        const base = await registry.query(
+          `SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END AS monthly_limit FROM public.businesses b
+             LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
+             LEFT JOIN public.platform_communication_plan_limits l
+               ON l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = $2
+            WHERE b.id = $1`,
+          [id, input.channel],
+        );
+        const adjustments = await registry.query(
+          `SELECT COALESCE(sum(quantity_delta), 0)::bigint AS value
+             FROM public.platform_business_communication_allowances
+            WHERE tenant_id = $1 AND channel = $2 AND period_start = $3`,
+          [id, input.channel, periodStart],
+        );
+        const effectiveAllowance = Number(base.rows[0]?.monthly_limit ?? 0)
+          + Number(adjustments.rows[0].value) + input.quantity_delta;
+        if (effectiveAllowance < 0) throw new HttpError(409, 'allowance_cannot_be_negative');
+        if (effectiveAllowance > 1000000) throw new HttpError(409, 'allowance_exceeds_monthly_limit');
+        const saved = await registry.query(
+          `INSERT INTO public.platform_business_communication_allowances
+             (tenant_id, channel, entry_type, quantity_delta, note, reference, period_start)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id, tenant_id, channel, entry_type, quantity_delta, note, reference, period_start, created_at`,
+          [id, input.channel, input.entry_type, input.quantity_delta, input.note ?? null, input.reference ?? null, periodStart],
+        );
+        await registry.query(
+          "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata) VALUES ('super_admin', 'super_admin', 'business_communication_allowance_changed', $1::jsonb)",
+          [JSON.stringify({ tenant_id: id, ...input, period_start: periodStart })],
+        );
+        await registry.query('COMMIT');
+        return reply.code(201).send(saved.rows[0]);
+      } catch (error) { await registry.query('ROLLBACK').catch(() => {}); throw error; }
+    } finally { await registry.end().catch(() => {}); }
+  });
+
+  app.put('/businesses/:id/channel-entitlements', async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const input = z.object({ channel: z.enum(['push', 'sms', 'whatsapp']), enabled: z.boolean() }).strict().parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      if (input.enabled && (input.channel === 'sms' || input.channel === 'whatsapp')) {
+        const plan = await registry.query(
+          `SELECT COALESCE(s.plan_code, 'standard') AS plan_code
+             FROM public.businesses b
+             LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
+            WHERE b.id = $1`,
+          [id],
+        );
+        if (!plan.rowCount) throw new HttpError(404, 'business_not_found');
+        const limit = await registry.query(
+          `SELECT
+             COALESCE((SELECT CASE WHEN enabled THEN monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits WHERE plan_code = $1 AND channel = $2), 0)
+             + COALESCE((SELECT sum(quantity_delta) FROM public.platform_business_communication_allowances
+                          WHERE tenant_id = $3 AND channel = $2
+                            AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0) AS effective_limit`,
+          [plan.rows[0].plan_code, input.channel, id],
+        );
+        if (Number(limit.rows[0]?.effective_limit ?? 0) < 1) {
+          throw new HttpError(409, 'channel_not_enabled_for_plan_or_business_quota_missing');
+        }
+      }
+      const result = await registry.query(
+        `UPDATE public.platform_channel_entitlements
+            SET enabled = $1, updated_at = now()
+          WHERE tenant_id = $2 AND channel = $3
+          RETURNING tenant_id, channel, enabled, updated_at`,
         [input.enabled, id, input.channel],
       );
       if (!result.rowCount) throw new HttpError(404, 'channel_entitlement_not_found');
+      await registry.query(
+        "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, tenant_id, metadata) VALUES ('super_admin', 'super_admin', 'business_channel_entitlement_updated', $1, $2::jsonb)",
+        [id, JSON.stringify(input)],
+      );
+      await registry.query('COMMIT');
       return result.rows[0];
+    } catch (error) {
+      await registry.query('ROLLBACK').catch(() => {});
+      throw error;
     } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.get('/businesses/:id/communication-usage', async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
+    let tenant: pg.Client | undefined;
+    try {
+      const databaseName = await getTenantDatabase(registry, id);
+      const now = new Date();
+      const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+      const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+      tenant = new pg.Client({
+        connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
+        connectionTimeoutMillis: 5000,
+        ssl: options.ssl,
+      });
+      await tenant.connect();
+      const result = await tenant.query(
+        `SELECT channel,
+                COUNT(*) FILTER (WHERE status = 'dry_run')::int AS preview_count,
+                COUNT(*) FILTER (WHERE status = 'blocked_length')::int AS blocked_count,
+                COALESCE(SUM(billable_units) FILTER (WHERE channel = 'sms' AND status = 'dry_run'), 0)::int AS preview_sms_units
+           FROM public.communication_outbox
+          WHERE tenant_id = $1 AND created_at >= $2 AND created_at < $3
+          GROUP BY channel
+          ORDER BY channel`,
+        [id, periodStart, periodEnd],
+      );
+      return {
+        period_start: periodStart.toISOString(),
+        period_end: periodEnd.toISOString(),
+        timezone: 'UTC',
+        mode: 'dry_run',
+        provider_delivery_available: false,
+        provider_delivered_count: 0,
+        provider_billed_units: 0,
+        channels: result.rows,
+      };
+    } catch (error) {
+      if ((error as { code?: string }).code === '42P01') {
+        return {
+          available: false,
+          reason: 'tenant_schema_not_migrated',
+          mode: 'dry_run',
+          provider_delivery_available: false,
+        };
+      }
+      throw error;
+    } finally {
+      if (tenant) await tenant.end().catch(() => {});
       await registry.end().catch(() => {});
     }
   });

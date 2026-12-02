@@ -202,10 +202,13 @@ async function main() {
                   to_regclass('public.waitlist_entries') AS waitlist_entries,
                   to_regclass('public.google_calendar_connections') AS google_calendar_connections,
                   to_regclass('public.google_calendar_oauth_states') AS google_calendar_oauth_states,
-                  to_regclass('public.google_calendar_sync_jobs') AS google_calendar_sync_jobs`,
+                  to_regclass('public.google_calendar_sync_jobs') AS google_calendar_sync_jobs,
+                  to_regclass('public.customer_appointment_access') AS customer_appointment_access,
+                  to_regclass('public.communication_outbox') AS communication_outbox,
+                  to_regclass('public.customer_sms_settings') AS customer_sms_settings`,
         );
         const post = postflight.rows[0];
-        if (!post.appointments || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs) {
+        if (!post.appointments || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs || !post.customer_appointment_access || !post.communication_outbox || !post.customer_sms_settings) {
           throw new Error(`Postflight failed for ${tenant.database_name}: expected booking/custom-domain/product-image tables are missing.`);
         }
         const productDetailsColumn = await db.query(
@@ -236,16 +239,21 @@ async function main() {
             WHERE table_schema = 'public'
               AND ((table_name = 'products' AND column_name = 'booking_mode')
                 OR (table_name = 'leads' AND column_name IN ('idempotency_key', 'retention_closed_at', 'retention_opened_at'))
-                OR (table_name = 'appointments' AND column_name IN ('lead_id', 'start_at', 'end_at', 'status', 'source', 'status_changed_at'))
-                OR (table_name = 'waitlist_entries' AND column_name IN ('preferred_time', 'appointment_id', 'lead_id'))
+                OR (table_name = 'appointments' AND column_name IN ('lead_id', 'start_at', 'end_at', 'status', 'source', 'status_changed_at', 'customer_language'))
+                OR (table_name = 'waitlist_entries' AND column_name IN ('preferred_time', 'appointment_id', 'lead_id', 'customer_language'))
+                OR (table_name = 'communication_outbox' AND column_name = 'channel')
+                OR (table_name = 'customer_sms_settings' AND column_name IN ('appointment_confirmation', 'appointment_reminder', 'appointment_updated', 'appointment_cancelled'))
                 OR (table_name = 'appointment_blocks' AND column_name IN ('start_at', 'end_at')))`,
         );
         const present = new Set(requiredColumns.rows.map((row) => `${row.table_name}.${row.column_name}`));
         for (const required of [
           'products.booking_mode', 'leads.idempotency_key', 'leads.retention_closed_at', 'leads.retention_opened_at',
           'appointments.lead_id', 'appointments.start_at', 'appointments.end_at',
-          'appointments.status', 'appointments.source', 'appointments.status_changed_at',
-          'waitlist_entries.preferred_time', 'waitlist_entries.appointment_id', 'waitlist_entries.lead_id',
+          'appointments.status', 'appointments.source', 'appointments.status_changed_at', 'appointments.customer_language',
+          'waitlist_entries.preferred_time', 'waitlist_entries.appointment_id', 'waitlist_entries.lead_id', 'waitlist_entries.customer_language',
+          'communication_outbox.channel',
+          'customer_sms_settings.appointment_confirmation', 'customer_sms_settings.appointment_reminder',
+          'customer_sms_settings.appointment_updated', 'customer_sms_settings.appointment_cancelled',
           'appointment_blocks.start_at', 'appointment_blocks.end_at',
         ]) {
           if (!present.has(required)) throw new Error(`Postflight failed for ${tenant.database_name}: missing ${required}.`);

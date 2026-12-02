@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { fmtDate, ils, toLocalPhone, waLink } from '@/lib/format';
-import { LEAD_STATUSES } from '@/lib/labels';
+import { EDITABLE_LEAD_STATUSES, LEAD_STATUSES } from '@/lib/labels';
 import { mcallWithTimeout } from '@/lib/manageApi';
 import type { Lead, LeadStatus, LeadsResponse } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
@@ -27,6 +27,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
     completed: t('statusCompleted'),
     rejected: t('statusRejected'),
     cancelled: t('statusCanceled'),
+    customer_cancelled: t('statusCustomerCancelled'),
   };
 
   async function load(status: LeadStatus | '', offset: number, searchTerm = search) {
@@ -80,7 +81,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
       const headers = [t('leadDate'), t('customerName'), t('phoneLabel'), t('emailAddress'), t('channel'), t('status'), t('customerMessage'), t('items'), t('estimatedAmount'), t('appointmentTime'), t('appointmentDuration'), t('sellerNotes')];
       const rows = exportRows.map((l) => [
         fmtDate(l.created_at), l.customer_name, l.customer_phone, l.customer_email,
-        l.submission_channel === 'whatsapp' ? t('whatsapp') : t('website'), ({ pending_approval: t('statusPendingApproval'), whatsapp_initiated: t('statusWhatsappOpened'), approved: t('statusApproved'), completed: t('statusCompleted'), rejected: t('statusRejected'), cancelled: t('statusCanceled') } as Record<LeadStatus, string>)[l.status], l.message,
+        l.submission_channel === 'whatsapp' ? t('whatsapp') : t('website'), ({ pending_approval: t('statusPendingApproval'), whatsapp_initiated: t('statusWhatsappOpened'), approved: t('statusApproved'), completed: t('statusCompleted'), rejected: t('statusRejected'), cancelled: t('statusCanceled'), customer_cancelled: t('statusCustomerCancelled') } as Record<LeadStatus, string>)[l.status], l.message,
         l.items.map((i) => `${i.name} × ${i.quantity}`).join('; '),
         l.estimated_total_agorot === null ? (l.metadata?.has_quote_items ? t('quote') : '') : (l.estimated_total_agorot / 100).toFixed(2),
         l.metadata?.action === 'waitlist' && l.metadata.preferred_date ? `${l.metadata.preferred_date}${l.metadata.preferred_time ? ` ${l.metadata.preferred_time}` : ''}` : l.metadata?.appointment_at ? l.metadata.appointment_at.replace('T', ' ') : '',
@@ -142,7 +143,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
             onChange={(e) => { const v = e.target.value as LeadStatus | ''; setFilter(v); setSelectedIds(new Set()); load(v, 0, search); }}
             className="rounded-lg border border-gray-300 bg-white px-2 py-1.5">
             <option value="">{t('all')}</option>
-            {LEAD_STATUSES.map((s) => <option key={s} value={s}>{({ pending_approval: t('statusPendingApproval'), whatsapp_initiated: t('statusWhatsappOpened'), approved: t('statusApproved'), completed: t('statusCompleted'), rejected: t('statusRejected'), cancelled: t('statusCanceled') } as Record<LeadStatus, string>)[s]}</option>)}
+            {LEAD_STATUSES.map((s) => <option key={s} value={s}>{({ pending_approval: t('statusPendingApproval'), whatsapp_initiated: t('statusWhatsappOpened'), approved: t('statusApproved'), completed: t('statusCompleted'), rejected: t('statusRejected'), cancelled: t('statusCanceled'), customer_cancelled: t('statusCustomerCancelled') } as Record<LeadStatus, string>)[s]}</option>)}
           </select>
         </label>
         <span className="text-sm text-gray-500">{data.total} {t('inquiriesCount')}</span>
@@ -186,7 +187,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
             <button type="button" onClick={() => deleteLead(l.id)} className="mt-3 min-h-10 rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-700">{t('deleteLead')}</button>
             <label className="mt-4 block text-sm font-semibold text-gray-700">{t('treatmentStatus')}
               <select value={l.status} aria-label={`${t('leadStatusFor')} ${l.customer_name || t('continueOnWhatsapp')}`} onChange={(e) => changeStatus(l.id, e.target.value as LeadStatus)} className="mt-1 min-h-11 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-base">
-                {LEAD_STATUSES.map((s) => <option key={s} value={s}>{statusLabels[s]}</option>)}
+                {EDITABLE_LEAD_STATUSES.map((s) => <option key={s} value={s}>{statusLabels[s]}</option>)}
               </select>
             </label>
           </li>
@@ -234,7 +235,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
                   <select value={l.status} aria-label={`${t('leadStatusFor')} ${l.customer_name || t('continueOnWhatsapp')}`}
                     onChange={(e) => changeStatus(l.id, e.target.value as LeadStatus)}
                     className="rounded-lg border border-gray-300 bg-white px-2 py-1.5">
-                    {LEAD_STATUSES.map((s) => <option key={s} value={s}>{statusLabels[s]}</option>)}
+                    {EDITABLE_LEAD_STATUSES.map((s) => <option key={s} value={s}>{statusLabels[s]}</option>)}
                   </select>
                 </td>
                 <td className="px-3 py-2"><button type="button" onClick={() => deleteLead(l.id)} className="rounded-lg border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700">{t('delete')}</button></td>

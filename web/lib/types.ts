@@ -1,4 +1,4 @@
-export type LeadStatus =  | 'whatsapp_initiated' | 'pending_approval' | 'approved'  | 'rejected' | 'completed' | 'cancelled';
+export type LeadStatus =  | 'whatsapp_initiated' | 'pending_approval' | 'approved'  | 'rejected' | 'completed' | 'cancelled' | 'customer_cancelled';
 export type ContactOptions = {
   products: { whatsapp_enabled: boolean; crm_enabled: boolean };
   services: { calendar_enabled: boolean; whatsapp_enabled: boolean; crm_enabled: boolean };

@@ -28,6 +28,8 @@ test('platform account lifecycle and independent marketing consents', async () =
   process.env.GOOGLE_OAUTH_REDIRECT_URI = 'http://localhost:3000/api/google-calendar/callback';
   process.env.GOOGLE_OAUTH_STATE_SECRET = 'f'.repeat(64);
   process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'e'.repeat(64);
+  process.env.CUSTOMER_PII_ENCRYPTION_KEY = 'b'.repeat(64);
+  process.env.CUSTOMER_PII_SEARCH_HMAC_KEY = 'c'.repeat(64);
 
   const sentEmails: Array<{ to: Array<{ email: string }>; subject: string; htmlContent: string }> = [];
   const originalFetch = globalThis.fetch;
@@ -71,7 +73,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     const seededHebrewLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=he' });
     assert.equal(seededHebrewLegal.statusCode, 200);
     assert.equal(seededHebrewLegal.json().available, true, 'the registry migration publishes the initial Hebrew legal set');
-    assert.equal(seededHebrewLegal.json().version, '2026-11-29-v1');
+    assert.equal(seededHebrewLegal.json().version, '2026-12-02-sms-v1');
     assert.match(seededHebrewLegal.json().documents.privacy_policy.body, /Brevo/);
 
     const englishLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=en' });
@@ -111,7 +113,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         termsAccepted: true,
         privacyAccepted: true,
         consentLocale: 'en',
-        consentVersion: '2026-11-29-v1',
+        consentVersion: '2026-12-02-sms-v1',
         preferredLanguage: 'en',
         marketingEmail: false,
         marketingSms: false,
@@ -130,7 +132,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       [englishFallbackUser.rows[0].id],
     );
     assert.equal(englishFallbackConsents.rowCount, 2);
-    assert.ok(englishFallbackConsents.rows.every((row) => row.consent_locale === 'he' && row.consent_version === '2026-11-29-v1'),
+    assert.ok(englishFallbackConsents.rows.every((row) => row.consent_locale === 'he' && row.consent_version === '2026-12-02-sms-v1'),
       'registration stores the actual Hebrew fallback language and version shown to the English visitor');
     const resentVerification = await app.inject({
       method: 'POST',
@@ -152,7 +154,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'correct-horse-battery',
         termsAccepted: true,
         privacyAccepted: true,
-        consentVersion: '2026-11-29-v1',
+        consentVersion: '2026-12-02-sms-v1',
         marketingEmail: false,
         marketingSms: false,
       },
@@ -178,7 +180,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'terms_of_use')?.granted, true);
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'privacy_policy')?.granted, true);
     assert.ok(initialConsents.rows.filter((row) => ['terms_of_use', 'privacy_policy'].includes(row.consent_type)).every((row) => row.consent_locale === 'he'), 'registration records the language of the Hebrew legal documents shown');
-    assert.ok(initialConsents.rows.filter((row) => ['terms_of_use', 'privacy_policy'].includes(row.consent_type)).every((row) => row.consent_version === '2026-11-29-v1'), 'registration records the exact legal document version');
+    assert.ok(initialConsents.rows.filter((row) => ['terms_of_use', 'privacy_policy'].includes(row.consent_type)).every((row) => row.consent_version === '2026-12-02-sms-v1'), 'registration records the exact legal document version');
     assert.ok(initialConsents.rows.filter((row) => ['marketing_email', 'marketing_sms'].includes(row.consent_type)).every((row) => row.consent_locale === null), 'marketing preferences are not legal document acknowledgements');
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'marketing_email')?.granted, false);
     assert.equal(initialConsents.rows.find((row) => row.consent_type === 'marketing_sms')?.granted, false);
@@ -363,11 +365,174 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(oldDeadlineColumn.rowCount, 0, 'legacy hard-coded retention deadline must be removed');
 
+        const communicationLedger = await tenantDb.query(
+          "SELECT c.relrowsecurity, c.relforcerowsecurity FROM pg_class c WHERE c.oid = 'public.communication_outbox'::regclass",
+        );
+        assert.equal(communicationLedger.rowCount, 1, 'freshly provisioned tenants must receive the shared communication ledger');
+        assert.equal(communicationLedger.rows[0].relrowsecurity, true);
+        assert.equal(communicationLedger.rows[0].relforcerowsecurity, true, 'communication history must retain forced tenant RLS');
+        const customerSmsSettings = await tenantDb.query(
+          `SELECT c.relrowsecurity, c.relforcerowsecurity,
+                  s.appointment_confirmation, s.appointment_reminder,
+                  s.appointment_updated, s.appointment_cancelled
+             FROM pg_class c
+             CROSS JOIN public.customer_sms_settings s
+            WHERE c.oid = 'public.customer_sms_settings'::regclass AND s.tenant_id = $1`,
+          [provisioned.id],
+        );
+        assert.equal(customerSmsSettings.rowCount, 1, 'fresh tenants must receive customer SMS settings');
+        assert.equal(customerSmsSettings.rows[0].relrowsecurity, true);
+        assert.equal(customerSmsSettings.rows[0].relforcerowsecurity, true, 'SMS preferences must retain forced tenant RLS');
+        assert.deepEqual([
+          customerSmsSettings.rows[0].appointment_confirmation,
+          customerSmsSettings.rows[0].appointment_reminder,
+          customerSmsSettings.rows[0].appointment_updated,
+          customerSmsSettings.rows[0].appointment_cancelled,
+        ], [true, true, true, true], 'customer SMS events must default to enabled');
+
+        const channelColumns = await tenantDb.query(
+          "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
+        );
+        assert.equal(channelColumns.rowCount, 1, 'the common outbox must distinguish SMS and WhatsApp channels');
+        const dryRunChannels = await tenantDb.query(
+          `INSERT INTO public.communication_outbox
+             (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status)
+           VALUES
+             ($1, 'appointment_confirmation', 'sms', 'he', 'encrypted-sms-preview', 'UCS-2', 1, true, 'dry_run'),
+             ($1, 'appointment_confirmation', 'whatsapp', 'he', 'encrypted-whatsapp-preview', NULL, NULL, NULL, 'dry_run')
+           RETURNING channel`,
+          [provisioned.id],
+        );
+        assert.deepEqual(dryRunChannels.rows.map((row) => row.channel).sort(), ['sms', 'whatsapp'],
+          'SMS and WhatsApp must share one ledger while keeping channel-specific length metadata');
+        const customerCancelledLead = await tenantDb.query(
+          `INSERT INTO public.leads (tenant_id, submission_channel, status)
+           VALUES ($1, 'site', 'customer_cancelled')
+           RETURNING id, retention_opened_at, retention_closed_at`,
+          [provisioned.id],
+        );
+        assert.equal(customerCancelledLead.rowCount, 1, 'customer cancellation must be a valid CRM terminal status');
+        assert.equal(customerCancelledLead.rows[0].retention_opened_at, null);
+        assert.ok(customerCancelledLead.rows[0].retention_closed_at,
+          'customer-cancelled CRM inquiries must enter the closed retention bucket');
+        const crmConstraint = await tenantDb.query(
+          "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_status_check'",
+        );
+        assert.match(crmConstraint.rows[0].definition, /customer_cancelled/);
+        const { readFileSync } = await import('node:fs');
+        await tenantDb.query(readFileSync('migrations/tenant-026-communication-outbox-and-customer-cancelled-crm.sql', 'utf8'));
+        const rerunCommunicationMigration = await tenantDb.query(
+          "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
+        );
+        assert.equal(rerunCommunicationMigration.rows[0].n, 1, 'communication migration must be safe to re-run');
+
+        // Customer cancellation must update only the CRM inquiry linked to this appointment.
+        const { encryptCustomerPii } = await import('../src/customerPiiCrypto');
+        const linkedLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
+          [provisioned.id],
+        );
+        const unrelatedLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
+          [provisioned.id],
+        );
+        await tenantDb.query(
+          "INSERT INTO public.lead_notes (tenant_id, lead_id, body) VALUES ($1, $2, 'Seller note must survive customer cancellation')",
+          [provisioned.id, linkedLead.rows[0].id],
+        );
+        const customerToken = randomBytes(12).toString('base64url');
+        const customerTokenHash = createHash('sha256').update(customerToken, 'utf8').digest('hex');
+        const customerStart = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+        const customerEnd = new Date(customerStart.getTime() + 30 * 60 * 1000);
+        const customerAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, lead_id, service_name, customer_phone, customer_phone_encrypted,
+              customer_language, start_at, end_at, source, status)
+           VALUES ($1, $2, 'Customer cancellation integration service', NULL, $3,
+                   'he', $4, $5, 'website', 'reserved')
+           RETURNING id`,
+          [provisioned.id, linkedLead.rows[0].id,
+            encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            customerStart, customerEnd],
+        );
+        await tenantDb.query(
+          `INSERT INTO public.customer_appointment_access
+             (tenant_id, appointment_id, token_hash, language, expires_at)
+           VALUES ($1, $2, $3, 'he', $4)`,
+          [provisioned.id, customerAppointment.rows[0].id, customerTokenHash, customerEnd],
+        );
+        const customerCancellation = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}/cancel`,
+        });
+        assert.equal(customerCancellation.statusCode, 200, customerCancellation.body);
+        const linkedLeadAfterCancel = await tenantDb.query(
+          'SELECT status FROM public.leads WHERE id = $1',
+          [linkedLead.rows[0].id],
+        );
+        assert.equal(linkedLeadAfterCancel.rows[0].status, 'customer_cancelled');
+        const preservedNotes = await tenantDb.query(
+          'SELECT body FROM public.lead_notes WHERE lead_id = $1',
+          [linkedLead.rows[0].id],
+        );
+        assert.equal(preservedNotes.rowCount, 1, 'customer cancellation must preserve seller notes');
+        const unrelatedLeadAfterCancel = await tenantDb.query(
+          'SELECT status FROM public.leads WHERE id = $1',
+          [unrelatedLead.rows[0].id],
+        );
+        assert.equal(unrelatedLeadAfterCancel.rows[0].status, 'pending_approval',
+          'customer cancellation must not change unrelated CRM inquiries');
+        const cancelledAccess = await tenantDb.query(
+          'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
+          [customerAppointment.rows[0].id],
+        );
+        assert.ok(cancelledAccess.rows[0].revoked_at, 'customer appointment link must be revoked after cancellation');
+        const cancellationLedger = await tenantDb.query(
+          "SELECT channel, message_text FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_cancelled'",
+          [customerAppointment.rows[0].id],
+        );
+        assert.equal(cancellationLedger.rowCount, 1);
+        assert.equal(cancellationLedger.rows[0].channel, 'sms');
+        assert.ok(String(cancellationLedger.rows[0].message_text).startsWith('btime-pii:v1:'),
+          'communication content containing appointment details must be encrypted at rest');
+        const manageHeaders = { cookie: sessionCookie };
+        const initialSmsSettings = await app.inject({
+          method: 'GET', url: `/api/manage/${permanentToken}/sms/settings`, headers: manageHeaders,
+        });
+        assert.equal(initialSmsSettings.statusCode, 200, initialSmsSettings.body);
+        assert.deepEqual(initialSmsSettings.json().settings, {
+          appointment_confirmation: true,
+          appointment_reminder: true,
+          appointment_updated: true,
+          appointment_cancelled: true,
+        });
+        const disableConfirmationSms = await app.inject({
+          method: 'PATCH', url: `/api/manage/${permanentToken}/sms/settings`,
+          headers: manageHeaders, payload: { appointment_confirmation: false },
+        });
+        assert.equal(disableConfirmationSms.statusCode, 200, disableConfirmationSms.body);
+        assert.equal(disableConfirmationSms.json().settings.appointment_confirmation, false);
+        assert.equal(disableConfirmationSms.json().settings.appointment_cancelled, true,
+          'changing one SMS event preference must not change the other events');
+
+        const sellerDeletedCancelledLead = await app.inject({
+          method: 'DELETE',
+          url: `/api/manage/${permanentToken}/leads/${linkedLead.rows[0].id}`,
+          headers: manageHeaders,
+        });
+        assert.equal(sellerDeletedCancelledLead.statusCode, 204, 'seller must be able to permanently delete the customer-cancelled CRM inquiry');
+        const appointmentAfterLeadDeletion = await tenantDb.query(
+          'SELECT id, lead_id, status FROM public.appointments WHERE id = $1',
+          [customerAppointment.rows[0].id],
+        );
+        assert.equal(appointmentAfterLeadDeletion.rowCount, 1, 'deleting the CRM inquiry must not delete the calendar appointment');
+        assert.equal(appointmentAfterLeadDeletion.rows[0].lead_id, null, 'the optional CRM link must be cleared on lead deletion');
+        assert.equal(appointmentAfterLeadDeletion.rows[0].status, 'cancelled');
+
         const pushConfig = await app.inject({ method: 'GET', url: `/api/biz/${provisioned.slug}/push/config` });
         assert.equal(pushConfig.statusCode, 200);
         assert.equal(pushConfig.json().enabled, true, 'fresh tenant Push must be available immediately after provisioning');
 
-        const manageHeaders = { cookie: sessionCookie };
         const initialPushSettings = await app.inject({ method: 'GET', url: `/api/manage/${permanentToken}/push/settings`, headers: manageHeaders });
         assert.equal(initialPushSettings.statusCode, 200);
         assert.equal(initialPushSettings.json().seller_effective, true);
@@ -646,6 +811,34 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(cleanedTargets.rows[0].device_consents, 1, 'target cleanup must preserve device-level consent');
         assert.equal(cleanedTargets.rows[0].push_events, 0, 'expired completed Push history must be removed');
         assert.equal(cleanedTargets.rows[0].push_deliveries, 0, 'deleting Push history must cascade to delivery history');
+
+        // Exercise the documented removal path against this disposable tenant only.
+        const { readFileSync: readRollbackSql } = await import('node:fs');
+        await tenantDb.query(readRollbackSql('../database-migrations/rollback/tenant-027-customer-sms-settings.sql', 'utf8'));
+        await tenantDb.query(readRollbackSql('../database-migrations/rollback/tenant-026-communication-outbox.sql', 'utf8'));
+        await tenantDb.query(readRollbackSql('../database-migrations/rollback/tenant-025-customer-appointment-access.sql', 'utf8'));
+        const removedFeatureTables = await tenantDb.query(
+          `SELECT to_regclass('public.customer_sms_settings') AS customer_sms_settings,
+                  to_regclass('public.communication_outbox') AS communication_outbox,
+                  to_regclass('public.sms_outbox') AS sms_outbox,
+                  to_regclass('public.customer_appointment_access') AS customer_appointment_access`,
+        );
+        assert.equal(removedFeatureTables.rows[0].customer_sms_settings, null);
+        assert.equal(removedFeatureTables.rows[0].communication_outbox, null);
+        assert.equal(removedFeatureTables.rows[0].sms_outbox, null);
+        assert.equal(removedFeatureTables.rows[0].customer_appointment_access, null);
+        const removedFeatureColumns = await tenantDb.query(
+          `SELECT count(*)::int AS n FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND ((table_name = 'appointments' AND column_name = 'customer_language')
+                OR (table_name = 'waitlist_entries' AND column_name = 'customer_language'))`,
+        );
+        assert.equal(removedFeatureColumns.rows[0].n, 0, 'full rollback must remove the temporary language columns');
+        const restoredLeadStatuses = await tenantDb.query(
+          "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_status_check'",
+        );
+        assert.doesNotMatch(restoredLeadStatuses.rows[0].definition, /customer_cancelled/,
+          'full rollback must restore the original CRM status constraint');
       } finally {
         await tenantDb.end();
       }
@@ -746,7 +939,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'correct-horse-admin-password',
         termsAccepted: true,
         privacyAccepted: true,
-        consentVersion: '2026-11-29-v1',
+        consentVersion: '2026-12-02-sms-v1',
         preferredLanguage: 'ru',
         marketingEmail: false,
         marketingSms: false,
@@ -817,7 +1010,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         password: 'new-correct-horse-battery',
         termsAccepted: true,
         privacyAccepted: true,
-        consentVersion: '2026-11-29-v1',
+        consentVersion: '2026-12-02-sms-v1',
         preferredLanguage: 'ru',
         marketingEmail: false,
         marketingSms: false,
@@ -1295,3 +1488,4 @@ test('platform account lifecycle and independent marketing consents', async () =
     globalThis.fetch = originalFetch;
   }
 });
+

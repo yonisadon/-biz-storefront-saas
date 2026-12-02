@@ -14,7 +14,10 @@ import { processGoogleCalendarJobs } from '../googleCalendarService';
 import { hashPushCapability, isSupportedPushEndpoint, type BrowserPushSubscription } from '../pushCrypto';
 import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability, savePushSubscription } from '../pushService';
 import { publicWaitlistRoutes } from './waitlist';
-import { customerLeadSearchTokens, encryptCustomerPii } from '../customerPiiCrypto';
+import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
+import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
+import { buildAppointmentSms } from '../smsTemplates';
+import { writeDryRunCommunication } from '../communicationOutbox';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -644,9 +647,21 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               const duplicatePushToken = duplicateAppointment?.status === 'reserved'
                 ? await issuePushCapability(db, req.tenantId, 'appointment', duplicateAppointment.id)
                 : null;
+              const duplicateSms = duplicateAppointment?.status === 'reserved'
+                ? (await db.query(
+                    "SELECT message_text, management_url, encoding, billable_units, fits_single_unit FROM communication_outbox " +
+                    "WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' ORDER BY created_at DESC LIMIT 1",
+                    [duplicateAppointment.id],
+                  )).rows[0]
+                : null;
               return {
                 lead_id: existing.id, route: body.route, status: existing.status,
                 ...(duplicatePushToken ? { push_capability_token: duplicatePushToken } : {}),
+                ...(duplicateSms ? { sms_preview: {
+                  message: decryptCommunicationPii(req.tenantId, 'message_text', duplicateSms.message_text), management_url: decryptCommunicationPii(req.tenantId, 'management_url', duplicateSms.management_url),
+                  encoding: duplicateSms.encoding, billable_units: Number(duplicateSms.billable_units),
+                  fits_single_unit: duplicateSms.fits_single_unit === true,
+                } } : {}),
                 estimated_total_agorot: existing.estimated_total_agorot,
                 has_quote_items: existing.metadata?.has_quote_items === true,
                 duplicate: true,
@@ -680,21 +695,22 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
 
           let appointmentId: string | null = null;
           let appointmentCreated = false;
+          let existingSmsPreview: Record<string, unknown> | null = null;
           if (body.route === 'reserve') {
             try {
               const inserted = await db.query(
                 `INSERT INTO appointments
-                   (tenant_id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, idempotency_key)
+                   (tenant_id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
                  VALUES
-                   (app.current_tenant_id(), $1, $2, $3, NULL, $4,
-                    ($5::timestamp AT TIME ZONE $6),
-                    (($5::timestamp AT TIME ZONE $6) + ($7::int * interval '1 minute')),
-                    'website', 'reserved', $8::uuid)
+                   (app.current_tenant_id(), $1, $2, $3, NULL, $4, $5,
+                    ($6::timestamp AT TIME ZONE $7),
+                    (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
+                    'website', 'reserved', $9::uuid)
                  ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                  RETURNING id`,
                 [leadId, found.length === 1 ? found[0].id : null,
                  found.map((item) => item.name).join(' + '), encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', body.customer_phone),
-                 body.appointment_at, biz.timezone, serviceDurationMinutes, body.idempotency_key],
+                 body.language, body.appointment_at, biz.timezone, serviceDurationMinutes, body.idempotency_key],
               );
               if (inserted.rows[0]) {
                 appointmentId = inserted.rows[0].id as string;
@@ -706,6 +722,16 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 )).rows[0];
                 if (!existingAppointment || existingAppointment.status !== 'reserved') throw new HttpError(409, 'duplicate_request');
                 appointmentId = existingAppointment.id as string;
+                const savedSms = (await db.query(
+                  "SELECT message_text, management_url, encoding, billable_units, fits_single_unit FROM communication_outbox " +
+                  "WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' ORDER BY created_at DESC LIMIT 1",
+                  [appointmentId],
+                )).rows[0];
+                if (savedSms) existingSmsPreview = {
+                  message: decryptCommunicationPii(req.tenantId, 'message_text', savedSms.message_text), management_url: decryptCommunicationPii(req.tenantId, 'management_url', savedSms.management_url),
+                  encoding: savedSms.encoding, billable_units: Number(savedSms.billable_units),
+                  fits_single_unit: savedSms.fits_single_unit === true,
+                };
               }
             } catch (error) {
               if ((error as { code?: string }).code === '23P01' || (error as { code?: string }).code === '23505') {
@@ -717,6 +743,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
 
           let pushCapabilityToken: string | null = null;
           let pushEventId: string | null = null;
+          let smsPreview: Record<string, unknown> | null = existingSmsPreview;
           if (appointmentId) {
             pushCapabilityToken = await issuePushCapability(db, req.tenantId, 'appointment', appointmentId);
             if (appointmentCreated) {
@@ -727,21 +754,67 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 targetId: appointmentId,
                 payload: { title: 'BTime', body: 'נקבע תור חדש', url: '/account' },
               });
+
+              const smsPreference = await db.query(
+                "SELECT appointment_confirmation FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()",
+              );
+              if (smsPreference.rows[0]?.appointment_confirmation !== false) {
+              // Dry-run only: persist the exact confirmation SMS and a one-time
+              // customer capability. No provider adapter or network send is called.
+              const access = createCustomerAppointmentAccessToken();
+              const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
+              const profile = biz.config?.business_profile ?? {};
+              const address = profile.show_address
+                ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
+                : '';
+              const datePart = body.appointment_at!.slice(8, 10) + '/' + body.appointment_at!.slice(5, 7);
+              const sms = buildAppointmentSms('appointment_confirmation', {
+                language: body.language,
+                businessName: biz.name,
+                serviceName: found.map((item) => item.name).join(' + '),
+                localDate: datePart,
+                localTime: body.appointment_at!.slice(11, 16),
+                address,
+                managementUrl,
+              });
+              await db.query(
+                `INSERT INTO customer_appointment_access
+                   (tenant_id, appointment_id, token_hash, language, expires_at)
+                 SELECT app.current_tenant_id(), $1, $2, $3, a.end_at
+                   FROM appointments a WHERE a.id = $1
+                 ON CONFLICT (tenant_id, appointment_id) DO UPDATE
+                   SET token_hash = EXCLUDED.token_hash, language = EXCLUDED.language,
+                       expires_at = EXCLUDED.expires_at, revoked_at = NULL`,
+                [appointmentId, access.tokenHash, body.language],
+              );
+              await writeDryRunCommunication(db, req.tenantId, {
+                channel: 'sms', appointmentId, eventType: 'appointment_confirmation',
+                language: body.language, recipientPhone: body.customer_phone!,
+                messageText: sms.text, managementUrl, smsLength: sms.length,
+              });
+smsPreview = {
+                message: sms.text, management_url: managementUrl,
+                encoding: sms.length.encoding, billable_units: sms.length.units,
+                fits_single_unit: sms.length.fitsSingleUnit, omitted_fields: sms.omitted,
+              };
+              }
             }
           }
 
           const out: Record<string, unknown> = {
             ...(pushCapabilityToken ? { push_capability_token: pushCapabilityToken } : {}),
+            ...(smsPreview ? { sms_preview: smsPreview } : {}),
             ...(pushEventId ? { push_event_id: pushEventId } : {}),
             ...(leadId ? { lead_id: leadId, status } : {}),
             route: body.route,
             ...(shouldCreateLead ? { estimated_total_agorot: estimated, has_quote_items: hasQuote } : {}),
             appointment_reserved: Boolean(appointmentId),
             crm_record_created: Boolean(leadId),
-          };
+        
+  };
 
           if (body.route === 'reserve') {
-            out.success_message = 'התור נקבע ונשמר ביומן העסק בהצלחה. לשינוי או לביטול יש לפנות ישירות לעסק; לא ניתן לבטל דרך האתר.';
+            out.success_message = 'התור נקבע ונשמר ביומן העסק בהצלחה.';
           } else if (body.route === 'site') {
             out.success_message = 'הפנייה נשלחה בהצלחה, נחזור אליך בהקדם.';
           } else {
@@ -779,4 +852,151 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         return reply.code(201).send(response);
       },
     );
+    // Customer appointment capability: read-only GET plus explicit POST actions.
+    // The token is scoped to one appointment and never grants seller access.
+    app.get('/customer-appointments/:token', async (req) => {
+      const rawToken = String((req.params as { token?: string }).token ?? '');
+      let tokenHash: string;
+      try { tokenHash = hashCustomerAppointmentAccessToken(rawToken); }
+      catch { throw new HttpError(404, 'appointment_link_unavailable'); }
+      const appointment = await withTenant(req.tenantId, async (db) => (await db.query(
+        `SELECT b.name AS business_name, b.timezone, c.language, a.id,
+                a.service_name,
+                to_char(a.start_at AT TIME ZONE b.timezone, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
+                to_char(a.end_at AT TIME ZONE b.timezone, 'YYYY-MM-DD"T"HH24:MI') AS end_at
+           FROM customer_appointment_access c
+           JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
+           JOIN businesses b ON b.id = a.tenant_id
+          WHERE c.tenant_id = app.current_tenant_id()
+            AND c.token_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > now()
+            AND a.status = 'reserved' AND a.end_at > now()
+          LIMIT 1`,
+        [tokenHash],
+      )).rows[0]);
+      if (!appointment) throw new HttpError(404, 'appointment_link_unavailable');
+      return appointment;
+    });
+
+    app.post('/customer-appointments/:token/cancel', async (req) => {
+      const rawToken = String((req.params as { token?: string }).token ?? '');
+      let tokenHash: string;
+      try { tokenHash = hashCustomerAppointmentAccessToken(rawToken); }
+      catch { throw new HttpError(404, 'appointment_link_unavailable'); }
+      const result = await withTenant(req.tenantId, async (db) => {
+        const current = (await db.query(
+          `SELECT c.id AS access_id, c.language, a.id, a.lead_id, a.status, a.service_name,
+                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
+                  b.timezone
+             FROM customer_appointment_access c
+             JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
+             JOIN businesses b ON b.id = a.tenant_id
+            WHERE c.tenant_id = app.current_tenant_id()
+              AND c.token_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > now()
+            FOR UPDATE OF c, a`,
+          [tokenHash],
+        )).rows[0];
+        if (!current || current.status !== 'reserved' || new Date(current.end_at).getTime() <= Date.now()) {
+          throw new HttpError(404, 'appointment_link_unavailable');
+        }
+        const local = (await db.query(
+          'SELECT to_char($1::timestamptz AT TIME ZONE $2, \'YYYY-MM-DD"T"HH24:MI\') AS value',
+          [current.start_at, current.timezone],
+        )).rows[0].value as string;
+        const date = local.slice(8, 10) + '/' + local.slice(5, 7) + '/' + local.slice(0, 4);
+        const sms = buildAppointmentSms('appointment_cancelled', {
+          language: current.language, businessName: '', localDate: date, localTime: local.slice(11, 16),
+        });
+        const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
+        await db.query("UPDATE appointments SET status = 'cancelled', status_changed_at = now() WHERE id = $1", [current.id]);
+        // Preserve the CRM record and seller notes, but clearly mark the linked inquiry
+        // as customer-cancelled. The lead remains available for the seller to inspect/delete.
+        if (current.lead_id) {
+          await db.query(
+            "UPDATE leads SET status = 'customer_cancelled' WHERE id = $1",
+            [current.lead_id],
+          );
+        }
+        await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
+        if (phone) {
+          await writeDryRunCommunication(db, req.tenantId, {
+              channel: 'sms', appointmentId: current.id, eventType: 'appointment_cancelled',
+              language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
+            });
+}
+        return { ok: true, language: current.language };
+      });
+      void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer cancellation failed'));
+      return result;
+    });
+
+    app.post('/customer-appointments/:token/update', async (req) => {
+      const rawToken = String((req.params as { token?: string }).token ?? '');
+      let tokenHash: string;
+      try { tokenHash = hashCustomerAppointmentAccessToken(rawToken); }
+      catch { throw new HttpError(404, 'appointment_link_unavailable'); }
+      const input = z.object({ start_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/) }).strict().parse(req.body);
+      const result = await withTenant(req.tenantId, async (db) => {
+        const current = (await db.query(
+          `SELECT c.id AS access_id, c.language, a.id, a.status, a.service_name,
+                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
+                  b.name AS business_name, b.timezone, b.config
+             FROM customer_appointment_access c
+             JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
+             JOIN businesses b ON b.id = a.tenant_id
+            WHERE c.tenant_id = app.current_tenant_id()
+              AND c.token_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > now()
+            FOR UPDATE OF c, a`,
+          [tokenHash],
+        )).rows[0];
+        if (!current || current.status !== 'reserved' || new Date(current.end_at).getTime() <= Date.now()) {
+          throw new HttpError(404, 'appointment_link_unavailable');
+        }
+        const duration = Math.round((new Date(current.end_at).getTime() - new Date(current.start_at).getTime()) / 60_000);
+        const selectionError = validateAppointmentSelection({
+          needsAppointment: true, appointmentAt: input.start_at, durationMinutes: duration,
+          openingHoursDays: current.config?.opening_hours?.days, timezone: current.timezone,
+        });
+        if (selectionError) throw new HttpError(400, selectionError);
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))");
+        const conflict = (await db.query(
+          `SELECT EXISTS (
+             SELECT 1 FROM appointments a
+              WHERE a.id <> $1 AND a.status = 'reserved'
+                AND tstzrange(a.start_at, a.end_at, '[)') &&
+                    tstzrange(($2::timestamp AT TIME ZONE $3),
+                      (($2::timestamp AT TIME ZONE $3) + ($4::int * interval '1 minute')), '[)')
+           ) OR EXISTS (
+             SELECT 1 FROM appointment_blocks b
+              WHERE tstzrange(b.start_at, b.end_at, '[)') &&
+                    tstzrange(($2::timestamp AT TIME ZONE $3),
+                      (($2::timestamp AT TIME ZONE $3) + ($4::int * interval '1 minute')), '[)')
+           ) AS conflict`,
+          [current.id, input.start_at, current.timezone, duration],
+        )).rows[0]?.conflict;
+        if (conflict) throw new HttpError(409, 'slot_taken');
+        await db.query(
+          `UPDATE appointments
+              SET start_at = ($1::timestamp AT TIME ZONE $2),
+                  end_at = (($1::timestamp AT TIME ZONE $2) + ($3::int * interval '1 minute'))
+            WHERE id = $4`,
+          [input.start_at, current.timezone, duration, current.id],
+        );
+        await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
+        const date = input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7) + '/' + input.start_at.slice(0, 4);
+        const sms = buildAppointmentSms('appointment_updated', {
+          language: current.language, businessName: current.business_name,
+          localDate: date, localTime: input.start_at.slice(11, 16),
+        });
+        const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
+        if (phone) {
+          await writeDryRunCommunication(db, req.tenantId, {
+              channel: 'sms', appointmentId: current.id, eventType: 'appointment_updated',
+              language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
+            });
+}
+        return { ok: true, language: current.language };
+      });
+      void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer appointment update failed'));
+      return result;
+    });
   };

@@ -110,5 +110,6 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
 
   // Render the management shell after loading only the business profile.
   // CRM, calendar, waitlist and other panel data are loaded when their tabs are opened.
-  return <Dashboard token={token} initialBusiness={biz} />;
+  const publicBaseUrl = (process.env.PUBLIC_BASE_URL || 'https://biz-storefront-saas.vercel.app').replace(/\/+$/, '');
+  return <Dashboard token={token} initialBusiness={biz} publicBaseUrl={publicBaseUrl} />;
 }

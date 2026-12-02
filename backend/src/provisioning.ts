@@ -157,6 +157,14 @@ export async function provisionBusinessForOwner(
       [tenantId],
     );
 
+    // Initialize customer SMS preferences with explicit defaults for every new tenant.
+    // The migration also backfills existing tenants; provisioning applies migrations
+    // before the business row is inserted, so it needs this post-insert initialization.
+    await tenantAdmin.query(
+      'INSERT INTO public.customer_sms_settings (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING',
+      [tenantId],
+    );
+
     const client = registry;
     if (!client) throw new Error('registry_connection_unavailable');
     let trialEndsAt = '';

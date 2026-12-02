@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { normalizeILPhone } from './util';
 
 export const LEAD_STATUSES = [
-  'whatsapp_initiated', 'pending_approval', 'approved', 'rejected', 'completed', 'cancelled',
+  'whatsapp_initiated', 'pending_approval', 'approved', 'rejected', 'completed', 'cancelled', 'customer_cancelled',
 ] as const;
 
 const phoneOrNull = z.string().max(40).nullable().transform((v, ctx) => {
@@ -20,6 +20,7 @@ const phoneOptional = z.string().max(40).optional().transform((v, ctx) => {
 });
 
 export const LeadInput = z.object({
+  language: z.enum(['he', 'en', 'ru']).default('he'),
   route: z.enum(['whatsapp', 'site', 'reserve']),
   idempotency_key: z.string().uuid().optional(),
   customer_name: z.string().trim().min(1).max(120).optional(),
@@ -54,7 +55,10 @@ export const LeadListQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-export const LeadStatusPatch = z.object({ status: z.enum(LEAD_STATUSES) }).strict();
+export const SELLER_EDITABLE_LEAD_STATUSES = [
+  'whatsapp_initiated', 'pending_approval', 'approved', 'rejected', 'completed', 'cancelled',
+] as const;
+export const LeadStatusPatch = z.object({ status: z.enum(SELLER_EDITABLE_LEAD_STATUSES) }).strict();
 
 export const LeadNoteInput = z.object({ body: z.string().trim().min(1).max(2000) }).strict();
 
