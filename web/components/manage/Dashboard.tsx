@@ -21,6 +21,10 @@ import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/Plat
 import type { PlatformMessageKey } from '@/lib/platformI18n';
 
 type Tab = 'leads' | 'calendar' | 'waitlist' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push';
+
+// Keep the Google Calendar connection UI hidden until the feature is explicitly enabled.
+// This only controls the seller-facing panel; calendar booking and backend sync code remain untouched.
+const GOOGLE_CALENDAR_UI_ENABLED = false;
 async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs: number): Promise<Response> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
@@ -367,7 +371,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
 
         <div className="mt-5">
           {tab === 'leads' && <LeadsPanel token={token} />}
-          {tab === 'calendar' && <><GoogleCalendarPanel token={token} /><CalendarPanel token={token} biz={biz} /></>}
+          {tab === 'calendar' && <>{GOOGLE_CALENDAR_UI_ENABLED && <GoogleCalendarPanel token={token} />}<CalendarPanel token={token} biz={biz} /></>}
           {tab === 'waitlist' && <WaitlistPanel token={token} />}
           {tab === 'products' && <ProductsPanel token={token} />}
           {tab === 'gallery' && <GalleryPanel token={token} />}
