@@ -1488,3 +1488,4 @@ test('platform account lifecycle and independent marketing consents', async () =
     globalThis.fetch = originalFetch;
   }
 });
+
