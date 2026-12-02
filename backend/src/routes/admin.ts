@@ -395,7 +395,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     if (!authorized(req) && !(await authorizedBySession(req))) throw new HttpError(401, 'unauthorized');
   });
 
-  app.get('/channel-entitlements', async () => {
+  app.get('/channel-entitlements', async (req) => {
+    const { page } = z.object({ page: z.coerce.number().int().min(1).max(10000).default(1) }).parse(req.query);
+    const pageSize = 50;
+    const offset = (page - 1) * pageSize;
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
@@ -413,20 +416,23 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                   COALESCE(bool_or(l.enabled) FILTER (WHERE l.channel = 'sms'), false) AS sms_plan_enabled,
                   MAX(l.monthly_limit) FILTER (WHERE l.channel = 'sms') AS sms_monthly_limit,
                   COALESCE(bool_or(l.enabled) FILTER (WHERE l.channel = 'whatsapp'), false) AS whatsapp_plan_enabled,
-                  MAX(l.monthly_limit) FILTER (WHERE l.channel = 'whatsapp') AS whatsapp_monthly_limit
+                  MAX(l.monthly_limit) FILTER (WHERE l.channel = 'whatsapp') AS whatsapp_monthly_limit,
+                  COUNT(*) OVER()::int AS total_count
              FROM public.businesses b
              LEFT JOIN public.platform_channel_entitlements e ON e.tenant_id = b.id
              LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
              LEFT JOIN public.platform_communication_plan_limits l
                ON l.plan_code = COALESCE(s.plan_code, 'standard')
             GROUP BY b.id, s.plan_code
-            ORDER BY b.created_at DESC, b.name`,
+            ORDER BY b.created_at DESC, b.name
+            LIMIT $1 OFFSET $2`,
+          [pageSize, offset],
         ),
         registry.query(
           'SELECT plan_code, channel, enabled, monthly_limit, updated_at FROM public.platform_communication_plan_limits ORDER BY plan_code, channel',
         ),
       ]);
-      return { businesses: businesses.rows, plan_limits: planLimits.rows };
+      return { businesses: businesses.rows, plan_limits: planLimits.rows, page, page_size: pageSize, total_count: businesses.rows[0]?.total_count ?? 0 };
     } finally {
       await registry.end().catch(() => {});
     }
