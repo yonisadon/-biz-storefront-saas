@@ -371,6 +371,25 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(communicationLedger.rowCount, 1, 'freshly provisioned tenants must receive the shared communication ledger');
         assert.equal(communicationLedger.rows[0].relrowsecurity, true);
         assert.equal(communicationLedger.rows[0].relforcerowsecurity, true, 'communication history must retain forced tenant RLS');
+        const customerSmsSettings = await tenantDb.query(
+          `SELECT c.relrowsecurity, c.relforcerowsecurity,
+                  s.appointment_confirmation, s.appointment_reminder,
+                  s.appointment_updated, s.appointment_cancelled
+             FROM pg_class c
+             CROSS JOIN public.customer_sms_settings s
+            WHERE c.oid = 'public.customer_sms_settings'::regclass AND s.tenant_id = $1`,
+          [provisioned.id],
+        );
+        assert.equal(customerSmsSettings.rowCount, 1, 'fresh tenants must receive customer SMS settings');
+        assert.equal(customerSmsSettings.rows[0].relrowsecurity, true);
+        assert.equal(customerSmsSettings.rows[0].relforcerowsecurity, true, 'SMS preferences must retain forced tenant RLS');
+        assert.deepEqual([
+          customerSmsSettings.rows[0].appointment_confirmation,
+          customerSmsSettings.rows[0].appointment_reminder,
+          customerSmsSettings.rows[0].appointment_updated,
+          customerSmsSettings.rows[0].appointment_cancelled,
+        ], [true, true, true, true], 'customer SMS events must default to enabled');
+
         const channelColumns = await tenantDb.query(
           "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
         );
@@ -776,13 +795,16 @@ test('platform account lifecycle and independent marketing consents', async () =
 
         // Exercise the documented removal path against this disposable tenant only.
         const { readFileSync: readRollbackSql } = await import('node:fs');
+        await tenantDb.query(readRollbackSql('../database-migrations/rollback/tenant-027-customer-sms-settings.sql', 'utf8'));
         await tenantDb.query(readRollbackSql('../database-migrations/rollback/tenant-026-communication-outbox.sql', 'utf8'));
         await tenantDb.query(readRollbackSql('../database-migrations/rollback/tenant-025-customer-appointment-access.sql', 'utf8'));
         const removedFeatureTables = await tenantDb.query(
-          `SELECT to_regclass('public.communication_outbox') AS communication_outbox,
+          `SELECT to_regclass('public.customer_sms_settings') AS customer_sms_settings,
+                  to_regclass('public.communication_outbox') AS communication_outbox,
                   to_regclass('public.sms_outbox') AS sms_outbox,
                   to_regclass('public.customer_appointment_access') AS customer_appointment_access`,
         );
+        assert.equal(removedFeatureTables.rows[0].customer_sms_settings, null);
         assert.equal(removedFeatureTables.rows[0].communication_outbox, null);
         assert.equal(removedFeatureTables.rows[0].sms_outbox, null);
         assert.equal(removedFeatureTables.rows[0].customer_appointment_access, null);
