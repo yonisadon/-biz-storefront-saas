@@ -271,3 +271,25 @@ BEGIN
   END IF;
 END
 $channel_entitlements$;
+
+
+-- Communication quota defaults are safe: no plan grants a channel or quota until configured.
+DO $communication_plan_limits$
+BEGIN
+  IF (SELECT count(*) FROM public.platform_communication_plan_limits) <> 4 THEN
+    RAISE EXCEPTION 'expected four standard/plus SMS/WhatsApp plan limit rows';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.platform_communication_plan_limits
+     WHERE enabled OR monthly_limit IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'communication channels and quotas must remain disabled/unset by default';
+  END IF;
+  IF has_table_privilege('app_runtime', 'public.platform_communication_plan_limits', 'UPDATE') THEN
+    RAISE EXCEPTION 'runtime must not modify plan communication limits';
+  END IF;
+  IF NOT has_table_privilege('app_superadmin', 'public.platform_communication_plan_limits', 'UPDATE') THEN
+    RAISE EXCEPTION 'Super Admin must be able to update plan communication limits';
+  END IF;
+END
+$communication_plan_limits$;
