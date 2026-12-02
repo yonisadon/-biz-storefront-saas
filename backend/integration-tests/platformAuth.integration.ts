@@ -773,6 +773,31 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(cleanedTargets.rows[0].device_consents, 1, 'target cleanup must preserve device-level consent');
         assert.equal(cleanedTargets.rows[0].push_events, 0, 'expired completed Push history must be removed');
         assert.equal(cleanedTargets.rows[0].push_deliveries, 0, 'deleting Push history must cascade to delivery history');
+
+        // Exercise the documented removal path against this disposable tenant only.
+        const { readFileSync: readRollbackSql } = await import('node:fs');
+        await tenantDb.query(readRollbackSql('../database-migrations/rollback/tenant-026-communication-outbox.sql', 'utf8'));
+        await tenantDb.query(readRollbackSql('../database-migrations/rollback/tenant-025-customer-appointment-access.sql', 'utf8'));
+        const removedFeatureTables = await tenantDb.query(
+          `SELECT to_regclass('public.communication_outbox') AS communication_outbox,
+                  to_regclass('public.sms_outbox') AS sms_outbox,
+                  to_regclass('public.customer_appointment_access') AS customer_appointment_access`,
+        );
+        assert.equal(removedFeatureTables.rows[0].communication_outbox, null);
+        assert.equal(removedFeatureTables.rows[0].sms_outbox, null);
+        assert.equal(removedFeatureTables.rows[0].customer_appointment_access, null);
+        const removedFeatureColumns = await tenantDb.query(
+          `SELECT count(*)::int AS n FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND ((table_name = 'appointments' AND column_name = 'customer_language')
+                OR (table_name = 'waitlist_entries' AND column_name = 'customer_language'))`,
+        );
+        assert.equal(removedFeatureColumns.rows[0].n, 0, 'full rollback must remove the temporary language columns');
+        const restoredLeadStatuses = await tenantDb.query(
+          "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_status_check'",
+        );
+        assert.doesNotMatch(restoredLeadStatuses.rows[0].definition, /customer_cancelled/,
+          'full rollback must restore the original CRM status constraint');
       } finally {
         await tenantDb.end();
       }
