@@ -134,13 +134,6 @@ export default function ChannelEntitlementsPage() {
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(data?.message ?? 'שמירת המכסה נכשלה.');
-      setBusinesses((current) => current.map((item) => item.plan_code !== plan ? item : {
-        ...item,
-        sms_plan_enabled: channel === 'sms' ? draft.enabled : item.sms_plan_enabled,
-        sms_monthly_limit: channel === 'sms' ? limit : item.sms_monthly_limit,
-        whatsapp_plan_enabled: channel === 'whatsapp' ? draft.enabled : item.whatsapp_plan_enabled,
-        whatsapp_monthly_limit: channel === 'whatsapp' ? limit : item.whatsapp_monthly_limit,
-      }));
       setMessage('המכסה עודכנה לחבילת ' + planLabels[plan] + ' — ' + channelLabels[channel] + '.');
       await load(page);
     } catch (err) {
