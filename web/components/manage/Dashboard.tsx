@@ -247,10 +247,14 @@ export default function Dashboard({ token, initialBusiness }: {
             <div className="min-w-0 flex-1">
               <h2 className="font-bold">{t('publicVsManagement')}</h2>
               <p className="mt-1 text-sm leading-6 text-ink/65">{t('publicVsManagementDescription')}</p>
-              <a href={`/biz/${biz.slug}`} target="_blank" rel="noopener noreferrer"
-                className="mt-2 block break-all text-sm font-semibold text-primary underline underline-offset-2">
-                {customerLinkOrigin ? `${customerLinkOrigin}/biz/${biz.slug}` : `/biz/${biz.slug}`}
-              </a>
+              <input
+                aria-label={t('copyCustomerSite')}
+                readOnly
+                value={customerLinkOrigin ? `${customerLinkOrigin}/biz/${biz.slug}` : `/biz/${biz.slug}`}
+                onFocus={(event) => event.currentTarget.select()}
+                className="mt-2 min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink"
+                dir="ltr"
+              />
             </div>
             <div className="flex flex-wrap gap-2">
               <a href={`/biz/${biz.slug}`} target="_blank" rel="noopener noreferrer"
