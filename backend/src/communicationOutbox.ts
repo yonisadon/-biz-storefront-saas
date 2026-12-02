@@ -1,6 +1,5 @@
 import type pg from 'pg';
 import { encryptCustomerPii } from './customerPiiCrypto';
-import { pool } from './db';
 import type { SmsLength } from './smsTemplates';
 
 type DbClient = pg.PoolClient;
@@ -23,6 +22,9 @@ export interface DryRunCommunicationInput {
  */
 export async function isSmsChannelEnabled(tenantId: string): Promise<boolean> {
   try {
+    // Load the registry pool lazily so pure outbox tests do not require runtime
+    // database environment variables merely to import this module.
+    const { pool } = await import('./db');
     const result = await pool.query(
       `SELECT COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
                          WHERE e.tenant_id = b.id AND e.channel = 'sms'), false)
@@ -41,7 +43,6 @@ export async function isSmsChannelEnabled(tenantId: string): Promise<boolean> {
     return result.rows[0]?.enabled === true;
   } catch {
     // Registry outages must never prevent the underlying booking or cancellation.
-    // Fail closed for SMS and continue with the normal calendar/CRM transaction.
     return false;
   }
 }
