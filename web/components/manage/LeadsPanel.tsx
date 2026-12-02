@@ -27,6 +27,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
     completed: t('statusCompleted'),
     rejected: t('statusRejected'),
     cancelled: t('statusCanceled'),
+    customer_cancelled: t('statusCustomerCancelled'),
   };
 
   async function load(status: LeadStatus | '', offset: number, searchTerm = search) {
@@ -80,7 +81,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
       const headers = [t('leadDate'), t('customerName'), t('phoneLabel'), t('emailAddress'), t('channel'), t('status'), t('customerMessage'), t('items'), t('estimatedAmount'), t('appointmentTime'), t('appointmentDuration'), t('sellerNotes')];
       const rows = exportRows.map((l) => [
         fmtDate(l.created_at), l.customer_name, l.customer_phone, l.customer_email,
-        l.submission_channel === 'whatsapp' ? t('whatsapp') : t('website'), ({ pending_approval: t('statusPendingApproval'), whatsapp_initiated: t('statusWhatsappOpened'), approved: t('statusApproved'), completed: t('statusCompleted'), rejected: t('statusRejected'), cancelled: t('statusCanceled') } as Record<LeadStatus, string>)[l.status], l.message,
+        l.submission_channel === 'whatsapp' ? t('whatsapp') : t('website'), ({ pending_approval: t('statusPendingApproval'), whatsapp_initiated: t('statusWhatsappOpened'), approved: t('statusApproved'), completed: t('statusCompleted'), rejected: t('statusRejected'), cancelled: t('statusCanceled'), customer_cancelled: t('statusCustomerCancelled') } as Record<LeadStatus, string>)[l.status], l.message,
         l.items.map((i) => `${i.name} × ${i.quantity}`).join('; '),
         l.estimated_total_agorot === null ? (l.metadata?.has_quote_items ? t('quote') : '') : (l.estimated_total_agorot / 100).toFixed(2),
         l.metadata?.action === 'waitlist' && l.metadata.preferred_date ? `${l.metadata.preferred_date}${l.metadata.preferred_time ? ` ${l.metadata.preferred_time}` : ''}` : l.metadata?.appointment_at ? l.metadata.appointment_at.replace('T', ' ') : '',
