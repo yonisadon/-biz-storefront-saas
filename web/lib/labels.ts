@@ -10,7 +10,7 @@ export const STATUS_LABEL: Record<LeadStatus, string> = {
   completed: 'הושלם',
   rejected: 'נדחה',
   cancelled: 'בוטל',
-  customer_cancelled: 'בוטל על ידי הלקוח',
+  customer_cancelled: 'נמחקה על ידי הלקוח',
 };
 export const DAYS = [
   ['sun', 'ראשון'], ['mon', 'שני'], ['tue', 'שלישי'], ['wed', 'רביעי'],
