@@ -466,6 +466,12 @@ test('platform account lifecycle and independent marketing consents', async () =
           url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}/cancel`,
         });
         assert.equal(customerCancellation.statusCode, 200, customerCancellation.body);
+        const cancellationActor = await tenantDb.query(
+          'SELECT cancelled_by FROM public.appointments WHERE id = $1',
+          [customerAppointment.rows[0].id],
+        );
+        assert.equal(cancellationActor.rows[0].cancelled_by, 'customer',
+          'the calendar must identify a customer-initiated cancellation');
         const linkedLeadAfterCancel = await tenantDb.query(
           'SELECT status FROM public.leads WHERE id = $1',
           [linkedLead.rows[0].id],

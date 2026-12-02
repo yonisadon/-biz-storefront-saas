@@ -86,7 +86,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
                 a.customer_phone_encrypted,
                 to_char(a.start_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
                 to_char(a.end_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS end_at,
-                a.source, a.status, a.created_at
+                a.source, a.status, a.cancelled_by, a.created_at
            FROM appointments a
           WHERE a.start_at < (($2::date + interval '1 day')::timestamp AT TIME ZONE $3)
             AND a.end_at > ($1::date::timestamp AT TIME ZONE $3)
@@ -186,7 +186,7 @@ const { customer_phone_encrypted, ...safeAppointment } = appointment;
         )).rows[0] : null;
         if ((!service || service.kind !== 'service') && patch.status === 'cancelled' && !patch.service_id && !patch.start_at) {
           const cancelled = await db.query(
-            "UPDATE appointments SET status = 'cancelled', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status",
+            "UPDATE appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by",
             [id],
           );
           let pushEventId: string | null = null;
@@ -294,8 +294,8 @@ const { customer_phone_encrypted, ...safeAppointment } = appointment;
           'UPDATE appointments SET service_id = $1, service_name = $2, customer_phone = $3, customer_phone_encrypted = $4, status_changed_at = CASE WHEN status IS DISTINCT FROM $8 THEN now() ELSE status_changed_at END, ' +
           'start_at = ($5::timestamp AT TIME ZONE $6), ' +
           'end_at = (($5::timestamp AT TIME ZONE $6) + ($7::int * interval \'1 minute\')), ' +
-          'status = $8 WHERE id = $9 ' +
-          'RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status',
+          "status = $8, cancelled_by = CASE WHEN $8 = 'cancelled' AND status IS DISTINCT FROM 'cancelled' THEN 'seller' WHEN $8 = 'reserved' THEN NULL ELSE cancelled_by END WHERE id = $9 " +
+          'RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by',
           [nextServiceId, serviceName, nextLegacyPhone, nextEncryptedPhone, startAt, biz.timezone, duration, status, id],
         );
         let pushEventId: string | null = null;

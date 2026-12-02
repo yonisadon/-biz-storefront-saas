@@ -10,6 +10,7 @@ type Appointment = {
   end_at: string;
   source: 'website' | 'manual';
   status: 'reserved' | 'cancelled';
+  cancelled_by?: 'customer' | 'seller' | 'system' | 'unknown' | null;
 };
 type TimeBlock = { id: string; start_at: string; end_at: string; reason: string | null };
 type OpeningRange = { open: string; close: string };
@@ -156,7 +157,7 @@ export default function CalendarTimeline({
                         className={'absolute inset-x-1 z-20 overflow-hidden rounded-md border px-1.5 py-1 text-start text-[10px] shadow-sm hover:brightness-95 ' + sourceClass}
                         style={{ top: ((start - bounds.start) / 60) * 64, height: Math.max(24, ((end - start) / 60) * 64) }}>
                         <span className="block truncate font-semibold">{clockLabel(item.start_at)} · {item.service_name}</span>
-                        <span className="block truncate">{item.source === 'manual' ? t('manualAppointmentTag') : t('fromWebsite')}{cancelled ? ' · ' + t('canceledStatus') : ''}</span>
+                        <span className="block truncate">{item.source === 'manual' ? t('manualAppointmentTag') : t('fromWebsite')}{cancelled ? ' · ' + (item.cancelled_by === 'customer' ? (language === 'he' ? 'בוטל על ידי הלקוח' : language === 'ru' ? 'Отменено клиентом' : 'Cancelled by customer') : item.cancelled_by === 'seller' ? (language === 'he' ? 'בוטל על ידי העסק' : language === 'ru' ? 'Отменено бизнесом' : 'Cancelled by business') : (language === 'he' ? 'לא תועד מי ביטל' : language === 'ru' ? 'Причина не записана' : 'Actor not recorded')) : ''}</span>
                       </button>
                     );
                   })}

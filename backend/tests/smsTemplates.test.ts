@@ -9,7 +9,7 @@ test('SMS length uses one segment for standard GSM-7 and UCS-2 limits', () => {
   assert.equal(measureSms('א'.repeat(71)).fitsSingleUnit, false);
 });
 
-test('confirmation keeps the management link and trims optional details to one unit', () => {
+test('confirmation preserves the full message and reports multi-segment SMS usage', () => {
   const result = buildAppointmentSms('appointment_confirmation', {
     language: 'he',
     businessName: 'שם עסק ארוך במיוחד',
@@ -19,9 +19,12 @@ test('confirmation keeps the management link and trims optional details to one u
     address: 'רחוב ארוך 123, עיר בישראל',
     managementUrl: 'https://btime.co.il/t/noy-nails/abcdefghijklmnop',
   });
-  assert.equal(result.length.fitsSingleUnit, true);
+  assert.equal(result.length.fitsSingleUnit, false);
+  assert.ok(result.length.units > 1);
   assert.match(result.text, /https:\/\/btime\.co\.il\/t\/noy-nails\/abcdefghijklmnop/);
-  assert.ok(result.omitted.includes('address'));
+  assert.match(result.text, /שם עסק ארוך במיוחד/);
+  assert.match(result.text, /רחוב ארוך 123, עיר בישראל/);
+  assert.deepEqual(result.omitted, []);
 });
 
 test('WhatsApp preview uses the same localized event model without SMS segment metadata', () => {

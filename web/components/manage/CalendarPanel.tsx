@@ -9,7 +9,7 @@ import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 type Appointment = {
   id: string; lead_id: string | null; service_id: string | null; service_name: string;
   customer_phone: string; start_at: string; end_at: string; source: 'website' | 'manual';
-  status: 'reserved' | 'cancelled'; created_at?: string;
+  status: 'reserved' | 'cancelled'; cancelled_by?: 'customer' | 'seller' | 'system' | 'unknown' | null; created_at?: string;
 };
 type TimeBlock = { id: string; start_at: string; end_at: string; reason: string | null; conflicting_appointments?: number };
 type CalendarResponse = { date: string; timezone: string; appointments: Appointment[]; blocks: TimeBlock[] };
@@ -308,7 +308,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
       {busy && !calendar && <p className="mt-3 text-sm text-gray-500">{t('loading')}</p>}
       {!selectedAppointments.length && <p className="mt-3 text-sm text-gray-500">{t('noAppointmentsForDate')}</p>}
       <div className="mt-3 space-y-3">{selectedAppointments.map((item) => <div id={'appointment-details-' + item.id} key={item.id} className={'rounded-xl border p-3 ' + (activeAppointmentId === item.id ? 'border-primary ring-2 ring-primary/20' : 'border-gray-200')}>
-        <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{localLabel(item.start_at)}–{localLabel(item.end_at)} · {item.service_name}</p><p className="mt-1 text-sm text-gray-600" dir="ltr">{item.customer_phone} · {item.source === 'manual' ? t('manualAppointmentTag') : t('fromWebsite')}</p><p className="mt-1 text-xs text-gray-500">{item.status === 'reserved' ? t('reserved') : t('canceledStatus')}</p></div>
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{localLabel(item.start_at)}–{localLabel(item.end_at)} · {item.service_name}</p><p className="mt-1 text-sm text-gray-600" dir="ltr">{item.customer_phone} · {item.source === 'manual' ? t('manualAppointmentTag') : t('fromWebsite')}</p><p className="mt-1 text-xs text-gray-500">{item.status === 'reserved' ? t('reserved') : item.cancelled_by === 'customer' ? (language === 'he' ? 'בוטל על ידי הלקוח' : language === 'ru' ? 'Отменено клиентом' : 'Cancelled by customer') : item.cancelled_by === 'seller' ? (language === 'he' ? 'בוטל על ידי העסק' : language === 'ru' ? 'Отменено бизнесом' : 'Cancelled by business') : (language === 'he' ? 'ביטול ישן – לא תועד מי ביטל' : language === 'ru' ? 'Старая отмена — причина не записана' : 'Legacy cancellation — actor not recorded')}</p></div>
           <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => void changeStatus(item, item.status === 'reserved' ? 'cancelled' : 'reserved')} className="rounded-full border border-gray-300 px-3 py-1.5 text-xs">{item.status === 'reserved' ? t('cancelRelease') : t('restoreToCalendar')}</button><button type="button" disabled={busy} onClick={() => void deleteAppointment(item)} className="rounded-full border border-red-200 px-3 py-1.5 text-xs text-red-700">{t('delete')}</button></div>
         </div>
         {item.status === 'reserved' && <div className="mt-3 flex flex-wrap gap-2">

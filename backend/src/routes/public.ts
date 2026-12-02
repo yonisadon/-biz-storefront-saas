@@ -17,7 +17,7 @@ import { publicWaitlistRoutes } from './waitlist';
 import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { writeDryRunCommunication } from '../communicationOutbox';
+import { isSmsChannelEnabled, writeDryRunCommunication } from '../communicationOutbox';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -755,10 +755,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 payload: { title: 'BTime', body: 'נקבע תור חדש', url: '/account' },
               });
 
+              const smsEntitled = await isSmsChannelEnabled(req.tenantId);
               const smsPreference = await db.query(
                 "SELECT appointment_confirmation FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()",
               );
-              if (smsPreference.rows[0]?.appointment_confirmation !== false) {
+              if (smsEntitled && smsPreference.rows[0]?.appointment_confirmation !== false) {
               // Dry-run only: persist the exact confirmation SMS and a one-time
               // customer capability. No provider adapter or network send is called.
               const access = createCustomerAppointmentAccessToken();
@@ -860,7 +861,16 @@ smsPreview = {
       try { tokenHash = hashCustomerAppointmentAccessToken(rawToken); }
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
       const appointment = await withTenant(req.tenantId, async (db) => (await db.query(
-        `SELECT b.name AS business_name, b.timezone, c.language, a.id,
+        `SELECT b.name AS business_name, b.slug AS business_slug, b.timezone, c.language, a.id,
+                a.service_id,
+                COALESCE(
+                  (SELECT json_agg(json_build_object('product_id', li.product_id, 'quantity', li.quantity) ORDER BY li.product_id)
+                     FROM lead_items li
+                    WHERE li.tenant_id = a.tenant_id AND li.lead_id = a.lead_id),
+                  CASE WHEN a.service_id IS NOT NULL
+                    THEN json_build_array(json_build_object('product_id', a.service_id, 'quantity', 1))
+                    ELSE '[]'::json END
+                ) AS service_items,
                 a.service_name,
                 to_char(a.start_at AT TIME ZONE b.timezone, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
                 to_char(a.end_at AT TIME ZONE b.timezone, 'YYYY-MM-DD"T"HH24:MI') AS end_at
@@ -907,7 +917,10 @@ smsPreview = {
           language: current.language, businessName: '', localDate: date, localTime: local.slice(11, 16),
         });
         const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
-        await db.query("UPDATE appointments SET status = 'cancelled', status_changed_at = now() WHERE id = $1", [current.id]);
+        await db.query(
+          "UPDATE appointments SET status = 'cancelled', cancelled_by = 'customer', status_changed_at = now() WHERE id = $1",
+          [current.id],
+        );
         // Preserve the CRM record and seller notes, but clearly mark the linked inquiry
         // as customer-cancelled. The lead remains available for the seller to inspect/delete.
         if (current.lead_id) {
@@ -937,7 +950,7 @@ smsPreview = {
       const input = z.object({ start_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/) }).strict().parse(req.body);
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
-          `SELECT c.id AS access_id, c.language, a.id, a.status, a.service_name,
+          `SELECT c.id AS access_id, c.language, a.id, a.lead_id, a.service_id, a.status, a.service_name,
                   a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
                   b.name AS business_name, b.timezone, b.config
              FROM customer_appointment_access c
@@ -950,6 +963,21 @@ smsPreview = {
         )).rows[0];
         if (!current || current.status !== 'reserved' || new Date(current.end_at).getTime() <= Date.now()) {
           throw new HttpError(404, 'appointment_link_unavailable');
+        }
+        const linkedItems = current.lead_id
+          ? (await db.query(
+              'SELECT product_id, quantity FROM lead_items WHERE tenant_id = app.current_tenant_id() AND lead_id = $1 ORDER BY product_id',
+              [current.lead_id],
+            )).rows
+          : [];
+        const serviceItems = linkedItems.length ? linkedItems : current.service_id ? [{ product_id: current.service_id, quantity: 1 }] : [];
+        if (!serviceItems.length) throw new HttpError(409, 'appointment_reschedule_unavailable');
+        const activeServices = await db.query(
+          "SELECT id, kind FROM products WHERE is_active = true AND id = ANY($1::uuid[])",
+          [serviceItems.map((item: { product_id: string }) => item.product_id)],
+        );
+        if (activeServices.rows.length !== serviceItems.length || activeServices.rows.some((item: { kind: string }) => item.kind !== 'service')) {
+          throw new HttpError(409, 'appointment_service_unavailable');
         }
         const duration = Math.round((new Date(current.end_at).getTime() - new Date(current.start_at).getTime()) / 60_000);
         const selectionError = validateAppointmentSelection({
@@ -977,11 +1005,15 @@ smsPreview = {
         await db.query(
           `UPDATE appointments
               SET start_at = ($1::timestamp AT TIME ZONE $2),
-                  end_at = (($1::timestamp AT TIME ZONE $2) + ($3::int * interval '1 minute'))
+                  end_at = (($1::timestamp AT TIME ZONE $2) + ($3::int * interval '1 minute')),
+                  cancelled_by = NULL
             WHERE id = $4`,
           [input.start_at, current.timezone, duration, current.id],
         );
-        await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
+        await db.query(
+          "UPDATE customer_appointment_access SET expires_at = (SELECT end_at FROM appointments WHERE id = $1) WHERE id = $2",
+          [current.id, current.access_id],
+        );
         const date = input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7) + '/' + input.start_at.slice(0, 4);
         const sms = buildAppointmentSms('appointment_updated', {
           language: current.language, businessName: current.business_name,
