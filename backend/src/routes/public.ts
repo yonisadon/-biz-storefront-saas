@@ -263,7 +263,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         }
         await db.query(
           "INSERT INTO public.push_subscription_targets (tenant_id, target_type, target_id, subscription_id, language, revoked_at) " +
-          "VALUES (app.current_tenant_id(), $1, 'sms', $2, $3, $4, NULL) " +
+          "VALUES (app.current_tenant_id(), $1, $2, $3, $4, NULL) " +
           "ON CONFLICT (tenant_id, target_type, target_id, subscription_id) " +
           "DO UPDATE SET language = EXCLUDED.language, revoked_at = NULL, consented_at = now()",
           [capability.target_type, capability.target_id, subscriptionId, input.language],
