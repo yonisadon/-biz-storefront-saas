@@ -1,0 +1,113 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { mcall } from '@/lib/manageApi';
+import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+
+type SmsSettings = {
+  appointment_confirmation: boolean;
+  appointment_reminder: boolean;
+  appointment_updated: boolean;
+  appointment_cancelled: boolean;
+};
+
+const LABELS = {
+  he: {
+    title: 'הודעות SMS ללקוחות',
+    description: 'בחרו אילו הודעות תפעוליות יוכנו ללקוחות בעקבות פעילות ביומן. בשלב זה ההודעות נשמרות לתצוגה בלבד ולא נשלחות בפועל.',
+    appointment_confirmation: 'אישור קביעת תור',
+    appointment_reminder: 'תזכורת לתור',
+    appointment_updated: 'עדכון או שינוי תור',
+    appointment_cancelled: 'ביטול תור',
+    saved: 'ההגדרות נשמרו',
+    failed: 'לא ניתן לשמור את ההגדרות',
+    loadFailed: 'לא ניתן לטעון את הגדרות ה-SMS',
+  },
+  en: {
+    title: 'Customer SMS messages',
+    description: 'Choose which operational appointment messages are prepared for customers. Messages are currently stored as previews only and are not sent.',
+    appointment_confirmation: 'Appointment confirmation',
+    appointment_reminder: 'Appointment reminder',
+    appointment_updated: 'Appointment update or change',
+    appointment_cancelled: 'Appointment cancellation',
+    saved: 'Settings saved',
+    failed: 'Could not save settings',
+    loadFailed: 'Could not load SMS settings',
+  },
+  ru: {
+    title: 'SMS-сообщения клиентам',
+    description: 'Выберите, какие служебные сообщения о записи будут готовиться для клиентов. Сейчас сообщения сохраняются только как предварительный просмотр и не отправляются.',
+    appointment_confirmation: 'Подтверждение записи',
+    appointment_reminder: 'Напоминание о записи',
+    appointment_updated: 'Изменение записи',
+    appointment_cancelled: 'Отмена записи',
+    saved: 'Настройки сохранены',
+    failed: 'Не удалось сохранить настройки',
+    loadFailed: 'Не удалось загрузить настройки SMS',
+  },
+} as const;
+
+export default function SmsSettingsPanel({ token }: { token: string }) {
+  const { language } = usePlatformLanguage();
+  const t = LABELS[language as keyof typeof LABELS] ?? LABELS.he;
+  const [settings, setSettings] = useState<SmsSettings | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const result = await mcall<{ settings: SmsSettings }>(token, 'sms/settings');
+      setSettings(result.settings);
+    } catch {
+      setMessage(t.loadFailed);
+    }
+  }, [token, t.loadFailed]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function update(field: keyof SmsSettings, checked: boolean) {
+    if (!settings || saving) return;
+    setSaving(true);
+    setMessage('');
+    const previous = settings;
+    setSettings({ ...settings, [field]: checked });
+    try {
+      const result = await mcall<{ settings: SmsSettings }>(token, 'sms/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ [field]: checked }),
+      });
+      setSettings(result.settings);
+      setMessage(t.saved);
+    } catch {
+      setSettings(previous);
+      setMessage(t.failed);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-ink/10 bg-white p-4 sm:p-5">
+      <div>
+        <p className="text-xs font-bold tracking-wide text-primary">SMS</p>
+        <h2 className="mt-1 text-xl font-bold text-ink">{t.title}</h2>
+        <p className="mt-2 text-sm leading-6 text-ink/60">{t.description}</p>
+      </div>
+      {!settings ? (
+        <p role="status" className="text-sm text-ink/60">{message || '…'}</p>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(Object.keys(t).filter((key) => key.startsWith('appointment_')) as (keyof SmsSettings)[]).map((field) => (
+            <label key={field} className="flex items-start gap-3 rounded-xl border border-ink/10 p-3">
+              <input type="checkbox" checked={settings[field]} disabled={saving}
+                onChange={(event) => void update(field, event.target.checked)}
+                className="mt-1 h-4 w-4 accent-primary" />
+              <span className="text-sm font-semibold">{t[field]}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      {message && settings && <p role="status" className="text-sm text-ink/70">{message}</p>}
+    </section>
+  );
+}
