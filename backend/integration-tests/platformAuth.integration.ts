@@ -470,6 +470,19 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(cancellationLedger.rows[0].channel, 'sms');
         assert.ok(String(cancellationLedger.rows[0].message_text).startsWith('btime-pii:v1:'),
           'communication content containing appointment details must be encrypted at rest');
+        const sellerDeletedCancelledLead = await app.inject({
+          method: 'DELETE',
+          url: `/api/manage/${permanentToken}/leads/${linkedLead.rows[0].id}`,
+          headers: manageHeaders,
+        });
+        assert.equal(sellerDeletedCancelledLead.statusCode, 204, 'seller must be able to permanently delete the customer-cancelled CRM inquiry');
+        const appointmentAfterLeadDeletion = await tenantDb.query(
+          'SELECT id, lead_id, status FROM public.appointments WHERE id = $1',
+          [customerAppointment.rows[0].id],
+        );
+        assert.equal(appointmentAfterLeadDeletion.rowCount, 1, 'deleting the CRM inquiry must not delete the calendar appointment');
+        assert.equal(appointmentAfterLeadDeletion.rows[0].lead_id, null, 'the optional CRM link must be cleared on lead deletion');
+        assert.equal(appointmentAfterLeadDeletion.rows[0].status, 'cancelled');
 
         const pushConfig = await app.inject({ method: 'GET', url: `/api/biz/${provisioned.slug}/push/config` });
         assert.equal(pushConfig.statusCode, 200);
