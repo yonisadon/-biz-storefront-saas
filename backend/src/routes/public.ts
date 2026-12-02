@@ -262,7 +262,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         }
         await db.query(
           "INSERT INTO public.push_subscription_targets (tenant_id, target_type, target_id, subscription_id, language, revoked_at) " +
-          "VALUES (app.current_tenant_id(), $1, $2, $3, $4, NULL) " +
+          "VALUES (app.current_tenant_id(), $1, 'sms', $2, $3, $4, NULL) " +
           "ON CONFLICT (tenant_id, target_type, target_id, subscription_id) " +
           "DO UPDATE SET language = EXCLUDED.language, revoked_at = NULL, consented_at = now()",
           [capability.target_type, capability.target_id, subscriptionId, input.language],
@@ -648,7 +648,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 : null;
               const duplicateSms = duplicateAppointment?.status === 'reserved'
                 ? (await db.query(
-                    "SELECT message_text, management_url, encoding, billable_units, fits_single_unit FROM sms_outbox " +
+                    "SELECT message_text, management_url, encoding, billable_units, fits_single_unit FROM communication_outbox " +
                     "WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' ORDER BY created_at DESC LIMIT 1",
                     [duplicateAppointment.id],
                   )).rows[0]
@@ -722,7 +722,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 if (!existingAppointment || existingAppointment.status !== 'reserved') throw new HttpError(409, 'duplicate_request');
                 appointmentId = existingAppointment.id as string;
                 const savedSms = (await db.query(
-                  "SELECT message_text, management_url, encoding, billable_units, fits_single_unit FROM sms_outbox " +
+                  "SELECT message_text, management_url, encoding, billable_units, fits_single_unit FROM communication_outbox " +
                   "WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' ORDER BY created_at DESC LIMIT 1",
                   [appointmentId],
                 )).rows[0];
@@ -783,12 +783,12 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 [appointmentId, access.tokenHash, body.language],
               );
               await db.query(
-                `INSERT INTO sms_outbox
-                   (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+                `INSERT INTO communication_outbox
+                   (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
                     message_text, management_url, encoding, billable_units, fits_single_unit, status)
-                 VALUES (app.current_tenant_id(), $1, 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
+                 VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
                 [appointmentId, body.language,
-                  encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', body.customer_phone),
+                  encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', body.customer_phone),
                   sms.text, managementUrl, sms.length.encoding, sms.length.units,
                   sms.length.fitsSingleUnit, sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
               );
@@ -910,11 +910,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
         if (phone) {
           await db.query(
-            `INSERT INTO sms_outbox
-               (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+            `INSERT INTO communication_outbox
+               (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
                 message_text, encoding, billable_units, fits_single_unit, status)
-             VALUES (app.current_tenant_id(), $1, 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
-            [current.id, current.language, encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', phone),
+             VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
+            [current.id, current.language, encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', phone),
               sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
               sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
           );
@@ -986,11 +986,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
         if (phone) {
           await db.query(
-            `INSERT INTO sms_outbox
-               (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+            `INSERT INTO communication_outbox
+               (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
                 message_text, encoding, billable_units, fits_single_unit, status)
-             VALUES (app.current_tenant_id(), $1, 'appointment_updated', $2, $3, $4, $5, $6, $7, $8)`,
-            [current.id, current.language, encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', phone),
+             VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_updated', $2, $3, $4, $5, $6, $7, $8)`,
+            [current.id, current.language, encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', phone),
               sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
               sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
           );
