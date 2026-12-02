@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildAppointmentSms, measureSms } from '../src/smsTemplates';
+import { buildAppointmentSms, buildAppointmentWhatsApp, measureSms } from '../src/smsTemplates';
 
 test('SMS length uses one segment for standard GSM-7 and UCS-2 limits', () => {
   assert.equal(measureSms('a'.repeat(160)).fitsSingleUnit, true);
@@ -22,4 +22,19 @@ test('confirmation keeps the management link and trims optional details to one u
   assert.equal(result.length.fitsSingleUnit, true);
   assert.match(result.text, /https:\/\/btime\.co\.il\/t\/noy-nails\/abcdefghijklmnop/);
   assert.ok(result.omitted.includes('address'));
+});
+
+test('WhatsApp preview uses the same localized event model without SMS segment metadata', () => {
+  const confirmation = buildAppointmentWhatsApp('appointment_confirmation', {
+    language: 'he', businessName: 'עסק', serviceName: 'שירות',
+    localDate: '02/12', localTime: '16:00',
+    managementUrl: 'https://btime.co.il/t/demo/abcdefghijklmnop',
+  });
+  assert.match(confirmation.text, /https:\/\/btime\.co\.il\/t\/demo\/abcdefghijklmnop/);
+
+  const cancellation = buildAppointmentWhatsApp('appointment_cancelled', {
+    language: 'he', businessName: 'עסק', localDate: '02/12', localTime: '16:00',
+    managementUrl: 'https://btime.co.il/t/demo/abcdefghijklmnop',
+  });
+  assert.doesNotMatch(cancellation.text, /https:\/\//);
 });
