@@ -160,7 +160,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
            VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
           [appointment.id, customerLanguage,
             encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', input.customer_phone),
-            sms.text, managementUrl, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+            encryptCustomerPii(req.tenantId, 'communication_outbox', 'message_text', sms.text), encryptCustomerPii(req.tenantId, 'communication_outbox', 'management_url', managementUrl), sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
             sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
         );
         const { customer_phone_encrypted, ...safeAppointment } = appointment;
@@ -228,7 +228,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
                     message_text, encoding, billable_units, fits_single_unit, status)
                  VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
                 [id, current.customer_language ?? 'he', encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', phone),
-                  sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+                  encryptCustomerPii(req.tenantId, 'communication_outbox', 'message_text', sms.text), sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
                   sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
               );
             }
@@ -346,7 +346,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
                VALUES (app.current_tenant_id(), $1, 'sms', $2, $3, $4, $5, $6, $7, $8, $9)`,
               [id, smsEvent, current.customer_language ?? 'he',
                 encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', phone),
-                sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+                encryptCustomerPii(req.tenantId, 'communication_outbox', 'message_text', sms.text), sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
                 sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
             );
           }
@@ -399,7 +399,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
                 message_text, encoding, billable_units, fits_single_unit, status)
              VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
             [id, language, encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', phone),
-              sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+              encryptCustomerPii(req.tenantId, 'communication_outbox', 'message_text', sms.text), sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
               sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
           );
         }
