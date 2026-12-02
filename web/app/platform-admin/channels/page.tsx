@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 
 type Channel = 'push' | 'sms' | 'whatsapp';
@@ -64,7 +64,7 @@ export default function ChannelEntitlementsPage() {
 
   const planKey = (plan: PlanCode, channel: 'sms' | 'whatsapp') => plan + ':' + channel;
 
-  async function load(pageNumber = page) {
+  const load = useCallback(async (pageNumber: number) => {
     setLoading(true);
     setError('');
     try {
@@ -83,9 +83,9 @@ export default function ChannelEntitlementsPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  useEffect(() => { void load(page); }, [page]);
+  useEffect(() => { void load(page); }, [load, page]);
 
   async function setEntitlement(business: BusinessEntitlement, channel: Channel, enabled: boolean) {
     setSavingId(business.id + ':' + channel);
@@ -269,7 +269,7 @@ export default function ChannelEntitlementsPage() {
                     return (
                       <label key={channel} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 p-3 text-sm">
                         <span><strong>{channelLabels[channel]}</strong><span className="mt-1 block text-xs text-slate-500">{channel === 'push' ? 'הרשאת עסק' : planEnabled ? 'כלול בחבילה' : 'לא כלול בחבילה'}</span></span>
-                        <input type="checkbox" checked={enabled} disabled={saving || (!planEnabled && channel !== 'push')}
+                        <input type="checkbox" checked={enabled} disabled={saving || !planEnabled}
                           onChange={(event) => void setEntitlement(business, channel, event.target.checked)} className="h-5 w-5 accent-blue-700" />
                       </label>
                     );
