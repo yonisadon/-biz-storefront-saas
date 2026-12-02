@@ -142,7 +142,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0];
         const customerLanguage = ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he';
         const access = createCustomerAppointmentAccessToken();
-        const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
+        const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '')) ?? ''}/t/${biz.slug}/${access.token}`;
         const date = input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7);
         const sms = buildAppointmentSms('appointment_confirmation', {
           language: customerLanguage, businessName: biz.name, serviceName: service.name,
