@@ -55,7 +55,8 @@ export const LeadListQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-export const LeadStatusPatch = z.object({ status: z.enum(LEAD_STATUSES) }).strict();
+export const SELLER_EDITABLE_LEAD_STATUSES = LEAD_STATUSES.filter((status) => status !== 'customer_cancelled');
+export const LeadStatusPatch = z.object({ status: z.enum(SELLER_EDITABLE_LEAD_STATUSES as [typeof LEAD_STATUSES[number], ...typeof LEAD_STATUSES[number][]]) }).strict();
 
 export const LeadNoteInput = z.object({ body: z.string().trim().min(1).max(2000) }).strict();
 
