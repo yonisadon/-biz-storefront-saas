@@ -415,6 +415,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                     AND COALESCE(bool_or(l.enabled) FILTER (WHERE l.channel = 'whatsapp'), false)
                     AND app.is_tenant_subscription_accessible(b.id)) AS whatsapp_enabled,
                   COALESCE(s.plan_code, 'standard') AS plan_code,
+                  app.is_tenant_subscription_accessible(b.id) AS communication_accessible,
                   COALESCE(bool_or(l.enabled) FILTER (WHERE l.channel = 'sms'), false) AS sms_plan_enabled,
                   MAX(l.monthly_limit) FILTER (WHERE l.channel = 'sms') AS sms_monthly_limit,
                   COALESCE(bool_or(l.enabled) FILTER (WHERE l.channel = 'whatsapp'), false) AS whatsapp_plan_enabled,
