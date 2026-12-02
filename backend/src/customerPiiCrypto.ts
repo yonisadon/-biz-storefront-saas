@@ -7,6 +7,9 @@ const FIELD_CONTEXTS = new Set([
   'leads.customer_phone',
   'appointments.customer_phone',
   'sms_outbox.recipient_phone',
+  'communication_outbox.recipient_phone',
+  'communication_outbox.message_text',
+  'communication_outbox.management_url',
   'waitlist_entries.customer_name',
   'waitlist_entries.customer_phone',
 ]);
@@ -94,4 +97,24 @@ export function customerLeadQueryTokens(tenantId: string, query: string): string
   const grams = new Set<string>();
   for (let i = 0; i + size <= chars.length; i++) grams.add(size + ':' + chars.slice(i, i + size).join(''));
   return [...grams].map((gram) => hmac(tenantId, 'lead-search', gram));
+}
+
+/**
+ * Decrypts communication-ledger fields. Plaintext fallback supports rows written
+ * by the first dry-run schema before the channel-neutral migration. Recipient
+ * phone ciphertext also supports its original SMS-specific AAD context.
+ */
+export function decryptCommunicationPii(
+  tenantId: string, field: 'recipient_phone' | 'message_text' | 'management_url', value: string | null | undefined,
+): string | null {
+  if (value === null || value === undefined) return null;
+  if (!isEncryptedCustomerPii(value)) return value;
+  try {
+    return decryptCustomerPii(tenantId, 'communication_outbox', field, value);
+  } catch (error) {
+    if (field === 'recipient_phone') {
+      return decryptCustomerPii(tenantId, 'sms_outbox', field, value);
+    }
+    throw error;
+  }
 }
