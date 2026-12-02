@@ -66,4 +66,6 @@ ALTER TABLE public.sms_outbox
   ALTER COLUMN billable_units SET NOT NULL,
   ALTER COLUMN fits_single_unit SET NOT NULL;
 
+DELETE FROM public.tenant_schema_migrations WHERE version = 'tenant-026-communication-outbox-and-customer-cancelled-crm.sql';
+
 COMMIT;
