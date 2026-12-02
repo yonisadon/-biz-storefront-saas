@@ -549,10 +549,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 COUNT(*) FILTER (WHERE status = 'blocked_length')::int AS blocked_count,
                 COALESCE(SUM(billable_units) FILTER (WHERE channel = 'sms' AND status = 'dry_run'), 0)::int AS preview_sms_units
            FROM public.communication_outbox
-          WHERE created_at >= $1 AND created_at < $2
+          WHERE tenant_id = $1 AND created_at >= $2 AND created_at < $3
           GROUP BY channel
           ORDER BY channel`,
-        [periodStart, periodEnd],
+        [id, periodStart, periodEnd],
       );
       return {
         period_start: periodStart.toISOString(),
