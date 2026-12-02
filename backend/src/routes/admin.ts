@@ -597,7 +597,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         if (!plan.rowCount) throw new HttpError(404, 'business_not_found');
         const limit = await registry.query(
           `SELECT
-             COALESCE((SELECT monthly_limit FROM public.platform_communication_plan_limits WHERE plan_code = $1 AND channel = $2), 0)
+             COALESCE((SELECT CASE WHEN enabled THEN monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits WHERE plan_code = $1 AND channel = $2), 0)
              + COALESCE((SELECT sum(quantity_delta) FROM public.platform_business_communication_allowances
                           WHERE tenant_id = $3 AND channel = $2
                             AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0) AS effective_limit`,
