@@ -496,6 +496,25 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.ok(String(cancellationLedger.rows[0].message_text).startsWith('btime-pii:v1:'),
           'communication content containing appointment details must be encrypted at rest');
         const manageHeaders = { cookie: sessionCookie };
+        const initialSmsSettings = await app.inject({
+          method: 'GET', url: `/api/manage/${permanentToken}/sms/settings`, headers: manageHeaders,
+        });
+        assert.equal(initialSmsSettings.statusCode, 200, initialSmsSettings.body);
+        assert.deepEqual(initialSmsSettings.json().settings, {
+          appointment_confirmation: true,
+          appointment_reminder: true,
+          appointment_updated: true,
+          appointment_cancelled: true,
+        });
+        const disableConfirmationSms = await app.inject({
+          method: 'PATCH', url: `/api/manage/${permanentToken}/sms/settings`,
+          headers: manageHeaders, payload: { appointment_confirmation: false },
+        });
+        assert.equal(disableConfirmationSms.statusCode, 200, disableConfirmationSms.body);
+        assert.equal(disableConfirmationSms.json().settings.appointment_confirmation, false);
+        assert.equal(disableConfirmationSms.json().settings.appointment_cancelled, true,
+          'changing one SMS event preference must not change the other events');
+
         const sellerDeletedCancelledLead = await app.inject({
           method: 'DELETE',
           url: `/api/manage/${permanentToken}/leads/${linkedLead.rows[0].id}`,
