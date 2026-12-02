@@ -881,7 +881,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       let tokenHash: string;
       try { tokenHash = hashCustomerAppointmentAccessToken(rawToken); }
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
-      return withTenant(req.tenantId, async (db) => {
+      const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
           `SELECT c.id AS access_id, c.language, a.id, a.status, a.service_name,
                   a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
@@ -921,6 +921,8 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         }
         return { ok: true, language: current.language };
       });
+      void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer cancellation failed'));
+      return result;
     });
 
     app.post('/customer-appointments/:token/update', async (req) => {
@@ -929,7 +931,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       try { tokenHash = hashCustomerAppointmentAccessToken(rawToken); }
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
       const input = z.object({ start_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/) }).strict().parse(req.body);
-      return withTenant(req.tenantId, async (db) => {
+      const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
           `SELECT c.id AS access_id, c.language, a.id, a.status, a.service_name,
                   a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
@@ -995,5 +997,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         }
         return { ok: true, language: current.language };
       });
+      void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer appointment update failed'));
+      return result;
     });
   };
