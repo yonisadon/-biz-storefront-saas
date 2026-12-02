@@ -400,6 +400,12 @@ test('platform account lifecycle and independent marketing consents', async () =
           "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_status_check'",
         );
         assert.match(crmConstraint.rows[0].definition, /customer_cancelled/);
+        const { readFileSync } = await import('node:fs');
+        await tenantDb.query(readFileSync('migrations/tenant-026-communication-outbox-and-customer-cancelled-crm.sql', 'utf8'));
+        const rerunCommunicationMigration = await tenantDb.query(
+          "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
+        );
+        assert.equal(rerunCommunicationMigration.rows[0].n, 1, 'communication migration must be safe to re-run');
 
         // Customer cancellation must update only the CRM inquiry linked to this appointment.
         const { encryptCustomerPii } = await import('../src/customerPiiCrypto');
