@@ -326,7 +326,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
              VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
             [appointment.id, customerLanguage,
               encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', waitlistPhone),
-              sms.text, managementUrl, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+              encryptCustomerPii(req.tenantId, 'communication_outbox', 'message_text', sms.text), encryptCustomerPii(req.tenantId, 'communication_outbox', 'management_url', managementUrl), sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
               sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
           );
         }
