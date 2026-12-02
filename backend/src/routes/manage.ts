@@ -29,6 +29,44 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   await app.register(manageWaitlistRoutes);
   await app.register(googleCalendarManageRoutes);
 
+  // Per-event customer SMS preferences. Defaults preserve current behavior.
+  app.get('/sms/settings', async (req) => withTenant(req.tenantId, async (db) => {
+    await db.query("INSERT INTO customer_sms_settings (tenant_id) VALUES (app.current_tenant_id()) ON CONFLICT (tenant_id) DO NOTHING");
+    const settings = (await db.query(
+      `SELECT appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled
+         FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()`,
+    )).rows[0];
+    return { settings, channel: 'sms', delivery_mode: 'dry_run' };
+  }));
+
+  app.patch('/sms/settings', async (req) => {
+    const input = z.object({
+      appointment_confirmation: z.boolean().optional(),
+      appointment_reminder: z.boolean().optional(),
+      appointment_updated: z.boolean().optional(),
+      appointment_cancelled: z.boolean().optional(),
+    }).strict().refine((value) => Object.values(value).some((item) => item !== undefined)).parse(req.body);
+    return withTenant(req.tenantId, async (db) => {
+      await db.query("INSERT INTO customer_sms_settings (tenant_id) VALUES (app.current_tenant_id()) ON CONFLICT (tenant_id) DO NOTHING");
+      const current = (await db.query(
+        `SELECT appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled
+           FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id() FOR UPDATE`,
+      )).rows[0];
+      const saved = await db.query(
+        `UPDATE customer_sms_settings
+            SET appointment_confirmation = $1, appointment_reminder = $2,
+                appointment_updated = $3, appointment_cancelled = $4, updated_at = now()
+          WHERE tenant_id = app.current_tenant_id()
+          RETURNING appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled`,
+        [input.appointment_confirmation ?? current.appointment_confirmation,
+         input.appointment_reminder ?? current.appointment_reminder,
+         input.appointment_updated ?? current.appointment_updated,
+         input.appointment_cancelled ?? current.appointment_cancelled],
+      );
+      return { settings: saved.rows[0], delivery_mode: 'dry_run' };
+    });
+  });
+
   app.get('/push/settings', async (req) => {
     const entitlement = await pool.query(
       "SELECT enabled FROM public.platform_channel_entitlements WHERE tenant_id = $1 AND channel = 'push'",
