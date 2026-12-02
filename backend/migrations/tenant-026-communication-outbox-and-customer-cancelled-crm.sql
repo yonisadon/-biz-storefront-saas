@@ -44,14 +44,14 @@ BEGIN
 END;
 $$;
 
-DO $
+DO $migration$
 BEGIN
   IF to_regclass('public.sms_outbox') IS NOT NULL
      AND to_regclass('public.communication_outbox') IS NULL THEN
     ALTER TABLE public.sms_outbox RENAME TO communication_outbox;
   END IF;
 END;
-$;
+$migration$;
 
 ALTER TABLE public.communication_outbox
   ADD COLUMN IF NOT EXISTS channel text NOT NULL DEFAULT 'sms';
