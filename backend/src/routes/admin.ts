@@ -404,37 +404,40 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
     try {
-      const [businesses, planLimits] = await Promise.all([
-        registry.query(
-          `SELECT b.id, b.name, b.slug, b.status,
-                  COALESCE(bool_or(e.enabled) FILTER (WHERE e.channel = 'push'), false) AS push_enabled,
-                  (COALESCE(bool_or(e.enabled) FILTER (WHERE e.channel = 'sms'), false)
-                    AND COALESCE(bool_or(l.enabled) FILTER (WHERE l.channel = 'sms'), false)
-                    AND app.is_tenant_subscription_accessible(b.id)) AS sms_enabled,
-                  (COALESCE(bool_or(e.enabled) FILTER (WHERE e.channel = 'whatsapp'), false)
-                    AND COALESCE(bool_or(l.enabled) FILTER (WHERE l.channel = 'whatsapp'), false)
-                    AND app.is_tenant_subscription_accessible(b.id)) AS whatsapp_enabled,
-                  COALESCE(s.plan_code, 'standard') AS plan_code,
-                  app.is_tenant_subscription_accessible(b.id) AS communication_accessible,
-                  COALESCE(bool_or(l.enabled) FILTER (WHERE l.channel = 'sms'), false) AS sms_plan_enabled,
-                  MAX(l.monthly_limit) FILTER (WHERE l.channel = 'sms') AS sms_monthly_limit,
-                  COALESCE(bool_or(l.enabled) FILTER (WHERE l.channel = 'whatsapp'), false) AS whatsapp_plan_enabled,
-                  MAX(l.monthly_limit) FILTER (WHERE l.channel = 'whatsapp') AS whatsapp_monthly_limit,
-                  COUNT(*) OVER()::int AS total_count
-             FROM public.businesses b
-             LEFT JOIN public.platform_channel_entitlements e ON e.tenant_id = b.id
-             LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
-             LEFT JOIN public.platform_communication_plan_limits l
-               ON l.plan_code = COALESCE(s.plan_code, 'standard')
-            GROUP BY b.id, s.plan_code
-            ORDER BY b.created_at DESC, b.name
-            LIMIT $1 OFFSET $2`,
-          [pageSize, offset],
-        ),
-        registry.query(
-          'SELECT plan_code, channel, enabled, monthly_limit, updated_at FROM public.platform_communication_plan_limits ORDER BY plan_code, channel',
-        ),
-      ]);
+      const businesses = await registry.query(
+        `SELECT b.id, b.name, b.slug, b.status,
+                COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
+                           WHERE e.tenant_id = b.id AND e.channel = 'push'), false) AS push_enabled,
+                COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
+                           WHERE e.tenant_id = b.id AND e.channel = 'sms'), false)
+                  AND COALESCE((SELECT l.enabled FROM public.platform_communication_plan_limits l
+                                 WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), false)
+                  AND app.is_tenant_subscription_accessible(b.id) AS sms_enabled,
+                COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
+                           WHERE e.tenant_id = b.id AND e.channel = 'whatsapp'), false)
+                  AND COALESCE((SELECT l.enabled FROM public.platform_communication_plan_limits l
+                                 WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'whatsapp'), false)
+                  AND app.is_tenant_subscription_accessible(b.id) AS whatsapp_enabled,
+                COALESCE(s.plan_code, 'standard') AS plan_code,
+                app.is_tenant_subscription_accessible(b.id) AS communication_accessible,
+                COALESCE((SELECT l.enabled FROM public.platform_communication_plan_limits l
+                           WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), false) AS sms_plan_enabled,
+                (SELECT l.monthly_limit FROM public.platform_communication_plan_limits l
+                  WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms') AS sms_monthly_limit,
+                COALESCE((SELECT l.enabled FROM public.platform_communication_plan_limits l
+                           WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'whatsapp'), false) AS whatsapp_plan_enabled,
+                (SELECT l.monthly_limit FROM public.platform_communication_plan_limits l
+                  WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'whatsapp') AS whatsapp_monthly_limit,
+                COUNT(*) OVER()::int AS total_count
+           FROM public.businesses b
+           LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
+          ORDER BY b.created_at DESC, b.name
+          LIMIT $1 OFFSET $2`,
+        [pageSize, offset],
+      );
+      const planLimits = await registry.query(
+        'SELECT plan_code, channel, enabled, monthly_limit, updated_at FROM public.platform_communication_plan_limits ORDER BY plan_code, channel',
+      );
       return { businesses: businesses.rows, plan_limits: planLimits.rows, page, page_size: pageSize, total_count: businesses.rows[0]?.total_count ?? 0 };
     } finally {
       await registry.end().catch(() => {});
