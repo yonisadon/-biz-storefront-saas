@@ -7,6 +7,8 @@ import { validateAppointmentSelection, validateCalendarDateRange } from '../appo
 import { processGoogleCalendarJobs } from '../googleCalendarService';
 import { cleanupDeletedAppointmentPushTargets, dispatchPushEventAfterCommit, enqueuePushEvent } from '../pushService';
 import { decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
+import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
+import { buildAppointmentSms } from '../smsTemplates';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/);
@@ -113,7 +115,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
     try {
       const appointment = await withTenant(req.tenantId, async (db) => {
         const biz = (await db.query(
-          'SELECT timezone, config FROM businesses WHERE id = app.current_tenant_id()',
+          'SELECT name, slug, timezone, config FROM businesses WHERE id = app.current_tenant_id()',
         )).rows[0];
         const service = (await db.query(
           `SELECT id, name, kind, appointment_duration_minutes
@@ -126,15 +128,40 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         validateSlot({ startAt: input.start_at, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone });
         const appointment = (await db.query(
           `INSERT INTO appointments
-             (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status)
+             (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
            VALUES
-             (app.current_tenant_id(), $1, $2, NULL, $3,
-              ($4::timestamp AT TIME ZONE $5),
-              (($4::timestamp AT TIME ZONE $5) + ($6::int * interval '1 minute')),
+             (app.current_tenant_id(), $1, $2, NULL, $3, $4,
+              ($5::timestamp AT TIME ZONE $6),
+              (($5::timestamp AT TIME ZONE $6) + ($7::int * interval '1 minute')),
               'manual', 'reserved')
            RETURNING id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status`,
-          [service.id, service.name, encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', input.customer_phone), input.start_at, biz.timezone, duration],
+          [service.id, service.name, encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', input.customer_phone),
+            ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he',
+            input.start_at, biz.timezone, duration],
         )).rows[0];
+        const customerLanguage = ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he';
+        const access = createCustomerAppointmentAccessToken();
+        const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
+        const date = input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7);
+        const sms = buildAppointmentSms('appointment_confirmation', {
+          language: customerLanguage, businessName: biz.name, serviceName: service.name,
+          localDate: date, localTime: input.start_at.slice(11, 16), managementUrl,
+        });
+        await db.query(
+          `INSERT INTO customer_appointment_access (tenant_id, appointment_id, token_hash, language, expires_at)
+           SELECT app.current_tenant_id(), $1, $2, $3, end_at FROM appointments WHERE id = $1`,
+          [appointment.id, access.tokenHash, customerLanguage],
+        );
+        await db.query(
+          `INSERT INTO sms_outbox
+             (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+              message_text, management_url, encoding, billable_units, fits_single_unit, status)
+           VALUES (app.current_tenant_id(), $1, 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [appointment.id, customerLanguage,
+            encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', input.customer_phone),
+            sms.text, managementUrl, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+            sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
+        );
         const { customer_phone_encrypted, ...safeAppointment } = appointment;
         return { ...safeAppointment, customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, appointment.customer_phone) };
       });
@@ -151,7 +178,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const current = (await db.query('SELECT * FROM appointments WHERE id = $1 FOR UPDATE', [id])).rows[0];
         if (!current) throw new HttpError(404, 'not_found');
         const biz = (await db.query(
-          'SELECT timezone, config FROM businesses WHERE id = app.current_tenant_id()',
+          'SELECT name, timezone, config FROM businesses WHERE id = app.current_tenant_id()',
         )).rows[0];
         if (!biz) throw new HttpError(404, 'not_found');
         const serviceId = patch.service_id ?? current.service_id;
@@ -183,6 +210,28 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             }
           }
           const cancelledAppointment = cancelled.rows[0] ?? current;
+          if (cancelled.rows[0]) {
+            const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
+            if (phone) {
+              const local = (await db.query(
+                'SELECT to_char($1::timestamptz AT TIME ZONE $2, \'YYYY-MM-DD"T"HH24:MI\') AS value',
+                [current.start_at, biz.timezone],
+              )).rows[0].value as string;
+              const sms = buildAppointmentSms('appointment_cancelled', {
+                language: current.customer_language ?? 'he', businessName: biz.name,
+                localDate: local.slice(8, 10) + '/' + local.slice(5, 7), localTime: local.slice(11, 16),
+              });
+              await db.query(
+                `INSERT INTO sms_outbox
+                   (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+                    message_text, encoding, billable_units, fits_single_unit, status)
+                 VALUES (app.current_tenant_id(), $1, 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
+                [id, current.customer_language ?? 'he', encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', phone),
+                  sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+                  sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
+              );
+            }
+          }
           const { customer_phone_encrypted, ...safeCancelledAppointment } = cancelledAppointment;
           return {
             appointment: {
@@ -281,6 +330,26 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           }
         }
         const updatedAppointment = updated.rows[0];
+        if (shouldNotifyCustomer) {
+          const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', updatedAppointment.customer_phone_encrypted, updatedAppointment.customer_phone);
+          if (phone) {
+            const smsEvent = status === 'cancelled' && current.status !== 'cancelled' ? 'appointment_cancelled' : 'appointment_updated';
+            const sms = buildAppointmentSms(smsEvent, {
+              language: current.customer_language ?? 'he', businessName: biz.name,
+              localDate: startAt.slice(8, 10) + '/' + startAt.slice(5, 7), localTime: startAt.slice(11, 16),
+            });
+            await db.query(
+              `INSERT INTO sms_outbox
+                 (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+                  message_text, encoding, billable_units, fits_single_unit, status)
+               VALUES (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+              [id, smsEvent, current.customer_language ?? 'he',
+                encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', phone),
+                sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+                sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
+            );
+          }
+        }
         const { customer_phone_encrypted, ...safeAppointment } = updatedAppointment;
         return {
           appointment: {
@@ -300,7 +369,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
   app.delete('/appointments/:id', async (req, reply) => {
     const id = idFrom(req);
     const result = await withTenant(req.tenantId, async (db) => {
-      const current = (await db.query('SELECT id, source, status FROM appointments WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      const current = (await db.query('SELECT id, source, status, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at FROM appointments WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!current) throw new HttpError(404, 'not_found');
       const waitlistOrigin = await db.query(
         "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) OR " +
@@ -310,6 +379,30 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       );
       const eligible = current.source === 'website' || waitlistOrigin.rows[0]?.found === true;
       let pushEventId: string | null = null;
+      if (current.status === 'reserved') {
+        const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
+        if (phone) {
+          const business = (await db.query('SELECT name, timezone FROM businesses WHERE id = app.current_tenant_id()')).rows[0];
+          const local = (await db.query(
+            'SELECT to_char($1::timestamptz AT TIME ZONE $2, \'YYYY-MM-DD"T"HH24:MI\') AS value',
+            [current.start_at, business.timezone],
+          )).rows[0].value as string;
+          const language = current.customer_language ?? 'he';
+          const sms = buildAppointmentSms('appointment_cancelled', {
+            language, businessName: business.name,
+            localDate: local.slice(8, 10) + '/' + local.slice(5, 7), localTime: local.slice(11, 16),
+          });
+          await db.query(
+            `INSERT INTO sms_outbox
+               (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+                message_text, encoding, billable_units, fits_single_unit, status)
+             VALUES (app.current_tenant_id(), $1, 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
+            [id, language, encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', phone),
+              sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+              sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
+          );
+        }
+      }
       if (eligible && current.status === 'reserved') {
         const business = (await db.query('SELECT slug FROM businesses WHERE id = app.current_tenant_id()')).rows[0];
         pushEventId = await enqueuePushEvent(db, req.tenantId, {
