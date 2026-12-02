@@ -408,9 +408,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                   COALESCE(bool_or(e.enabled) FILTER (WHERE e.channel = 'sms'), false) AS sms_enabled,
                   COALESCE(bool_or(e.enabled) FILTER (WHERE e.channel = 'whatsapp'), false) AS whatsapp_enabled,
                   COALESCE(s.plan_code, 'standard') AS plan_code,
-                  COALESCE(MAX(l.enabled) FILTER (WHERE l.channel = 'sms'), false) AS sms_plan_enabled,
+                  COALESCE(bool_or(l.enabled) FILTER (WHERE l.channel = 'sms'), false) AS sms_plan_enabled,
                   MAX(l.monthly_limit) FILTER (WHERE l.channel = 'sms') AS sms_monthly_limit,
-                  COALESCE(MAX(l.enabled) FILTER (WHERE l.channel = 'whatsapp'), false) AS whatsapp_plan_enabled,
+                  COALESCE(bool_or(l.enabled) FILTER (WHERE l.channel = 'whatsapp'), false) AS whatsapp_plan_enabled,
                   MAX(l.monthly_limit) FILTER (WHERE l.channel = 'whatsapp') AS whatsapp_monthly_limit
              FROM public.businesses b
              LEFT JOIN public.platform_channel_entitlements e ON e.tenant_id = b.id
