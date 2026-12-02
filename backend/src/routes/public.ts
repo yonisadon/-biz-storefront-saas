@@ -694,6 +694,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
 
           let appointmentId: string | null = null;
           let appointmentCreated = false;
+          let existingSmsPreview: Record<string, unknown> | null = null;
           if (body.route === 'reserve') {
             try {
               const inserted = await db.query(
@@ -720,6 +721,16 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 )).rows[0];
                 if (!existingAppointment || existingAppointment.status !== 'reserved') throw new HttpError(409, 'duplicate_request');
                 appointmentId = existingAppointment.id as string;
+                const savedSms = (await db.query(
+                  "SELECT message_text, management_url, encoding, billable_units, fits_single_unit FROM sms_outbox " +
+                  "WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' ORDER BY created_at DESC LIMIT 1",
+                  [appointmentId],
+                )).rows[0];
+                if (savedSms) existingSmsPreview = {
+                  message: savedSms.message_text, management_url: savedSms.management_url,
+                  encoding: savedSms.encoding, billable_units: Number(savedSms.billable_units),
+                  fits_single_unit: savedSms.fits_single_unit === true,
+                };
               }
             } catch (error) {
               if ((error as { code?: string }).code === '23P01' || (error as { code?: string }).code === '23505') {
@@ -731,7 +742,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
 
           let pushCapabilityToken: string | null = null;
           let pushEventId: string | null = null;
-          let smsPreview: Record<string, unknown> | null = null;
+          let smsPreview: Record<string, unknown> | null = existingSmsPreview;
           if (appointmentId) {
             pushCapabilityToken = await issuePushCapability(db, req.tenantId, 'appointment', appointmentId);
             if (appointmentCreated) {
@@ -876,7 +887,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       let tokenHash: string;
       try { tokenHash = hashCustomerAppointmentAccessToken(rawToken); }
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
-      const input = z.object({ start_at: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d$/) }).strict().parse(req.body);
+      const input = z.object({ start_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/) }).strict().parse(req.body);
       return withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
           `SELECT c.id AS access_id, c.language, a.id, a.status, a.service_name,
