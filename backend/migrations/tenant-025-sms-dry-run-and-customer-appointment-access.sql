@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS public.sms_outbox (
   encoding text NOT NULL CHECK (encoding IN ('GSM-7', 'UCS-2')),
   billable_units integer NOT NULL CHECK (billable_units >= 1),
   fits_single_unit boolean NOT NULL,
-  status text NOT NULL DEFAULT 'dry_run' CHECK (status IN ('dry_run', 'blocked_length', 'queued', 'sent', 'delivered', 'failed')),
+  status text NOT NULL DEFAULT 'dry_run' CHECK (status IN ('dry_run', 'blocked_length')),
   provider_message_id text,
   error_code text,
   created_at timestamptz NOT NULL DEFAULT now(),
