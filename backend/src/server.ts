@@ -22,7 +22,8 @@ const redactUrl = (url: string) => url
   .replace(/(\/api\/manage\/)[^/?#]+/, '$1[redacted]')
   .replace(/(\/api\/webhooks\/brevo\/)[^/?#]+/, '$1[redacted]')
   .replace(/(\/appointment\/)[A-Za-z0-9_-]{16}(?=\/|$)/, '$1[redacted]')
-  .replace(/(\/customer-appointments\/)[A-Za-z0-9_-]{16}(?=\/|$)/, '$1[redacted]');
+  .replace(/(\/customer-appointments\/)[A-Za-z0-9_-]{16}(?=\/|$)/, '$1[redacted]')
+  .replace(/(\/t\/[^/?#]+\/)[A-Za-z0-9_-]{16}(?=\/|$)/, '$1[redacted]');
 
 const CONSTRAINT_MESSAGES: Record<string, string> = {
   chk_whatsapp_route_needs_number: 'WhatsApp route cannot be enabled without a WhatsApp number',

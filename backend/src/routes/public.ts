@@ -757,12 +757,12 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               // Dry-run only: persist the exact confirmation SMS and a one-time
               // customer capability. No provider adapter or network send is called.
               const access = createCustomerAppointmentAccessToken();
-              const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/biz/${biz.slug}/appointment/${access.token}`;
+              const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
               const profile = biz.config?.business_profile ?? {};
               const address = profile.show_address
                 ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
                 : '';
-              const datePart = body.appointment_at!.slice(8, 10) + '/' + body.appointment_at!.slice(5, 7) + '/' + body.appointment_at!.slice(0, 4);
+              const datePart = body.appointment_at!.slice(8, 10) + '/' + body.appointment_at!.slice(5, 7);
               const sms = buildAppointmentSms('appointment_confirmation', {
                 language: body.language,
                 businessName: biz.name,
