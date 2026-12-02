@@ -66,3 +66,13 @@ The `migrate-tenant-schemas` command preflights all mapped tenant databases firs
 - After the migration and new backend version are active, run `npm run backfill-customer-pii-indexes` from `backend/`. This updates only HMAC indexes for legacy records; it does not change plaintext customer data. It is tenant-scoped and safe to rerun.
 - CRM search temporarily includes rows without an index while the backfill is incomplete. The old waitlist phone value is also checked during duplicate detection until legacy rows have their HMAC index.
 - This migration is additive and must be applied through the controlled tenant migration process. Do not remove legacy columns without a separate approved migration.
+
+
+## Manual rollback scripts
+
+For the temporary SMS/WhatsApp dry-run phase only, rollback scripts are stored outside `backend/migrations` so provisioning never runs them automatically:
+
+1. `rollback/tenant-026-communication-outbox.sql`
+2. `rollback/tenant-025-customer-appointment-access.sql`
+
+Run them in that order only after reverting application code to a version that does not use the new tables. They remove dry-run communication records and customer access data; the first script maps `customer_cancelled` leads back to `cancelled`. These scripts are not suitable after real provider delivery or when communication history must be retained. See `docs/COMMUNICATION_INFRASTRUCTURE.md` for the complete procedure.
