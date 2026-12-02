@@ -883,7 +883,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
-          `SELECT c.id AS access_id, c.language, a.id, a.status, a.service_name,
+          `SELECT c.id AS access_id, c.language, a.id, a.lead_id, a.status, a.service_name,
                   a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
                   b.timezone
              FROM customer_appointment_access c
@@ -907,6 +907,14 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         });
         const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
         await db.query("UPDATE appointments SET status = 'cancelled', status_changed_at = now() WHERE id = $1", [current.id]);
+        // Preserve the CRM record and seller notes, but clearly mark the linked inquiry
+        // as customer-cancelled. The lead remains available for the seller to inspect/delete.
+        if (current.lead_id) {
+          await db.query(
+            "UPDATE leads SET status = 'customer_cancelled' WHERE id = $1",
+            [current.lead_id],
+          );
+        }
         await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
         if (phone) {
           await db.query(
