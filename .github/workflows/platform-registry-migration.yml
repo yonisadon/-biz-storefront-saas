@@ -19,6 +19,7 @@ on:
       - 'backend/migrations/012_seed_platform_legal_documents.sql'
       - 'backend/migrations/013_platform_communication_plan_limits.sql'
       - 'backend/migrations/014_platform_business_communication_allowances.sql'
+      - 'backend/migrations/015_platform_operational_sms_legal_notice.sql'
       - 'backend/src/platformLegalLocalization.ts'
       - 'backend/tests/platformLegalLocalization.test.ts'
       - 'backend/migrations/tenant-013-web-push.sql'
@@ -181,6 +182,19 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT (SELECT (content->'published'->>'he')::boolean AND NOT (content->'published'->>'en')::boolean AND NOT (content->'published'->>'ru')::boolean FROM public.platform_content WHERE content_key='legal_documents') THEN RAISE EXCEPTION 'Expected Hebrew-only published legal documents'; END IF; END \$\$;"
+      - name: Add translated legal document fixtures for SMS notice migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -c "UPDATE public.platform_content SET content = jsonb_set(jsonb_set(jsonb_set(jsonb_set(content, '{documents,terms_of_use,en,body}', to_jsonb('Existing English terms fixture'::text), true), '{documents,privacy_policy,en,body}', to_jsonb('Existing English privacy fixture'::text), true), '{documents,terms_of_use,ru,body}', to_jsonb('Существующие условия fixture'::text), true), '{documents,privacy_policy,ru,body}', to_jsonb('Существующая политика fixture'::text), true) WHERE content_key = 'legal_documents'"
+      - name: Apply operational appointment SMS legal notice migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/015_platform_operational_sms_legal_notice.sql
+      - name: Re-run operational appointment SMS legal notice migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/015_platform_operational_sms_legal_notice.sql
       - name: Create a new unfinished business before migration rerun
         env:
           PGPASSWORD: postgres
