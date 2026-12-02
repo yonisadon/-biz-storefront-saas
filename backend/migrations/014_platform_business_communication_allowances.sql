@@ -17,3 +17,21 @@ GRANT SELECT ON public.platform_business_communication_allowances TO app_superad
 GRANT INSERT ON public.platform_business_communication_allowances TO app_superadmin;
 COMMENT ON TABLE public.platform_business_communication_allowances IS
   'Append-only per-business monthly communication quota grants/add-ons/adjustments. Quantities are units, not money.';
+
+-- Grants and paid add-ons must be positive; only manual adjustments may be negative.
+DO $allowance_entry_sign$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.platform_business_communication_allowances'::regclass
+       AND conname = 'platform_business_allowance_entry_sign'
+  ) THEN
+    ALTER TABLE public.platform_business_communication_allowances
+      ADD CONSTRAINT platform_business_allowance_entry_sign
+      CHECK (
+        (entry_type IN ('complimentary_grant', 'paid_addon') AND quantity_delta > 0)
+        OR entry_type = 'adjustment'
+      );
+  END IF;
+END
+$allowance_entry_sign$;
