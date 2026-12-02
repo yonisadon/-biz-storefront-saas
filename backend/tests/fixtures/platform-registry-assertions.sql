@@ -345,15 +345,21 @@ DECLARE
 BEGIN
   SELECT content INTO v_content FROM public.platform_content WHERE content_key = 'legal_documents';
   FOREACH v_language IN ARRAY ARRAY['he', 'en', 'ru'] LOOP
-    IF COALESCE(v_content #>> ARRAY['documents','terms_of_use',v_language,'body'], '') NOT LIKE '%Operational appointment SMS%'
-       AND COALESCE(v_content #>> ARRAY['documents','terms_of_use',v_language,'body'], '') NOT LIKE '%הודעות SMS תפעוליות לגבי תורים%'
-       AND COALESCE(v_content #>> ARRAY['documents','terms_of_use',v_language,'body'], '') NOT LIKE '%Служебные SMS о записи%' THEN
-      RAISE EXCEPTION 'Terms of Use missing operational SMS clause for language %', v_language;
-    END IF;
-    IF COALESCE(v_content #>> ARRAY['documents','privacy_policy',v_language,'body'], '') NOT LIKE '%Operational SMS:%'
-       AND COALESCE(v_content #>> ARRAY['documents','privacy_policy',v_language,'body'], '') NOT LIKE '%הודעות SMS תפעוליות:%'
-       AND COALESCE(v_content #>> ARRAY['documents','privacy_policy',v_language,'body'], '') NOT LIKE '%Служебные SMS:%' THEN
-      RAISE EXCEPTION 'Privacy Policy missing operational SMS clause for language %', v_language;
+    IF v_language = 'he' THEN
+      IF COALESCE(v_content #>> ARRAY['documents','terms_of_use',v_language,'body'], '') NOT LIKE '%הודעות SMS תפעוליות לגבי תורים%'
+         OR COALESCE(v_content #>> ARRAY['documents','privacy_policy',v_language,'body'], '') NOT LIKE '%הודעות SMS תפעוליות:%' THEN
+        RAISE EXCEPTION 'Hebrew legal documents are missing the operational SMS clauses';
+      END IF;
+    ELSIF v_language = 'en' THEN
+      IF COALESCE(v_content #>> ARRAY['documents','terms_of_use',v_language,'body'], '') NOT LIKE '%Operational appointment SMS%'
+         OR COALESCE(v_content #>> ARRAY['documents','privacy_policy',v_language,'body'], '') NOT LIKE '%Operational SMS:%' THEN
+        RAISE EXCEPTION 'English legal documents are missing the operational SMS clauses';
+      END IF;
+    ELSE
+      IF COALESCE(v_content #>> ARRAY['documents','terms_of_use',v_language,'body'], '') NOT LIKE '%Служебные SMS о записи%'
+         OR COALESCE(v_content #>> ARRAY['documents','privacy_policy',v_language,'body'], '') NOT LIKE '%Служебные SMS:%' THEN
+        RAISE EXCEPTION 'Russian legal documents are missing the operational SMS clauses';
+      END IF;
     END IF;
   END LOOP;
   IF v_content #>> '{version,he}' <> '2026-12-02-sms-v1'
