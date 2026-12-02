@@ -785,7 +785,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               );
               await writeDryRunCommunication(db, req.tenantId, {
                 channel: 'sms', appointmentId, eventType: 'appointment_confirmation',
-                language: body.language, recipientPhone: body.customer_phone,
+                language: body.language, recipientPhone: body.customer_phone!,
                 messageText: sms.text, managementUrl, smsLength: sms.length,
               });
 smsPreview = {
