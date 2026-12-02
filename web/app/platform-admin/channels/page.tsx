@@ -53,7 +53,6 @@ export default function ChannelEntitlementsPage() {
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const pageSize = 50;
-  const [planLimits, setPlanLimits] = useState<PlanLimit[]>([]);
   const [limitDrafts, setLimitDrafts] = useState<Record<string, { enabled: boolean; monthlyLimit: string }>>({});
   const [usage, setUsage] = useState<Record<string, CommunicationUsage>>({});
   const [loading, setLoading] = useState(true);
@@ -75,7 +74,6 @@ export default function ChannelEntitlementsPage() {
       const limits = (data?.plan_limits ?? []) as PlanLimit[];
       setBusinesses((data?.businesses ?? []) as BusinessEntitlement[]);
       setTotalCount(Number(data?.total_count ?? 0));
-      setPlanLimits(limits);
       setLimitDrafts(Object.fromEntries(limits.map((item) => [
         planKey(item.plan_code, item.channel),
         { enabled: item.enabled, monthlyLimit: item.monthly_limit == null ? '' : String(item.monthly_limit) },
@@ -136,7 +134,6 @@ export default function ChannelEntitlementsPage() {
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(data?.message ?? 'שמירת המכסה נכשלה.');
-      setPlanLimits((current) => current.map((item) => item.plan_code === plan && item.channel === channel ? data as PlanLimit : item));
       setBusinesses((current) => current.map((item) => item.plan_code !== plan ? item : {
         ...item,
         sms_plan_enabled: channel === 'sms' ? draft.enabled : item.sms_plan_enabled,
