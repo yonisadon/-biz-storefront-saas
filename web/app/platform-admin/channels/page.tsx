@@ -276,7 +276,7 @@ export default function ChannelEntitlementsPage() {
                       <p className="text-xs text-amber-800">לא ניתן להציג שימוש: {usage[business.id].reason === 'tenant_schema_not_migrated' ? 'מיגרציית התקשורת עדיין לא הוחלה בעסק.' : 'הנתונים אינם זמינים.'}</p>
                     ) : (
                       <>
-                        <p className="text-xs font-semibold text-slate-700">תקופה: {usage[business.id].period_start?.slice(0, 10)} עד {usage[business.id].period_end?.slice(0, 10)} (UTC)</p>
+                        <p className="text-xs font-semibold text-slate-700">תקופה: {usage[business.id].period_start?.slice(0, 10)} עד (לא כולל) {usage[business.id].period_end?.slice(0, 10)} (UTC)</p>
                         <div className="mt-3 grid gap-4 md:grid-cols-2">
                           <div><h3 className="text-sm font-semibold">SMS</h3>{usageSummary(business, 'sms')}</div>
                           <div><h3 className="text-sm font-semibold">WhatsApp</h3>{usageSummary(business, 'whatsapp')}</div>
