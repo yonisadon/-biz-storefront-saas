@@ -133,6 +133,7 @@ PR: #124 — Draft
 - עסק חדש במסלול בעלים ובעסק שנוצר על ידי סופר-אדמין מקבל את כל הסכימה.
 - מחיקה מלאה של עסק ו-Rollback בכשל provisioning אינם משאירים נתוני Tenant/Registry orphan.
 - בדיקות CI למיגרציות, idempotence, RLS, build ו-unit tests.
+- בוצעו בהצלחה ב-CI ב-2026-12-02: Backend build/tests, Web build/lint, CRM PostgreSQL integration, Platform registry migration smoke test ו-Business provisioning/deletion כולל rollback מלא על Tenant זמני.
 - אין בקשות רשת לספק SMS או WhatsApp ואין שליחה אמיתית.
 
 ## מצב נוכחי ופעולות שלא בוצעו
