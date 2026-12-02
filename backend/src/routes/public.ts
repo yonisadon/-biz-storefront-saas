@@ -756,10 +756,19 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               });
 
               const smsEntitled = await isSmsChannelEnabled(req.tenantId);
-              const smsPreference = await db.query(
-                "SELECT appointment_confirmation FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()",
-              );
-              if (smsEntitled && smsPreference.rows[0]?.appointment_confirmation !== false) {
+              let smsPreferenceEnabled = false;
+              if (smsEntitled) {
+                try {
+                  const smsPreference = await db.query(
+                    "SELECT appointment_confirmation FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()",
+                  );
+                  smsPreferenceEnabled = smsPreference.rows[0]?.appointment_confirmation !== false;
+                } catch {
+                  // A missing tenant migration must not prevent a customer booking.
+                  smsPreferenceEnabled = false;
+                }
+              }
+              if (smsPreferenceEnabled) {
               // Dry-run only: persist the exact confirmation SMS and a one-time
               // customer capability. No provider adapter or network send is called.
               const access = createCustomerAppointmentAccessToken();

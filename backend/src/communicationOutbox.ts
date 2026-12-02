@@ -68,16 +68,22 @@ export async function writeDryRunCommunication(
   }
 
   if (input.channel === 'sms') {
-    const preference = await db.query(
-      `SELECT appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled
-         FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()`,
-    );
-    const settings = preference.rows[0];
-    if (settings && settings[input.eventType] === false) return;
+    try {
+      const preference = await db.query(
+        `SELECT appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled
+           FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()`,
+      );
+      const settings = preference.rows[0];
+      if (settings && settings[input.eventType] === false) return;
+    } catch {
+      // Missing/outdated tenant migrations must not break appointment operations.
+      return;
+    }
   }
 
   const smsLength = input.channel === 'sms' ? input.smsLength! : null;
-  const status = smsLength && !smsLength.fitsSingleUnit ? 'blocked_length' : 'dry_run';
+  // A message may use multiple segments; Dry Run records the exact estimate.
+  const status = 'dry_run';
   await db.query(
     `INSERT INTO communication_outbox
        (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
