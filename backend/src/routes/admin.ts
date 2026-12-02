@@ -426,21 +426,21 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                   AND app.is_tenant_subscription_accessible(b.id) AS whatsapp_enabled,
                 COALESCE(s.plan_code, 'standard') AS plan_code,
                 app.is_tenant_subscription_accessible(b.id) AS communication_accessible,
-                (COALESCE((SELECT l.enabled FROM public.platform_communication_plan_limits l
-                            WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), false)
-                 OR COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
-                               WHERE a.tenant_id = b.id AND a.channel = 'sms'
-                                 AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0) > 0) AS sms_plan_enabled,
+                (GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
+                                               WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
+                          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
+                                       WHERE a.tenant_id = b.id AND a.channel = 'sms'
+                                         AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) > 0) AS sms_plan_enabled,
                 GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
                                       WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
                          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
                                       WHERE a.tenant_id = b.id AND a.channel = 'sms'
                                         AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) AS sms_monthly_limit,
-                (COALESCE((SELECT l.enabled FROM public.platform_communication_plan_limits l
-                            WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'whatsapp'), false)
-                 OR COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
-                               WHERE a.tenant_id = b.id AND a.channel = 'whatsapp'
-                                 AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0) > 0) AS whatsapp_plan_enabled,
+                (GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
+                                               WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'whatsapp'), 0)
+                          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
+                                       WHERE a.tenant_id = b.id AND a.channel = 'whatsapp'
+                                         AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) > 0) AS whatsapp_plan_enabled,
                 GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
                                       WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'whatsapp'), 0)
                          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
