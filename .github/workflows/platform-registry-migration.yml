@@ -17,6 +17,7 @@ on:
       - 'backend/migrations/010_platform_consent_locale.sql'
       - 'backend/migrations/011_platform_legal_content.sql'
       - 'backend/migrations/012_seed_platform_legal_documents.sql'
+      - 'backend/migrations/013_platform_communication_plan_limits.sql'
       - 'backend/src/platformLegalLocalization.ts'
       - 'backend/tests/platformLegalLocalization.test.ts'
       - 'backend/migrations/tenant-013-web-push.sql'
@@ -157,6 +158,15 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/012_seed_platform_legal_documents.sql
+
+      - name: Apply platform communication plan limits migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/013_platform_communication_plan_limits.sql
+      - name: Re-run platform communication plan limits migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/013_platform_communication_plan_limits.sql
       - name: Verify initial legal documents are published in Hebrew only
         env:
           PGPASSWORD: postgres
