@@ -5,6 +5,10 @@ ALTER TABLE public.appointments
   ADD COLUMN IF NOT EXISTS customer_language text NOT NULL DEFAULT 'he'
     CHECK (customer_language IN ('he', 'en', 'ru'));
 
+ALTER TABLE public.waitlist_entries
+  ADD COLUMN IF NOT EXISTS customer_language text NOT NULL DEFAULT 'he'
+    CHECK (customer_language IN ('he', 'en', 'ru'));
+
 CREATE TABLE IF NOT EXISTS public.customer_appointment_access (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,

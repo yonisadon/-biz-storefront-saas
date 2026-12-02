@@ -621,6 +621,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
+          language: storefrontLanguage,
           customer_name: waitlistName.trim() || undefined,
           customer_phone: phone,
           service_ids: lines.map(({ p }) => p.id),

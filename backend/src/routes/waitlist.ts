@@ -9,6 +9,9 @@ import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability } f
 import { hasUniqueServiceIds, isValidCalendarDate } from '../waitlistRules';
 import { resolveContactOptions } from '../crmRouting';
 import { customerLeadSearchTokens, customerPhoneLookupHash, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
+import { env } from '../config';
+import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
+import { buildAppointmentSms } from '../smsTemplates';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = z.string().refine(isValidCalendarDate, { message: 'invalid_date' });
@@ -23,6 +26,7 @@ const phone = z.string().trim().min(1).max(40).transform((value, ctx) => {
 });
 
 const PublicWaitlistInput = z.object({
+  language: z.enum(['he', 'en', 'ru']).default('he'),
   customer_name: z.string().trim().max(100).optional(),
   customer_phone: phone,
   service_ids: z.array(z.string().uuid()).min(1).max(20).refine(hasUniqueServiceIds, { message: 'duplicate_service_id' }),
@@ -121,8 +125,8 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const entry = (await db.query(
           `INSERT INTO waitlist_entries
             (tenant_id, lead_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
-             customer_phone_lookup_hash, service_ids, service_names, preferred_date, preferred_time, note)
-           VALUES (app.current_tenant_id(), $1, NULL, NULL, $2, $3, $4, $5, $6, $7, $8, $9)
+             customer_phone_lookup_hash, service_ids, service_names, preferred_date, preferred_time, note, customer_language)
+           VALUES (app.current_tenant_id(), $1, NULL, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            RETURNING id, created_at, lead_id`,
           [
             leadId,
@@ -130,7 +134,7 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
             encryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', input.customer_phone),
             phoneLookupHash,
             services.map((service) => service.id), services.map((service) => service.name), input.preferred_date,
-            input.preferred_time ?? null, input.note || null,
+            input.preferred_time ?? null, input.note || null, input.language,
           ],
         )).rows[0];
         const pushCapabilityToken = await issuePushCapability(db, req.tenantId, 'waitlist', entry.id);
@@ -237,7 +241,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         }
 
         const business = (await db.query(
-          'SELECT timezone, config, slug FROM businesses WHERE id = app.current_tenant_id()',
+          'SELECT name, timezone, config, slug FROM businesses WHERE id = app.current_tenant_id()',
         )).rows[0];
         if (!business) throw new HttpError(404, 'not_found');
 
@@ -276,11 +280,11 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const waitlistPhone = decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', entry.customer_phone_encrypted, entry.customer_phone);
         const appointment = (await db.query(
 `INSERT INTO appointments
-             (tenant_id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status)
+             (tenant_id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
            VALUES
-             (app.current_tenant_id(), $1, $2, $3, NULL, $4,
-              ($5::timestamp AT TIME ZONE $6),
-              (($5::timestamp AT TIME ZONE $6) + ($7::int * interval '1 minute')),
+             (app.current_tenant_id(), $1, $2, $3, NULL, $4, $5,
+              ($6::timestamp AT TIME ZONE $7),
+              (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
               'manual', 'reserved')
            RETURNING id, start_at, end_at, status`,
           [
@@ -288,11 +292,44 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
             services.length === 1 ? services[0].id : null,
             serviceNames.join(' + '),
             encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', waitlistPhone),
+            entry.customer_language ?? 'he',
             input.start_at,
             business.timezone,
             duration,
           ],
         )).rows[0];
+
+        const customerLanguage = entry.customer_language ?? 'he';
+        const access = createCustomerAppointmentAccessToken();
+        const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/t/${business.slug}/${access.token}`;
+        const profile = business.config?.business_profile ?? {};
+        const address = profile.show_address
+          ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
+          : '';
+        const date = input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7);
+        const sms = buildAppointmentSms('appointment_confirmation', {
+          language: customerLanguage, businessName: business.name,
+          serviceName: serviceNames.join(' + '), localDate: date,
+          localTime: input.start_at.slice(11, 16), address, managementUrl,
+        });
+        await db.query(
+          `INSERT INTO customer_appointment_access
+             (tenant_id, appointment_id, token_hash, language, expires_at)
+           SELECT app.current_tenant_id(), $1, $2, $3, end_at FROM appointments WHERE id = $1`,
+          [appointment.id, access.tokenHash, customerLanguage],
+        );
+        if (waitlistPhone) {
+          await db.query(
+            `INSERT INTO sms_outbox
+               (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+                message_text, management_url, encoding, billable_units, fits_single_unit, status)
+             VALUES (app.current_tenant_id(), $1, 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [appointment.id, customerLanguage,
+              encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', waitlistPhone),
+              sms.text, managementUrl, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+              sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
+          );
+        }
 
         await db.query(
           "UPDATE waitlist_entries SET status = 'closed', appointment_id = $1, updated_at = now() WHERE id = $2",
