@@ -17,6 +17,7 @@ import { publicWaitlistRoutes } from './waitlist';
 import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
+import { writeDryRunCommunication } from '../communicationOutbox';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -782,17 +783,12 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                        expires_at = EXCLUDED.expires_at, revoked_at = NULL`,
                 [appointmentId, access.tokenHash, body.language],
               );
-              await db.query(
-                `INSERT INTO communication_outbox
-                   (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
-                    message_text, management_url, encoding, billable_units, fits_single_unit, status)
-                 VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
-                [appointmentId, body.language,
-                  encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', body.customer_phone),
-                  encryptCustomerPii(req.tenantId, 'communication_outbox', 'message_text', sms.text), encryptCustomerPii(req.tenantId, 'communication_outbox', 'management_url', managementUrl), sms.length.encoding, sms.length.units,
-                  sms.length.fitsSingleUnit, sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
-              );
-              smsPreview = {
+              await writeDryRunCommunication(db, req.tenantId, {
+                channel: 'sms', appointmentId, eventType: 'appointment_confirmation',
+                language: body.language, recipientPhone: body.customer_phone,
+                messageText: sms.text, managementUrl, smsLength: sms.length,
+              });
+smsPreview = {
                 message: sms.text, management_url: managementUrl,
                 encoding: sms.length.encoding, billable_units: sms.length.units,
                 fits_single_unit: sms.length.fitsSingleUnit, omitted_fields: sms.omitted,
@@ -917,16 +913,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         }
         await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
         if (phone) {
-          await db.query(
-            `INSERT INTO communication_outbox
-               (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
-                message_text, encoding, billable_units, fits_single_unit, status)
-             VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
-            [current.id, current.language, encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', phone),
-              encryptCustomerPii(req.tenantId, 'communication_outbox', 'message_text', sms.text), sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
-              sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
-          );
-        }
+          await writeDryRunCommunication(db, req.tenantId, {
+              channel: 'sms', appointmentId: current.id, eventType: 'appointment_cancelled',
+              language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
+            });
+}
         return { ok: true, language: current.language };
       });
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer cancellation failed'));
@@ -993,16 +984,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         });
         const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
         if (phone) {
-          await db.query(
-            `INSERT INTO communication_outbox
-               (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
-                message_text, encoding, billable_units, fits_single_unit, status)
-             VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_updated', $2, $3, $4, $5, $6, $7, $8)`,
-            [current.id, current.language, encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', phone),
-              encryptCustomerPii(req.tenantId, 'communication_outbox', 'message_text', sms.text), sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
-              sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
-          );
-        }
+          await writeDryRunCommunication(db, req.tenantId, {
+              channel: 'sms', appointmentId: current.id, eventType: 'appointment_updated',
+              language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
+            });
+}
         return { ok: true, language: current.language };
       });
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer appointment update failed'));
