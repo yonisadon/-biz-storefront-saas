@@ -894,12 +894,9 @@ smsPreview = {
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
-          `SELECT c.id AS access_id, c.language, a.id, a.lead_id, a.status, a.service_name,
-                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
-                  b.timezone
+          `SELECT c.id AS access_id, a.id, a.lead_id, a.status, a.end_at
              FROM customer_appointment_access c
              JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
-             JOIN businesses b ON b.id = a.tenant_id
             WHERE c.tenant_id = app.current_tenant_id()
               AND c.token_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > now()
             FOR UPDATE OF c, a`,
@@ -908,15 +905,6 @@ smsPreview = {
         if (!current || current.status !== 'reserved' || new Date(current.end_at).getTime() <= Date.now()) {
           throw new HttpError(404, 'appointment_link_unavailable');
         }
-        const local = (await db.query(
-          'SELECT to_char($1::timestamptz AT TIME ZONE $2, \'YYYY-MM-DD"T"HH24:MI\') AS value',
-          [current.start_at, current.timezone],
-        )).rows[0].value as string;
-        const date = local.slice(8, 10) + '/' + local.slice(5, 7) + '/' + local.slice(0, 4);
-        const sms = buildAppointmentSms('appointment_cancelled', {
-          language: current.language, businessName: '', localDate: date, localTime: local.slice(11, 16),
-        });
-        const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
         await db.query(
           "UPDATE appointments SET status = 'cancelled', cancelled_by = 'customer', status_changed_at = now() WHERE id = $1",
           [current.id],
@@ -930,13 +918,8 @@ smsPreview = {
           );
         }
         await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
-        if (phone) {
-          await writeDryRunCommunication(db, req.tenantId, {
-              channel: 'sms', appointmentId: current.id, eventType: 'appointment_cancelled',
-              language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
-            });
-}
-        return { ok: true, language: current.language };
+        // A customer cancelling their own appointment does not need a follow-up SMS.
+        return { ok: true };
       });
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer cancellation failed'));
       return result;

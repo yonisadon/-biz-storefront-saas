@@ -497,10 +497,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           "SELECT channel, message_text FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_cancelled'",
           [customerAppointment.rows[0].id],
         );
-        assert.equal(cancellationLedger.rowCount, 1);
-        assert.equal(cancellationLedger.rows[0].channel, 'sms');
-        assert.ok(String(cancellationLedger.rows[0].message_text).startsWith('btime-pii:v1:'),
-          'communication content containing appointment details must be encrypted at rest');
+        assert.equal(cancellationLedger.rowCount, 0,
+          'a customer cancelling their own appointment must not receive a redundant cancellation SMS');
         const manageHeaders = { cookie: sessionCookie };
         const initialSmsSettings = await app.inject({
           method: 'GET', url: `/api/manage/${permanentToken}/sms/settings`, headers: manageHeaders,

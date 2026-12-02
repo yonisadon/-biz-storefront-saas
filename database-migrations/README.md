@@ -72,19 +72,17 @@ The `migrate-tenant-schemas` command preflights all mapped tenant databases firs
 
 For the temporary SMS/WhatsApp dry-run phase only, rollback scripts are stored outside `backend/migrations` so provisioning never runs them automatically:
 
-1. `rollback/tenant-028-appointment-cancellation-attribution.sql`
-2. `rollback/tenant-027-customer-sms-settings.sql`
-3. `rollback/tenant-026-communication-outbox.sql`
-4. `rollback/tenant-025-customer-appointment-access.sql`
+1. `rollback/tenant-027-customer-sms-settings.sql`
+2. `rollback/tenant-026-communication-outbox.sql`
+3. `rollback/tenant-025-customer-appointment-access.sql`
 
-Run them in that order only after reverting application code to a version that does not use the new tables. They remove dry-run communication records and customer access data; the first script maps `customer_cancelled` leads back to `cancelled`. These scripts are not suitable after real provider delivery or when communication history must be retained. See `docs/COMMUNICATION_INFRASTRUCTURE.md` for the complete procedure.
+Run them in that order only after reverting application code to a version that does not use the new tables. They remove dry-run communication records and customer access data; the tenant-027 rollback maps `customer_cancelled` leads back to `cancelled`. These scripts are not suitable after real provider delivery or when communication history must be retained. See `docs/COMMUNICATION_INFRASTRUCTURE.md` for the complete procedure.
 
 - Migration 013, `backend/migrations/013_platform_communication_plan_limits.sql`, creates the central monthly SMS/WhatsApp quota matrix by plan. All plan/channel combinations start disabled with no quota until the Super Admin explicitly configures them. The admin screen reads plan entitlement and per-business channel grants from the central Registry; tenant Dry Run aggregates are loaded only on demand for one business and the current UTC month.
 
 
 ## Communication settings and quotas
 
-- Tenant migration `backend/migrations/tenant-028-appointment-cancellation-attribution.sql` adds `appointments.cancelled_by` so the calendar distinguishes customer and seller cancellations; legacy cancellations are marked `unknown` rather than guessed.
 - Tenant migration `backend/migrations/tenant-027-customer-sms-settings.sql` adds four independent customer SMS event preferences with forced tenant RLS. It is applied by the normal tenant migration runner; existing tenant databases require the separately approved tenant migration workflow.
 - Manual rollback for this addition: `database-migrations/rollback/tenant-027-customer-sms-settings.sql`. Revert application code first. Do not run it while the application uses the settings table.
 - Registry migration 014 creates the append-only monthly per-business communication allowance ledger. The database rejects negative complimentary grants and paid add-ons; negative values are permitted only for manual adjustments. Registry migration 015 appends localized operational appointment SMS notices to existing administrator-authored Terms of Use and Privacy Policy bodies in Hebrew, English and Russian. It refuses to run if either document is missing in any language, preserves all existing text and publication flags, and advances the shared legal release version. It does not create or replace the legal documents.
