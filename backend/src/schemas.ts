@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { normalizeILPhone } from './util';
 
 export const LEAD_STATUSES = [
-  'whatsapp_initiated', 'pending_approval', 'approved', 'rejected', 'completed', 'cancelled',
+  'whatsapp_initiated', 'pending_approval', 'approved', 'rejected', 'completed', 'cancelled', 'customer_cancelled',
 ] as const;
 
 const phoneOrNull = z.string().max(40).nullable().transform((v, ctx) => {
