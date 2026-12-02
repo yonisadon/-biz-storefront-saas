@@ -484,6 +484,81 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
+  app.get('/businesses/:id/communication-allowances', async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      const result = await registry.query(
+        `SELECT channel, entry_type, quantity_delta, note, reference, period_start, created_at
+           FROM public.platform_business_communication_allowances
+          WHERE tenant_id = $1 AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date
+          ORDER BY created_at DESC, id DESC`,
+        [id],
+      );
+      return { period_start: new Date().toISOString().slice(0, 7) + '-01', entries: result.rows };
+    } finally { await registry.end().catch(() => {}); }
+  });
+
+  app.post('/businesses/:id/communication-allowances', async (req, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const input = z.object({
+      channel: z.enum(['sms', 'whatsapp']),
+      entry_type: z.enum(['complimentary_grant', 'paid_addon', 'adjustment']),
+      quantity_delta: z.number().int().min(-1000000).max(1000000).refine((n) => n !== 0),
+      note: z.string().trim().max(500).optional(),
+      reference: z.string().trim().max(120).optional(),
+    }).strict().superRefine((value, ctx) => {
+      if (value.entry_type !== 'adjustment' && value.quantity_delta <= 0) {
+        ctx.addIssue({ code: 'custom', path: ['quantity_delta'], message: 'grants_and_addons_must_be_positive' });
+      }
+    }).parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      try {
+        const business = await registry.query('SELECT id FROM public.businesses WHERE id = $1 FOR UPDATE', [id]);
+        if (!business.rowCount) throw new HttpError(404, 'business_not_found');
+        const periodStart = (await registry.query("SELECT date_trunc('month', now() AT TIME ZONE 'UTC')::date AS value")).rows[0].value;
+        const base = await registry.query(
+          `SELECT l.monthly_limit FROM public.businesses b
+             LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
+             LEFT JOIN public.platform_communication_plan_limits l
+               ON l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = $2
+            WHERE b.id = $1`,
+          [id, input.channel],
+        );
+        const adjustments = await registry.query(
+          `SELECT COALESCE(sum(quantity_delta), 0)::int AS value
+             FROM public.platform_business_communication_allowances
+            WHERE tenant_id = $1 AND channel = $2 AND period_start = $3`,
+          [id, input.channel, periodStart],
+        );
+        if (Number(base.rows[0]?.monthly_limit ?? 0) + Number(adjustments.rows[0].value) + input.quantity_delta < 0) {
+          throw new HttpError(409, 'allowance_cannot_be_negative');
+        }
+        const saved = await registry.query(
+          `INSERT INTO public.platform_business_communication_allowances
+             (tenant_id, channel, entry_type, quantity_delta, note, reference, period_start)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id, tenant_id, channel, entry_type, quantity_delta, note, reference, period_start, created_at`,
+          [id, input.channel, input.entry_type, input.quantity_delta, input.note ?? null, input.reference ?? null, periodStart],
+        );
+        await registry.query(
+          "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata) VALUES ('super_admin', 'super_admin', 'business_communication_allowance_changed', $1::jsonb)",
+          [JSON.stringify({ tenant_id: id, ...input, period_start: periodStart })],
+        );
+        await registry.query('COMMIT');
+        return reply.code(201).send(saved.rows[0]);
+      } catch (error) { await registry.query('ROLLBACK').catch(() => {}); throw error; }
+    } finally { await registry.end().catch(() => {}); }
+  });
+
   app.put('/businesses/:id/channel-entitlements', async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const input = z.object({ channel: z.enum(['push', 'sms', 'whatsapp']), enabled: z.boolean() }).strict().parse(req.body);
