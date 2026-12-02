@@ -363,6 +363,42 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(oldDeadlineColumn.rowCount, 0, 'legacy hard-coded retention deadline must be removed');
 
+        const communicationLedger = await tenantDb.query(
+          "SELECT c.relrowsecurity, c.relforcerowsecurity FROM pg_class c WHERE c.oid = 'public.communication_outbox'::regclass",
+        );
+        assert.equal(communicationLedger.rowCount, 1, 'freshly provisioned tenants must receive the shared communication ledger');
+        assert.equal(communicationLedger.rows[0].relrowsecurity, true);
+        assert.equal(communicationLedger.rows[0].relforcerowsecurity, true, 'communication history must retain forced tenant RLS');
+        const channelColumns = await tenantDb.query(
+          "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
+        );
+        assert.equal(channelColumns.rowCount, 1, 'the common outbox must distinguish SMS and WhatsApp channels');
+        const dryRunChannels = await tenantDb.query(
+          `INSERT INTO public.communication_outbox
+             (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status)
+           VALUES
+             ($1, 'appointment_confirmation', 'sms', 'he', 'encrypted-sms-preview', 'UCS-2', 1, true, 'dry_run'),
+             ($1, 'appointment_confirmation', 'whatsapp', 'he', 'encrypted-whatsapp-preview', NULL, NULL, NULL, 'dry_run')
+           RETURNING channel`,
+          [provisioned.id],
+        );
+        assert.deepEqual(dryRunChannels.rows.map((row) => row.channel).sort(), ['sms', 'whatsapp'],
+          'SMS and WhatsApp must share one ledger while keeping channel-specific length metadata');
+        const customerCancelledLead = await tenantDb.query(
+          `INSERT INTO public.leads (tenant_id, submission_channel, status)
+           VALUES ($1, 'site', 'customer_cancelled')
+           RETURNING id, retention_opened_at, retention_closed_at`,
+          [provisioned.id],
+        );
+        assert.equal(customerCancelledLead.rowCount, 1, 'customer cancellation must be a valid CRM terminal status');
+        assert.equal(customerCancelledLead.rows[0].retention_opened_at, null);
+        assert.ok(customerCancelledLead.rows[0].retention_closed_at,
+          'customer-cancelled CRM inquiries must enter the closed retention bucket');
+        const crmConstraint = await tenantDb.query(
+          "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_status_check'",
+        );
+        assert.match(crmConstraint.rows[0].definition, /customer_cancelled/);
+
         const pushConfig = await app.inject({ method: 'GET', url: `/api/biz/${provisioned.slug}/push/config` });
         assert.equal(pushConfig.statusCode, 200);
         assert.equal(pushConfig.json().enabled, true, 'fresh tenant Push must be available immediately after provisioning');
