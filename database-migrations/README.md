@@ -24,7 +24,7 @@ The `migrate-tenant-schemas` command preflights all mapped tenant databases firs
 
 ## Central Platform Registry migrations
 
-- Central Registry migrations live in the numbered files `backend/migrations/000_tenant_registry.sql` through `backend/migrations/015_platform_operational_sms_legal_notice.sql`.
+- Central Registry migrations live in the numbered files `backend/migrations/000_tenant_registry.sql` through `backend/migrations/014_platform_business_communication_allowances.sql`.
 - Migration 003 creates the super-admin-controlled retention matrix by plan/type/status. `standard` (Basic) defaults to 60 days for open CRM leads, 30 days for closed CRM leads, and one day for ended/cancelled appointments and expired/closed waitlist entries. `plus` defaults to no automatic deletion for CRM and calendar records. Migration 007 adds an independent Push-history policy for each plan; both plans default to 30 days for completed events. These values are editable in `/platform-admin/retention`; runtime reads the central policy table.
 - They are **not run during API startup or Railway restarts**. The API's `prestart` migration hook has been removed.
 - Run them only through the manual GitHub Actions workflow **Platform registry migrations**. The workflow takes a database preflight, serializes concurrent runs with a PostgreSQL advisory lock, and records completed files in `public.platform_registry_schema_migrations`.
@@ -72,8 +72,9 @@ The `migrate-tenant-schemas` command preflights all mapped tenant databases firs
 
 For the temporary SMS/WhatsApp dry-run phase only, rollback scripts are stored outside `backend/migrations` so provisioning never runs them automatically:
 
-1. `rollback/tenant-026-communication-outbox.sql`
-2. `rollback/tenant-025-customer-appointment-access.sql`
+1. `rollback/tenant-027-customer-sms-settings.sql`
+2. `rollback/tenant-026-communication-outbox.sql`
+3. `rollback/tenant-025-customer-appointment-access.sql`
 
 Run them in that order only after reverting application code to a version that does not use the new tables. They remove dry-run communication records and customer access data; the first script maps `customer_cancelled` leads back to `cancelled`. These scripts are not suitable after real provider delivery or when communication history must be retained. See `docs/COMMUNICATION_INFRASTRUCTURE.md` for the complete procedure.
 
@@ -84,5 +85,4 @@ Run them in that order only after reverting application code to a version that d
 
 - Tenant migration `backend/migrations/tenant-027-customer-sms-settings.sql` adds four independent customer SMS event preferences with forced tenant RLS. It is applied by the normal tenant migration runner; existing tenant databases require the separately approved tenant migration workflow.
 - Manual rollback for this addition: `database-migrations/rollback/tenant-027-customer-sms-settings.sql`. Revert application code first. Do not run it while the application uses the settings table.
-- Registry migration 014 creates the append-only monthly per-business communication allowance ledger. Registry migration 015 appends localized operational appointment SMS notices to existing non-empty terms and privacy documents without replacing other legal text. These are central Registry migrations and are only applied through the manual Platform registry migrations workflow.
-- Registry migration 015 updates the legal document version to `2026-12-02-sms-v1` when it appends a notice. Review the published text and version after migration. The wording distinguishes operational appointment messages from marketing and does not itself establish legal permission to send.
+- Registry migration 014 creates the append-only monthly per-business communication allowance ledger. Operational SMS wording in the Terms of Use and Privacy Policy is entered and published by the Super Admin through the existing legal content editor. No Registry migration or seed changes legal-document text.
