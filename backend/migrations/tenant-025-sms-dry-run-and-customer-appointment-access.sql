@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS public.sms_outbox (
 CREATE OR REPLACE FUNCTION app.revoke_customer_appointment_access_on_change()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $func$
 BEGIN
   IF OLD.service_id IS DISTINCT FROM NEW.service_id
      OR OLD.service_name IS DISTINCT FROM NEW.service_name
@@ -66,7 +66,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END
-$;
+$func$;
 
 DROP TRIGGER IF EXISTS appointments_revoke_customer_access ON public.appointments;
 CREATE TRIGGER appointments_revoke_customer_access
