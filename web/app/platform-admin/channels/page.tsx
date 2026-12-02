@@ -50,6 +50,9 @@ const planLabels: Record<PlanCode, string> = { standard: 'Standard', plus: 'Plus
 
 export default function ChannelEntitlementsPage() {
   const [businesses, setBusinesses] = useState<BusinessEntitlement[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const pageSize = 50;
   const [planLimits, setPlanLimits] = useState<PlanLimit[]>([]);
   const [limitDrafts, setLimitDrafts] = useState<Record<string, { enabled: boolean; monthlyLimit: string }>>({});
   const [usage, setUsage] = useState<Record<string, CommunicationUsage>>({});
@@ -62,15 +65,16 @@ export default function ChannelEntitlementsPage() {
 
   const planKey = (plan: PlanCode, channel: 'sms' | 'whatsapp') => plan + ':' + channel;
 
-  async function load() {
+  async function load(pageNumber = page) {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch('/api/admin/channel-entitlements', { cache: 'no-store', credentials: 'same-origin' });
+      const response = await fetch('/api/admin/channel-entitlements?page=' + pageNumber, { cache: 'no-store', credentials: 'same-origin' });
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(data?.message ?? 'לא ניתן לטעון את הרשאות הערוצים.');
       const limits = (data?.plan_limits ?? []) as PlanLimit[];
       setBusinesses((data?.businesses ?? []) as BusinessEntitlement[]);
+      setTotalCount(Number(data?.total_count ?? 0));
       setPlanLimits(limits);
       setLimitDrafts(Object.fromEntries(limits.map((item) => [
         planKey(item.plan_code, item.channel),
@@ -83,7 +87,7 @@ export default function ChannelEntitlementsPage() {
     }
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(page); }, [page]);
 
   async function setEntitlement(business: BusinessEntitlement, channel: Channel, enabled: boolean) {
     setSavingId(business.id + ':' + channel);
@@ -141,7 +145,7 @@ export default function ChannelEntitlementsPage() {
         whatsapp_monthly_limit: channel === 'whatsapp' ? limit : item.whatsapp_monthly_limit,
       }));
       setMessage('המכסה עודכנה לחבילת ' + planLabels[plan] + ' — ' + channelLabels[channel] + '.');
-      await load();
+      await load(page);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'שמירת המכסה נכשלה.');
     } finally {
@@ -242,8 +246,8 @@ export default function ChannelEntitlementsPage() {
         {loading ? <p role="status" className="rounded-xl bg-white p-5 text-sm text-slate-600">טוען עסקים…</p> : (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="font-bold">הרשאות ושימוש לפי עסק ({businesses.length})</h2>
-              <button type="button" onClick={() => void load()} className="text-sm font-semibold text-blue-700 underline">רענון</button>
+              <h2 className="font-bold">הרשאות ושימוש לפי עסק ({totalCount})</h2>
+              <button type="button" onClick={() => void load(page)} className="text-sm font-semibold text-blue-700 underline">רענון</button>
             </div>
             {businesses.map((business) => (
               <article key={business.id} className="rounded-xl border border-slate-200 bg-white p-4">
@@ -290,6 +294,11 @@ export default function ChannelEntitlementsPage() {
               </article>
             ))}
             {businesses.length === 0 && <p className="rounded-xl bg-white p-5 text-sm text-slate-600">לא נמצאו עסקים.</p>}
+            {totalCount > pageSize && <div className="flex items-center justify-between rounded-xl bg-white p-3 text-sm">
+              <button type="button" disabled={page <= 1 || loading} onClick={() => setPage((current) => Math.max(1, current - 1))} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">הקודם</button>
+              <span>עמוד {page} מתוך {Math.ceil(totalCount / pageSize)}</span>
+              <button type="button" disabled={page >= Math.ceil(totalCount / pageSize) || loading} onClick={() => setPage((current) => current + 1)} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">הבא</button>
+            </div>}
           </section>
         )}
       </div>
