@@ -34,8 +34,8 @@ const TABS: [Tab, PlatformMessageKey][] = [
   ['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
 ];
 
-export default function Dashboard({ token, initialBusiness }: {
-  token: string; initialBusiness: ManageBusiness;
+export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
+  token: string; initialBusiness: ManageBusiness; publicBaseUrl: string;
 }) {
   const { t, language } = usePlatformLanguage();
   const [tab, setTab] = useState<Tab>('calendar');
@@ -54,11 +54,6 @@ export default function Dashboard({ token, initialBusiness }: {
   const [onboardingCountsError, setOnboardingCountsError] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [customerLinkFeedback, setCustomerLinkFeedback] = useState('');
-  const [customerLinkOrigin, setCustomerLinkOrigin] = useState('');
-
-  useEffect(() => {
-    setCustomerLinkOrigin(window.location.origin);
-  }, []);
 
   // CRM retention data is only needed when the seller opens the CRM tab.
   // A CRM endpoint failure must never prevent the rest of the management UI from rendering.
@@ -162,7 +157,7 @@ export default function Dashboard({ token, initialBusiness }: {
   }
 
   async function copyCustomerLink() {
-    const customerUrl = new URL(`/biz/${encodeURIComponent(biz.slug)}`, window.location.origin).toString();
+    const customerUrl = `${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`;
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(customerUrl);
@@ -235,7 +230,7 @@ export default function Dashboard({ token, initialBusiness }: {
             <button type="button" onClick={logout} disabled={loggingOut} className="min-h-10 rounded-full border border-ink/20 px-4 py-2 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50">
               {loggingOut ? t('loading') : t('logout')}
             </button>
-            <a href={`/biz/${biz.slug}`} target="_blank" rel="noopener noreferrer"
+            <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer"
               className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:opacity-90">
               {t('viewCustomerSite')} ↗
             </a>
@@ -250,7 +245,7 @@ export default function Dashboard({ token, initialBusiness }: {
               <input
                 aria-label={t('copyCustomerSite')}
                 readOnly
-                value={customerLinkOrigin ? `${customerLinkOrigin}/biz/${biz.slug}` : `/biz/${biz.slug}`}
+                value={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`}
                 onFocus={(event) => event.currentTarget.select()}
                 className="mt-2 min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink"
                 dir="ltr"
