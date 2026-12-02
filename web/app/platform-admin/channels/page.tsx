@@ -311,7 +311,7 @@ export default function ChannelEntitlementsPage() {
                     const channelUnavailable = channel !== 'push' && !business.communication_accessible;
                     return (
                       <label key={channel} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 p-3 text-sm">
-                        <span><strong>{channelLabels[channel]}</strong><span className="mt-1 block text-xs text-slate-500">{channel === 'push' ? 'הרשאת עסק' : !business.communication_accessible ? 'העסק או המנוי אינם פעילים' : planEnabled ? 'כלול בחבילה' : 'לא כלול בחבילה'}</span></span>
+                        <span><strong>{channelLabels[channel]}</strong><span className="mt-1 block text-xs text-slate-500">{channel === 'push' ? 'הרשאת עסק' : !business.communication_accessible ? 'העסק או המנוי אינם פעילים' : planEnabled ? 'קיימת מכסה (חבילה או תוספת)' : 'לא הוגדרה מכסה'}</span></span>
                         <input type="checkbox" checked={enabled} disabled={saving || !planEnabled || channelUnavailable}
                           onChange={(event) => void setEntitlement(business, channel, event.target.checked)} className="h-5 w-5 accent-blue-700" />
                       </label>
