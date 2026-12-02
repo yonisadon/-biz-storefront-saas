@@ -154,12 +154,12 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           [appointment.id, access.tokenHash, customerLanguage],
         );
         await db.query(
-          `INSERT INTO sms_outbox
-             (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+          `INSERT INTO communication_outbox
+             (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
               message_text, management_url, encoding, billable_units, fits_single_unit, status)
-           VALUES (app.current_tenant_id(), $1, 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
+           VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
           [appointment.id, customerLanguage,
-            encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', input.customer_phone),
+            encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', input.customer_phone),
             sms.text, managementUrl, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
             sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
         );
@@ -223,11 +223,11 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
                 localDate: local.slice(8, 10) + '/' + local.slice(5, 7), localTime: local.slice(11, 16),
               });
               await db.query(
-                `INSERT INTO sms_outbox
-                   (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+                `INSERT INTO communication_outbox
+                   (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
                     message_text, encoding, billable_units, fits_single_unit, status)
-                 VALUES (app.current_tenant_id(), $1, 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
-                [id, current.customer_language ?? 'he', encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', phone),
+                 VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
+                [id, current.customer_language ?? 'he', encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', phone),
                   sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
                   sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
               );
@@ -340,12 +340,12 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               localDate: startAt.slice(8, 10) + '/' + startAt.slice(5, 7), localTime: startAt.slice(11, 16),
             });
             await db.query(
-              `INSERT INTO sms_outbox
-                 (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+              `INSERT INTO communication_outbox
+                 (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
                   message_text, encoding, billable_units, fits_single_unit, status)
-               VALUES (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+               VALUES (app.current_tenant_id(), $1, 'sms', $2, $3, $4, $5, $6, $7, $8, $9)`,
               [id, smsEvent, current.customer_language ?? 'he',
-                encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', phone),
+                encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', phone),
                 sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
                 sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
             );
@@ -394,11 +394,11 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             localDate: local.slice(8, 10) + '/' + local.slice(5, 7), localTime: local.slice(11, 16),
           });
           await db.query(
-            `INSERT INTO sms_outbox
-               (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+            `INSERT INTO communication_outbox
+               (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
                 message_text, encoding, billable_units, fits_single_unit, status)
-             VALUES (app.current_tenant_id(), $1, 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
-            [id, language, encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', phone),
+             VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
+            [id, language, encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', phone),
               sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
               sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
           );
