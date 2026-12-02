@@ -75,9 +75,28 @@ jobs:
             backend/migrations/009_platform_message_localization.sql \
             backend/migrations/010_platform_consent_locale.sql \
             backend/migrations/011_platform_legal_content.sql \
-            backend/migrations/012_seed_platform_legal_documents.sql; do
+            backend/migrations/012_seed_platform_legal_documents.sql \
+            backend/migrations/013_platform_communication_plan_limits.sql \
+            backend/migrations/014_platform_business_communication_allowances.sql; do
             psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f "$migration"
           done
+          # The seed migration intentionally ships Hebrew-only legal content.
+          # Populate unpublished EN/RU fixture bodies so the operational SMS
+          # migration can verify all supported locales without publishing them.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          UPDATE public.platform_content
+             SET content =
+               jsonb_set(
+                 jsonb_set(
+                   jsonb_set(
+                     jsonb_set(content,
+                       '{documents,terms_of_use,en,body}', to_jsonb('CI English terms fixture'::text), true),
+                       '{documents,terms_of_use,ru,body}', to_jsonb('CI Russian terms fixture'::text), true),
+                     '{documents,privacy_policy,en,body}', to_jsonb('CI English privacy fixture'::text), true),
+                   '{documents,privacy_policy,ru,body}', to_jsonb('CI Russian privacy fixture'::text), true)
+           WHERE content_key = 'legal_documents';
+          SQL
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/015_platform_operational_sms_legal_notice.sql
       - name: Run end-to-end provisioning and deletion integration test
         working-directory: backend
         run: npm run test:platform-integration
