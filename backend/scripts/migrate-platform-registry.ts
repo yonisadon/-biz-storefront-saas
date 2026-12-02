@@ -23,6 +23,7 @@ const migrations = [
   'migrations/011_platform_legal_content.sql',
   'migrations/012_seed_platform_legal_documents.sql',
   'migrations/013_platform_communication_plan_limits.sql',
+  'migrations/014_platform_business_communication_allowances.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
