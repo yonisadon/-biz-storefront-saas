@@ -14,8 +14,8 @@ import { processGoogleCalendarJobs } from '../googleCalendarService';
 import { hashPushCapability, isSupportedPushEndpoint, type BrowserPushSubscription } from '../pushCrypto';
 import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability, savePushSubscription } from '../pushService';
 import { publicWaitlistRoutes } from './waitlist';
-import { customerLeadSearchTokens, encryptCustomerPii } from '../customerPiiCrypto';
-import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
+import { customerLeadSearchTokens, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
+import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
@@ -798,7 +798,153 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             ...(shouldCreateLead ? { estimated_total_agorot: estimated, has_quote_items: hasQuote } : {}),
             appointment_reserved: Boolean(appointmentId),
             crm_record_created: Boolean(leadId),
-          };
+        
+    // Customer appointment capability: read-only GET plus explicit POST actions.
+    // The token is scoped to one appointment and never grants seller access.
+    app.get('/customer-appointments/:token', async (req) => {
+      const rawToken = String((req.params as { token?: string }).token ?? '');
+      let tokenHash: string;
+      try { tokenHash = hashCustomerAppointmentAccessToken(rawToken); }
+      catch { throw new HttpError(404, 'appointment_link_unavailable'); }
+      const appointment = await withTenant(req.tenantId, async (db) => (await db.query(
+        `SELECT b.name AS business_name, b.timezone, c.language, a.id,
+                a.service_name,
+                to_char(a.start_at AT TIME ZONE b.timezone, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
+                to_char(a.end_at AT TIME ZONE b.timezone, 'YYYY-MM-DD"T"HH24:MI') AS end_at
+           FROM customer_appointment_access c
+           JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
+           JOIN businesses b ON b.id = a.tenant_id
+          WHERE c.tenant_id = app.current_tenant_id()
+            AND c.token_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > now()
+            AND a.status = 'reserved' AND a.end_at > now()
+          LIMIT 1`,
+        [tokenHash],
+      )).rows[0]);
+      if (!appointment) throw new HttpError(404, 'appointment_link_unavailable');
+      return appointment;
+    });
+
+    app.post('/customer-appointments/:token/cancel', async (req) => {
+      const rawToken = String((req.params as { token?: string }).token ?? '');
+      let tokenHash: string;
+      try { tokenHash = hashCustomerAppointmentAccessToken(rawToken); }
+      catch { throw new HttpError(404, 'appointment_link_unavailable'); }
+      return withTenant(req.tenantId, async (db) => {
+        const current = (await db.query(
+          `SELECT c.id AS access_id, c.language, a.id, a.status, a.service_name,
+                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
+                  b.timezone
+             FROM customer_appointment_access c
+             JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
+             JOIN businesses b ON b.id = a.tenant_id
+            WHERE c.tenant_id = app.current_tenant_id()
+              AND c.token_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > now()
+            FOR UPDATE OF c, a`,
+          [tokenHash],
+        )).rows[0];
+        if (!current || current.status !== 'reserved' || new Date(current.end_at).getTime() <= Date.now()) {
+          throw new HttpError(404, 'appointment_link_unavailable');
+        }
+        const local = (await db.query(
+          'SELECT to_char($1::timestamptz AT TIME ZONE $2, \'YYYY-MM-DD"T"HH24:MI\') AS value',
+          [current.start_at, current.timezone],
+        )).rows[0].value as string;
+        const date = local.slice(8, 10) + '/' + local.slice(5, 7) + '/' + local.slice(0, 4);
+        const sms = buildAppointmentSms('appointment_cancelled', {
+          language: current.language, businessName: '', localDate: date, localTime: local.slice(11, 16),
+        });
+        const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
+        await db.query("UPDATE appointments SET status = 'cancelled', status_changed_at = now() WHERE id = $1", [current.id]);
+        await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
+        if (phone) {
+          await db.query(
+            `INSERT INTO sms_outbox
+               (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+                message_text, encoding, billable_units, fits_single_unit, status)
+             VALUES (app.current_tenant_id(), $1, 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
+            [current.id, current.language, encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', phone),
+              sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+              sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
+          );
+        }
+        return { ok: true, language: current.language };
+      });
+    });
+
+    app.post('/customer-appointments/:token/update', async (req) => {
+      const rawToken = String((req.params as { token?: string }).token ?? '');
+      let tokenHash: string;
+      try { tokenHash = hashCustomerAppointmentAccessToken(rawToken); }
+      catch { throw new HttpError(404, 'appointment_link_unavailable'); }
+      const input = z.object({ start_at: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d$/) }).strict().parse(req.body);
+      return withTenant(req.tenantId, async (db) => {
+        const current = (await db.query(
+          `SELECT c.id AS access_id, c.language, a.id, a.status, a.service_name,
+                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
+                  b.name AS business_name, b.timezone, b.config
+             FROM customer_appointment_access c
+             JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
+             JOIN businesses b ON b.id = a.tenant_id
+            WHERE c.tenant_id = app.current_tenant_id()
+              AND c.token_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > now()
+            FOR UPDATE OF c, a`,
+          [tokenHash],
+        )).rows[0];
+        if (!current || current.status !== 'reserved' || new Date(current.end_at).getTime() <= Date.now()) {
+          throw new HttpError(404, 'appointment_link_unavailable');
+        }
+        const duration = Math.round((new Date(current.end_at).getTime() - new Date(current.start_at).getTime()) / 60_000);
+        const selectionError = validateAppointmentSelection({
+          needsAppointment: true, appointmentAt: input.start_at, durationMinutes: duration,
+          openingHoursDays: current.config?.opening_hours?.days, timezone: current.timezone,
+        });
+        if (selectionError) throw new HttpError(400, selectionError);
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))");
+        const conflict = (await db.query(
+          `SELECT EXISTS (
+             SELECT 1 FROM appointments a
+              WHERE a.id <> $1 AND a.status = 'reserved'
+                AND tstzrange(a.start_at, a.end_at, '[)') &&
+                    tstzrange(($2::timestamp AT TIME ZONE $3),
+                      (($2::timestamp AT TIME ZONE $3) + ($4::int * interval '1 minute')), '[)')
+           ) OR EXISTS (
+             SELECT 1 FROM appointment_blocks b
+              WHERE tstzrange(b.start_at, b.end_at, '[)') &&
+                    tstzrange(($2::timestamp AT TIME ZONE $3),
+                      (($2::timestamp AT TIME ZONE $3) + ($4::int * interval '1 minute')), '[)')
+           ) AS conflict`,
+          [current.id, input.start_at, current.timezone, duration],
+        )).rows[0]?.conflict;
+        if (conflict) throw new HttpError(409, 'slot_taken');
+        await db.query(
+          `UPDATE appointments
+              SET start_at = ($1::timestamp AT TIME ZONE $2),
+                  end_at = (($1::timestamp AT TIME ZONE $2) + ($3::int * interval '1 minute'))
+            WHERE id = $4`,
+          [input.start_at, current.timezone, duration, current.id],
+        );
+        await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
+        const date = input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7) + '/' + input.start_at.slice(0, 4);
+        const sms = buildAppointmentSms('appointment_updated', {
+          language: current.language, businessName: current.business_name,
+          localDate: date, localTime: input.start_at.slice(11, 16),
+        });
+        const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
+        if (phone) {
+          await db.query(
+            `INSERT INTO sms_outbox
+               (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+                message_text, encoding, billable_units, fits_single_unit, status)
+             VALUES (app.current_tenant_id(), $1, 'appointment_updated', $2, $3, $4, $5, $6, $7, $8)`,
+            [current.id, current.language, encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', phone),
+              sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+              sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
+          );
+        }
+        return { ok: true, language: current.language };
+      });
+    });
+  };
 
           if (body.route === 'reserve') {
             out.success_message = 'התור נקבע ונשמר ביומן העסק בהצלחה.';

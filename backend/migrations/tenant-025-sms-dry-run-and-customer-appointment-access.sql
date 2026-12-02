@@ -48,6 +48,32 @@ CREATE TABLE IF NOT EXISTS public.sms_outbox (
     REFERENCES public.appointments(tenant_id, id) ON DELETE SET NULL (appointment_id)
 );
 
+CREATE OR REPLACE FUNCTION app.revoke_customer_appointment_access_on_change()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+BEGIN
+  IF OLD.service_id IS DISTINCT FROM NEW.service_id
+     OR OLD.service_name IS DISTINCT FROM NEW.service_name
+     OR OLD.customer_phone IS DISTINCT FROM NEW.customer_phone
+     OR OLD.customer_phone_encrypted IS DISTINCT FROM NEW.customer_phone_encrypted
+     OR OLD.start_at IS DISTINCT FROM NEW.start_at
+     OR OLD.end_at IS DISTINCT FROM NEW.end_at
+     OR OLD.status IS DISTINCT FROM NEW.status THEN
+    UPDATE public.customer_appointment_access
+       SET revoked_at = COALESCE(revoked_at, now())
+     WHERE tenant_id = NEW.tenant_id AND appointment_id = NEW.id AND revoked_at IS NULL;
+  END IF;
+  RETURN NEW;
+END
+$;
+
+DROP TRIGGER IF EXISTS appointments_revoke_customer_access ON public.appointments;
+CREATE TRIGGER appointments_revoke_customer_access
+AFTER UPDATE OF service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, status
+ON public.appointments
+FOR EACH ROW EXECUTE FUNCTION app.revoke_customer_appointment_access_on_change();
+
 CREATE INDEX IF NOT EXISTS idx_sms_outbox_tenant_created
   ON public.sms_outbox (tenant_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sms_outbox_appointment_event

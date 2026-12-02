@@ -21,7 +21,7 @@ export interface SmsLength {
 const GSM_BASIC = new Set(Array.from(
   "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ\u001bÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà",
 ));
-const GSM_EXTENSION = new Set(Array.from("^{}\\\\[~]|€"));
+const GSM_EXTENSION = new Set(Array.from("^{}\\[~]|€"));
 
 export function measureSms(text: string): SmsLength {
   let septets = 0;
