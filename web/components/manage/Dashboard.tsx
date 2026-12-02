@@ -53,6 +53,7 @@ export default function Dashboard({ token, initialBusiness }: {
   const [onboardingCounts, setOnboardingCounts] = useState<{ products: number; gallery: number } | null>(null);
   const [onboardingCountsError, setOnboardingCountsError] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [customerLinkFeedback, setCustomerLinkFeedback] = useState('');
 
   // CRM retention data is only needed when the seller opens the CRM tab.
   // A CRM endpoint failure must never prevent the rest of the management UI from rendering.
@@ -156,12 +157,18 @@ export default function Dashboard({ token, initialBusiness }: {
   }
 
   async function copyCustomerLink() {
-    const customerUrl = `${window.location.origin}/biz/${biz.slug}`;
+    const customerUrl = new URL(`/biz/${encodeURIComponent(biz.slug)}`, window.location.origin).toString();
     try {
-      await navigator.clipboard.writeText(customerUrl);
-      setOnboardingMessage(t('copyCustomerLinkSuccess'));
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(customerUrl);
+      } else {
+        throw new Error('clipboard_unavailable');
+      }
+      setCustomerLinkFeedback(t('copyCustomerLinkSuccess'));
     } catch {
-      setOnboardingError(t('copyCustomerLinkFail'));
+      // Clipboard API can be unavailable outside a secure context or when browser
+      // permissions deny access. Keep a selectable URL visible as a reliable fallback.
+      setCustomerLinkFeedback(t('copyCustomerLinkFail'));
     }
   }
 
@@ -229,6 +236,26 @@ export default function Dashboard({ token, initialBusiness }: {
             </a>
           </div>
         </header>
+
+        <section aria-label={t('publicVsManagement')} className="mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="font-bold">{t('publicVsManagement')}</h2>
+              <p className="mt-1 text-sm leading-6 text-ink/65">{t('publicVsManagementDescription')}</p>
+              <a href={`/biz/${biz.slug}`} target="_blank" rel="noopener noreferrer"
+                className="mt-2 block break-all text-sm font-semibold text-primary underline underline-offset-2">
+                {new URL(`/biz/${encodeURIComponent(biz.slug)}`, typeof window !== 'undefined' ? window.location.origin : 'https://example.invalid').toString()}
+              </a>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <a href={`/biz/${biz.slug}`} target="_blank" rel="noopener noreferrer"
+                className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg">{t('openCustomerSite')} ↗</a>
+              <button type="button" onClick={copyCustomerLink}
+                className="rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('copyCustomerSite')}</button>
+            </div>
+          </div>
+          {customerLinkFeedback && <p role="status" className="mt-2 text-sm text-ink/70">{customerLinkFeedback}</p>}
+        </section>
 
         {claimState === 'claimable' && <section className="mt-4 rounded-2xl border border-ink/15 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
