@@ -466,12 +466,6 @@ test('platform account lifecycle and independent marketing consents', async () =
           url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}/cancel`,
         });
         assert.equal(customerCancellation.statusCode, 200, customerCancellation.body);
-        const cancellationActor = await tenantDb.query(
-          'SELECT cancelled_by FROM public.appointments WHERE id = $1',
-          [customerAppointment.rows[0].id],
-        );
-        assert.equal(cancellationActor.rows[0].cancelled_by, 'customer',
-          'the calendar must identify a customer-initiated cancellation');
         const linkedLeadAfterCancel = await tenantDb.query(
           'SELECT status FROM public.leads WHERE id = $1',
           [linkedLead.rows[0].id],
@@ -497,8 +491,10 @@ test('platform account lifecycle and independent marketing consents', async () =
           "SELECT channel, message_text FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_cancelled'",
           [customerAppointment.rows[0].id],
         );
-        assert.equal(cancellationLedger.rowCount, 0,
-          'a customer cancelling their own appointment must not receive a redundant cancellation SMS');
+        assert.equal(cancellationLedger.rowCount, 1);
+        assert.equal(cancellationLedger.rows[0].channel, 'sms');
+        assert.ok(String(cancellationLedger.rows[0].message_text).startsWith('btime-pii:v1:'),
+          'communication content containing appointment details must be encrypted at rest');
         const manageHeaders = { cookie: sessionCookie };
         const initialSmsSettings = await app.inject({
           method: 'GET', url: `/api/manage/${permanentToken}/sms/settings`, headers: manageHeaders,
@@ -818,6 +814,7 @@ test('platform account lifecycle and independent marketing consents', async () =
 
         // Exercise the documented removal path against this disposable tenant only.
         const { readFileSync: readRollbackSql } = await import('node:fs');
+        await tenantDb.query(readRollbackSql('../database-migrations/rollback/tenant-028-appointment-cancellation-attribution.sql', 'utf8'));
         await tenantDb.query(readRollbackSql('../database-migrations/rollback/tenant-027-customer-sms-settings.sql', 'utf8'));
         await tenantDb.query(readRollbackSql('../database-migrations/rollback/tenant-026-communication-outbox.sql', 'utf8'));
         await tenantDb.query(readRollbackSql('../database-migrations/rollback/tenant-025-customer-appointment-access.sql', 'utf8'));
@@ -831,6 +828,10 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(removedFeatureTables.rows[0].communication_outbox, null);
         assert.equal(removedFeatureTables.rows[0].sms_outbox, null);
         assert.equal(removedFeatureTables.rows[0].customer_appointment_access, null);
+        const removedCancellationAttribution = await tenantDb.query(
+          "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'appointments' AND column_name = 'cancelled_by'",
+        );
+        assert.equal(removedCancellationAttribution.rows[0].n, 0, 'manual rollback must remove the cancellation actor column');
         const removedFeatureColumns = await tenantDb.query(
           `SELECT count(*)::int AS n FROM information_schema.columns
             WHERE table_schema = 'public'
