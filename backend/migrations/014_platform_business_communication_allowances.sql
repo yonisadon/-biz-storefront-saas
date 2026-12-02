@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS public.platform_business_communication_allowances (
 );
 CREATE INDEX IF NOT EXISTS idx_platform_business_communication_allowances_period
   ON public.platform_business_communication_allowances (tenant_id, period_start, channel, created_at DESC);
-GRANT SELECT ON public.platform_business_communication_allowances TO app_runtime, app_superadmin;
+GRANT SELECT ON public.platform_business_communication_allowances TO app_superadmin;
 GRANT INSERT ON public.platform_business_communication_allowances TO app_superadmin;
 COMMENT ON TABLE public.platform_business_communication_allowances IS
   'Append-only per-business monthly communication quota grants/add-ons/adjustments. Quantities are units, not money.';
