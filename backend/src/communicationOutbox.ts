@@ -22,22 +22,28 @@ export interface DryRunCommunicationInput {
  * business an effective SMS entitlement and positive monthly allowance.
  */
 export async function isSmsChannelEnabled(tenantId: string): Promise<boolean> {
-  const result = await pool.query(
-    `SELECT COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
-                       WHERE e.tenant_id = b.id AND e.channel = 'sms'), false)
-            AND (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END
-                             FROM public.platform_communication_plan_limits l
-                            WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
-                 + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
-                              WHERE a.tenant_id = b.id AND a.channel = 'sms'
-                                AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) > 0
-            AND app.is_tenant_subscription_accessible(b.id) AS enabled
-       FROM public.businesses b
-       LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
-      WHERE b.id = $1 AND b.status = 'active'`,
-    [tenantId],
-  );
-  return result.rows[0]?.enabled === true;
+  try {
+    const result = await pool.query(
+      `SELECT COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
+                         WHERE e.tenant_id = b.id AND e.channel = 'sms'), false)
+              AND (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END
+                               FROM public.platform_communication_plan_limits l
+                              WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
+                   + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
+                                WHERE a.tenant_id = b.id AND a.channel = 'sms'
+                                  AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) > 0
+              AND app.is_tenant_subscription_accessible(b.id) AS enabled
+         FROM public.businesses b
+         LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
+        WHERE b.id = $1 AND b.status = 'active'`,
+      [tenantId],
+    );
+    return result.rows[0]?.enabled === true;
+  } catch {
+    // Registry outages must never prevent the underlying booking or cancellation.
+    // Fail closed for SMS and continue with the normal calendar/CRM transaction.
+    return false;
+  }
 }
 
 /**
