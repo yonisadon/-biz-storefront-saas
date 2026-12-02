@@ -552,14 +552,15 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           [id, input.channel],
         );
         const adjustments = await registry.query(
-          `SELECT COALESCE(sum(quantity_delta), 0)::int AS value
+          `SELECT COALESCE(sum(quantity_delta), 0)::bigint AS value
              FROM public.platform_business_communication_allowances
             WHERE tenant_id = $1 AND channel = $2 AND period_start = $3`,
           [id, input.channel, periodStart],
         );
-        if (Number(base.rows[0]?.monthly_limit ?? 0) + Number(adjustments.rows[0].value) + input.quantity_delta < 0) {
-          throw new HttpError(409, 'allowance_cannot_be_negative');
-        }
+        const effectiveAllowance = Number(base.rows[0]?.monthly_limit ?? 0)
+          + Number(adjustments.rows[0].value) + input.quantity_delta;
+        if (effectiveAllowance < 0) throw new HttpError(409, 'allowance_cannot_be_negative');
+        if (effectiveAllowance > 1000000) throw new HttpError(409, 'allowance_exceeds_monthly_limit');
         const saved = await registry.query(
           `INSERT INTO public.platform_business_communication_allowances
              (tenant_id, channel, entry_type, quantity_delta, note, reference, period_start)
