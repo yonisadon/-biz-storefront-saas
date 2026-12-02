@@ -3,21 +3,64 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 
+type Channel = 'push' | 'sms' | 'whatsapp';
+type PlanCode = 'standard' | 'plus';
+type PlanLimit = {
+  plan_code: PlanCode;
+  channel: 'sms' | 'whatsapp';
+  enabled: boolean;
+  monthly_limit: number | null;
+  updated_at: string | null;
+};
 type BusinessEntitlement = {
   id: string;
   name: string;
   slug: string;
   status: string;
+  plan_code: PlanCode;
   push_enabled: boolean;
-  updated_at: string | null;
+  sms_enabled: boolean;
+  whatsapp_enabled: boolean;
+  sms_plan_enabled: boolean;
+  sms_monthly_limit: number | null;
+  whatsapp_plan_enabled: boolean;
+  whatsapp_monthly_limit: number | null;
 };
+type UsageChannel = {
+  channel: 'sms' | 'whatsapp';
+  preview_count: number;
+  blocked_count: number;
+  preview_sms_units: number;
+};
+type CommunicationUsage = {
+  available?: boolean;
+  reason?: string;
+  period_start?: string;
+  period_end?: string;
+  timezone?: string;
+  mode?: 'dry_run';
+  provider_delivery_available?: boolean;
+  provider_delivered_count?: number;
+  provider_billed_units?: number;
+  channels?: UsageChannel[];
+};
+
+const channelLabels: Record<Channel, string> = { push: 'Push', sms: 'SMS', whatsapp: 'WhatsApp' };
+const planLabels: Record<PlanCode, string> = { standard: 'Standard', plus: 'Plus' };
 
 export default function ChannelEntitlementsPage() {
   const [businesses, setBusinesses] = useState<BusinessEntitlement[]>([]);
+  const [planLimits, setPlanLimits] = useState<PlanLimit[]>([]);
+  const [limitDrafts, setLimitDrafts] = useState<Record<string, { enabled: boolean; monthlyLimit: string }>>({});
+  const [usage, setUsage] = useState<Record<string, CommunicationUsage>>({});
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [savingPlanKey, setSavingPlanKey] = useState<string | null>(null);
+  const [usageLoadingId, setUsageLoadingId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+
+  const planKey = (plan: PlanCode, channel: 'sms' | 'whatsapp') => plan + ':' + channel;
 
   async function load() {
     setLoading(true);
@@ -26,7 +69,13 @@ export default function ChannelEntitlementsPage() {
       const response = await fetch('/api/admin/channel-entitlements', { cache: 'no-store', credentials: 'same-origin' });
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(data?.message ?? 'לא ניתן לטעון את הרשאות הערוצים.');
+      const limits = (data?.plan_limits ?? []) as PlanLimit[];
       setBusinesses((data?.businesses ?? []) as BusinessEntitlement[]);
+      setPlanLimits(limits);
+      setLimitDrafts(Object.fromEntries(limits.map((item) => [
+        planKey(item.plan_code, item.channel),
+        { enabled: item.enabled, monthlyLimit: item.monthly_limit == null ? '' : String(item.monthly_limit) },
+      ])));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'טעינת הרשאות הערוצים נכשלה.');
     } finally {
@@ -36,8 +85,8 @@ export default function ChannelEntitlementsPage() {
 
   useEffect(() => { void load(); }, []);
 
-  async function setPush(business: BusinessEntitlement, enabled: boolean) {
-    setSavingId(business.id);
+  async function setEntitlement(business: BusinessEntitlement, channel: Channel, enabled: boolean) {
+    setSavingId(business.id + ':' + channel);
     setError('');
     setMessage('');
     try {
@@ -45,69 +94,199 @@ export default function ChannelEntitlementsPage() {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ channel: 'push', enabled }),
+        body: JSON.stringify({ channel, enabled }),
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(data?.message ?? 'עדכון הרשאת Push נכשל.');
-      setBusinesses((current) => current.map((item) => item.id === business.id ? { ...item, push_enabled: enabled } : item));
-      setMessage('הרשאת Push עודכנה עבור ' + business.name + '.');
+      if (!response.ok) throw new Error(data?.message ?? 'עדכון הרשאת ' + channelLabels[channel] + ' נכשל.');
+      setBusinesses((current) => current.map((item) => item.id !== business.id ? item : {
+        ...item,
+        push_enabled: channel === 'push' ? enabled : item.push_enabled,
+        sms_enabled: channel === 'sms' ? enabled : item.sms_enabled,
+        whatsapp_enabled: channel === 'whatsapp' ? enabled : item.whatsapp_enabled,
+      }));
+      setMessage('הרשאת ' + channelLabels[channel] + ' עודכנה עבור ' + business.name + '.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'עדכון הרשאת Push נכשל.');
+      setError(err instanceof Error ? err.message : 'עדכון ההרשאה נכשל.');
     } finally {
       setSavingId(null);
     }
   }
 
+  async function savePlanLimit(plan: PlanCode, channel: 'sms' | 'whatsapp') {
+    const key = planKey(plan, channel);
+    const draft = limitDrafts[key] ?? { enabled: false, monthlyLimit: '' };
+    const limit = draft.monthlyLimit.trim() === '' ? null : Number(draft.monthlyLimit);
+    if (draft.enabled && (!Number.isInteger(limit) || (limit ?? 0) < 1 || (limit ?? 0) > 1000000)) {
+      setError('יש להזין מכסה חודשית שלמה בין 1 ל־1,000,000 כדי להפעיל ערוץ.');
+      return;
+    }
+    setSavingPlanKey(key);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/communication-plan-limits', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ plan_code: plan, channel, enabled: draft.enabled, monthly_limit: limit }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message ?? 'שמירת המכסה נכשלה.');
+      setPlanLimits((current) => current.map((item) => item.plan_code === plan && item.channel === channel ? data as PlanLimit : item));
+      setBusinesses((current) => current.map((item) => item.plan_code !== plan ? item : {
+        ...item,
+        sms_plan_enabled: channel === 'sms' ? draft.enabled : item.sms_plan_enabled,
+        sms_monthly_limit: channel === 'sms' ? limit : item.sms_monthly_limit,
+        whatsapp_plan_enabled: channel === 'whatsapp' ? draft.enabled : item.whatsapp_plan_enabled,
+        whatsapp_monthly_limit: channel === 'whatsapp' ? limit : item.whatsapp_monthly_limit,
+      }));
+      setMessage('המכסה עודכנה לחבילת ' + planLabels[plan] + ' — ' + channelLabels[channel] + '.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'שמירת המכסה נכשלה.');
+    } finally {
+      setSavingPlanKey(null);
+    }
+  }
+
+  async function loadUsage(business: BusinessEntitlement) {
+    setUsageLoadingId(business.id);
+    setError('');
+    try {
+      const response = await fetch('/api/admin/businesses/' + business.id + '/communication-usage', {
+        cache: 'no-store', credentials: 'same-origin',
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message ?? 'לא ניתן לטעון נתוני שימוש.');
+      setUsage((current) => ({ ...current, [business.id]: data as CommunicationUsage }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'טעינת נתוני השימוש נכשלה.');
+    } finally {
+      setUsageLoadingId(null);
+    }
+  }
+
+  function usageSummary(business: BusinessEntitlement, channel: 'sms' | 'whatsapp') {
+    const current = usage[business.id];
+    if (!current?.available && current?.reason) return <p className="mt-2 text-xs text-amber-800">סכימת התקשורת עדיין לא הוחלה בעסק הזה.</p>;
+    const item = current?.channels?.find((row) => row.channel === channel);
+    const previews = item?.preview_count ?? 0;
+    const blocked = item?.blocked_count ?? 0;
+    const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
+    const planEnabled = channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled;
+    return (
+      <div className="mt-3 grid gap-2 text-xs sm:grid-cols-3">
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות Dry Run</span><strong>{previews}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו בגלל אורך</span><strong>{blocked}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מכסה בחבילה</span><strong>{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
+        {channel === 'sms' && <p className="text-slate-500 sm:col-span-3">יחידות SMS בתצוגה: {item?.preview_sms_units ?? 0}. זהו אומדן תצוגה בלבד, לא שליחה או חיוב בפועל.</p>}
+      </div>
+    );
+  }
+
   return (
     <main dir="rtl" className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6">
-      <div className="mx-auto max-w-4xl">
+      <div className="mx-auto max-w-5xl">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-blue-700">ניהול פלטפורמה</p>
-            <h1 className="mt-1 text-2xl font-bold">הרשאות ערוצי התראות</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">כאן מנהל-העל קובע אילו עסקים רשאים להשתמש בכל ערוץ. הרשאת Push נפרדת מההעדפות שהמוכר מגדיר באזור הניהול.</p>
+            <h1 className="mt-1 text-2xl font-bold">ערוצי תקשורת, מכסות ושימוש</h1>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">מגדירים אילו ערוצים כל חבילה כוללת, מה המכסה החודשית, ולאילו עסקים ניתנה הרשאה. העדפת המוכר בתוך העסק אינה יכולה לעקוף הרשאת פלטפורמה.</p>
           </div>
           <Link href="/platform-admin" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">חזרה לניהול הפלטפורמה</Link>
         </div>
 
-        <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-          <h2 className="font-bold">ערוצים זמינים</h2>
-          <div className="mt-3 grid gap-2 sm:grid-cols-3">
-            <div className="rounded-xl bg-blue-50 p-3">
-              <p className="font-semibold text-blue-900">Push</p>
-              <p className="mt-1 text-xs leading-5 text-blue-900/75">זמין בשלב הראשון. ניתן להפעיל או לחסום לכל עסק בנפרד.</p>
-            </div>
-            <div className="rounded-xl bg-slate-50 p-3">
-              <p className="font-semibold">WhatsApp</p>
-              <p className="mt-1 text-xs leading-5 text-slate-600">ערוץ עתידי — לא מופעל ולא נשלחות הודעות בשלב זה.</p>
-            </div>
-            <div className="rounded-xl bg-slate-50 p-3">
-              <p className="font-semibold">SMS</p>
-              <p className="mt-1 text-xs leading-5 text-slate-600">ערוץ עתידי — לא מופעל ולא נשלחות הודעות בשלב זה.</p>
-            </div>
+        <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <h2 className="font-bold">מכסות לפי חבילה</h2>
+          <p className="mt-1 text-xs leading-5 text-slate-600">אין ערכי ברירת מחדל מסחריים. ערוץ נשאר חסום עד שמגדירים לו מכסה ומפעילים אותו. המכסה היא יחידות חודשיות לעסק.</p>
+          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+            {(['standard', 'plus'] as const).map((plan) => (
+              <div key={plan} className="rounded-xl border border-slate-200 p-3">
+                <h3 className="font-semibold">חבילת {planLabels[plan]}</h3>
+                {(['sms', 'whatsapp'] as const).map((channel) => {
+                  const key = planKey(plan, channel);
+                  const draft = limitDrafts[key] ?? { enabled: false, monthlyLimit: '' };
+                  return (
+                    <div key={channel} className="mt-3 rounded-lg bg-slate-50 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">{channelLabels[channel]}</span>
+                        <label className="flex items-center gap-2 text-sm">
+                          <input type="checkbox" checked={draft.enabled}
+                            onChange={(event) => setLimitDrafts((current) => ({ ...current, [key]: { ...draft, enabled: event.target.checked } }))} />
+                          זמין בחבילה
+                        </label>
+                      </div>
+                      <label className="mt-2 block text-xs text-slate-600">מכסה חודשית (יחידות)
+                        <input type="number" min="1" max="1000000" step="1" value={draft.monthlyLimit}
+                          onChange={(event) => setLimitDrafts((current) => ({ ...current, [key]: { ...draft, monthlyLimit: event.target.value } }))}
+                          className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
+                      </label>
+                      <button type="button" disabled={savingPlanKey === key} onClick={() => void savePlanLimit(plan, channel)}
+                        className="mt-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                        {savingPlanKey === key ? 'שומר…' : 'שמירת הגדרה'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
+        </section>
+
+        <section className="mb-6 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-950">
+          <strong>מצב נוכחי: Dry Run בלבד.</strong> אין שליחה לספק ואין חיוב אמיתי. נתוני השימוש להלן מציגים יצירת תצוגות והודעות שנחסמו בלבד; שליחות וחיובי ספק בפועל הם 0 עד לחיבור ואישור ספק.
         </section>
 
         {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {message && <p role="status" className="mb-3 rounded-xl bg-green-50 p-3 text-sm text-green-900">{message}</p>}
         {loading ? <p role="status" className="rounded-xl bg-white p-5 text-sm text-slate-600">טוען עסקים…</p> : (
-          <section className="space-y-2">
+          <section className="space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="font-bold">עסקים ({businesses.length})</h2>
+              <h2 className="font-bold">הרשאות ושימוש לפי עסק ({businesses.length})</h2>
               <button type="button" onClick={() => void load()} className="text-sm font-semibold text-blue-700 underline">רענון</button>
             </div>
             {businesses.map((business) => (
-              <article key={business.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-                <div className="min-w-0">
-                  <p className="font-semibold">{business.name}</p>
-                  <p className="mt-1 text-xs text-slate-500" dir="ltr">/{business.slug} · {business.status}</p>
+              <article key={business.id} className="rounded-xl border border-slate-200 bg-white p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold">{business.name}</p>
+                    <p className="mt-1 text-xs text-slate-500" dir="ltr">/{business.slug} · {business.status} · {planLabels[business.plan_code] ?? business.plan_code}</p>
+                  </div>
+                  <button type="button" onClick={() => void loadUsage(business)} disabled={usageLoadingId === business.id}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">
+                    {usageLoadingId === business.id ? 'טוען שימוש…' : usage[business.id] ? 'רענון שימוש' : 'הצגת שימוש חודשי'}
+                  </button>
                 </div>
-                <label className="flex items-center gap-3 text-sm font-semibold">
-                  <span>{business.push_enabled ? 'Push מאושר' : 'Push חסום'}</span>
-                  <input type="checkbox" checked={business.push_enabled} disabled={savingId === business.id}
-                    onChange={(event) => void setPush(business, event.target.checked)}
-                    className="h-5 w-5 accent-blue-700" />
-                </label>
+                <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                  {(['push', 'sms', 'whatsapp'] as const).map((channel) => {
+                    const enabled = channel === 'push' ? business.push_enabled : channel === 'sms' ? business.sms_enabled : business.whatsapp_enabled;
+                    const planEnabled = channel === 'push' || (channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled);
+                    const saving = savingId === business.id + ':' + channel;
+                    return (
+                      <label key={channel} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 p-3 text-sm">
+                        <span><strong>{channelLabels[channel]}</strong><span className="mt-1 block text-xs text-slate-500">{channel === 'push' ? 'הרשאת עסק' : planEnabled ? 'כלול בחבילה' : 'לא כלול בחבילה'}</span></span>
+                        <input type="checkbox" checked={enabled} disabled={saving || (!planEnabled && channel !== 'push')}
+                          onChange={(event) => void setEntitlement(business, channel, event.target.checked)} className="h-5 w-5 accent-blue-700" />
+                      </label>
+                    );
+                  })}
+                </div>
+                {usage[business.id] && (
+                  <div className="mt-4 border-t border-slate-100 pt-3">
+                    {usage[business.id].available === false ? (
+                      <p className="text-xs text-amber-800">לא ניתן להציג שימוש: {usage[business.id].reason === 'tenant_schema_not_migrated' ? 'מיגרציית התקשורת עדיין לא הוחלה בעסק.' : 'הנתונים אינם זמינים.'}</p>
+                    ) : (
+                      <>
+                        <p className="text-xs font-semibold text-slate-700">תקופה: {usage[business.id].period_start?.slice(0, 10)} עד {usage[business.id].period_end?.slice(0, 10)} (UTC)</p>
+                        <div className="mt-3 grid gap-4 md:grid-cols-2">
+                          <div><h3 className="text-sm font-semibold">SMS</h3>{usageSummary(business, 'sms')}</div>
+                          <div><h3 className="text-sm font-semibold">WhatsApp</h3>{usageSummary(business, 'whatsapp')}</div>
+                        </div>
+                        <p className="mt-3 text-xs text-slate-500">נשלחו בפועל: {usage[business.id].provider_delivered_count ?? 0} · יחידות שחויבו אצל ספק: {usage[business.id].provider_billed_units ?? 0}</p>
+                      </>
+                    )}
+                  </div>
+                )}
               </article>
             ))}
             {businesses.length === 0 && <p className="rounded-xl bg-white p-5 text-sm text-slate-600">לא נמצאו עסקים.</p>}
