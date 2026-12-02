@@ -119,8 +119,8 @@ export default function ChannelEntitlementsPage() {
     const key = planKey(plan, channel);
     const draft = limitDrafts[key] ?? { enabled: false, monthlyLimit: '' };
     const limit = draft.monthlyLimit.trim() === '' ? null : Number(draft.monthlyLimit);
-    if (draft.enabled && (!Number.isInteger(limit) || (limit ?? 0) < 1 || (limit ?? 0) > 1000000)) {
-      setError('יש להזין מכסה חודשית שלמה בין 1 ל־1,000,000 כדי להפעיל ערוץ.');
+    if ((limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 1000000)) || (draft.enabled && limit === null)) {
+      setError('מכסה, אם הוזנה, חייבת להיות מספר שלם בין 1 ל־1,000,000; ערוץ פעיל מחייב מכסה.');
       return;
     }
     setSavingPlanKey(key);
