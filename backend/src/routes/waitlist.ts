@@ -12,6 +12,7 @@ import { customerLeadSearchTokens, customerPhoneLookupHash, decryptCustomerPii, 
 import { env } from '../config';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
+import { writeDryRunCommunication } from '../communicationOutbox';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = z.string().refine(isValidCalendarDate, { message: 'invalid_date' });
@@ -319,17 +320,12 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
           [appointment.id, access.tokenHash, customerLanguage],
         );
         if (waitlistPhone) {
-          await db.query(
-            `INSERT INTO communication_outbox
-               (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
-                message_text, management_url, encoding, billable_units, fits_single_unit, status)
-             VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
-            [appointment.id, customerLanguage,
-              encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', waitlistPhone),
-              encryptCustomerPii(req.tenantId, 'communication_outbox', 'message_text', sms.text), encryptCustomerPii(req.tenantId, 'communication_outbox', 'management_url', managementUrl), sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
-              sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
-          );
-        }
+          await writeDryRunCommunication(db, req.tenantId, {
+              channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
+              language: customerLanguage, recipientPhone: waitlistPhone,
+              messageText: sms.text, managementUrl, smsLength: sms.length,
+            });
+}
 
         await db.query(
           "UPDATE waitlist_entries SET status = 'closed', appointment_id = $1, updated_at = now() WHERE id = $2",
