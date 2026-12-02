@@ -219,7 +219,7 @@ export default function ChannelEntitlementsPage() {
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות Dry Run</span><strong>{previews}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו בגלל אורך</span><strong>{blocked}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מכסה חודשית בחבילה</span><strong>{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מכסה חודשית אפקטיבית</span><strong>{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">{channel === 'sms' ? 'יחידות שחויבו בפועל' : 'הודעות שנמסרו בפועל'}</span><strong>{consumed.toLocaleString('he-IL')} · יתרה: {planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
         {channel === 'sms' && <p className="text-slate-500 sm:col-span-2">יחידות SMS בתצוגה: {item?.preview_sms_units ?? 0}. זהו אומדן תצוגה בלבד, לא שליחה או חיוב בפועל.</p>}
       </div>
