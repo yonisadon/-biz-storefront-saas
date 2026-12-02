@@ -15,3 +15,10 @@ CREATE POLICY tenant_isolation ON public.customer_sms_settings
   USING (tenant_id = app.current_tenant_id())
   WITH CHECK (tenant_id = app.current_tenant_id());
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.customer_sms_settings TO app_runtime;
+
+-- Existing tenant databases already have their business row when this migration runs.
+-- New tenant provisioning inserts its business row after migrations and initializes
+-- the preference row in provisioning.ts.
+INSERT INTO public.customer_sms_settings (tenant_id)
+SELECT id FROM public.businesses
+ON CONFLICT (tenant_id) DO NOTHING;
