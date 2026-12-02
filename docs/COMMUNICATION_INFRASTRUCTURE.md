@@ -116,7 +116,8 @@ PR: #124 — Draft
 2. לוודא שלא הופעלה שליחה אמיתית ושאין צורך לשמור את נתוני ה-Dry Run.
 3. בכל DB של Tenant שהוחלה עליו מיגרציה 026, להריץ את `database-migrations/rollback/tenant-026-communication-outbox.sql`.
 4. לאחר מכן להריץ `database-migrations/rollback/tenant-025-customer-appointment-access.sql`.
-5. לוודא שטבלאות `communication_outbox`, `sms_outbox` ו-`customer_appointment_access` הוסרו, עמודות השפה הזמניות הוסרו, וסטטוס CRM חזר לערכים המקוריים.
+5. הסקריפטים מסירים גם את רישומי מיגרציות 025/026 מ-`tenant_schema_migrations`, כדי לאפשר החלה מחדש אם התשתית תוחזר בעתיד.
+6. לוודא שטבלאות `communication_outbox`, `sms_outbox` ו-`customer_appointment_access` הוסרו, עמודות השפה הזמניות הוסרו, וסטטוס CRM חזר לערכים המקוריים.
 
 ה-Rollback ממיר פניות `customer_cancelled` ל-`cancelled` כדי לשמור את הפנייה במסגרת סטטוסי ה-CRM הישנים, ומוחק את נתוני ה-Outbox הזמניים. הוא מיועד למצב Dry Run בלבד. אם בעתיד יופעל ספק אמיתי או יצטבר מידע עסקי שיש לשמור, נדרש תהליך ייצוא/ארכוב והסרה חדש ולא להשתמש בסקריפטים האלה כפי שהם.
 
