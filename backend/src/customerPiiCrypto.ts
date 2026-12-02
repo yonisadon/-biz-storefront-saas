@@ -6,6 +6,7 @@ const FIELD_CONTEXTS = new Set([
   'leads.customer_name',
   'leads.customer_phone',
   'appointments.customer_phone',
+  'sms_outbox.recipient_phone',
   'waitlist_entries.customer_name',
   'waitlist_entries.customer_phone',
 ]);

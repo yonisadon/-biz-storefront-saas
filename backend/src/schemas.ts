@@ -20,6 +20,7 @@ const phoneOptional = z.string().max(40).optional().transform((v, ctx) => {
 });
 
 export const LeadInput = z.object({
+  language: z.enum(['he', 'en', 'ru']).default('he'),
   route: z.enum(['whatsapp', 'site', 'reserve']),
   idempotency_key: z.string().uuid().optional(),
   customer_name: z.string().trim().min(1).max(120).optional(),

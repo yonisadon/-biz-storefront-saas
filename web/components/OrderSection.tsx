@@ -12,10 +12,11 @@ import type { ContactOptions, DayHours, Product, PublicCatalogPage } from '@/lib
 type Layout = 'cards' | 'gallery' | 'list' | 'grid' | 'carousel' | 'luxury_catalog';
 type Props = { apiBase: string; items: Product[]; quoteLabel: string; contactOptions: ContactOptions; kind: 'product' | 'service'; businessTimezone: string; openingHours: Record<string, DayHours> | null; catalogTotal: number; hasMore: boolean; productLayout: Layout; serviceLayout: Layout };
 type Route = 'whatsapp' | 'site' | 'reserve';
-type Done = { route: 'site' | 'reserve'; message: string; pushCapabilityToken?: string } | { route: 'whatsapp'; url: string; message: string; pushCapabilityToken?: string };
+type SmsPreview = { message: string; management_url: string; encoding: string; billable_units: number; fits_single_unit: boolean; omitted_fields?: string[] };
+type Done = { route: 'site' | 'reserve'; message: string; pushCapabilityToken?: string; smsPreview?: SmsPreview } | { route: 'whatsapp'; url: string; message: string; pushCapabilityToken?: string };
 type Step = 'choose' | 'site' | 'reserve';
 
-type ApiErrorPayload = { issues?: { message: string }[]; error?: string; route?: string; whatsapp_url?: string; success_message?: string; push_capability_token?: string };
+type ApiErrorPayload = { issues?: { message: string }[]; error?: string; route?: string; whatsapp_url?: string; success_message?: string; push_capability_token?: string; sms_preview?: SmsPreview };
 
 function errorText(status: number, d: ApiErrorPayload | null, t: (key: StorefrontMessageKey) => string): string {
   if (status === 429) return t('tooManyAttempts');
@@ -111,6 +112,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const [idempotencyKey, setIdempotencyKey] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
+  const [smsCopied, setSmsCopied] = useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [waitlistDone, setWaitlistDone] = useState(false);
   const [waitlistPushCapability, setWaitlistPushCapability] = useState<string | null>(null);
@@ -572,6 +574,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           route,
+          language: storefrontLanguage,
           idempotency_key: requestKey,
           ...(form.name.trim() ? { customer_name: form.name.trim() } : {}),
           ...(phone ? { customer_phone: phone } : {}),
@@ -596,7 +599,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         if (!data?.whatsapp_url) return setError(t('whatsappLinkFailed'));
         setDone({ route: 'whatsapp', url: data.whatsapp_url, message: t('inquirySavedWhatsapp'), pushCapabilityToken: data.push_capability_token });
       } else {
-        setDone({ route, message: route === 'reserve' ? t('appointmentSavedDetails') : t('inquirySent'), pushCapabilityToken: data?.push_capability_token });
+        setDone({ route, message: route === 'reserve' ? t('appointmentSavedDetails') : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, smsPreview: route === 'reserve' ? data?.sms_preview : undefined });
       }
     } catch {
       setError(t('networkError'));
@@ -919,6 +922,16 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             <p ref={successRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true" className="mb-4 text-lg font-medium focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
               {done.message}
             </p>
+            {done.route === 'reserve' && done.smsPreview && <div className="mx-auto mt-4 max-w-md rounded-xl border border-primary/20 bg-primary/5 p-3 text-start">
+              <p className="font-semibold">{t('smsPreviewTitle')}</p>
+              <textarea readOnly aria-label={t('smsPreviewTitle')} value={done.smsPreview.message} rows={4} dir="auto" className="mt-2 w-full rounded-lg border border-ink/15 bg-white p-3 text-sm leading-6" />
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <button type="button" onClick={() => { void navigator.clipboard.writeText(done.smsPreview!.message).then(() => setSmsCopied(true)); }} className="min-h-10 rounded-full bg-primary/10 px-4 text-sm font-semibold text-primary">{smsCopied ? t('smsPreviewCopied') : t('smsPreviewCopy')}</button>
+                <a href={done.smsPreview.management_url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-primary underline underline-offset-2">{t('smsPreviewOpenLink')}</a>
+              </div>
+              {!done.smsPreview.fits_single_unit && <p role="alert" className="mt-2 text-xs text-red-700">{t('smsPreviewLengthWarning')}</p>}
+              <p className="mt-2 text-xs text-ink/60">{done.smsPreview.encoding} · {done.smsPreview.billable_units} SMS</p>
+            </div>}
             {done.route === 'whatsapp' && <a href={done.url} onClick={() => dlg.current?.close()} aria-label={t('pushWhatsAppAria')} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#168A52]/10 px-5 py-2 font-medium text-[#168A52] transition hover:bg-[#168A52]/10">{t('pushWhatsAppSend')}</a>}
             {done.pushCapabilityToken && pushPublicKey && (
               <div className="mx-auto mt-4 max-w-md rounded-xl border border-primary/20 bg-primary/5 p-3 text-start">

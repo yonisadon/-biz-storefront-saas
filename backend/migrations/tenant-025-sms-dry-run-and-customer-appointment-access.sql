@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS public.sms_outbox (
   language text NOT NULL CHECK (language IN ('he', 'en', 'ru')),
   recipient_phone_encrypted text,
   message_text text NOT NULL,
+  management_url text,
   encoding text NOT NULL CHECK (encoding IN ('GSM-7', 'UCS-2')),
   billable_units integer NOT NULL CHECK (billable_units >= 1),
   fits_single_unit boolean NOT NULL,

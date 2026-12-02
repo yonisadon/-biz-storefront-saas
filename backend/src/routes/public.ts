@@ -15,6 +15,8 @@ import { hashPushCapability, isSupportedPushEndpoint, type BrowserPushSubscripti
 import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability, savePushSubscription } from '../pushService';
 import { publicWaitlistRoutes } from './waitlist';
 import { customerLeadSearchTokens, encryptCustomerPii } from '../customerPiiCrypto';
+import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
+import { buildAppointmentSms } from '../smsTemplates';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -644,9 +646,21 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               const duplicatePushToken = duplicateAppointment?.status === 'reserved'
                 ? await issuePushCapability(db, req.tenantId, 'appointment', duplicateAppointment.id)
                 : null;
+              const duplicateSms = duplicateAppointment?.status === 'reserved'
+                ? (await db.query(
+                    "SELECT message_text, management_url, encoding, billable_units, fits_single_unit FROM sms_outbox " +
+                    "WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' ORDER BY created_at DESC LIMIT 1",
+                    [duplicateAppointment.id],
+                  )).rows[0]
+                : null;
               return {
                 lead_id: existing.id, route: body.route, status: existing.status,
                 ...(duplicatePushToken ? { push_capability_token: duplicatePushToken } : {}),
+                ...(duplicateSms ? { sms_preview: {
+                  message: duplicateSms.message_text, management_url: duplicateSms.management_url,
+                  encoding: duplicateSms.encoding, billable_units: Number(duplicateSms.billable_units),
+                  fits_single_unit: duplicateSms.fits_single_unit === true,
+                } } : {}),
                 estimated_total_agorot: existing.estimated_total_agorot,
                 has_quote_items: existing.metadata?.has_quote_items === true,
                 duplicate: true,
@@ -684,17 +698,17 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             try {
               const inserted = await db.query(
                 `INSERT INTO appointments
-                   (tenant_id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, idempotency_key)
+                   (tenant_id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
                  VALUES
-                   (app.current_tenant_id(), $1, $2, $3, NULL, $4,
-                    ($5::timestamp AT TIME ZONE $6),
-                    (($5::timestamp AT TIME ZONE $6) + ($7::int * interval '1 minute')),
-                    'website', 'reserved', $8::uuid)
+                   (app.current_tenant_id(), $1, $2, $3, NULL, $4, $5,
+                    ($6::timestamp AT TIME ZONE $7),
+                    (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
+                    'website', 'reserved', $9::uuid)
                  ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                  RETURNING id`,
                 [leadId, found.length === 1 ? found[0].id : null,
                  found.map((item) => item.name).join(' + '), encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', body.customer_phone),
-                 body.appointment_at, biz.timezone, serviceDurationMinutes, body.idempotency_key],
+                 body.language, body.appointment_at, biz.timezone, serviceDurationMinutes, body.idempotency_key],
               );
               if (inserted.rows[0]) {
                 appointmentId = inserted.rows[0].id as string;
@@ -717,6 +731,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
 
           let pushCapabilityToken: string | null = null;
           let pushEventId: string | null = null;
+          let smsPreview: Record<string, unknown> | null = null;
           if (appointmentId) {
             pushCapabilityToken = await issuePushCapability(db, req.tenantId, 'appointment', appointmentId);
             if (appointmentCreated) {
@@ -727,11 +742,56 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 targetId: appointmentId,
                 payload: { title: 'BTime', body: 'נקבע תור חדש', url: '/account' },
               });
+
+              // Dry-run only: persist the exact confirmation SMS and a one-time
+              // customer capability. No provider adapter or network send is called.
+              const access = createCustomerAppointmentAccessToken();
+              const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/biz/${biz.slug}/appointment/${access.token}`;
+              const profile = biz.config?.business_profile ?? {};
+              const address = profile.show_address
+                ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
+                : '';
+              const datePart = body.appointment_at!.slice(8, 10) + '/' + body.appointment_at!.slice(5, 7) + '/' + body.appointment_at!.slice(0, 4);
+              const sms = buildAppointmentSms('appointment_confirmation', {
+                language: body.language,
+                businessName: biz.name,
+                serviceName: found.map((item) => item.name).join(' + '),
+                localDate: datePart,
+                localTime: body.appointment_at!.slice(11, 16),
+                address,
+                managementUrl,
+              });
+              await db.query(
+                `INSERT INTO customer_appointment_access
+                   (tenant_id, appointment_id, token_hash, language, expires_at)
+                 SELECT app.current_tenant_id(), $1, $2, $3, a.end_at
+                   FROM appointments a WHERE a.id = $1
+                 ON CONFLICT (tenant_id, appointment_id) DO UPDATE
+                   SET token_hash = EXCLUDED.token_hash, language = EXCLUDED.language,
+                       expires_at = EXCLUDED.expires_at, revoked_at = NULL`,
+                [appointmentId, access.tokenHash, body.language],
+              );
+              await db.query(
+                `INSERT INTO sms_outbox
+                   (tenant_id, appointment_id, event_type, language, recipient_phone_encrypted,
+                    message_text, management_url, encoding, billable_units, fits_single_unit, status)
+                 VALUES (app.current_tenant_id(), $1, 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
+                [appointmentId, body.language,
+                  encryptCustomerPii(req.tenantId, 'sms_outbox', 'recipient_phone', body.customer_phone),
+                  sms.text, managementUrl, sms.length.encoding, sms.length.units,
+                  sms.length.fitsSingleUnit, sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
+              );
+              smsPreview = {
+                message: sms.text, management_url: managementUrl,
+                encoding: sms.length.encoding, billable_units: sms.length.units,
+                fits_single_unit: sms.length.fitsSingleUnit, omitted_fields: sms.omitted,
+              };
             }
           }
 
           const out: Record<string, unknown> = {
             ...(pushCapabilityToken ? { push_capability_token: pushCapabilityToken } : {}),
+            ...(smsPreview ? { sms_preview: smsPreview } : {}),
             ...(pushEventId ? { push_event_id: pushEventId } : {}),
             ...(leadId ? { lead_id: leadId, status } : {}),
             route: body.route,
@@ -741,7 +801,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           };
 
           if (body.route === 'reserve') {
-            out.success_message = 'התור נקבע ונשמר ביומן העסק בהצלחה. לשינוי או לביטול יש לפנות ישירות לעסק; לא ניתן לבטל דרך האתר.';
+            out.success_message = 'התור נקבע ונשמר ביומן העסק בהצלחה.';
           } else if (body.route === 'site') {
             out.success_message = 'הפנייה נשלחה בהצלחה, נחזור אליך בהקדם.';
           } else {
