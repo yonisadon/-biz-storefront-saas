@@ -44,7 +44,7 @@ test('shared outbox encrypts SMS data and stores its segment decision', async ()
   assert.equal(decryptCommunicationPii('tenant-a', 'management_url', values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
 });
 
-test('SMS over one segment is blocked and WhatsApp has no SMS segment metadata', async () => {
+test('SMS over one segment remains a multi-unit dry run and WhatsApp has no SMS segment metadata', async () => {
   process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
   const sms = fakeDb();
   await writeDryRunCommunication(sms.db, 'tenant-a', {
@@ -52,7 +52,9 @@ test('SMS over one segment is blocked and WhatsApp has no SMS segment metadata',
     language: 'en', recipientPhone: '+972501234567', messageText: 'x'.repeat(71),
     smsLength: { encoding: 'UCS-2', units: 2, singleUnitLimit: 70, fitsSingleUnit: false },
   });
-  assert.equal(sms.calls[1].values[10], 'blocked_length');
+  assert.equal(sms.calls[1].values[8], 2);
+  assert.equal(sms.calls[1].values[9], false);
+  assert.equal(sms.calls[1].values[10], 'dry_run');
 
   const whatsapp = fakeDb();
   await writeDryRunCommunication(whatsapp.db, 'tenant-a', {

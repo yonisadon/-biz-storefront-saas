@@ -10,7 +10,7 @@ import { cleanupDeletedAppointmentPushTargets, dispatchPushEventAfterCommit, enq
 import { decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { writeDryRunCommunication } from '../communicationOutbox';
+import { isSmsChannelEnabled, writeDryRunCommunication } from '../communicationOutbox';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -155,7 +155,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
            SELECT app.current_tenant_id(), $1, $2, $3, end_at FROM appointments WHERE id = $1`,
           [appointment.id, access.tokenHash, customerLanguage],
         );
-        await writeDryRunCommunication(db, req.tenantId, {
+        if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunication(db, req.tenantId, {
           channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
           language: customerLanguage, recipientPhone: input.customer_phone,
           messageText: sms.text, managementUrl, smsLength: sms.length,
@@ -219,7 +219,7 @@ const { customer_phone_encrypted, ...safeAppointment } = appointment;
                 language: current.customer_language ?? 'he', businessName: biz.name,
                 localDate: local.slice(8, 10) + '/' + local.slice(5, 7), localTime: local.slice(11, 16),
               });
-              await writeDryRunCommunication(db, req.tenantId, {
+              if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunication(db, req.tenantId, {
                 channel: 'sms', appointmentId: id, eventType: 'appointment_cancelled',
                 language: current.customer_language ?? 'he', recipientPhone: phone,
                 messageText: sms.text, smsLength: sms.length,
@@ -332,7 +332,7 @@ const { customer_phone_encrypted, ...safeAppointment } = appointment;
               language: current.customer_language ?? 'he', businessName: biz.name,
               localDate: startAt.slice(8, 10) + '/' + startAt.slice(5, 7), localTime: startAt.slice(11, 16),
             });
-            await writeDryRunCommunication(db, req.tenantId, {
+            if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunication(db, req.tenantId, {
               channel: 'sms', appointmentId: id, eventType: smsEvent,
               language: current.customer_language ?? 'he', recipientPhone: phone,
               messageText: sms.text, smsLength: sms.length,

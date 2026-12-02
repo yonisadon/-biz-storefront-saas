@@ -67,7 +67,6 @@ export async function writeDryRunCommunication(
   }
 
   if (input.channel === 'sms') {
-    if (!(await isSmsChannelEnabled(tenantId))) return;
     const preference = await db.query(
       `SELECT appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled
          FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()`,

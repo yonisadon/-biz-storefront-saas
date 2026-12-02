@@ -1009,7 +1009,7 @@ smsPreview = {
           localDate: date, localTime: input.start_at.slice(11, 16),
         });
         const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
-        if (phone) {
+        if (phone && await isSmsChannelEnabled(req.tenantId)) {
           await writeDryRunCommunication(db, req.tenantId, {
               channel: 'sms', appointmentId: current.id, eventType: 'appointment_updated',
               language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
