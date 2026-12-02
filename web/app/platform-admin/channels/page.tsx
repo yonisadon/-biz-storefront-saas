@@ -175,12 +175,15 @@ export default function ChannelEntitlementsPage() {
     const blocked = item?.blocked_count ?? 0;
     const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
     const planEnabled = channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled;
+    const consumed = channel === 'sms' ? (current?.provider_billed_units ?? 0) : (current?.provider_delivered_count ?? 0);
+    const remaining = limit == null ? null : Math.max(0, limit - consumed);
     return (
-      <div className="mt-3 grid gap-2 text-xs sm:grid-cols-3">
+      <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות Dry Run</span><strong>{previews}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו בגלל אורך</span><strong>{blocked}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מכסה בחבילה</span><strong>{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
-        {channel === 'sms' && <p className="text-slate-500 sm:col-span-3">יחידות SMS בתצוגה: {item?.preview_sms_units ?? 0}. זהו אומדן תצוגה בלבד, לא שליחה או חיוב בפועל.</p>}
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מכסה חודשית בחבילה</span><strong>{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">{channel === 'sms' ? 'יחידות שחויבו בפועל' : 'הודעות שנמסרו בפועל'}</span><strong>{consumed.toLocaleString('he-IL')} · יתרה: {planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
+        {channel === 'sms' && <p className="text-slate-500 sm:col-span-2">יחידות SMS בתצוגה: {item?.preview_sms_units ?? 0}. זהו אומדן תצוגה בלבד, לא שליחה או חיוב בפועל.</p>}
       </div>
     );
   }
