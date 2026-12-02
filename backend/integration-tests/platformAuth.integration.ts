@@ -28,6 +28,8 @@ test('platform account lifecycle and independent marketing consents', async () =
   process.env.GOOGLE_OAUTH_REDIRECT_URI = 'http://localhost:3000/api/google-calendar/callback';
   process.env.GOOGLE_OAUTH_STATE_SECRET = 'f'.repeat(64);
   process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'e'.repeat(64);
+  process.env.CUSTOMER_PII_ENCRYPTION_KEY = 'b'.repeat(64);
+  process.env.CUSTOMER_PII_SEARCH_HMAC_KEY = 'c'.repeat(64);
 
   const sentEmails: Array<{ to: Array<{ email: string }>; subject: string; htmlContent: string }> = [];
   const originalFetch = globalThis.fetch;
@@ -398,6 +400,76 @@ test('platform account lifecycle and independent marketing consents', async () =
           "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_status_check'",
         );
         assert.match(crmConstraint.rows[0].definition, /customer_cancelled/);
+
+        // Customer cancellation must update only the CRM inquiry linked to this appointment.
+        const { encryptCustomerPii } = await import('../src/customerPiiCrypto');
+        const linkedLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
+          [provisioned.id],
+        );
+        const unrelatedLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
+          [provisioned.id],
+        );
+        await tenantDb.query(
+          "INSERT INTO public.lead_notes (tenant_id, lead_id, body) VALUES ($1, $2, 'Seller note must survive customer cancellation')",
+          [provisioned.id, linkedLead.rows[0].id],
+        );
+        const customerToken = randomBytes(12).toString('base64url');
+        const customerTokenHash = createHash('sha256').update(customerToken, 'utf8').digest('hex');
+        const customerStart = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+        const customerEnd = new Date(customerStart.getTime() + 30 * 60 * 1000);
+        const customerAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, lead_id, service_name, customer_phone, customer_phone_encrypted,
+              customer_language, start_at, end_at, source, status)
+           VALUES ($1, $2, 'Customer cancellation integration service', NULL, $3,
+                   'he', $4, $5, 'website', 'reserved')
+           RETURNING id`,
+          [provisioned.id, linkedLead.rows[0].id,
+            encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            customerStart, customerEnd],
+        );
+        await tenantDb.query(
+          `INSERT INTO public.customer_appointment_access
+             (tenant_id, appointment_id, token_hash, language, expires_at)
+           VALUES ($1, $2, $3, 'he', $4)`,
+          [provisioned.id, customerAppointment.rows[0].id, customerTokenHash, customerEnd],
+        );
+        const customerCancellation = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}/cancel`,
+        });
+        assert.equal(customerCancellation.statusCode, 200, customerCancellation.body);
+        const linkedLeadAfterCancel = await tenantDb.query(
+          'SELECT status FROM public.leads WHERE id = $1',
+          [linkedLead.rows[0].id],
+        );
+        assert.equal(linkedLeadAfterCancel.rows[0].status, 'customer_cancelled');
+        const preservedNotes = await tenantDb.query(
+          'SELECT body FROM public.lead_notes WHERE lead_id = $1',
+          [linkedLead.rows[0].id],
+        );
+        assert.equal(preservedNotes.rowCount, 1, 'customer cancellation must preserve seller notes');
+        const unrelatedLeadAfterCancel = await tenantDb.query(
+          'SELECT status FROM public.leads WHERE id = $1',
+          [unrelatedLead.rows[0].id],
+        );
+        assert.equal(unrelatedLeadAfterCancel.rows[0].status, 'pending_approval',
+          'customer cancellation must not change unrelated CRM inquiries');
+        const cancelledAccess = await tenantDb.query(
+          'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
+          [customerAppointment.rows[0].id],
+        );
+        assert.ok(cancelledAccess.rows[0].revoked_at, 'customer appointment link must be revoked after cancellation');
+        const cancellationLedger = await tenantDb.query(
+          "SELECT channel, message_text FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_cancelled'",
+          [customerAppointment.rows[0].id],
+        );
+        assert.equal(cancellationLedger.rowCount, 1);
+        assert.equal(cancellationLedger.rows[0].channel, 'sms');
+        assert.ok(String(cancellationLedger.rows[0].message_text).startsWith('btime-pii:v1:'),
+          'communication content containing appointment details must be encrypted at rest');
 
         const pushConfig = await app.inject({ method: 'GET', url: `/api/biz/${provisioned.slug}/push/config` });
         assert.equal(pushConfig.statusCode, 200);
