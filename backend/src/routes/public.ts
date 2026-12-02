@@ -14,7 +14,7 @@ import { processGoogleCalendarJobs } from '../googleCalendarService';
 import { hashPushCapability, isSupportedPushEndpoint, type BrowserPushSubscription } from '../pushCrypto';
 import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability, savePushSubscription } from '../pushService';
 import { publicWaitlistRoutes } from './waitlist';
-import { customerLeadSearchTokens, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
+import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
 
@@ -657,7 +657,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 lead_id: existing.id, route: body.route, status: existing.status,
                 ...(duplicatePushToken ? { push_capability_token: duplicatePushToken } : {}),
                 ...(duplicateSms ? { sms_preview: {
-                  message: duplicateSms.message_text, management_url: duplicateSms.management_url,
+                  message: decryptCommunicationPii(req.tenantId, 'message_text', duplicateSms.message_text), management_url: decryptCommunicationPii(req.tenantId, 'management_url', duplicateSms.management_url),
                   encoding: duplicateSms.encoding, billable_units: Number(duplicateSms.billable_units),
                   fits_single_unit: duplicateSms.fits_single_unit === true,
                 } } : {}),
@@ -727,7 +727,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                   [appointmentId],
                 )).rows[0];
                 if (savedSms) existingSmsPreview = {
-                  message: savedSms.message_text, management_url: savedSms.management_url,
+                  message: decryptCommunicationPii(req.tenantId, 'message_text', savedSms.message_text), management_url: decryptCommunicationPii(req.tenantId, 'management_url', savedSms.management_url),
                   encoding: savedSms.encoding, billable_units: Number(savedSms.billable_units),
                   fits_single_unit: savedSms.fits_single_unit === true,
                 };
@@ -789,7 +789,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                  VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_confirmation', $2, $3, $4, $5, $6, $7, $8, $9)`,
                 [appointmentId, body.language,
                   encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', body.customer_phone),
-                  sms.text, managementUrl, sms.length.encoding, sms.length.units,
+                  encryptCustomerPii(req.tenantId, 'communication_outbox', 'message_text', sms.text), encryptCustomerPii(req.tenantId, 'communication_outbox', 'management_url', managementUrl), sms.length.encoding, sms.length.units,
                   sms.length.fitsSingleUnit, sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
               );
               smsPreview = {
@@ -923,7 +923,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 message_text, encoding, billable_units, fits_single_unit, status)
              VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_cancelled', $2, $3, $4, $5, $6, $7, $8)`,
             [current.id, current.language, encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', phone),
-              sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+              encryptCustomerPii(req.tenantId, 'communication_outbox', 'message_text', sms.text), sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
               sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
           );
         }
@@ -999,7 +999,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 message_text, encoding, billable_units, fits_single_unit, status)
              VALUES (app.current_tenant_id(), $1, 'sms', 'appointment_updated', $2, $3, $4, $5, $6, $7, $8)`,
             [current.id, current.language, encryptCustomerPii(req.tenantId, 'communication_outbox', 'recipient_phone', phone),
-              sms.text, sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
+              encryptCustomerPii(req.tenantId, 'communication_outbox', 'message_text', sms.text), sms.length.encoding, sms.length.units, sms.length.fitsSingleUnit,
               sms.length.fitsSingleUnit ? 'dry_run' : 'blocked_length'],
           );
         }
