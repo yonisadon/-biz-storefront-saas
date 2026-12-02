@@ -301,7 +301,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
 
         const customerLanguage = entry.customer_language ?? 'he';
         const access = createCustomerAppointmentAccessToken();
-        const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/t/${business.slug}/${access.token}`;
+                const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${business.slug}/${access.token}`;
         const profile = business.config?.business_profile ?? {};
         const address = profile.show_address
           ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
