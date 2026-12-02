@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { fmtDate, ils, toLocalPhone, waLink } from '@/lib/format';
-import { LEAD_STATUSES } from '@/lib/labels';
+import { EDITABLE_LEAD_STATUSES, LEAD_STATUSES } from '@/lib/labels';
 import { mcallWithTimeout } from '@/lib/manageApi';
 import type { Lead, LeadStatus, LeadsResponse } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
@@ -143,7 +143,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
             onChange={(e) => { const v = e.target.value as LeadStatus | ''; setFilter(v); setSelectedIds(new Set()); load(v, 0, search); }}
             className="rounded-lg border border-gray-300 bg-white px-2 py-1.5">
             <option value="">{t('all')}</option>
-            {LEAD_STATUSES.map((s) => <option key={s} value={s}>{({ pending_approval: t('statusPendingApproval'), whatsapp_initiated: t('statusWhatsappOpened'), approved: t('statusApproved'), completed: t('statusCompleted'), rejected: t('statusRejected'), cancelled: t('statusCanceled') } as Record<LeadStatus, string>)[s]}</option>)}
+            {LEAD_STATUSES.map((s) => <option key={s} value={s}>{({ pending_approval: t('statusPendingApproval'), whatsapp_initiated: t('statusWhatsappOpened'), approved: t('statusApproved'), completed: t('statusCompleted'), rejected: t('statusRejected'), cancelled: t('statusCanceled'), customer_cancelled: t('statusCustomerCancelled') } as Record<LeadStatus, string>)[s]}</option>)}
           </select>
         </label>
         <span className="text-sm text-gray-500">{data.total} {t('inquiriesCount')}</span>
@@ -187,7 +187,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
             <button type="button" onClick={() => deleteLead(l.id)} className="mt-3 min-h-10 rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-700">{t('deleteLead')}</button>
             <label className="mt-4 block text-sm font-semibold text-gray-700">{t('treatmentStatus')}
               <select value={l.status} aria-label={`${t('leadStatusFor')} ${l.customer_name || t('continueOnWhatsapp')}`} onChange={(e) => changeStatus(l.id, e.target.value as LeadStatus)} className="mt-1 min-h-11 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-base">
-                {LEAD_STATUSES.map((s) => <option key={s} value={s}>{statusLabels[s]}</option>)}
+                {EDITABLE_LEAD_STATUSES.map((s) => <option key={s} value={s}>{statusLabels[s]}</option>)}
               </select>
             </label>
           </li>
