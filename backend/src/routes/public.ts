@@ -956,11 +956,17 @@ smsPreview = {
         const serviceItems = linkedItems.length ? linkedItems : current.service_id ? [{ product_id: current.service_id, quantity: 1 }] : [];
         if (!serviceItems.length) throw new HttpError(409, 'appointment_reschedule_unavailable');
         const activeServices = await db.query(
-          "SELECT id, kind FROM products WHERE is_active = true AND id = ANY($1::uuid[])",
+          "SELECT id, kind, booking_mode, requires_appointment FROM products WHERE is_active = true AND id = ANY($1::uuid[])",
           [serviceItems.map((item: { product_id: string }) => item.product_id)],
         );
-        if (activeServices.rows.length !== serviceItems.length || activeServices.rows.some((item: { kind: string }) => item.kind !== 'service')) {
+        if (activeServices.rows.length !== serviceItems.length || activeServices.rows.some((item: { kind: string; booking_mode: string | null; requires_appointment: boolean }) =>
+          item.kind !== 'service' || (item.booking_mode ?? (item.requires_appointment ? 'free_datetime' : 'none')) === 'none')) {
           throw new HttpError(409, 'appointment_service_unavailable');
+        }
+        const legacyCalendar = !current.config?.contact_options && activeServices.rows.some((item: { booking_mode: string | null; requires_appointment: boolean }) =>
+          (item.booking_mode ?? (item.requires_appointment ? 'free_datetime' : 'none')) !== 'none');
+        if (!resolveContactOptions(current.config, legacyCalendar).services.calendar_enabled) {
+          throw new HttpError(403, 'calendar_booking_disabled');
         }
         const duration = Math.round((new Date(current.end_at).getTime() - new Date(current.start_at).getTime()) / 60_000);
         const selectionError = validateAppointmentSelection({
