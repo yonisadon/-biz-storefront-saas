@@ -36,6 +36,15 @@ export async function writeDryRunCommunication(
     throw new Error('whatsapp_must_not_use_sms_length_metadata');
   }
 
+  if (input.channel === 'sms') {
+    const preference = await db.query(
+      `SELECT appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled
+         FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()`,
+    );
+    const settings = preference.rows[0];
+    if (settings && settings[input.eventType] === false) return;
+  }
+
   const smsLength = input.channel === 'sms' ? input.smsLength! : null;
   const status = smsLength && !smsLength.fitsSingleUnit ? 'blocked_length' : 'dry_run';
   await db.query(
