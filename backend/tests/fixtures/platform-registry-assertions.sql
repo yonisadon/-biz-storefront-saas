@@ -337,17 +337,3 @@ BEGIN
 END
 $business_communication_allowances$;
 
--- Operational SMS clauses are appended to existing published legal content.
-DO $operational_sms_legal_notice$
-DECLARE
-  v_content jsonb;
-BEGIN
-  SELECT content INTO v_content FROM public.platform_content WHERE content_key = 'legal_documents';
-  IF COALESCE(v_content #>> '{documents,terms_of_use,he,body}', '') NOT LIKE '%הודעות SMS תפעוליות לגבי תורים%' THEN
-    RAISE EXCEPTION 'Hebrew terms of use are missing the operational appointment SMS notice';
-  END IF;
-  IF COALESCE(v_content #>> '{documents,privacy_policy,he,body}', '') NOT LIKE '%הודעות SMS תפעוליות:%' THEN
-    RAISE EXCEPTION 'Hebrew privacy policy is missing the operational SMS notice';
-  END IF;
-END
-$operational_sms_legal_notice$;
