@@ -15,4 +15,6 @@ ALTER TABLE public.appointments
 ALTER TABLE public.waitlist_entries
   DROP COLUMN IF EXISTS customer_language;
 
+DELETE FROM public.tenant_schema_migrations WHERE version = 'tenant-025-sms-dry-run-and-customer-appointment-access.sql';
+
 COMMIT;
