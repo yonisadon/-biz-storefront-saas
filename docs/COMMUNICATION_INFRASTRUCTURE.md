@@ -108,7 +108,8 @@ PR: #124 — Draft
 ## הקמה, מחיקה ו-Rollback של עסקים
 
 - מסלולי הקמת עסק מריצים את `tenant-schema.sql` ולאחריו את שרשרת מיגרציות ה-Tenant דרך `applyTenantMigrations`.
-- לכן עסק חדש אמור לקבל את מיגרציות 025 ו-026 באופן אוטומטי לפני הפעלתו.
+- לכן עסק חדש אמור לקבל את מיגרציות 025, 026 ו-027 באופן אוטומטי לפני הפעלתו.
+- עסק קיים חייב לקבל את מיגרציות ה-Tenant החסרות דרך תהליך המיגרציה המבוקר לפני פריסת קוד שמשתמש בהן. בפרט, אין לפרוס את קוד העדפות ה-SMS לפני שמיגרציה 027 הוחלה בהצלחה בכל Tenant קיים; אחרת קריאה לטבלת `customer_sms_settings` תיכשל. לא מריצים את התהליך ב-Production ללא גיבוי ואישור מפורש.
 - מחיקת עסק ממשיכה למחוק את מסד ה-Tenant שלו ואת משאבי ה-Registry לפי מנגנון מחיקת העסקים הקיים. אין שירות תקשורת חיצוני או חשבון ספק לכל עסק בשלב זה.
 - בדיקות provisioning/deletion הקיימות יורחבו כדי לוודא שטבלת התקשורת, סטטוס CRM החדש וה-RLS קיימים בעסק חדש ושמחיקת העסק אינה משאירה DB/רשומות orphan.
 - מיגרציות ה-Tenant נשמרות ב-ledger ואינן מתבטלות על ידי מחיקת קובץ SQL מה-repository. ביטול עתידי מחייב מיגרציית rollback מפורשת או שחזור DB. אין למחוק טבלאות ידנית מתוך מסדי עסקים פעילים.
@@ -160,10 +161,11 @@ PR: #124 — Draft
 
 1. להחזיר קודם את קוד האפליקציה לגרסה שאינה משתמשת בתשתית החדשה.
 2. לוודא שלא הופעלה שליחה אמיתית ושאין צורך לשמור את נתוני ה-Dry Run.
-3. בכל DB של Tenant שהוחלה עליו מיגרציה 026, להריץ את `database-migrations/rollback/tenant-026-communication-outbox.sql`.
-4. לאחר מכן להריץ `database-migrations/rollback/tenant-025-customer-appointment-access.sql`.
-5. הסקריפטים מסירים גם את רישומי מיגרציות 025/026 מ-`tenant_schema_migrations`, כדי לאפשר החלה מחדש אם התשתית תוחזר בעתיד.
-6. לוודא שטבלאות `communication_outbox`, `sms_outbox` ו-`customer_appointment_access` הוסרו, עמודות השפה הזמניות הוסרו, וסטטוס CRM חזר לערכים המקוריים.
+3. בכל DB של Tenant שהוחלה עליו מיגרציה 027, להריץ תחילה את `database-migrations/rollback/tenant-027-customer-sms-settings.sql`.
+4. לאחר מכן, בכל DB שהוחלה עליו מיגרציה 026, להריץ את `database-migrations/rollback/tenant-026-communication-outbox.sql`.
+5. לבסוף להריץ את `database-migrations/rollback/tenant-025-customer-appointment-access.sql`.
+6. הסקריפטים מסירים גם את רישומי מיגרציות 025/026/027 מ-`tenant_schema_migrations`, כדי לאפשר החלה מחדש אם התשתית תוחזר בעתיד.
+7. לוודא שטבלאות `customer_sms_settings`, `communication_outbox`, `sms_outbox` ו-`customer_appointment_access` הוסרו, עמודות השפה הזמניות הוסרו, וסטטוס CRM חזר לערכים המקוריים.
 
 ה-Rollback ממיר פניות `customer_cancelled` ל-`cancelled` כדי לשמור את הפנייה במסגרת סטטוסי ה-CRM הישנים, ומוחק את נתוני ה-Outbox הזמניים. הוא מיועד למצב Dry Run בלבד. אם בעתיד יופעל ספק אמיתי או יצטבר מידע עסקי שיש לשמור, נדרש תהליך ייצוא/ארכוב והסרה חדש ולא להשתמש בסקריפטים האלה כפי שהם.
 
@@ -179,7 +181,8 @@ PR: #124 — Draft
 - עסק חדש במסלול בעלים ובעסק שנוצר על ידי סופר-אדמין מקבל את כל הסכימה.
 - מחיקה מלאה של עסק ו-Rollback בכשל provisioning אינם משאירים נתוני Tenant/Registry orphan.
 - בדיקות CI למיגרציות, idempotence, RLS, build ו-unit tests.
-- בוצעו בהצלחה ב-CI ב-2026-12-02: Backend build/tests, Web build/lint, CRM PostgreSQL integration, Platform registry migration smoke test ו-Business provisioning/deletion כולל rollback מלא על Tenant זמני.
+- בבדיקת CI קודמת ב-2026-12-02 עברו Backend build/tests, Web build/lint, CRM PostgreSQL integration, Platform registry migration smoke test ו-Business provisioning/deletion כולל rollback מלא על Tenant זמני.
+- ההרחבות האחרונות (העדפות SMS, מכסות עסקיות ועדכוני התיעוד/בדיקות) עדיין ממתינות לריצת CI על ה-HEAD הנוכחי; אין להסיק מהבדיקה הקודמת שהן עברו.
 - אין בקשות רשת לספק SMS או WhatsApp ואין שליחה אמיתית.
 
 ## מצב נוכחי ופעולות שלא בוצעו
