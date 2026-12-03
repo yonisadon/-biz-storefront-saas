@@ -12,11 +12,11 @@ const phoneOrNull = z.string().max(40).nullable().transform((v, ctx) => {
   return n;
 });
 
-const phoneOptional = z.string().max(40).optional().transform((v, ctx) => {
+const phoneOptional = z.string().max(40).optional().transform((v) => {
   if (v === undefined || v.trim() === '') return undefined;
-  const n = normalizeILPhone(v);
-  if (!n) { ctx.addIssue({ code: 'custom', message: 'invalid_il_phone' }); return z.NEVER; }
-  return n;
+  // A malformed optional phone must not prevent a customer appointment from being saved.
+  // Invalid values are discarded; the SMS path is skipped because no normalized number remains.
+  return normalizeILPhone(v) ?? undefined;
 });
 
 export const LeadInput = z.object({
