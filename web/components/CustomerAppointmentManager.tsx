@@ -99,7 +99,8 @@ export default function CustomerAppointmentManager({ apiBase, token }: { apiBase
         const data = await response.json().catch(() => null) as Appointment | null;
         if (!response.ok || !data || !('business_name' in data)) throw new Error('unavailable');
         if (!active) return;
-        const savedLanguage = window.localStorage.getItem('btime-customer-language:' + data.business_slug);
+        let savedLanguage: string | null = null;
+        try { savedLanguage = window.localStorage.getItem('btime-customer-language:' + data.business_slug); } catch {}
         setLanguage(savedLanguage === 'en' || savedLanguage === 'ru' || savedLanguage === 'he' ? savedLanguage : data.language);
         setAppointment(data);
         setMonth(data.start_at.slice(0, 7));
@@ -187,7 +188,7 @@ export default function CustomerAppointmentManager({ apiBase, token }: { apiBase
         <h1 className="mt-2 text-2xl font-bold">{t.title}</h1>
         <div className="mt-3 flex flex-wrap items-center gap-2" aria-label={t.chooseLanguage}>
           <span className="text-xs text-ink/60">{t.chooseLanguage}:</span>
-          {(['he', 'en', 'ru'] as const).map((code) => <button key={code} type="button" aria-pressed={language === code} onClick={() => { setLanguage(code); if (appointment?.business_slug) window.localStorage.setItem('btime-customer-language:' + appointment.business_slug, code); }} className={'min-h-9 rounded-full px-3 text-xs font-semibold ' + (language === code ? 'bg-primary text-white' : 'border border-ink/15 bg-white')}>{code === 'he' ? 'עברית' : code === 'en' ? 'English' : 'Русский'}</button>)}
+          {(['he', 'en', 'ru'] as const).map((code) => <button key={code} type="button" aria-pressed={language === code} onClick={() => { setLanguage(code); try { if (appointment?.business_slug) window.localStorage.setItem('btime-customer-language:' + appointment.business_slug, code); } catch {} }} className={'min-h-9 rounded-full px-3 text-xs font-semibold ' + (language === code ? 'bg-primary text-white' : 'border border-ink/15 bg-white')}>{code === 'he' ? 'עברית' : code === 'en' ? 'English' : 'Русский'}</button>)}
         </div>
         {loading && <p role="status" className="mt-5 text-sm text-ink/70">{t.loading}</p>}
         {!loading && error && !appointment && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error === 'unavailable' ? t.unavailable : error === 'conflict' ? t.conflict : t.error}</p>}
