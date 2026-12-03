@@ -246,17 +246,17 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           </div>
         </header>
 
-        <details className="group mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
-          <summary className="cursor-pointer list-none text-sm font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"><span className="group-open:hidden">{t('readMore')}</span><span className="hidden group-open:inline">{t('readLess')}</span> · {t('publicVsManagement')}</summary>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <details className="group min-w-0 flex-1 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
+            <summary className="cursor-pointer list-none text-sm font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"><span className="group-open:hidden">{t('readMore')}</span><span className="hidden group-open:inline">{t('readLess')}</span> · {t('publicVsManagement')}</summary>
+            <div className="mt-3 min-w-0">
               <p className="text-sm leading-6 text-ink/65">{t('publicVsManagementDescription')}</p>
               <input aria-label={t('copyCustomerSite')} readOnly value={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} onFocus={(event) => event.currentTarget.select()} className="mt-2 min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink" dir="ltr" />
             </div>
-            <button type="button" onClick={copyCustomerLink} className="rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('copyCustomerSite')}</button>
-          </div>
-          {customerLinkFeedback && <p role="status" className="mt-2 text-sm text-ink/70">{customerLinkFeedback}</p>}
-        </details>
+          </details>
+          <button type="button" onClick={copyCustomerLink} className="min-h-11 rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('copyCustomerSite')}</button>
+        </div>
+        {customerLinkFeedback && <p role="status" className="mt-2 text-sm text-ink/70">{customerLinkFeedback}</p>}details>
         {claimState === 'claimable' && <section className="mt-4 rounded-2xl border border-ink/15 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
