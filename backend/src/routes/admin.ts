@@ -426,15 +426,13 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                   AND app.is_tenant_subscription_accessible(b.id) AS whatsapp_enabled,
                 COALESCE(s.plan_code, 'standard') AS plan_code,
                 app.is_tenant_subscription_accessible(b.id) AS communication_accessible,
-                (GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
-                                               WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
-                          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
-                                       WHERE a.tenant_id = b.id AND a.channel = 'sms'
-                                         AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) > 0) AS sms_plan_enabled,
+                COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
+                           WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0) AS sms_base_monthly_limit,
+                COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
+                           WHERE a.tenant_id = b.id AND a.channel = 'sms'
+                             AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0) AS sms_adjustments,
                 GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
                                       WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
-                COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0) AS sms_base_monthly_limit,
-                COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a WHERE a.tenant_id = b.id AND a.channel = 'sms' AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0) AS sms_adjustments,
                          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
                                       WHERE a.tenant_id = b.id AND a.channel = 'sms'
                                         AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) AS sms_monthly_limit,
@@ -667,7 +665,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         `SELECT channel,
                 COUNT(*) FILTER (WHERE status = 'dry_run')::int AS preview_count,
                 COUNT(*) FILTER (WHERE status = 'blocked_length')::int AS blocked_count,
-                COALESCE(SUM(billable_units) FILTER (WHERE channel = 'sms' AND status = 'dry_run'), 0)::int AS preview_sms_units
+                COALESCE(SUM(billable_units) FILTER (WHERE channel = 'sms' AND status = 'dry_run'), 0)::int AS preview_sms_units,
+                COUNT(*) FILTER (WHERE status IN ('sent', 'delivered'))::int AS provider_delivered_count,
+                COALESCE(SUM(billable_units) FILTER (WHERE channel = 'sms' AND status IN ('sent', 'delivered')), 0)::int AS provider_billed_units
            FROM public.communication_outbox
           WHERE tenant_id = $1 AND created_at >= $2 AND created_at < $3
           GROUP BY channel
@@ -680,8 +680,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         timezone: 'UTC',
         mode: 'dry_run',
         provider_delivery_available: false,
-        provider_delivered_count: 0,
-        provider_billed_units: 0,
+        provider_delivered_count: Number(result.rows.reduce((sum, row) => sum + Number(row.provider_delivered_count ?? 0), 0)),
+        provider_billed_units: Number(result.rows.reduce((sum, row) => sum + Number(row.provider_billed_units ?? 0), 0)),
         channels: result.rows,
       };
     } catch (error) {
