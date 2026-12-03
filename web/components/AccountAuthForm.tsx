@@ -96,6 +96,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
       return;
     }
     setLoading(true);
+    let navigating = false;
     try {
       const response = await fetch(`/api/auth/${isRegister ? 'register' : 'login'}`, {
         method: 'POST',
@@ -149,20 +150,23 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
           if (linkResponse.ok && linkData?.management_url) {
             const managementPath = sameOriginManagementPath(linkData.management_url);
             if (!managementPath) throw new Error(t('invalidManagementLink'));
+            navigating = true;
             window.location.assign(managementPath);
             return;
           }
           if (linkData?.error === 'management_link_association_required') {
+            navigating = true;
             window.location.assign('/account?managementLinkRecovery=1');
             return;
           }
         }
+        navigating = true;
         window.location.assign('/account');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('genericError'));
     } finally {
-      setLoading(false);
+      if (!navigating) setLoading(false);
     }
   }
 
