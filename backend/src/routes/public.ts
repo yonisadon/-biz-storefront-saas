@@ -887,7 +887,8 @@ smsPreview = {
            JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
            JOIN businesses b ON b.id = a.tenant_id
           WHERE c.tenant_id = app.current_tenant_id()
-            AND c.token_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > now()
+            AND c.token_hash = $1 AND c.expires_at > now()
+            AND (c.revoked_at IS NULL OR a.status = 'cancelled')
           LIMIT 1`,
         [tokenHash],
       )).rows[0]);
