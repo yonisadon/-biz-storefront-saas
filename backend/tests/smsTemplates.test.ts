@@ -54,3 +54,11 @@ test('confirmation uses a generic greeting when the customer name is not availab
   assert.ok(result.text.startsWith('שלום,'));
   assert.doesNotMatch(result.text, /undefined|null/);
 });
+
+
+test('business-initiated appointment updates are clearly attributed to the business', () => {
+  const details = { language: 'he' as const, businessName: 'עסק לדוגמה', localDate: '04/12/2026', localTime: '17:30' };
+  const result = buildAppointmentSms('appointment_updated_by_business', details);
+  assert.match(result.text, /העסק עסק לדוגמה עדכן את מועד התור שלך/);
+  assert.match(result.text, /04\/12\/2026 בשעה 17:30/);
+});
