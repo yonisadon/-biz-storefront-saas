@@ -46,7 +46,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
   const [tab, setTab] = useState<Tab>('calendar');
   const [biz, setBiz] = useState(initialBusiness);
   const [retention, setRetention] = useState<CrmRetentionSummary | null>(null);
-  const [claimState, setClaimState] = useState<'checking' | 'claimable' | 'connected'>('checking');
+  const [claimState, setClaimState] = useState<'checking' | 'claimable' | 'connected' | 'platform_admin'>('checking');
   const [claiming, setClaiming] = useState(false);
   const [claimMessage, setClaimMessage] = useState('');
   const [claimError, setClaimError] = useState('');
@@ -106,7 +106,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
         const data = await response.json().catch(() => null);
         if (cancelled) return;
         if (response.ok && data?.user?.role === 'super_admin') {
-          setClaimState('connected');
+          setClaimState('platform_admin');
         } else if (response.ok && data?.user?.business_slug === biz.slug) {
           setClaimState('connected');
         } else {
@@ -228,14 +228,6 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
             <p className="mt-1 text-sm text-ink/65">{t('sellerManagementSubtitle')}</p>
           </div>
           <div className="flex items-center gap-2">
-            <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer"
-              aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')}
-              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 3h7v7" /><path d="M10 14 21 3" /><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" />
-              </svg>
-              <span>{t('openCustomerSite')}</span>
-            </a>
             <details className="group relative">
               <summary aria-label={t('navigation')} title={t('navigation')}
                 className="grid h-11 w-11 cursor-pointer list-none place-items-center rounded-full border border-ink/15 bg-white text-ink transition hover:bg-ink/5 [&::-webkit-details-marker]:hidden">
@@ -264,7 +256,15 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
                   </button>
                 </>}
               </div>
-            </details>
+          
+            <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer"
+              aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')}
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 3h7v7" /><path d="M10 14 21 3" /><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" />
+              </svg>
+              <span>{t('openCustomerSite')}</span>
+      </details>
           </div>
         </header>
 
