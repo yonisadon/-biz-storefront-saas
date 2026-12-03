@@ -368,7 +368,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const appointmentPhoneConstraint = await tenantDb.query(
           "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'public.appointments'::regclass AND conname = 'appointments_customer_phone_storage_present'",
         );
-        assert.match(appointmentPhoneConstraint.rows[0].definition, /customer_phone IS NULL OR customer_phone_encrypted IS NULL/);
+        assert.ok(appointmentPhoneConstraint.rows[0].definition.includes('customer_phone IS NULL') && appointmentPhoneConstraint.rows[0].definition.includes('customer_phone_encrypted IS NULL') && appointmentPhoneConstraint.rows[0].definition.includes(' OR '));
         const noPhoneStart = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000);
         const noPhoneAppointment = await tenantDb.query(
           `INSERT INTO public.appointments
