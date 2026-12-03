@@ -1,8 +1,8 @@
 # תשתית תקשורת BTime — SMS ו-WhatsApp
 
-עודכן: 2026-12-02  
-ענף: `fix/customer-sms-dry-run-booking-flow`  
-PR: #126 — Draft
+עודכן: 2026-12-03  
+ענף: `fix/customer-journey-menu-sms-localization`  
+PR: #128 — Draft
 
 ## מטרת התשתית
 
