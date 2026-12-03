@@ -246,11 +246,9 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/65" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></svg>
                   <PlatformLanguageSwitcher />
                 </div>
-                <div className="flex min-h-12 items-start gap-3 rounded-xl px-3 py-2 transition hover:bg-primary/5">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" className="mt-1 h-5 w-5 shrink-0 text-ink/65" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v11m0 0 4-4m-4 4-4-4" /><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" /></svg>
+                <div className="flex min-h-12 items-start rounded-xl px-3 py-2 transition hover:bg-primary/5">
                   <div className="min-w-0 flex-1">
-                    <PwaInstallButton label={t('installManagement')} translate={(key) => t(key as PlatformMessageKey)} compact />
-                    <p className="mt-1 text-xs leading-5 text-ink/60">{t('installManagementDescription')}</p>
+                    <PwaInstallButton label={t('installManagement')} description={t('installManagementDescription')} translate={(key) => t(key as PlatformMessageKey)} compact />
                   </div>
                 </div>
                 {claimState === 'connected_self_registered' && <button type="button" onClick={() => { setMenuOpen(false); void logout(); }} disabled={loggingOut} className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-start text-sm font-semibold text-ink transition hover:bg-red-50 disabled:opacity-50">
