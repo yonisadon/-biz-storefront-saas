@@ -308,7 +308,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
           ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
           : '';
         const sms = buildAppointmentSms('appointment_confirmation', {
-          language: customerLanguage, businessName: business.name, customerName: entry.customer_name,
+          language: customerLanguage, businessName: business.name, customerName: input.customer_name,
           serviceName: serviceNames.join(' + '), localDate: new Intl.DateTimeFormat(customerLanguage === 'he' ? 'he-IL' : customerLanguage === 'ru' ? 'ru-RU' : 'en-US', { weekday: 'long', day: '2-digit', month: '2-digit' }).format(new Date(input.start_at.slice(0, 10) + 'T12:00:00Z')),
           localTime: input.start_at.slice(11, 16), address, managementUrl,
         });
