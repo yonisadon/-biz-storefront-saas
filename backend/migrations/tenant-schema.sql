@@ -252,7 +252,7 @@ CREATE TABLE IF NOT EXISTS public.appointments (
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
   CHECK (end_at > start_at),
-  CONSTRAINT appointments_customer_phone_storage_present CHECK ((customer_phone IS NOT NULL) <> (customer_phone_encrypted IS NOT NULL)),
+  CONSTRAINT appointments_customer_phone_storage_present CHECK (customer_phone IS NULL OR customer_phone_encrypted IS NULL),
   UNIQUE (tenant_id, id),
   UNIQUE (tenant_id, lead_id),
   FOREIGN KEY (tenant_id, lead_id)

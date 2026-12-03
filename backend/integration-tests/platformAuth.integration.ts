@@ -365,6 +365,21 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(oldDeadlineColumn.rowCount, 0, 'legacy hard-coded retention deadline must be removed');
 
+        const appointmentPhoneConstraint = await tenantDb.query(
+          "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'public.appointments'::regclass AND conname = 'appointments_customer_phone_storage_present'",
+        );
+        assert.ok(appointmentPhoneConstraint.rows[0].definition.includes('customer_phone IS NULL') && appointmentPhoneConstraint.rows[0].definition.includes('customer_phone_encrypted IS NULL') && appointmentPhoneConstraint.rows[0].definition.includes(' OR '));
+        const noPhoneStart = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000);
+        const noPhoneAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status)
+           VALUES ($1, 'Legacy API booking without phone', NULL, NULL, $2, $3, 'manual', 'reserved')
+           RETURNING id, customer_phone, customer_phone_encrypted`,
+          [provisioned.id, noPhoneStart, new Date(noPhoneStart.getTime() + 30 * 60 * 1000)],
+        );
+        assert.equal(noPhoneAppointment.rowCount, 1, 'legacy/direct API bookings may be stored without a phone');
+        assert.equal(noPhoneAppointment.rows[0].customer_phone, null);
+        assert.equal(noPhoneAppointment.rows[0].customer_phone_encrypted, null);
         const communicationLedger = await tenantDb.query(
           "SELECT c.relrowsecurity, c.relforcerowsecurity FROM pg_class c WHERE c.oid = 'public.communication_outbox'::regclass",
         );
@@ -510,9 +525,18 @@ test('platform account lifecycle and independent marketing consents', async () =
           method: 'GET',
           url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}`,
         });
-        assert.equal(cancelledAppointmentView.statusCode, 200, cancelledAppointmentView.body);
-        assert.equal(cancelledAppointmentView.json().status, 'cancelled',
-          'the original customer link must show the cancelled appointment');
+        assert.equal(cancelledAppointmentView.statusCode, 404, cancelledAppointmentView.body);
+        assert.equal(cancelledAppointmentView.json().error, 'appointment_link_unavailable');
+        for (const sensitiveField of ['business_name', 'service_name', 'start_at', 'end_at', 'customer_phone']) {
+          assert.equal(cancelledAppointmentView.json()[sensitiveField], undefined,
+            'a cancelled appointment link must not expose appointment or customer details');
+        }
+        const invalidAppointmentView = await app.inject({
+          method: 'GET', url: `/api/biz/${provisioned.slug}/customer-appointments/${randomBytes(12).toString('base64url')}`,
+        });
+        assert.equal(invalidAppointmentView.statusCode, 404);
+        assert.equal(invalidAppointmentView.json().error, cancelledAppointmentView.json().error,
+          'invalid and cancelled links must be indistinguishable');
         const cancelledAppointmentAction = await app.inject({
           method: 'POST',
           url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}/cancel`,
@@ -551,6 +575,11 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.ok(sellerCancelledAccess.rows[0].revoked_at,
           'seller cancellation must also revoke the customer appointment link');
+        const sellerCancelledView = await app.inject({
+          method: 'GET', url: `/api/biz/${provisioned.slug}/customer-appointments/${sellerCancelToken}`,
+        });
+        assert.equal(sellerCancelledView.statusCode, 404, 'seller-cancelled links must also be unavailable');
+        assert.equal(sellerCancelledView.json().error, 'appointment_link_unavailable');
 
         const snapshotLead = await tenantDb.query(
           "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
@@ -585,6 +614,16 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(snapshotView.statusCode, 200, snapshotView.body);
         assert.deepEqual(snapshotView.json().service_items, snapshotItems,
           'multi-service rescheduling data must survive independent CRM lead retention');
+        await tenantDb.query(
+          "UPDATE public.customer_appointment_access SET expires_at = now() - interval '1 minute' WHERE appointment_id = $1",
+          [snapshotAppointment.rows[0].id],
+        );
+        const expiredAppointmentView = await app.inject({
+          method: 'GET', url: `/api/biz/${provisioned.slug}/customer-appointments/${snapshotToken}`,
+        });
+        assert.equal(expiredAppointmentView.statusCode, 404);
+        assert.equal(expiredAppointmentView.json().error, 'appointment_link_unavailable',
+          'expired links must use the same generic unavailable response as cancelled and invalid links');
         const cancellationLedger = await tenantDb.query(
           "SELECT channel, message_text FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_cancelled'",
           [customerAppointment.rows[0].id],
@@ -611,6 +650,11 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(disableConfirmationSms.json().settings.appointment_cancelled, true,
           'changing one SMS event preference must not change the other events');
 
+        const appointmentBeforeLeadDeletion = await tenantDb.query(
+          'SELECT lead_id FROM public.appointments WHERE id = $1', [customerAppointment.rows[0].id],
+        );
+        assert.equal(appointmentBeforeLeadDeletion.rows[0].lead_id, linkedLead.rows[0].id,
+          'the appointment must be linked to the intended CRM inquiry before seller deletion');
         const sellerDeletedCancelledLead = await app.inject({
           method: 'DELETE',
           url: `/api/manage/${permanentToken}/leads/${linkedLead.rows[0].id}`,

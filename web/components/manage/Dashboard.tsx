@@ -46,7 +46,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
   const [tab, setTab] = useState<Tab>('calendar');
   const [biz, setBiz] = useState(initialBusiness);
   const [retention, setRetention] = useState<CrmRetentionSummary | null>(null);
-  const [claimState, setClaimState] = useState<'checking' | 'claimable' | 'connected'>('checking');
+  const [claimState, setClaimState] = useState<'checking' | 'claimable' | 'connected' | 'platform_admin'>('checking');
   const [claiming, setClaiming] = useState(false);
   const [claimMessage, setClaimMessage] = useState('');
   const [claimError, setClaimError] = useState('');
@@ -106,7 +106,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
         const data = await response.json().catch(() => null);
         if (cancelled) return;
         if (response.ok && data?.user?.role === 'super_admin') {
-          setClaimState('connected');
+          setClaimState('platform_admin');
         } else if (response.ok && data?.user?.business_slug === biz.slug) {
           setClaimState('connected');
         } else {
@@ -228,68 +228,35 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
             <p className="mt-1 text-sm text-ink/65">{t('sellerManagementSubtitle')}</p>
           </div>
           <div className="flex items-center gap-2">
-            <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer"
-              aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')}
-              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 3h7v7" /><path d="M10 14 21 3" /><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" />
-              </svg>
-              <span>{t('openCustomerSite')}</span>
-            </a>
             <details className="group relative">
-              <summary aria-label={t('navigation')} title={t('navigation')}
-                className="grid h-11 w-11 cursor-pointer list-none place-items-center rounded-full border border-ink/15 bg-white text-ink transition hover:bg-ink/5 [&::-webkit-details-marker]:hidden">
-                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                  <path d="M4 6h16M4 12h16M4 18h16" />
-                </svg>
+              <summary aria-label={t('navigation')} title={t('navigation')} className="grid h-11 w-11 cursor-pointer list-none place-items-center rounded-full border border-ink/15 bg-white text-ink transition hover:bg-ink/5 [&::-webkit-details-marker]:hidden">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
               </summary>
               <div className={`absolute ${language === 'he' ? 'left-0' : 'right-0'} top-full z-50 mt-2 flex max-h-[min(70vh,32rem)] w-max min-w-56 max-w-[calc(100vw-2rem)] flex-col gap-1 overflow-y-auto rounded-2xl border border-ink/10 bg-white p-2 shadow-xl`}>
-                {claimState === 'connected' && <a href="/account" className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-ink hover:bg-primary/5">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 text-ink/60" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /></svg>
-                  {t('accountTitle')}
-                </a>}
-                <div className="flex min-h-11 items-center gap-3 rounded-xl px-3 hover:bg-primary/5">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/60" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m5 8 4 4-4 4M12 16h7" /></svg>
-                  <PlatformLanguageSwitcher />
-                </div>
-                <div className="flex min-h-11 items-center gap-3 rounded-xl px-3 hover:bg-primary/5">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/60" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-5-5 5 5 5-5" /><path d="M5 17v3h14v-3" /></svg>
-                  <PwaInstallButton label={t('installManagement')} translate={(key) => t(key as PlatformMessageKey)} />
-                </div>
-                {claimState === 'connected' && <>
-                  <div className="my-1 border-t border-ink/10" />
-                  <button type="button" onClick={logout} disabled={loggingOut} className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-start text-sm font-semibold text-ink hover:bg-red-50 disabled:opacity-50">
-                    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 text-ink/60" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></svg>
-                    {loggingOut ? t('loading') : t('logout')}
-                  </button>
-                </>}
+                {claimState === 'connected' && <a href="/account" className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-ink hover:bg-primary/5"><span>{t('accountTitle')}</span></a>}
+                <div className="flex min-h-11 items-center gap-3 rounded-xl px-3 hover:bg-primary/5"><PlatformLanguageSwitcher /></div>
+                <div className="flex min-h-11 items-center gap-3 rounded-xl px-3 hover:bg-primary/5"><PwaInstallButton label={t('installManagement')} translate={(key) => t(key as PlatformMessageKey)} /></div>
+                {claimState === 'connected' && <button type="button" onClick={logout} disabled={loggingOut} className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-start text-sm font-semibold text-ink hover:bg-red-50 disabled:opacity-50">{loggingOut ? t('loading') : t('logout')}</button>}
               </div>
             </details>
+            <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer" aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3h7v7" /><path d="M10 14 21 3" /><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" /></svg>
+              <span>{t('openCustomerSite')}</span>
+            </a>
           </div>
         </header>
 
-        <section aria-label={t('publicVsManagement')} className="mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <h2 className="font-bold">{t('publicVsManagement')}</h2>
-              <p className="mt-1 text-sm leading-6 text-ink/65">{t('publicVsManagementDescription')}</p>
-              <input
-                aria-label={t('copyCustomerSite')}
-                readOnly
-                value={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`}
-                onFocus={(event) => event.currentTarget.select()}
-                className="mt-2 min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink"
-                dir="ltr"
-              />
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <details className="group min-w-0 flex-1 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
+            <summary className="cursor-pointer list-none text-sm font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"><span className="group-open:hidden">{t('readMore')}</span><span className="hidden group-open:inline">{t('readLess')}</span> · {t('publicVsManagement')}</summary>
+            <div className="mt-3 min-w-0">
+              <p className="text-sm leading-6 text-ink/65">{t('publicVsManagementDescription')}</p>
+              <input aria-label={t('copyCustomerSite')} readOnly value={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} onFocus={(event) => event.currentTarget.select()} className="mt-2 min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink" dir="ltr" />
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={copyCustomerLink}
-                className="rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('copyCustomerSite')}</button>
-            </div>
-          </div>
-          {customerLinkFeedback && <p role="status" className="mt-2 text-sm text-ink/70">{customerLinkFeedback}</p>}
-        </section>
-
+          </details>
+          <button type="button" onClick={copyCustomerLink} className="min-h-11 rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('copyCustomerSite')}</button>
+        </div>
+        {customerLinkFeedback && <p role="status" className="mt-2 text-sm text-ink/70">{customerLinkFeedback}</p>}
         {claimState === 'claimable' && <section className="mt-4 rounded-2xl border border-ink/15 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -342,16 +309,6 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
               </li>
             ))}
           </ol>
-
-          <div className="mt-4 rounded-xl border border-ink/10 p-3">
-            <p className="text-sm font-bold">{t('publicVsManagement')}</p>
-            <p className="mt-1 text-sm leading-6 text-ink/65">{t('publicVsManagementDescription')}</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <a href={`/biz/${biz.slug}`} target="_blank" rel="noopener noreferrer" className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg">{t('openCustomerSite')} ↗</a>
-              <button type="button" onClick={copyCustomerLink} className="rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('copyCustomerSite')}</button>
-              <button type="button" onClick={() => setTab('design')} className="rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('customizeDesign')}</button>
-            </div>
-          </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button type="button" onClick={completeOnboarding} disabled={onboardingSaving} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg disabled:opacity-50">{onboardingSaving ? t('saving') : t('finishSetup')}</button>

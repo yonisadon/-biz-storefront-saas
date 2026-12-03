@@ -12,7 +12,7 @@ import { customerLeadSearchTokens, customerPhoneLookupHash, decryptCustomerPii, 
 import { env } from '../config';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { isSmsChannelEnabled, writeDryRunCommunication } from '../communicationOutbox';
+import { isSmsChannelEnabled, writeDryRunCommunication, writeDryRunCommunicationBestEffort } from '../communicationOutbox';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = z.string().refine(isValidCalendarDate, { message: 'invalid_date' });
@@ -302,32 +302,40 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0];
 
         const customerLanguage = entry.customer_language ?? 'he';
-        const access = createCustomerAppointmentAccessToken();
-                const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${business.slug}/${access.token}`;
-        const profile = business.config?.business_profile ?? {};
-        const address = profile.show_address
-          ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
-          : '';
-        const customerName = decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_name', entry.customer_name_encrypted, entry.customer_name);
-        const sms = buildAppointmentSms('appointment_confirmation', {
-          language: customerLanguage, businessName: business.name, customerName,
-          serviceName: serviceNames.join(' + '), localDate: new Intl.DateTimeFormat(customerLanguage === 'he' ? 'he-IL' : customerLanguage === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(input.start_at.slice(0, 10) + 'T12:00:00Z')),
-          localTime: input.start_at.slice(11, 16), address, managementUrl,
-        });
-        await db.query(
-          `INSERT INTO customer_appointment_access
-             (tenant_id, appointment_id, token_hash, language, expires_at)
-           SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
-          [appointment.id, access.tokenHash, customerLanguage],
-        );
-        if (waitlistPhone) {
-          if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunication(db, req.tenantId, {
+        await db.query('SAVEPOINT btime_waitlist_sms_confirmation');
+        try {
+          const access = createCustomerAppointmentAccessToken();
+          const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${business.slug}/${access.token}`;
+          const profile = business.config?.business_profile ?? {};
+          const address = profile.show_address
+            ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
+            : '';
+          const customerName = decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_name', entry.customer_name_encrypted, entry.customer_name);
+          const sms = buildAppointmentSms('appointment_confirmation', {
+            language: customerLanguage, businessName: business.name, customerName,
+            serviceName: serviceNames.join(' + '),
+            localDate: new Intl.DateTimeFormat(customerLanguage === 'he' ? 'he-IL' : customerLanguage === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(input.start_at.slice(0, 10) + 'T12:00:00Z')),
+            localTime: input.start_at.slice(11, 16), address, managementUrl,
+          });
+          await db.query(
+            `INSERT INTO customer_appointment_access
+               (tenant_id, appointment_id, token_hash, language, expires_at)
+             SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
+            [appointment.id, access.tokenHash, customerLanguage],
+          );
+          if (waitlistPhone && await isSmsChannelEnabled(req.tenantId)) {
+            await writeDryRunCommunication(db, req.tenantId, {
               channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
               language: customerLanguage, recipientPhone: waitlistPhone,
               messageText: sms.text, managementUrl, smsLength: sms.length,
             });
-}
-
+          }
+          await db.query('RELEASE SAVEPOINT btime_waitlist_sms_confirmation');
+        } catch (error) {
+          await db.query('ROLLBACK TO SAVEPOINT btime_waitlist_sms_confirmation');
+          await db.query('RELEASE SAVEPOINT btime_waitlist_sms_confirmation');
+          req.log.warn({ err: error }, 'Optional waitlist appointment SMS preview could not be prepared; appointment was preserved');
+        }
         await db.query(
           "UPDATE waitlist_entries SET status = 'closed', appointment_id = $1, updated_at = now() WHERE id = $2",
           [appointment.id, id],

@@ -29,6 +29,44 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   await app.register(manageWaitlistRoutes);
   await app.register(googleCalendarManageRoutes);
 
+  // Read-only monthly SMS allowance and usage; no message bodies or recipient data are returned.
+  app.get('/sms/usage', async (req) => {
+    const now = new Date();
+    const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const entitlement = await pool.query(
+      `SELECT COALESCE(CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END, 0)::int AS base_quota,
+              COALESCE(a.adjustments, 0)::int AS adjustments, COALESCE(e.enabled, false) AS channel_enabled
+         FROM public.businesses b
+         LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
+         LEFT JOIN public.platform_communication_plan_limits l ON l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'
+         LEFT JOIN public.platform_channel_entitlements e ON e.tenant_id = b.id AND e.channel = 'sms'
+         LEFT JOIN (SELECT tenant_id, sum(quantity_delta)::int AS adjustments FROM public.platform_business_communication_allowances WHERE channel = 'sms' AND period_start = $2 GROUP BY tenant_id) a ON a.tenant_id = b.id
+        WHERE b.id = $1 AND b.status = 'active'`,
+      [req.tenantId, periodStart],
+    );
+    const aggregate = await withTenant(req.tenantId, async (db) => (await db.query(
+      `SELECT COUNT(*) FILTER (WHERE status = 'dry_run')::int AS preview_count,
+              COUNT(*) FILTER (WHERE status = 'blocked_length')::int AS blocked_count,
+              COALESCE(SUM(billable_units) FILTER (WHERE status = 'dry_run'), 0)::int AS preview_sms_units,
+              COALESCE(SUM(billable_units) FILTER (WHERE status IN ('sent', 'delivered')), 0)::int AS actual_units_used
+         FROM communication_outbox WHERE tenant_id = app.current_tenant_id() AND channel = 'sms'
+          AND created_at >= $1 AND created_at < $2`,
+      [periodStart, periodEnd],
+    )).rows[0]);
+    const baseQuota = Number(entitlement.rows[0]?.base_quota ?? 0);
+    const adjustments = Number(entitlement.rows[0]?.adjustments ?? 0);
+    const monthlyQuota = Math.max(0, baseQuota + adjustments);
+    // Current outbox schema is Dry Run only, so no units have been accepted by a provider.
+    const actualUnitsUsed = Number(aggregate?.actual_units_used ?? 0);
+    return { period_start: periodStart.toISOString(), period_end: periodEnd.toISOString(), timezone: 'UTC',
+      channel_enabled: entitlement.rows[0]?.channel_enabled === true, base_quota: baseQuota, adjustments,
+      monthly_quota: monthlyQuota, actual_units_used: actualUnitsUsed,
+      remaining_units: Math.max(0, monthlyQuota - actualUnitsUsed),
+      preview_count: Number(aggregate?.preview_count ?? 0), blocked_count: Number(aggregate?.blocked_count ?? 0),
+      preview_sms_units: Number(aggregate?.preview_sms_units ?? 0), delivery_mode: 'dry_run', provider_delivery_available: false };
+  });
+
   // Per-event customer SMS preferences. Defaults preserve current behavior.
   app.get('/sms/settings', async (req) => withTenant(req.tenantId, async (db) => {
     await db.query("INSERT INTO customer_sms_settings (tenant_id) VALUES (app.current_tenant_id()) ON CONFLICT (tenant_id) DO NOTHING");
@@ -448,17 +486,14 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   app.delete('/leads/:id', async (req, reply) => {
     const id = (req.params as { id: string }).id;
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, 'not_found');
-    return withTenant(req.tenantId, async (db) => {
-      // Appointments belong to the calendar independently of CRM. Preserve them
-      // when a seller permanently deletes the linked CRM lead.
-      await db.query('UPDATE public.appointments SET lead_id = NULL WHERE tenant_id = app.current_tenant_id() AND lead_id = $1', [id]);
-      const result = await db.query(
-        'DELETE FROM leads WHERE id = $1 RETURNING id',
-        [id],
-      );
+    await withTenant(req.tenantId, async (db) => {
+      // This tenant database is isolated to one business. Clear calendar links before deleting the CRM lead.
+      await db.query('UPDATE public.appointments SET lead_id = NULL WHERE lead_id = $1', [id]);
+      const result = await db.query('DELETE FROM leads WHERE id = $1 RETURNING id', [id]);
       if (!result.rowCount) throw new HttpError(404, 'not_found');
-      return reply.code(204).send();
     });
+    // Send the response only after withTenant has committed the unlink and delete.
+    return reply.code(204).send();
   });
 
   app.patch('/leads/:id', async (req) => {

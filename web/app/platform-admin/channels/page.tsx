@@ -24,6 +24,8 @@ type BusinessEntitlement = {
   whatsapp_enabled: boolean;
   sms_plan_enabled: boolean;
   sms_monthly_limit: number | null;
+  sms_base_monthly_limit: number | null;
+  sms_adjustments: number | null;
   whatsapp_plan_enabled: boolean;
   whatsapp_monthly_limit: number | null;
 };
@@ -170,6 +172,10 @@ export default function ChannelEntitlementsPage() {
       setError('יש להזין כמות שלמה תקינה. מענק ותוספת בתשלום חייבים להיות חיוביים.');
       return;
     }
+    if (allowanceDraft.entry_type === 'adjustment' && !allowanceDraft.note.trim()) {
+      setError('יש להזין סיבה להתאמה ידנית.');
+      return;
+    }
     setAllowanceSaving(true);
     setError('');
     setMessage('');
@@ -221,6 +227,7 @@ export default function ChannelEntitlementsPage() {
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">מכסה חודשית זמינה</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
+        {channel === 'sms' && <div className="rounded-lg bg-slate-50 p-3"><span className="block text-slate-500">מכסת חבילה</span><strong>{(business.sms_base_monthly_limit ?? 0).toLocaleString('he-IL')}</strong><span className="mt-1 block text-slate-500">התאמות עסקיות: {(business.sms_adjustments ?? 0) > 0 ? '+' : ''}{(business.sms_adjustments ?? 0).toLocaleString('he-IL')}</span></div>}
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">נוצל בפועל אצל הספק</span><strong className="text-base">{consumed.toLocaleString('he-IL')}</strong></div>
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרה זמינה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות Dry Run — לא נשלחו</span><strong>{previews}</strong></div>
@@ -337,11 +344,11 @@ export default function ChannelEntitlementsPage() {
                           <option value="complimentary_grant">מכסה ללא תשלום</option><option value="paid_addon">תוספת בתשלום (רישום בלבד)</option><option value="adjustment">התאמה ידנית (+/-)</option>
                         </select>
                       </label>
-                      <label className="text-xs">כמות יחידות
-                        <input type="number" required min={allowanceDraft.entry_type === 'adjustment' ? -1000000 : 1} max="1000000" step="1" placeholder="למשל 10" value={allowanceDraft.quantity_delta} onChange={(e) => setAllowanceDraft((v) => ({ ...v, quantity_delta: e.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
+                      <label className="text-xs">כמות יחידות (בהתאמה ידנית אפשר + או -)
+                        <input type="number" required min={allowanceDraft.entry_type === 'adjustment' ? -1000000 : 1} max="1000000" step="1" placeholder="למשל 10 או -10" value={allowanceDraft.quantity_delta} onChange={(e) => setAllowanceDraft((v) => ({ ...v, quantity_delta: e.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
                       </label>
                       <label className="text-xs">הערה / סיבת שינוי
-                        <input value={allowanceDraft.note} maxLength={500} onChange={(e) => setAllowanceDraft((v) => ({ ...v, note: e.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
+                        <input value={allowanceDraft.note} required={allowanceDraft.entry_type === 'adjustment'} maxLength={500} onChange={(e) => setAllowanceDraft((v) => ({ ...v, note: e.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
                       </label>
                       <label className="text-xs sm:col-span-2">אסמכתה (אופציונלי)
                         <input value={allowanceDraft.reference} maxLength={120} onChange={(e) => setAllowanceDraft((v) => ({ ...v, reference: e.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
