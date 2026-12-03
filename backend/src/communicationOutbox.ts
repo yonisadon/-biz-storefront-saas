@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { encryptCustomerPii } from './customerPiiCrypto';
 import type { SmsLength } from './smsTemplates';
+import { normalizeILPhone } from './util';
 
 type DbClient = pg.PoolClient;
 export type CommunicationChannel = 'sms' | 'whatsapp';
@@ -8,7 +9,7 @@ export type CommunicationChannel = 'sms' | 'whatsapp';
 export interface DryRunCommunicationInput {
   channel: CommunicationChannel;
   appointmentId: string | null;
-  eventType: 'appointment_confirmation' | 'appointment_reminder' | 'appointment_updated' | 'appointment_cancelled';
+  eventType: 'appointment_confirmation' | 'appointment_reminder' | 'appointment_updated' | 'appointment_updated_by_business' | 'appointment_cancelled';
   language: 'he' | 'en' | 'ru';
   recipientPhone: string;
   messageText: string;
@@ -67,6 +68,12 @@ export async function writeDryRunCommunication(
     throw new Error('whatsapp_must_not_use_sms_length_metadata');
   }
 
+  // Enforce Israeli-only SMS recipients centrally, including legacy appointment and waitlist records.
+  const normalizedRecipientPhone = input.channel === 'sms'
+    ? normalizeILPhone(input.recipientPhone)
+    : input.recipientPhone;
+  if (input.channel === 'sms' && !normalizedRecipientPhone) return;
+
   if (input.channel === 'sms') {
     try {
       const preference = await db.query(
@@ -74,7 +81,10 @@ export async function writeDryRunCommunication(
            FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()`,
       );
       const settings = preference.rows[0];
-      if (settings && settings[input.eventType] === false) return;
+      const preferenceEventType = input.eventType === 'appointment_updated_by_business'
+        ? 'appointment_updated'
+        : input.eventType;
+      if (settings && settings[preferenceEventType] === false) return;
     } catch {
       // Missing/outdated tenant migrations must not break appointment operations.
       return;
@@ -95,7 +105,7 @@ export async function writeDryRunCommunication(
       input.channel,
       input.eventType,
       input.language,
-      encryptCustomerPii(tenantId, 'communication_outbox', 'recipient_phone', input.recipientPhone),
+      encryptCustomerPii(tenantId, 'communication_outbox', 'recipient_phone', normalizedRecipientPhone),
       encryptCustomerPii(tenantId, 'communication_outbox', 'message_text', input.messageText),
       encryptCustomerPii(tenantId, 'communication_outbox', 'management_url', input.managementUrl ?? null),
       smsLength?.encoding ?? null,
