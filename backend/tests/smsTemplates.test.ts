@@ -27,6 +27,7 @@ test('confirmation preserves the full message and reports multi-segment SMS usag
   assert.match(result.text, /שלום דנה/);
   assert.match(result.text, /יום רביעי/);
   assert.match(result.text, /פרטי התור שקבעת/);
+  assert.match(result.text, /נקבע לך תור בעסק שם עסק ארוך במיוחד, לשירות שירות ארוך במיוחד, ביום יום רביעי, 02\/12 בשעה 16:00/);
   assert.deepEqual(result.omitted, []);
 });
 
