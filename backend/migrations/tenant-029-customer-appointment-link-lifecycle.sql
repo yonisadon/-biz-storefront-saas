@@ -1,6 +1,6 @@
 -- Preserve customer appointment links after rescheduling and cancellation.
 -- The capability remains scoped to the same appointment; customer actions still
--- require status='reserved'. Keep read-only access for 90 days after its end.
+-- require status='reserved'. Set a maximum access expiry of 90 days after the appointment ends. The plan's appointment-retention policy may delete the appointment and its capability earlier.
 CREATE OR REPLACE FUNCTION app.revoke_customer_appointment_access_on_change()
 RETURNS trigger
 LANGUAGE plpgsql
