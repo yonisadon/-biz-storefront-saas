@@ -7,6 +7,8 @@ type Appointment = {
   business_name: string;
   business_slug: string;
   language: 'he' | 'en' | 'ru';
+  status: 'reserved' | 'cancelled' | string;
+  is_past: boolean;
   timezone: string;
   service_id: string | null;
   service_items: ServiceItem[];
@@ -17,7 +19,7 @@ type Appointment = {
 
 const copy = {
   he: {
-    title: 'התור שלך', service: 'שירות', current: 'מועד התור הנוכחי', change: 'שינוי מועד התור',
+    title: 'פרטי התור שלך', service: 'שירות', current: 'מועד התור', change: 'שינוי מועד התור', chooseLanguage: 'שפה', cancelledStatus: 'התור בוטל', endedStatus: 'התור הסתיים', newBooking: 'לקביעת תור חדש',
     cancel: 'ביטול התור', loading: 'טוען את פרטי התור…', unavailable: 'הקישור אינו זמין. ייתכן שהתור בוטל, עודכן או כבר עבר.',
     updated: 'מועד התור עודכן.', cancelled: 'התור בוטל.', error: 'לא ניתן להשלים את הפעולה כרגע. נסו שוב.',
     conflict: 'המועד כבר אינו פנוי. בחרו מועד אחר.', noSlots: 'אין מועדים פנויים ביום הזה.',
@@ -27,7 +29,7 @@ const copy = {
     weekdays: ['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'], previous: 'חודש קודם', next: 'חודש הבא',
   },
   en: {
-    title: 'Your appointment', service: 'Service', current: 'Current appointment', change: 'Change appointment time',
+    title: 'Your appointment details', service: 'Service', current: 'Appointment time', change: 'Change appointment time', chooseLanguage: 'Language', cancelledStatus: 'This appointment was cancelled', endedStatus: 'This appointment has ended', newBooking: 'Book a new appointment',
     cancel: 'Cancel appointment', loading: 'Loading appointment…', unavailable: 'This link is no longer available. The appointment may have been cancelled, changed or passed.',
     updated: 'Your appointment time was updated.', cancelled: 'Your appointment was cancelled.', error: 'The action could not be completed. Please try again.',
     conflict: 'That time is no longer available. Choose another time.', noSlots: 'No available times on this day.',
@@ -37,7 +39,7 @@ const copy = {
     weekdays: ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], previous: 'Previous month', next: 'Next month',
   },
   ru: {
-    title: 'Ваша запись', service: 'Услуга', current: 'Текущая запись', change: 'Изменить время записи',
+    title: 'Информация о записи', service: 'Услуга', current: 'Время записи', change: 'Изменить время записи', chooseLanguage: 'Язык', cancelledStatus: 'Запись отменена', endedStatus: 'Срок записи истёк', newBooking: 'Записаться снова',
     cancel: 'Отменить запись', loading: 'Загрузка записи…', unavailable: 'Ссылка больше недоступна. Запись могла быть отменена, изменена или время уже прошло.',
     updated: 'Время записи изменено.', cancelled: 'Запись отменена.', error: 'Не удалось выполнить действие. Попробуйте ещё раз.',
     conflict: 'Это время больше недоступно. Выберите другое.', noSlots: 'В этот день нет свободного времени.',
@@ -148,7 +150,9 @@ export default function CustomerAppointmentManager({ apiBase, token }: { apiBase
       });
       const data = await response.json().catch(() => null) as { error?: string } | null;
       if (!response.ok) throw new Error(data?.error === 'slot_taken' ? 'conflict' : 'request');
-      setAppointment(null); setMessage(t.updated);
+      setAppointment((current) => current ? { ...current, start_at: selectedDate + 'T' + selectedTime, status: 'reserved', is_past: false } : current);
+      setMonth(selectedDate.slice(0, 7)); setSelectedDate(''); setSelectedTime('');
+      setMessage(t.updated);
     } catch (e) {
       setError(e instanceof Error && e.message === 'conflict' ? t.conflict : t.error);
     } finally { setBusy(false); }
@@ -162,7 +166,8 @@ export default function CustomerAppointmentManager({ apiBase, token }: { apiBase
         body: '{}', referrerPolicy: 'no-referrer',
       });
       if (!response.ok) throw new Error('request');
-      setAppointment(null); setMessage(t.cancelled);
+      setAppointment((current) => current ? { ...current, status: 'cancelled' } : current);
+      setMessage(t.cancelled);
     } catch { setError(t.error); }
     finally { setBusy(false); }
   }
@@ -179,15 +184,21 @@ export default function CustomerAppointmentManager({ apiBase, token }: { apiBase
       <section className="rounded-2xl border border-ink/10 bg-white p-4 shadow-sm sm:p-6">
         <p className="text-sm font-semibold text-primary">BTime</p>
         <h1 className="mt-2 text-2xl font-bold">{t.title}</h1>
+        <div className="mt-3 flex flex-wrap items-center gap-2" aria-label={t.chooseLanguage}>
+          <span className="text-xs text-ink/60">{t.chooseLanguage}:</span>
+          {(['he', 'en', 'ru'] as const).map((code) => <button key={code} type="button" aria-pressed={language === code} onClick={() => setLanguage(code)} className={'min-h-9 rounded-full px-3 text-xs font-semibold ' + (language === code ? 'bg-primary text-white' : 'border border-ink/15 bg-white')}>{code === 'he' ? 'עברית' : code === 'en' ? 'English' : 'Русский'}</button>)}
+        </div>
         {loading && <p role="status" className="mt-5 text-sm text-ink/70">{t.loading}</p>}
         {!loading && error && !appointment && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error}</p>}
         {appointment && <>
           <div className="mt-5 rounded-2xl bg-surface p-4">
             <p className="font-semibold">{appointment.business_name}</p>
             <p className="mt-1 text-sm text-ink/70">{t.service}: {appointment.service_name}</p>
-            <p className="mt-2 text-sm font-medium">{t.current}: {appointment.start_at.replace('T', ' ')}</p>
+            <p className="mt-2 text-sm font-medium">{t.current}: {new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(appointment.start_at + ':00Z'))} · {appointment.start_at.slice(11, 16)}</p>
+            {appointment.status === 'cancelled' && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{t.cancelledStatus}</p>}
+            {appointment.status !== 'cancelled' && appointment.is_past && <p className="mt-3 rounded-lg bg-surface p-3 text-sm text-ink/70">{t.endedStatus}</p>}
           </div>
-          <h2 className="mt-6 font-semibold">{t.change}</h2>
+          {appointment.status === 'reserved' && !appointment.is_past && <><h2 className="mt-6 font-semibold">{t.change}</h2>
           {!itemsSignature ? <p className="mt-2 text-sm text-ink/70">{t.noReschedule}</p> : <>
             <div className="mt-3 rounded-2xl border border-ink/10 p-3">
               <div className="mb-3 flex items-center justify-between gap-3">
@@ -229,7 +240,8 @@ export default function CustomerAppointmentManager({ apiBase, token }: { apiBase
               className="mt-4 min-h-12 w-full rounded-xl bg-primary px-4 py-3 font-semibold text-white disabled:opacity-50">{t.save}</button>
           </>}
           <button type="button" disabled={busy} onClick={() => void cancelAppointment()}
-            className="mt-4 min-h-12 w-full rounded-xl border border-red-200 px-4 py-3 font-semibold text-red-700 disabled:opacity-50">{t.cancel}</button>
+            className="mt-4 min-h-12 w-full rounded-xl border border-red-200 px-4 py-3 font-semibold text-red-700 disabled:opacity-50">{t.cancel}</button></>}
+          {(appointment.status === 'cancelled' || appointment.is_past) && <a href={'/biz/' + encodeURIComponent(appointment.business_slug)} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-center font-semibold text-white">{t.newBooking}</a>}
         </>}
         {message && <p role="status" className="mt-5 rounded-xl bg-green-50 p-4 text-sm text-green-900">{message}</p>}
       </section>
