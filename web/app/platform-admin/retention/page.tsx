@@ -15,7 +15,7 @@ type Policy = {
 const groups: { type: RecordType; title: string; rows: { status: string; label: string; description: string }[] }[] = [
   { type: 'lead', title: 'פניות CRM', rows: [
     { status: 'open', label: 'פניות פתוחות / חדשות', description: 'פניות שעדיין לא סומנו כסגורות, מבוטלות או הושלמו' },
-    { status: 'closed', label: 'פניות סגורות / מבוטלות / הושלמו', description: 'תקופת השמירה מתחילה מרגע סגירת הפנייה' },
+    { status: 'closed', label: 'פניות סגורות / מבוטלות / הושלמו (כולל ביטול מצד לקוח)', description: 'תקופת השמירה מתחילה מרגע סגירת הפנייה' },
   ] },
   { type: 'appointment', title: 'פגישות ביומן', rows: [
     { status: 'reserved', label: 'פגישות שהסתיימו', description: 'תקופת השמירה מתחילה בסיום מועד הפגישה' },
