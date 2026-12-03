@@ -168,7 +168,6 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
       });
       if (!response.ok) throw new Error('request');
       setAppointment((current) => current ? { ...current, status: 'cancelled' } : current);
-      setMessage(t.cancelled);
     } catch { setError('request'); }
     finally { setBusy(false); }
   }
