@@ -576,7 +576,6 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             ? found.reduce((sum, item) => sum + (item.appointment_duration_minutes ?? 30) * (qty.get(item.id) ?? 1), 0)
             : 0;
           if (body.route === 'reserve') {
-            if (!body.customer_phone) throw new HttpError(400, 'contact_required');
             if (!body.appointment_at) throw new HttpError(400, 'appointment_required');
             if (serviceDurationMinutes <= 0 || serviceDurationMinutes > 480) throw new HttpError(400, 'invalid_appointment_time');
 
@@ -769,7 +768,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                   smsPreferenceEnabled = false;
                 }
               }
-              if (smsPreferenceEnabled) {
+              if (smsPreferenceEnabled && body.customer_phone) {
               // Dry-run only: persist the exact confirmation SMS and a one-time
               // customer capability. No provider adapter or network send is called.
               const access = createCustomerAppointmentAccessToken();
@@ -926,7 +925,7 @@ smsPreview = {
             [current.lead_id],
           );
         }
-        await db.query("UPDATE customer_appointment_access SET expires_at = GREATEST(expires_at, now() + interval '90 days') WHERE id = $1", [current.access_id]);
+        await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
         // A customer cancelling their own appointment does not need a follow-up SMS.
         return { ok: true };
       });
