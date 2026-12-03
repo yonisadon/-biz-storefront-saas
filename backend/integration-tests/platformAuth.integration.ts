@@ -517,6 +517,40 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(cancelledAppointmentAction.statusCode, 404,
           'a cancelled appointment link must remain read-only');
+
+        const snapshotLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
+          [provisioned.id],
+        );
+        const snapshotToken = randomBytes(12).toString('base64url');
+        const snapshotTokenHash = createHash('sha256').update(snapshotToken, 'utf8').digest('hex');
+        const snapshotStart = new Date(Date.now() + 12 * 24 * 60 * 60 * 1000);
+        const snapshotEnd = new Date(snapshotStart.getTime() + 45 * 60 * 1000);
+        const snapshotItems = [{ product_id: randomUUID(), quantity: 2 }, { product_id: randomUUID(), quantity: 1 }];
+        const snapshotAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, lead_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted,
+              start_at, end_at, source, status)
+           VALUES ($1, $2, 'Two services', $3::jsonb, NULL, $4, $5, $6, 'website', 'reserved')
+           RETURNING id`,
+          [provisioned.id, snapshotLead.rows[0].id, JSON.stringify(snapshotItems),
+            encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            snapshotStart, snapshotEnd],
+        );
+        await tenantDb.query(
+          `INSERT INTO public.customer_appointment_access
+             (tenant_id, appointment_id, token_hash, language, expires_at)
+           VALUES ($1, $2, $3, 'he', $4)`,
+          [provisioned.id, snapshotAppointment.rows[0].id, snapshotTokenHash, snapshotEnd],
+        );
+        await tenantDb.query('DELETE FROM public.leads WHERE id = $1', [snapshotLead.rows[0].id]);
+        const snapshotView = await app.inject({
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${snapshotToken}`,
+        });
+        assert.equal(snapshotView.statusCode, 200, snapshotView.body);
+        assert.deepEqual(snapshotView.json().service_items, snapshotItems,
+          'multi-service rescheduling data must survive independent CRM lead retention');
         const cancellationLedger = await tenantDb.query(
           "SELECT channel, message_text FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_cancelled'",
           [customerAppointment.rows[0].id],
