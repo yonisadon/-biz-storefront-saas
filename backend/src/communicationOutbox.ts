@@ -115,20 +115,3 @@ export async function writeDryRunCommunication(
     ],
   );
 }
-
-
-/** Savepoint wrapper: optional preview persistence cannot abort the caller's tenant transaction. */
-export async function writeDryRunCommunicationBestEffort(db: DbClient, tenantId: string, input: DryRunCommunicationInput): Promise<boolean> {
-  const savepoint = 'btime_communication_preview';
-  await db.query('SAVEPOINT ' + savepoint);
-  try {
-    await writeDryRunCommunication(db, tenantId, input);
-    await db.query('RELEASE SAVEPOINT ' + savepoint);
-    return true;
-  } catch (error) {
-    await db.query('ROLLBACK TO SAVEPOINT ' + savepoint);
-    await db.query('RELEASE SAVEPOINT ' + savepoint);
-    console.warn('Optional communication preview could not be persisted; the business operation was preserved.', error);
-    return false;
-  }
-}

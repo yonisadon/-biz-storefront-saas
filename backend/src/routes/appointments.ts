@@ -10,7 +10,7 @@ import { cleanupDeletedAppointmentPushTargets, dispatchPushEventAfterCommit, enq
 import { decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { isSmsChannelEnabled, writeDryRunCommunicationBestEffort } from '../communicationOutbox';
+import { isSmsChannelEnabled, writeDryRunCommunication } from '../communicationOutbox';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -156,7 +156,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
            SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
           [appointment.id, access.tokenHash, customerLanguage],
         );
-        if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunicationBestEffort(db, req.tenantId, {
+        if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunication(db, req.tenantId, {
           channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
           language: customerLanguage, recipientPhone: input.customer_phone,
           messageText: sms.text, managementUrl, smsLength: sms.length,
