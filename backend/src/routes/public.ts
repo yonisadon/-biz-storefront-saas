@@ -775,7 +775,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               const access = createCustomerAppointmentAccessToken();
               const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
               const appointmentDate = new Date(body.appointment_at!.slice(0, 10) + 'T12:00:00Z');
-              const smsLocale = body.language === 'he' ? 'he-IL' : body.language === 'ru' ? 'ru-RU' : 'en-US';
+              const smsLocale = body.language === 'he' ? 'he-IL' : body.language === 'ru' ? 'ru-RU' : 'en-GB';
               const datePart = new Intl.DateTimeFormat(smsLocale, { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(appointmentDate);
               const sms = buildAppointmentSms('appointment_confirmation', {
                 language: body.language,
