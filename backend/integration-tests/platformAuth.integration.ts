@@ -599,6 +599,16 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(snapshotView.statusCode, 200, snapshotView.body);
         assert.deepEqual(snapshotView.json().service_items, snapshotItems,
           'multi-service rescheduling data must survive independent CRM lead retention');
+        await tenantDb.query(
+          "UPDATE public.customer_appointment_access SET expires_at = now() - interval '1 minute' WHERE appointment_id = $1",
+          [snapshotAppointment.rows[0].id],
+        );
+        const expiredAppointmentView = await app.inject({
+          method: 'GET', url: `/api/biz/${provisioned.slug}/customer-appointments/${snapshotToken}`,
+        });
+        assert.equal(expiredAppointmentView.statusCode, 404);
+        assert.equal(expiredAppointmentView.json().error, 'appointment_link_unavailable',
+          'expired links must use the same generic unavailable response as cancelled and invalid links');
         const cancellationLedger = await tenantDb.query(
           "SELECT channel, message_text FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_cancelled'",
           [customerAppointment.rows[0].id],
