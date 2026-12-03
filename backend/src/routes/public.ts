@@ -17,7 +17,7 @@ import { publicWaitlistRoutes } from './waitlist';
 import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { isSmsChannelEnabled, writeDryRunCommunication } from '../communicationOutbox';
+import { isSmsChannelEnabled, writeDryRunCommunicationBestEffort } from '../communicationOutbox';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -795,7 +795,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                        expires_at = EXCLUDED.expires_at, revoked_at = NULL`,
                 [appointmentId, access.tokenHash, body.language],
               );
-              await writeDryRunCommunication(db, req.tenantId, {
+              await writeDryRunCommunicationBestEffort(db, req.tenantId, {
                 channel: 'sms', appointmentId, eventType: 'appointment_confirmation',
                 language: body.language, recipientPhone: body.customer_phone!,
                 messageText: sms.text, managementUrl, smsLength: sms.length,
@@ -888,7 +888,7 @@ smsPreview = {
            JOIN businesses b ON b.id = a.tenant_id
           WHERE c.tenant_id = app.current_tenant_id()
             AND c.token_hash = $1 AND c.expires_at > now()
-            AND (c.revoked_at IS NULL OR a.status = 'cancelled')
+            AND c.revoked_at IS NULL AND a.status = 'reserved'
           LIMIT 1`,
         [tokenHash],
       )).rows[0]);

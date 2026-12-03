@@ -133,3 +133,15 @@ test('business-initiated updates use the customer appointment-updated preference
   });
   assert.equal(disabled.calls.length, 1, 'disabled update preference prevents a business update SMS');
 });
+
+
+test('best-effort preview failure rolls back to its savepoint and does not throw', async () => {
+  process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
+  const statements: string[] = [];
+  const db = { query: async (sql: string) => { statements.push(sql); if (sql.includes('INSERT INTO communication_outbox')) throw new Error('simulated_outbox_failure'); return { rows: sql.includes('SELECT appointment_confirmation') ? [{ appointment_confirmation: true, appointment_reminder: true, appointment_updated: true, appointment_cancelled: true }] : [], rowCount: 1 }; } } as unknown as pg.PoolClient;
+  const previousWarn = console.warn; console.warn = () => {};
+  try {
+    const saved = await writeDryRunCommunicationBestEffort(db, 'tenant-a', { channel: 'sms', appointmentId: 'appointment-a', eventType: 'appointment_confirmation', language: 'he', recipientPhone: '+972501234567', messageText: 'Confirmation', smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true } });
+    assert.equal(saved, false); assert.match(statements[0], /SAVEPOINT/); assert.ok(statements.some((sql) => /ROLLBACK TO SAVEPOINT/.test(sql))); assert.ok(statements.some((sql) => /RELEASE SAVEPOINT/.test(sql)));
+  } finally { console.warn = previousWarn; }
+});
