@@ -246,8 +246,8 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           </div>
         </header>
 
-        <details className="mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
-          <summary className="cursor-pointer list-none text-sm font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">{t('publicVsManagement')} · {t('copyCustomerSite')}</summary>
+        <details className="group mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
+          <summary className="cursor-pointer list-none text-sm font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"><span className="group-open:hidden">{t('readMore')}</span><span className="hidden group-open:inline">{t('readLess')}</span> · {t('publicVsManagement')}</summary>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-sm leading-6 text-ink/65">{t('publicVsManagementDescription')}</p>
@@ -309,16 +309,6 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
               </li>
             ))}
           </ol>
-
-          <div className="mt-4 rounded-xl border border-ink/10 p-3">
-            <p className="text-sm font-bold">{t('publicVsManagement')}</p>
-            <p className="mt-1 text-sm leading-6 text-ink/65">{t('publicVsManagementDescription')}</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <a href={`/biz/${biz.slug}`} target="_blank" rel="noopener noreferrer" className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg">{t('openCustomerSite')} ↗</a>
-              <button type="button" onClick={copyCustomerLink} className="rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('copyCustomerSite')}</button>
-              <button type="button" onClick={() => setTab('design')} className="rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('customizeDesign')}</button>
-            </div>
-          </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button type="button" onClick={completeOnboarding} disabled={onboardingSaving} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg disabled:opacity-50">{onboardingSaving ? t('saving') : t('finishSetup')}</button>
