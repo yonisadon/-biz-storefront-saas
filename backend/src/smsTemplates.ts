@@ -55,7 +55,7 @@ const copy: Record<SmsLanguage, Record<SmsEvent, (d: AppointmentSmsDetails) => s
     appointment_cancelled: (d) => 'Your appointment on ' + d.localDate + ' at ' + d.localTime + ' was cancelled.',
   },
   ru: {
-    appointment_confirmation: (d) => 'Здравствуйте' + (d.customerName ? ', ' + d.customerName : '') + '!\n\nИнформация о записи\nВы записаны в ' + d.businessName + ' на услугу ' + (d.serviceName || 'услуга') + ': ' + d.localDate + ' в ' + d.localTime + '.\n\nПосмотреть запись 👇\n' + (d.managementUrl || ''),
+    appointment_confirmation: (d) => 'Здравствуйте' + (d.customerName ? ', ' + d.customerName : '') + '!\n\nИнформация о записи\nВы записаны в бизнес ' + d.businessName + '. Услуга: ' + (d.serviceName || 'услуга') + '. Дата: ' + d.localDate + ', время: ' + d.localTime + '.\n\nПосмотреть запись 👇\n' + (d.managementUrl || ''),
     appointment_reminder: (d) => 'Напоминание: запись ' + d.localDate + ' в ' + d.localTime + '.',
     appointment_updated: (d) => 'Ваша запись изменена: ' + d.localDate + ', ' + d.localTime + '.',
     appointment_updated_by_business: (d) => d.businessName + ' изменила время вашей записи: ' + d.localDate + ', ' + d.localTime + '.',
