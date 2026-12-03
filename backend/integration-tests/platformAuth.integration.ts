@@ -492,7 +492,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
           [customerAppointment.rows[0].id],
         );
-        assert.ok(cancelledAccess.rows[0].revoked_at, 'customer appointment link must be revoked after cancellation');
+        assert.equal(cancelledAccess.rows[0].revoked_at, null, 'customer appointment link must remain readable after cancellation');
         const cancellationLedger = await tenantDb.query(
           "SELECT channel, message_text FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_cancelled'",
           [customerAppointment.rows[0].id],
