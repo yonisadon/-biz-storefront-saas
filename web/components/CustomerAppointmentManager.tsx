@@ -20,7 +20,7 @@ type Appointment = {
 
 const copy = {
   he: {
-    title: 'פרטי התור שלך', service: 'שירות', current: 'מועד התור', change: 'שינוי מועד התור', cancelledStatus: 'התור בוטל', endedStatus: 'התור הסתיים', newBooking: 'לקביעת תור חדש',
+    title: 'פרטי התור שלך', service: 'שירות', current: 'מועד התור', change: 'שינוי מועד התור', cancelledStatus: 'התור בוטל. אפשר לסגור את הדף או לקבוע תור חדש.', endedStatus: 'התור הסתיים', newBooking: 'לקביעת תור חדש',
     cancel: 'ביטול התור', confirmCancel: 'האם לבטל את התור? לאחר הביטול לא ניתן יהיה לשנות אותו.', confirmCancelAction: 'כן, לבטל את התור', keepAppointment: 'להשאיר את התור', cancelling: 'מבטל את התור…', saving: 'שומר את המועד…', loading: 'טוען את פרטי התור…', unavailable: 'הקישור אינו זמין עוד. ייתכן שפג תוקפו או שפרטי התור השתנו.',
     updated: 'מועד התור עודכן.', cancelled: 'התור בוטל.', error: 'לא ניתן להשלים את הפעולה כרגע. נסו שוב.',
     conflict: 'המועד כבר אינו פנוי. בחרו מועד אחר.', noSlots: 'אין מועדים פנויים ביום הזה.',
@@ -30,7 +30,7 @@ const copy = {
     weekdays: ['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'], previous: 'חודש קודם', next: 'חודש הבא',
   },
   en: {
-    title: 'Your appointment details', service: 'Service', current: 'Appointment time', change: 'Change appointment time', cancelledStatus: 'This appointment was cancelled', endedStatus: 'This appointment has ended', newBooking: 'Book a new appointment',
+    title: 'Your appointment details', service: 'Service', current: 'Appointment time', change: 'Change appointment time', cancelledStatus: 'This appointment was cancelled. You can close this page or book a new appointment.', endedStatus: 'This appointment has ended', newBooking: 'Book a new appointment',
     cancel: 'Cancel appointment', confirmCancel: 'Are you sure you want to cancel this appointment? It cannot be changed after cancellation.', confirmCancelAction: 'Yes, cancel appointment', keepAppointment: 'Keep appointment', cancelling: 'Cancelling appointment…', saving: 'Saving new time…', loading: 'Loading appointment…', unavailable: 'This link is no longer available. It may have expired or the appointment details may have changed.',
     updated: 'Your appointment time was updated.', cancelled: 'Your appointment was cancelled.', error: 'The action could not be completed. Please try again.',
     conflict: 'That time is no longer available. Choose another time.', noSlots: 'No available times on this day.',
@@ -40,7 +40,7 @@ const copy = {
     weekdays: ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], previous: 'Previous month', next: 'Next month',
   },
   ru: {
-    title: 'Информация о записи', service: 'Услуга', current: 'Время записи', change: 'Изменить время записи', cancelledStatus: 'Запись отменена', endedStatus: 'Запись завершена', newBooking: 'Записаться снова',
+    title: 'Информация о записи', service: 'Услуга', current: 'Время записи', change: 'Изменить время записи', cancelledStatus: 'Запись отменена. Вы можете закрыть страницу или записаться снова.', endedStatus: 'Запись завершена', newBooking: 'Записаться снова',
     cancel: 'Отменить запись', confirmCancel: 'Вы уверены, что хотите отменить запись? После отмены её нельзя будет изменить.', confirmCancelAction: 'Да, отменить запись', keepAppointment: 'Оставить запись', cancelling: 'Отмена записи…', saving: 'Сохранение нового времени…', loading: 'Загрузка записи…', unavailable: 'Ссылка больше недоступна. Возможно, срок её действия истёк или данные записи изменились.',
     updated: 'Время записи изменено.', cancelled: 'Запись отменена.', error: 'Не удалось выполнить действие. Попробуйте ещё раз.',
     conflict: 'Это время больше недоступно. Выберите другое.', noSlots: 'В этот день нет свободного времени.',
@@ -210,12 +210,15 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
         {loading && <p role="status" className="mt-5 text-sm text-ink/70">{t.loading}</p>}
         {!loading && error && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error === 'unavailable' ? t.unavailable : error === 'conflict' ? t.conflict : t.error}</p>}
         {!loading && error === 'unavailable' && !appointment && <a href={'/biz/' + encodeURIComponent(businessSlug)} className="mt-3 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-center font-semibold text-white">{t.newBooking}</a>}
-        {appointment && <>
+        {appointment && appointment.status === 'cancelled' && <>
+          <p className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{t.cancelledStatus}</p>
+          <a href={'/biz/' + encodeURIComponent(businessSlug)} className="mt-3 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-center font-semibold text-white">{t.newBooking}</a>
+        </>}
+        {appointment && appointment.status !== 'cancelled' && <>
           <div className="mt-5 rounded-2xl bg-surface p-4">
             <p className="font-semibold">{appointment.business_name}</p>
             <p className="mt-1 text-sm text-ink/70">{t.service}: {appointment.service_name}</p>
             <p className="mt-2 text-sm font-medium">{t.current}: {new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(appointment.start_at + ':00Z'))} · {appointment.start_at.slice(11, 16)}</p>
-            {appointment.status === 'cancelled' && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{t.cancelledStatus}</p>}
             {appointment.status !== 'cancelled' && appointment.is_past && <p className="mt-3 rounded-lg bg-surface p-3 text-sm text-ink/70">{t.endedStatus}</p>}
           </div>
           {appointment.status === 'reserved' && !appointment.is_past && <><h2 className="mt-6 font-semibold">{t.change}</h2>
