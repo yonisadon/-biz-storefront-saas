@@ -127,10 +127,12 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
         setConfirmPassword('');
       } else {
         if (data?.role === 'super_admin') {
+          navigating = true;
           window.location.assign('/platform-admin');
           return;
         }
         if (safeReturnTo) {
+          navigating = true;
           window.location.assign(safeReturnTo);
           return;
         }
