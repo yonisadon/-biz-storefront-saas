@@ -63,8 +63,7 @@ export default function ChannelEntitlementsPage() {
   const [savingPlanKey, setSavingPlanKey] = useState<string | null>(null);
   const [usageLoadingId, setUsageLoadingId] = useState<string | null>(null);
   const [allowanceBusinessId, setAllowanceBusinessId] = useState<string | null>(null);
-  const [allowanceDraft, setAllowanceDraft] = useState({ channel: 'sms' as 'sms' | 'whatsapp', monthly_quota: '' });
-  const [allowanceEntries, setAllowanceEntries] = useState<Record<string, Array<{ channel: string; entry_type: string; quantity_delta: number; note: string | null; reference: string | null }>>>({});
+  const [allowanceDraft, setAllowanceDraft] = useState({ channel: 'sms' as 'sms' | 'whatsapp', action: 'add' as 'add' | 'subtract', quantity: '' });
   const [allowanceSaving, setAllowanceSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -152,24 +151,15 @@ export default function ChannelEntitlementsPage() {
 
   async function loadAllowances(business: BusinessEntitlement) {
     setAllowanceBusinessId(business.id);
-    setAllowanceDraft({ channel: 'sms', monthly_quota: String(business.sms_monthly_limit ?? 0) });
-    // Open the allowance ledger and its usage/balance together for one business view.
-    void loadUsage(business);
+    setAllowanceDraft({ channel: 'sms', action: 'add', quantity: '' });
     setError('');
-    try {
-      const response = await fetch('/api/admin/businesses/' + business.id + '/communication-allowances', { cache: 'no-store', credentials: 'same-origin' });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(data?.message ?? 'לא ניתן לטעון התאמות מכסה.');
-      setAllowanceEntries((current) => ({ ...current, [business.id]: data?.entries ?? [] }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'טעינת התאמות המכסה נכשלה.');
-    }
+    void loadUsage(business);
   }
 
   async function saveAllowance(business: BusinessEntitlement) {
-    const monthlyQuota = Number(allowanceDraft.monthly_quota);
-    if (!Number.isInteger(monthlyQuota) || monthlyQuota < 0 || monthlyQuota > 1000000) {
-      setError('יש להזין מכסה חודשית חדשה כמספר שלם בין 0 ל־1,000,000.');
+    const quantity = Number(allowanceDraft.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000000) {
+      setError('יש להזין כמות שלמה בין 1 ל־1,000,000.');
       return;
     }
     setAllowanceSaving(true);
@@ -178,18 +168,15 @@ export default function ChannelEntitlementsPage() {
     try {
       const response = await fetch('/api/admin/businesses/' + business.id + '/communication-allowances', {
         method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
-        body: JSON.stringify({ channel: allowanceDraft.channel, monthly_quota: monthlyQuota }),
+        body: JSON.stringify({ channel: allowanceDraft.channel, action: allowanceDraft.action, quantity }),
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(data?.message ?? 'שמירת המכסה נכשלה.');
       setMessage(data?.unchanged
         ? 'המכסה של ' + business.name + ' כבר מוגדרת לערך הזה.'
         : 'המכסה החודשית עודכנה עבור ' + business.name + '.');
-      setAllowanceDraft((current) => ({ ...current, monthly_quota: String(monthlyQuota) }));
+      setAllowanceDraft((current) => ({ ...current, quantity: '' }));
       await load(page);
-      const refreshed = await fetch('/api/admin/businesses/' + business.id + '/communication-allowances', { cache: 'no-store', credentials: 'same-origin' });
-      const refreshedData = await refreshed.json().catch(() => null);
-      if (refreshed.ok) setAllowanceEntries((current) => ({ ...current, [business.id]: refreshedData?.entries ?? [] }));
       void loadUsage(business);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'שמירת המכסה נכשלה.');
@@ -228,7 +215,6 @@ export default function ChannelEntitlementsPage() {
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">מכסה חודשית זמינה</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
-        {channel === 'sms' && <div className="rounded-lg bg-slate-50 p-3"><span className="block text-slate-500">מכסת חבילה</span><strong>{(business.sms_base_monthly_limit ?? 0).toLocaleString('he-IL')}</strong><span className="mt-1 block text-slate-500">התאמות עסקיות: {(business.sms_adjustments ?? 0) > 0 ? '+' : ''}{(business.sms_adjustments ?? 0).toLocaleString('he-IL')}</span></div>}
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">נוצל בפועל אצל הספק</span><strong className="text-base">{consumed.toLocaleString('he-IL')}</strong></div>
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרה זמינה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות Dry Run — לא נשלחו</span><strong>{previews}</strong></div>
@@ -308,7 +294,7 @@ export default function ChannelEntitlementsPage() {
                   </div>
                   <button type="button" onClick={() => void loadAllowances(business)}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">
-                    {allowanceBusinessId === business.id ? 'רענון תוספות מכסה' : 'ניהול תוספות מכסה'}
+                    {allowanceBusinessId === business.id ? 'סגירת התאמת מכסה' : 'התאמת מכסה'}
                   </button>
                   <button type="button" onClick={() => void loadUsage(business)} disabled={usageLoadingId === business.id}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">
@@ -332,32 +318,26 @@ export default function ChannelEntitlementsPage() {
                 </div>
                 {allowanceBusinessId === business.id && (
                   <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <h3 className="text-sm font-bold">עדכון מכסה חודשית לעסק</h3>
-                    <p className="mt-1 text-xs leading-5 text-slate-600">מזינים כאן את המכסה הכוללת החדשה — לא את ההפרש. כדי להגדיל או להקטין, פשוט משנים את המספר ושומרים. המערכת מחשבת ושומרת את השינוי בהיסטוריה. אין כאן גבייה בפועל.</p>
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <h3 className="text-sm font-bold">התאמת מכסה חודשית לעסק</h3>
+                    <p className="mt-1 text-xs leading-5 text-slate-600">בחרו ערוץ, בחרו אם להוסיף או להפחית, הזינו את הכמות ושמרו. לא ניתן להפחית מתחת לשימוש בפועל.</p>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
                       <label className="text-xs">ערוץ
-                        <select value={allowanceDraft.channel} onChange={(e) => setAllowanceDraft((v) => ({
-                          ...v,
-                          channel: e.target.value as 'sms' | 'whatsapp',
-                          monthly_quota: String(e.target.value === 'sms' ? business.sms_monthly_limit ?? 0 : business.whatsapp_monthly_limit ?? 0),
-                        }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
+                        <select value={allowanceDraft.channel} onChange={(e) => setAllowanceDraft((v) => ({ ...v, channel: e.target.value as 'sms' | 'whatsapp' }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
                           <option value="sms">SMS</option><option value="whatsapp">WhatsApp</option>
                         </select>
                       </label>
-                      <label className="text-xs">המכסה החודשית החדשה (יחידות)
-                        <input type="number" required min="0" max="1000000" step="1" inputMode="numeric" value={allowanceDraft.monthly_quota}
-                          onChange={(e) => setAllowanceDraft((v) => ({ ...v, monthly_quota: e.target.value }))}
+                      <label className="text-xs">סוג התאמה
+                        <select value={allowanceDraft.action} onChange={(e) => setAllowanceDraft((v) => ({ ...v, action: e.target.value as 'add' | 'subtract' }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
+                          <option value="add">הוספת SMS</option><option value="subtract">הפחתת SMS</option>
+                        </select>
+                      </label>
+                      <label className="text-xs">כמות יחידות
+                        <input type="number" required min="1" max="1000000" step="1" inputMode="numeric" value={allowanceDraft.quantity}
+                          onChange={(e) => setAllowanceDraft((v) => ({ ...v, quantity: e.target.value }))}
                           className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
                       </label>
                     </div>
-                    <button type="button" disabled={allowanceSaving} onClick={() => void saveAllowance(business)} className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{allowanceSaving ? 'שומר…' : 'שמירת המכסה'}</button>
-                    <div className="mt-3 space-y-1 border-t border-slate-200 pt-3">
-                      <p className="text-xs font-semibold text-slate-700">היסטוריית שינויים החודש</p>
-                      {(allowanceEntries[business.id] ?? []).map((entry, index) => (
-                        <p key={business.id + ':' + index} className="text-xs text-slate-600">{entry.channel.toUpperCase()} · {entry.entry_type === 'complimentary_grant' ? 'מענק ללא תשלום' : entry.entry_type === 'paid_addon' ? 'תוספת בתשלום' : 'עדכון מכסה'} · {entry.quantity_delta > 0 ? '+' : ''}{entry.quantity_delta} יח׳{entry.note ? ' · ' + entry.note : ''}</p>
-                      ))}
-                      {(allowanceEntries[business.id] ?? []).length === 0 && <p className="text-xs text-slate-500">לא בוצעו שינויים במכסה החודש.</p>}
-                    </div>
+                    <button type="button" disabled={allowanceSaving} onClick={() => void saveAllowance(business)} className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{allowanceSaving ? 'שומר…' : 'שמירה'}</button>
                   </div>
                 )}
                 {usage[business.id] && (
