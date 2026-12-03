@@ -518,6 +518,37 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(cancelledAppointmentAction.statusCode, 404,
           'a cancelled appointment link must remain read-only');
 
+        const sellerCancelToken = randomBytes(12).toString('base64url');
+        const sellerCancelTokenHash = createHash('sha256').update(sellerCancelToken, 'utf8').digest('hex');
+        const sellerCancelStart = new Date(customerStart.getTime() + 2 * 24 * 60 * 60 * 1000);
+        const sellerCancelEnd = new Date(sellerCancelStart.getTime() + 30 * 60 * 1000);
+        const sellerCancelledAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, service_name, customer_phone, customer_phone_encrypted, customer_language,
+              start_at, end_at, source, status)
+           VALUES ($1, 'Seller cancellation integration service', NULL, $2, 'he', $3, $4, 'website', 'reserved')
+           RETURNING id`,
+          [provisioned.id,
+            encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            sellerCancelStart, sellerCancelEnd],
+        );
+        await tenantDb.query(
+          `INSERT INTO public.customer_appointment_access
+             (tenant_id, appointment_id, token_hash, language, expires_at)
+           VALUES ($1, $2, $3, 'he', $4)`,
+          [provisioned.id, sellerCancelledAppointment.rows[0].id, sellerCancelTokenHash, sellerCancelEnd],
+        );
+        await tenantDb.query(
+          "UPDATE public.appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1",
+          [sellerCancelledAppointment.rows[0].id],
+        );
+        const sellerCancelledAccess = await tenantDb.query(
+          'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
+          [sellerCancelledAppointment.rows[0].id],
+        );
+        assert.ok(sellerCancelledAccess.rows[0].revoked_at,
+          'seller cancellation must also revoke the customer appointment link');
+
         const snapshotLead = await tenantDb.query(
           "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
           [provisioned.id],
