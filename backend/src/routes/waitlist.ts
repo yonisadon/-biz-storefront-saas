@@ -310,13 +310,13 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const date = input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7);
         const sms = buildAppointmentSms('appointment_confirmation', {
           language: customerLanguage, businessName: business.name,
-          serviceName: serviceNames.join(' + '), localDate: date,
+          serviceName: serviceNames.join(' + '), localDate: new Intl.DateTimeFormat(customerLanguage === 'he' ? 'he-IL' : customerLanguage === 'ru' ? 'ru-RU' : 'en-US', { weekday: 'long', day: '2-digit', month: '2-digit' }).format(new Date(input.start_at.slice(0, 10) + 'T12:00:00Z')),
           localTime: input.start_at.slice(11, 16), address, managementUrl,
         });
         await db.query(
           `INSERT INTO customer_appointment_access
              (tenant_id, appointment_id, token_hash, language, expires_at)
-           SELECT app.current_tenant_id(), $1, $2, $3, end_at FROM appointments WHERE id = $1`,
+           SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
           [appointment.id, access.tokenHash, customerLanguage],
         );
         if (waitlistPhone) {
