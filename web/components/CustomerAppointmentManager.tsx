@@ -175,7 +175,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
       if (!response.ok) throw new Error(data?.error === 'slot_taken' ? 'conflict' : 'request');
       setAppointment((current) => current ? { ...current, start_at: data?.start_at ?? (selectedDate + 'T' + selectedTime), end_at: data?.end_at ?? current.end_at, status: 'reserved', is_past: false } : current);
       setMonth(selectedDate.slice(0, 7)); setSelectedDate(''); setSelectedTime('');
-      setMessage(t.updated);
+      setMessage('updated');
     } catch (e) {
       setError(e instanceof Error && e.message === 'conflict' ? 'conflict' : 'request');
     } finally { setBusy(false); }
@@ -269,7 +269,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
             </div>}</>}
           {(appointment.status === 'cancelled' || appointment.is_past) && <a href={'/biz/' + encodeURIComponent(appointment.business_slug)} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-center font-semibold text-white">{t.newBooking}</a>}
         </>}
-        {message && <p role="status" className="mt-5 rounded-xl bg-green-50 p-4 text-sm text-green-900">{message}</p>}
+        {message && <p role="status" className="mt-5 rounded-xl bg-green-50 p-4 text-sm text-green-900">{message === 'updated' ? t.updated : message}</p>}
       </section>
     </div>
   );
