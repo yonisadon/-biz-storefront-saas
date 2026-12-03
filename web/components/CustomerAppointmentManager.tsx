@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useStorefrontLanguage } from '@/components/StorefrontLanguageProvider';
 
 type ServiceItem = { product_id: string; quantity: number };
 type Appointment = {
@@ -19,7 +20,7 @@ type Appointment = {
 
 const copy = {
   he: {
-    title: 'פרטי התור שלך', service: 'שירות', current: 'מועד התור', change: 'שינוי מועד התור', chooseLanguage: 'שפה', cancelledStatus: 'התור בוטל', endedStatus: 'התור הסתיים', newBooking: 'לקביעת תור חדש',
+    title: 'פרטי התור שלך', service: 'שירות', current: 'מועד התור', change: 'שינוי מועד התור', cancelledStatus: 'התור בוטל', endedStatus: 'התור הסתיים', newBooking: 'לקביעת תור חדש',
     cancel: 'ביטול התור', confirmCancel: 'האם לבטל את התור? לאחר הביטול לא ניתן יהיה לשנות אותו.', confirmCancelAction: 'כן, לבטל את התור', keepAppointment: 'להשאיר את התור', loading: 'טוען את פרטי התור…', unavailable: 'הקישור אינו זמין. ייתכן שהתור בוטל, עודכן או כבר עבר.',
     updated: 'מועד התור עודכן.', cancelled: 'התור בוטל.', error: 'לא ניתן להשלים את הפעולה כרגע. נסו שוב.',
     conflict: 'המועד כבר אינו פנוי. בחרו מועד אחר.', noSlots: 'אין מועדים פנויים ביום הזה.',
@@ -29,7 +30,7 @@ const copy = {
     weekdays: ['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'], previous: 'חודש קודם', next: 'חודש הבא',
   },
   en: {
-    title: 'Your appointment details', service: 'Service', current: 'Appointment time', change: 'Change appointment time', chooseLanguage: 'Language', cancelledStatus: 'This appointment was cancelled', endedStatus: 'This appointment has ended', newBooking: 'Book a new appointment',
+    title: 'Your appointment details', service: 'Service', current: 'Appointment time', change: 'Change appointment time', cancelledStatus: 'This appointment was cancelled', endedStatus: 'This appointment has ended', newBooking: 'Book a new appointment',
     cancel: 'Cancel appointment', confirmCancel: 'Are you sure you want to cancel this appointment? It cannot be changed after cancellation.', confirmCancelAction: 'Yes, cancel appointment', keepAppointment: 'Keep appointment', loading: 'Loading appointment…', unavailable: 'This link is no longer available. The appointment may have been cancelled, changed or passed.',
     updated: 'Your appointment time was updated.', cancelled: 'Your appointment was cancelled.', error: 'The action could not be completed. Please try again.',
     conflict: 'That time is no longer available. Choose another time.', noSlots: 'No available times on this day.',
@@ -39,7 +40,7 @@ const copy = {
     weekdays: ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], previous: 'Previous month', next: 'Next month',
   },
   ru: {
-    title: 'Информация о записи', service: 'Услуга', current: 'Время записи', change: 'Изменить время записи', chooseLanguage: 'Язык', cancelledStatus: 'Запись отменена', endedStatus: 'Срок записи истёк', newBooking: 'Записаться снова',
+    title: 'Информация о записи', service: 'Услуга', current: 'Время записи', change: 'Изменить время записи', cancelledStatus: 'Запись отменена', endedStatus: 'Срок записи истёк', newBooking: 'Записаться снова',
     cancel: 'Отменить запись', confirmCancel: 'Вы уверены, что хотите отменить запись? После отмены её нельзя будет изменить.', confirmCancelAction: 'Да, отменить запись', keepAppointment: 'Оставить запись', loading: 'Загрузка записи…', unavailable: 'Ссылка больше недоступна. Запись могла быть отменена, изменена или время уже прошло.',
     updated: 'Время записи изменено.', cancelled: 'Запись отменена.', error: 'Не удалось выполнить действие. Попробуйте ещё раз.',
     conflict: 'Это время больше недоступно. Выберите другое.', noSlots: 'В этот день нет свободного времени.',
@@ -58,7 +59,7 @@ function dateInTimezone(timezone: string): string {
 
 export default function CustomerAppointmentManager({ apiBase, token }: { apiBase: string; token: string }) {
   const [appointment, setAppointment] = useState<Appointment | null>(null);
-  const [language, setLanguage] = useState<'he' | 'en' | 'ru'>('he');
+  const { language } = useStorefrontLanguage();
   const [month, setMonth] = useState('');
   const [availableDates, setAvailableDates] = useState<string[]>([]);
   const [selectedDate, setSelectedDate] = useState('');
@@ -100,9 +101,6 @@ export default function CustomerAppointmentManager({ apiBase, token }: { apiBase
         const data = await response.json().catch(() => null) as Appointment | null;
         if (!response.ok || !data || !('business_name' in data)) throw new Error('unavailable');
         if (!active) return;
-        let savedLanguage: string | null = null;
-        try { savedLanguage = window.localStorage.getItem('btime-customer-language:' + data.business_slug); } catch {}
-        setLanguage(savedLanguage === 'en' || savedLanguage === 'ru' || savedLanguage === 'he' ? savedLanguage : data.language);
         setAppointment(data);
         setMonth(data.start_at.slice(0, 7));
       })
@@ -187,10 +185,6 @@ export default function CustomerAppointmentManager({ apiBase, token }: { apiBase
       <section className="rounded-2xl border border-ink/10 bg-white p-4 shadow-sm sm:p-6">
         <p className="text-sm font-semibold text-primary">BTime</p>
         <h1 className="mt-2 text-2xl font-bold">{t.title}</h1>
-        <div className="mt-3 flex flex-wrap items-center gap-2" aria-label={t.chooseLanguage}>
-          <span className="text-xs text-ink/60">{t.chooseLanguage}:</span>
-          {(['he', 'en', 'ru'] as const).map((code) => <button key={code} type="button" aria-pressed={language === code} onClick={() => { setLanguage(code); try { if (appointment?.business_slug) window.localStorage.setItem('btime-customer-language:' + appointment.business_slug, code); } catch {} }} className={'min-h-9 rounded-full px-3 text-xs font-semibold ' + (language === code ? 'bg-primary text-white' : 'border border-ink/15 bg-white')}>{code === 'he' ? 'עברית' : code === 'en' ? 'English' : 'Русский'}</button>)}
-        </div>
         {loading && <p role="status" className="mt-5 text-sm text-ink/70">{t.loading}</p>}
         {!loading && error && !appointment && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error === 'unavailable' ? t.unavailable : error === 'conflict' ? t.conflict : t.error}</p>}
         {appointment && <>
