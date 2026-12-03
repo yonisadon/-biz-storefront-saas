@@ -113,6 +113,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [smsCopied, setSmsCopied] = useState(false);
+  const [smsCopyError, setSmsCopyError] = useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [waitlistDone, setWaitlistDone] = useState(false);
   const [waitlistPushCapability, setWaitlistPushCapability] = useState<string | null>(null);
@@ -599,6 +600,8 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         if (!data?.whatsapp_url) return setError(t('whatsappLinkFailed'));
         setDone({ route: 'whatsapp', url: data.whatsapp_url, message: t('inquirySavedWhatsapp'), pushCapabilityToken: data.push_capability_token });
       } else {
+        setSmsCopied(false);
+        setSmsCopyError(false);
         setDone({ route, message: route === 'reserve' ? (data?.sms_preview ? t('appointmentSavedWithManagement') : t('appointmentSavedDetails')) : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, smsPreview: route === 'reserve' ? data?.sms_preview : undefined });
       }
     } catch {
@@ -927,9 +930,10 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
               <p className="font-semibold">{t('smsPreviewTitle')}</p>
               <textarea readOnly aria-label={t('smsPreviewTitle')} value={done.smsPreview.message} rows={4} dir="auto" className="mt-2 w-full rounded-lg border border-ink/15 bg-white p-3 text-sm leading-6" />
               <div className="mt-2 flex flex-wrap items-center gap-3">
-                <button type="button" onClick={() => { void navigator.clipboard.writeText(done.smsPreview!.message).then(() => setSmsCopied(true)); }} className="min-h-10 rounded-full bg-primary/10 px-4 text-sm font-semibold text-primary">{smsCopied ? t('smsPreviewCopied') : t('smsPreviewCopy')}</button>
+                <button type="button" onClick={async () => { setSmsCopied(false); setSmsCopyError(false); try { if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable'); await navigator.clipboard.writeText(done.smsPreview!.message); setSmsCopied(true); } catch { setSmsCopyError(true); } }} className="min-h-10 rounded-full bg-primary/10 px-4 text-sm font-semibold text-primary">{smsCopied ? t('smsPreviewCopied') : t('smsPreviewCopy')}</button>
                 <a href={done.smsPreview.management_url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-primary underline underline-offset-2">{t('smsPreviewOpenLink')}</a>
               </div>
+              {smsCopyError && <p role="alert" className="mt-2 text-xs text-red-700">{t('smsPreviewCopyFailed')}</p>}
               {!done.smsPreview.fits_single_unit && <p role="alert" className="mt-2 text-xs text-red-700">{t('smsPreviewLengthWarning')}</p>}
               <p className="mt-2 text-xs text-ink/60">{done.smsPreview.encoding} · {done.smsPreview.billable_units} SMS</p>
             </div>}
