@@ -191,8 +191,8 @@ async function main() {
         await db.query('BEGIN');
         await db.query("SELECT set_config('app.current_tenant', $1, true), set_config('statement_timeout', '30000', true)", [tenant.tenant_id]);
 
-        const leadWhere = "(status IN ('rejected','cancelled','completed') AND $1::int IS NOT NULL AND retention_closed_at IS NOT NULL AND retention_closed_at + ($1::int * interval '1 day') <= now()) " +
-          "OR (status NOT IN ('rejected','cancelled','completed') AND $2::int IS NOT NULL AND retention_opened_at IS NOT NULL AND retention_opened_at + ($2::int * interval '1 day') <= now())";
+        const leadWhere = "(status IN ('rejected','cancelled','completed','customer_cancelled') AND $1::int IS NOT NULL AND retention_closed_at IS NOT NULL AND retention_closed_at + ($1::int * interval '1 day') <= now()) " +
+          "OR (status NOT IN ('rejected','cancelled','completed','customer_cancelled') AND $2::int IS NOT NULL AND retention_opened_at IS NOT NULL AND retention_opened_at + ($2::int * interval '1 day') <= now())";
         const leadParams = [p.leadClosed, p.leadOpen];
         const leadCount = await db.query('SELECT count(*)::int AS n FROM public.leads WHERE ' + leadWhere, leadParams);
 
