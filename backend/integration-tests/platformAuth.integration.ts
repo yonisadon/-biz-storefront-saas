@@ -493,6 +493,20 @@ test('platform account lifecycle and independent marketing consents', async () =
           [customerAppointment.rows[0].id],
         );
         assert.equal(cancelledAccess.rows[0].revoked_at, null, 'customer appointment link must remain readable after cancellation');
+        const cancelledAppointmentView = await app.inject({
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}`,
+        });
+        assert.equal(cancelledAppointmentView.statusCode, 200, cancelledAppointmentView.body);
+        assert.equal(cancelledAppointmentView.json().status, 'cancelled',
+          'the original customer link must show the cancelled appointment');
+        const cancelledAppointmentAction = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}/cancel`,
+          payload: {},
+        });
+        assert.equal(cancelledAppointmentAction.statusCode, 404,
+          'a cancelled appointment link must remain read-only');
         const cancellationLedger = await tenantDb.query(
           "SELECT channel, message_text FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_cancelled'",
           [customerAppointment.rows[0].id],
