@@ -235,11 +235,23 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
                 className="grid h-11 w-11 place-items-center rounded-full border border-ink/15 bg-white text-ink transition hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                 <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
               </button>
-              {menuOpen && <div id="seller-navigation-menu" className="absolute right-0 top-full z-[100] mt-2 flex max-h-[min(70vh,32rem)] w-64 max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto rounded-2xl border border-ink/10 bg-white p-3 text-ink shadow-2xl">
-                {claimState === 'connected' && <a href="/account" onClick={() => setMenuOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-ink hover:bg-primary/5"><span>{t('accountTitle')}</span></a>}
-                <div className="flex min-h-11 items-center rounded-xl px-2 hover:bg-primary/5"><PlatformLanguageSwitcher /></div>
-                <div className="flex min-h-11 items-center rounded-xl px-2 hover:bg-primary/5"><PwaInstallButton label={t('installManagement')} translate={(key) => t(key as PlatformMessageKey)} /></div>
-                {claimState === 'connected' && <button type="button" onClick={() => { setMenuOpen(false); void logout(); }} disabled={loggingOut} className="flex min-h-11 items-center rounded-xl px-3 text-start text-sm font-semibold text-ink hover:bg-red-50 disabled:opacity-50">{loggingOut ? t('loading') : t('logout')}</button>}
+              {menuOpen && <div id="seller-navigation-menu" className={`absolute ${language === 'he' ? 'right-0' : 'left-0'} top-full z-[100] mt-2 flex max-h-[min(70vh,32rem)] w-64 max-w-[calc(100vw-2rem)] flex-col gap-1 overflow-y-auto rounded-2xl border border-ink/10 bg-white p-3 text-ink shadow-2xl`}>
+                {claimState === 'connected' && <a href="/account" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-ink transition hover:bg-primary/5">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/65" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.7-3.4 3.1-5 7-5s6.3 1.6 7 5" /></svg>
+                  <span>{t('accountTitle')}</span>
+                </a>}
+                <div className="flex min-h-12 items-center gap-3 rounded-xl px-3 transition hover:bg-primary/5">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/65" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></svg>
+                  <PlatformLanguageSwitcher />
+                </div>
+                <div className="flex min-h-12 items-center gap-3 rounded-xl px-3 transition hover:bg-primary/5">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/65" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h6M9 17h6" /></svg>
+                  <div className="min-w-0 flex-1"><PwaInstallButton label={t('installManagement')} translate={(key) => t(key as PlatformMessageKey)} /></div>
+                </div>
+                {claimState === 'connected' && <button type="button" onClick={() => { setMenuOpen(false); void logout(); }} disabled={loggingOut} className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-start text-sm font-semibold text-ink transition hover:bg-red-50 disabled:opacity-50">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/65" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></svg>
+                  <span>{loggingOut ? t('loading') : t('logout')}</span>
+                </button>}
               </div>}
             </div>
             <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer" aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
@@ -250,18 +262,18 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
         </header>
 
         <section className="mt-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
-          <div className="flex flex-wrap items-center gap-3">
-            <details className="group min-w-0 flex-1">
-              <summary className="cursor-pointer list-none text-sm font-bold text-black underline decoration-1 underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
-                <span className="group-open:hidden">{t('readMore')}</span><span className="hidden group-open:inline">{t('readLess')}</span>
-                <span className="ms-2 no-underline">{t('publicVsManagement')}</span>
-              </summary>
-              <div className="mt-3 min-w-0">
-                <p className="text-sm leading-6 text-ink/75">{t('publicVsManagementDescription')}</p>
-                <input aria-label={t('copyCustomerSite')} readOnly value={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} onFocus={(event) => event.currentTarget.select()} className="mt-2 min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink" dir="ltr" />
-              </div>
-            </details>
-            <button type="button" onClick={copyCustomerLink} className="min-h-11 rounded-xl border border-ink/20 bg-white px-4 py-2 text-sm font-bold text-black underline underline-offset-4 hover:bg-ink/5">{t('copyCustomerSite')}</button>
+          <h2 className="text-sm font-extrabold text-ink">{t('publicVsManagement')}</h2>
+          <details className="group mt-2">
+            <summary className="inline-flex cursor-pointer list-none text-sm font-semibold text-black underline decoration-1 underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
+              <span className="group-open:hidden">{t('readMore')}</span>
+              <span className="hidden group-open:inline">{t('readLess')}</span>
+            </summary>
+            <p className="mt-3 text-sm leading-6 text-ink/75">{t('publicVsManagementDescription')}</p>
+          </details>
+          <div className="mt-3">
+            <label htmlFor="seller-public-site-link" className="mb-1 block text-xs font-semibold text-ink/65">{t('openCustomerSite')}</label>
+            <input id="seller-public-site-link" aria-label={t('copyCustomerSite')} readOnly value={`${publicBaseUrl.replace(/\\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} onFocus={(event) => event.currentTarget.select()} className="min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink" dir="ltr" />
+            <button type="button" onClick={copyCustomerLink} className="mt-3 min-h-11 w-full rounded-xl border border-ink/20 bg-white px-4 py-2 text-sm font-bold text-black underline underline-offset-4 transition hover:bg-ink/5">{t('copyCustomerSite')}</button>
           </div>
           {customerLinkFeedback && <p role="status" className="mt-3 text-sm text-ink/75">{customerLinkFeedback}</p>}
         </section>
