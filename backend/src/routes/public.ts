@@ -780,7 +780,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 language: body.language,
                 businessName: biz.name,
                 customerName: body.customer_name,
-                serviceName: found.map((item) => `${qty.get(item.id) ?? 1} ${item.name}`).join(', '),
+                serviceName: found.map((item) => { const quantity = qty.get(item.id) ?? 1; return quantity > 1 ? `${quantity} ${item.name}` : item.name; }).join(', '),
                 localDate: datePart,
                 localTime: body.appointment_at!.slice(11, 16),
                 managementUrl,
