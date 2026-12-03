@@ -941,7 +941,7 @@ smsPreview = {
       const input = z.object({ start_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/) }).strict().parse(req.body);
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
-          `SELECT c.id AS access_id, c.language, a.id, a.lead_id, a.service_id, a.status, a.service_name,
+          `SELECT c.id AS access_id, c.language, a.id, a.lead_id, a.service_id, a.service_items_snapshot, a.status, a.service_name,
                   a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
                   b.name AS business_name, b.timezone, b.config
              FROM customer_appointment_access c
@@ -955,7 +955,8 @@ smsPreview = {
         if (!current || current.status !== 'reserved' || new Date(current.end_at).getTime() <= Date.now()) {
           throw new HttpError(404, 'appointment_link_unavailable');
         }
-        const linkedItems = current.lead_id
+        const snapshotItems = Array.isArray(current.service_items_snapshot) ? current.service_items_snapshot : [];
+        const linkedItems = snapshotItems.length ? snapshotItems : current.lead_id
           ? (await db.query(
               'SELECT product_id, quantity FROM lead_items WHERE tenant_id = app.current_tenant_id() AND lead_id = $1 ORDER BY product_id',
               [current.lead_id],
