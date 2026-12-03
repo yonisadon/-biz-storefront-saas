@@ -48,7 +48,8 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     const aggregate = await withTenant(req.tenantId, async (db) => (await db.query(
       `SELECT COUNT(*) FILTER (WHERE status = 'dry_run')::int AS preview_count,
               COUNT(*) FILTER (WHERE status = 'blocked_length')::int AS blocked_count,
-              COALESCE(SUM(billable_units) FILTER (WHERE status = 'dry_run'), 0)::int AS preview_sms_units
+              COALESCE(SUM(billable_units) FILTER (WHERE status = 'dry_run'), 0)::int AS preview_sms_units,
+              COALESCE(SUM(billable_units) FILTER (WHERE status IN ('sent', 'delivered')), 0)::int AS actual_units_used
          FROM communication_outbox WHERE tenant_id = app.current_tenant_id() AND channel = 'sms'
           AND created_at >= $1 AND created_at < $2`,
       [periodStart, periodEnd],
@@ -57,7 +58,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     const adjustments = Number(entitlement.rows[0]?.adjustments ?? 0);
     const monthlyQuota = Math.max(0, baseQuota + adjustments);
     // Current outbox schema is Dry Run only, so no units have been accepted by a provider.
-    const actualUnitsUsed = 0;
+    const actualUnitsUsed = Number(aggregate?.actual_units_used ?? 0);
     return { period_start: periodStart.toISOString(), period_end: periodEnd.toISOString(), timezone: 'UTC',
       channel_enabled: entitlement.rows[0]?.channel_enabled === true, base_quota: baseQuota, adjustments,
       monthly_quota: monthlyQuota, actual_units_used: actualUnitsUsed,

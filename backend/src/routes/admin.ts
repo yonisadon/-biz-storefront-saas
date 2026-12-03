@@ -433,6 +433,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                                          AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) > 0) AS sms_plan_enabled,
                 GREATEST(0, COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l
                                       WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
+                COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END FROM public.platform_communication_plan_limits l WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0) AS sms_base_monthly_limit,
+                COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a WHERE a.tenant_id = b.id AND a.channel = 'sms' AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0) AS sms_adjustments,
                          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
                                       WHERE a.tenant_id = b.id AND a.channel = 'sms'
                                         AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) AS sms_monthly_limit,
@@ -559,7 +561,21 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         );
         const effectiveAllowance = Number(base.rows[0]?.monthly_limit ?? 0)
           + Number(adjustments.rows[0].value) + input.quantity_delta;
-        if (effectiveAllowance < 0) throw new HttpError(409, 'allowance_cannot_be_negative');
+        let actualSmsUnitsUsed = 0;
+        if (input.channel === 'sms' && input.quantity_delta < 0) {
+          if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'communication_usage_unavailable', 'לא ניתן לוודא את ניצול ה-SMS בפועל כרגע. לא בוצעה הפחתה.');
+          const databaseName = await getTenantDatabase(registry, id);
+          const tenant = new pg.Client({ connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName), connectionTimeoutMillis: 5000, ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined });
+          try {
+            await tenant.connect();
+            const used = await tenant.query("SELECT COALESCE(SUM(billable_units) FILTER (WHERE status IN ('sent', 'delivered')), 0)::int AS units FROM public.communication_outbox WHERE tenant_id = $1 AND channel = 'sms' AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AND created_at < date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month'", [id]);
+            actualSmsUnitsUsed = Number(used.rows[0]?.units ?? 0);
+          } catch {
+            throw new HttpError(503, 'communication_usage_unavailable', 'לא ניתן לוודא את ניצול ה-SMS בפועל כרגע. לא בוצעה הפחתה.');
+          } finally { await tenant.end().catch(() => {}); }
+        }
+        if (effectiveAllowance < 0) throw new HttpError(409, 'allowance_cannot_be_negative', 'המכסה הכוללת אינה יכולה להיות שלילית.');
+        if (input.channel === 'sms' && effectiveAllowance < actualSmsUnitsUsed) throw new HttpError(409, 'allowance_below_consumption', 'לא ניתן להפחית את המכסה מתחת ליחידות SMS שכבר נצרכו בפועל.');
         if (effectiveAllowance > 1000000) throw new HttpError(409, 'allowance_exceeds_monthly_limit');
         const saved = await registry.query(
           `INSERT INTO public.platform_business_communication_allowances
