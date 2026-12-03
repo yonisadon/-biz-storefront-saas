@@ -22,7 +22,7 @@ BEGIN
   ) THEN
     ALTER TABLE public.appointments
       ADD CONSTRAINT appointments_service_items_snapshot_array
-      CHECK (jsonb_typeof(service_items_snapshot) = 'array' AND jsonb_array_length(service_items_snapshot) <= 20);
+      CHECK (jsonb_typeof(service_items_snapshot) = 'array');
   END IF;
 END
 $$;
