@@ -40,6 +40,9 @@ export const LeadInput = z.object({
   .refine((v) => v.route !== 'site' || !!v.customer_phone, {
     message: 'contact_required', path: ['customer_phone'],
   })
+  .refine((v) => v.route !== 'reserve' || !!v.customer_phone, {
+    message: 'contact_required', path: ['customer_phone'],
+  })
   .refine((v) => v.route !== 'reserve' || (!!v.appointment_at && !!v.idempotency_key), {
     message: 'appointment_required', path: ['appointment_at'],
   })
