@@ -510,9 +510,18 @@ test('platform account lifecycle and independent marketing consents', async () =
           method: 'GET',
           url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}`,
         });
-        assert.equal(cancelledAppointmentView.statusCode, 200, cancelledAppointmentView.body);
-        assert.equal(cancelledAppointmentView.json().status, 'cancelled',
-          'the original customer link must show the cancelled appointment');
+        assert.equal(cancelledAppointmentView.statusCode, 404, cancelledAppointmentView.body);
+        assert.equal(cancelledAppointmentView.json().error, 'appointment_link_unavailable');
+        for (const sensitiveField of ['business_name', 'service_name', 'start_at', 'end_at', 'customer_phone']) {
+          assert.equal(cancelledAppointmentView.json()[sensitiveField], undefined,
+            'a cancelled appointment link must not expose appointment or customer details');
+        }
+        const invalidAppointmentView = await app.inject({
+          method: 'GET', url: `/api/biz/${provisioned.slug}/customer-appointments/${randomBytes(12).toString('base64url')}`,
+        });
+        assert.equal(invalidAppointmentView.statusCode, 404);
+        assert.equal(invalidAppointmentView.json().error, cancelledAppointmentView.json().error,
+          'invalid and cancelled links must be indistinguishable');
         const cancelledAppointmentAction = await app.inject({
           method: 'POST',
           url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}/cancel`,
@@ -551,6 +560,11 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.ok(sellerCancelledAccess.rows[0].revoked_at,
           'seller cancellation must also revoke the customer appointment link');
+        const sellerCancelledView = await app.inject({
+          method: 'GET', url: `/api/biz/${provisioned.slug}/customer-appointments/${sellerCancelToken}`,
+        });
+        assert.equal(sellerCancelledView.statusCode, 404, 'seller-cancelled links must also be unavailable');
+        assert.equal(sellerCancelledView.json().error, 'appointment_link_unavailable');
 
         const snapshotLead = await tenantDb.query(
           "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
