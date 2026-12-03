@@ -625,6 +625,11 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(disableConfirmationSms.json().settings.appointment_cancelled, true,
           'changing one SMS event preference must not change the other events');
 
+        const appointmentBeforeLeadDeletion = await tenantDb.query(
+          'SELECT lead_id FROM public.appointments WHERE id = $1', [customerAppointment.rows[0].id],
+        );
+        assert.equal(appointmentBeforeLeadDeletion.rows[0].lead_id, linkedLead.rows[0].id,
+          'the appointment must be linked to the intended CRM inquiry before seller deletion');
         const sellerDeletedCancelledLead = await app.inject({
           method: 'DELETE',
           url: `/api/manage/${permanentToken}/leads/${linkedLead.rows[0].id}`,
