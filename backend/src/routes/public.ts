@@ -783,6 +783,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 businessName: biz.name,
                 serviceName: found.map((item) => item.name).join(' + '),
                 localDate: datePart,
+                customerName: body.customer_name,
                 localTime: body.appointment_at!.slice(11, 16),
                 address,
                 managementUrl,
@@ -790,7 +791,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               await db.query(
                 `INSERT INTO customer_appointment_access
                    (tenant_id, appointment_id, token_hash, language, expires_at)
-                 SELECT app.current_tenant_id(), $1, $2, $3, a.end_at
+                 SELECT app.current_tenant_id(), $1, $2, $3, a.end_at + interval '90 days'
                    FROM appointments a WHERE a.id = $1
                  ON CONFLICT (tenant_id, appointment_id) DO UPDATE
                    SET token_hash = EXCLUDED.token_hash, language = EXCLUDED.language,
@@ -871,6 +872,7 @@ smsPreview = {
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
       const appointment = await withTenant(req.tenantId, async (db) => (await db.query(
         `SELECT b.name AS business_name, b.slug AS business_slug, b.timezone, c.language, a.id,
+                a.status, (a.end_at <= now()) AS is_past,
                 a.service_id,
                 COALESCE(
                   (SELECT json_agg(json_build_object('product_id', li.product_id, 'quantity', li.quantity) ORDER BY li.product_id)
@@ -888,7 +890,6 @@ smsPreview = {
            JOIN businesses b ON b.id = a.tenant_id
           WHERE c.tenant_id = app.current_tenant_id()
             AND c.token_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > now()
-            AND a.status = 'reserved' AND a.end_at > now()
           LIMIT 1`,
         [tokenHash],
       )).rows[0]);
@@ -926,7 +927,7 @@ smsPreview = {
             [current.lead_id],
           );
         }
-        await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
+        await db.query("UPDATE customer_appointment_access SET expires_at = GREATEST(expires_at, now() + interval '90 days') WHERE id = $1", [current.access_id]);
         // A customer cancelling their own appointment does not need a follow-up SMS.
         return { ok: true };
       });
@@ -1009,7 +1010,7 @@ smsPreview = {
           [input.start_at, current.timezone, duration, current.id],
         );
         await db.query(
-          "UPDATE customer_appointment_access SET expires_at = (SELECT end_at FROM appointments WHERE id = $1) WHERE id = $2",
+          "UPDATE customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE id = $1) WHERE id = $2",
           [current.id, current.access_id],
         );
         const date = input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7) + '/' + input.start_at.slice(0, 4);
@@ -1024,7 +1025,7 @@ smsPreview = {
               language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
             });
 }
-        return { ok: true, language: current.language };
+        return { ok: true, language: current.language, start_at: input.start_at, end_at: input.start_at };
       });
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer appointment update failed'));
       return result;
