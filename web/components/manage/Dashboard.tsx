@@ -283,8 +283,6 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
               />
             </div>
             <div className="flex flex-wrap gap-2">
-              <a href={`/biz/${biz.slug}`} target="_blank" rel="noopener noreferrer"
-                className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg">{t('openCustomerSite')} ↗</a>
               <button type="button" onClick={copyCustomerLink}
                 className="rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('copyCustomerSite')}</button>
             </div>
