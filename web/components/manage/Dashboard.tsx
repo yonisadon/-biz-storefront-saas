@@ -46,7 +46,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
   const [tab, setTab] = useState<Tab>('calendar');
   const [biz, setBiz] = useState(initialBusiness);
   const [retention, setRetention] = useState<CrmRetentionSummary | null>(null);
-  const [claimState, setClaimState] = useState<'checking' | 'claimable' | 'connected' | 'platform_admin'>('checking');
+  const [claimState, setClaimState] = useState<'checking' | 'claimable' | 'connected_self_registered' | 'connected_admin_created' | 'platform_admin'>('checking');
   const [claiming, setClaiming] = useState(false);
   const [claimMessage, setClaimMessage] = useState('');
   const [claimError, setClaimError] = useState('');
@@ -108,8 +108,10 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
         if (cancelled) return;
         if (response.ok && data?.user?.role === 'super_admin') {
           setClaimState('platform_admin');
+        } else if (response.ok && data?.user?.business_slug === biz.slug && data?.user?.is_self_registered_business === true) {
+          setClaimState('connected_self_registered');
         } else if (response.ok && data?.user?.business_slug === biz.slug) {
-          setClaimState('connected');
+          setClaimState('connected_admin_created');
         } else {
           setClaimState('claimable');
         }
@@ -205,7 +207,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
         };
         throw new Error(messages[data?.error] ?? t('genericError'));
       }
-      setClaimState('connected');
+      setClaimState('connected_admin_created');
       setClaimMessage(data?.already_claimed ? t('claimBusinessAlready') : t('claimBusinessSuccess'));
       window.location.reload();
     } catch (error) {
@@ -236,7 +238,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
                 <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
               </button>
               {menuOpen && <div id="seller-navigation-menu" className={`absolute ${language === 'he' ? 'right-0' : 'left-0'} top-full z-[100] mt-2 flex max-h-[min(70vh,32rem)] w-64 max-w-[calc(100vw-2rem)] flex-col gap-1 overflow-y-auto rounded-2xl border border-ink/10 bg-white p-3 text-ink shadow-2xl`}>
-                {claimState === 'connected' && <a href="/account" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-ink transition hover:bg-primary/5">
+                {claimState === 'connected_self_registered' && <a href="/account" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-ink transition hover:bg-primary/5">
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/65" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.7-3.4 3.1-5 7-5s6.3 1.6 7 5" /></svg>
                   <span>{t('accountTitle')}</span>
                 </a>}
@@ -244,11 +246,14 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/65" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></svg>
                   <PlatformLanguageSwitcher />
                 </div>
-                <div className="flex min-h-12 items-center gap-3 rounded-xl px-3 transition hover:bg-primary/5">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/65" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h6M9 17h6" /></svg>
-                  <div className="min-w-0 flex-1"><PwaInstallButton label={t('installManagement')} translate={(key) => t(key as PlatformMessageKey)} /></div>
+                <div className="flex min-h-12 items-start gap-3 rounded-xl px-3 py-2 transition hover:bg-primary/5">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="mt-1 h-5 w-5 shrink-0 text-ink/65" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v11m0 0 4-4m-4 4-4-4" /><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" /></svg>
+                  <div className="min-w-0 flex-1">
+                    <PwaInstallButton label={t('installManagement')} translate={(key) => t(key as PlatformMessageKey)} compact />
+                    <p className="mt-1 text-xs leading-5 text-ink/60">{t('installManagementDescription')}</p>
+                  </div>
                 </div>
-                {claimState === 'connected' && <button type="button" onClick={() => { setMenuOpen(false); void logout(); }} disabled={loggingOut} className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-start text-sm font-semibold text-ink transition hover:bg-red-50 disabled:opacity-50">
+                {claimState === 'connected_self_registered' && <button type="button" onClick={() => { setMenuOpen(false); void logout(); }} disabled={loggingOut} className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-start text-sm font-semibold text-ink transition hover:bg-red-50 disabled:opacity-50">
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/65" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></svg>
                   <span>{loggingOut ? t('loading') : t('logout')}</span>
                 </button>}
