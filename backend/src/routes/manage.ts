@@ -486,17 +486,14 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   app.delete('/leads/:id', async (req, reply) => {
     const id = (req.params as { id: string }).id;
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, 'not_found');
-    return withTenant(req.tenantId, async (db) => {
-      // Appointments belong to the calendar independently of CRM. Preserve them
-      // when a seller permanently deletes the linked CRM lead.
+    await withTenant(req.tenantId, async (db) => {
+      // This tenant database is isolated to one business. Clear calendar links before deleting the CRM lead.
       await db.query('UPDATE public.appointments SET lead_id = NULL WHERE lead_id = $1', [id]);
-      const result = await db.query(
-        'DELETE FROM leads WHERE id = $1 RETURNING id',
-        [id],
-      );
+      const result = await db.query('DELETE FROM leads WHERE id = $1 RETURNING id', [id]);
       if (!result.rowCount) throw new HttpError(404, 'not_found');
-      return reply.code(204).send();
     });
+    // Send the response only after withTenant has committed the unlink and delete.
+    return reply.code(204).send();
   });
 
   app.patch('/leads/:id', async (req) => {
