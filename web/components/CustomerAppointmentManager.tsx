@@ -103,7 +103,7 @@ export default function CustomerAppointmentManager({ apiBase, token }: { apiBase
         setAppointment(data);
         setMonth(data.start_at.slice(0, 7));
       })
-      .catch(() => { if (active) setError(copy.he.unavailable); })
+      .catch(() => { if (active) setError('unavailable'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [endpoint]);
@@ -148,13 +148,13 @@ export default function CustomerAppointmentManager({ apiBase, token }: { apiBase
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ start_at: selectedDate + 'T' + selectedTime }), referrerPolicy: 'no-referrer',
       });
-      const data = await response.json().catch(() => null) as { error?: string } | null;
+      const data = await response.json().catch(() => null) as { error?: string; start_at?: string; end_at?: string } | null;
       if (!response.ok) throw new Error(data?.error === 'slot_taken' ? 'conflict' : 'request');
-      setAppointment((current) => current ? { ...current, start_at: selectedDate + 'T' + selectedTime, status: 'reserved', is_past: false } : current);
+      setAppointment((current) => current ? { ...current, start_at: data?.start_at ?? (selectedDate + 'T' + selectedTime), end_at: data?.end_at ?? current.end_at, status: 'reserved', is_past: false } : current);
       setMonth(selectedDate.slice(0, 7)); setSelectedDate(''); setSelectedTime('');
       setMessage(t.updated);
     } catch (e) {
-      setError(e instanceof Error && e.message === 'conflict' ? t.conflict : t.error);
+      setError(e instanceof Error && e.message === 'conflict' ? 'conflict' : 'request');
     } finally { setBusy(false); }
   }
 
@@ -168,7 +168,7 @@ export default function CustomerAppointmentManager({ apiBase, token }: { apiBase
       if (!response.ok) throw new Error('request');
       setAppointment((current) => current ? { ...current, status: 'cancelled' } : current);
       setMessage(t.cancelled);
-    } catch { setError(t.error); }
+    } catch { setError('request'); }
     finally { setBusy(false); }
   }
 
@@ -189,7 +189,7 @@ export default function CustomerAppointmentManager({ apiBase, token }: { apiBase
           {(['he', 'en', 'ru'] as const).map((code) => <button key={code} type="button" aria-pressed={language === code} onClick={() => setLanguage(code)} className={'min-h-9 rounded-full px-3 text-xs font-semibold ' + (language === code ? 'bg-primary text-white' : 'border border-ink/15 bg-white')}>{code === 'he' ? 'עברית' : code === 'en' ? 'English' : 'Русский'}</button>)}
         </div>
         {loading && <p role="status" className="mt-5 text-sm text-ink/70">{t.loading}</p>}
-        {!loading && error && !appointment && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error}</p>}
+        {!loading && error && !appointment && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error === 'unavailable' ? t.unavailable : error === 'conflict' ? t.conflict : t.error}</p>}
         {appointment && <>
           <div className="mt-5 rounded-2xl bg-surface p-4">
             <p className="font-semibold">{appointment.business_name}</p>
