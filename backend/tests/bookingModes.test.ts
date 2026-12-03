@@ -35,7 +35,7 @@ test('a site inquiry without a phone is rejected', () => {
   }));
 });
 
-test('service reservations require a selected time and idempotency key but not a phone', () => {
+test('service reservations require a valid Israeli phone, selected time and idempotency key', () => {
   const parsed = LeadInput.parse({
     route: 'reserve',
     customer_phone: '0501234567',
@@ -45,27 +45,15 @@ test('service reservations require a selected time and idempotency key but not a
   });
   assert.equal(parsed.route, 'reserve');
   assert.ok(parsed.customer_phone);
-  const withoutPhone = LeadInput.parse({
-    route: 'reserve',
-    appointment_at: '2026-12-01T10:30',
-    idempotency_key: '00000000-0000-4000-8000-000000000002',
-    items: [{ product_id: productId, quantity: 1 }],
-  });
-  assert.equal(withoutPhone.customer_phone, undefined);
-  const foreignPhone = LeadInput.parse({
-    route: 'reserve', customer_phone: '+1 415 555 2671',
-    appointment_at: '2026-12-01T10:30',
-    idempotency_key: '00000000-0000-4000-8000-000000000003',
-    items: [{ product_id: productId, quantity: 1 }],
-  });
-  assert.equal(foreignPhone.customer_phone, undefined, 'foreign numbers must not be normalized for Israeli SMS');
-  const invalidPhone = LeadInput.parse({
-    route: 'reserve', customer_phone: 'not-a-phone',
-    appointment_at: '2026-12-01T10:30',
-    idempotency_key: '00000000-0000-4000-8000-000000000002',
-    items: [{ product_id: productId, quantity: 1 }],
-  });
-  assert.equal(invalidPhone.customer_phone, undefined);
+  for (const customer_phone of [undefined, null, '+1 415 555 2671', 'not-a-phone']) {
+    assert.throws(() => LeadInput.parse({
+      route: 'reserve',
+      customer_phone,
+      appointment_at: '2026-12-01T10:30',
+      idempotency_key: '00000000-0000-4000-8000-000000000003',
+      items: [{ product_id: productId, quantity: 1 }],
+    }));
+  }
   assert.throws(() => LeadInput.parse({
     route: 'reserve',
     customer_phone: '0501234567',
