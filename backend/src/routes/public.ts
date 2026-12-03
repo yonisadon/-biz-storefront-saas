@@ -700,16 +700,17 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             try {
               const inserted = await db.query(
                 `INSERT INTO appointments
-                   (tenant_id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
+                   (tenant_id, lead_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
                  VALUES
-                   (app.current_tenant_id(), $1, $2, $3, NULL, $4, $5,
-                    ($6::timestamp AT TIME ZONE $7),
-                    (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
-                    'website', 'reserved', $9::uuid)
+                   (app.current_tenant_id(), $1, $2, $3, $4::jsonb, NULL, $5, $6,
+                    ($7::timestamp AT TIME ZONE $8),
+                    (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
+                    'website', 'reserved', $10::uuid)
                  ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                  RETURNING id`,
                 [leadId, found.length === 1 ? found[0].id : null,
-                 found.map((item) => item.name).join(' + '), encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', body.customer_phone),
+                 found.map((item) => item.name).join(' + '), JSON.stringify(found.map((item) => ({ product_id: item.id, quantity: qty.get(item.id) ?? 1 }))),
+                 encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', body.customer_phone),
                  body.language, body.appointment_at, biz.timezone, serviceDurationMinutes, body.idempotency_key],
               );
               if (inserted.rows[0]) {
@@ -872,12 +873,13 @@ smsPreview = {
                 a.status, (a.end_at <= now()) AS is_past,
                 a.service_id,
                 COALESCE(
-                  (SELECT json_agg(json_build_object('product_id', li.product_id, 'quantity', li.quantity) ORDER BY li.product_id)
+                  NULLIF(a.service_items_snapshot, '[]'::jsonb),
+                  (SELECT jsonb_agg(jsonb_build_object('product_id', li.product_id, 'quantity', li.quantity) ORDER BY li.product_id)
                      FROM lead_items li
-                    WHERE li.tenant_id = a.tenant_id AND li.lead_id = a.lead_id),
+                    WHERE li.tenant_id = a.tenant_id AND li.lead_id = a.lead_id AND li.product_id IS NOT NULL),
                   CASE WHEN a.service_id IS NOT NULL
-                    THEN json_build_array(json_build_object('product_id', a.service_id, 'quantity', 1))
-                    ELSE '[]'::json END
+                    THEN jsonb_build_array(jsonb_build_object('product_id', a.service_id, 'quantity', 1))
+                    ELSE '[]'::jsonb END
                 ) AS service_items,
                 a.service_name,
                 to_char(a.start_at AT TIME ZONE b.timezone, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
