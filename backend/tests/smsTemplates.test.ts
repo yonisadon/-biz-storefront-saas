@@ -14,7 +14,8 @@ test('confirmation preserves the full message and reports multi-segment SMS usag
     language: 'he',
     businessName: 'שם עסק ארוך במיוחד',
     serviceName: 'שירות ארוך במיוחד',
-    localDate: '02/12',
+    customerName: 'דנה',
+    localDate: 'יום רביעי, 02/12',
     localTime: '16:00',
     address: 'רחוב ארוך 123, עיר בישראל',
     managementUrl: 'https://btime.co.il/t/noy-nails/abcdefghijklmnop',
@@ -23,7 +24,9 @@ test('confirmation preserves the full message and reports multi-segment SMS usag
   assert.ok(result.length.units > 1);
   assert.match(result.text, /https:\/\/btime\.co\.il\/t\/noy-nails\/abcdefghijklmnop/);
   assert.match(result.text, /שם עסק ארוך במיוחד/);
-  assert.match(result.text, /רחוב ארוך 123, עיר בישראל/);
+  assert.match(result.text, /שלום דנה/);
+  assert.match(result.text, /יום רביעי/);
+  assert.match(result.text, /פרטי התור שקבעת/);
   assert.deepEqual(result.omitted, []);
 });
 
