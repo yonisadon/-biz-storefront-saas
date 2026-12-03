@@ -928,7 +928,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             </p>
             {done.route === 'reserve' && done.smsPreview && <div className="mx-auto mt-4 max-w-md rounded-xl border border-primary/20 bg-primary/5 p-3 text-start">
               <p className="font-semibold">{t('smsPreviewTitle')}</p>
-              <textarea readOnly aria-label={t('smsPreviewTitle')} value={done.smsPreview.message} rows={4} dir="auto" className="mt-2 w-full rounded-lg border border-ink/15 bg-white p-3 text-sm leading-6" />
+              <textarea readOnly aria-label={t('smsPreviewTitle')} value={done.smsPreview.message} rows={7} dir="auto" className="mt-2 w-full rounded-lg border border-ink/15 bg-white p-3 text-sm leading-6" />
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <button type="button" onClick={async () => { setSmsCopied(false); setSmsCopyError(false); try { if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable'); await navigator.clipboard.writeText(done.smsPreview!.message); setSmsCopied(true); } catch { setSmsCopyError(true); } }} className="min-h-10 rounded-full bg-primary/10 px-4 text-sm font-semibold text-primary">{smsCopied ? t('smsPreviewCopied') : t('smsPreviewCopy')}</button>
                 <a href={done.smsPreview.management_url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-primary underline underline-offset-2">{t('smsPreviewOpenLink')}</a>
