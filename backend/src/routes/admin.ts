@@ -532,6 +532,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       if (value.entry_type !== 'adjustment' && value.quantity_delta <= 0) {
         ctx.addIssue({ code: 'custom', path: ['quantity_delta'], message: 'grants_and_addons_must_be_positive' });
       }
+      if (value.entry_type === 'adjustment' && !value.note?.trim()) {
+        ctx.addIssue({ code: 'custom', path: ['note'], message: 'adjustment_reason_required' });
+      }
     }).parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {

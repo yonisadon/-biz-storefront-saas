@@ -172,6 +172,10 @@ export default function ChannelEntitlementsPage() {
       setError('יש להזין כמות שלמה תקינה. מענק ותוספת בתשלום חייבים להיות חיוביים.');
       return;
     }
+    if (allowanceDraft.entry_type === 'adjustment' && !allowanceDraft.note.trim()) {
+      setError('יש להזין סיבה להתאמה ידנית.');
+      return;
+    }
     setAllowanceSaving(true);
     setError('');
     setMessage('');
@@ -344,7 +348,7 @@ export default function ChannelEntitlementsPage() {
                         <input type="number" required min={allowanceDraft.entry_type === 'adjustment' ? -1000000 : 1} max="1000000" step="1" placeholder="למשל 10 או -10" value={allowanceDraft.quantity_delta} onChange={(e) => setAllowanceDraft((v) => ({ ...v, quantity_delta: e.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
                       </label>
                       <label className="text-xs">הערה / סיבת שינוי
-                        <input value={allowanceDraft.note} maxLength={500} onChange={(e) => setAllowanceDraft((v) => ({ ...v, note: e.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
+                        <input value={allowanceDraft.note} required={allowanceDraft.entry_type === 'adjustment'} maxLength={500} onChange={(e) => setAllowanceDraft((v) => ({ ...v, note: e.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
                       </label>
                       <label className="text-xs sm:col-span-2">אסמכתה (אופציונלי)
                         <input value={allowanceDraft.reference} maxLength={120} onChange={(e) => setAllowanceDraft((v) => ({ ...v, reference: e.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
