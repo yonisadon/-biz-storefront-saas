@@ -323,6 +323,11 @@ const { customer_phone_encrypted, ...safeAppointment } = appointment;
           }
         }
         const updatedAppointment = updated.rows[0];
+        await db.query(
+          "UPDATE public.customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE id = $1) " +
+          "WHERE tenant_id = app.current_tenant_id() AND appointment_id = $1 AND revoked_at IS NULL",
+          [id],
+        );
         if (shouldNotifyCustomer) {
           const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', updatedAppointment.customer_phone_encrypted, updatedAppointment.customer_phone);
           if (phone) {
