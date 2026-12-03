@@ -584,6 +584,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         const allowanceError = monthlyAllowanceValidationError(targetAllowance, actualUnitsUsed);
         if (allowanceError === 'allowance_cannot_be_negative') throw new HttpError(409, allowanceError, 'המכסה הכוללת אינה יכולה להיות שלילית.');
         if (allowanceError === 'allowance_below_consumption') throw new HttpError(409, allowanceError, 'לא ניתן להפחית את המכסה מתחת ליחידות שכבר נוצלו בפועל.');
+        if (allowanceError === 'allowance_too_high') throw new HttpError(409, allowanceError, 'המכסה הכוללת לא יכולה לעלות על 1,000,000 יחידות.');
         const saved = await registry.query(
           `INSERT INTO public.platform_business_communication_allowances
              (tenant_id, channel, entry_type, quantity_delta, note, reference, period_start)
