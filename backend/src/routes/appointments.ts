@@ -90,6 +90,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
            FROM appointments a
           WHERE a.start_at < (($2::date + interval '1 day')::timestamp AT TIME ZONE $3)
             AND a.end_at > ($1::date::timestamp AT TIME ZONE $3)
+            AND a.status = 'reserved'
           ORDER BY a.start_at`,
         [from, to, biz.timezone],
       )).rows;
