@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { mcall } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
-type SmsUsage = { period_start: string; period_end: string; base_quota: number; adjustments: number; monthly_quota: number; actual_units_used: number; remaining_units: number; preview_count: number; blocked_count: number; preview_sms_units: number; };
+type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; actual_units_used: number; remaining_units: number; preview_count: number; };
 
 type SmsSettings = {
   appointment_confirmation: boolean;
@@ -107,7 +107,7 @@ export default function SmsSettingsPanel({ token }: { token: string }) {
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'תצוגות בלבד' : language === 'ru' ? 'Предпросмотры' : 'Previews only'}</span><strong>{usage.preview_count.toLocaleString()}</strong></div>
           </div>
           <p className="mt-2 text-xs leading-5 text-ink/60">
-            {language === 'he' ? `מכסת חבילה: ${usage.base_quota} · התאמות: ${usage.adjustments > 0 ? '+' : ''}${usage.adjustments} · נחסמו בגלל אורך: ${usage.blocked_count} · אומדן יחידות בתצוגות: ${usage.preview_sms_units}. תצוגות וכשלים אינם צורכים מכסה.` : language === 'ru' ? `Базовый лимит: ${usage.base_quota} · Корректировки: ${usage.adjustments > 0 ? '+' : ''}${usage.adjustments} · Заблокировано по длине: ${usage.blocked_count} · Расчётные единицы предпросмотра: ${usage.preview_sms_units}. Предпросмотры и ошибки не расходуют лимит.` : `Plan allowance: ${usage.base_quota} · Adjustments: ${usage.adjustments > 0 ? '+' : ''}${usage.adjustments} · Blocked by length: ${usage.blocked_count} · Estimated preview units: ${usage.preview_sms_units}. Previews and failures do not consume quota.`}
+            {language === 'he' ? 'תצוגות אינן נשלחות ואינן צורכות מהמכסה.' : language === 'ru' ? 'Предпросмотры не отправляются и не расходуют лимит.' : 'Previews are not sent and do not use the quota.'}
           </p>
           <p className="mt-1 text-xs text-ink/60">{language === 'he' ? 'ההודעות עדיין במצב Dry Run ואינן נשלחות לספק.' : language === 'ru' ? 'Сообщения пока находятся в режиме Dry Run и не отправляются провайдеру.' : 'Messages are still in Dry Run and are not sent to a provider.'}</p>
         </div>

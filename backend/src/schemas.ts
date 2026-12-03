@@ -36,8 +36,11 @@ export const LeadInput = z.object({
   })).max(50).default([]),
   company_website: z.string().max(200).optional(), // honeypot: real users leave it empty
 }).strict()
-  // A phone is required for a site inquiry. Appointment booking may proceed without a valid phone; SMS is skipped in that case.
+  // Public site inquiries and service reservations both require a valid Israeli phone.
   .refine((v) => v.route !== 'site' || !!v.customer_phone, {
+    message: 'contact_required', path: ['customer_phone'],
+  })
+  .refine((v) => v.route !== 'reserve' || !!v.customer_phone, {
     message: 'contact_required', path: ['customer_phone'],
   })
   .refine((v) => v.route !== 'reserve' || (!!v.appointment_at && !!v.idempotency_key), {

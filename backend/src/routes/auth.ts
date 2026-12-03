@@ -152,6 +152,12 @@ async function currentUser(req: FastifyRequest): Promise<any | null> {
   const result = await registry().query(
     `SELECT u.id, u.email, u.phone, u.role, u.email_verified_at, u.created_at, u.preferred_language,
             b.id AS business_id, b.name AS business_name, b.slug AS business_slug, b.status AS business_status,
+            EXISTS (
+              SELECT 1 FROM public.platform_audit_log business_origin
+               WHERE business_origin.tenant_id = b.id
+                 AND business_origin.actor_type = 'owner'
+                 AND business_origin.action = 'business_created'
+            ) AS is_self_registered_business,
             s.status AS subscription_status, s.trial_ends_at, s.current_period_ends_at,
             (SELECT dr.status FROM public.business_deletion_requests dr WHERE dr.tenant_id = b.id ORDER BY dr.requested_at DESC LIMIT 1) AS deletion_request_status
        FROM public.platform_sessions ps
@@ -396,6 +402,18 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, 'not_authenticated');
     return { user };
+  });
+
+  // Account access is reserved for accounts that created their business through
+  // self-service registration. An admin-created business remains a management-link
+  // business even if it is later claimed by an account with a matching email.
+  app.get('/account-access', async (req) => {
+    const user = await currentUser(req);
+    if (!user) throw new HttpError(401, 'not_authenticated');
+    if (user.business_id && user.is_self_registered_business !== true) {
+      throw new HttpError(403, 'account_access_not_available');
+    }
+    return { allowed: true };
   });
 
   app.put('/language', async (req) => {

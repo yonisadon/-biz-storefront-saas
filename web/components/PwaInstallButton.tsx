@@ -8,7 +8,7 @@ type InstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 };
 
-export default function PwaInstallButton({ label, translate, compact = false }: { label: string; translate?: (key: StorefrontMessageKey) => string; compact?: boolean }) {
+export default function PwaInstallButton({ label, description, translate, compact = false }: { label: string; description?: string; translate?: (key: StorefrontMessageKey) => string; compact?: boolean }) {
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
   const [help, setHelp] = useState('');
@@ -66,8 +66,9 @@ export default function PwaInstallButton({ label, translate, compact = false }: 
     <div className="flex flex-col items-center gap-1">
       <button type="button" onClick={install}
         className={compact ? "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-current/15 bg-white/75 px-3 py-1 text-xs font-medium text-ink/75 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" : "inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-current/20 bg-white/90 px-4 py-2 text-sm font-semibold text-ink shadow-sm transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"}>
-        <span aria-hidden="true">＋</span>{label}
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v11m0 0 4-4m-4 4-4-4" /><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" /></svg>{label}
       </button>
+      {description && <p className="mt-1 max-w-sm text-xs leading-5 text-ink/60">{description}</p>}
       {help && <p role="status" className="max-w-sm text-center text-xs leading-5 text-ink/70">{help}</p>}
     </div>
   );

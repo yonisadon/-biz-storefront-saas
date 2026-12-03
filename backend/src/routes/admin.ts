@@ -16,7 +16,7 @@ import { sendBrevoEmail } from '../email';
 import { resolvePlatformMessageTranslation } from '../platformMessageLocalization';
 import { decryptGoogleToken, isGoogleCalendarConfigured } from '../googleCalendarService';
 import { createManagementToken, decryptManagementToken, encryptManagementToken, extractManagementTokenFromUrl, managementTokenMatches } from '../managementTokenCrypto';
-import { monthlyAllowanceValidationError } from '../communicationQuota';
+import { monthlyAllowanceDelta, monthlyAllowanceTarget, monthlyAllowanceValidationError } from '../communicationQuota';
 
 const CreateBusiness = z.object({
   name: z.string().trim().min(2).max(120),
@@ -526,18 +526,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const input = z.object({
       channel: z.enum(['sms', 'whatsapp']),
-      entry_type: z.enum(['complimentary_grant', 'paid_addon', 'adjustment']),
-      quantity_delta: z.number().int().min(-1000000).max(1000000).refine((n) => n !== 0),
-      note: z.string().trim().max(500).optional(),
-      reference: z.string().trim().max(120).optional(),
-    }).strict().superRefine((value, ctx) => {
-      if (value.entry_type !== 'adjustment' && value.quantity_delta <= 0) {
-        ctx.addIssue({ code: 'custom', path: ['quantity_delta'], message: 'grants_and_addons_must_be_positive' });
-      }
-      if (value.entry_type === 'adjustment' && !value.note?.trim()) {
-        ctx.addIssue({ code: 'custom', path: ['note'], message: 'adjustment_reason_required' });
-      }
-    }).parse(req.body);
+      action: z.enum(['add', 'subtract']),
+      quantity: z.number().int().min(1).max(1000000),
+    }).strict().parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
@@ -562,35 +553,48 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             WHERE tenant_id = $1 AND channel = $2 AND period_start = $3`,
           [id, input.channel, periodStart],
         );
-        const effectiveAllowance = Number(base.rows[0]?.monthly_limit ?? 0)
-          + Number(adjustments.rows[0].value) + input.quantity_delta;
-        let actualSmsUnitsUsed = 0;
-        if (input.channel === 'sms' && input.quantity_delta < 0) {
-          if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'communication_usage_unavailable', 'לא ניתן לוודא את ניצול ה-SMS בפועל כרגע. לא בוצעה הפחתה.');
+        const currentAllowance = Number(base.rows[0]?.monthly_limit ?? 0)
+          + Number(adjustments.rows[0].value);
+        const targetAllowance = monthlyAllowanceTarget(currentAllowance, input.action, input.quantity);
+        const quantityDelta = monthlyAllowanceDelta(currentAllowance, targetAllowance);
+        let actualUnitsUsed = 0;
+        if (input.action === 'subtract') {
+          if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'communication_usage_unavailable', 'לא ניתן לוודא את השימוש בפועל כרגע. לא בוצעה הפחתה.');
           const databaseName = await getTenantDatabase(registry, id);
           const tenant = new pg.Client({ connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName), connectionTimeoutMillis: 5000, ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined });
           try {
             await tenant.connect();
-            const used = await tenant.query("SELECT COALESCE(SUM(billable_units) FILTER (WHERE status IN ('sent', 'delivered')), 0)::int AS units FROM public.communication_outbox WHERE tenant_id = $1 AND channel = 'sms' AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AND created_at < date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month'", [id]);
-            actualSmsUnitsUsed = Number(used.rows[0]?.units ?? 0);
+            const used = await tenant.query(
+              `SELECT CASE WHEN $2 = 'sms'
+                         THEN COALESCE(SUM(billable_units), 0)::int
+                         ELSE COUNT(*)::int
+                       END AS units
+                 FROM public.communication_outbox
+                WHERE tenant_id = $1 AND channel = $2
+                  AND status IN ('sent', 'delivered')
+                  AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC')
+                  AND created_at < date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month'`,
+              [id, input.channel],
+            );
+            actualUnitsUsed = Number(used.rows[0]?.units ?? 0);
           } catch {
-            throw new HttpError(503, 'communication_usage_unavailable', 'לא ניתן לוודא את ניצול ה-SMS בפועל כרגע. לא בוצעה הפחתה.');
+            throw new HttpError(503, 'communication_usage_unavailable', 'לא ניתן לוודא את השימוש בפועל כרגע. לא בוצעה הפחתה.');
           } finally { await tenant.end().catch(() => {}); }
         }
-        const allowanceError = monthlyAllowanceValidationError(effectiveAllowance, input.channel === 'sms' ? actualSmsUnitsUsed : 0);
+        const allowanceError = monthlyAllowanceValidationError(targetAllowance, actualUnitsUsed);
         if (allowanceError === 'allowance_cannot_be_negative') throw new HttpError(409, allowanceError, 'המכסה הכוללת אינה יכולה להיות שלילית.');
-        if (allowanceError === 'allowance_below_consumption') throw new HttpError(409, allowanceError, 'לא ניתן להפחית את המכסה מתחת ליחידות SMS שכבר נצרכו בפועל.');
-        if (effectiveAllowance > 1000000) throw new HttpError(409, 'allowance_exceeds_monthly_limit');
+        if (allowanceError === 'allowance_below_consumption') throw new HttpError(409, allowanceError, 'לא ניתן להפחית את המכסה מתחת ליחידות שכבר נוצלו בפועל.');
+        if (allowanceError === 'allowance_too_high') throw new HttpError(409, allowanceError, 'המכסה הכוללת לא יכולה לעלות על 1,000,000 יחידות.');
         const saved = await registry.query(
           `INSERT INTO public.platform_business_communication_allowances
              (tenant_id, channel, entry_type, quantity_delta, note, reference, period_start)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           VALUES ($1, $2, 'adjustment', $3, $4, NULL, $5)
            RETURNING id, tenant_id, channel, entry_type, quantity_delta, note, reference, period_start, created_at`,
-          [id, input.channel, input.entry_type, input.quantity_delta, input.note ?? null, input.reference ?? null, periodStart],
+          [id, input.channel, quantityDelta, (input.action === 'add' ? 'הוספת' : 'הפחתת') + ' מכסה: ' + input.quantity + ' יחידות (' + currentAllowance + ' → ' + targetAllowance + ')', periodStart],
         );
         await registry.query(
           "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata) VALUES ('super_admin', 'super_admin', 'business_communication_allowance_changed', $1::jsonb)",
-          [JSON.stringify({ tenant_id: id, ...input, period_start: periodStart })],
+          [JSON.stringify({ tenant_id: id, channel: input.channel, action: input.action, quantity: input.quantity, previous_monthly_quota: currentAllowance, monthly_quota: targetAllowance, quantity_delta: quantityDelta, period_start: periodStart })],
         );
         await registry.query('COMMIT');
         return reply.code(201).send(saved.rows[0]);

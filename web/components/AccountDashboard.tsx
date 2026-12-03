@@ -84,6 +84,10 @@ export default function AccountDashboard() {
   }
 
   async function loadAccount() {
+    const accessResponse = await fetch('/api/auth/account-access', { cache: 'no-store', credentials: 'same-origin' });
+    if (accessResponse.status === 401) { clearAccountState(); window.location.replace('/login?next=%2Faccount'); return; }
+    if (accessResponse.status === 403) throw new Error(t('accountAccessUnavailable'));
+    if (!accessResponse.ok) throw new Error(t('accountLoadFailed'));
     const response=await fetch('/api/auth/me',{cache:'no-store',credentials:'same-origin',headers:{'Cache-Control':'no-cache'}});
     if(response.status===401){clearAccountState();window.location.replace('/login?next=%2Faccount');return;}
     const data=await response.json().catch(()=>null);
