@@ -365,6 +365,21 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(oldDeadlineColumn.rowCount, 0, 'legacy hard-coded retention deadline must be removed');
 
+        const appointmentPhoneConstraint = await tenantDb.query(
+          "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'public.appointments'::regclass AND conname = 'appointments_customer_phone_storage_present'",
+        );
+        assert.match(appointmentPhoneConstraint.rows[0].definition, /customer_phone IS NULL OR customer_phone_encrypted IS NULL/);
+        const noPhoneStart = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000);
+        const noPhoneAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status)
+           VALUES ($1, 'Legacy API booking without phone', NULL, NULL, $2, $3, 'manual', 'reserved')
+           RETURNING id, customer_phone, customer_phone_encrypted`,
+          [provisioned.id, noPhoneStart, new Date(noPhoneStart.getTime() + 30 * 60 * 1000)],
+        );
+        assert.equal(noPhoneAppointment.rowCount, 1, 'legacy/direct API bookings may be stored without a phone');
+        assert.equal(noPhoneAppointment.rows[0].customer_phone, null);
+        assert.equal(noPhoneAppointment.rows[0].customer_phone_encrypted, null);
         const communicationLedger = await tenantDb.query(
           "SELECT c.relrowsecurity, c.relforcerowsecurity FROM pg_class c WHERE c.oid = 'public.communication_outbox'::regclass",
         );
