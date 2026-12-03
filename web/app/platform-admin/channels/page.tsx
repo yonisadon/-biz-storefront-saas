@@ -150,6 +150,8 @@ export default function ChannelEntitlementsPage() {
 
   async function loadAllowances(business: BusinessEntitlement) {
     setAllowanceBusinessId(business.id);
+    // Open the allowance ledger and its usage/balance together for one business view.
+    void loadUsage(business);
     setError('');
     try {
       const response = await fetch('/api/admin/businesses/' + business.id + '/communication-allowances', { cache: 'no-store', credentials: 'same-origin' });
