@@ -172,13 +172,15 @@ PR: #128 — Draft
 
 1. להחזיר קודם את קוד האפליקציה לגרסה שאינה משתמשת בתשתית החדשה.
 2. לוודא שלא הופעלה שליחה אמיתית ושאין צורך לשמור את נתוני ה-Dry Run.
-3. בכל DB של Tenant שהוחלה עליו מיגרציה 027, להריץ תחילה את `database-migrations/rollback/tenant-027-customer-sms-settings.sql`.
-4. לאחר מכן, בכל DB שהוחלה עליו מיגרציה 026, להריץ את `database-migrations/rollback/tenant-026-communication-outbox.sql`.
-5. לבסוף להריץ את `database-migrations/rollback/tenant-025-customer-appointment-access.sql`.
-6. הסקריפטים מסירים גם את רישומי מיגרציות 025/026/027 מ-`tenant_schema_migrations`, כדי לאפשר החלה מחדש אם התשתית תוחזר בעתיד.
-7. לוודא שטבלאות `customer_sms_settings`, `communication_outbox`, `sms_outbox` ו-`customer_appointment_access` הוסרו, עמודות השפה הזמניות הוסרו, וסטטוס CRM חזר לערכים המקוריים.
+3. בכל DB של Tenant שהוחלה עליו מיגרציה 031, להריץ את `database-migrations/rollback/tenant-031-revoke-cancelled-appointment-links.sql`.
+4. לאחר מכן, בכל DB שהוחלה עליו מיגרציה 030, להריץ את `database-migrations/rollback/tenant-030-appointment-service-snapshot.sql`.
+5. לאחר מכן, בכל DB שהוחלה עליו מיגרציה 029, להריץ את `database-migrations/rollback/tenant-029-customer-appointment-link-lifecycle.sql`.
+6. להמשיך עם מיגרציה 027: `database-migrations/rollback/tenant-027-customer-sms-settings.sql`.
+7. לאחר מכן מיגרציה 026: `database-migrations/rollback/tenant-026-communication-outbox.sql`.
+8. לבסוף מיגרציה 025: `database-migrations/rollback/tenant-025-customer-appointment-access.sql`.
+9. לוודא שטבלאות `customer_sms_settings`, `communication_outbox` ו-`customer_appointment_access` הוסרו, עמודות השפה הזמניות הוסרו, וסטטוס CRM חזר לערכים המקוריים.
 
-ה-Rollback ממיר פניות `customer_cancelled` ל-`cancelled` כדי לשמור את הפנייה במסגרת סטטוסי ה-CRM הישנים, ומוחק את נתוני ה-Outbox הזמניים. הוא מיועד למצב Dry Run בלבד. אם בעתיד יופעל ספק אמיתי או יצטבר מידע עסקי שיש לשמור, נדרש תהליך ייצוא/ארכוב והסרה חדש ולא להשתמש בסקריפטים האלה כפי שהם.
+יש להריץ רק את סקריפטי ה-rollback של מיגרציות שהוחלו בפועל, בסדר הפוך, ורק לאחר החזרת קוד האפליקציה. ה-Rollback ממיר פניות `customer_cancelled` ל-`cancelled` כדי לשמור את הפנייה במסגרת סטטוסי ה-CRM הישנים, ומוחק את נתוני ה-Outbox הזמניים. הוא מיועד למצב Dry Run בלבד. אם בעתיד יופעל ספק אמיתי או יצטבר מידע עסקי שיש לשמור, נדרש תהליך ייצוא/ארכוב והסרה חדש ולא להשתמש בסקריפטים האלה כפי שהם.
 
 אין להריץ rollback חלקי או במקביל לגרסת קוד שמשתמשת בטבלאות החדשות. ב-Production יש לבצע את התהליך בחלון תחזוקה, עם אישור מפורש ותוכנית שחזור.
 
