@@ -20,7 +20,7 @@ const phoneInput = z.string().trim().min(1).max(40).transform((value, ctx) => {
   if (!phone) { ctx.addIssue({ code: 'custom', message: 'invalid_il_phone' }); return z.NEVER; }
   return phone;
 });
-const phoneOptional = z.string().max(40).optional().transform((value) => normalizeILPhone(value ?? '') ?? undefined);
+const phoneOptional = z.string().max(40).nullable().optional().transform((value) => normalizeILPhone(value ?? '') ?? undefined);
 const ManualAppointmentInput = z.object({
   service_id: z.string().uuid(),
   customer_phone: phoneOptional,
