@@ -198,6 +198,8 @@ test('platform account lifecycle and independent marketing consents', async () =
     const me = await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: sessionCookie } });
     assert.equal(me.statusCode, 200);
     assert.equal(me.json().user.email, email);
+    const accountAccessBeforeBusiness = await app.inject({ method: 'GET', url: '/api/auth/account-access', headers: { cookie: sessionCookie } });
+    assert.equal(accountAccessBeforeBusiness.statusCode, 200, 'a registered account without a business can access account setup');
 
     assert.equal(me.json().user.preferred_language, 'he', 'new accounts must default to Hebrew');
     const saveLanguage = await app.inject({
@@ -314,6 +316,8 @@ test('platform account lifecycle and independent marketing consents', async () =
       );
       assert.match(provisioned.database, /^biz_[a-f0-9]{24}$/);
       assert.equal(provisioned.slug, businessSlug);
+      const ownerAccountAccess = await app.inject({ method: 'GET', url: '/api/auth/account-access', headers: { cookie: sessionCookie } });
+      assert.equal(ownerAccountAccess.statusCode, 200, 'self-registered business owners can access their account');
       assert.match(provisioned.management_url, /^http:\/\/localhost:3000\/manage\/[A-Za-z0-9_-]{43}$/);
       const permanentToken = new URL(provisioned.management_url).pathname.split('/').pop()!;
       const permanentTokenRow = await pool.query(
@@ -1343,6 +1347,11 @@ test('platform account lifecycle and independent marketing consents', async () =
       });
       assert.equal(claimResponse.statusCode, 200);
       assert.equal(claimResponse.json().claimed, true);
+      const claimedAdminBusinessAccountAccess = await app.inject({
+        method: 'GET', url: '/api/auth/account-access', headers: { cookie: claimSessionCookie },
+      });
+      assert.equal(claimedAdminBusinessAccountAccess.statusCode, 403,
+        'claiming an admin-created business must not grant access to the personal account area');
       const claimedOwner = await pool.query(
         'SELECT user_id FROM public.platform_business_owners WHERE tenant_id = $1',
         [manualBusinessId],
