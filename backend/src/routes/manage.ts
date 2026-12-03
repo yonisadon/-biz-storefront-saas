@@ -451,7 +451,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     return withTenant(req.tenantId, async (db) => {
       // Appointments belong to the calendar independently of CRM. Preserve them
       // when a seller permanently deletes the linked CRM lead.
-      await db.query('UPDATE appointments SET lead_id = NULL WHERE lead_id = $1', [id]);
+      await db.query('UPDATE public.appointments SET lead_id = NULL WHERE tenant_id = app.current_tenant_id() AND lead_id = $1', [id]);
       const result = await db.query(
         'DELETE FROM leads WHERE id = $1 RETURNING id',
         [id],
