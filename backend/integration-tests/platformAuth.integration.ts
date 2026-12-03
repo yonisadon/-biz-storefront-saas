@@ -502,7 +502,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
           [customerAppointment.rows[0].id],
         );
-        assert.equal(cancelledAccess.rows[0].revoked_at, null, 'customer appointment link must remain readable after cancellation');
+        assert.ok(cancelledAccess.rows[0].revoked_at, 'customer appointment link must be revoked immediately after cancellation');
         const cancelledAppointmentView = await app.inject({
           method: 'GET',
           url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}`,
