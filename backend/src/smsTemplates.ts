@@ -41,19 +41,19 @@ export function measureSms(text: string): SmsLength {
 
 const copy: Record<SmsLanguage, Record<SmsEvent, (d: AppointmentSmsDetails) => string>> = {
   he: {
-    appointment_confirmation: (d) => `שלום${d.customerName ? ` ${d.customerName}` : ''}, נקבע לך תור ב${d.businessName} ל${d.serviceName || 'שירות'} ביום ${d.localDate} בשעה ${d.localTime}.\\n\\nפרטי התור שקבעת\\nלצפייה בפרטי התור 👇\\n${d.managementUrl || ''}`,
+    appointment_confirmation: (d) => `שלום${d.customerName ? ` ${d.customerName}` : ''}, נקבע לך תור ב${d.businessName} ל${d.serviceName || 'שירות'} ביום ${d.localDate} בשעה ${d.localTime}.\n\nפרטי התור שקבעת\nלצפייה בפרטי התור 👇\n${d.managementUrl || ''}`,
     appointment_reminder: (d) => `תזכורת: התור שלך ב-${d.localDate} בשעה ${d.localTime}.`,
     appointment_updated: (d) => `התור שלך עודכן ל-${d.localDate} בשעה ${d.localTime}.`,
     appointment_cancelled: (d) => `התור שלך ל-${d.localDate} בשעה ${d.localTime} בוטל.`,
   },
   en: {
-    appointment_confirmation: (d) => `Hello${d.customerName ? ` ${d.customerName}` : ''}, your appointment at ${d.businessName} for ${d.serviceName || 'a service'} is booked for ${d.localDate} at ${d.localTime}.\\n\\nAppointment details\\nView your appointment 👇\\n${d.managementUrl || ''}`,
+    appointment_confirmation: (d) => `Hello${d.customerName ? ` ${d.customerName}` : ''}, your appointment at ${d.businessName} for ${d.serviceName || 'a service'} is booked for ${d.localDate} at ${d.localTime}.\n\nAppointment details\nView your appointment 👇\n${d.managementUrl || ''}`,
     appointment_reminder: (d) => `Reminder: your appointment is ${d.localDate} at ${d.localTime}.`,
     appointment_updated: (d) => `Your appointment was updated to ${d.localDate} at ${d.localTime}.`,
     appointment_cancelled: (d) => `Your appointment on ${d.localDate} at ${d.localTime} was cancelled.`,
   },
   ru: {
-    appointment_confirmation: (d) => `Здравствуйте${d.customerName ? `, ${d.customerName}` : ''}! Вы записаны в ${d.businessName} на услугу: ${d.serviceName || 'услуга'}, ${d.localDate} в ${d.localTime}.\\n\\nДетали записи\\nПосмотреть запись 👇\\n${d.managementUrl || ''}`,
+    appointment_confirmation: (d) => `Здравствуйте${d.customerName ? `, ${d.customerName}` : ''}! Вы записаны в ${d.businessName} на услугу: ${d.serviceName || 'услуга'}, ${d.localDate} в ${d.localTime}.\n\nДетали записи\nПосмотреть запись 👇\n${d.managementUrl || ''}`,
     appointment_reminder: (d) => `Напоминание: запись ${d.localDate} в ${d.localTime}.`,
     appointment_updated: (d) => `Ваша запись изменена: ${d.localDate}, ${d.localTime}.`,
     appointment_cancelled: (d) => `Запись на ${d.localDate}, ${d.localTime} отменена.`,
