@@ -777,11 +777,14 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               const address = profile.show_address
                 ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
                 : '';
-              const datePart = body.appointment_at!.slice(8, 10) + '/' + body.appointment_at!.slice(5, 7);
+              const appointmentDate = new Date(body.appointment_at!.slice(0, 10) + 'T12:00:00Z');
+              const smsLocale = body.language === 'he' ? 'he-IL' : body.language === 'ru' ? 'ru-RU' : 'en-US';
+              const datePart = new Intl.DateTimeFormat(smsLocale, { weekday: 'long', day: '2-digit', month: '2-digit' }).format(appointmentDate);
               const sms = buildAppointmentSms('appointment_confirmation', {
                 language: body.language,
                 businessName: biz.name,
-                serviceName: found.map((item) => item.name).join(' + '),
+                customerName: body.customer_name,
+                serviceName: found.map((item) => `${qty.get(item.id) ?? 1} ${item.name}`).join(', '),
                 localDate: datePart,
                 customerName: body.customer_name,
                 localTime: body.appointment_at!.slice(11, 16),
