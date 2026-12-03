@@ -59,6 +59,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
   const [onboardingCountsError, setOnboardingCountsError] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [customerLinkFeedback, setCustomerLinkFeedback] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
 
   // CRM retention data is only needed when the seller opens the CRM tab.
   // A CRM endpoint failure must never prevent the rest of the management UI from rendering.
@@ -221,24 +222,26 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
       style={themeVars(biz.config?.branding?.colors)}
     >
       <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-7">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-[1.5rem] border border-ink/10 bg-white px-4 py-5 shadow-sm sm:rounded-[1.75rem] sm:px-6 sm:py-6">
+        <header className="relative z-30 flex flex-wrap items-center justify-between gap-4 rounded-[1.5rem] border border-ink/10 bg-white px-4 py-5 shadow-sm sm:rounded-[1.75rem] sm:px-6 sm:py-6">
           <div>
             <p className="text-xs font-semibold text-ink/55">{t('sellerArea')}</p>
             <h1 className="mt-1 text-xl font-extrabold tracking-tight">{biz.name}</h1>
             <p className="mt-1 text-sm text-ink/65">{t('sellerManagementSubtitle')}</p>
           </div>
           <div className="flex items-center gap-2">
-            <details className="group relative">
-              <summary aria-label={t('navigation')} title={t('navigation')} className="grid h-11 w-11 cursor-pointer list-none place-items-center rounded-full border border-ink/15 bg-white text-ink transition hover:bg-ink/5 [&::-webkit-details-marker]:hidden">
+            <div className="relative">
+              <button type="button" aria-label={t('navigation')} title={t('navigation')} aria-expanded={menuOpen} aria-controls="seller-navigation-menu"
+                onClick={() => setMenuOpen((open) => !open)}
+                className="grid h-11 w-11 place-items-center rounded-full border border-ink/15 bg-white text-ink transition hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                 <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
-              </summary>
-              <div className={`absolute ${language === 'he' ? 'left-0' : 'right-0'} top-full z-50 mt-2 flex max-h-[min(70vh,32rem)] w-max min-w-56 max-w-[calc(100vw-2rem)] flex-col gap-1 overflow-y-auto rounded-2xl border border-ink/10 bg-white p-2 shadow-xl`}>
-                {claimState === 'connected' && <a href="/account" className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-ink hover:bg-primary/5"><span>{t('accountTitle')}</span></a>}
-                <div className="flex min-h-11 items-center gap-3 rounded-xl px-3 hover:bg-primary/5"><PlatformLanguageSwitcher /></div>
-                <div className="flex min-h-11 items-center gap-3 rounded-xl px-3 hover:bg-primary/5"><PwaInstallButton label={t('installManagement')} translate={(key) => t(key as PlatformMessageKey)} /></div>
-                {claimState === 'connected' && <button type="button" onClick={logout} disabled={loggingOut} className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-start text-sm font-semibold text-ink hover:bg-red-50 disabled:opacity-50">{loggingOut ? t('loading') : t('logout')}</button>}
-              </div>
-            </details>
+              </button>
+              {menuOpen && <div id="seller-navigation-menu" className="absolute right-0 top-full z-[100] mt-2 flex max-h-[min(70vh,32rem)] w-64 max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto rounded-2xl border border-ink/10 bg-white p-3 text-ink shadow-2xl">
+                {claimState === 'connected' && <a href="/account" onClick={() => setMenuOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-ink hover:bg-primary/5"><span>{t('accountTitle')}</span></a>}
+                <div className="flex min-h-11 items-center rounded-xl px-2 hover:bg-primary/5"><PlatformLanguageSwitcher /></div>
+                <div className="flex min-h-11 items-center rounded-xl px-2 hover:bg-primary/5"><PwaInstallButton label={t('installManagement')} translate={(key) => t(key as PlatformMessageKey)} /></div>
+                {claimState === 'connected' && <button type="button" onClick={() => { setMenuOpen(false); void logout(); }} disabled={loggingOut} className="flex min-h-11 items-center rounded-xl px-3 text-start text-sm font-semibold text-ink hover:bg-red-50 disabled:opacity-50">{loggingOut ? t('loading') : t('logout')}</button>}
+              </div>}
+            </div>
             <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer" aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3h7v7" /><path d="M10 14 21 3" /><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" /></svg>
               <span>{t('openCustomerSite')}</span>
@@ -246,17 +249,22 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           </div>
         </header>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <details className="group min-w-0 flex-1 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
-            <summary className="cursor-pointer list-none text-sm font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"><span className="group-open:hidden">{t('readMore')}</span><span className="hidden group-open:inline">{t('readLess')}</span> · {t('publicVsManagement')}</summary>
-            <div className="mt-3 min-w-0">
-              <p className="text-sm leading-6 text-ink/65">{t('publicVsManagementDescription')}</p>
-              <input aria-label={t('copyCustomerSite')} readOnly value={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} onFocus={(event) => event.currentTarget.select()} className="mt-2 min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink" dir="ltr" />
-            </div>
-          </details>
-          <button type="button" onClick={copyCustomerLink} className="min-h-11 rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('copyCustomerSite')}</button>
-        </div>
-        {customerLinkFeedback && <p role="status" className="mt-2 text-sm text-ink/70">{customerLinkFeedback}</p>}
+        <section className="mt-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-center gap-3">
+            <details className="group min-w-0 flex-1">
+              <summary className="cursor-pointer list-none text-sm font-bold text-black underline decoration-1 underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
+                <span className="group-open:hidden">{t('readMore')}</span><span className="hidden group-open:inline">{t('readLess')}</span>
+                <span className="ms-2 no-underline">{t('publicVsManagement')}</span>
+              </summary>
+              <div className="mt-3 min-w-0">
+                <p className="text-sm leading-6 text-ink/75">{t('publicVsManagementDescription')}</p>
+                <input aria-label={t('copyCustomerSite')} readOnly value={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} onFocus={(event) => event.currentTarget.select()} className="mt-2 min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink" dir="ltr" />
+              </div>
+            </details>
+            <button type="button" onClick={copyCustomerLink} className="min-h-11 rounded-xl border border-ink/20 bg-white px-4 py-2 text-sm font-bold text-black underline underline-offset-4 hover:bg-ink/5">{t('copyCustomerSite')}</button>
+          </div>
+          {customerLinkFeedback && <p role="status" className="mt-3 text-sm text-ink/75">{customerLinkFeedback}</p>}
+        </section>
         {claimState === 'claimable' && <section className="mt-4 rounded-2xl border border-ink/15 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
