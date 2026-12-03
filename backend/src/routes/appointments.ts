@@ -10,7 +10,7 @@ import { cleanupDeletedAppointmentPushTargets, dispatchPushEventAfterCommit, enq
 import { decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { isSmsChannelEnabled, writeDryRunCommunicationBestEffort } from '../communicationOutbox';
+import { isSmsChannelEnabled, writeDryRunCommunication, writeDryRunCommunicationBestEffort } from '../communicationOutbox';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -145,6 +145,8 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             input.start_at, biz.timezone, duration],
         )).rows[0];
         const customerLanguage = ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he';
+        await db.query('SAVEPOINT btime_manual_sms_confirmation');
+        try {
         const access = createCustomerAppointmentAccessToken();
                 const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
         const sms = buildAppointmentSms('appointment_confirmation', {
@@ -156,11 +158,17 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
            SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
           [appointment.id, access.tokenHash, customerLanguage],
         );
-        if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunicationBestEffort(db, req.tenantId, {
+        if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunication(db, req.tenantId, {
           channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
           language: customerLanguage, recipientPhone: input.customer_phone,
           messageText: sms.text, managementUrl, smsLength: sms.length,
         });
+        await db.query('RELEASE SAVEPOINT btime_manual_sms_confirmation');
+        } catch (error) {
+          await db.query('ROLLBACK TO SAVEPOINT btime_manual_sms_confirmation');
+          await db.query('RELEASE SAVEPOINT btime_manual_sms_confirmation');
+          req.log.warn({ err: error }, 'Optional manual appointment SMS preview could not be prepared; appointment was preserved');
+        }
 const { customer_phone_encrypted, ...safeAppointment } = appointment;
         return { ...safeAppointment, customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, appointment.customer_phone) };
       });
@@ -220,7 +228,7 @@ const { customer_phone_encrypted, ...safeAppointment } = appointment;
                 language: current.customer_language ?? 'he', businessName: biz.name,
                 localDate: local.slice(8, 10) + '/' + local.slice(5, 7), localTime: local.slice(11, 16),
               });
-              if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunication(db, req.tenantId, {
+              if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunicationBestEffort(db, req.tenantId, {
                 channel: 'sms', appointmentId: id, eventType: 'appointment_cancelled',
                 language: current.customer_language ?? 'he', recipientPhone: phone,
                 messageText: sms.text, smsLength: sms.length,
@@ -338,7 +346,7 @@ const { customer_phone_encrypted, ...safeAppointment } = appointment;
               language: current.customer_language ?? 'he', businessName: biz.name,
               localDate: startAt.slice(8, 10) + '/' + startAt.slice(5, 7), localTime: startAt.slice(11, 16),
             });
-            if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunication(db, req.tenantId, {
+            if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: id, eventType: smsEvent,
               language: current.customer_language ?? 'he', recipientPhone: phone,
               messageText: sms.text, smsLength: sms.length,
@@ -387,7 +395,7 @@ const { customer_phone_encrypted, ...safeAppointment } = appointment;
             language, businessName: business.name,
             localDate: local.slice(8, 10) + '/' + local.slice(5, 7), localTime: local.slice(11, 16),
           });
-          await writeDryRunCommunication(db, req.tenantId, {
+          await writeDryRunCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: id, eventType: 'appointment_cancelled',
               language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
             });

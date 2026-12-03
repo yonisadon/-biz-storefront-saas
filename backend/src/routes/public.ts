@@ -17,7 +17,7 @@ import { publicWaitlistRoutes } from './waitlist';
 import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { isSmsChannelEnabled, writeDryRunCommunicationBestEffort } from '../communicationOutbox';
+import { isSmsChannelEnabled, writeDryRunCommunication, writeDryRunCommunicationBestEffort } from '../communicationOutbox';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -769,6 +769,8 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 }
               }
               if (smsPreferenceEnabled && body.customer_phone) {
+                await db.query('SAVEPOINT btime_customer_sms_confirmation');
+                try {
               // Dry-run only: persist the exact confirmation SMS and a one-time
               // customer capability. No provider adapter or network send is called.
               const access = createCustomerAppointmentAccessToken();
@@ -795,7 +797,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                        expires_at = EXCLUDED.expires_at, revoked_at = NULL`,
                 [appointmentId, access.tokenHash, body.language],
               );
-              await writeDryRunCommunicationBestEffort(db, req.tenantId, {
+              await writeDryRunCommunication(db, req.tenantId, {
                 channel: 'sms', appointmentId, eventType: 'appointment_confirmation',
                 language: body.language, recipientPhone: body.customer_phone!,
                 messageText: sms.text, managementUrl, smsLength: sms.length,
@@ -804,7 +806,13 @@ smsPreview = {
                 message: sms.text, management_url: managementUrl,
                 encoding: sms.length.encoding, billable_units: sms.length.units,
                 fits_single_unit: sms.length.fitsSingleUnit, omitted_fields: sms.omitted,
-              };
+                };
+                await db.query('RELEASE SAVEPOINT btime_customer_sms_confirmation');
+                } catch (error) {
+                  await db.query('ROLLBACK TO SAVEPOINT btime_customer_sms_confirmation');
+                  await db.query('RELEASE SAVEPOINT btime_customer_sms_confirmation');
+                  req.log.warn({ err: error }, 'Optional customer SMS preview could not be prepared; booking was preserved');
+                }
               }
             }
           }
@@ -1020,7 +1028,7 @@ smsPreview = {
         });
         const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
         if (phone && await isSmsChannelEnabled(req.tenantId)) {
-          await writeDryRunCommunication(db, req.tenantId, {
+          await writeDryRunCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: current.id, eventType: 'appointment_updated',
               language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
             });

@@ -12,7 +12,7 @@ import { customerLeadSearchTokens, customerPhoneLookupHash, decryptCustomerPii, 
 import { env } from '../config';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { isSmsChannelEnabled, writeDryRunCommunication } from '../communicationOutbox';
+import { isSmsChannelEnabled, writeDryRunCommunication, writeDryRunCommunicationBestEffort } from '../communicationOutbox';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = z.string().refine(isValidCalendarDate, { message: 'invalid_date' });
@@ -302,6 +302,8 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0];
 
         const customerLanguage = entry.customer_language ?? 'he';
+        await db.query('SAVEPOINT btime_waitlist_sms_confirmation');
+        try {
         const access = createCustomerAppointmentAccessToken();
                 const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${business.slug}/${access.token}`;
         const profile = business.config?.business_profile ?? {};
@@ -327,6 +329,12 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
               messageText: sms.text, managementUrl, smsLength: sms.length,
             });
 }
+        await db.query('RELEASE SAVEPOINT btime_waitlist_sms_confirmation');
+        } catch (error) {
+          await db.query('ROLLBACK TO SAVEPOINT btime_waitlist_sms_confirmation');
+          await db.query('RELEASE SAVEPOINT btime_waitlist_sms_confirmation');
+          req.log.warn({ err: error }, 'Optional waitlist appointment SMS preview could not be prepared; appointment was preserved');
+        }
 
         await db.query(
           "UPDATE waitlist_entries SET status = 'closed', appointment_id = $1, updated_at = now() WHERE id = $2",
