@@ -18,4 +18,4 @@ END
 $func$;
 
 DELETE FROM public.tenant_schema_migrations
- WHERE migration_name = 'tenant-031-revoke-cancelled-appointment-links.sql';
+ WHERE version = 'tenant-031-revoke-cancelled-appointment-links.sql';
