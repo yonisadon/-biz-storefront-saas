@@ -243,7 +243,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
                   <path d="M4 6h16M4 12h16M4 18h16" />
                 </svg>
               </summary>
-              <div className="absolute start-0 top-full z-50 mt-2 flex w-max min-w-56 max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-2xl border border-ink/10 bg-white p-2 shadow-xl">
+              <div className={`absolute ${language === 'he' ? 'left-0' : 'right-0'} top-full z-50 mt-2 flex max-h-[min(70vh,32rem)] w-max min-w-56 max-w-[calc(100vw-2rem)] flex-col gap-1 overflow-y-auto rounded-2xl border border-ink/10 bg-white p-2 shadow-xl`}>
                 {claimState === 'connected' && <a href="/account" className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-ink hover:bg-primary/5">
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 text-ink/60" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /></svg>
                   {t('accountTitle')}
