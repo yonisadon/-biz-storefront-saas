@@ -48,7 +48,7 @@ const copy: Record<SmsLanguage, Record<SmsEvent, (d: AppointmentSmsDetails) => s
     appointment_cancelled: (d) => 'התור שלך ל-' + d.localDate + ' בשעה ' + d.localTime + ' בוטל.',
   },
   en: {
-    appointment_confirmation: (d) => 'Hello' + (d.customerName ? ' ' + d.customerName : '') + ',\n\nYour appointment details\nYour appointment at ' + d.businessName + ' for ' + (d.serviceName || 'a service') + ' is booked for ' + d.localDate + ' at ' + d.localTime + '.\n\nView your appointment 👇\n' + (d.managementUrl || ''),
+    appointment_confirmation: (d) => 'Hello' + (d.customerName ? ' ' + d.customerName : '') + ',\n\nYour appointment details\nYour appointment at ' + d.businessName + ', for the service ' + (d.serviceName || 'a service') + ', is booked for ' + d.localDate + ' at ' + d.localTime + '.\n\nView your appointment 👇\n' + (d.managementUrl || ''),
     appointment_reminder: (d) => 'Reminder: your appointment is ' + d.localDate + ' at ' + d.localTime + '.',
     appointment_updated: (d) => 'Your appointment was updated to ' + d.localDate + ' at ' + d.localTime + '.',
     appointment_updated_by_business: (d) => d.businessName + ' has updated your appointment to ' + d.localDate + ' at ' + d.localTime + '.',
