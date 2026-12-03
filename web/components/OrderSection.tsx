@@ -934,8 +934,6 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
                 <a href={done.smsPreview.management_url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-primary underline underline-offset-2">{t('smsPreviewOpenLink')}</a>
               </div>
               {smsCopyError && <p role="alert" className="mt-2 text-xs text-red-700">{t('smsPreviewCopyFailed')}</p>}
-              {!done.smsPreview.fits_single_unit && <p role="alert" className="mt-2 text-xs text-red-700">{t('smsPreviewLengthWarning')}</p>}
-              <p className="mt-2 text-xs text-ink/60">{done.smsPreview.encoding} · {done.smsPreview.billable_units} SMS</p>
             </div>}
             {done.route === 'whatsapp' && <a href={done.url} onClick={() => dlg.current?.close()} aria-label={t('pushWhatsAppAria')} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#168A52]/10 px-5 py-2 font-medium text-[#168A52] transition hover:bg-[#168A52]/10">{t('pushWhatsAppSend')}</a>}
             {done.pushCapabilityToken && pushPublicKey && (
