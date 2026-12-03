@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { monthlyAllowanceDelta, monthlyAllowanceValidationError } from '../src/communicationQuota';
+import { monthlyAllowanceDelta, monthlyAllowanceTarget, monthlyAllowanceValidationError } from '../src/communicationQuota';
 
 test('monthly allowance cannot be negative or below provider-consumed units', () => {
   assert.equal(monthlyAllowanceValidationError(30, 12), null);
@@ -15,4 +15,12 @@ test('direct monthly quota updates calculate the ledger delta without signed use
   assert.equal(monthlyAllowanceDelta(100, 80), -20, 'lowering 100 to 80 creates an internal negative delta');
   assert.equal(monthlyAllowanceDelta(100, 120), 20, 'raising 100 to 120 creates an internal positive delta');
   assert.equal(monthlyAllowanceDelta(100, 100), 0, 'an unchanged quota creates no ledger change');
+});
+
+
+test('explicit add and subtract actions calculate the resulting monthly quota', () => {
+  assert.equal(monthlyAllowanceTarget(100, 'add', 25), 125);
+  assert.equal(monthlyAllowanceTarget(100, 'subtract', 25), 75);
+  assert.equal(monthlyAllowanceTarget(100, 'subtract', 100), 0);
+  assert.equal(monthlyAllowanceValidationError(monthlyAllowanceTarget(100, 'subtract', 90), 15), 'allowance_below_consumption');
 });
