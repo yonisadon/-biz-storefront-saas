@@ -419,6 +419,9 @@ test('platform account lifecycle and independent marketing consents', async () =
           "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_status_check'",
         );
         assert.match(crmConstraint.rows[0].definition, /customer_cancelled/);
+        const retentionCleanup = readFileSync('scripts/cleanup-expired-crm.ts', 'utf8');
+        assert.match(retentionCleanup, /status IN \\('rejected','cancelled','completed','customer_cancelled'\\)/,
+          'customer-cancelled CRM inquiries must use the configured closed-record retention period');
         const { readFileSync } = await import('node:fs');
         await tenantDb.query(readFileSync('migrations/tenant-026-communication-outbox-and-customer-cancelled-crm.sql', 'utf8'));
         const rerunCommunicationMigration = await tenantDb.query(
