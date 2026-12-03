@@ -61,7 +61,7 @@ export default function ChannelEntitlementsPage() {
   const [savingPlanKey, setSavingPlanKey] = useState<string | null>(null);
   const [usageLoadingId, setUsageLoadingId] = useState<string | null>(null);
   const [allowanceBusinessId, setAllowanceBusinessId] = useState<string | null>(null);
-  const [allowanceDraft, setAllowanceDraft] = useState({ channel: 'sms' as 'sms' | 'whatsapp', entry_type: 'complimentary_grant' as 'complimentary_grant' | 'paid_addon' | 'adjustment', quantity_delta: '100', note: '', reference: '' });
+  const [allowanceDraft, setAllowanceDraft] = useState({ channel: 'sms' as 'sms' | 'whatsapp', entry_type: 'complimentary_grant' as 'complimentary_grant' | 'paid_addon' | 'adjustment', quantity_delta: '', note: '', reference: '' });
   const [allowanceEntries, setAllowanceEntries] = useState<Record<string, Array<{ channel: string; entry_type: string; quantity_delta: number; note: string | null; reference: string | null }>>>({});
   const [allowanceSaving, setAllowanceSaving] = useState(false);
   const [error, setError] = useState('');
@@ -179,6 +179,7 @@ export default function ChannelEntitlementsPage() {
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(data?.message ?? 'שמירת התאמת המכסה נכשלה.');
       setMessage('התאמת המכסה נשמרה עבור ' + business.name + '.');
+      setAllowanceDraft((current) => ({ ...current, quantity_delta: '', note: '', reference: '' }));
       await loadAllowances(business);
       await load(page);
     } catch (err) {
@@ -217,11 +218,12 @@ export default function ChannelEntitlementsPage() {
     const remaining = limit == null ? null : Math.max(0, limit - consumed);
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות Dry Run</span><strong>{previews}</strong></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">מכסה חודשית זמינה</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">נוצל בפועל אצל הספק</span><strong className="text-base">{consumed.toLocaleString('he-IL')}</strong></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרה זמינה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות Dry Run — לא נשלחו</span><strong>{previews}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו בגלל אורך</span><strong>{blocked}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מכסה חודשית אפקטיבית</span><strong>{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">{channel === 'sms' ? 'יחידות שחויבו בפועל' : 'הודעות שנמסרו בפועל'}</span><strong>{consumed.toLocaleString('he-IL')} · יתרה: {planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
-        {channel === 'sms' && <p className="text-slate-500 sm:col-span-2">יחידות SMS בתצוגה: {item?.preview_sms_units ?? 0}. זהו אומדן תצוגה בלבד, לא שליחה או חיוב בפועל.</p>}
+        {channel === 'sms' && <p className="text-slate-500 sm:col-span-2">יחידות SMS משוערות בתצוגות: {item?.preview_sms_units ?? 0}. הן אינן נחשבות לניצול מכסה ולא נשלחו בפועל.</p>}
       </div>
     );
   }
@@ -296,7 +298,7 @@ export default function ChannelEntitlementsPage() {
                   </div>
                   <button type="button" onClick={() => void loadAllowances(business)}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">
-                    {allowanceBusinessId === business.id ? 'רענון התאמות מכסה' : 'ניהול מכסה לעסק'}
+                    {allowanceBusinessId === business.id ? 'רענון תוספות מכסה' : 'ניהול תוספות מכסה'}
                   </button>
                   <button type="button" onClick={() => void loadUsage(business)} disabled={usageLoadingId === business.id}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">
@@ -320,8 +322,8 @@ export default function ChannelEntitlementsPage() {
                 </div>
                 {allowanceBusinessId === business.id && (
                   <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <h3 className="text-sm font-bold">מכסה ייעודית לעסק — החודש הנוכחי (UTC)</h3>
-                    <p className="mt-1 text-xs text-slate-600">אפשר להוסיף יחידות ללא תשלום, להוסיף חבילה בתשלום, או לבצע התאמה ידנית. מדובר בכמות יחידות בלבד; אין כאן גבייה.</p>
+                    <h3 className="text-sm font-bold">תוספות והתאמות מכסה — החודש הנוכחי (UTC)</h3>
+                    <p className="mt-1 text-xs text-slate-600">המכסה הכוללת מורכבת ממכסת החבילה ומתוספות/התאמות שמופיעות בהיסטוריה למטה. כל שורה היא שינוי נוסף ונצברת למכסה החודשית; אין כאן גבייה בפועל.</p>
                     <div className="mt-3 grid gap-2 sm:grid-cols-2">
                       <label className="text-xs">ערוץ
                         <select value={allowanceDraft.channel} onChange={(e) => setAllowanceDraft((v) => ({ ...v, channel: e.target.value as 'sms' | 'whatsapp' }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
@@ -334,7 +336,7 @@ export default function ChannelEntitlementsPage() {
                         </select>
                       </label>
                       <label className="text-xs">כמות יחידות
-                        <input type="number" min={allowanceDraft.entry_type === 'adjustment' ? -1000000 : 1} max="1000000" step="1" value={allowanceDraft.quantity_delta} onChange={(e) => setAllowanceDraft((v) => ({ ...v, quantity_delta: e.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
+                        <input type="number" required min={allowanceDraft.entry_type === 'adjustment' ? -1000000 : 1} max="1000000" step="1" placeholder="למשל 10" value={allowanceDraft.quantity_delta} onChange={(e) => setAllowanceDraft((v) => ({ ...v, quantity_delta: e.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
                       </label>
                       <label className="text-xs">הערה / סיבת שינוי
                         <input value={allowanceDraft.note} maxLength={500} onChange={(e) => setAllowanceDraft((v) => ({ ...v, note: e.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
@@ -346,7 +348,7 @@ export default function ChannelEntitlementsPage() {
                     <button type="button" disabled={allowanceSaving} onClick={() => void saveAllowance(business)} className="mt-3 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{allowanceSaving ? 'שומר…' : 'שמירת התאמה'}</button>
                     <div className="mt-3 space-y-1">
                       {(allowanceEntries[business.id] ?? []).map((entry, index) => (
-                        <p key={business.id + ':' + index} className="text-xs text-slate-600">{entry.channel.toUpperCase()} · {entry.entry_type} · {entry.quantity_delta > 0 ? '+' : ''}{entry.quantity_delta} יח׳{entry.note ? ' · ' + entry.note : ''}</p>
+                        <p key={business.id + ':' + index} className="text-xs text-slate-600">{entry.channel.toUpperCase()} · {entry.entry_type === 'complimentary_grant' ? 'מענק ללא תשלום' : entry.entry_type === 'paid_addon' ? 'תוספת בתשלום' : 'התאמה ידנית'} · {entry.quantity_delta > 0 ? '+' : ''}{entry.quantity_delta} יח׳{entry.note ? ' · ' + entry.note : ''}</p>
                       ))}
                       {(allowanceEntries[business.id] ?? []).length === 0 && <p className="text-xs text-slate-500">אין התאמות מכסה לחודש הנוכחי.</p>}
                     </div>
