@@ -773,10 +773,6 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               // customer capability. No provider adapter or network send is called.
               const access = createCustomerAppointmentAccessToken();
               const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
-              const profile = biz.config?.business_profile ?? {};
-              const address = profile.show_address
-                ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
-                : '';
               const appointmentDate = new Date(body.appointment_at!.slice(0, 10) + 'T12:00:00Z');
               const smsLocale = body.language === 'he' ? 'he-IL' : body.language === 'ru' ? 'ru-RU' : 'en-US';
               const datePart = new Intl.DateTimeFormat(smsLocale, { weekday: 'long', day: '2-digit', month: '2-digit' }).format(appointmentDate);
@@ -786,9 +782,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 customerName: body.customer_name,
                 serviceName: found.map((item) => `${qty.get(item.id) ?? 1} ${item.name}`).join(', '),
                 localDate: datePart,
-                customerName: body.customer_name,
                 localTime: body.appointment_at!.slice(11, 16),
-                address,
                 managementUrl,
               });
               await db.query(
