@@ -141,6 +141,27 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
     return () => { active = false; };
   }, [apiBase, appointment, selectedDate, itemsSignature]);
 
+  async function refreshAppointment(): Promise<boolean> {
+    try {
+      const response = await fetch(endpoint, { cache: 'no-store', referrerPolicy: 'no-referrer' });
+      const data = await response.json().catch(() => null) as Appointment | null;
+      if (!response.ok || !data || !('business_name' in data)) {
+        setAppointment(null);
+        setError('unavailable');
+        return false;
+      }
+      setAppointment(data);
+      setMonth(data.start_at.slice(0, 7));
+      setSelectedDate('');
+      setSelectedTime('');
+      setError('');
+      return true;
+    } catch {
+      setError('request');
+      return false;
+    }
+  }
+
   async function updateAppointment() {
     if (!selectedDate || !selectedTime) return;
     setBusy(true); setError(''); setMessage('');
@@ -150,6 +171,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
         body: JSON.stringify({ start_at: selectedDate + 'T' + selectedTime }), referrerPolicy: 'no-referrer',
       });
       const data = await response.json().catch(() => null) as { error?: string; start_at?: string; end_at?: string } | null;
+      if (!response.ok && response.status === 404) { await refreshAppointment(); return; }
       if (!response.ok) throw new Error(data?.error === 'slot_taken' ? 'conflict' : 'request');
       setAppointment((current) => current ? { ...current, start_at: data?.start_at ?? (selectedDate + 'T' + selectedTime), end_at: data?.end_at ?? current.end_at, status: 'reserved', is_past: false } : current);
       setMonth(selectedDate.slice(0, 7)); setSelectedDate(''); setSelectedTime('');
@@ -166,6 +188,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: '{}', referrerPolicy: 'no-referrer',
       });
+      if (!response.ok && response.status === 404) { await refreshAppointment(); return; }
       if (!response.ok) throw new Error('request');
       setAppointment((current) => current ? { ...current, status: 'cancelled' } : current);
     } catch { setError('request'); }
