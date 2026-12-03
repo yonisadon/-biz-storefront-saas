@@ -210,7 +210,7 @@ const messages = {
     appointmentSaved: "התור נשמר ביומן.",
     appointmentSavedDetails: "התור נקבע ונשמר ביומן העסק. לשינוי או לביטול יש לפנות ישירות לעסק; לא ניתן לבטל דרך האתר.",
     appointmentSavedWithManagement: "התור נקבע ונשמר ביומן העסק. בהודעת ה-SMS יופיע קישור אישי לצפייה, עדכון או ביטול התור.",
-    smsPreviewTitle: "הודעת SMS לדוגמה (לא נשלחה)",
+    smsPreviewTitle: "פרטי התור וקישור לניהול",
     smsPreviewCopy: "העתקת ההודעה",
     smsPreviewCopied: "ההודעה הועתקה",
     smsPreviewCopyFailed: "לא הצלחנו להעתיק אוטומטית. אפשר לסמן ולהעתיק את ההודעה מהתיבה.",
