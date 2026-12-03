@@ -1001,7 +1001,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
           <form onInvalid={(event) => { const field = event.target as HTMLInputElement | HTMLTextAreaElement; field.setCustomValidity(field.validity.valueMissing ? t('requiredField') : field.type === 'email' && field.validity.typeMismatch ? t('invalidEmail') : t('invalidField')); }} onInput={(event) => { (event.target as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(''); }} onSubmit={(e) => { e.preventDefault(); submit('reserve'); }} className="space-y-3">
             {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
             <label className="block text-sm font-medium">{t('bookingPhone')}
-              <input name="tel" autoComplete="tel" dir="ltr" type="tel" required className={input} value={form.phone} onChange={setField('phone')} placeholder="0500000000" />
+              <input name="tel" autoComplete="tel" dir="ltr" type="tel" className={input} value={form.phone} onChange={setField('phone')} placeholder="0500000000" />
             </label>
             <div className="flex gap-2">
               <button type="button" onClick={() => { setError(null); setStep('choose'); }} className="min-h-12 flex-1 rounded-xl border border-ink/20 px-4 py-3">{t('back')}</button>
