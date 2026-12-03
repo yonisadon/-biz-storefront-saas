@@ -131,14 +131,15 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         validateSlot({ startAt: input.start_at, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone });
         const appointment = (await db.query(
           `INSERT INTO appointments
-             (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
+             (tenant_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
            VALUES
-             (app.current_tenant_id(), $1, $2, NULL, $3, $4,
-              ($5::timestamp AT TIME ZONE $6),
-              (($5::timestamp AT TIME ZONE $6) + ($7::int * interval '1 minute')),
+             (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, $5,
+              ($6::timestamp AT TIME ZONE $7),
+              (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
               'manual', 'reserved')
            RETURNING id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status`,
-          [service.id, service.name, encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', input.customer_phone),
+          [service.id, service.name, JSON.stringify([{ product_id: service.id, quantity: 1 }]),
+            encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', input.customer_phone),
             ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he',
             input.start_at, biz.timezone, duration],
         )).rows[0];
