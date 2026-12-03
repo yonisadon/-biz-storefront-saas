@@ -33,7 +33,7 @@
 Hello [customer name if available],
 
 Your appointment details
-Your appointment at [business name] for [service] is booked for [date] at [time].
+Your appointment at [business name], for the service [service], is booked for [date] at [time].
 
 View your appointment 👇
 [personal appointment-management link]
