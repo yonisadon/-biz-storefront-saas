@@ -60,26 +60,16 @@ const copy: Record<SmsLanguage, Record<SmsEvent, (d: AppointmentSmsDetails) => s
 };
 
 /**
- * Builds a single-segment transactional message. Confirmation details are
- * trimmed in a predictable order to preserve the management link and time.
- * The caller must persist the returned exact text and length metadata.
+ * Builds the complete transactional message and reports its SMS segment count.
+ * Multi-segment messages remain valid; monthly quota governs future delivery.
  */
 export function buildAppointmentSms(event: SmsEvent, details: AppointmentSmsDetails): {
   text: string;
   length: SmsLength;
   omitted: string[];
 } {
-  const render = copy[details.language][event];
-  const candidate = { ...details };
-  const omitted: string[] = [];
-  let text = render(candidate);
-  let length = measureSms(text);
-  if (event === 'appointment_confirmation' && !length.fitsSingleUnit) {
-    if (candidate.address) { candidate.address = null; omitted.push('address'); text = render(candidate); length = measureSms(text); }
-    if (!length.fitsSingleUnit && candidate.serviceName) { candidate.serviceName = null; omitted.push('service'); text = render(candidate); length = measureSms(text); }
-    if (!length.fitsSingleUnit && candidate.businessName) { candidate.businessName = ''; omitted.push('business_name'); text = render(candidate); length = measureSms(text); }
-  }
-  return { text, length, omitted };
+  const text = copy[details.language][event](details);
+  return { text, length: measureSms(text), omitted: [] };
 }
 
 /**

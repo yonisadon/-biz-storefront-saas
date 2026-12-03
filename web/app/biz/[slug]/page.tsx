@@ -8,13 +8,14 @@ import StorefrontPageComposition from '@/components/StorefrontPageComposition';
 import StorefrontLanguageProvider, { StorefrontLanguageSwitcher, StorefrontText } from '@/components/StorefrontLanguageProvider';
 import Hours from '@/components/Hours';
 import OrderSection from '@/components/OrderSection';
+import CustomerAppointmentManager from '@/components/CustomerAppointmentManager';
 import ReadMoreText from '@/components/ReadMoreText';
 import { getCtx, getStorefront } from '@/lib/api';
 import { themeVars } from '@/lib/theme';
 import { normalizeStorefrontLanguage } from '@/lib/storefrontI18n';
 
 export const revalidate = 30;
-type Props = { params: Promise<{ slug: string }> };
+type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ [key: string]: string | string[] | undefined }> };
 
 function safeSocialHref(value: string | undefined, network: 'instagram' | 'facebook'): string | undefined {
   if (!value) return undefined;
@@ -31,8 +32,10 @@ function safeSocialHref(value: string | undefined, network: 'instagram' | 'faceb
   }
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const resolvedParams = await params;
+  const query = await searchParams;
+  const manageToken = typeof query.manage === 'string' && /^[A-Za-z0-9_-]{16}$/.test(query.manage) ? query.manage : null;
   const ctx = await getCtx(resolvedParams.slug);
   let data = null;
   try { data = await getStorefront(ctx); } catch { /* backend down: fall through */ }
@@ -56,11 +59,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     alternates: { canonical: ctx.base || '/' },
     openGraph: { type: 'website', locale: openGraphLocale, siteName: business?.name, title: og?.title || business?.name, description, url: ctx.base || '/', images },
     twitter: { card: images ? 'summary_large_image' : 'summary', title: og?.title || business?.name, description, images: images?.map(i => i.url) },
+    robots: manageToken ? { index: false, follow: false } : undefined,
+    referrer: manageToken ? 'no-referrer' : undefined,
   };
 }
 
-export default async function StorefrontPage({ params }: Props) {
+export default async function StorefrontPage({ params, searchParams }: Props) {
   const resolvedParams = await params;
+  const query = await searchParams;
+  const manageToken = typeof query.manage === 'string' && /^[A-Za-z0-9_-]{16}$/.test(query.manage) ? query.manage : null;
   const ctx = await getCtx(resolvedParams.slug);
   // Legal documents are loaded by their dedicated routes, not this storefront.
   // Avoid making the customer page depend on three unused API requests during SSR.
@@ -102,14 +109,16 @@ export default async function StorefrontPage({ params }: Props) {
   );
   const servicesSlot = (
     <>
-      {data.catalog.services.total > 0 && <section id="services-section" className="mt-3 scroll-mt-24 rounded-[1.75rem] border border-ink/10 bg-white p-4 shadow-sm sm:mt-5 sm:p-6 lg:p-8">
+      {manageToken ? <section id="services-section" className="mt-3 scroll-mt-24 rounded-[1.75rem] border border-ink/10 bg-white p-4 shadow-sm sm:mt-5 sm:p-6 lg:p-8">
+        <CustomerAppointmentManager apiBase={ctx.path} token={manageToken} />
+      </section> : data.catalog.services.total > 0 && <section id="services-section" className="mt-3 scroll-mt-24 rounded-[1.75rem] border border-ink/10 bg-white p-4 shadow-sm sm:mt-5 sm:p-6 lg:p-8">
         <OrderSection apiBase={ctx.path} items={data.catalog.services.items} quoteLabel={data.catalog.quote_label} contactOptions={data.contact_options} kind="service" businessTimezone={b?.timezone ?? "Asia/Jerusalem"} openingHours={oh?.days ?? null} catalogTotal={data.catalog.services.total} hasMore={data.catalog.services.has_more} productLayout={productLayout} serviceLayout={serviceLayout} />
       </section>}
     </>
   );
   const catalogSlot = (
     <>
-      {data.catalog.products.total > 0 && <section id="catalog-section" className="mt-3 scroll-mt-24 rounded-[1.75rem] border border-ink/10 bg-white p-4 shadow-sm sm:mt-5 sm:p-6 lg:p-8">
+      {!manageToken && data.catalog.products.total > 0 && <section id="catalog-section" className="mt-3 scroll-mt-24 rounded-[1.75rem] border border-ink/10 bg-white p-4 shadow-sm sm:mt-5 sm:p-6 lg:p-8">
         <OrderSection apiBase={ctx.path} items={data.catalog.products.items} quoteLabel={data.catalog.quote_label} contactOptions={data.contact_options} kind="product" businessTimezone={b?.timezone ?? "Asia/Jerusalem"} openingHours={oh?.days ?? null} catalogTotal={data.catalog.products.total} hasMore={data.catalog.products.has_more} productLayout={productLayout} serviceLayout={serviceLayout} />
       </section>}
     </>

@@ -235,7 +235,7 @@ export const PLATFORM_MESSAGES = {
     openWhatsapp: 'פתיחה בוואטסאפ', preferredWaitlistDate: 'תאריך מועדף לרשימת המתנה', appointmentBooked: 'תור ששוריין ביומן',
     appointmentDurationLabel: 'משך התור', inquiryItems: 'פריטים בפנייה', noItemsSelected: 'לא נבחרו פריטים', estimatedTotal: 'סכום משוער',
     deleteLead: 'מחיקת פנייה', treatmentStatus: 'סטטוס טיפול', choose: 'בחר', actions: 'פעולות', whatsapp: 'וואטסאפ', website: 'אתר',
-    statusPendingApproval: 'ממתין לאישור', statusWhatsappOpened: 'וואטסאפ נפתח', statusApproved: 'אושר', statusCompleted: 'הושלם', statusCanceled: 'בוטל', statusCustomerCancelled: 'נמחקה על ידי הלקוח',
+    statusPendingApproval: 'ממתין לאישור', statusWhatsappOpened: 'וואטסאפ נפתח', statusApproved: 'אושר', statusCompleted: 'הושלם', statusCanceled: 'בוטל', statusCustomerCancelled: 'בוטל על ידי הלקוח',
     leadStatusFor: 'סטטוס עבור', notesInternal: 'הערות פנימיות',
 
         hideInternalNotes: 'הסתר הערות פנימיות', internalNotes: 'הערות פנימיות ל-CRM', notesLoadFailed: 'לא ניתן לטעון הערות כרגע.', noteSaveFailed: 'שמירת ההערה נכשלה.',
@@ -528,7 +528,7 @@ export const PLATFORM_MESSAGES = {
     openWhatsapp: 'Open WhatsApp', preferredWaitlistDate: 'Preferred waitlist date', appointmentBooked: 'Appointment booked in calendar',
     appointmentDurationLabel: 'Appointment duration', inquiryItems: 'Inquiry items', noItemsSelected: 'No items selected', estimatedTotal: 'Estimated total',
     deleteLead: 'Delete inquiry', treatmentStatus: 'Processing status', choose: 'Select', actions: 'Actions', whatsapp: 'WhatsApp', website: 'Website',
-    statusPendingApproval: 'Pending approval', statusWhatsappOpened: 'WhatsApp opened', statusApproved: 'Approved', statusCompleted: 'Completed', statusCanceled: 'Canceled', statusCustomerCancelled: 'Deleted by customer',
+    statusPendingApproval: 'Pending approval', statusWhatsappOpened: 'WhatsApp opened', statusApproved: 'Approved', statusCompleted: 'Completed', statusCanceled: 'Canceled', statusCustomerCancelled: 'Cancelled by customer',
     leadStatusFor: 'Status for', notesInternal: 'Internal notes',
 
         hideInternalNotes: 'Hide internal notes', internalNotes: 'CRM internal notes', notesLoadFailed: 'Unable to load notes right now.', noteSaveFailed: 'Could not save the note.',
@@ -821,7 +821,7 @@ export const PLATFORM_MESSAGES = {
     openWhatsapp: 'Открыть WhatsApp', preferredWaitlistDate: 'Желаемая дата ожидания', appointmentBooked: 'Запись в календаре',
     appointmentDurationLabel: 'Длительность записи', inquiryItems: 'Товары в обращении', noItemsSelected: 'Товары не выбраны', estimatedTotal: 'Примерная сумма',
     deleteLead: 'Удалить обращение', treatmentStatus: 'Статус обработки', choose: 'Выбрать', actions: 'Действия', whatsapp: 'WhatsApp', website: 'Сайт',
-    statusPendingApproval: 'Ожидает подтверждения', statusWhatsappOpened: 'WhatsApp открыт', statusApproved: 'Одобрено', statusCompleted: 'Завершено', statusCanceled: 'Отменено', statusCustomerCancelled: 'Удалено клиентом',
+    statusPendingApproval: 'Ожидает подтверждения', statusWhatsappOpened: 'WhatsApp открыт', statusApproved: 'Одобрено', statusCompleted: 'Завершено', statusCanceled: 'Отменено', statusCustomerCancelled: 'Отменено клиентом',
     leadStatusFor: 'Статус для', notesInternal: 'Внутренние заметки',
 
         hideInternalNotes: 'Скрыть внутренние заметки', internalNotes: 'Внутренние заметки CRM', notesLoadFailed: 'Сейчас не удалось загрузить заметки.', noteSaveFailed: 'Не удалось сохранить заметку.',

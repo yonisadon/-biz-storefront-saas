@@ -599,7 +599,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         if (!data?.whatsapp_url) return setError(t('whatsappLinkFailed'));
         setDone({ route: 'whatsapp', url: data.whatsapp_url, message: t('inquirySavedWhatsapp'), pushCapabilityToken: data.push_capability_token });
       } else {
-        setDone({ route, message: route === 'reserve' ? t('appointmentSavedDetails') : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, smsPreview: route === 'reserve' ? data?.sms_preview : undefined });
+        setDone({ route, message: route === 'reserve' ? (data?.sms_preview ? t('appointmentSavedWithManagement') : t('appointmentSavedDetails')) : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, smsPreview: route === 'reserve' ? data?.sms_preview : undefined });
       }
     } catch {
       setError(t('networkError'));
