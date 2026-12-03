@@ -16,7 +16,7 @@ import { sendBrevoEmail } from '../email';
 import { resolvePlatformMessageTranslation } from '../platformMessageLocalization';
 import { decryptGoogleToken, isGoogleCalendarConfigured } from '../googleCalendarService';
 import { createManagementToken, decryptManagementToken, encryptManagementToken, extractManagementTokenFromUrl, managementTokenMatches } from '../managementTokenCrypto';
-import { monthlyAllowanceValidationError } from '../communicationQuota';
+import { monthlyAllowanceDelta, monthlyAllowanceValidationError } from '../communicationQuota';
 
 const CreateBusiness = z.object({
   name: z.string().trim().min(2).max(120),
@@ -554,7 +554,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         );
         const currentAllowance = Number(base.rows[0]?.monthly_limit ?? 0)
           + Number(adjustments.rows[0].value);
-        const quantityDelta = input.monthly_quota - currentAllowance;
+        const quantityDelta = monthlyAllowanceDelta(currentAllowance, input.monthly_quota);
         if (quantityDelta === 0) {
           await registry.query('COMMIT');
           return { channel: input.channel, monthly_quota: currentAllowance, unchanged: true };
