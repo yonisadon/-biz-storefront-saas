@@ -1112,6 +1112,8 @@ test('platform account lifecycle and independent marketing consents', async () =
     );
     const superAdminMe = await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: superAdminCookie } });
     assert.equal(superAdminMe.statusCode, 200);
+    const superAdminAccountAccess = await app.inject({ method: 'GET', url: '/api/auth/account-access', headers: { cookie: superAdminCookie } });
+    assert.equal(superAdminAccountAccess.statusCode, 200, 'the account page keeps its existing super-admin redirect behavior');
     assert.equal(superAdminMe.json().user.preferred_language, 'ru', 'registration must persist the selected interface language independently of the consent locale');
     const superAdminAccess = await app.inject({
       method: 'GET',
