@@ -304,8 +304,8 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const customerLanguage = entry.customer_language ?? 'he';
         await db.query('SAVEPOINT btime_waitlist_sms_confirmation');
         try {
-        const access = createCustomerAppointmentAccessToken();
-                const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${business.slug}/${access.token}`;
+          const access = createCustomerAppointmentAccessToken();
+          const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${business.slug}/${access.token}`;
         const profile = business.config?.business_profile ?? {};
         const address = profile.show_address
           ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
@@ -328,7 +328,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
               language: customerLanguage, recipientPhone: waitlistPhone,
               messageText: sms.text, managementUrl, smsLength: sms.length,
             });
-}
+        }
         await db.query('RELEASE SAVEPOINT btime_waitlist_sms_confirmation');
         } catch (error) {
           await db.query('ROLLBACK TO SAVEPOINT btime_waitlist_sms_confirmation');

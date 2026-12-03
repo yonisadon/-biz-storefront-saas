@@ -147,9 +147,10 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0];
         const customerLanguage = ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he';
         if (input.customer_phone) {
-        await db.query('SAVEPOINT btime_manual_sms_confirmation');        try {
-        const access = createCustomerAppointmentAccessToken();
-                const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
+        await db.query('SAVEPOINT btime_manual_sms_confirmation');
+        try {
+          const access = createCustomerAppointmentAccessToken();
+          const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
         const sms = buildAppointmentSms('appointment_confirmation', {
           language: customerLanguage, businessName: biz.name, serviceName: service.name,
           localDate: new Intl.DateTimeFormat(customerLanguage === 'he' ? 'he-IL' : customerLanguage === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(input.start_at.slice(0, 10) + 'T12:00:00Z')), localTime: input.start_at.slice(11, 16), managementUrl,
