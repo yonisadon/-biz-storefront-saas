@@ -449,6 +449,9 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     const id = (req.params as { id: string }).id;
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, 'not_found');
     return withTenant(req.tenantId, async (db) => {
+      // Appointments belong to the calendar independently of CRM. Preserve them
+      // when a seller permanently deletes the linked CRM lead.
+      await db.query('UPDATE appointments SET lead_id = NULL WHERE lead_id = $1', [id]);
       const result = await db.query(
         'DELETE FROM leads WHERE id = $1 RETURNING id',
         [id],
