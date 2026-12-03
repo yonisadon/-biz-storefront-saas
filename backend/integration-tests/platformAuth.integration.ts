@@ -420,6 +420,9 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.match(crmConstraint.rows[0].definition, /customer_cancelled/);
         const { readFileSync } = await import('node:fs');
+        const retentionCleanup = readFileSync('scripts/cleanup-expired-crm.ts', 'utf8');
+        assert.match(retentionCleanup, /status IN \('rejected','cancelled','completed','customer_cancelled'\)/,
+          'customer-cancelled CRM inquiries must use the configured closed-record retention period');
         await tenantDb.query(readFileSync('migrations/tenant-026-communication-outbox-and-customer-cancelled-crm.sql', 'utf8'));
         const rerunCommunicationMigration = await tenantDb.query(
           "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
@@ -461,6 +464,16 @@ test('platform account lifecycle and independent marketing consents', async () =
            VALUES ($1, $2, $3, 'he', $4)`,
           [provisioned.id, customerAppointment.rows[0].id, customerTokenHash, customerEnd],
         );
+        await tenantDb.query(
+          "UPDATE public.appointments SET start_at = start_at + interval '15 minutes', end_at = end_at + interval '15 minutes' WHERE id = $1",
+          [customerAppointment.rows[0].id],
+        );
+        const accessAfterReschedule = await tenantDb.query(
+          'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
+          [customerAppointment.rows[0].id],
+        );
+        assert.equal(accessAfterReschedule.rows[0].revoked_at, null,
+          'rescheduling must keep the same customer appointment link active');
         const customerCancellation = await app.inject({
           method: 'POST',
           url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}/cancel`,
@@ -492,7 +505,86 @@ test('platform account lifecycle and independent marketing consents', async () =
           'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
           [customerAppointment.rows[0].id],
         );
-        assert.ok(cancelledAccess.rows[0].revoked_at, 'customer appointment link must be revoked after cancellation');
+        assert.ok(cancelledAccess.rows[0].revoked_at, 'customer appointment link must be revoked immediately after cancellation');
+        const cancelledAppointmentView = await app.inject({
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}`,
+        });
+        assert.equal(cancelledAppointmentView.statusCode, 200, cancelledAppointmentView.body);
+        assert.equal(cancelledAppointmentView.json().status, 'cancelled',
+          'the original customer link must show the cancelled appointment');
+        const cancelledAppointmentAction = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}/cancel`,
+          payload: {},
+        });
+        assert.equal(cancelledAppointmentAction.statusCode, 404,
+          'a cancelled appointment link must remain read-only');
+
+        const sellerCancelToken = randomBytes(12).toString('base64url');
+        const sellerCancelTokenHash = createHash('sha256').update(sellerCancelToken, 'utf8').digest('hex');
+        const sellerCancelStart = new Date(customerStart.getTime() + 2 * 24 * 60 * 60 * 1000);
+        const sellerCancelEnd = new Date(sellerCancelStart.getTime() + 30 * 60 * 1000);
+        const sellerCancelledAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, service_name, customer_phone, customer_phone_encrypted, customer_language,
+              start_at, end_at, source, status)
+           VALUES ($1, 'Seller cancellation integration service', NULL, $2, 'he', $3, $4, 'website', 'reserved')
+           RETURNING id`,
+          [provisioned.id,
+            encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            sellerCancelStart, sellerCancelEnd],
+        );
+        await tenantDb.query(
+          `INSERT INTO public.customer_appointment_access
+             (tenant_id, appointment_id, token_hash, language, expires_at)
+           VALUES ($1, $2, $3, 'he', $4)`,
+          [provisioned.id, sellerCancelledAppointment.rows[0].id, sellerCancelTokenHash, sellerCancelEnd],
+        );
+        await tenantDb.query(
+          "UPDATE public.appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1",
+          [sellerCancelledAppointment.rows[0].id],
+        );
+        const sellerCancelledAccess = await tenantDb.query(
+          'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
+          [sellerCancelledAppointment.rows[0].id],
+        );
+        assert.ok(sellerCancelledAccess.rows[0].revoked_at,
+          'seller cancellation must also revoke the customer appointment link');
+
+        const snapshotLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
+          [provisioned.id],
+        );
+        const snapshotToken = randomBytes(12).toString('base64url');
+        const snapshotTokenHash = createHash('sha256').update(snapshotToken, 'utf8').digest('hex');
+        const snapshotStart = new Date(Date.now() + 12 * 24 * 60 * 60 * 1000);
+        const snapshotEnd = new Date(snapshotStart.getTime() + 45 * 60 * 1000);
+        const snapshotItems = [{ product_id: randomUUID(), quantity: 2 }, { product_id: randomUUID(), quantity: 1 }];
+        const snapshotAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, lead_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted,
+              start_at, end_at, source, status)
+           VALUES ($1, $2, 'Two services', $3::jsonb, NULL, $4, $5, $6, 'website', 'reserved')
+           RETURNING id`,
+          [provisioned.id, snapshotLead.rows[0].id, JSON.stringify(snapshotItems),
+            encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            snapshotStart, snapshotEnd],
+        );
+        await tenantDb.query(
+          `INSERT INTO public.customer_appointment_access
+             (tenant_id, appointment_id, token_hash, language, expires_at)
+           VALUES ($1, $2, $3, 'he', $4)`,
+          [provisioned.id, snapshotAppointment.rows[0].id, snapshotTokenHash, snapshotEnd],
+        );
+        await tenantDb.query('DELETE FROM public.leads WHERE id = $1', [snapshotLead.rows[0].id]);
+        const snapshotView = await app.inject({
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${snapshotToken}`,
+        });
+        assert.equal(snapshotView.statusCode, 200, snapshotView.body);
+        assert.deepEqual(snapshotView.json().service_items, snapshotItems,
+          'multi-service rescheduling data must survive independent CRM lead retention');
         const cancellationLedger = await tenantDb.query(
           "SELECT channel, message_text FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_cancelled'",
           [customerAppointment.rows[0].id],

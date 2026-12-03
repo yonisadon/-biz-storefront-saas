@@ -14,7 +14,8 @@ test('confirmation preserves the full message and reports multi-segment SMS usag
     language: 'he',
     businessName: 'שם עסק ארוך במיוחד',
     serviceName: 'שירות ארוך במיוחד',
-    localDate: '02/12',
+    customerName: 'דנה',
+    localDate: 'יום רביעי, 02/12',
     localTime: '16:00',
     address: 'רחוב ארוך 123, עיר בישראל',
     managementUrl: 'https://btime.co.il/t/noy-nails/abcdefghijklmnop',
@@ -23,7 +24,9 @@ test('confirmation preserves the full message and reports multi-segment SMS usag
   assert.ok(result.length.units > 1);
   assert.match(result.text, /https:\/\/btime\.co\.il\/t\/noy-nails\/abcdefghijklmnop/);
   assert.match(result.text, /שם עסק ארוך במיוחד/);
-  assert.match(result.text, /רחוב ארוך 123, עיר בישראל/);
+  assert.match(result.text, /שלום דנה/);
+  assert.match(result.text, /יום רביעי/);
+  assert.match(result.text, /פרטי התור שקבעת/);
   assert.deepEqual(result.omitted, []);
 });
 
@@ -40,4 +43,22 @@ test('WhatsApp preview uses the same localized event model without SMS segment m
     managementUrl: 'https://btime.co.il/t/demo/abcdefghijklmnop',
   });
   assert.doesNotMatch(cancellation.text, /https:\/\//);
+});
+
+
+test('confirmation uses a generic greeting when the customer name is not available', () => {
+  const result = buildAppointmentSms('appointment_confirmation', {
+    language: 'he', businessName: 'עסק לדוגמה', serviceName: 'שירות',
+    localDate: 'יום רביעי, 02/12', localTime: '16:00',
+  });
+  assert.ok(result.text.startsWith('שלום,'));
+  assert.doesNotMatch(result.text, /undefined|null/);
+});
+
+
+test('business-initiated appointment updates are clearly attributed to the business', () => {
+  const details = { language: 'he' as const, businessName: 'עסק לדוגמה', localDate: '04/12/2026', localTime: '17:30' };
+  const result = buildAppointmentSms('appointment_updated_by_business', details);
+  assert.match(result.text, /העסק עסק לדוגמה עדכן את מועד התור שלך/);
+  assert.match(result.text, /04\/12\/2026 בשעה 17:30/);
 });

@@ -90,6 +90,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
            FROM appointments a
           WHERE a.start_at < (($2::date + interval '1 day')::timestamp AT TIME ZONE $3)
             AND a.end_at > ($1::date::timestamp AT TIME ZONE $3)
+            AND a.status = 'reserved'
           ORDER BY a.start_at`,
         [from, to, biz.timezone],
       )).rows;
@@ -131,28 +132,28 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         validateSlot({ startAt: input.start_at, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone });
         const appointment = (await db.query(
           `INSERT INTO appointments
-             (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
+             (tenant_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
            VALUES
-             (app.current_tenant_id(), $1, $2, NULL, $3, $4,
-              ($5::timestamp AT TIME ZONE $6),
-              (($5::timestamp AT TIME ZONE $6) + ($7::int * interval '1 minute')),
+             (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, $5,
+              ($6::timestamp AT TIME ZONE $7),
+              (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
               'manual', 'reserved')
            RETURNING id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status`,
-          [service.id, service.name, encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', input.customer_phone),
+          [service.id, service.name, JSON.stringify([{ product_id: service.id, quantity: 1 }]),
+            encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', input.customer_phone),
             ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he',
             input.start_at, biz.timezone, duration],
         )).rows[0];
         const customerLanguage = ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he';
         const access = createCustomerAppointmentAccessToken();
                 const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
-        const date = input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7);
         const sms = buildAppointmentSms('appointment_confirmation', {
           language: customerLanguage, businessName: biz.name, serviceName: service.name,
-          localDate: date, localTime: input.start_at.slice(11, 16), managementUrl,
+          localDate: new Intl.DateTimeFormat(customerLanguage === 'he' ? 'he-IL' : customerLanguage === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(input.start_at.slice(0, 10) + 'T12:00:00Z')), localTime: input.start_at.slice(11, 16), managementUrl,
         });
         await db.query(
           `INSERT INTO customer_appointment_access (tenant_id, appointment_id, token_hash, language, expires_at)
-           SELECT app.current_tenant_id(), $1, $2, $3, end_at FROM appointments WHERE id = $1`,
+           SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
           [appointment.id, access.tokenHash, customerLanguage],
         );
         if (await isSmsChannelEnabled(req.tenantId)) await writeDryRunCommunication(db, req.tenantId, {
@@ -324,10 +325,15 @@ const { customer_phone_encrypted, ...safeAppointment } = appointment;
           }
         }
         const updatedAppointment = updated.rows[0];
+        await db.query(
+          "UPDATE public.customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE id = $1) " +
+          "WHERE tenant_id = app.current_tenant_id() AND appointment_id = $1 AND revoked_at IS NULL",
+          [id],
+        );
         if (shouldNotifyCustomer) {
           const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', updatedAppointment.customer_phone_encrypted, updatedAppointment.customer_phone);
           if (phone) {
-            const smsEvent = status === 'cancelled' && current.status !== 'cancelled' ? 'appointment_cancelled' : 'appointment_updated';
+            const smsEvent = status === 'cancelled' && current.status !== 'cancelled' ? 'appointment_cancelled' : 'appointment_updated_by_business';
             const sms = buildAppointmentSms(smsEvent, {
               language: current.customer_language ?? 'he', businessName: biz.name,
               localDate: startAt.slice(8, 10) + '/' + startAt.slice(5, 7), localTime: startAt.slice(11, 16),

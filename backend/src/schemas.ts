@@ -12,11 +12,11 @@ const phoneOrNull = z.string().max(40).nullable().transform((v, ctx) => {
   return n;
 });
 
-const phoneOptional = z.string().max(40).optional().transform((v, ctx) => {
+const phoneOptional = z.string().max(40).optional().transform((v) => {
   if (v === undefined || v.trim() === '') return undefined;
-  const n = normalizeILPhone(v);
-  if (!n) { ctx.addIssue({ code: 'custom', message: 'invalid_il_phone' }); return z.NEVER; }
-  return n;
+  // A malformed optional phone must not prevent a customer appointment from being saved.
+  // Invalid values are discarded; the SMS path is skipped because no normalized number remains.
+  return normalizeILPhone(v) ?? undefined;
 });
 
 export const LeadInput = z.object({
@@ -36,8 +36,8 @@ export const LeadInput = z.object({
   })).max(50).default([]),
   company_website: z.string().max(200).optional(), // honeypot: real users leave it empty
 }).strict()
-  // The only required customer contact field is a phone number.
-  .refine((v) => !['site', 'reserve'].includes(v.route) || !!v.customer_phone, {
+  // A phone is required for a site inquiry. Appointment booking may proceed without a valid phone; SMS is skipped in that case.
+  .refine((v) => v.route !== 'site' || !!v.customer_phone, {
     message: 'contact_required', path: ['customer_phone'],
   })
   .refine((v) => v.route !== 'reserve' || (!!v.appointment_at && !!v.idempotency_key), {

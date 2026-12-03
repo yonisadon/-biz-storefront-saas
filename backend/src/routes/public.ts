@@ -576,7 +576,6 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             ? found.reduce((sum, item) => sum + (item.appointment_duration_minutes ?? 30) * (qty.get(item.id) ?? 1), 0)
             : 0;
           if (body.route === 'reserve') {
-            if (!body.customer_phone) throw new HttpError(400, 'contact_required');
             if (!body.appointment_at) throw new HttpError(400, 'appointment_required');
             if (serviceDurationMinutes <= 0 || serviceDurationMinutes > 480) throw new HttpError(400, 'invalid_appointment_time');
 
@@ -700,16 +699,17 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             try {
               const inserted = await db.query(
                 `INSERT INTO appointments
-                   (tenant_id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
+                   (tenant_id, lead_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
                  VALUES
-                   (app.current_tenant_id(), $1, $2, $3, NULL, $4, $5,
-                    ($6::timestamp AT TIME ZONE $7),
-                    (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
-                    'website', 'reserved', $9::uuid)
+                   (app.current_tenant_id(), $1, $2, $3, $4::jsonb, NULL, $5, $6,
+                    ($7::timestamp AT TIME ZONE $8),
+                    (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
+                    'website', 'reserved', $10::uuid)
                  ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                  RETURNING id`,
                 [leadId, found.length === 1 ? found[0].id : null,
-                 found.map((item) => item.name).join(' + '), encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', body.customer_phone),
+                 found.map((item) => item.name).join(' + '), JSON.stringify(found.map((item) => ({ product_id: item.id, quantity: qty.get(item.id) ?? 1 }))),
+                 encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', body.customer_phone),
                  body.language, body.appointment_at, biz.timezone, serviceDurationMinutes, body.idempotency_key],
               );
               if (inserted.rows[0]) {
@@ -768,29 +768,27 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                   smsPreferenceEnabled = false;
                 }
               }
-              if (smsPreferenceEnabled) {
+              if (smsPreferenceEnabled && body.customer_phone) {
               // Dry-run only: persist the exact confirmation SMS and a one-time
               // customer capability. No provider adapter or network send is called.
               const access = createCustomerAppointmentAccessToken();
               const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
-              const profile = biz.config?.business_profile ?? {};
-              const address = profile.show_address
-                ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
-                : '';
-              const datePart = body.appointment_at!.slice(8, 10) + '/' + body.appointment_at!.slice(5, 7);
+              const appointmentDate = new Date(body.appointment_at!.slice(0, 10) + 'T12:00:00Z');
+              const smsLocale = body.language === 'he' ? 'he-IL' : body.language === 'ru' ? 'ru-RU' : 'en-GB';
+              const datePart = new Intl.DateTimeFormat(smsLocale, { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(appointmentDate);
               const sms = buildAppointmentSms('appointment_confirmation', {
                 language: body.language,
                 businessName: biz.name,
-                serviceName: found.map((item) => item.name).join(' + '),
+                customerName: body.customer_name,
+                serviceName: found.map((item) => { const quantity = qty.get(item.id) ?? 1; return quantity > 1 ? `${quantity} ${item.name}` : item.name; }).join(', '),
                 localDate: datePart,
                 localTime: body.appointment_at!.slice(11, 16),
-                address,
                 managementUrl,
               });
               await db.query(
                 `INSERT INTO customer_appointment_access
                    (tenant_id, appointment_id, token_hash, language, expires_at)
-                 SELECT app.current_tenant_id(), $1, $2, $3, a.end_at
+                 SELECT app.current_tenant_id(), $1, $2, $3, a.end_at + interval '90 days'
                    FROM appointments a WHERE a.id = $1
                  ON CONFLICT (tenant_id, appointment_id) DO UPDATE
                    SET token_hash = EXCLUDED.token_hash, language = EXCLUDED.language,
@@ -871,14 +869,16 @@ smsPreview = {
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
       const appointment = await withTenant(req.tenantId, async (db) => (await db.query(
         `SELECT b.name AS business_name, b.slug AS business_slug, b.timezone, c.language, a.id,
+                a.status, (a.end_at <= now()) AS is_past,
                 a.service_id,
                 COALESCE(
-                  (SELECT json_agg(json_build_object('product_id', li.product_id, 'quantity', li.quantity) ORDER BY li.product_id)
+                  NULLIF(a.service_items_snapshot, '[]'::jsonb),
+                  (SELECT jsonb_agg(jsonb_build_object('product_id', li.product_id, 'quantity', li.quantity) ORDER BY li.product_id)
                      FROM lead_items li
-                    WHERE li.tenant_id = a.tenant_id AND li.lead_id = a.lead_id),
+                    WHERE li.tenant_id = a.tenant_id AND li.lead_id = a.lead_id AND li.product_id IS NOT NULL),
                   CASE WHEN a.service_id IS NOT NULL
-                    THEN json_build_array(json_build_object('product_id', a.service_id, 'quantity', 1))
-                    ELSE '[]'::json END
+                    THEN jsonb_build_array(jsonb_build_object('product_id', a.service_id, 'quantity', 1))
+                    ELSE '[]'::jsonb END
                 ) AS service_items,
                 a.service_name,
                 to_char(a.start_at AT TIME ZONE b.timezone, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
@@ -887,8 +887,8 @@ smsPreview = {
            JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
            JOIN businesses b ON b.id = a.tenant_id
           WHERE c.tenant_id = app.current_tenant_id()
-            AND c.token_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > now()
-            AND a.status = 'reserved' AND a.end_at > now()
+            AND c.token_hash = $1 AND c.expires_at > now()
+            AND (c.revoked_at IS NULL OR a.status = 'cancelled')
           LIMIT 1`,
         [tokenHash],
       )).rows[0]);
@@ -942,7 +942,7 @@ smsPreview = {
       const input = z.object({ start_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/) }).strict().parse(req.body);
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
-          `SELECT c.id AS access_id, c.language, a.id, a.lead_id, a.service_id, a.status, a.service_name,
+          `SELECT c.id AS access_id, c.language, a.id, a.lead_id, a.service_id, a.service_items_snapshot, a.status, a.service_name,
                   a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
                   b.name AS business_name, b.timezone, b.config
              FROM customer_appointment_access c
@@ -956,7 +956,8 @@ smsPreview = {
         if (!current || current.status !== 'reserved' || new Date(current.end_at).getTime() <= Date.now()) {
           throw new HttpError(404, 'appointment_link_unavailable');
         }
-        const linkedItems = current.lead_id
+        const snapshotItems = Array.isArray(current.service_items_snapshot) ? current.service_items_snapshot : [];
+        const linkedItems = snapshotItems.length ? snapshotItems : current.lead_id
           ? (await db.query(
               'SELECT product_id, quantity FROM lead_items WHERE tenant_id = app.current_tenant_id() AND lead_id = $1 ORDER BY product_id',
               [current.lead_id],
@@ -1009,7 +1010,7 @@ smsPreview = {
           [input.start_at, current.timezone, duration, current.id],
         );
         await db.query(
-          "UPDATE customer_appointment_access SET expires_at = (SELECT end_at FROM appointments WHERE id = $1) WHERE id = $2",
+          "UPDATE customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE id = $1) WHERE id = $2",
           [current.id, current.access_id],
         );
         const date = input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7) + '/' + input.start_at.slice(0, 4);
@@ -1024,7 +1025,8 @@ smsPreview = {
               language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
             });
 }
-        return { ok: true, language: current.language };
+        const updated = (await db.query('SELECT to_char(start_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS start_at, to_char(end_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS end_at FROM appointments WHERE id = $1', [current.id, current.timezone])).rows[0];
+        return { ok: true, language: current.language, start_at: updated.start_at, end_at: updated.end_at };
       });
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer appointment update failed'));
       return result;

@@ -99,3 +99,37 @@ test('disabled customer SMS event is enforced in the shared writer', async () =>
   assert.match(disabled.calls[0].sql, /SELECT appointment_confirmation/);
   assert.equal(disabled.calls.some((call) => /INSERT INTO communication_outbox/.test(call.sql)), false);
 });
+
+
+test('foreign or malformed phone numbers are never written to the Israeli SMS outbox', async () => {
+  const foreign = fakeDb();
+  await writeDryRunCommunication(foreign.db, 'tenant-a', {
+    channel: 'sms', appointmentId: 'appointment-a', eventType: 'appointment_confirmation',
+    language: 'he', recipientPhone: '+1 415 555 2671', messageText: 'Confirmation',
+    smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true },
+  });
+  assert.equal(foreign.calls.length, 0, 'foreign numbers must be skipped before touching the database');
+
+  const malformed = fakeDb();
+  await writeDryRunCommunication(malformed.db, 'tenant-a', {
+    channel: 'sms', appointmentId: 'appointment-a', eventType: 'appointment_confirmation',
+    language: 'he', recipientPhone: 'not-a-phone', messageText: 'Confirmation',
+    smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true },
+  });
+  assert.equal(malformed.calls.length, 0, 'malformed numbers must be skipped before touching the database');
+});
+
+test('business-initiated updates use the customer appointment-updated preference', async () => {
+  const disabled = fakeDb({
+    appointment_confirmation: true,
+    appointment_reminder: true,
+    appointment_updated: false,
+    appointment_cancelled: true,
+  });
+  await writeDryRunCommunication(disabled.db, 'tenant-a', {
+    channel: 'sms', appointmentId: 'appointment-a', eventType: 'appointment_updated_by_business',
+    language: 'he', recipientPhone: '+972501234567', messageText: 'Business update',
+    smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true },
+  });
+  assert.equal(disabled.calls.length, 1, 'disabled update preference prevents a business update SMS');
+});

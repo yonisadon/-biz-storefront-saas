@@ -230,10 +230,11 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           <div className="flex items-center gap-2">
             <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer"
               aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')}
-              className="grid h-11 w-11 place-items-center rounded-full border border-primary/30 bg-primary/5 text-primary transition hover:bg-primary/10">
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M14 3h7v7" /><path d="M10 14 21 3" /><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" />
               </svg>
+              <span>{t('openCustomerSite')}</span>
             </a>
             <details className="group relative">
               <summary aria-label={t('navigation')} title={t('navigation')}
@@ -242,7 +243,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
                   <path d="M4 6h16M4 12h16M4 18h16" />
                 </svg>
               </summary>
-              <div className="absolute end-0 top-full z-50 mt-2 flex min-w-56 flex-col gap-1 rounded-2xl border border-ink/10 bg-white p-2 shadow-xl">
+              <div className={`absolute ${language === 'he' ? 'left-0' : 'right-0'} top-full z-50 mt-2 flex max-h-[min(70vh,32rem)] w-max min-w-56 max-w-[calc(100vw-2rem)] flex-col gap-1 overflow-y-auto rounded-2xl border border-ink/10 bg-white p-2 shadow-xl`}>
                 {claimState === 'connected' && <a href="/account" className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-ink hover:bg-primary/5">
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 text-ink/60" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /></svg>
                   {t('accountTitle')}
@@ -282,8 +283,6 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
               />
             </div>
             <div className="flex flex-wrap gap-2">
-              <a href={`/biz/${biz.slug}`} target="_blank" rel="noopener noreferrer"
-                className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg">{t('openCustomerSite')} ↗</a>
               <button type="button" onClick={copyCustomerLink}
                 className="rounded-full border border-ink/20 bg-white px-4 py-2 text-sm font-semibold text-ink">{t('copyCustomerSite')}</button>
             </div>

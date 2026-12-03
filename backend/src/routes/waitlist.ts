@@ -281,17 +281,18 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const waitlistPhone = decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', entry.customer_phone_encrypted, entry.customer_phone);
         const appointment = (await db.query(
 `INSERT INTO appointments
-             (tenant_id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
+             (tenant_id, lead_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
            VALUES
-             (app.current_tenant_id(), $1, $2, $3, NULL, $4, $5,
-              ($6::timestamp AT TIME ZONE $7),
-              (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
+             (app.current_tenant_id(), $1, $2, $3, $4::jsonb, NULL, $5, $6,
+              ($7::timestamp AT TIME ZONE $8),
+              (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
               'manual', 'reserved')
            RETURNING id, start_at, end_at, status`,
           [
             entry.lead_id ?? null,
             services.length === 1 ? services[0].id : null,
             serviceNames.join(' + '),
+            JSON.stringify(services.map((service) => ({ product_id: service.id, quantity: 1 }))),
             encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', waitlistPhone),
             entry.customer_language ?? 'he',
             input.start_at,
@@ -307,16 +308,16 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const address = profile.show_address
           ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
           : '';
-        const date = input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7);
+        const customerName = decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_name', entry.customer_name_encrypted, entry.customer_name);
         const sms = buildAppointmentSms('appointment_confirmation', {
-          language: customerLanguage, businessName: business.name,
-          serviceName: serviceNames.join(' + '), localDate: date,
+          language: customerLanguage, businessName: business.name, customerName,
+          serviceName: serviceNames.join(' + '), localDate: new Intl.DateTimeFormat(customerLanguage === 'he' ? 'he-IL' : customerLanguage === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(input.start_at.slice(0, 10) + 'T12:00:00Z')),
           localTime: input.start_at.slice(11, 16), address, managementUrl,
         });
         await db.query(
           `INSERT INTO customer_appointment_access
              (tenant_id, appointment_id, token_hash, language, expires_at)
-           SELECT app.current_tenant_id(), $1, $2, $3, end_at FROM appointments WHERE id = $1`,
+           SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
           [appointment.id, access.tokenHash, customerLanguage],
         );
         if (waitlistPhone) {

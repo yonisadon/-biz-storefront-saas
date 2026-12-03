@@ -563,7 +563,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
     if (count === 0) return setError(kind === 'product' ? t('chooseProduct') : t('chooseService'));
     if (route === 'reserve' && !hasAppointmentHours) return setError(t('noBookingHours'));
     if (route === 'reserve' && (!appointmentDate || !appointmentTime)) return setError(t('chooseDateTime'));
-    if ((route === 'site' || route === 'reserve') && !phone) return setError(t('israelPhoneRequired'));
+    if (route === 'site' && !phone) return setError(t('israelPhoneRequired'));
 
     setBusy(route);
     try {
@@ -928,14 +928,12 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             </p>
             {done.route === 'reserve' && done.smsPreview && <div className="mx-auto mt-4 max-w-md rounded-xl border border-primary/20 bg-primary/5 p-3 text-start">
               <p className="font-semibold">{t('smsPreviewTitle')}</p>
-              <textarea readOnly aria-label={t('smsPreviewTitle')} value={done.smsPreview.message} rows={4} dir="auto" className="mt-2 w-full rounded-lg border border-ink/15 bg-white p-3 text-sm leading-6" />
+              <textarea readOnly aria-label={t('smsPreviewTitle')} value={done.smsPreview.message} rows={7} dir="auto" className="mt-2 w-full rounded-lg border border-ink/15 bg-white p-3 text-sm leading-6" />
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <button type="button" onClick={async () => { setSmsCopied(false); setSmsCopyError(false); try { if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable'); await navigator.clipboard.writeText(done.smsPreview!.message); setSmsCopied(true); } catch { setSmsCopyError(true); } }} className="min-h-10 rounded-full bg-primary/10 px-4 text-sm font-semibold text-primary">{smsCopied ? t('smsPreviewCopied') : t('smsPreviewCopy')}</button>
                 <a href={done.smsPreview.management_url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-primary underline underline-offset-2">{t('smsPreviewOpenLink')}</a>
               </div>
               {smsCopyError && <p role="alert" className="mt-2 text-xs text-red-700">{t('smsPreviewCopyFailed')}</p>}
-              {!done.smsPreview.fits_single_unit && <p role="alert" className="mt-2 text-xs text-red-700">{t('smsPreviewLengthWarning')}</p>}
-              <p className="mt-2 text-xs text-ink/60">{done.smsPreview.encoding} · {done.smsPreview.billable_units} SMS</p>
             </div>}
             {done.route === 'whatsapp' && <a href={done.url} onClick={() => dlg.current?.close()} aria-label={t('pushWhatsAppAria')} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#168A52]/10 px-5 py-2 font-medium text-[#168A52] transition hover:bg-[#168A52]/10">{t('pushWhatsAppSend')}</a>}
             {done.pushCapabilityToken && pushPublicKey && (
