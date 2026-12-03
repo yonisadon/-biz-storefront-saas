@@ -28,6 +28,17 @@ test('confirmation preserves the full message and reports multi-segment SMS usag
   assert.match(result.text, /יום רביעי/);
   assert.match(result.text, /פרטי התור שקבעת/);
   assert.match(result.text, /נקבע לך תור בעסק שם עסק ארוך במיוחד, לשירות שירות ארוך במיוחד, ביום יום רביעי, 02\/12 בשעה 16:00/);
+  const english = buildAppointmentSms('appointment_confirmation', {
+    language: 'en', businessName: 'Business Name', serviceName: 'Nail service',
+    localDate: 'Thursday, 03/12', localTime: '18:00',
+  });
+  assert.match(english.text, /Your appointment at Business Name, for the service Nail service, is booked for Thursday, 03\/12 at 18:00/);
+
+  const russian = buildAppointmentSms('appointment_confirmation', {
+    language: 'ru', businessName: 'Название бизнеса', serviceName: 'Услуга',
+    localDate: 'четверг, 03.12', localTime: '18:00',
+  });
+  assert.match(russian.text, /Вы записаны в бизнес Название бизнеса\. Услуга: Услуга\. Дата: четверг, 03\.12, время: 18:00/);
   assert.deepEqual(result.omitted, []);
 });
 
