@@ -24,8 +24,6 @@ type BusinessEntitlement = {
   whatsapp_enabled: boolean;
   sms_plan_enabled: boolean;
   sms_monthly_limit: number | null;
-  sms_base_monthly_limit: number | null;
-  sms_adjustments: number | null;
   whatsapp_plan_enabled: boolean;
   whatsapp_monthly_limit: number | null;
 };
@@ -328,7 +326,7 @@ export default function ChannelEntitlementsPage() {
                       </label>
                       <label className="text-xs">סוג התאמה
                         <select value={allowanceDraft.action} onChange={(e) => setAllowanceDraft((v) => ({ ...v, action: e.target.value as 'add' | 'subtract' }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
-                          <option value="add">הוספת SMS</option><option value="subtract">הפחתת SMS</option>
+                          <option value="add">הוספה</option><option value="subtract">הפחתה</option>
                         </select>
                       </label>
                       <label className="text-xs">כמות יחידות
