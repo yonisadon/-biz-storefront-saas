@@ -20,9 +20,10 @@ const phoneInput = z.string().trim().min(1).max(40).transform((value, ctx) => {
   if (!phone) { ctx.addIssue({ code: 'custom', message: 'invalid_il_phone' }); return z.NEVER; }
   return phone;
 });
+const phoneOptional = z.string().max(40).optional().transform((value) => normalizeILPhone(value ?? '') ?? undefined);
 const ManualAppointmentInput = z.object({
   service_id: z.string().uuid(),
-  customer_phone: phoneInput,
+  customer_phone: phoneOptional,
   start_at: localDateTime,
 }).strict();
 const AppointmentPatchInput = z.object({
@@ -145,8 +146,8 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             input.start_at, biz.timezone, duration],
         )).rows[0];
         const customerLanguage = ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he';
-        await db.query('SAVEPOINT btime_manual_sms_confirmation');
-        try {
+        if (input.customer_phone) {
+        await db.query('SAVEPOINT btime_manual_sms_confirmation');        try {
         const access = createCustomerAppointmentAccessToken();
                 const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
         const sms = buildAppointmentSms('appointment_confirmation', {
@@ -168,6 +169,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           await db.query('ROLLBACK TO SAVEPOINT btime_manual_sms_confirmation');
           await db.query('RELEASE SAVEPOINT btime_manual_sms_confirmation');
           req.log.warn({ err: error }, 'Optional manual appointment SMS preview could not be prepared; appointment was preserved');
+        }
         }
 const { customer_phone_encrypted, ...safeAppointment } = appointment;
         return { ...safeAppointment, customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, appointment.customer_phone) };

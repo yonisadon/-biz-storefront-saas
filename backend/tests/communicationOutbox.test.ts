@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
 import { decryptCommunicationPii } from '../src/customerPiiCrypto';
-import { writeDryRunCommunication } from '../src/communicationOutbox';
+import { writeDryRunCommunication, writeDryRunCommunicationBestEffort } from '../src/communicationOutbox';
 
 const encryptionKey = '44'.repeat(32);
 
