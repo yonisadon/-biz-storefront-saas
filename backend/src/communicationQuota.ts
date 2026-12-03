@@ -1,4 +1,10 @@
 export type MonthlyAllowanceValidationError = 'allowance_cannot_be_negative' | 'allowance_below_consumption';
+export type MonthlyAllowanceAdjustmentAction = 'add' | 'subtract';
+
+/** Calculate the new monthly allowance from a positive user-entered adjustment. */
+export function monthlyAllowanceTarget(currentAllowance: number, action: MonthlyAllowanceAdjustmentAction, quantity: number): number {
+  return currentAllowance + (action === 'add' ? quantity : -quantity);
+}
 
 /** Internal ledger delta for a directly entered target quota. */
 export function monthlyAllowanceDelta(currentAllowance: number, targetAllowance: number): number {
