@@ -490,7 +490,7 @@ const messages = {
     smsPreviewCopy: "Copy message",
     smsPreviewCopied: "Message copied",
     smsPreviewCopyFailed: "We couldn’t copy automatically. You can select and copy the message from the text box.",
-    smsPreviewOpenLink: "Test appointment management link",
+    smsPreviewOpenLink: "Open appointment management",
     smsPreviewLengthWarning: "This message uses more than one SMS unit. If sent, it will be counted according to the number of units shown.",
     inquirySent: "Your inquiry was sent successfully.",
     networkError: "Network error. Please try again.",
