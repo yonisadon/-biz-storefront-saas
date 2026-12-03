@@ -44,3 +44,13 @@ test('WhatsApp preview uses the same localized event model without SMS segment m
   });
   assert.doesNotMatch(cancellation.text, /https:\/\//);
 });
+
+
+test('confirmation uses a generic greeting when the customer name is not available', () => {
+  const result = buildAppointmentSms('appointment_confirmation', {
+    language: 'he', businessName: 'עסק לדוגמה', serviceName: 'שירות',
+    localDate: 'יום רביעי, 02/12', localTime: '16:00',
+  });
+  assert.ok(result.text.startsWith('שלום,'));
+  assert.doesNotMatch(result.text, /undefined|null/);
+});
