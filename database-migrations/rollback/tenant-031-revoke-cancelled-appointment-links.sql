@@ -1,5 +1,6 @@
--- Restore the tenant-029 behavior. Cancellation will no longer revoke the link;
--- service/contact changes continue to revoke it.
+-- Restore the tenant-029 behavior. Future cancellations will no longer revoke the link;
+-- service/contact changes continue to revoke it. Links already revoked by migration 031
+-- are not reactivated because the original raw customer tokens cannot be recovered.
 CREATE OR REPLACE FUNCTION app.revoke_customer_appointment_access_on_change()
 RETURNS trigger
 LANGUAGE plpgsql
