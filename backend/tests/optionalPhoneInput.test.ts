@@ -9,12 +9,13 @@ const base = {
   items: [{ product_id: 'd6b9d6a0-88de-4a39-9d1d-20f6b60e1111', quantity: 1 }],
 };
 
-test('direct reservation API treats missing, null and invalid phone as absent', () => {
+test('public service reservation requires a valid Israeli phone', () => {
   for (const customer_phone of [undefined, null, 'not-an-israeli-number']) {
     const result = LeadInput.safeParse({ ...base, customer_phone });
-    assert.equal(result.success, true);
-    if (result.success) assert.equal(result.data.customer_phone, undefined);
+    assert.equal(result.success, false);
   }
+  const valid = LeadInput.safeParse({ ...base, customer_phone: '0501234567' });
+  assert.equal(valid.success, true);
 });
 
 test('public site inquiry still requires a valid Israeli phone', () => {
