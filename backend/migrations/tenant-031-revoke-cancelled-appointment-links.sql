@@ -17,3 +17,12 @@ BEGIN
   RETURN NEW;
 END
 $func$;
+
+-- Existing cancelled appointments from the previous lifecycle are also made read-only immediately.
+UPDATE public.customer_appointment_access c
+   SET revoked_at = COALESCE(c.revoked_at, now())
+  FROM public.appointments a
+ WHERE a.tenant_id = c.tenant_id
+   AND a.id = c.appointment_id
+   AND a.status = 'cancelled'
+   AND c.revoked_at IS NULL;
