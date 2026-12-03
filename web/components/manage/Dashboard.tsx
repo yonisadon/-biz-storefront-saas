@@ -228,7 +228,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
             <p className="mt-1 text-sm text-ink/65">{t('sellerManagementSubtitle')}</p>
           </div>
           <div className="flex items-center gap-2">
-            <a href={`${publicBaseUrl.replace(/\\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer"
+            <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer"
               aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')}
               className="grid h-11 w-11 place-items-center rounded-full border border-primary/30 bg-primary/5 text-primary transition hover:bg-primary/10">
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -243,10 +243,10 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
                 </svg>
               </summary>
               <div className="absolute end-0 top-full z-50 mt-2 flex min-w-56 flex-col gap-1 rounded-2xl border border-ink/10 bg-white p-2 shadow-xl">
-                <a href="/account" className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-ink hover:bg-primary/5">
+                {claimState === 'connected' && <a href="/account" className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-ink hover:bg-primary/5">
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 text-ink/60" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /></svg>
                   {t('accountTitle')}
-                </a>
+                </a>}
                 <div className="flex min-h-11 items-center gap-3 rounded-xl px-3 hover:bg-primary/5">
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/60" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m5 8 4 4-4 4M12 16h7" /></svg>
                   <PlatformLanguageSwitcher />
@@ -255,11 +255,13 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/60" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-5-5 5 5 5-5" /><path d="M5 17v3h14v-3" /></svg>
                   <PwaInstallButton label={t('installManagement')} translate={(key) => t(key as PlatformMessageKey)} />
                 </div>
-                <div className="my-1 border-t border-ink/10" />
-                <button type="button" onClick={logout} disabled={loggingOut} className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-start text-sm font-semibold text-ink hover:bg-red-50 disabled:opacity-50">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 text-ink/60" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></svg>
-                  {loggingOut ? t('loading') : t('logout')}
-                </button>
+                {claimState === 'connected' && <>
+                  <div className="my-1 border-t border-ink/10" />
+                  <button type="button" onClick={logout} disabled={loggingOut} className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-start text-sm font-semibold text-ink hover:bg-red-50 disabled:opacity-50">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 text-ink/60" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></svg>
+                    {loggingOut ? t('loading') : t('logout')}
+                  </button>
+                </>}
               </div>
             </details>
           </div>
