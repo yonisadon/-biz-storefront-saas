@@ -575,8 +575,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             throw new HttpError(503, 'communication_usage_unavailable', 'לא ניתן לוודא את ניצול ה-SMS בפועל כרגע. לא בוצעה הפחתה.');
           } finally { await tenant.end().catch(() => {}); }
         }
-        if (effectiveAllowance < 0) throw new HttpError(409, 'allowance_cannot_be_negative', 'המכסה הכוללת אינה יכולה להיות שלילית.');
-        if (input.channel === 'sms' && effectiveAllowance < actualSmsUnitsUsed) throw new HttpError(409, 'allowance_below_consumption', 'לא ניתן להפחית את המכסה מתחת ליחידות SMS שכבר נצרכו בפועל.');
+        const allowanceError = monthlyAllowanceValidationError(effectiveAllowance, input.channel === 'sms' ? actualSmsUnitsUsed : 0);
+        if (allowanceError === 'allowance_cannot_be_negative') throw new HttpError(409, allowanceError, 'המכסה הכוללת אינה יכולה להיות שלילית.');
+        if (allowanceError === 'allowance_below_consumption') throw new HttpError(409, allowanceError, 'לא ניתן להפחית את המכסה מתחת ליחידות SMS שכבר נצרכו בפועל.');
         if (effectiveAllowance > 1000000) throw new HttpError(409, 'allowance_exceeds_monthly_limit');
         const saved = await registry.query(
           `INSERT INTO public.platform_business_communication_allowances
