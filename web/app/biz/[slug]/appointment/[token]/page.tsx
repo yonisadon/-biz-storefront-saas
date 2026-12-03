@@ -15,5 +15,5 @@ export default async function CustomerAppointmentPage({ params }: { params: Prom
   const { slug, token } = await params;
   if (!/^[A-Za-z0-9_-]{16}$/.test(token)) notFound();
   const ctx = await getCtx(slug);
-  return <CustomerAppointmentManager apiBase={ctx.path} token={token} />;
+  return <CustomerAppointmentManager apiBase={ctx.path} token={token} businessSlug={slug} />;
 }
