@@ -410,7 +410,6 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   app.get('/account-access', async (req) => {
     const user = await currentUser(req);
     if (!user) throw new HttpError(401, 'not_authenticated');
-    if (user.role === 'super_admin') throw new HttpError(403, 'account_access_not_available');
     if (user.business_id && user.is_self_registered_business !== true) {
       throw new HttpError(403, 'account_access_not_available');
     }
