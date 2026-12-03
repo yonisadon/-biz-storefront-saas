@@ -461,6 +461,16 @@ test('platform account lifecycle and independent marketing consents', async () =
            VALUES ($1, $2, $3, 'he', $4)`,
           [provisioned.id, customerAppointment.rows[0].id, customerTokenHash, customerEnd],
         );
+        await tenantDb.query(
+          "UPDATE public.appointments SET start_at = start_at + interval '15 minutes', end_at = end_at + interval '15 minutes' WHERE id = $1",
+          [customerAppointment.rows[0].id],
+        );
+        const accessAfterReschedule = await tenantDb.query(
+          'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
+          [customerAppointment.rows[0].id],
+        );
+        assert.equal(accessAfterReschedule.rows[0].revoked_at, null,
+          'rescheduling must keep the same customer appointment link active');
         const customerCancellation = await app.inject({
           method: 'POST',
           url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}/cancel`,
