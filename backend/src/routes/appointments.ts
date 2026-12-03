@@ -333,7 +333,7 @@ const { customer_phone_encrypted, ...safeAppointment } = appointment;
         if (shouldNotifyCustomer) {
           const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', updatedAppointment.customer_phone_encrypted, updatedAppointment.customer_phone);
           if (phone) {
-            const smsEvent = status === 'cancelled' && current.status !== 'cancelled' ? 'appointment_cancelled' : 'appointment_updated';
+            const smsEvent = status === 'cancelled' && current.status !== 'cancelled' ? 'appointment_cancelled' : 'appointment_updated_by_business';
             const sms = buildAppointmentSms(smsEvent, {
               language: current.customer_language ?? 'he', businessName: biz.name,
               localDate: startAt.slice(8, 10) + '/' + startAt.slice(5, 7), localTime: startAt.slice(11, 16),
