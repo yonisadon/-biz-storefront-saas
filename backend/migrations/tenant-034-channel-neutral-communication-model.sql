@@ -81,7 +81,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_communication_outbox_provider_message
   WHERE provider_name IS NOT NULL AND provider_message_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_communication_outbox_dispatch_pending
-  ON public.communication_outbox (next_attempt_at, created_at)
+  ON public.communication_outbox (created_at)
   WHERE status = 'pending_dispatch' AND dispatch_enqueued_at IS NULL;
 
 -- One selected operational channel per business/event. This prevents accidental
@@ -159,6 +159,6 @@ REVOKE ALL ON FUNCTION app.create_default_customer_communication_preferences() F
 COMMENT ON TABLE public.customer_communication_preferences IS
   'Tenant-scoped operational customer communication preferences. One selected channel per event prevents accidental duplicate SMS and WhatsApp delivery.';
 COMMENT ON COLUMN public.communication_outbox.idempotency_key IS
-  'Deterministic event/channel key used to prevent duplicate communication records; NULL for legacy preview rows.';
+  'Deterministic event-level key used to prevent duplicate communication records across channels; NULL for legacy preview rows.';
 COMMENT ON COLUMN public.communication_outbox.delivery_mode IS
   'preview for legacy dry-run records, simulation for provider-free simulation, provider for explicitly enabled real delivery.';
