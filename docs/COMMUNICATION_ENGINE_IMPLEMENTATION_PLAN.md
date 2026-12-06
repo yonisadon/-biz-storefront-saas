@@ -246,7 +246,8 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [ ] Customer: correct language, personal appointment link and no SMS/WhatsApp dependency for booking/cancellation/update.
 - [x] Admin: channel access, plan quotas, manual adjustments and simulation/real usage distinction.
 - [x] Admin: per-business central queue pending/processing/failed/completed counts, failed attempt count and normalized error codes (no message content or recipient PII).
-- [ ] Admin: manual requeue/disable controls and operational recovery actions.
+- [x] Admin: audited manual requeue of up to 100 failed jobs per business, restricted to known transient database error codes; permanent blocks are not requeued.
+- [ ] Admin: additional operational controls/disable actions are not required for the simulation phase.
 - [ ] Keep all UI strings and legal/consent messaging in Hebrew, English and Russian.
 - [ ] Reminder stays hidden until its scheduler, worker path, cancellation/staleness rules and tests are complete.
 
