@@ -768,7 +768,7 @@ test('platform account lifecycle and independent marketing consents', async () =
 
         // Public booking must persist a personal management link even when SMS is not authorized.
         await setSmsEntitlement(false);
-        const publicBookingDate = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000);
+        const publicBookingDate = new Date(Date.now() + 70 * 24 * 60 * 60 * 1000);
         const publicBookingAt = publicBookingDate.toISOString().slice(0, 10) + 'T12:00';
         const publicBooking = await app.inject({
           method: 'POST',
@@ -790,7 +790,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           url: `/api/biz/${provisioned.slug}/customer-appointments/${publicManagementToken}`,
         });
         assert.equal(publicManagementPage.statusCode, 200, publicManagementPage.body);
-        const publicRescheduleAt = new Date(Date.now() + 61 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const publicRescheduleAt = new Date(Date.now() + 71 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
         const publicReschedule = await app.inject({
           method: 'POST',
           url: `/api/biz/${provisioned.slug}/customer-appointments/${publicManagementToken}/update`,
