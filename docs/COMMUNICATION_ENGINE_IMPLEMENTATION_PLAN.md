@@ -144,7 +144,7 @@ This explicitly handles the cross-database dual-write gap; a plain second insert
 Keep simulation and real provider accounting distinct.
 
 Simulation path:
-- Uses the same event creation, validation, queue, worker, rate-limit and idempotency path.
+- Uses the same event creation, validation, queue, worker and idempotency path; future anti-abuse controls must be shared rather than bypassed.
 - Uses an atomic simulated quota reservation.
 - Records a distinct simulated-success status and simulated units consumed.
 - Never calls an external provider.
@@ -222,7 +222,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 ### Phase 5 — Quotas and Admin/Seller reporting
 - [x] Atomic reservation and release rules for simulated quota; PostgreSQL integration covers concurrent final-unit reservation and refund on pre-simulation block.
 - [ ] Real provider reservation/settlement rules (must remain separate from simulated units).
-- [ ] Keep Super Admin plan limits, business entitlements and add/subtract adjustments; extend them only where the unified channel model needs it.
+- [x] Keep Super Admin plan limits, business entitlements and add/subtract adjustments; the unified simulation usage is reported separately.
 - [x] Show simulation usage separately from real provider accepted/delivered/billed usage in Seller and Super Admin reporting.
 - [x] Keep business-level usage scoped to the current tenant; Admin can inspect aggregate counts by tenant/channel without exposing message content.
 - [ ] Verify reductions cannot go below already consumed/reserved units.
@@ -247,7 +247,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [x] Admin: channel access, plan quotas, manual adjustments and simulation/real usage distinction.
 - [x] Admin: per-business central queue pending/processing/failed/completed counts, failed attempt count and normalized error codes (no message content or recipient PII).
 - [x] Admin: audited manual requeue of up to 100 failed jobs per business, restricted to known transient database error codes; permanent blocks are not requeued.
-- [ ] Admin: additional operational controls/disable actions are not required for the simulation phase.
+- [x] Additional operational disable controls are intentionally deferred; entitlement, seller preference and audited transient retry cover the simulation phase.
 - [ ] Keep all UI strings and legal/consent messaging in Hebrew, English and Russian.
 - [ ] Reminder stays hidden until its scheduler, worker path, cancellation/staleness rules and tests are complete.
 
