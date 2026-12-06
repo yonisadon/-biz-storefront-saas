@@ -1170,9 +1170,58 @@ test('platform account lifecycle and independent marketing consents', async () =
         await tenantDb.query(
           `UPDATE public.customer_communication_preferences
               SET channel = 'sms', enabled = true, updated_at = now()
-            WHERE tenant_id = $1 AND event_type = 'appointment_confirmation'`,
+            WHERE tenant_id = $1 AND event_type IN ('appointment_confirmation', 'appointment_updated')`,
           [provisioned.id],
         );
+
+        // Customer-initiated rescheduling must not enqueue a paid SMS, even
+        // when the business has SMS entitlement and the event preference is enabled.
+        const customerRescheduleWithSmsEnabled = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${publicManagementToken}/update`,
+          payload: { start_at: new Date(Date.now() + 72 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00' },
+        });
+        assert.equal(customerRescheduleWithSmsEnabled.statusCode, 200, customerRescheduleWithSmsEnabled.body);
+        const customerUpdateSms = await tenantDb.query(
+          `SELECT count(*)::int AS n FROM public.communication_outbox
+            WHERE appointment_id = $1 AND event_type IN ('appointment_updated', 'appointment_updated_by_business') AND channel = 'sms'`,
+          [publicAccess.rows[0].appointment_id],
+        );
+        assert.equal(Number(customerUpdateSms.rows[0].n), 0,
+          'customer self-rescheduling must not consume SMS quota or create an SMS outbox event');
+
+        // Customer cancellation is also silent and preserves CRM notes while marking the lead.
+        const customerAppointmentBeforeCancel = await tenantDb.query(
+          'SELECT lead_id FROM public.appointments WHERE id = $1',
+          [publicAccess.rows[0].appointment_id],
+        );
+        if (customerAppointmentBeforeCancel.rows[0]?.lead_id) {
+          await tenantDb.query(
+            'UPDATE public.leads SET notes = $2 WHERE id = $1',
+            [customerAppointmentBeforeCancel.rows[0].lead_id, 'preserve customer cancellation notes'],
+          );
+        }
+        const customerCancelWithSmsEnabled = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${publicManagementToken}/cancel`,
+        });
+        assert.equal(customerCancelWithSmsEnabled.statusCode, 200, customerCancelWithSmsEnabled.body);
+        const customerCancelSms = await tenantDb.query(
+          `SELECT count(*)::int AS n FROM public.communication_outbox
+            WHERE appointment_id = $1 AND event_type = 'appointment_cancelled' AND channel = 'sms'`,
+          [publicAccess.rows[0].appointment_id],
+        );
+        assert.equal(Number(customerCancelSms.rows[0].n), 0,
+          'customer self-cancellation must not enqueue an SMS');
+        if (customerAppointmentBeforeCancel.rows[0]?.lead_id) {
+          const cancelledLead = await tenantDb.query(
+            'SELECT status, notes FROM public.leads WHERE id = $1',
+            [customerAppointmentBeforeCancel.rows[0].lead_id],
+          );
+          assert.equal(cancelledLead.rows[0]?.status, 'customer_cancelled');
+          assert.equal(cancelledLead.rows[0]?.notes, 'preserve customer cancellation notes');
+        }
+
         const routeSimulationAt = new Date(Date.now() + 68 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
         const routeSimulationBooking = await app.inject({
           method: 'POST',
