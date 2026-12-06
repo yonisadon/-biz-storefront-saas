@@ -18,7 +18,7 @@ import { publicWaitlistRoutes } from './waitlist';
 import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { writeAuthorizedSmsCommunicationBestEffort } from '../communicationOutbox';
+import { writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -803,7 +803,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 localDate: datePart, localTime: body.appointment_at!.slice(11, 16),
                 managementUrl: customerManagementUrl!,
               });
-              const saved = await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+              const saved = await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
                 channel: 'sms', appointmentId, eventType: 'appointment_confirmation',
                 idempotencyKey: 'appointment:' + appointmentId + ':appointment_confirmation:created',
                 language: body.language, recipientPhone: body.customer_phone,
