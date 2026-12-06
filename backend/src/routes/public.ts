@@ -633,7 +633,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 : null;
               const duplicateSms = duplicateAppointment?.status === 'reserved'
                 ? (await db.query(
-                    "SELECT message_text, management_url, encoding, billable_units, fits_single_unit FROM communication_outbox " +
+                    "SELECT message_text, management_url, encoding, billable_units, fits_single_unit, delivery_mode, status FROM communication_outbox " +
                     "WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' ORDER BY created_at DESC LIMIT 1",
                     [duplicateAppointment.id],
                   )).rows[0]
@@ -663,6 +663,8 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                   message: decryptCommunicationPii(req.tenantId, 'message_text', duplicateSms.message_text), management_url: duplicateManagementUrl,
                   encoding: duplicateSms.encoding, billable_units: Number(duplicateSms.billable_units),
                   fits_single_unit: duplicateSms.fits_single_unit === true,
+                  delivery_mode: duplicateSms.delivery_mode ?? 'preview',
+                  simulated: duplicateSms.delivery_mode === 'simulation' && duplicateSms.status === 'simulated_sent',
                 } } : {}),
                 estimated_total_agorot: existing.estimated_total_agorot,
                 has_quote_items: existing.metadata?.has_quote_items === true,
