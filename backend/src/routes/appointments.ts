@@ -146,35 +146,28 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             input.start_at, biz.timezone, duration],
         )).rows[0];
         const customerLanguage = ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he';
+        // The personal appointment link exists independently of SMS eligibility.
+        const access = createCustomerAppointmentAccessToken();
+        const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
+        await db.query(
+          `INSERT INTO customer_appointment_access (tenant_id, appointment_id, token_hash, language, expires_at)
+           SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
+          [appointment.id, access.tokenHash, customerLanguage],
+        );
         if (input.customer_phone) {
-          await db.query('SAVEPOINT btime_manual_sms_confirmation');
-          try {
-            const access = createCustomerAppointmentAccessToken();
-            const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
-            const sms = buildAppointmentSms('appointment_confirmation', {
-              language: customerLanguage, businessName: biz.name, serviceName: service.name,
-              localDate: new Intl.DateTimeFormat(customerLanguage === 'he' ? 'he-IL' : customerLanguage === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(input.start_at.slice(0, 10) + 'T12:00:00Z')),
-              localTime: input.start_at.slice(11, 16), managementUrl,
-            });
-            await db.query(
-              `INSERT INTO customer_appointment_access (tenant_id, appointment_id, token_hash, language, expires_at)
-               SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
-              [appointment.id, access.tokenHash, customerLanguage],
-            );
-            await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
-              channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
-              language: customerLanguage, recipientPhone: input.customer_phone,
-              messageText: sms.text, managementUrl, smsLength: sms.length,
-            });
-            await db.query('RELEASE SAVEPOINT btime_manual_sms_confirmation');
-          } catch (error) {
-            await db.query('ROLLBACK TO SAVEPOINT btime_manual_sms_confirmation');
-            await db.query('RELEASE SAVEPOINT btime_manual_sms_confirmation');
-            req.log.warn({ err: error }, 'Optional manual appointment SMS preview could not be prepared; appointment was preserved');
-          }
+          const sms = buildAppointmentSms('appointment_confirmation', {
+            language: customerLanguage, businessName: biz.name, serviceName: service.name,
+            localDate: new Intl.DateTimeFormat(customerLanguage === 'he' ? 'he-IL' : customerLanguage === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(input.start_at.slice(0, 10) + 'T12:00:00Z')),
+            localTime: input.start_at.slice(11, 16), managementUrl,
+          });
+          await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+            channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
+            language: customerLanguage, recipientPhone: input.customer_phone,
+            messageText: sms.text, managementUrl, smsLength: sms.length,
+          });
         }
         const { customer_phone_encrypted, ...safeAppointment } = appointment;
-        return { ...safeAppointment, customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, appointment.customer_phone) };
+        return { ...safeAppointment, customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, appointment.customer_phone), customer_management_url: managementUrl };
       });
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment create failed'));
       return reply.code(201).send(appointment);
