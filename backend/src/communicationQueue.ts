@@ -379,7 +379,7 @@ export function isRetryableCommunicationInfrastructureError(error: unknown): boo
   const code = (error as { code?: string })?.code;
   return new Set([
     'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH',
-    '57P03', '08001', '08006', 'tenant_database_unavailable', '40001', '40P01', '55P03',
+    '57P01', '57P03', '08001', '08006', 'tenant_database_unavailable', '40001', '40P01', '55P03',
   ]).has(String(code ?? ''));
 }
 
