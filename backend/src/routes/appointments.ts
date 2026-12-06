@@ -301,6 +301,8 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const nextServiceId = service?.id ?? null;
         const changed = nextServiceId !== current.service_id || serviceName !== current.service_name ||
           (phoneWasPatched && nextPhone !== currentPhone) || startAt !== oldStartAt || status !== current.status;
+        const customerRelevantChange = nextServiceId !== current.service_id || serviceName !== current.service_name ||
+          startAt !== oldStartAt || status !== current.status;
         const updated = await db.query(
           'UPDATE appointments SET service_id = $1, service_name = $2, customer_phone = $3, customer_phone_encrypted = $4, status_changed_at = CASE WHEN status IS DISTINCT FROM $8 THEN now() ELSE status_changed_at END, ' +
           'start_at = ($5::timestamp AT TIME ZONE $6), ' +
@@ -310,7 +312,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           [nextServiceId, serviceName, nextLegacyPhone, nextEncryptedPhone, startAt, biz.timezone, duration, status, id],
         );
         let pushEventId: string | null = null;
-        const shouldNotifyCustomer = changed && (current.status !== 'cancelled' || status !== 'cancelled');
+        const shouldNotifyCustomer = customerRelevantChange && (current.status !== 'cancelled' || status !== 'cancelled');
         if (shouldNotifyCustomer) {
           const waitlistOrigin = await db.query(
             "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) OR " +
