@@ -265,12 +265,14 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 ### Phase 9 — Verification and handoff
 - [x] Unit tests: simulation writer, channel validation, idempotency, multi-segment SMS quota accounting, quota exhaustion, queue claim/lease SQL contracts, transient infrastructure retry classification, and SMS/WhatsApp event-copy coverage in Hebrew, English and Russian.
 - [x] PostgreSQL integration: tenant schema/RLS and provisioning, cross-channel idempotency, concurrent quota reservation, full authorization → tenant outbox → central relay → simulation worker, preference-change block/refund, central queue fairness, one-active-job-per-tenant, expired-lease recovery and transient-only Admin requeue are exercised by `platformAuth.integration.ts` and `communicationQueue.integration.ts`.
-- [ ] API route-level integration: public booking, seller manual booking/update/cancel, customer self-update/cancel, and waitlist scheduling/update still need requests through the actual Fastify routes.
-- [ ] Route-level regression: public booking and seller manual booking; inspect-only confirmation exists, but no automated route test currently proves the event reaches the central queue and simulation worker.
-- [ ] Route-level regression: customer self-reschedule/cancel remain SMS-independent while CRM lead cleanup and note preservation are verified through the actual API routes.
-- [ ] Route-level regression: seller-initiated update and cancellation enter the queue and complete simulation; current tests cover template generation and queue primitives separately, not the complete API route.
-- [ ] Route-level regression: waitlist scheduling and subsequent seller time changes enter the same central queue and complete simulation; current code path was inspected but not exercised by an automated route test.
-- [ ] Route-level regression: seller rejection of a waitlist request creates exactly one `waitlist_rejected` event when eligible, and rejection still succeeds when SMS is disabled, quota is exhausted or the communication subsystem is unavailable.
+- [x] Fastify route-level integration: public booking with SMS disabled and enabled, seller manual booking, customer self-reschedule/cancel, seller update/cancel, waitlist scheduling and waitlist rejection.
+- [x] Public booking and seller manual booking: personal management links are created independently of SMS; authorized confirmations reach the central queue and complete simulation without a provider.
+- [x] Customer self-reschedule/cancel remain SMS-independent; CRM lead status and note preservation are verified through the actual API routes.
+- [x] Seller-initiated update and cancellation enter the central queue and complete simulation through the actual management API.
+- [x] Waitlist scheduling creates an appointment and completes confirmation simulation; rejection creates one idempotent `waitlist_rejected` event, without an appointment or management link.
+- [x] Waitlist rejection still succeeds when the seller disables that SMS preference, and no outbox event is created.
+- [ ] Additional failure-path tests: exhausted quota and transient communication/database failure during waitlist rejection; seller action must still succeed.
+- [ ] Dedicated route regression for seller update/cancel of the exact appointment created from a waitlist entry (generic seller update/cancel routes are already covered).
 - [x] Route-level regression: deleting a reserved seller appointment preserves the outbox message and deterministic idempotency key after the appointment foreign key is set to NULL.
 - [ ] Broader Push independence matrix and additional CRM edge cases remain.
 - [ ] Provider webhook/duplicate callback tests (not applicable until a provider adapter exists).
