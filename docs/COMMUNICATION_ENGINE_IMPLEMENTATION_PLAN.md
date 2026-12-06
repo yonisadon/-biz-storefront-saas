@@ -47,8 +47,9 @@ The following routes now write SMS simulation events through the channel-neutral
 - Public customer appointment creation.
 - Seller/manual appointment creation.
 - Waitlist-to-appointment conversion.
-- Seller appointment update and seller cancellation.
-- Waitlist-to-appointment conversion.
+- Seller-initiated appointment update and cancellation (including deletion when a reserved appointment is removed).
+
+Customer self-rescheduling and self-cancellation do not create SMS events.
 
 Customer self-cancellation and customer self-rescheduling do not send SMS: the customer receives the result in the management page and should not consume the business's message quota for an action they initiated. Seller-initiated schedule/service changes send a compact business-attributed notification; seller cancellation sends a cancellation notice. Customer self-cancellation marks the linked CRM lead `customer_cancelled`, preserves the lead and seller notes, and revokes the customer's appointment access token.
 
