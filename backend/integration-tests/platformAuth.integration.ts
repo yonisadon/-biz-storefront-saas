@@ -70,6 +70,16 @@ test('platform account lifecycle and independent marketing consents', async () =
     app = await buildServer();
     await app.ready();
 
+    const dispatchEventConstraint = await pool.query(
+      `SELECT pg_get_constraintdef(oid) AS definition
+         FROM pg_constraint
+        WHERE conrelid = 'public.platform_communication_dispatch_queue'::regclass
+          AND conname = 'platform_communication_dispatch_queue_event_type_check'`,
+    );
+    assert.equal(dispatchEventConstraint.rowCount, 1, 'central communication dispatch event constraint must exist');
+    assert.match(dispatchEventConstraint.rows[0].definition, /waitlist_rejected/,
+      'the registered platform migration must allow waitlist rejection events in the central queue');
+
     const seededHebrewLegal = await app.inject({ method: 'GET', url: '/api/auth/platform-legal?language=he' });
     assert.equal(seededHebrewLegal.statusCode, 200);
     assert.equal(seededHebrewLegal.json().available, true, 'the registry migration publishes the initial Hebrew legal set');
