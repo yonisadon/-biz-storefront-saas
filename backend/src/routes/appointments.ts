@@ -299,8 +299,6 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           ? encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', nextPhone)
           : current.customer_phone_encrypted ?? null;
         const nextServiceId = service?.id ?? null;
-        const changed = nextServiceId !== current.service_id || serviceName !== current.service_name ||
-          (phoneWasPatched && nextPhone !== currentPhone) || startAt !== oldStartAt || status !== current.status;
         const customerRelevantChange = nextServiceId !== current.service_id || serviceName !== current.service_name ||
           startAt !== oldStartAt || status !== current.status;
         const updated = await db.query(
