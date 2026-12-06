@@ -66,6 +66,7 @@ type CommunicationUsage = {
 
 const channelLabels: Record<Channel, string> = { push: 'Push', sms: 'SMS', whatsapp: 'WhatsApp' };
 const planLabels: Record<PlanCode, string> = { standard: 'Standard', plus: 'Plus' };
+const retryableQueueErrors = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', '57P03', '08001', '08006', 'tenant_database_unavailable', '40001', '40P01', '55P03']);
 
 export default function ChannelEntitlementsPage() {
   const [businesses, setBusinesses] = useState<BusinessEntitlement[]>([]);
@@ -78,6 +79,7 @@ export default function ChannelEntitlementsPage() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [savingPlanKey, setSavingPlanKey] = useState<string | null>(null);
   const [usageLoadingId, setUsageLoadingId] = useState<string | null>(null);
+  const [queueRetryingId, setQueueRetryingId] = useState<string | null>(null);
   const [allowanceBusinessId, setAllowanceBusinessId] = useState<string | null>(null);
   const [allowanceDraft, setAllowanceDraft] = useState({ channel: 'sms' as 'sms' | 'whatsapp', action: 'add' as 'add' | 'subtract', quantity: '' });
   const [allowanceSaving, setAllowanceSaving] = useState(false);
@@ -218,6 +220,28 @@ export default function ChannelEntitlementsPage() {
     }
   }
 
+  async function retryFailedQueue(business: BusinessEntitlement) {
+    setQueueRetryingId(business.id);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/businesses/' + business.id + '/communication-queue/retry', {
+        method: 'POST', credentials: 'same-origin',
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message ?? 'לא ניתן להחזיר הודעות לתור.');
+      const count = Number(data?.requeued_count ?? 0);
+      setMessage(count
+        ? 'הוחזרו ' + count + ' הודעות שנכשלו זמנית לתור של ' + business.name + '.'
+        : 'לא נמצאו הודעות שניתן לנסות שוב עבור ' + business.name + '.');
+      await loadUsage(business);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ניסיון החזרת ההודעות נכשל.');
+    } finally {
+      setQueueRetryingId(null);
+    }
+  }
+
   function usageSummary(business: BusinessEntitlement, channel: 'sms' | 'whatsapp') {
     const current = usage[business.id];
     if (!current?.available && current?.reason) return <p className="mt-2 text-xs text-amber-800">סכימת התקשורת עדיין לא הוחלה בעסק הזה.</p>;
@@ -249,6 +273,14 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות ישנות</span><strong>{previews}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו או נכשלו</span><strong>{blocked}</strong></div>
         {failedCodes.length > 0 && <p className="text-rose-700 sm:col-span-2">קודי שגיאה בתור: {failedCodes.join(', ')} · ניסיונות מקסימליים: {item?.max_failed_attempts ?? 0}</p>}
+        {failedCodes.some((code) => retryableQueueErrors.has(code)) && (
+          <div className="sm:col-span-2">
+            <button type="button" onClick={() => void retryFailedQueue(business)} disabled={queueRetryingId === business.id}
+              className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">
+              {queueRetryingId === business.id ? 'מחזיר לתור…' : 'נסה שוב הודעות שנכשלו זמנית'}
+            </button>
+          </div>
+        )}
         <p className="text-slate-500 sm:col-span-2">הודעות הסימולציה אינן נשלחות ללקוח ואינן מחויבות על ידי ספק. {previews ? 'תצוגות ה-Dry Run הישנות אינן צורכות מכסה.' : ''}</p>
       </div>
     );
