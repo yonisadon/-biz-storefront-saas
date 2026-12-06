@@ -15,7 +15,7 @@ type Route = 'whatsapp' | 'site' | 'reserve';
 type Done = { route: 'site' | 'reserve'; message: string; pushCapabilityToken?: string; customerManagementUrl?: string } | { route: 'whatsapp'; url: string; message: string; pushCapabilityToken?: string };
 type Step = 'choose' | 'site' | 'reserve';
 
-type ApiErrorPayload = { issues?: { message: string }[]; error?: string; route?: string; whatsapp_url?: string; success_message?: string; push_capability_token?: string; customer_management_url?: string; sms_preview?: SmsPreview };
+type ApiErrorPayload = { issues?: { message: string }[]; error?: string; route?: string; whatsapp_url?: string; success_message?: string; push_capability_token?: string; customer_management_url?: string };
 
 function errorText(status: number, d: ApiErrorPayload | null, t: (key: StorefrontMessageKey) => string): string {
   if (status === 429) return t('tooManyAttempts');
