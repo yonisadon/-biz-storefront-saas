@@ -46,9 +46,6 @@ ALTER TABLE public.communication_outbox
   ADD COLUMN IF NOT EXISTS quota_units integer NOT NULL DEFAULT 1,
   ADD COLUMN IF NOT EXISTS simulation_units_consumed integer NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS provider_billed_units integer NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS attempt_count integer NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz,
-  ADD COLUMN IF NOT EXISTS locked_until timestamptz,
   ADD COLUMN IF NOT EXISTS dispatch_enqueued_at timestamptz,
   ADD COLUMN IF NOT EXISTS provider_name text,
   ADD COLUMN IF NOT EXISTS accepted_at timestamptz,
@@ -73,9 +70,7 @@ ALTER TABLE public.communication_outbox
   ADD CONSTRAINT communication_outbox_simulation_units_check
     CHECK (simulation_units_consumed >= 0),
   ADD CONSTRAINT communication_outbox_provider_billed_units_check
-    CHECK (provider_billed_units >= 0),
-  ADD CONSTRAINT communication_outbox_attempt_count_check
-    CHECK (attempt_count >= 0);
+    CHECK (provider_billed_units >= 0);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_communication_outbox_idempotency
   ON public.communication_outbox (tenant_id, channel, idempotency_key)
