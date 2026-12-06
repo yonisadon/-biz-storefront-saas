@@ -866,6 +866,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         }
         const pushEventId = typeof response.push_event_id === 'string' ? response.push_event_id : null;
         delete response.push_event_id;
+        void dispatchCommunicationOutboxAfterCommit(req.tenantId);
         if (pushEventId) await dispatchPushEventAfterCommit(req.tenantId, pushEventId, req.log);
         return reply.code(201).send(response);
       },
