@@ -85,6 +85,44 @@ test('central communication queue claims fairly, leases jobs and recovers expire
         'the next event for a tenant becomes claimable only after its active lease is completed');
       assert.equal(nextTenantABatch[0].tenant_id, tenantA);
       assert.equal(nextTenantABatch[0].communication_id, tenantAJob1 === firstBatch.find((job) => job.tenant_id === tenantA)!.communication_id ? tenantAJob2 : tenantAJob1);
+
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'failed', attempt_count = 5, last_error_code = 'ECONNRESET'
+          WHERE id = $1`,
+        [nextTenantABatch[0].id],
+      );
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'failed', attempt_count = 5, last_error_code = 'communication_blocked'
+          WHERE tenant_id = $1`,
+        [tenantB],
+      );
+      const adminRetry = await pool.query(
+        `WITH retryable AS (
+           SELECT id FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1 AND status = 'failed'
+              AND last_error_code = ANY($2::text[])
+            ORDER BY updated_at, created_at
+            LIMIT 100
+            FOR UPDATE SKIP LOCKED
+         )
+         UPDATE public.platform_communication_dispatch_queue q
+            SET status = 'pending', attempt_count = 0, available_at = now(),
+                locked_until = NULL, locked_by = NULL, last_error_code = NULL, updated_at = now()
+           FROM retryable r
+          WHERE q.id = r.id
+          RETURNING q.id`,
+        [tenantA, ['ECONNRESET', 'ETIMEDOUT', 'tenant_database_unavailable']],
+      );
+      assert.equal(adminRetry.rowCount, 1, 'admin retry may requeue known transient database failures');
+      const permanentFailure = await pool.query(
+        `SELECT status FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1`,
+        [tenantB],
+      );
+      assert.equal(permanentFailure.rows[0].status, 'failed',
+        'admin retry must not requeue permanent logical failures');
     } finally {
       client.release();
     }
