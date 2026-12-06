@@ -243,7 +243,6 @@ async function main() {
                 OR (table_name = 'communication_outbox' AND column_name IN ('channel', 'idempotency_key', 'delivery_mode', 'quota_units', 'simulation_units_consumed', 'provider_billed_units', 'dispatch_enqueued_at'))
                 OR (table_name = 'customer_communication_preferences' AND column_name IN ('event_type', 'channel', 'enabled'))
                 OR (table_name = 'communication_quota_counters' AND column_name IN ('channel', 'period_start', 'simulation_units_used', 'provider_units_reserved', 'provider_units_billed'))
-                OR (table_name = 'customer_sms_settings' AND column_name IN ('appointment_confirmation', 'appointment_reminder', 'appointment_updated', 'appointment_cancelled'))
                 OR (table_name = 'appointment_blocks' AND column_name IN ('start_at', 'end_at')))`,
         );
         const present = new Set(requiredColumns.rows.map((row) => `${row.table_name}.${row.column_name}`));
@@ -261,8 +260,6 @@ async function main() {
           'communication_quota_counters.channel', 'communication_quota_counters.period_start',
           'communication_quota_counters.simulation_units_used', 'communication_quota_counters.provider_units_reserved',
           'communication_quota_counters.provider_units_billed',
-          'customer_sms_settings.appointment_confirmation', 'customer_sms_settings.appointment_reminder',
-          'customer_sms_settings.appointment_updated', 'customer_sms_settings.appointment_cancelled',
           'appointment_blocks.start_at', 'appointment_blocks.end_at',
         ]) {
           if (!present.has(required)) throw new Error(`Postflight failed for ${tenant.database_name}: missing ${required}.`);
