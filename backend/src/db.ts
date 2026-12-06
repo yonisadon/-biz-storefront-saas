@@ -44,6 +44,22 @@ export function connectRegistryWithRetry(): Promise<pg.PoolClient> {
   return retryTransientConnection(() => pool.connect(), 'registry database connection');
 }
 
+// A successful TCP connection does not always mean a sleeping PostgreSQL service
+// is ready to execute SQL. Use this for long-lived worker/relay clients whose
+// first statement would otherwise fail outside the retry wrapper.
+export function connectRegistryReadyWithRetry(): Promise<pg.PoolClient> {
+  return retryTransientConnection(async () => {
+    const client = await pool.connect();
+    try {
+      await client.query('SELECT 1');
+      return client;
+    } catch (error) {
+      client.release(true);
+      throw error;
+    }
+  }, 'registry database readiness');
+}
+
 export function queryRegistryWithRetry(queryText: string, values: any[] = []) {
   return retryTransientConnection(() => pool.query(queryText, values), 'registry database query');
 }
