@@ -210,7 +210,7 @@ The relay and worker are now active in the application process, but only for the
 
 ### Phase 4 — Full simulation engine
 
-Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral authorization entry point, with an SMS compatibility wrapper. It checks platform entitlement, subscription accessibility, plan limit/add-ons and seller-selected channel preference. `writeSimulationCommunication` creates a `pending_dispatch` row in `delivery_mode='simulation'`, reserves monthly units atomically in the tenant database, and uses a deterministic event key. The simulation Worker marks success as `simulated_sent`; it never decrypts recipient/message PII and never calls a provider or network API. If the seller disables an event or the platform revokes entitlement after enqueue but before simulation, the message is blocked and its reserved simulated units are refunded atomically. Current SMS policy remains one segment maximum; oversized messages are not queued. Simulation units, pending messages and provider-billed units remain separate.
+Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral authorization entry point, with an SMS compatibility wrapper. It checks platform entitlement, subscription accessibility, plan limit/add-ons and seller-selected channel preference. `writeSimulationCommunication` creates a `pending_dispatch` row in `delivery_mode='simulation'`, reserves monthly units atomically in the tenant database, and uses a deterministic event key. The simulation Worker marks success as `simulated_sent`; it never decrypts recipient/message PII and never calls a provider or network API. If the seller disables an event or the platform revokes entitlement after enqueue but before simulation, the message is blocked and its reserved simulated units are refunded atomically. SMS can contain multiple segments. The exact measured segment count is reserved from the monthly quota; the message is blocked only when the available quota is insufficient. Simulation units, pending messages and provider-billed units remain separate.
 
 - [x] Route current SMS events and future WhatsApp-compatible records through one authorization/validation interface.
 - [x] Add a simulated adapter that never performs network I/O.
@@ -297,7 +297,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 1. Appointment/CRM/waitlist route calls `writeAuthorizedCommunicationBestEffort` (SMS routes use the compatibility wrapper).
 2. The writer checks central channel entitlement, subscription accessibility and effective plan + allowance quota.
 3. In the Tenant transaction it checks the seller-selected channel, validates SMS phone and one-segment policy, inserts an idempotent `pending_dispatch` / `simulation` outbox row, and atomically reserves simulated units.
-4. A duplicate event key consumes no additional quota. A missing entitlement, invalid number, oversized SMS, disabled event or exhausted quota creates no queued message.
+4. A duplicate event key consumes no additional quota. A missing entitlement, invalid number, disabled event or insufficient segment quota creates no queued message.
 5. After the business transaction commits, the route nudges `dispatchCommunicationOutboxAfterCommit`. The 15-second relay scanner remains the recovery path.
 6. Relay inserts a reference into Registry and only then marks the Tenant outbox row as dispatched. If Registry insertion fails, the Tenant transaction rolls back and the next relay pass can retry.
 7. The simulation Worker claims jobs fairly, checks entitlement and seller preference again, then marks success as `simulated_sent`. If blocked before simulation, it refunds the reserved units atomically.
@@ -322,7 +322,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - `blocked`: event was no longer eligible before simulation; its reserved simulated units are refunded.
 - `failed`: terminal queue/processing failure; retryable DB failures can be manually requeued by Admin.
 - Provider accepted/delivered/failed/unknown states and provider-billed units remain reserved for a future adapter. No provider API is called now.
-- Current SMS messages must fit one SMS segment. WhatsApp simulation uses one channel unit and no SMS segment metadata.
+- SMS may span multiple segments; simulation reserves the exact segment count (UCS-2/GSM-7). WhatsApp simulation uses one channel unit and no SMS segment metadata.
 
 ### 6.5 UI and API surfaces
 
