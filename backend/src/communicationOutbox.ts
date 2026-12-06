@@ -9,7 +9,7 @@ export type CommunicationChannel = 'sms' | 'whatsapp';
 export interface CommunicationInput {
   channel: CommunicationChannel;
   appointmentId: string | null;
-  eventType: 'appointment_confirmation' | 'appointment_reminder' | 'appointment_updated' | 'appointment_updated_by_business' | 'appointment_cancelled';
+  eventType: 'appointment_confirmation' | 'appointment_reminder' | 'appointment_updated' | 'appointment_updated_by_business' | 'appointment_cancelled' | 'waitlist_rejected';
   idempotencyKey: string;
   language: 'he' | 'en' | 'ru';
   recipientPhone: string;
