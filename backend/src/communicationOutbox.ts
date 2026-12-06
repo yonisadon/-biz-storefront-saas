@@ -96,21 +96,23 @@ export async function writeDryRunCommunication(
     : input.recipientPhone;
   if (input.channel === 'sms' && !normalizedRecipientPhone) return;
 
-  if (input.channel === 'sms') {
-    try {
-      const preference = await db.query(
-        `SELECT appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled
-           FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()`,
-      );
-      const settings = preference.rows[0];
-      const preferenceEventType = input.eventType === 'appointment_updated_by_business'
-        ? 'appointment_updated'
-        : input.eventType;
-      if (settings && settings[preferenceEventType] === false) return;
-    } catch {
-      // Missing/outdated tenant migrations must not break appointment operations.
-      return;
-    }
+  const preferenceEventType = input.eventType === 'appointment_updated_by_business'
+    ? 'appointment_updated'
+    : input.eventType;
+  try {
+    const preference = await db.query(
+      `SELECT channel, enabled
+         FROM customer_communication_preferences
+        WHERE tenant_id = app.current_tenant_id() AND event_type = $1`,
+      [preferenceEventType],
+    );
+    const selected = preference.rows[0];
+    // One channel is selected per event. Missing settings fail closed; a channel
+    // mismatch must never create a second message through another transport.
+    if (!selected || selected.enabled !== true || selected.channel !== input.channel) return;
+  } catch {
+    // Missing/outdated tenant migrations must not break appointment operations.
+    return;
   }
 
   const smsLength = input.channel === 'sms' ? input.smsLength! : null;
