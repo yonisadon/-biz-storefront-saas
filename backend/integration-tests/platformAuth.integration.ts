@@ -671,8 +671,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         // available when the platform entitlement is disabled or the monthly quota is zero.
         const smsIndependenceService = await tenantDb.query(
           `INSERT INTO public.products
-             (tenant_id, kind, name, requires_appointment, booking_mode, appointment_duration_minutes, is_active)
-           VALUES ($1, 'service', 'SMS independence integration service', true, 'free_datetime', 30, true)
+             (tenant_id, kind, name, appointment_duration_minutes, is_active)
+           VALUES ($1, 'service', 'SMS independence integration service', 30, true)
            RETURNING id`,
           [provisioned!.id],
         );
