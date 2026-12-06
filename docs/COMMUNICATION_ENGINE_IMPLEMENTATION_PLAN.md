@@ -38,7 +38,7 @@ This work is simulation-only until separately approved:
 | Per-business allowance ledger | Central append-only `platform_business_communication_allowances`; admin can add/subtract units | Exists |
 | Admin controls | Channel entitlement, plan limits, per-business quota adjustments, simulation usage, central queue health and audited transient retry | Active for simulation; real-provider controls remain future work |
 | Push queue | Tenant `push_outbox` + `push_deliveries`, leases, `SKIP LOCKED`, retry and recovery | Exists separately; useful patterns, but not the same delivery semantics |
-| Documentation | `docs/COMMUNICATION_INFRASTRUCTURE.md`, message catalog and appointment independence docs | Exists but describes the old dry-run behavior and needs reconciliation |
+| Documentation | `docs/COMMUNICATION_INFRASTRUCTURE.md`, message catalog and appointment independence docs | Updated; this plan is the canonical end-to-end engine specification |
 
 ### 2.2 Current SMS event paths
 
