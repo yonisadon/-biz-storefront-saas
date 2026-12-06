@@ -179,9 +179,9 @@ An ambiguous provider timeout must not trigger a blind resend. Reconcile by prov
 - [ ] Reconcile `COMMUNICATION_INFRASTRUCTURE.md` and related docs with each completed phase.
 
 ### Phase 1 — Safe seller UX cleanup
-- [ ] Hide the appointment reminder preference in Hebrew, English and Russian until end-to-end scheduling exists.
+- [x] Hide the appointment reminder preference in Hebrew, English and Russian until end-to-end scheduling exists.
 - [ ] Keep reminder templates/schema only where intentionally needed; do not expose a non-working feature.
-- [ ] Add/adjust tests for seller settings payload/UI behavior where supported.
+- [x] Web lint/build passed for the UI change (GitHub Actions run 47645726113). No dedicated component test currently exists; add one if a suitable test harness is introduced.
 
 ### Phase 2 — Channel-neutral domain model and tenant schema
 - [ ] Define a shared event contract and channel selection per event.
@@ -256,6 +256,6 @@ An ambiguous provider timeout must not trigger a blind resend. Reconcile by prov
 ## 6. Current Git state
 
 - Working branch `feat/sms-provider-ready-simulation` currently starts at the same commit as main: `2683f54eebb7202214219d074114c467a1d2620a`.
-- No communication-engine implementation changes have been made on this branch at the time of this audit.
+- Phase 1 implementation commit: `382505c791893703f91c1e4b425ddd085e7a61a0` hides the inactive reminder switch while preserving the API/schema field for compatibility. Web lint/build passed. No provider, database, or production behavior changed.
 - PR #134 (`style/appointment-management-actions`) remains a separate, open, one-file presentation change; it is not part of this work.
 - No Production migration, real provider configuration, deployment or merge was performed for this audit.
