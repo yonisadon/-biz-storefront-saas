@@ -201,7 +201,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/waitlist/:id', async (req) => {
     const id = idFrom(req);
     const input = z.object({ status: z.enum(['waiting', 'rejected', 'scheduled_without_booking']) }).strict().parse(req.body);
-    return withTenant(req.tenantId, async (db) => {
+    const result = await withTenant(req.tenantId, async (db) => {
       const exists = await db.query(
         'SELECT status, appointment_id FROM waitlist_entries WHERE id = $1 FOR UPDATE',
         [id],
