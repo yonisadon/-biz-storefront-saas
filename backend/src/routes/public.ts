@@ -13,6 +13,7 @@ import { ogKey as ogVariant } from '../storage'; // <-- 1. הוספת אימפו
 import { processGoogleCalendarJobs } from '../googleCalendarService';
 import { hashPushCapability, isSupportedPushEndpoint, type BrowserPushSubscription } from '../pushCrypto';
 import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability, savePushSubscription } from '../pushService';
+import { dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 import { publicWaitlistRoutes } from './waitlist';
 import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
