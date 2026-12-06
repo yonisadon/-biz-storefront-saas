@@ -1022,24 +1022,12 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           "UPDATE customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE id = $1) WHERE id = $2",
           [current.id, current.access_id],
         );
-        const date = input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7) + '/' + input.start_at.slice(0, 4);
-        const sms = buildAppointmentSms('appointment_updated', {
-          language: current.language, businessName: current.business_name,
-          localDate: date, localTime: input.start_at.slice(11, 16),
-        });
-        const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
-        if (phone) {
-          await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
-              channel: 'sms', appointmentId: current.id, eventType: 'appointment_updated',
-              idempotencyKey: 'appointment:' + current.id + ':appointment_updated:' + String(rescheduled.rows[0]?.event_version ?? ''),
-              language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
-            });
-}
+        // Customer-initiated rescheduling is confirmed in the page itself;
+        // do not spend the business SMS quota on notifying the customer about their own action.
         const updated = (await db.query('SELECT to_char(start_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS start_at, to_char(end_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS end_at FROM appointments WHERE id = $1', [current.id, current.timezone])).rows[0];
         return { ok: true, language: current.language, start_at: updated.start_at, end_at: updated.end_at };
       });
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer appointment update failed'));
-      void dispatchCommunicationOutboxAfterCommit(req.tenantId);
       return result;
     });
   };
