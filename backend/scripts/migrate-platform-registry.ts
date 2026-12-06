@@ -26,6 +26,7 @@ const migrations = [
   'migrations/014_platform_business_communication_allowances.sql',
   'migrations/015_platform_operational_sms_legal_notice.sql',
   'migrations/016_platform_communication_dispatch_queue.sql',
+  'migrations/017_platform_waitlist_rejection_dispatch.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
