@@ -1450,8 +1450,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           headers: manageHeaders,
           payload: { status: 'rejected' },
         });
-        assert.equal(silentWaitlistRejected.statusCode, 200, silentWaitlistRejected.body,
-          'waitlist rejection must succeed even when its SMS preference is disabled');
+        assert.equal(silentWaitlistRejected.statusCode, 200,
+          'waitlist rejection must succeed even when its SMS preference is disabled: ' + silentWaitlistRejected.body);
         const silentRejectionEvent = await tenantDb.query(
           'SELECT count(*)::int AS n FROM public.communication_outbox WHERE idempotency_key = $1',
           ['waitlist:' + silentWaitlistId + ':waitlist_rejected'],
