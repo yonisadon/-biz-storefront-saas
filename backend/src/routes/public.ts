@@ -1003,12 +1003,13 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           [current.id, input.start_at, current.timezone, duration],
         )).rows[0]?.conflict;
         if (conflict) throw new HttpError(409, 'slot_taken');
-        await db.query(
+        const rescheduled = await db.query(
           `UPDATE appointments
               SET start_at = ($1::timestamp AT TIME ZONE $2),
                   end_at = (($1::timestamp AT TIME ZONE $2) + ($3::int * interval '1 minute')),
                   cancelled_by = NULL
-            WHERE id = $4`,
+            WHERE id = $4
+            RETURNING xmin::text AS event_version`,
           [input.start_at, current.timezone, duration, current.id],
         );
         await db.query(
@@ -1024,6 +1025,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         if (phone) {
           await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: current.id, eventType: 'appointment_updated',
+              idempotencyKey: 'appointment:' + current.id + ':appointment_updated:' + String(rescheduled.rows[0]?.event_version ?? ''),
               language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
             });
 }
