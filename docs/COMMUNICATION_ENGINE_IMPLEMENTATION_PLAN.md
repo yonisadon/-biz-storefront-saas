@@ -226,10 +226,10 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [x] Keep Super Admin plan limits, business entitlements and add/subtract adjustments; the unified simulation usage is reported separately.
 - [x] Show simulation usage separately from real provider accepted/delivered/billed usage in Seller and Super Admin reporting.
 - [x] Keep business-level usage scoped to the current tenant; Admin can inspect aggregate counts by tenant/channel without exposing message content.
-- [ ] Verify reductions cannot go below already consumed/reserved units.
+- [x] Prevent quota reductions below consumed simulation units or provider reserved/billed units by checking the tenant quota counter; validation helper is covered by unit tests.
 
 ### Phase 6 — Idempotency, anti-abuse and retries
-- [x] Add deterministic event keys to public booking, waitlist conversion, seller create/update/cancel/delete and customer reschedule paths; PostgreSQL uniqueness spans channels so the same event cannot be sent twice after a channel switch.
+- [x] Add deterministic event keys to public booking, waitlist conversion, seller create/update/cancel/delete paths; PostgreSQL uniqueness spans channels so the same event cannot be sent twice after a channel switch. Customer self-update/cancel intentionally create no SMS event.
 - [ ] Add provider-account global throughput controls and configurable per-recipient short-window burst protection/anomaly controls. Do not introduce an arbitrary fixed monthly cap such as 10 messages per customer; event idempotency, per-business quota and short-window burst detection are the intended layers.
 - [x] Add capped retry classification and backoff for transient database/tenant failures only; permanent logical blocks are not retried.
 - [x] Simulation has no provider outcome ambiguity; provider-accepted/unknown outcomes must be reconciled before any real provider retry is implemented.
@@ -255,9 +255,14 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 ### Phase 9 — Verification and handoff
 - [x] Unit tests: simulation writer, channel validation, idempotency, multi-segment SMS quota accounting, quota exhaustion and queue claim/lease SQL contracts.
 - [x] Integration tests: tenant migration/RLS, channel preference migration, cross-channel idempotency, quota concurrency, central fair claims, one-active-job-per-tenant, expired-lease recovery, end-to-end simulation worker, and quota refund after pre-simulation block.
-- [ ] Additional route-level regression matrix: public booking, seller manual booking, waitlist conversion, customer update/cancel, seller update/cancel, CRM independence and Push.
+- [x] Route-level regression: public booking and seller manual booking; authorized seller confirmation enters the central queue and completes simulation.
+- [x] Route-level regression: customer self-reschedule/cancel remain SMS-independent even with entitlement and preference enabled; CRM lead is marked `customer_cancelled` and linked notes are preserved.
+- [x] Route-level regression: seller-initiated update and cancellation enter the queue and complete simulation; business update uses the compact template.
+- [ ] Route-level regression still needed: waitlist conversion and seller delete path; broader CRM/Push independence matrix.
 - [ ] Provider webhook/duplicate callback tests (not applicable until a provider adapter exists).
-- [x] Final CI run after the latest admin retry and immediate-relay changes: Backend build passed; Web build/lint passed; PostgreSQL queue + provisioning/deletion integration passed, including transient-only admin retry and full simulation.
+- [x] Latest backend build and unit tests passed on commit `38900959deda40e7b9c1a8f2f09efca9dbb8b219`.
+- [x] Web build/lint passed after Seller and Super Admin quota-label changes (commit `a9de9983a31dd62bef6c706b2093d3d82dabb067`).
+- [x] PostgreSQL queue and provisioning/deletion integration passed on commit `531bc4253bc372dd586f4d2c710fe87eeee1d9f2`, including customer update/cancel, seller update/cancel and CRM note preservation.
 - [x] Update architecture, migration, operations, admin and seller documentation.
 - [x] Produce a final test report and list any remaining blockers (see final handoff summary in this conversation).
 
@@ -335,10 +340,11 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 
 ### 6.6 Verification completed so far
 
-- Backend build and unit-test CI passed on the latest implementation code before the newest documentation-only commits.
-- Web build/lint passed after Seller and Super Admin simulation/queue UI changes.
-- PostgreSQL integration passed for tenant migration/postflight, RLS, legacy SMS settings retirement, cross-channel event uniqueness, quota concurrency, central queue fairness, one active job per tenant, expired-lease recovery, full simulation processing and quota refund when seller preference changes after enqueue.
-- Latest queue/admin retry integration test passed in CI; no blocking CI failures remain on the current implementation branch.
+- Backend build and unit-test CI passed on commit `38900959deda40e7b9c1a8f2f09efca9dbb8b219`.
+- Web build/lint passed after the latest Seller and Super Admin quota-label changes.
+- PostgreSQL integration passed on commit `531bc4253bc372dd586f4d2c710fe87eeee1d9f2` for tenant migration/RLS, cross-channel idempotency, quota concurrency, queue fairness/leases/recovery, full simulation, customer self-update/cancel, seller update/cancel and CRM note preservation.
+- Intermediate CI failures were investigated and corrected (outdated template assertions, CRM notes stored in `lead_notes`, and a duplicate test variable); the latest relevant runs passed.
+- Still not verified end-to-end: waitlist conversion, seller delete notification, full Push independence matrix, and real provider retry/webhook behavior.
 - No Production migration, provider credentials, real message, deployment or merge has occurred.
 
 ## 7. Current Git state
