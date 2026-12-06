@@ -114,7 +114,8 @@ Do not merge Push fan-out storage into the SMS/WhatsApp message queue. Reuse gen
 10. No provider webhook/callback reconciliation or handling for ambiguous provider outcomes.
 11. No retry states/policy for SMS/WhatsApp; Push retry code is separate.
 12. Reminder is visible in seller settings although no reminder scheduler exists.
-13. Existing documentation still says there is no worker and that dry-run rows are preview-only; it must be updated as implementation progresses.
+13. The legacy SMS event-type constraint omitted `appointment_updated_by_business`, although seller update routes already wrote that event. Migration 034 replaces the constraint and PostgreSQL integration coverage now verifies the event is accepted.
+14. Existing documentation previously described SMS-only preferences and preview-only behavior; the infrastructure document has been updated for the channel-neutral schema while still clearly stating that no worker/provider is active.
 
 ## 3. Target architecture
 
@@ -185,7 +186,7 @@ An ambiguous provider timeout must not trigger a blind resend. Reconcile by prov
 
 ### Phase 2 — Channel-neutral domain model and tenant schema
 
-Schema milestone completed and verified in PostgreSQL integration CI: `tenant-034-channel-neutral-communication-model.sql`, RLS postflight updates and seller-update event constraint coverage. Backend build and the provisioning/deletion integration test passed on commit `674d97c075b710a49a53de3cba44e37afabea6b5`. Application routes/UI still need to switch to the new preferences model in the next sub-step.
+Schema and application-preference milestone completed and verified in PostgreSQL integration CI: `tenant-034-channel-neutral-communication-model.sql`, RLS postflight updates, seller-update event constraint coverage, and database-level idempotency uniqueness. `writeDryRunCommunication` now enforces the selected channel from `customer_communication_preferences`; the seller SMS settings API is a compatibility projection over that table; `writeAuthorizedCommunicationBestEffort` provides a channel-neutral entitlement/quota gate while the SMS-specific function remains a compatibility wrapper. Backend build/unit tests and the provisioning/deletion PostgreSQL integration test passed on commit `7baa08d7ea59a34689436671a97cdbceccab7bd5`. The seller UI still does not expose WhatsApp selection.
 - [x] Define a shared event contract and one selected channel per event; migration `tenant-034` adds `customer_communication_preferences` and prevents accidental dual-channel selection.
 - [x] Add tenant schema groundwork for idempotency keys, dispatch enqueue tracking, separate simulation/provider accounting, attempts and normalized status/error data (`tenant-034`).
 - [x] Preserve encrypted PII and tenant RLS/FORCE RLS; add the new preferences table to the tenant RLS postflight.
@@ -258,6 +259,8 @@ Schema milestone completed and verified in PostgreSQL integration CI: `tenant-03
 ## 6. Current Git state
 
 - Working branch `feat/sms-provider-ready-simulation` currently starts at the same commit as main: `2683f54eebb7202214219d074114c467a1d2620a`.
-- Phase 1 implementation commit: `382505c791893703f91c1e4b425ddd085e7a61a0` hides the inactive reminder switch while preserving the API/schema field for compatibility. Web lint/build passed. No provider, database, or production behavior changed.
+- Phase 1 implementation commit: `382505c791893703f91c1e4b425ddd085e7a61a0` hides the inactive reminder switch while preserving the API/schema field for compatibility. Web lint/build passed.
+- Phase 2 implementation includes tenant migration `tenant-034`, generic preference enforcement/API projection, migration postflight checks and integration tests. Backend build/unit tests and PostgreSQL provisioning integration passed on `7baa08d7ea59a34689436671a97cdbceccab7bd5`.
+- No provider, central queue/worker, production migration, real send, deployment or merge has occurred.
 - PR #134 (`style/appointment-management-actions`) remains a separate, open, one-file presentation change; it is not part of this work.
 - No Production migration, real provider configuration, deployment or merge was performed for this audit.
