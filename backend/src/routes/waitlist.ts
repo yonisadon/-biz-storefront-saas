@@ -13,7 +13,7 @@ import { customerLeadSearchTokens, customerPhoneLookupHash, decryptCustomerPii, 
 import { env } from '../config';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { writeAuthorizedSmsCommunicationBestEffort } from '../communicationOutbox';
+import { writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = z.string().refine(isValidCalendarDate, { message: 'invalid_date' });
@@ -320,7 +320,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
             localDate: input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7),
             localTime: input.start_at.slice(11, 16), address, managementUrl,
           });
-          await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+          await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
             channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
             idempotencyKey: 'appointment:' + appointment.id + ':appointment_confirmation:created',
             language: customerLanguage, recipientPhone: waitlistPhone,
