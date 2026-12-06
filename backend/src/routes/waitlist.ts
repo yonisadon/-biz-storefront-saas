@@ -302,10 +302,16 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0];
 
         const customerLanguage = entry.customer_language ?? 'he';
-        await db.query('SAVEPOINT btime_waitlist_sms_confirmation');
-        try {
-          const access = createCustomerAppointmentAccessToken();
-          const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${business.slug}/${access.token}`;
+        // A scheduled appointment always gets its own management link; SMS is optional.
+        const access = createCustomerAppointmentAccessToken();
+        const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/t/${business.slug}/${access.token}`;
+        await db.query(
+          `INSERT INTO customer_appointment_access
+             (tenant_id, appointment_id, token_hash, language, expires_at)
+           SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
+          [appointment.id, access.tokenHash, customerLanguage],
+        );
+        if (waitlistPhone) {
           const profile = business.config?.business_profile ?? {};
           const address = profile.show_address
             ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
@@ -317,24 +323,11 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
             localDate: new Intl.DateTimeFormat(customerLanguage === 'he' ? 'he-IL' : customerLanguage === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(input.start_at.slice(0, 10) + 'T12:00:00Z')),
             localTime: input.start_at.slice(11, 16), address, managementUrl,
           });
-          await db.query(
-            `INSERT INTO customer_appointment_access
-               (tenant_id, appointment_id, token_hash, language, expires_at)
-             SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
-            [appointment.id, access.tokenHash, customerLanguage],
-          );
-          if (waitlistPhone) {
-            await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
-              channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
-              language: customerLanguage, recipientPhone: waitlistPhone,
-              messageText: sms.text, managementUrl, smsLength: sms.length,
-            });
-          }
-          await db.query('RELEASE SAVEPOINT btime_waitlist_sms_confirmation');
-        } catch (error) {
-          await db.query('ROLLBACK TO SAVEPOINT btime_waitlist_sms_confirmation');
-          await db.query('RELEASE SAVEPOINT btime_waitlist_sms_confirmation');
-          req.log.warn({ err: error }, 'Optional waitlist appointment SMS preview could not be prepared; appointment was preserved');
+          await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+            channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
+            language: customerLanguage, recipientPhone: waitlistPhone,
+            messageText: sms.text, managementUrl, smsLength: sms.length,
+          });
         }
         await db.query(
           "UPDATE waitlist_entries SET status = 'closed', appointment_id = $1, updated_at = now() WHERE id = $2",
@@ -357,7 +350,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
           targetId: appointment.id,
           payload: { title: 'BTime', body: 'יש עדכון לגבי רשימת ההמתנה שלך', url: '/biz/' + business.slug },
         });
-        return { ...appointment, service_name: serviceNames.join(' + '), message: 'waitlist_scheduled', push_event_id: pushEventId };
+        return { ...appointment, service_name: serviceNames.join(' + '), customer_management_url: managementUrl, message: 'waitlist_scheduled', push_event_id: pushEventId };
       });
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) =>
         req.log.warn({ err: error }, 'Google Calendar sync after waitlist scheduling failed'));
