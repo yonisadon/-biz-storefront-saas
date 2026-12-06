@@ -19,7 +19,7 @@ export interface DryRunCommunicationInput {
 
 /**
  * SMS preview/dry-run is available only when the platform has granted the
- * business an effective SMS entitlement and positive monthly allowance.
+ * business an effective SMS entitlement and enough remaining monthly quota.
  */
 export async function isSmsChannelEnabled(
   tenantId: string,
@@ -59,8 +59,8 @@ export async function isSmsChannelEnabled(
       `SELECT COALESCE(SUM(billable_units), 0)::int AS used_units
          FROM communication_outbox
         WHERE channel = 'sms' AND status IN ('sent', 'delivered')
-          AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC')
-          AND created_at < date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month'`,
+          AND created_at >= (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+          AND created_at < ((date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC')`,
     );
     const usedUnits = Number(usage.rows[0]?.used_units ?? 0);
     return effectiveLimit - usedUnits >= Math.max(1, requestedUnits);
