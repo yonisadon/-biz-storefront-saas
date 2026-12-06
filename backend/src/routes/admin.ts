@@ -674,32 +674,52 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const result = await tenant.query(
         `SELECT channel,
                 COUNT(*) FILTER (WHERE status = 'dry_run')::int AS preview_count,
-                COUNT(*) FILTER (WHERE status = 'blocked_length')::int AS blocked_count,
+                COUNT(*) FILTER (WHERE status = 'simulated_sent')::int AS simulated_count,
+                COUNT(*) FILTER (WHERE status IN ('pending_dispatch', 'processing'))::int AS pending_count,
+                COUNT(*) FILTER (WHERE status IN ('blocked', 'failed', 'blocked_length'))::int AS blocked_count,
                 COALESCE(SUM(billable_units) FILTER (WHERE channel = 'sms' AND status = 'dry_run'), 0)::int AS preview_sms_units,
                 COUNT(*) FILTER (WHERE status IN ('sent', 'delivered'))::int AS provider_delivered_count,
-                COALESCE(SUM(billable_units) FILTER (WHERE channel = 'sms' AND status IN ('sent', 'delivered')), 0)::int AS provider_billed_units
+                COALESCE(SUM(provider_billed_units), 0)::int AS provider_billed_units
            FROM public.communication_outbox
           WHERE tenant_id = $1 AND created_at >= $2 AND created_at < $3
           GROUP BY channel
           ORDER BY channel`,
         [id, periodStart, periodEnd],
       );
+      const quota = await tenant.query(
+        `SELECT channel, simulation_units_used, provider_units_reserved, provider_units_billed
+           FROM public.communication_quota_counters
+          WHERE tenant_id = $1 AND period_start = $2
+          ORDER BY channel`,
+        [id, periodStart],
+      );
+      const quotaByChannel = new Map(quota.rows.map((row) => [row.channel, row]));
+      const channels = result.rows.map((row) => ({
+        ...row,
+        simulation_units_used: Number(quotaByChannel.get(row.channel)?.simulation_units_used ?? 0),
+        provider_units_reserved: Number(quotaByChannel.get(row.channel)?.provider_units_reserved ?? 0),
+        provider_units_billed: Number(quotaByChannel.get(row.channel)?.provider_units_billed ?? row.provider_billed_units ?? 0),
+      }));
       return {
         period_start: periodStart.toISOString(),
         period_end: periodEnd.toISOString(),
         timezone: 'UTC',
-        mode: 'dry_run',
+        mode: 'simulation',
         provider_delivery_available: false,
-        provider_delivered_count: Number(result.rows.reduce((sum, row) => sum + Number(row.provider_delivered_count ?? 0), 0)),
-        provider_billed_units: Number(result.rows.reduce((sum, row) => sum + Number(row.provider_billed_units ?? 0), 0)),
-        channels: result.rows,
+        simulated_count: Number(channels.reduce((sum, row) => sum + Number(row.simulated_count ?? 0), 0)),
+        simulated_units_used: Number(channels.reduce((sum, row) => sum + Number(row.simulation_units_used ?? 0), 0)),
+        pending_count: Number(channels.reduce((sum, row) => sum + Number(row.pending_count ?? 0), 0)),
+        blocked_count: Number(channels.reduce((sum, row) => sum + Number(row.blocked_count ?? 0), 0)),
+        provider_delivered_count: Number(channels.reduce((sum, row) => sum + Number(row.provider_delivered_count ?? 0), 0)),
+        provider_billed_units: Number(channels.reduce((sum, row) => sum + Number(row.provider_units_billed ?? 0), 0)),
+        channels,
       };
     } catch (error) {
       if ((error as { code?: string }).code === '42P01') {
         return {
           available: false,
           reason: 'tenant_schema_not_migrated',
-          mode: 'dry_run',
+          mode: 'simulation',
           provider_delivery_available: false,
         };
       }
