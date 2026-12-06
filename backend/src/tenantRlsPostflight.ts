@@ -15,6 +15,7 @@ const rlsExpectations: Array<{ table: string; policy: string }> = [
   { table: 'customer_appointment_access', policy: 'tenant_isolation' },
   { table: 'communication_outbox', policy: 'tenant_isolation' },
   { table: 'customer_sms_settings', policy: 'tenant_isolation' },
+  { table: 'customer_communication_preferences', policy: 'tenant_isolation' },
   { table: 'appointment_blocks', policy: 'tenant_isolation' },
   { table: 'business_domains', policy: 'tenant_read' },
   { table: 'access_tokens', policy: '' },
