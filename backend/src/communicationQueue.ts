@@ -542,7 +542,7 @@ export async function runCommunicationWorker(): Promise<CommunicationWorkerResul
 }
 
 export function startCommunicationWorkerScheduler(): NodeJS.Timeout {
-  console.info('Communication simulation worker enabled; interval: 5 seconds; max concurrent jobs: 10.');
+  console.info('Communication simulation worker enabled; interval: 5 seconds; max concurrent jobs per API process: 10.');
   void runCommunicationWorker().catch((error) => {
     console.error('Initial communication simulation worker run failed:', error instanceof Error ? error.message : 'unknown error');
   });
