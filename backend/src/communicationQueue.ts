@@ -1,5 +1,4 @@
 import type pg from 'pg';
-import { connectRegistryWithRetry, queryRegistryWithRetry, withTenant } from './db';
 
 const RELAY_LOCK_NAMESPACE = 74123;
 const RELAY_LOCK_KEY = 93004;
@@ -62,6 +61,7 @@ export async function relayTenantCommunicationOutbox(
   tenantId: string,
   limit = MESSAGES_PER_TENANT_PER_TICK,
 ): Promise<number> {
+  const { queryRegistryWithRetry, withTenant } = await import('./db');
   return withTenant(tenantId, async (db) => relayPendingCommunicationRows(
     db,
     tenantId,
@@ -94,6 +94,7 @@ export type CommunicationRelayResult = {
 };
 
 export async function runCommunicationRelay(): Promise<CommunicationRelayResult> {
+  const { connectRegistryWithRetry, queryRegistryWithRetry } = await import('./db');
   const lockClient = await connectRegistryWithRetry();
   let lockAcquired = false;
   let tenantsChecked = 0;
