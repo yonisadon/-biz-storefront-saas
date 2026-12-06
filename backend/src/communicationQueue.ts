@@ -359,7 +359,7 @@ async function simulateCommunicationDispatch(
   job: CommunicationDispatchJob,
 ): Promise<'completed' | 'blocked' | 'missing'> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
-  return withTenant(job.tenant_id, async (db) => {
+  return withTenant<'completed' | 'blocked' | 'missing'>(job.tenant_id, async (db) => {
     const message = (await db.query(
       `SELECT id, status, delivery_mode, channel, event_type
          FROM public.communication_outbox
