@@ -26,23 +26,23 @@ This work is simulation-only until separately approved:
 
 | Area | Current implementation | Assessment |
 |---|---|---|
-| Shared communication record | Tenant-scoped `communication_outbox`, with `channel='sms'|'whatsapp'` | Exists; currently a dry-run ledger, not a delivery queue |
+| Shared communication record | Tenant-scoped `communication_outbox`, with `channel='sms'|'whatsapp'` | Active simulation outbox; relay and simulation worker process it asynchronously |
 | Tenant isolation | Each business has its own Tenant DB; communication records use tenant RLS / FORCE RLS | Exists and must be preserved |
 | PII protection | Recipient phone, message body and management URL are encrypted at rest through `customerPiiCrypto` | Exists; retain encrypted content in Tenant DB |
 | SMS content | Hebrew / English / Russian templates and GSM-7 / UCS-2 segment calculation in `smsTemplates.ts` | Exists |
 | WhatsApp content | `buildAppointmentWhatsApp` reuses localized event copy without SMS segment metrics | Preview helper only; no production call sites found |
 | Customer appointment link | Separate hashed customer access token; cancellation/revocation lifecycle exists | Exists; independent of SMS |
-| SMS seller preferences | `customer_sms_settings` with confirmation, reminder, update and cancellation flags | Exists; SMS-only |
+| Seller channel preferences | `customer_communication_preferences` with one selected channel per event and enabled flag | Active, RLS/FORCE RLS; old `customer_sms_settings` table was migrated and dropped in tenant migration 035 |
 | Platform channel entitlement | Central `platform_channel_entitlements` supports push / SMS / WhatsApp | Exists |
 | Plan quotas | Central `platform_communication_plan_limits` supports standard/plus × SMS/WhatsApp | Exists |
 | Per-business allowance ledger | Central append-only `platform_business_communication_allowances`; admin can add/subtract units | Exists |
-| Admin controls | Channel entitlement, plan limits, per-business quota adjustments and usage endpoint exist | Partially ready; reporting is based on current dry-run/provider status model |
+| Admin controls | Channel entitlement, plan limits, per-business quota adjustments, simulation usage, central queue health and audited transient retry | Active for simulation; real-provider controls remain future work |
 | Push queue | Tenant `push_outbox` + `push_deliveries`, leases, `SKIP LOCKED`, retry and recovery | Exists separately; useful patterns, but not the same delivery semantics |
 | Documentation | `docs/COMMUNICATION_INFRASTRUCTURE.md`, message catalog and appointment independence docs | Exists but describes the old dry-run behavior and needs reconciliation |
 
 ### 2.2 Current SMS event paths
 
-The following routes currently write SMS dry-run rows through `writeAuthorizedSmsCommunicationBestEffort`:
+The following routes now write SMS simulation events through the channel-neutral `writeAuthorizedCommunicationBestEffort` (the SMS-specific wrapper remains for compatibility):
 
 - Public customer appointment creation.
 - Seller/manual appointment creation.
@@ -52,29 +52,32 @@ The following routes currently write SMS dry-run rows through `writeAuthorizedSm
 
 Customer self-cancellation intentionally does not send a confirmation SMS. It marks the linked CRM lead `customer_cancelled`, preserves the lead and seller notes, and revokes the customer's appointment access token.
 
-The route-level writer is called inside the Tenant DB transaction. It uses a savepoint so a communication-record failure does not fail the appointment action. This business-operation independence must remain.
+The route-level writer is called inside the Tenant DB transaction. It reserves simulated quota atomically inside a savepoint, so a communication-record/quota failure does not fail the appointment action. After commit, the route nudges the relay immediately; the periodic relay remains the recovery path. This business-operation independence must remain.
 
-### 2.3 What Dry Run really does today
+### 2.3 Historical Dry Run vs current simulation
 
-- `writeDryRunCommunication` writes a row with status `dry_run`.
-- SMS length/segment metadata is calculated and stored.
-- Recipient phone, message text and management URL are encrypted.
-- `isSmsChannelEnabled` checks business status, subscription access, platform SMS entitlement, plan allowance and current-month provider-accepted usage.
-- The usage calculation counts only `sent` / `delivered` records. Dry-run rows do not consume quota.
-- The check is not an atomic reservation. Concurrent bookings can pass the same remaining-quota check.
-- There is no provider request, message worker, central communication queue, retry loop or delivery webhook.
-- Existing outbox schema does not yet model a complete queued/processing/accepted/delivered/failed lifecycle or an idempotency key.
-- `provider_message_id` / `error_code` legacy columns are not evidence of an active provider integration.
+Before this implementation branch, `writeDryRunCommunication` wrote preview rows with status `dry_run`; those rows did not consume quota and did not enter a delivery queue.
 
-Therefore current Dry Run is a content preview/ledger, not a full simulation of real sending.
+That legacy writer has been removed. The current flow is:
+- Check central business entitlement, subscription accessibility, plan limit and add-on adjustments.
+- Check the seller's selected channel preference in the tenant DB.
+- Validate SMS phone/segment rules; current SMS policy allows one billable segment maximum.
+- Insert a tenant outbox row with `status='pending_dispatch'`, `delivery_mode='simulation'` and a deterministic event idempotency key.
+- Atomically reserve simulated quota in `communication_quota_counters`; if the reservation loses a concurrency race, the tentative outbox row is removed.
+- Relay only tenant/message references to the central Registry queue.
+- A provider-free worker marks success as `simulated_sent`. It never decrypts phone/body and never calls a provider.
+- If entitlement or seller preference changes before simulation, the message is blocked and its reserved simulated units are refunded atomically.
+- Provider billed/reserved counters remain separate and zero.
+
+Legacy `dry_run` preview rows remain readable and are shown separately; new writes no longer create them.
 
 ### 2.4 WhatsApp status
 
-- The common outbox accepts `whatsapp` and deliberately stores no SMS segment metrics.
+- The common outbox, event preferences, authorization gate, atomic simulated quota and simulation worker support both `sms` and `whatsapp`; WhatsApp uses one channel unit and no SMS segment metadata.
 - A localized WhatsApp content builder exists.
-- Central plan limits, entitlements and business allowance records already support WhatsApp.
-- No route currently creates an operational WhatsApp message through an authorized channel gate.
-- No seller-facing WhatsApp operational-message preferences, provider adapter, Meta template validation, sender configuration or webhook lifecycle was found.
+- Central plan limits, entitlements and business allowance records support WhatsApp.
+- No operational WhatsApp producer route, seller-facing channel selector, provider adapter, Meta template validation, sender configuration or webhook lifecycle is enabled yet.
+- Existing website WhatsApp inquiry links remain a separate customer-to-business contact flow.
 - Existing website WhatsApp inquiry links are a separate customer-to-business contact flow, not automated operational WhatsApp delivery.
 
 ### 2.5 Push is a separate existing system
@@ -94,28 +97,22 @@ Do not merge Push fan-out storage into the SMS/WhatsApp message queue. Reuse gen
 ### 2.6 Seller and Admin UI
 
 - Seller dashboard renders Push settings and `SmsSettingsPanel` under the Push tab.
-- The seller panel is SMS-specific and exposes four switches, including appointment reminder.
-- Reminder currently has a template and preference field, but no reminder scheduler or end-to-end reminder delivery. Hide the reminder switch until scheduling and delivery are implemented and tested. Keep any required schema/template groundwork only if it remains intentionally used.
-- Seller usage currently shows SMS quota, provider-accepted units, remaining quota and preview counts; it explicitly says previews do not consume quota.
-- Super Admin channel page already supports SMS and WhatsApp entitlements, plan limits, and per-business add/subtract adjustments.
-- Admin usage is loaded for one selected business from its Tenant DB; it distinguishes previews from provider-delivered/billed usage. No global message content aggregation is needed.
+- The seller panel remains SMS-specific for now and exposes three working event switches; the reminder switch is hidden.
+- Seller usage shows monthly quota, simulated units used, remaining units, simulated message count, pending and blocked/failed counts. It clearly states that no SMS is actually sent in simulation.
+- Super Admin supports SMS and WhatsApp entitlements, plan limits and per-business add/subtract adjustments.
+- Admin usage is scoped to one selected business and displays simulated/provider usage separately, central queue pending/processing/failed/completed counts, failed attempt count and normalized error codes. It can manually requeue up to 100 jobs only when failure codes indicate transient DB errors. No message body or phone number is aggregated.
 
-### 2.7 Key gaps and risks
+### 2.7 Remaining gaps and risks
 
-1. No central queue coordinates sends across all businesses.
-2. No durable relay/recovery for the gap between a Tenant DB commit and central queue insertion.
-3. No communication worker for SMS/WhatsApp and no provider adapter boundary.
-4. No deterministic event idempotency key or unique database constraint to stop duplicate message creation.
-5. No atomic quota reservation/consumption under concurrency.
-6. No full simulation mode that follows the queue/worker path, consumes a separate simulated allowance and records simulated success without provider calls.
-7. No channel-neutral seller settings for selecting SMS or WhatsApp per operational event.
-8. No WhatsApp operational-message authorization, consent/template/window validation or sender readiness.
-9. No communication-specific global/per-business throughput control, fair scheduling, recipient cooldown or anomaly controls.
-10. No provider webhook/callback reconciliation or handling for ambiguous provider outcomes.
-11. No retry states/policy for SMS/WhatsApp; Push retry code is separate.
-12. Reminder is visible in seller settings although no reminder scheduler exists.
-13. The legacy SMS event-type constraint omitted `appointment_updated_by_business`, although seller update routes already wrote that event. Migration 034 replaces the constraint and PostgreSQL integration coverage now verifies the event is accepted.
-14. Existing documentation previously described SMS-only preferences and preview-only behavior; the infrastructure document has been updated for the channel-neutral schema while still clearly stating that no worker/provider is active.
+1. No real SMS provider adapter, credentials, sender configuration or provider API call.
+2. No real provider global throughput cap shared across multiple API instances; current limit of 10 concurrent jobs is per API process and simulation-only.
+3. No configurable recipient short-window burst control/anomaly detection yet. Do not add an arbitrary monthly per-customer cap.
+4. No real-provider quota reservation/settlement, callback/webhook verification, duplicate callback handling or ambiguous-outcome reconciliation.
+5. WhatsApp has shared schema/authorization/simulation groundwork, but no operational producer, seller channel selector, Meta consent/template/window validation, sender onboarding or provider adapter.
+6. Push remains a separate delivery system; shared retry helpers are not yet extracted, and Push regression coverage is still required before any unification.
+7. Reminder remains hidden until scheduler, staleness/cancellation behavior and end-to-end tests exist.
+8. Admin can requeue transient DB failures, but no broader operational dashboard or manual recovery for unknown provider outcomes exists.
+9. Full regression matrix still needs to cover all appointment routes and ensure communication never changes booking/CRM/waitlist behavior.
 
 ## 3. Target architecture
 
@@ -127,17 +124,19 @@ Do not merge Push fan-out storage into the SMS/WhatsApp message queue. Reuse gen
 
 ### 3.2 Reliable dispatch
 
-The Tenant DB remains the source of truth for the communication event and is written in the same transaction as the appointment event. After commit, the application attempts to register a central queue reference. A durable recovery relay scans undispatched Tenant outbox records and idempotently repairs a failed post-commit enqueue. The central queue has a unique key on tenant + Tenant outbox ID, so a relay retry cannot create a second dispatch job.
+The Tenant DB remains the source of truth for the communication event and is written in the same transaction as the appointment event. After commit, the application immediately nudges a relay to register the central queue reference. A durable periodic recovery relay scans undispatched Tenant outbox records and idempotently repairs a failed post-commit enqueue. The central queue has a unique key on tenant + Tenant outbox ID, so a relay retry cannot create a second dispatch job.
 
 This explicitly handles the cross-database dual-write gap; a plain second insert with no relay is not sufficient.
 
 ### 3.3 Worker and scheduling
 
-- Process promptly after commit (short polling / immediate wake-up); do not wait for the daily recovery interval.
-- Use a central lease/lock and `SKIP LOCKED` so multiple worker instances cannot claim the same job.
-- Apply a global provider throughput cap, per-business caps and fair scheduling so one busy business cannot starve others.
-- Re-check business status, channel entitlement, seller preference, customer consent and quota immediately before dispatch.
-- Never wait for provider response inside the appointment HTTP transaction.
+- Process promptly after commit using the post-commit relay nudge; periodic relay/worker ticks are recovery, not the initial send schedule.
+- Current simulation worker runs every 5 seconds, claims up to 10 jobs per process and does not overlap its own batches.
+- Central claim uses a round-robin tenant cursor, `FOR UPDATE SKIP LOCKED`, a 45-second lease and at most one active in-flight job per tenant across worker instances.
+- Transient tenant/Registry DB failures retry with capped exponential backoff and up to five claims; expired leases can be reclaimed.
+- A real-provider global throughput cap across API instances is still required before provider activation.
+- Re-check business status, channel entitlement and seller preference before simulation. Real provider consent/template/quota checks will be added in the provider adapter.
+- Never wait for a provider response inside the appointment HTTP transaction.
 - Recovery scans stale leases and undispatched records; recovery must be safe to run more than once.
 
 ### 3.4 Statuses and accounting
@@ -188,14 +187,14 @@ An ambiguous provider timeout must not trigger a blind resend. Reconcile by prov
 
 Schema and application-preference milestone completed and verified in PostgreSQL integration CI: `tenant-034-channel-neutral-communication-model.sql`, RLS postflight updates, seller-update event constraint coverage, and database-level idempotency uniqueness. `writeDryRunCommunication` now enforces the selected channel from `customer_communication_preferences`; the seller SMS settings API is a compatibility projection over that table; `writeAuthorizedCommunicationBestEffort` provides a channel-neutral entitlement/quota gate while the SMS-specific function remains a compatibility wrapper. Backend build/unit tests and the provisioning/deletion PostgreSQL integration test passed on commit `7baa08d7ea59a34689436671a97cdbceccab7bd5`. The seller UI still does not expose WhatsApp selection.
 - [x] Define a shared event contract and one selected channel per event; migration `tenant-034` adds `customer_communication_preferences` and prevents accidental dual-channel selection.
-- [x] Add tenant schema groundwork for idempotency keys, dispatch enqueue tracking, separate simulation/provider accounting, attempts and normalized status/error data (`tenant-034`).
+- [x] Add tenant schema groundwork for idempotency keys, dispatch enqueue tracking, separate simulation/provider accounting and normalized status/error data (`tenant-034`); retry attempts/leases live only in the central queue.
 - [x] Preserve encrypted PII and tenant RLS/FORCE RLS; add the new preferences table to the tenant RLS postflight.
 - [x] Add unique idempotency/provider-message indexes and a bounded pending-dispatch index.
-- [x] Keep legacy data readable through an additive migration; legacy SMS settings remain in place pending full dependency retirement.
+- [x] Migrate existing SMS preferences to the generic table and remove the obsolete `customer_sms_settings` table after migration.
 
 ### Phase 3 — Central queue, relay and worker
 
-Queue and claim foundation implemented (not yet activated for live messages): migration `016_platform_communication_dispatch_queue.sql` creates the central reference-only queue and separate relay/dispatch cursors. `communicationQueue.ts` scans each tenant's `pending_dispatch` rows with `FOR UPDATE SKIP LOCKED`, inserts central references idempotently, and only then stamps `dispatch_enqueued_at`. If central insertion fails, the tenant transaction rolls back and the next relay pass can retry. Appointment routes nudge the relay immediately after commit (best effort), so normal messages do not wait for the periodic scan. The API process relay scheduler still runs every 15 seconds as recovery, uses a Registry advisory lock to prevent overlapping replicas, and scans tenants in bounded batches of 50 with a persisted cursor. A manual `process-communication-relay` runner is also available. The claim API takes at most one due job per tenant per batch and refuses a second in-flight job for a tenant while its lease is active, rotates the tenant cursor, increments attempts and leases jobs to a worker; expired leases can be reclaimed. Completion/retry/failure updates require the same worker ID that owns the lease.
+Queue and claim foundation is active for simulation: Registry migration `016_platform_communication_dispatch_queue.sql` creates the central reference-only queue and separate relay/dispatch cursors. `communicationQueue.ts` scans each tenant's `pending_dispatch` rows with `FOR UPDATE SKIP LOCKED`, inserts central references idempotently, and only then stamps `dispatch_enqueued_at`. If central insertion fails, the tenant transaction rolls back and the next relay pass can retry. Appointment routes nudge the relay immediately after commit (best effort), so normal messages do not wait for the periodic scan. The API process relay scheduler still runs every 15 seconds as recovery, uses a Registry advisory lock to prevent overlapping replicas, and scans tenants in bounded batches of 50 with a persisted cursor. A manual `process-communication-relay` runner is also available. The claim API takes at most one due job per tenant per batch and refuses a second in-flight job for a tenant while its lease is active, rotates the tenant cursor, increments attempts and leases jobs to a worker; expired leases can be reclaimed. Completion/retry/failure updates require the same worker ID that owns the lease.
 
 The relay and worker are now active in the application process, but only for the provider-free simulation adapter. The Registry migration is registered in the controlled migration script and CI migration workflow; it has not been applied to Production. No provider adapter or real send exists.
 
@@ -204,7 +203,7 @@ The relay and worker are now active in the application process, but only for the
 - [x] Add bounded tenant scanning, persistent round-robin cursor and global advisory lock for multi-instance safety.
 - [x] Add bounded central job claims with `FOR UPDATE SKIP LOCKED`, one active job per tenant across batches, a persisted round-robin dispatch cursor and worker-owned leases (5–300 seconds).
 - [x] Reclaim jobs whose processing lease expires and increment attempt count; worker-owned complete/retry/fail transitions refuse updates from a different worker.
-- [x] Add an active worker loop that consumes claims with a bounded batch of 10 jobs and at most one job per tenant per batch; this is the simulation worker concurrency bound, not a provider throughput setting.
+- [x] Add an active worker loop that consumes claims with a bounded batch of 10 jobs per API process and at most one active in-flight job per tenant across batches; this is a simulation concurrency bound, not a provider throughput setting.
 - [x] Process queued simulation messages promptly with a 5-second worker tick; the relay runs every 15 seconds.
 - [x] Retry transient tenant/Registry database failures with capped exponential backoff and a maximum of five claims; expired 45-second leases are recoverable.
 - [ ] Add provider-specific global throughput limits, graceful shutdown draining and reconciliation for provider-ambiguous outcomes.
@@ -221,7 +220,8 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [x] Keep communication best-effort so blocked/failed communication never rolls back appointment, CRM or waitlist changes.
 
 ### Phase 5 — Quotas and Admin/Seller reporting
-- [ ] Atomic reservation and settlement/release rules for simulated and real quota.
+- [x] Atomic reservation and release rules for simulated quota; PostgreSQL integration covers concurrent final-unit reservation and refund on pre-simulation block.
+- [ ] Real provider reservation/settlement rules (must remain separate from simulated units).
 - [ ] Keep Super Admin plan limits, business entitlements and add/subtract adjustments; extend them only where the unified channel model needs it.
 - [x] Show simulation usage separately from real provider accepted/delivered/billed usage in Seller and Super Admin reporting.
 - [x] Keep business-level usage scoped to the current tenant; Admin can inspect aggregate counts by tenant/channel without exposing message content.
@@ -252,11 +252,12 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [ ] Reminder stays hidden until its scheduler, worker path, cancellation/staleness rules and tests are complete.
 
 ### Phase 9 — Verification and handoff
-- [ ] Unit tests: templates, channel validation, idempotency, quota reservation, retries, anti-abuse and state transitions.
-- [ ] Integration tests: multi-tenant isolation, concurrent booking, relay crash/recovery, worker crash/lease expiry, duplicate webhook and quota concurrency.
-- [ ] Regression tests: public booking, seller manual booking, waitlist conversion, customer update/cancel, seller update/cancel, CRM independence and Push.
-- [ ] Build and all relevant CI checks.
-- [ ] Update architecture, migration, operations, admin and seller documentation.
+- [x] Unit tests: simulation writer, channel validation, idempotency, single-segment SMS policy, quota exhaustion and queue claim/lease SQL contracts.
+- [x] Integration tests: tenant migration/RLS, channel preference migration, cross-channel idempotency, quota concurrency, central fair claims, one-active-job-per-tenant, expired-lease recovery, end-to-end simulation worker, and quota refund after pre-simulation block.
+- [ ] Additional route-level regression matrix: public booking, seller manual booking, waitlist conversion, customer update/cancel, seller update/cancel, CRM independence and Push.
+- [ ] Provider webhook/duplicate callback tests (not applicable until a provider adapter exists).
+- [ ] Final CI run after the latest admin retry and immediate-relay changes.
+- [x] Update architecture, migration, operations, admin and seller documentation.
 - [ ] Produce a final test report and list any remaining blockers.
 
 ## 5. Acceptance rules for every phase
@@ -279,8 +280,9 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Phase 2 includes tenant migration `tenant-034`, channel-neutral preferences, event constraint correction, RLS postflight and integration tests.
 - Phase 3 includes Registry migration `016`, bounded round-robin relay, central fair claims, leases, active simulation worker and recovery primitives.
 - Phase 4 adds tenant migration `tenant-035`, atomic simulation quota, cross-channel event idempotency, simulation success and no-provider worker handling. The legacy `customer_sms_settings` table and its provisioning/API sync code were removed after preferences migrated to the generic table.
-- Phase 5 updates Seller and Super Admin usage reporting to distinguish simulated from provider-billed units.
-- PostgreSQL integration has verified central queue fairness/lease recovery, tenant quota concurrency, and is being extended to exercise the full authorization → tenant outbox → central relay → simulation worker path.
+- Phase 5 updates Seller and Super Admin usage reporting, central queue health, normalized failure codes and audited retry of transient DB failures.
+- PostgreSQL integration verifies central queue fairness/lease recovery, one active job per tenant, cross-channel idempotency, atomic quota concurrency, full authorization → tenant outbox → central relay → simulation worker flow, and quota refund when a queued event is blocked.
+- Appointment routes now nudge the relay immediately after commit; the periodic relay remains the recovery path.
 - No real provider, provider API call, production migration, real send, deployment, PR merge or main change has occurred.
 - PR #134 (`style/appointment-management-actions`) remains a separate, open, one-file presentation change; it is not part of this work.
 - No Production migration, real provider configuration, deployment or merge was performed for this audit.
