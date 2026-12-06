@@ -86,6 +86,160 @@ export async function relayTenantCommunicationOutbox(
   ));
 }
 
+export type CommunicationDispatchJob = {
+  id: string;
+  tenant_id: string;
+  communication_id: string;
+  channel: 'sms' | 'whatsapp';
+  event_type: string;
+  priority: number;
+  attempt_count: number;
+};
+
+/**
+ * Claim at most one due job per tenant in a single batch. A locked cursor row
+ * serializes only the short claim transaction; actual delivery work can run in
+ * parallel in separate workers. Expired leases are reclaimable after crashes.
+ */
+export async function claimCommunicationDispatchJobsWithClient(
+  client: pg.PoolClient,
+  limit: number,
+  workerId: string,
+  leaseSeconds = 30,
+): Promise<CommunicationDispatchJob[]> {
+  await client.query('BEGIN');
+  try {
+    const cursor = await client.query(
+      'SELECT last_dispatched_tenant_id FROM public.platform_communication_relay_state WHERE id = 1 FOR UPDATE',
+    );
+    if (!cursor.rows[0]) throw new Error('communication_dispatch_state_missing');
+    const lastTenantId = cursor.rows[0].last_dispatched_tenant_id ?? null;
+    const result = await client.query(
+      `WITH ranked AS (
+         SELECT q.id, q.tenant_id,
+                row_number() OVER (
+                  PARTITION BY q.tenant_id
+                  ORDER BY q.priority DESC, q.available_at, q.created_at
+                ) AS tenant_rank
+           FROM public.platform_communication_dispatch_queue q
+          WHERE (q.status = 'pending' AND q.available_at <= now())
+             OR (q.status = 'processing' AND (q.locked_until IS NULL OR q.locked_until <= now()))
+       ),
+       picked AS (
+         SELECT q.id, q.tenant_id,
+                CASE WHEN $2::uuid IS NULL OR q.tenant_id > $2::uuid THEN 0 ELSE 1 END AS wrap_order
+           FROM public.platform_communication_dispatch_queue q
+           JOIN ranked r ON r.id = q.id
+          WHERE r.tenant_rank = 1
+          ORDER BY wrap_order, q.tenant_id
+          LIMIT $1
+          FOR UPDATE OF q SKIP LOCKED
+       ),
+       claimed AS (
+         UPDATE public.platform_communication_dispatch_queue q
+            SET status = 'processing',
+                attempt_count = q.attempt_count + 1,
+                locked_until = now() + make_interval(secs => $3::int),
+                locked_by = $4,
+                updated_at = now()
+           FROM picked p
+          WHERE q.id = p.id
+          RETURNING q.id, q.tenant_id, q.communication_id, q.channel,
+                    q.event_type, q.priority, q.attempt_count
+       ),
+       cursor_update AS (
+         UPDATE public.platform_communication_relay_state
+            SET last_dispatched_tenant_id = (
+              SELECT tenant_id FROM picked
+               ORDER BY wrap_order DESC, tenant_id DESC
+               LIMIT 1
+            ),
+                updated_at = now()
+          WHERE id = 1 AND EXISTS (SELECT 1 FROM picked)
+          RETURNING id
+       )
+       SELECT claimed.*
+         FROM claimed
+         CROSS JOIN cursor_update
+        ORDER BY CASE WHEN $2::uuid IS NULL OR claimed.tenant_id > $2::uuid THEN 0 ELSE 1 END,
+                 claimed.tenant_id`,
+      [Math.max(1, Math.min(100, limit)), lastTenantId, Math.max(5, Math.min(300, leaseSeconds)), workerId],
+    );
+    await client.query('COMMIT');
+    return result.rows as CommunicationDispatchJob[];
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  }
+}
+
+export async function claimCommunicationDispatchJobs(
+  limit: number,
+  workerId: string,
+  leaseSeconds = 30,
+): Promise<CommunicationDispatchJob[]> {
+  const { connectRegistryWithRetry } = await import('./db');
+  const client = await connectRegistryWithRetry();
+  try {
+    return await claimCommunicationDispatchJobsWithClient(client, limit, workerId, leaseSeconds);
+  } finally {
+    client.release();
+  }
+}
+
+export async function completeCommunicationDispatchJob(
+  jobId: string,
+  workerId: string,
+): Promise<boolean> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const result = await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET status = 'completed', completed_at = now(), updated_at = now(),
+            locked_until = NULL, locked_by = NULL, last_error_code = NULL
+      WHERE id = $1 AND status = 'processing' AND locked_by = $2
+      RETURNING id`,
+    [jobId, workerId],
+  );
+  return result.rowCount === 1;
+}
+
+export async function retryCommunicationDispatchJob(
+  jobId: string,
+  workerId: string,
+  delaySeconds: number,
+  errorCode: string,
+): Promise<boolean> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const result = await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET status = 'pending',
+            available_at = now() + make_interval(secs => $3::int),
+            locked_until = NULL, locked_by = NULL,
+            last_error_code = $4, updated_at = now()
+      WHERE id = $1 AND status = 'processing' AND locked_by = $2
+      RETURNING id`,
+    [jobId, workerId, Math.max(1, Math.min(86_400, delaySeconds)), errorCode.slice(0, 128)],
+  );
+  return result.rowCount === 1;
+}
+
+export async function failCommunicationDispatchJob(
+  jobId: string,
+  workerId: string,
+  errorCode: string,
+): Promise<boolean> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const result = await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET status = 'failed', locked_until = NULL, locked_by = NULL,
+            last_error_code = $3, updated_at = now()
+      WHERE id = $1 AND status = 'processing' AND locked_by = $2
+      RETURNING id`,
+    [jobId, workerId, errorCode.slice(0, 128)],
+  );
+  return result.rowCount === 1;
+}
+
 export type CommunicationRelayResult = {
   tenantsChecked: number;
   messagesRelayed: number;
