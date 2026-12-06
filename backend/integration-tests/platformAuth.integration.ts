@@ -404,8 +404,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(genericPreferences.rows[0].relrowsecurity, true);
         assert.equal(genericPreferences.rows[0].relforcerowsecurity, true,
           'channel-neutral communication preferences must retain forced tenant RLS');
-        assert.equal(genericPreferences.rows[0].preference_count, 4,
-          'all supported appointment events must receive one channel selection');
+        assert.equal(genericPreferences.rows[0].preference_count, 5,
+          'all supported appointment and waitlist events must receive one channel selection');
         assert.equal(genericPreferences.rows[0].default_sms_selected, true,
           'existing seller behavior must migrate to SMS without changing defaults');
         const legacySmsSettingsTable = await tenantDb.query(
