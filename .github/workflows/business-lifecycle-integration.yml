@@ -100,6 +100,11 @@ jobs:
           # Central queue is reference-only; run twice to verify idempotence.
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/016_platform_communication_dispatch_queue.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/016_platform_communication_dispatch_queue.sql
+      - name: Test fair central communication queue claims and lease recovery
+        working-directory: backend
+        env:
+          APP_DATABASE_URL: postgres://postgres:postgres@localhost:5432/btime_registry_test
+        run: npm run test:communication-queue-integration
       - name: Run end-to-end provisioning and deletion integration test
         working-directory: backend
         run: npm run test:platform-integration
