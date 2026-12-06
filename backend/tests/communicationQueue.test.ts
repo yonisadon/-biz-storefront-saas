@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { relayPendingCommunicationRows } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, relayPendingCommunicationRows } from '../src/communicationQueue';
 
 function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -14,6 +14,58 @@ function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; eve
   };
   return { db: db as unknown as pg.PoolClient, calls };
 }
+
+function fakeRegistryClient(options: {
+  cursor?: string | null;
+  jobs?: Array<Record<string, unknown>>;
+  failClaim?: boolean;
+}) {
+  const calls: Array<{ sql: string; values: unknown[] }> = [];
+  const client = {
+    query: async (sql: string, values: unknown[] = []) => {
+      calls.push({ sql, values });
+      if (sql === 'SELECT last_dispatched_tenant_id FROM public.platform_communication_relay_state WHERE id = 1 FOR UPDATE') {
+        return { rows: [{ last_dispatched_tenant_id: options.cursor ?? null }], rowCount: 1 };
+      }
+      if (sql.includes('WITH ranked AS')) {
+        if (options.failClaim) throw new Error('claim_failed');
+        return { rows: options.jobs ?? [], rowCount: (options.jobs ?? []).length };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+    release: () => {},
+  };
+  return { client: client as unknown as pg.PoolClient, calls };
+}
+
+test('central claim takes one due job per tenant with a lease and fair cursor', async () => {
+  const jobs = [
+    { id: 'job-a', tenant_id: 'tenant-a', communication_id: 'message-a', channel: 'sms', event_type: 'appointment_confirmation', priority: 5, attempt_count: 1 },
+    { id: 'job-b', tenant_id: 'tenant-b', communication_id: 'message-b', channel: 'whatsapp', event_type: 'appointment_cancelled', priority: 20, attempt_count: 1 },
+  ];
+  const { client, calls } = fakeRegistryClient({ cursor: 'tenant-0', jobs });
+  const claimed = await claimCommunicationDispatchJobsWithClient(client, 20, 'worker-ci', 45);
+  assert.deepEqual(claimed, jobs);
+  assert.equal(calls[0].sql, 'BEGIN');
+  assert.match(calls[1].sql, /FOR UPDATE/);
+  assert.match(calls[2].sql, /row_number() OVER/);
+  assert.match(calls[2].sql, /FOR UPDATE OF q SKIP LOCKED/);
+  assert.match(calls[2].sql, /locked_until = now() \+ make_interval/);
+  assert.match(calls[2].sql, /attempt_count = q.attempt_count \+ 1/);
+  assert.match(calls[2].sql, /last_dispatched_tenant_id/);
+  assert.deepEqual(calls[2].values, [20, 'tenant-0', 45, 'worker-ci']);
+  assert.equal(calls.at(-1)?.sql, 'COMMIT');
+});
+
+test('failed central claim rolls back its transaction', async () => {
+  const { client, calls } = fakeRegistryClient({ failClaim: true });
+  const { claimCommunicationDispatchJobsWithClient } = await import('../src/communicationQueue');
+  await assert.rejects(
+    () => claimCommunicationDispatchJobsWithClient(client, 10, 'worker-ci'),
+    /claim_failed/,
+  );
+  assert.equal(calls.at(-1)?.sql, 'ROLLBACK');
+});
 
 test('relay inserts central references before marking tenant outbox rows', async () => {
   const rows = [
