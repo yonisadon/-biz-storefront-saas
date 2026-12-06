@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { randomUUID } from 'node:crypto';
 
 const RELAY_LOCK_NAMESPACE = 74123;
 const RELAY_LOCK_KEY = 93004;
@@ -344,7 +345,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
 const COMMUNICATION_WORKER_BATCH_SIZE = 10;
 const COMMUNICATION_WORKER_LEASE_SECONDS = 45;
 const COMMUNICATION_WORKER_INTERVAL_MS = 5_000;
-const COMMUNICATION_WORKER_ID = 'btime-communication-' + process.pid + '-' + (await import('node:crypto')).randomUUID();
+const COMMUNICATION_WORKER_ID = 'btime-communication-' + process.pid + '-' + randomUUID();
 
 function retryableCommunicationError(error: unknown): boolean {
   const code = (error as { code?: string })?.code;
