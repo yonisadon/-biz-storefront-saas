@@ -48,7 +48,7 @@ test('central claim takes one due job per tenant with a lease and fair cursor', 
   assert.deepEqual(claimed, jobs);
   assert.equal(calls[0].sql, 'BEGIN');
   assert.match(calls[1].sql, /FOR UPDATE/);
-  assert.match(calls[2].sql, /row_number\\(\\) OVER/);
+  assert.match(calls[2].sql, /row_number\(\) OVER/);
   assert.match(calls[2].sql, /FOR UPDATE OF q SKIP LOCKED/);
   assert.match(calls[2].sql, /locked_until = now() \+ make_interval/);
   assert.match(calls[2].sql, /attempt_count = q.attempt_count \+ 1/);
