@@ -246,7 +246,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 
 ### Phase 7 — Channel adapters and WhatsApp readiness
 - [ ] SMS adapter contract and provider-neutral error/status mapping; no real provider configured in this project phase.
-- [x] Add dedicated `waitlist_rejected` event, Hebrew/English/Russian templates, seller preference, outbox event constraint and tenant migration `tenant-036-waitlist-rejection-communication.sql`. It is emitted only on the seller's transition into `rejected`; no SMS is sent on waitlist creation. The scheduled appointment confirmation continues to include its personal management link.
+- [x] Add dedicated `waitlist_rejected` event, Hebrew/English/Russian templates, seller preference, outbox event constraint and tenant migration `tenant-036-waitlist-rejection-communication.sql`, and central queue event constraint migration `017_platform_waitlist_rejection_dispatch.sql`. It is emitted only on the seller's transition into `rejected`; no SMS is sent on waitlist creation. The scheduled appointment confirmation continues to include its personal management link.
 - [ ] WhatsApp adapter contract with approved-template, consent, sender and conversation-window validation.
 - [ ] Per-event channel selection; never send SMS and WhatsApp duplicates by default.
 - [ ] Provider callback/webhook verification, idempotency and reconciliation design.
