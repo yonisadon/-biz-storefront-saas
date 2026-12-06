@@ -197,36 +197,40 @@ Schema and application-preference milestone completed and verified in PostgreSQL
 
 Queue and claim foundation implemented (not yet activated for live messages): migration `016_platform_communication_dispatch_queue.sql` creates the central reference-only queue and separate relay/dispatch cursors. `communicationQueue.ts` scans each tenant's `pending_dispatch` rows with `FOR UPDATE SKIP LOCKED`, inserts central references idempotently, and only then stamps `dispatch_enqueued_at`. If central insertion fails, the tenant transaction rolls back and the next relay pass can retry. The API process relay scheduler runs every 15 seconds, uses a Registry advisory lock to prevent overlapping replicas, and scans tenants in bounded batches of 50 with a persisted cursor. A manual `process-communication-relay` runner is also available. The claim API takes at most one due job per tenant per batch, rotates the tenant cursor, increments attempts and leases jobs to a worker; expired leases can be reclaimed. Completion/retry/failure updates require the same worker ID that owns the lease.
 
-Important current boundary: existing message creation still writes `dry_run`, so the relay has no live records to move yet. The new Registry migration is registered in the controlled migration script and migration smoke workflow but has not been applied to Production. No provider or message-sending worker exists yet.
+The relay and worker are now active in the application process, but only for the provider-free simulation adapter. The Registry migration is registered in the controlled migration script and CI migration workflow; it has not been applied to Production. No provider adapter or real send exists.
 
 - [x] Add central Registry dispatch queue with tenant/message references only; no customer phone/body is copied to Registry.
 - [x] Add idempotent recovery relay for the cross-database insert/marker gap.
 - [x] Add bounded tenant scanning, persistent round-robin cursor and global advisory lock for multi-instance safety.
 - [x] Add bounded central job claims with `FOR UPDATE SKIP LOCKED`, one job per tenant per batch, a persisted round-robin dispatch cursor and worker-owned leases (5–300 seconds).
 - [x] Reclaim jobs whose processing lease expires and increment attempt count; worker-owned complete/retry/fail transitions refuse updates from a different worker.
-- [ ] Add global provider throughput limits and an active worker loop that consumes claims.
-- [ ] Process initial messages promptly through the simulation adapter; daily recovery is only a safety net.
-- [ ] Add shutdown-safe worker draining and recovery reconciliation for provider-ambiguous outcomes.
+- [x] Add an active worker loop that consumes claims with a bounded batch of 10 jobs and at most one job per tenant per batch; this is the simulation worker concurrency bound, not a provider throughput setting.
+- [x] Process queued simulation messages promptly with a 5-second worker tick; the relay runs every 15 seconds.
+- [x] Retry transient tenant/Registry database failures with capped exponential backoff and a maximum of five claims; expired 45-second leases are recoverable.
+- [ ] Add provider-specific global throughput limits, graceful shutdown draining and reconciliation for provider-ambiguous outcomes.
 
 ### Phase 4 — Full simulation engine
-- [ ] Route SMS and future WhatsApp events through one authorization/validation interface.
-- [ ] Add a simulated adapter that never performs network I/O.
-- [ ] Use atomic simulated quota reservation under concurrent bookings.
-- [ ] Record simulated success and usage distinctly from previews and provider-billed usage.
-- [ ] Ensure every blocked/failed communication path leaves appointment, CRM and waitlist behavior unchanged.
+
+Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral authorization entry point, with an SMS compatibility wrapper. It checks platform entitlement, subscription accessibility, plan limit/add-ons and seller-selected channel preference. `writeSimulationCommunication` creates a `pending_dispatch` row in `delivery_mode='simulation'`, reserves monthly units atomically in the tenant database, and uses a deterministic event key. The simulation Worker marks success as `simulated_sent`; it never decrypts recipient/message PII and never calls a provider or network API. Simulation units, pending messages and provider-billed units remain separate.
+
+- [x] Route current SMS events and future WhatsApp-compatible records through one authorization/validation interface.
+- [x] Add a simulated adapter that never performs network I/O.
+- [x] Use atomic simulated quota reservation under concurrent bookings; PostgreSQL integration test races two final-unit reservations and verifies only one succeeds.
+- [x] Record simulated success and usage distinctly from previews and provider-billed usage.
+- [x] Keep communication best-effort so blocked/failed communication never rolls back appointment, CRM or waitlist changes.
 
 ### Phase 5 — Quotas and Admin/Seller reporting
 - [ ] Atomic reservation and settlement/release rules for simulated and real quota.
 - [ ] Keep Super Admin plan limits, business entitlements and add/subtract adjustments; extend them only where the unified channel model needs it.
-- [ ] Show simulation usage separately from real provider accepted/delivered/billed usage.
-- [ ] Keep business-level usage scoped to the current tenant; Admin can inspect aggregate counts by tenant/channel without exposing message content.
+- [x] Show simulation usage separately from real provider accepted/delivered/billed usage in Seller and Super Admin reporting.
+- [x] Keep business-level usage scoped to the current tenant; Admin can inspect aggregate counts by tenant/channel without exposing message content.
 - [ ] Verify reductions cannot go below already consumed/reserved units.
 
 ### Phase 6 — Idempotency, anti-abuse and retries
-- [ ] Add deterministic event keys and concurrency tests.
+- [x] Add deterministic event keys to public booking, waitlist conversion, seller create/update/cancel/delete and customer reschedule paths; PostgreSQL uniqueness spans channels so the same event cannot be sent twice after a channel switch.
 - [ ] Add global/per-business throughput controls, per-recipient cooldowns and anomaly controls.
-- [ ] Add retry classification and backoff for transient errors only.
-- [ ] Do not blindly retry unknown provider outcomes.
+- [x] Add capped retry classification and backoff for transient database/tenant failures only; permanent logical blocks are not retried.
+- [x] Simulation has no provider outcome ambiguity; provider-accepted/unknown outcomes must be reconciled before any real provider retry is implemented.
 - [ ] Preserve Push behavior; share helpers only with regression coverage.
 
 ### Phase 7 — Channel adapters and WhatsApp readiness
@@ -239,7 +243,8 @@ Important current boundary: existing message creation still writes `dry_run`, so
 ### Phase 8 — End-to-end product UX
 - [ ] Seller: select channel and operational event preferences; clearly show whether channel is entitled/configured and whether mode is simulation.
 - [ ] Customer: correct language, personal appointment link and no SMS/WhatsApp dependency for booking/cancellation/update.
-- [ ] Admin: channel access, plan quotas, manual adjustments, simulation/real usage and error/retry visibility.
+- [x] Admin: channel access, plan quotas, manual adjustments and simulation/real usage distinction.
+- [ ] Admin: detailed worker error/retry visibility and operational controls.
 - [ ] Keep all UI strings and legal/consent messaging in Hebrew, English and Russian.
 - [ ] Reminder stays hidden until its scheduler, worker path, cancellation/staleness rules and tests are complete.
 
@@ -266,10 +271,13 @@ Important current boundary: existing message creation still writes `dry_run`, so
 
 ## 6. Current Git state
 
-- Working branch `feat/sms-provider-ready-simulation` currently starts at the same commit as main: `2683f54eebb7202214219d074114c467a1d2620a`.
-- Phase 1 implementation commit: `382505c791893703f91c1e4b425ddd085e7a61a0` hides the inactive reminder switch while preserving the API/schema field for compatibility. Web lint/build passed.
-- Phase 2 implementation includes tenant migration `tenant-034`, generic preference enforcement/API projection, migration postflight checks and integration tests. Backend build/unit tests and PostgreSQL provisioning integration passed on `7baa08d7ea59a34689436671a97cdbceccab7bd5`.
-- Phase 3 foundation adds Registry migration `016`, relay code, scheduler, manual runner, idempotent relay tests, fair claim/lease APIs and PostgreSQL integration coverage. The PostgreSQL test has verified one-job-per-tenant batching, worker leases and expired-lease recovery. Backend build/unit-test CI is running for the latest test commit; business-lifecycle integration CI has passed the central queue claim/lease step.
-- No provider, queue consumer/sending worker, production migration, real send, deployment or merge has occurred.
+- Working branch: `feat/sms-provider-ready-simulation`, branched from `main` commit `2683f54eebb7202214219d074114c467a1d2620a`; work remains isolated from main.
+- Phase 1 hides the inactive reminder switch; Web lint/build passed.
+- Phase 2 includes tenant migration `tenant-034`, channel-neutral preferences, event constraint correction, RLS postflight and integration tests.
+- Phase 3 includes Registry migration `016`, bounded round-robin relay, central fair claims, leases, active simulation worker and recovery primitives.
+- Phase 4 adds tenant migration `tenant-035`, atomic simulation quota, cross-channel event idempotency, simulation success and no-provider worker handling.
+- Phase 5 updates Seller and Super Admin usage reporting to distinguish simulated from provider-billed units.
+- PostgreSQL integration has verified central queue fairness/lease recovery, tenant quota concurrency, and is being extended to exercise the full authorization → tenant outbox → central relay → simulation worker path.
+- No real provider, provider API call, production migration, real send, deployment, PR merge or main change has occurred.
 - PR #134 (`style/appointment-management-actions`) remains a separate, open, one-file presentation change; it is not part of this work.
 - No Production migration, real provider configuration, deployment or merge was performed for this audit.
