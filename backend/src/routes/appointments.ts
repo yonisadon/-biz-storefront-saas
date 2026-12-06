@@ -429,6 +429,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       return { ...deleted.rows[0], push_event_id: pushEventId };
     });
     void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment delete failed'));
+    void dispatchCommunicationOutboxAfterCommit(req.tenantId);
     if (result.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, result.push_event_id, req.log);
     // A hard-deleted appointment no longer needs a device-target link. Keep it
     // only while an associated Push event/delivery is still pending or processing.
