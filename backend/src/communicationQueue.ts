@@ -378,8 +378,9 @@ const COMMUNICATION_WORKER_ID = 'btime-communication-' + process.pid + '-' + ran
 export function isRetryableCommunicationInfrastructureError(error: unknown): boolean {
   const code = (error as { code?: string })?.code;
   return new Set([
-    'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH',
-    '57P01', '57P03', '08001', '08006', 'tenant_database_unavailable', '40001', '40P01', '55P03',
+    'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN',
+    '57P01', '57P02', '57P03', '08000', '08001', '08003', '08006',
+    'tenant_database_unavailable', '40001', '40P01', '55P03',
   ]).has(String(code ?? ''));
 }
 
