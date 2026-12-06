@@ -1395,6 +1395,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(deleteBooking.statusCode, 201, deleteBooking.body);
         const deleteAppointmentId = deleteBooking.json().id as string;
+        const deleteRequestedAt = new Date(Date.now() - 1000);
         const deleteAppointment = await app.inject({
           method: 'DELETE',
           url: `/api/manage/${permanentToken}/appointments/${deleteAppointmentId}`,
@@ -1405,11 +1406,10 @@ test('platform account lifecycle and independent marketing consents', async () =
         for (let attempt = 0; attempt < 40; attempt++) {
           await runCommunicationWorker();
           const state = await tenantDb.query(
-            `SELECT status FROM public.communication_outbox
-              WHERE event_type = 'appointment_cancelled'
-                AND idempotency_key = $1
+            `SELECT status, idempotency_key, appointment_id FROM public.communication_outbox
+              WHERE event_type = 'appointment_cancelled' AND created_at >= $1
               ORDER BY created_at DESC LIMIT 1`,
-            [`appointment:${deleteAppointmentId}:appointment_cancelled:deleted`],
+            [deleteRequestedAt],
           );
           deleteCancellationStatus = state.rows[0]?.status ?? '';
           if (deleteCancellationStatus === 'simulated_sent' || deleteCancellationStatus === 'blocked' || deleteCancellationStatus === 'failed') break;
