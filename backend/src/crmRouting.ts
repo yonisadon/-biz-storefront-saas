@@ -21,12 +21,11 @@ function asConfig(value: unknown): ConfigShape {
 }
 
 /**
- * Resolve the new business-level contact model. When contact_options is absent,
- * derive a safe legacy mapping until the tenant migration/settings save runs.
- * Legacy free_datetime is treated as a calendar-enabled service so its former
- * date-request path is replaced by the new waitlist + reservation choices.
+ * Resolve the business-level contact model. Per-item booking flags are retired;
+ * the calendar is enabled only by business-level configuration. The fallback
+ * supports businesses awaiting contact-options migration without inspecting items.
  */
-export function resolveContactOptions(value: unknown, legacyCalendarServices = false): ContactOptions {
+export function resolveContactOptions(value: unknown): ContactOptions {
   const config = asConfig(value);
   const stored = config.contact_options;
   if (stored && typeof stored === 'object' && stored.products && stored.services) {
@@ -50,7 +49,7 @@ export function resolveContactOptions(value: unknown, legacyCalendarServices = f
   return {
     products: { whatsapp_enabled: legacyWhatsapp, crm_enabled: legacyCrm },
     services: {
-      calendar_enabled: legacyCalendarAllowed && legacyCalendarServices,
+      calendar_enabled: !legacyWhatsapp || (legacyCalendarAllowed && flow.site_inquiry_enabled === true),
       whatsapp_enabled: legacyWhatsapp,
       crm_enabled: legacyCrm,
     },
@@ -80,9 +79,8 @@ export function resolveLeadRoute(
   value: unknown,
   route: LeadRoute,
   domain: ContactDomain,
-  legacyCalendarServices = false,
 ) {
-  const options = resolveContactOptions(value, legacyCalendarServices);
+  const options = resolveContactOptions(value);
   const settings = options[domain];
   const routeEnabled = domain === 'products'
     ? (route === 'whatsapp' ? settings.whatsapp_enabled : route === 'site' && settings.crm_enabled)
