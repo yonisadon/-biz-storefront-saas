@@ -193,19 +193,19 @@ Schema and application-preference milestone completed and verified in PostgreSQL
 - [x] Add unique idempotency/provider-message indexes and a bounded pending-dispatch index.
 - [x] Keep legacy data readable through an additive migration; legacy SMS settings remain in place pending full dependency retirement.
 
-### Phase 3 — Full simulation engine
-- [ ] Route SMS and future WhatsApp events through one authorization/validation interface.
-- [ ] Add a simulated adapter that never performs network I/O.
-- [ ] Use atomic simulated quota reservation under concurrent bookings.
-- [ ] Record simulated success and usage distinctly from previews and provider-billed usage.
-- [ ] Ensure every blocked/failed communication path leaves appointment, CRM and waitlist behavior unchanged.
-
-### Phase 4 — Central queue, relay and worker
+### Phase 3 — Central queue, relay and worker
 - [ ] Add central Registry dispatch queue with tenant/message references only.
 - [ ] Add reliable post-commit enqueue plus idempotent recovery relay for cross-database failures.
 - [ ] Add worker claims, leases, concurrency bounds, fair per-business scheduling and global throughput limits.
 - [ ] Process initial messages promptly; daily recovery is only a safety net.
 - [ ] Add stale lease recovery and shutdown-safe worker behavior.
+
+### Phase 4 — Full simulation engine
+- [ ] Route SMS and future WhatsApp events through one authorization/validation interface.
+- [ ] Add a simulated adapter that never performs network I/O.
+- [ ] Use atomic simulated quota reservation under concurrent bookings.
+- [ ] Record simulated success and usage distinctly from previews and provider-billed usage.
+- [ ] Ensure every blocked/failed communication path leaves appointment, CRM and waitlist behavior unchanged.
 
 ### Phase 5 — Quotas and Admin/Seller reporting
 - [ ] Atomic reservation and settlement/release rules for simulated and real quota.
