@@ -1382,6 +1382,42 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(sellerCancelStatus, 'simulated_sent',
           'seller cancellation must enqueue and simulate a cancellation notification');
 
+        const deleteBookingAt = new Date(Date.now() + 70 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const deleteBooking = await app.inject({
+          method: 'POST',
+          url: `/api/manage/${permanentToken}/appointments`,
+          headers: manageHeaders,
+          payload: {
+            service_id: smsIndependenceService.rows[0].id,
+            customer_phone: '0501234567',
+            start_at: deleteBookingAt,
+          },
+        });
+        assert.equal(deleteBooking.statusCode, 201, deleteBooking.body);
+        const deleteAppointmentId = deleteBooking.json().id as string;
+        const deleteAppointment = await app.inject({
+          method: 'DELETE',
+          url: `/api/manage/${permanentToken}/appointments/${deleteAppointmentId}`,
+          headers: manageHeaders,
+        });
+        assert.equal(deleteAppointment.statusCode, 204, deleteAppointment.body);
+        let deleteCancellationStatus = '';
+        for (let attempt = 0; attempt < 40; attempt++) {
+          await runCommunicationWorker();
+          const state = await tenantDb.query(
+            `SELECT status FROM public.communication_outbox
+              WHERE event_type = 'appointment_cancelled'
+                AND idempotency_key = $1
+              ORDER BY created_at DESC LIMIT 1`,
+            [`appointment:${deleteAppointmentId}:appointment_cancelled:deleted`],
+          );
+          deleteCancellationStatus = state.rows[0]?.status ?? '';
+          if (deleteCancellationStatus === 'simulated_sent' || deleteCancellationStatus === 'blocked' || deleteCancellationStatus === 'failed') break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.equal(deleteCancellationStatus, 'simulated_sent',
+          'deleting a reserved seller appointment must queue a cancellation notification');
+
         await pool.query(
           `UPDATE public.platform_communication_plan_limits
               SET enabled = $2, monthly_limit = $3, updated_at = now()
