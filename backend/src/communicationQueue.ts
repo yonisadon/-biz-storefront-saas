@@ -366,6 +366,34 @@ function retryableCommunicationError(error: unknown): boolean {
   ]).has(String(code ?? ''));
 }
 
+async function blockPendingSimulationMessage(
+  db: pg.PoolClient,
+  communicationId: string,
+  errorCode: string,
+): Promise<void> {
+  const blocked = await db.query(
+    `UPDATE public.communication_outbox
+        SET status = 'blocked', last_error_code = $2,
+            simulation_units_consumed = 0, updated_at = now()
+      WHERE id = $1 AND status = 'pending_dispatch'
+      RETURNING channel, quota_units, created_at`,
+    [communicationId, errorCode],
+  );
+  const row = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; quota_units: number; created_at: Date } | undefined;
+  if (!row) return;
+  const units = Math.max(0, Number(row.quota_units ?? 0));
+  if (!units) return;
+  await db.query(
+    `UPDATE public.communication_quota_counters
+        SET simulation_units_used = GREATEST(0, simulation_units_used - $3),
+            updated_at = now()
+      WHERE tenant_id = app.current_tenant_id()
+        AND channel = $1
+        AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
+    [row.channel, row.created_at, units],
+  );
+}
+
 async function simulateCommunicationDispatch(
   job: CommunicationDispatchJob,
 ): Promise<'completed' | 'blocked' | 'missing'> {
@@ -392,23 +420,13 @@ async function simulateCommunicationDispatch(
       [job.tenant_id, job.channel],
     );
     if (entitlement.rows[0]?.entitled !== true || entitlement.rows[0]?.subscription_accessible !== true) {
-      await db.query(
-        `UPDATE public.communication_outbox
-            SET status = 'blocked', last_error_code = 'channel_not_entitled', updated_at = now()
-          WHERE id = $1 AND status = 'pending_dispatch'`,
-        [job.communication_id],
-      );
+      await blockPendingSimulationMessage(db, job.communication_id, 'channel_not_entitled');
       return 'blocked';
     }
 
     if (message.status !== 'pending_dispatch' || message.delivery_mode !== 'simulation' ||
         message.channel !== job.channel || message.event_type !== job.event_type) {
-      await db.query(
-        `UPDATE public.communication_outbox
-            SET status = 'blocked', last_error_code = 'unsupported_dispatch_state', updated_at = now()
-          WHERE id = $1`,
-        [job.communication_id],
-      );
+      await blockPendingSimulationMessage(db, job.communication_id, 'unsupported_dispatch_state');
       return 'blocked';
     }
 
@@ -423,12 +441,7 @@ async function simulateCommunicationDispatch(
     );
     const selected = preference.rows[0];
     if (!selected || selected.enabled !== true || selected.channel !== message.channel) {
-      await db.query(
-        `UPDATE public.communication_outbox
-            SET status = 'blocked', last_error_code = 'seller_channel_preference_changed', updated_at = now()
-          WHERE id = $1`,
-        [job.communication_id],
-      );
+      await blockPendingSimulationMessage(db, job.communication_id, 'seller_channel_preference_changed');
       return 'blocked';
     }
 
