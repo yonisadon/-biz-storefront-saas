@@ -534,7 +534,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         await pool.query(
           `UPDATE public.platform_communication_plan_limits
-              SET enabled = true, monthly_limit = 30, updated_at = now()
+              SET enabled = true, monthly_limit = 1000, updated_at = now()
             WHERE plan_code = $1 AND channel = 'sms'`,
           [planCode],
         );
