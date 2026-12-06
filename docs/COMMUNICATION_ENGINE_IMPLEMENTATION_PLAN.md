@@ -48,9 +48,9 @@ The following routes now write SMS simulation events through the channel-neutral
 - Seller/manual appointment creation.
 - Waitlist-to-appointment conversion.
 - Seller appointment update and seller cancellation.
-- Customer self-service appointment time update.
+- Waitlist-to-appointment conversion.
 
-Customer self-cancellation intentionally does not send a confirmation SMS. It marks the linked CRM lead `customer_cancelled`, preserves the lead and seller notes, and revokes the customer's appointment access token.
+Customer self-cancellation and customer self-rescheduling do not send SMS: the customer receives the result in the management page and should not consume the business's message quota for an action they initiated. Seller-initiated schedule/service changes send a compact business-attributed notification; seller cancellation sends a cancellation notice. Customer self-cancellation marks the linked CRM lead `customer_cancelled`, preserves the lead and seller notes, and revokes the customer's appointment access token.
 
 The route-level writer is called inside the Tenant DB transaction. It reserves simulated quota atomically inside a savepoint, so a communication-record/quota failure does not fail the appointment action. After commit, the route nudges the relay immediately; the periodic relay remains the recovery path. This business-operation independence must remain.
 
@@ -61,7 +61,7 @@ Before this implementation branch, `writeDryRunCommunication` wrote preview rows
 That legacy writer has been removed. The current flow is:
 - Check central business entitlement, subscription accessibility, plan limit and add-on adjustments.
 - Check the seller's selected channel preference in the tenant DB.
-- Validate SMS phone/segment rules; current SMS policy allows one billable segment maximum.
+- Validate the Israeli recipient number and measure GSM-7/UCS-2 segment usage. Multi-segment messages are allowed when sufficient quota exists; measured segments are simulation units, not a provider price quote.
 - Insert a tenant outbox row with `status='pending_dispatch'`, `delivery_mode='simulation'` and a deterministic event idempotency key.
 - Atomically reserve simulated quota in `communication_quota_counters`; if the reservation loses a concurrency race, the tentative outbox row is removed.
 - Relay only tenant/message references to the central Registry queue.
@@ -252,7 +252,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [ ] Reminder stays hidden until its scheduler, worker path, cancellation/staleness rules and tests are complete.
 
 ### Phase 9 — Verification and handoff
-- [x] Unit tests: simulation writer, channel validation, idempotency, single-segment SMS policy, quota exhaustion and queue claim/lease SQL contracts.
+- [x] Unit tests: simulation writer, channel validation, idempotency, multi-segment SMS quota accounting, quota exhaustion and queue claim/lease SQL contracts.
 - [x] Integration tests: tenant migration/RLS, channel preference migration, cross-channel idempotency, quota concurrency, central fair claims, one-active-job-per-tenant, expired-lease recovery, end-to-end simulation worker, and quota refund after pre-simulation block.
 - [ ] Additional route-level regression matrix: public booking, seller manual booking, waitlist conversion, customer update/cancel, seller update/cancel, CRM independence and Push.
 - [ ] Provider webhook/duplicate callback tests (not applicable until a provider adapter exists).
@@ -296,7 +296,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 
 1. Appointment/CRM/waitlist route calls `writeAuthorizedCommunicationBestEffort` (SMS routes use the compatibility wrapper).
 2. The writer checks central channel entitlement, subscription accessibility and effective plan + allowance quota.
-3. In the Tenant transaction it checks the seller-selected channel, validates SMS phone and one-segment policy, inserts an idempotent `pending_dispatch` / `simulation` outbox row, and atomically reserves simulated units.
+3. In the Tenant transaction it checks the seller-selected channel, validates the Israeli phone and calculates the actual GSM-7/UCS-2 segment count, inserts an idempotent `pending_dispatch` / `simulation` outbox row, and atomically reserves simulated units.
 4. A duplicate event key consumes no additional quota. A missing entitlement, invalid number, disabled event or insufficient segment quota creates no queued message.
 5. After the business transaction commits, the route nudges `dispatchCommunicationOutboxAfterCommit`. The 15-second relay scanner remains the recovery path.
 6. Relay inserts a reference into Registry and only then marks the Tenant outbox row as dispatched. If Registry insertion fails, the Tenant transaction rolls back and the next relay pass can retry.
@@ -354,3 +354,12 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - No real provider, provider API call, production migration, real send, deployment, PR merge or main change has occurred.
 - PR #134 (`style/appointment-management-actions`) remains a separate, open, one-file presentation change; it is not part of this work.
 - No Production migration, real provider configuration, deployment or merge was performed for this audit.
+
+
+## 12. Appointment notification policy update (2026-12-06)
+
+- Customer self-rescheduling does not enqueue an SMS. The customer is already on the management page and receives the updated appointment details there; no business quota is consumed for this self-initiated action.
+- Seller-initiated schedule/service changes enqueue `appointment_updated_by_business` using a concise message that identifies the business and the new appointment date/time.
+- Seller cancellation continues to enqueue a cancellation message. Customer self-cancellation remains silent and releases the appointment/CRM access as implemented.
+- Appointment confirmation content was shortened to retain the business, service, date/time and management link while removing greeting, decorative lines and emoji. The exact simulated segment count is measured from the final content; the target is to reduce segment usage, not promise a fixed count.
+- The current GSM-7/UCS-2 counter is an estimate for planning simulation quotas. Provider pricing, concatenation handling, sender settings, Unicode treatment and billing increments must be verified against the selected provider before showing real monetary cost or activating provider billing. Do not equate simulated segments with a fixed shekel amount.
