@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { claimCommunicationDispatchJobsWithClient, relayPendingCommunicationRows } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, isRetryableCommunicationInfrastructureError, relayPendingCommunicationRows } from '../src/communicationQueue';
 
 function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -115,4 +115,19 @@ test('relay does not issue central inserts or marker updates when no tenant mess
   assert.equal(count, 0);
   assert.equal(centralInsertCount, 0);
   assert.equal(calls.length, 1);
+});
+
+test('communication retries only transient infrastructure errors with capped exponential backoff', () => {
+  assert.equal(isRetryableCommunicationInfrastructureError({ code: 'ECONNRESET' }), true);
+  assert.equal(isRetryableCommunicationInfrastructureError({ code: 'ETIMEDOUT' }), true);
+  assert.equal(isRetryableCommunicationInfrastructureError({ code: '40001' }), true);
+  assert.equal(isRetryableCommunicationInfrastructureError({ code: 'invalid_phone' }), false);
+  assert.equal(isRetryableCommunicationInfrastructureError({ code: 'channel_not_entitled' }), false);
+  assert.equal(isRetryableCommunicationInfrastructureError(new Error('unknown')), false);
+  assert.equal(communicationRetryDelaySeconds(1), 30);
+  assert.equal(communicationRetryDelaySeconds(2), 60);
+  assert.equal(communicationRetryDelaySeconds(3), 120);
+  assert.equal(communicationRetryDelaySeconds(4), 240);
+  assert.equal(communicationRetryDelaySeconds(5), 480);
+  assert.equal(communicationRetryDelaySeconds(6), 900, 'retry delay is capped at 15 minutes');
 });
