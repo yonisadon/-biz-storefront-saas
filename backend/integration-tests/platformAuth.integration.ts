@@ -654,6 +654,120 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(disableConfirmationSms.json().settings.appointment_cancelled, true,
           'changing one SMS event preference must not change the other events');
 
+        // SMS is an optional side effect: appointment lifecycle actions must remain
+        // available when the platform entitlement is disabled or the monthly quota is zero.
+        const smsIndependenceService = await tenantDb.query(
+          `INSERT INTO public.products
+             (tenant_id, kind, name, requires_appointment, booking_mode, appointment_duration_minutes, is_active)
+           VALUES ($1, 'service', 'SMS independence integration service', true, 'free_datetime', 30, true)
+           RETURNING id`,
+          [provisioned.id],
+        );
+        const createSmsIndependenceAppointment = async (daysAhead: number) => {
+          const startAt = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+          const endAt = new Date(startAt.getTime() + 30 * 60 * 1000);
+          const token = randomBytes(32).toString('base64url');
+          const appointment = await tenantDb.query(
+            `INSERT INTO public.appointments
+               (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted,
+                customer_language, start_at, end_at, source, status)
+             VALUES ($1, $2, 'SMS independence integration service', NULL, $3, 'he', $4, $5, 'website', 'reserved')
+             RETURNING id`,
+            [provisioned.id, smsIndependenceService.rows[0].id,
+              encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+              startAt, endAt],
+          );
+          const tokenHash = createHash('sha256').update(token, 'utf8').digest('hex');
+          await tenantDb.query(
+            `INSERT INTO public.customer_appointment_access
+               (tenant_id, appointment_id, token_hash, language, expires_at)
+             VALUES ($1, $2, $3, 'he', $4)`,
+            [provisioned.id, appointment.rows[0].id, tokenHash, endAt],
+          );
+          return { id: appointment.rows[0].id as string, token, startAt };
+        };
+        const setSmsEntitlement = async (enabled: boolean) => {
+          await pool.query(
+            `INSERT INTO public.platform_channel_entitlements (tenant_id, channel, enabled)
+             VALUES ($1, 'sms', $2)
+             ON CONFLICT (tenant_id, channel) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()`,
+            [provisioned!.id, enabled],
+          );
+        };
+        const smsOutboxCount = async (appointmentId: string) => Number((await tenantDb.query(
+          "SELECT count(*)::int AS n FROM public.communication_outbox WHERE appointment_id = $1 AND channel = 'sms'",
+          [appointmentId],
+        )).rows[0].n);
+
+        // No entitlement: customer rescheduling and cancellation both succeed, with no SMS row.
+        await setSmsEntitlement(false);
+        const customerLifecycle = await createSmsIndependenceAppointment(35);
+        const customerRescheduleAt = new Date(Date.now() + 36 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const customerReschedule = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${customerLifecycle.token}/update`,
+          payload: { start_at: customerRescheduleAt },
+        });
+        assert.equal(customerReschedule.statusCode, 200, customerReschedule.body);
+        assert.equal(await smsOutboxCount(customerLifecycle.id), 0,
+          'customer rescheduling must not require an SMS entitlement or create an SMS preview');
+        const customerCancel = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${customerLifecycle.token}/cancel`,
+        });
+        assert.equal(customerCancel.statusCode, 200, customerCancel.body);
+        const customerLifecycleStatus = await tenantDb.query(
+          'SELECT status FROM public.appointments WHERE id = $1', [customerLifecycle.id],
+        );
+        assert.equal(customerLifecycleStatus.rows[0].status, 'cancelled');
+        assert.equal(await smsOutboxCount(customerLifecycle.id), 0,
+          'customer cancellation must not require an SMS entitlement or create an SMS preview');
+
+        // Entitlement on but no plan quota/add-on: rescheduling must still succeed silently.
+        await setSmsEntitlement(true);
+        const zeroQuotaLifecycle = await createSmsIndependenceAppointment(40);
+        const zeroQuotaRescheduleAt = new Date(Date.now() + 41 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:00';
+        const zeroQuotaReschedule = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${zeroQuotaLifecycle.token}/update`,
+          payload: { start_at: zeroQuotaRescheduleAt },
+        });
+        assert.equal(zeroQuotaReschedule.statusCode, 200, zeroQuotaReschedule.body);
+        assert.equal(await smsOutboxCount(zeroQuotaLifecycle.id), 0,
+          'zero monthly SMS quota must not prevent customer rescheduling or create an SMS preview');
+
+        // Seller update and cancellation also remain available without SMS entitlement.
+        await setSmsEntitlement(false);
+        const sellerLifecycle = await createSmsIndependenceAppointment(45);
+        const sellerRescheduleAt = new Date(Date.now() + 46 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T14:00';
+        const sellerReschedule = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${sellerLifecycle.id}`,
+          headers: manageHeaders,
+          payload: { start_at: sellerRescheduleAt },
+        });
+        assert.equal(sellerReschedule.statusCode, 200, sellerReschedule.body);
+        const sellerCancel = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${sellerLifecycle.id}`,
+          headers: manageHeaders,
+          payload: { status: 'cancelled' },
+        });
+        assert.equal(sellerCancel.statusCode, 200, sellerCancel.body);
+        assert.equal(await smsOutboxCount(sellerLifecycle.id), 0,
+          'seller update and cancellation must not require an SMS entitlement or create SMS previews');
+
+        // Deleting from the seller calendar must obey the same optional-channel rule.
+        const sellerDeleteLifecycle = await createSmsIndependenceAppointment(50);
+        const sellerDelete = await app.inject({
+          method: 'DELETE',
+          url: `/api/manage/${permanentToken}/appointments/${sellerDeleteLifecycle.id}`,
+          headers: manageHeaders,
+        });
+        assert.equal(sellerDelete.statusCode, 204, sellerDelete.body);
+        assert.equal(await smsOutboxCount(sellerDeleteLifecycle.id), 0,
+          'seller deletion must not create an SMS preview when the platform entitlement is disabled');
+
         const appointmentBeforeLeadDeletion = await tenantDb.query(
           'SELECT lead_id FROM public.appointments WHERE id = $1', [customerAppointment.rows[0].id],
         );
