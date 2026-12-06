@@ -95,6 +95,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       appointment_reminder: preferences.get('appointment_reminder')?.channel === 'sms' && preferences.get('appointment_reminder')?.enabled === true,
       appointment_updated: preferences.get('appointment_updated')?.channel === 'sms' && preferences.get('appointment_updated')?.enabled === true,
       appointment_cancelled: preferences.get('appointment_cancelled')?.channel === 'sms' && preferences.get('appointment_cancelled')?.enabled === true,
+      waitlist_rejected: preferences.get('waitlist_rejected')?.channel === 'sms' && preferences.get('waitlist_rejected')?.enabled === true,
     };
     return { settings, channel: 'sms', delivery_mode: 'simulation' };
   }));
@@ -105,6 +106,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       appointment_reminder: z.boolean().optional(),
       appointment_updated: z.boolean().optional(),
       appointment_cancelled: z.boolean().optional(),
+      waitlist_rejected: z.boolean().optional(),
     }).strict().refine((value) => Object.values(value).some((item) => item !== undefined)).parse(req.body);
     return withTenant(req.tenantId, async (db) => {
       const currentRows = (await db.query(
@@ -118,12 +120,14 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         'appointment_reminder',
         'appointment_updated',
         'appointment_cancelled',
+        'waitlist_rejected',
       ] as const;
       const savedSettings: Record<(typeof fields)[number], boolean> = {
         appointment_confirmation: false,
         appointment_reminder: false,
         appointment_updated: false,
         appointment_cancelled: false,
+        waitlist_rejected: false,
       };
       for (const eventType of fields) {
         const existing = current.get(eventType);
