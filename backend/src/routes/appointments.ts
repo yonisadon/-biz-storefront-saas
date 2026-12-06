@@ -392,7 +392,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             language, businessName: business.name,
             localDate: local.slice(8, 10) + '/' + local.slice(5, 7), localTime: local.slice(11, 16),
           });
-          await writeDryRunCommunicationBestEffort(db, req.tenantId, {
+          await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: id, eventType: 'appointment_cancelled',
               language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
             });
