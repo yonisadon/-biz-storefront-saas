@@ -761,6 +761,31 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(publicBookingOutbox.rows[0].n), 0,
           'public booking without entitlement must not create an SMS Outbox row');
 
+        // Seller-created appointments also get a personal link even when SMS is disabled.
+        const manualBookingAt = new Date(Date.now() + 65 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const manualBooking = await app.inject({
+          method: 'POST',
+          url: `/api/manage/${permanentToken}/appointments`,
+          headers: manageHeaders,
+          payload: {
+            service_id: smsIndependenceService.rows[0].id,
+            customer_phone: '0501234567',
+            start_at: manualBookingAt,
+          },
+        });
+        assert.equal(manualBooking.statusCode, 201, manualBooking.body);
+        const manualBookingBody = manualBooking.json() as { id: string; customer_management_url?: string };
+        assert.ok(manualBookingBody.customer_management_url,
+          'seller-created appointment must return a management link independently of SMS');
+        const manualManagementToken = new URL(manualBookingBody.customer_management_url!).pathname.split('/').pop();
+        const manualAccess = await tenantDb.query(
+          'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
+          [createHash('sha256').update(manualManagementToken!, 'utf8').digest('hex')],
+        );
+        assert.equal(manualAccess.rowCount, 1);
+        assert.equal(await smsOutboxCount(manualBookingBody.id), 0,
+          'seller-created appointment without SMS entitlement must not create an SMS Outbox row');
+
         // No entitlement: customer rescheduling and cancellation both succeed, with no SMS row.
         await setSmsEntitlement(false);
         const customerLifecycle = await createSmsIndependenceAppointment(35);
