@@ -653,11 +653,29 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                     [duplicateAppointment.id],
                   )).rows[0]
                 : null;
+              let duplicateManagementUrl: string | null = duplicateSms
+                ? decryptCommunicationPii(req.tenantId, 'management_url', duplicateSms.management_url)
+                : null;
+              if (duplicateAppointment?.status === 'reserved' && !duplicateManagementUrl) {
+                const access = createCustomerAppointmentAccessToken();
+                duplicateManagementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
+                await db.query(
+                  `INSERT INTO customer_appointment_access
+                     (tenant_id, appointment_id, token_hash, language, expires_at)
+                   SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days'
+                     FROM appointments WHERE id = $1
+                   ON CONFLICT (tenant_id, appointment_id) DO UPDATE
+                     SET token_hash = EXCLUDED.token_hash, language = EXCLUDED.language,
+                         expires_at = EXCLUDED.expires_at, revoked_at = NULL`,
+                  [duplicateAppointment.id, access.tokenHash, body.language],
+                );
+              }
               return {
                 lead_id: existing.id, route: body.route, status: existing.status,
                 ...(duplicatePushToken ? { push_capability_token: duplicatePushToken } : {}),
+                ...(duplicateManagementUrl ? { customer_management_url: duplicateManagementUrl } : {}),
                 ...(duplicateSms ? { sms_preview: {
-                  message: decryptCommunicationPii(req.tenantId, 'message_text', duplicateSms.message_text), management_url: decryptCommunicationPii(req.tenantId, 'management_url', duplicateSms.management_url),
+                  message: decryptCommunicationPii(req.tenantId, 'message_text', duplicateSms.message_text), management_url: duplicateManagementUrl,
                   encoding: duplicateSms.encoding, billable_units: Number(duplicateSms.billable_units),
                   fits_single_unit: duplicateSms.fits_single_unit === true,
                 } } : {}),
