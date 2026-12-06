@@ -113,7 +113,7 @@ Do not merge Push fan-out storage into the SMS/WhatsApp message queue. Reuse gen
 
 1. No real SMS provider adapter, credentials, sender configuration or provider API call.
 2. No real provider global throughput cap shared across multiple API instances; current limit of 10 concurrent jobs is per API process and simulation-only.
-3. No configurable recipient short-window burst control/anomaly detection yet. Do not add an arbitrary monthly per-customer cap. Public waitlist intake currently has a route limit of 5 requests/hour per IP, a global server limit of 120 requests/minute, and exact duplicate prevention by phone + services + preferred date/time. It does not yet enforce a per-phone rolling limit across different requests or a per-business daily request ceiling. Fastify's default rate-limit store is process-local unless configured otherwise; verify multi-instance behavior before treating it as a distributed abuse control.
+3. No configurable recipient short-window burst control/anomaly detection yet. Do not add an arbitrary monthly per-customer cap. Public waitlist intake currently has a route limit of 5 requests/hour per IP, a global server limit of 120 requests/minute, and exact duplicate prevention by phone + services + preferred date/time. It does not yet enforce a per-phone rolling limit across different requests or a per-business daily request ceiling. Thresholds for those controls remain to be agreed from usage data; no arbitrary customer cap has been introduced. Fastify's default rate-limit store is process-local unless configured otherwise; verify multi-instance behavior before treating it as a distributed abuse control.
 4. No real-provider quota reservation/settlement, callback/webhook verification, duplicate callback handling or ambiguous-outcome reconciliation. `communication_outbox` already has an internal UUID plus `provider_name` / `provider_message_id` fields and a uniqueness index, but a provider-specific webhook correlation/routing mechanism is not implemented. Before selecting a provider, define how callbacks map safely to the tenant/message without scanning tenant databases; use a signed internal correlation reference or a PII-free central provider-message index where supported.
 5. WhatsApp has shared schema/authorization/simulation groundwork, but no operational producer, seller channel selector, Meta consent/template/window validation, sender onboarding or provider adapter.
 6. Push remains a separate delivery system; shared retry helpers are not yet extracted, and Push regression coverage is still required before any unification.
@@ -246,6 +246,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 
 ### Phase 7 — Channel adapters and WhatsApp readiness
 - [ ] SMS adapter contract and provider-neutral error/status mapping; no real provider configured in this project phase.
+- [x] Add dedicated `waitlist_rejected` event, Hebrew/English/Russian templates, seller preference, outbox event constraint and tenant migration `tenant-036-waitlist-rejection-communication.sql`. It is emitted only on the seller's transition into `rejected`; no SMS is sent on waitlist creation. The scheduled appointment confirmation continues to include its personal management link.
 - [ ] WhatsApp adapter contract with approved-template, consent, sender and conversation-window validation.
 - [ ] Per-event channel selection; never send SMS and WhatsApp duplicates by default.
 - [ ] Provider callback/webhook verification, idempotency and reconciliation design.
@@ -269,6 +270,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [ ] Route-level regression: customer self-reschedule/cancel remain SMS-independent while CRM lead cleanup and note preservation are verified through the actual API routes.
 - [ ] Route-level regression: seller-initiated update and cancellation enter the queue and complete simulation; current tests cover template generation and queue primitives separately, not the complete API route.
 - [ ] Route-level regression: waitlist scheduling and subsequent seller time changes enter the same central queue and complete simulation; current code path was inspected but not exercised by an automated route test.
+- [ ] Route-level regression: seller rejection of a waitlist request creates exactly one `waitlist_rejected` event when eligible, and rejection still succeeds when SMS is disabled, quota is exhausted or the communication subsystem is unavailable.
 - [x] Route-level regression: deleting a reserved seller appointment preserves the outbox message and deterministic idempotency key after the appointment foreign key is set to NULL.
 - [ ] Broader Push independence matrix and additional CRM edge cases remain.
 - [ ] Provider webhook/duplicate callback tests (not applicable until a provider adapter exists).
