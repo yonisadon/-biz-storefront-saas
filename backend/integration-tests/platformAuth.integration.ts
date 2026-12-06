@@ -736,6 +736,19 @@ test('platform account lifecycle and independent marketing consents', async () =
           url: `/api/biz/${provisioned.slug}/customer-appointments/${publicManagementToken}`,
         });
         assert.equal(publicManagementPage.statusCode, 200, publicManagementPage.body);
+        const publicRescheduleAt = new Date(Date.now() + 61 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const publicReschedule = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${publicManagementToken}/update`,
+          payload: { start_at: publicRescheduleAt },
+        });
+        assert.equal(publicReschedule.statusCode, 200, publicReschedule.body);
+        const publicManagementAfterUpdate = await app.inject({
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${publicManagementToken}`,
+        });
+        assert.equal(publicManagementAfterUpdate.statusCode, 200, publicManagementAfterUpdate.body,
+          'the same personal link must remain active after rescheduling without SMS');
         const publicAccess = await tenantDb.query(
           'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
           [createHash('sha256').update(publicManagementToken!, 'utf8').digest('hex')],
