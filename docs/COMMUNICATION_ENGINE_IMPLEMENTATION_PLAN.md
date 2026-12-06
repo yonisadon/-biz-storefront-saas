@@ -74,9 +74,9 @@ Legacy `dry_run` preview rows remain readable and are shown separately; new writ
 
 ## 2.8 Legacy direct-send audit
 
-The current branch contains no SMS provider client, provider credentials, direct SMS API call, or Route-level synchronous send. Appointment and waitlist-scheduling routes write an authorized event to the tenant Outbox inside the business transaction. After commit they may issue an immediate Relay nudge; this only registers the tenant/message reference in the central queue and wakes the simulation Worker. The Worker records `simulated_sent`; it does not contact an SMS/WhatsApp provider. The periodic Relay/Worker schedules are recovery. Keep this distinction explicit: immediate queue dispatch is allowed; direct provider delivery from a business Route is prohibited.
+The current branch contains no SMS provider client, provider credentials, direct SMS API call, or Route-level synchronous send. Appointment, waitlist-scheduling and waitlist-rejection routes write an authorized event to the tenant Outbox inside the business transaction. After commit they may issue an immediate Relay nudge; this only registers the tenant/message reference in the central queue and wakes the simulation Worker. The Worker records `simulated_sent`; it does not contact an SMS/WhatsApp provider. The periodic Relay/Worker schedules are recovery. Keep this distinction explicit: immediate queue dispatch is allowed; direct provider delivery from a business Route is prohibited.
 
-The obsolete SMS-only `writeDryRunCommunication` writer and compatibility delivery wrapper have been removed from new writes. Historical `dry_run` records may remain readable for audit, but must never be newly created, queued, or mistaken for sent messages.
+The obsolete SMS-only `writeDryRunCommunication` writer and compatibility delivery wrapper have been removed from new writes. The legacy `sms_preview` response field has also been removed from customer booking responses; the customer receives only the appointment management link, while SMS content stays in the communication ledger. Historical `dry_run` records may remain readable for audit, but must never be newly created, queued, or mistaken for sent messages.
 
 ### 2.4 WhatsApp status
 
