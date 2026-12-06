@@ -11,6 +11,7 @@ import { decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
 import { writeAuthorizedSmsCommunicationBestEffort } from '../communicationOutbox';
+import { dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -170,6 +171,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const { customer_phone_encrypted, ...safeAppointment } = appointment;
         return { ...safeAppointment, customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, appointment.customer_phone), customer_management_url: managementUrl };
       });
+      void dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment create failed'));
       return reply.code(201).send(appointment);
     } catch (error) { slotConflict(error); throw error; }
@@ -364,6 +366,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           push_event_id: pushEventId,
         };
       });
+      void dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment update failed'));
       const response = updateResult as { appointment: Record<string, unknown>; push_event_id: string | null };
       if (response.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, response.push_event_id, req.log);
