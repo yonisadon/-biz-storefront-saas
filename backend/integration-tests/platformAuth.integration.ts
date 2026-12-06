@@ -1280,6 +1280,65 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(Number(routeSimulationOutbox.rows[0].provider_billed_units), 0);
 
+        // Seller-initiated changes still notify the customer, using a compact
+        // business-attributed template; seller cancellation also stays queued.
+        const sellerUpdateAt = new Date(Date.now() + 69 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:00';
+        const sellerUpdate = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${routeSimulationAppointment.id}`,
+          headers: manageHeaders,
+          payload: { start_at: sellerUpdateAt },
+        });
+        assert.equal(sellerUpdate.statusCode, 200, sellerUpdate.body);
+        let sellerUpdateStatus = '';
+        for (let attempt = 0; attempt < 40; attempt++) {
+          await runCommunicationWorker();
+          const state = await tenantDb.query(
+            `SELECT status FROM public.communication_outbox
+              WHERE appointment_id = $1 AND event_type = 'appointment_updated_by_business'
+              ORDER BY created_at DESC LIMIT 1`,
+            [routeSimulationAppointment.id],
+          );
+          sellerUpdateStatus = state.rows[0]?.status ?? '';
+          if (sellerUpdateStatus === 'simulated_sent' || sellerUpdateStatus === 'blocked' || sellerUpdateStatus === 'failed') break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.equal(sellerUpdateStatus, 'simulated_sent',
+          'seller-initiated appointment update must enqueue and simulate a compact notification');
+        const sellerUpdateOutbox = await tenantDb.query(
+          `SELECT billable_units, simulation_units_consumed
+             FROM public.communication_outbox
+            WHERE appointment_id = $1 AND event_type = 'appointment_updated_by_business'
+            ORDER BY created_at DESC LIMIT 1`,
+          [routeSimulationAppointment.id],
+        );
+        assert.equal(Number(sellerUpdateOutbox.rows[0].billable_units), 1,
+          'compact seller update should fit one Hebrew SMS segment for this fixture');
+        assert.equal(Number(sellerUpdateOutbox.rows[0].simulation_units_consumed), 1);
+
+        const sellerCancel = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${routeSimulationAppointment.id}`,
+          headers: manageHeaders,
+          payload: { status: 'cancelled' },
+        });
+        assert.equal(sellerCancel.statusCode, 200, sellerCancel.body);
+        let sellerCancelStatus = '';
+        for (let attempt = 0; attempt < 40; attempt++) {
+          await runCommunicationWorker();
+          const state = await tenantDb.query(
+            `SELECT status FROM public.communication_outbox
+              WHERE appointment_id = $1 AND event_type = 'appointment_cancelled'
+              ORDER BY created_at DESC LIMIT 1`,
+            [routeSimulationAppointment.id],
+          );
+          sellerCancelStatus = state.rows[0]?.status ?? '';
+          if (sellerCancelStatus === 'simulated_sent' || sellerCancelStatus === 'blocked' || sellerCancelStatus === 'failed') break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.equal(sellerCancelStatus, 'simulated_sent',
+          'seller cancellation must enqueue and simulate a cancellation notification');
+
         await pool.query(
           `UPDATE public.platform_communication_plan_limits
               SET enabled = $2, monthly_limit = $3, updated_at = now()
