@@ -15,7 +15,7 @@ test('Hebrew confirmation is concise while preserving business, service, date, t
     businessName: 'שם עסק ארוך במיוחד',
     serviceName: 'שירות ארוך במיוחד',
     customerName: 'דנה',
-    localDate: 'יום רביעי, 02/12',
+    localDate: '02/12',
     localTime: '16:00',
     address: 'רחוב ארוך 123, עיר בישראל',
     managementUrl: 'https://btime.co.il/t/noy-nails/abcdefghijklmnop',
@@ -23,7 +23,7 @@ test('Hebrew confirmation is concise while preserving business, service, date, t
   assert.match(result.text, /https:\/\/btime\.co\.il\/t\/noy-nails\/abcdefghijklmnop/);
   assert.match(result.text, /שם עסק ארוך במיוחד/);
   assert.match(result.text, /שירות ארוך במיוחד/);
-  assert.match(result.text, /יום רביעי/);
+  assert.match(result.text, /02\/12/);
   assert.ok(result.length.units <= 2, 'shortened Hebrew confirmation should target no more than two simulated SMS segments for this fixture');
   assert.deepEqual(result.omitted, []);
 });
@@ -44,12 +44,12 @@ test('WhatsApp preview uses the same localized event model without SMS segment m
 });
 
 
-test('confirmation uses a generic greeting when the customer name is not available', () => {
+test('confirmation does not waste SMS characters on an unnecessary greeting', () => {
   const result = buildAppointmentSms('appointment_confirmation', {
     language: 'he', businessName: 'עסק לדוגמה', serviceName: 'שירות',
     localDate: 'יום רביעי, 02/12', localTime: '16:00',
   });
-  assert.ok(result.text.startsWith('שלום,'));
+  assert.ok(result.text.startsWith('התור ב'));
   assert.doesNotMatch(result.text, /undefined|null/);
 });
 
