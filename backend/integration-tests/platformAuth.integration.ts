@@ -1402,6 +1402,19 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(deleteAppointmentBefore.rows[0]?.status, 'reserved');
         assert.ok(deleteAppointmentBefore.rows[0]?.customer_phone_encrypted,
           'seller-created appointment must retain its encrypted customer phone before deletion');
+        const { decryptCustomerPii } = await import('../src/customerPiiCrypto');
+        assert.equal(
+          decryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', deleteAppointmentBefore.rows[0].customer_phone_encrypted),
+          '+972501234567',
+          'seller delete path must be able to decrypt the stored callback phone',
+        );
+        const cancellationPreference = await tenantDb.query(
+          `SELECT channel, enabled FROM public.customer_communication_preferences
+            WHERE tenant_id = $1 AND event_type = 'appointment_cancelled'`,
+          [provisioned.id],
+        );
+        assert.equal(cancellationPreference.rows[0]?.channel, 'sms');
+        assert.equal(cancellationPreference.rows[0]?.enabled, true);
         const deleteAppointment = await app.inject({
           method: 'DELETE',
           url: `/api/manage/${permanentToken}/appointments/${deleteAppointmentId}`,
