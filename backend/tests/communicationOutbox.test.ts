@@ -112,7 +112,7 @@ test('quota exhaustion removes the tentative outbox row and consumes no units', 
   assert.equal(calls.some((call) => call.sql.includes('SET simulation_units_consumed')), false);
 });
 
-test('invalid SMS number and insufficient quota never create an outbox row', async () => {
+test('invalid phone and oversized SMS never create an outbox row', async () => {
   const invalid = fakeDb();
   const invalidSaved = await writeSimulationCommunication(invalid.db, 'tenant-a', smsInput({ recipientPhone: 'not-a-phone' }), 10);
   assert.equal(invalidSaved, false);
@@ -124,6 +124,13 @@ test('invalid SMS number and insufficient quota never create an outbox row', asy
   }), 1);
   assert.equal(insufficientSaved, false);
   assert.equal(insufficient.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
+});
+
+test('zero simulated quota never creates an outbox row', async () => {
+  const { db, calls } = fakeDb();
+  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput(), 0);
+  assert.equal(saved, false);
+  assert.equal(calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
 });
 
 test('simulation requires a deterministic event idempotency key', async () => {
