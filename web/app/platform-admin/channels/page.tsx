@@ -54,6 +54,10 @@ type CommunicationUsage = {
   simulated_count?: number;
   simulated_units_used?: number;
   pending_count?: number;
+  queue_pending_count?: number;
+  queue_processing_count?: number;
+  queue_failed_count?: number;
+  queue_completed_count?: number;
   provider_delivery_available?: boolean;
   provider_delivered_count?: number;
   provider_billed_units?: number;
@@ -225,6 +229,7 @@ export default function ChannelEntitlementsPage() {
     const queuePending = item?.queue_pending_count ?? 0;
     const queueProcessing = item?.queue_processing_count ?? 0;
     const queueFailed = item?.queue_failed_count ?? 0;
+    const failedCodes = item?.failed_error_codes ?? [];
     const blocked = item?.blocked_count ?? 0;
     const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
     const planEnabled = channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled;
@@ -241,6 +246,7 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נכשלו בתור המרכזי</span><strong>{queueFailed}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות ישנות</span><strong>{previews}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו או נכשלו</span><strong>{blocked}</strong></div>
+        {failedCodes.length > 0 && <p className="text-rose-700 sm:col-span-2">קודי שגיאה בתור: {failedCodes.join(', ')} · ניסיונות מקסימליים: {item?.max_failed_attempts ?? 0}</p>}
         <p className="text-slate-500 sm:col-span-2">הודעות הסימולציה אינן נשלחות ללקוח ואינן מחויבות על ידי ספק. {previews ? 'תצוגות ה-Dry Run הישנות אינן צורכות מכסה.' : ''}</p>
       </div>
     );
