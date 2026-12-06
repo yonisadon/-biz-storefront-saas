@@ -183,12 +183,3 @@ export async function writeAuthorizedCommunicationBestEffort(
   }
 }
 
-/** Compatibility wrapper while existing appointment routes are SMS-specific. */
-export async function writeAuthorizedSmsCommunicationBestEffort(
-  db: DbClient,
-  tenantId: string,
-  input: CommunicationInput,
-): Promise<boolean> {
-  if (input.channel !== 'sms') return false;
-  return writeAuthorizedCommunicationBestEffort(db, tenantId, input);
-}
