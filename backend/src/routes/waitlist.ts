@@ -321,6 +321,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
           });
           await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
             channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
+            idempotencyKey: 'appointment:' + appointment.id + ':appointment_confirmation:created',
             language: customerLanguage, recipientPhone: waitlistPhone,
             messageText: sms.text, managementUrl, smsLength: sms.length,
           });
