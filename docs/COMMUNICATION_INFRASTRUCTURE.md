@@ -191,21 +191,12 @@
 
 ## הסרה מלאה / Rollback
 
-לשלב ה-Dry Run קיימים סקריפטי rollback ידניים, מחוץ לתיקיית המיגרציות האוטומטית כדי שלא ירוצו כחלק מה-provisioning:
+סקריפטי ה-Rollback הקיימים ב-`database-migrations/rollback/` נכתבו לשלב ההיסטורי של Dry Run ומכסים רק חלק ממיגרציות 025–031. הם **אינם** מסירים את מיגרציות 034/035 או את Registry migration 016, ואינם מטפלים בהחזרת מוני מכסה מדומים או בתור המרכזי.
 
-1. להחזיר קודם את קוד האפליקציה לגרסה שאינה משתמשת בתשתית החדשה.
-2. לוודא שלא הופעלה שליחה אמיתית ושאין צורך לשמור את נתוני ה-Dry Run.
-3. בכל DB של Tenant שהוחלה עליו מיגרציה 031, להריץ את `database-migrations/rollback/tenant-031-revoke-cancelled-appointment-links.sql`.
-4. לאחר מכן, בכל DB שהוחלה עליו מיגרציה 030, להריץ את `database-migrations/rollback/tenant-030-appointment-service-snapshot.sql`.
-5. לאחר מכן, בכל DB שהוחלה עליו מיגרציה 029, להריץ את `database-migrations/rollback/tenant-029-customer-appointment-link-lifecycle.sql`.
-6. להמשיך עם מיגרציה 027: `database-migrations/rollback/tenant-027-customer-sms-settings.sql`.
-7. לאחר מכן מיגרציה 026: `database-migrations/rollback/tenant-026-communication-outbox.sql`.
-8. לבסוף מיגרציה 025: `database-migrations/rollback/tenant-025-customer-appointment-access.sql`.
-9. לוודא שטבלאות `customer_sms_settings`, `communication_outbox` ו-`customer_appointment_access` הוסרו, עמודות השפה הזמניות הוסרו, וסטטוס CRM חזר לערכים המקוריים.
-
-יש להריץ רק את סקריפטי ה-rollback של מיגרציות שהוחלו בפועל, בסדר הפוך, ורק לאחר החזרת קוד האפליקציה. ה-Rollback ממיר פניות `customer_cancelled` ל-`cancelled` כדי לשמור את הפנייה במסגרת סטטוסי ה-CRM הישנים, ומוחק את נתוני ה-Outbox הזמניים. הוא מיועד למצב Dry Run בלבד. אם בעתיד יופעל ספק אמיתי או יצטבר מידע עסקי שיש לשמור, נדרש תהליך ייצוא/ארכוב והסרה חדש ולא להשתמש בסקריפטים האלה כפי שהם.
-
-אין להריץ rollback חלקי או במקביל לגרסת קוד שמשתמשת בטבלאות החדשות. ב-Production יש לבצע את התהליך בחלון תחזוקה, עם אישור מפורש ותוכנית שחזור.
+- אין להריץ את סקריפטי ה-Rollback הישנים כדי להסיר את מנוע התקשורת החדש.
+- אין למחוק ידנית את `communication_quota_counters`, את `customer_communication_preferences`, את מפתחות ה-idempotency או את Registry queue כאשר קיימים אירועים מדומים.
+- הסרה מלאה תדרוש תהליך ייעודי: עצירת Worker/Relay, ייצוא או שימור נתוני שימוש, ניקוי/ארכוב הודעות ו-queue references, מיגרציות rollback תואמות ל-034/035/016, ורק לאחר מכן החזרת קוד.
+- ב-Production יש לבצע תהליך כזה רק בחלון תחזוקה, עם גיבוי מאומת, אישור מפורש ותוכנית שחזור.
 
 ## בדיקות נדרשות לפני הפעלה
 
