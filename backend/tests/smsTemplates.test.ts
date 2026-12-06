@@ -70,6 +70,7 @@ test('all operational event templates exist in Hebrew, English and Russian for S
     'appointment_updated',
     'appointment_updated_by_business',
     'appointment_cancelled',
+    'waitlist_rejected',
   ] as const;
   const languages = ['he', 'en', 'ru'] as const;
 
