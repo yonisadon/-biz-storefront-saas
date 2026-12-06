@@ -24,7 +24,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     );
     await pool.query(
       `UPDATE public.platform_communication_relay_state
-          SET last_dispatched_tenant_id = NULL
+          SET last_tenant_id = NULL, last_dispatched_tenant_id = NULL
         WHERE id = 1`,
     );
     await pool.query(
@@ -49,11 +49,10 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       assert.ok(firstIds.includes(tenantBJob1));
 
       const secondBatch = await claimCommunicationDispatchJobsWithClient(client, 2, 'integration-worker-2', 30);
-      assert.equal(secondBatch.length, 1, 'only the second pending tenant-A event should remain');
-      assert.equal(secondBatch[0].tenant_id, tenantA);
-      assert.equal(secondBatch[0].attempt_count, 1);
+      assert.equal(secondBatch.length, 0,
+        'a tenant with an unexpired processing lease must not receive another in-flight job');
 
-      const expiredId = firstBatch[0].id;
+      const expiredId = firstBatch.find((job) => job.tenant_id === tenantA)!.id;
       await pool.query(
         `UPDATE public.platform_communication_dispatch_queue
             SET locked_until = now() - interval '1 second'
@@ -74,6 +73,18 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       assert.equal(ownership.rows[0].status, 'processing');
       assert.equal(ownership.rows[0].locked_by, 'integration-worker-3');
       assert.equal(Number(ownership.rows[0].attempt_count), 2);
+
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'completed', locked_by = NULL, locked_until = NULL
+          WHERE id = $1`,
+        [expiredId],
+      );
+      const nextTenantABatch = await claimCommunicationDispatchJobsWithClient(client, 2, 'integration-worker-4', 30);
+      assert.equal(nextTenantABatch.length, 1,
+        'the next event for a tenant becomes claimable only after its active lease is completed');
+      assert.equal(nextTenantABatch[0].tenant_id, tenantA);
+      assert.equal(nextTenantABatch[0].communication_id, tenantAJob1 === firstBatch.find((job) => job.tenant_id === tenantA)!.communication_id ? tenantAJob2 : tenantAJob1);
     } finally {
       client.release();
     }
