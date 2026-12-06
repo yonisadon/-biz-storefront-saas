@@ -95,7 +95,7 @@ export async function writeSimulationCommunication(
      VALUES
        (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
         'pending_dispatch', $11, 'simulation', $12)
-     ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+     ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
      RETURNING id`,
     [
       input.appointmentId,
