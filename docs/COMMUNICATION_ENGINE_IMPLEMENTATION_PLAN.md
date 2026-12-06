@@ -259,9 +259,10 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [x] Route-level regression: customer self-reschedule/cancel remain SMS-independent even with entitlement and preference enabled; CRM lead is marked `customer_cancelled` and linked notes are preserved.
 - [x] Route-level regression: seller-initiated update and cancellation enter the queue and complete simulation; business update uses the compact template.
 - [x] Route-level regression: waitlist-to-appointment conversion enters the same central queue and completes simulation.
-- [ ] Route-level regression still needed: seller delete notification and broader CRM/Push independence matrix.
+- [x] Route-level regression: deleting a reserved seller appointment preserves the outbox message and deterministic idempotency key after the appointment foreign key is set to NULL.
+- [ ] Broader Push independence matrix and additional CRM edge cases remain.
 - [ ] Provider webhook/duplicate callback tests (not applicable until a provider adapter exists).
-- [x] Latest backend build and unit tests passed on commit `38900959deda40e7b9c1a8f2f09efca9dbb8b219`.
+- [x] Latest backend build and unit tests passed on commit `a9e8d5bb585c3888d737d3a33dcc73855c85258f`.
 - [x] Web build/lint passed after Seller and Super Admin quota-label changes (commit `a9de9983a31dd62bef6c706b2093d3d82dabb067`).
 - [x] PostgreSQL queue and provisioning/deletion integration passed on commit `531bc4253bc372dd586f4d2c710fe87eeee1d9f2`, including customer update/cancel, seller update/cancel and CRM note preservation.
 - [x] Update architecture, migration, operations, admin and seller documentation.
@@ -345,7 +346,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Web build/lint passed after the latest Seller and Super Admin quota-label changes.
 - PostgreSQL integration passed on commit `531bc4253bc372dd586f4d2c710fe87eeee1d9f2` for tenant migration/RLS, cross-channel idempotency, quota concurrency, queue fairness/leases/recovery, full simulation, customer self-update/cancel, seller update/cancel and CRM note preservation.
 - Intermediate CI failures were investigated and corrected (outdated template assertions, CRM notes stored in `lead_notes`, and a duplicate test variable); the latest relevant runs passed.
-- Still not verified end-to-end: waitlist conversion, seller delete notification, full Push independence matrix, and real provider retry/webhook behavior.
+- Still not verified end-to-end: full Push independence matrix and real provider retry/webhook behavior. The provider adapter is intentionally not connected.
 - No Production migration, provider credentials, real message, deployment or merge has occurred.
 
 ## 7. Current Git state
