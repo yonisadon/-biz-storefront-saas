@@ -666,7 +666,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const createSmsIndependenceAppointment = async (daysAhead: number) => {
           const startAt = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
           const endAt = new Date(startAt.getTime() + 30 * 60 * 1000);
-          const token = randomBytes(32).toString('base64url');
+          const token = randomBytes(12).toString('base64url');
           const appointment = await tenantDb.query(
             `INSERT INTO public.appointments
                (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted,
