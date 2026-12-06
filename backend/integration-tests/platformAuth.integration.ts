@@ -1422,6 +1422,49 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(waitlistRejectionStatus, 'simulated_sent',
           'authorized waitlist rejection must use the central communication simulation worker');
 
+        // Disabling only the rejection preference must never prevent the
+        // seller from rejecting a pending waitlist request.
+        const silentWaitlistDate = new Date(Date.now() + 65 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const silentWaitlistCreated = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/waitlist`,
+          payload: {
+            customer_name: 'Silent Waitlist Integration Customer',
+            customer_phone: '0501234567',
+            service_ids: [smsIndependenceService.rows[0].id],
+            preferred_date: silentWaitlistDate,
+            language: 'he',
+          },
+        });
+        assert.equal(silentWaitlistCreated.statusCode, 201, silentWaitlistCreated.body);
+        const silentWaitlistId = silentWaitlistCreated.json().id as string;
+        await tenantDb.query(
+          `UPDATE public.customer_communication_preferences
+              SET enabled = false, updated_at = now()
+            WHERE tenant_id = $1 AND event_type = 'waitlist_rejected'`,
+          [provisioned.id],
+        );
+        const silentWaitlistRejected = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/waitlist/${silentWaitlistId}`,
+          headers: manageHeaders,
+          payload: { status: 'rejected' },
+        });
+        assert.equal(silentWaitlistRejected.statusCode, 200, silentWaitlistRejected.body,
+          'waitlist rejection must succeed even when its SMS preference is disabled');
+        const silentRejectionEvent = await tenantDb.query(
+          'SELECT count(*)::int AS n FROM public.communication_outbox WHERE idempotency_key = $1',
+          ['waitlist:' + silentWaitlistId + ':waitlist_rejected'],
+        );
+        assert.equal(Number(silentRejectionEvent.rows[0].n), 0,
+          'disabled waitlist rejection SMS must not create an outbox event');
+        await tenantDb.query(
+          `UPDATE public.customer_communication_preferences
+              SET enabled = true, updated_at = now()
+            WHERE tenant_id = $1 AND event_type = 'waitlist_rejected'`,
+          [provisioned.id],
+        );
+
         // Seller-initiated changes still notify the customer, using a compact
         // business-attributed template; seller cancellation also stays queued.
         const sellerUpdateAt = new Date(Date.now() + 69 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:00';
