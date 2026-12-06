@@ -162,6 +162,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           });
           await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
             channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
+            idempotencyKey: 'appointment:' + appointment.id + ':appointment_confirmation:created',
             language: customerLanguage, recipientPhone: input.customer_phone,
             messageText: sms.text, managementUrl, smsLength: sms.length,
           });
@@ -301,7 +302,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           'start_at = ($5::timestamp AT TIME ZONE $6), ' +
           'end_at = (($5::timestamp AT TIME ZONE $6) + ($7::int * interval \'1 minute\')), ' +
           "status = $8, cancelled_by = CASE WHEN $8 = 'cancelled' AND status IS DISTINCT FROM 'cancelled' THEN 'seller' WHEN $8 = 'reserved' THEN NULL ELSE cancelled_by END WHERE id = $9 " +
-          'RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by',
+          'RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version',
           [nextServiceId, serviceName, nextLegacyPhone, nextEncryptedPhone, startAt, biz.timezone, duration, status, id],
         );
         let pushEventId: string | null = null;
@@ -345,6 +346,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             });
             await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: id, eventType: smsEvent,
+              idempotencyKey: 'appointment:' + id + ':' + smsEvent + ':' + String(updatedAppointment.event_version),
               language: current.customer_language ?? 'he', recipientPhone: phone,
               messageText: sms.text, smsLength: sms.length,
             });
@@ -394,6 +396,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           });
           await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: id, eventType: 'appointment_cancelled',
+              idempotencyKey: 'appointment:' + id + ':appointment_cancelled:deleted',
               language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
             });
 }
