@@ -193,7 +193,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0] : null;
         if ((!service || service.kind !== 'service') && patch.status === 'cancelled' && !patch.service_id && !patch.start_at) {
           const cancelled = await db.query(
-            "UPDATE appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by",
+            "UPDATE appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version",
             [id],
           );
           let pushEventId: string | null = null;
@@ -228,6 +228,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               });
               await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
                 channel: 'sms', appointmentId: id, eventType: 'appointment_cancelled',
+                idempotencyKey: 'appointment:' + id + ':appointment_cancelled:' + String(cancelled.rows[0].event_version),
                 language: current.customer_language ?? 'he', recipientPhone: phone,
                 messageText: sms.text, smsLength: sms.length,
               });
