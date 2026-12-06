@@ -264,7 +264,9 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [x] Route-level regression: deleting a reserved seller appointment preserves the outbox message and deterministic idempotency key after the appointment foreign key is set to NULL.
 - [ ] Broader Push independence matrix and additional CRM edge cases remain.
 - [ ] Provider webhook/duplicate callback tests (not applicable until a provider adapter exists).
-- [x] Latest backend build and unit tests passed on commit `2510c48aa407a5decbaa082a894f4f9191809bb2`, including retry-classification and three-language message-template coverage.
+- [x] Latest backend build and unit tests passed on commit `a742751ee7154f0f870d6b0d6f988886e80f54d5` (GitHub Actions run `47685941476`), including explicit Registry readiness probing, expanded cold-start error classification and three-language message-template coverage.
+- [x] PostgreSQL integration passed on the same code commit (GitHub Actions run `47685941434`): central queue fairness/lease recovery, tenant provisioning/RLS, quota concurrency, full provider-free simulation and quota refund after a seller preference change.
+- [x] Web build/lint passed on 2026-12-06 (GitHub Actions run `47645726113`); no web source changed in the subsequent backend-only work.
 - [x] Web build/lint passed after Seller and Super Admin quota-label changes (commit `a9de9983a31dd62bef6c706b2093d3d82dabb067`).
 - [x] PostgreSQL queue and provisioning/deletion integration passed on commit `531bc4253bc372dd586f4d2c710fe87eeee1d9f2`, including customer update/cancel, seller update/cancel and CRM note preservation.
 - [x] Update architecture, migration, operations, admin and seller documentation.
