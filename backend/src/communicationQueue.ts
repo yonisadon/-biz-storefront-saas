@@ -353,6 +353,23 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
   }
 }
 
+/**
+ * Nudge the relay immediately after a business transaction commits. The
+ * periodic scanner remains the recovery path if this best-effort nudge fails.
+ */
+export async function dispatchCommunicationOutboxAfterCommit(tenantId: string): Promise<void> {
+  try {
+    const relayed = await relayTenantCommunicationOutbox(tenantId, 25);
+    if (relayed > 0) {
+      void runCommunicationWorker().catch((error) => {
+        console.warn('Immediate communication simulation worker nudge failed; scheduled worker will recover.', error instanceof Error ? error.message : 'unknown error');
+      });
+    }
+  } catch (error) {
+    console.warn('Immediate communication relay nudge failed; scheduled relay will recover.', error instanceof Error ? error.message : 'unknown error');
+  }
+}
+
 const COMMUNICATION_WORKER_BATCH_SIZE = 10;
 const COMMUNICATION_WORKER_LEASE_SECONDS = 45;
 const COMMUNICATION_WORKER_INTERVAL_MS = 5_000;
