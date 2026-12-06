@@ -80,6 +80,18 @@ test('SMS over one segment remains a multi-unit dry run and WhatsApp has no SMS 
   assert.equal(whatsapp.calls[1].values[10], 'dry_run');
 });
 
+test('a different selected channel prevents a second transport from receiving the same event', async () => {
+  const whatsappSelected = fakeDb(undefined, 'whatsapp');
+  await writeDryRunCommunication(whatsappSelected.db, 'tenant-a', {
+    channel: 'sms', appointmentId: 'appointment-a', eventType: 'appointment_confirmation',
+    language: 'he', recipientPhone: '+972501234567', messageText: 'Confirmation',
+    smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true },
+  });
+  assert.equal(whatsappSelected.calls.length, 1, 'the preference lookup runs');
+  assert.equal(whatsappSelected.calls.some((call) => /INSERT INTO communication_outbox/.test(call.sql)), false,
+    'SMS must not be recorded when WhatsApp is the selected event channel');
+});
+
 test('channel-specific SMS metadata is validated before persistence', async () => {
   const { db, calls } = fakeDb();
   await assert.rejects(() => writeDryRunCommunication(db, 'tenant-a', {
