@@ -72,6 +72,12 @@ That legacy writer has been removed. The current flow is:
 
 Legacy `dry_run` preview rows remain readable and are shown separately; new writes no longer create them.
 
+## 2.8 Legacy direct-send audit
+
+The current branch contains no SMS provider client, provider credentials, direct SMS API call, or Route-level synchronous send. Appointment and waitlist-scheduling routes write an authorized event to the tenant Outbox inside the business transaction. After commit they may issue an immediate Relay nudge; this only registers the tenant/message reference in the central queue and wakes the simulation Worker. The Worker records `simulated_sent`; it does not contact an SMS/WhatsApp provider. The periodic Relay/Worker schedules are recovery. Keep this distinction explicit: immediate queue dispatch is allowed; direct provider delivery from a business Route is prohibited.
+
+The obsolete SMS-only `writeDryRunCommunication` writer and compatibility delivery wrapper have been removed from new writes. Historical `dry_run` records may remain readable for audit, but must never be newly created, queued, or mistaken for sent messages.
+
 ### 2.4 WhatsApp status
 
 - The common outbox, event preferences, authorization gate, atomic simulated quota and simulation worker support both `sms` and `whatsapp`; WhatsApp uses one channel unit and no SMS segment metadata.
@@ -107,7 +113,7 @@ Do not merge Push fan-out storage into the SMS/WhatsApp message queue. Reuse gen
 
 1. No real SMS provider adapter, credentials, sender configuration or provider API call.
 2. No real provider global throughput cap shared across multiple API instances; current limit of 10 concurrent jobs is per API process and simulation-only.
-3. No configurable recipient short-window burst control/anomaly detection yet. Do not add an arbitrary monthly per-customer cap.
+3. No configurable recipient short-window burst control/anomaly detection yet. Do not add an arbitrary monthly per-customer cap. Public waitlist intake currently has a route limit of 5 requests/hour per IP, a global server limit of 120 requests/minute, and exact duplicate prevention by phone + services + preferred date/time. It does not yet enforce a per-phone rolling limit across different requests or a per-business daily request ceiling. Fastify's default rate-limit store is process-local unless configured otherwise; verify multi-instance behavior before treating it as a distributed abuse control.
 4. No real-provider quota reservation/settlement, callback/webhook verification, duplicate callback handling or ambiguous-outcome reconciliation. `communication_outbox` already has an internal UUID plus `provider_name` / `provider_message_id` fields and a uniqueness index, but a provider-specific webhook correlation/routing mechanism is not implemented. Before selecting a provider, define how callbacks map safely to the tenant/message without scanning tenant databases; use a signed internal correlation reference or a PII-free central provider-message index where supported.
 5. WhatsApp has shared schema/authorization/simulation groundwork, but no operational producer, seller channel selector, Meta consent/template/window validation, sender onboarding or provider adapter.
 6. Push remains a separate delivery system; shared retry helpers are not yet extracted, and Push regression coverage is still required before any unification.
@@ -166,6 +172,8 @@ An ambiguous provider timeout must not trigger a blind resend. Reconcile by prov
 - Database uniqueness prevents concurrent duplicate inserts and browser/API retries from creating duplicate messages.
 - Distinct legitimate appointment updates remain distinct events.
 - Separate rate limits from deduplication: short-window limits per business and recipient/event type, global provider throughput, fair scheduling and anomaly/cooldown controls.
+- Public waitlist intake additionally needs privacy-preserving per-tenant/per-phone-hash rolling limits, with a clear customer-facing response and a seller-visible abuse signal. Keep legitimate multiple services/dates possible; choose thresholds from observed usage rather than an arbitrary lifetime/monthly cap.
+- Outbound transactional notifications need a recipient-level short-window burst guard across distinct appointment event versions. Idempotency alone blocks duplicates of the same event but does not stop repeated legitimate-looking updates from flooding one recipient.
 - No arbitrary fixed monthly cap such as ten messages per customer. Apply event-aware limits and suspicious-pattern controls.
 - Invalid phone, no entitlement, no consent, exhausted quota and permanent provider errors are terminal/non-retryable.
 - Retry only transient technical failures, with capped attempts, exponential backoff, leases and idempotency.
@@ -186,7 +194,7 @@ An ambiguous provider timeout must not trigger a blind resend. Reconcile by prov
 
 ### Phase 2 — Channel-neutral domain model and tenant schema
 
-Schema and application-preference milestone completed and verified in PostgreSQL integration CI: `tenant-034-channel-neutral-communication-model.sql`, RLS postflight updates, seller-update event constraint coverage, and database-level idempotency uniqueness. `writeDryRunCommunication` now enforces the selected channel from `customer_communication_preferences`; the seller SMS settings API is a compatibility projection over that table; `writeAuthorizedCommunicationBestEffort` provides a channel-neutral entitlement/quota gate while the SMS-specific function remains a compatibility wrapper. Backend build/unit tests and the provisioning/deletion PostgreSQL integration test passed on commit `7baa08d7ea59a34689436671a97cdbceccab7bd5`. The seller UI still does not expose WhatsApp selection.
+Schema and application-preference milestone completed and verified in PostgreSQL integration CI: `tenant-034-channel-neutral-communication-model.sql`, RLS postflight updates, seller-update event constraint coverage, and database-level idempotency uniqueness. The legacy `writeDryRunCommunication` writer and SMS-only compatibility delivery wrapper have been removed from new event creation; all new events use `writeAuthorizedCommunicationBestEffort` and the channel-neutral preferences/quota gate. The seller SMS settings API remains a compatibility projection over the generic preferences table; this is a settings/API compatibility layer, not a second delivery path. Historical `dry_run` rows remain readable for audit/history, but no new code writes them and they are not queued or delivered. The seller UI still does not expose WhatsApp selection.
 - [x] Define a shared event contract and one selected channel per event; migration `tenant-034` adds `customer_communication_preferences` and prevents accidental dual-channel selection.
 - [x] Add tenant schema groundwork for idempotency keys, dispatch enqueue tracking, separate simulation/provider accounting and normalized status/error data (`tenant-034`); retry attempts/leases live only in the central queue.
 - [x] Preserve encrypted PII and tenant RLS/FORCE RLS; add the new preferences table to the tenant RLS postflight.
