@@ -1320,13 +1320,13 @@ test('platform account lifecycle and independent marketing consents', async () =
           'compact seller update should fit one Hebrew SMS segment for this fixture');
         assert.equal(Number(sellerUpdateOutbox.rows[0].simulation_units_consumed), 1);
 
-        const sellerCancel = await app.inject({
+        const sellerCancelNotificationResponse = await app.inject({
           method: 'PATCH',
           url: `/api/manage/${permanentToken}/appointments/${routeSimulationAppointment.id}`,
           headers: manageHeaders,
           payload: { status: 'cancelled' },
         });
-        assert.equal(sellerCancel.statusCode, 200, sellerCancel.body);
+        assert.equal(sellerCancelNotificationResponse.statusCode, 200, sellerCancelNotificationResponse.body);
         let sellerCancelStatus = '';
         for (let attempt = 0; attempt < 40; attempt++) {
           await runCommunicationWorker();
