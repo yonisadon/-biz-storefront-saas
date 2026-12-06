@@ -16,7 +16,7 @@ import { platformContentRoutes } from './routes/platformContent';
 import { brevoWebhookRoutes } from './routes/brevoWebhook';
 import { startMediaCleanupScheduler } from './mediaCleanup';
 import { startPushRecoveryScheduler } from './pushRecovery';
-import { startCommunicationRelayScheduler } from './communicationQueue';
+import { startCommunicationRelayScheduler, startCommunicationWorkerScheduler } from './communicationQueue';
 
 // Management tokens are secrets: keep them out of logs
 const redactUrl = (url: string) => url
@@ -105,6 +105,7 @@ if (require.main === module) {
       startMediaCleanupScheduler();
       startPushRecoveryScheduler();
       startCommunicationRelayScheduler();
+      startCommunicationWorkerScheduler();
     })
     .catch((err) => { console.error(err); process.exit(1); });
 }
