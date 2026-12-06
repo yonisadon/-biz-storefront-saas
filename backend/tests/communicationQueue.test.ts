@@ -122,6 +122,12 @@ test('communication retries only transient infrastructure errors with capped exp
   assert.equal(isRetryableCommunicationInfrastructureError({ code: 'ETIMEDOUT' }), true);
   assert.equal(isRetryableCommunicationInfrastructureError({ code: '40001' }), true);
   assert.equal(isRetryableCommunicationInfrastructureError({ code: '57P01' }), true);
+  assert.equal(isRetryableCommunicationInfrastructureError({ code: '57P02' }), true);
+  assert.equal(isRetryableCommunicationInfrastructureError({ code: '57P03' }), true);
+  assert.equal(isRetryableCommunicationInfrastructureError({ code: 'EAI_AGAIN' }), true);
+  assert.equal(isRetryableCommunicationInfrastructureError({ code: 'ENETUNREACH' }), true);
+  assert.equal(isRetryableCommunicationInfrastructureError({ code: '08000' }), true);
+  assert.equal(isRetryableCommunicationInfrastructureError({ code: '08003' }), true);
   assert.equal(isRetryableCommunicationInfrastructureError({ code: 'invalid_phone' }), false);
   assert.equal(isRetryableCommunicationInfrastructureError({ code: 'channel_not_entitled' }), false);
   assert.equal(isRetryableCommunicationInfrastructureError(new Error('unknown')), false);
