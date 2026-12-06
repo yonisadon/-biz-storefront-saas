@@ -408,6 +408,11 @@ test('platform account lifecycle and independent marketing consents', async () =
           'all supported appointment events must receive one channel selection');
         assert.equal(genericPreferences.rows[0].default_sms_selected, true,
           'existing seller behavior must migrate to SMS without changing defaults');
+        const legacySmsSettingsTable = await tenantDb.query(
+          "SELECT to_regclass('public.customer_sms_settings') AS legacy_table",
+        );
+        assert.equal(legacySmsSettingsTable.rows[0].legacy_table, null,
+          'the old SMS-only settings table must be dropped after preference migration');
 
         const businessUpdateEvent = await tenantDb.query(
           `INSERT INTO public.communication_outbox
