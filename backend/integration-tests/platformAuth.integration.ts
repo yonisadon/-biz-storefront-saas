@@ -712,6 +712,40 @@ test('platform account lifecycle and independent marketing consents', async () =
           [appointmentId],
         )).rows[0].n);
 
+        // Public booking must persist a personal management link even when SMS is not authorized.
+        await setSmsEntitlement(false);
+        const publicBookingDate = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000);
+        const publicBookingAt = publicBookingDate.toISOString().slice(0, 10) + 'T12:00';
+        const publicBooking = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/leads`,
+          payload: {
+            route: 'reserve', language: 'he', customer_phone: '0501234567',
+            items: [{ product_id: smsIndependenceService.rows[0].id, quantity: 1 }],
+            appointment_at: publicBookingAt, idempotency_key: randomUUID(),
+          },
+        });
+        assert.equal(publicBooking.statusCode, 201, publicBooking.body);
+        const publicBookingBody = publicBooking.json() as { customer_management_url?: string; sms_preview?: unknown };
+        assert.ok(publicBookingBody.customer_management_url, 'personal management link must be returned even without SMS entitlement');
+        assert.equal(publicBookingBody.sms_preview, undefined, 'no SMS preview is returned when the platform entitlement is disabled');
+        const publicManagementToken = new URL(publicBookingBody.customer_management_url!).pathname.split('/').pop();
+        assert.ok(publicManagementToken);
+        const publicManagementPage = await app.inject({
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${publicManagementToken}`,
+        });
+        assert.equal(publicManagementPage.statusCode, 200, publicManagementPage.body);
+        const publicBookingAppointment = await tenantDb.query(
+          "SELECT id FROM public.appointments WHERE idempotency_key = $1",
+          [JSON.parse(publicBooking.body).idempotency_key ?? null],
+        );
+        const publicBookingOutbox = await tenantDb.query(
+          "SELECT count(*)::int AS n FROM public.communication_outbox WHERE event_type = 'appointment_confirmation' AND channel = 'sms' AND created_at > now() - interval '2 minutes'",
+        );
+        assert.equal(Number(publicBookingOutbox.rows[0].n), 0,
+          'public booking without entitlement must not create an SMS Outbox row');
+
         // No entitlement: customer rescheduling and cancellation both succeed, with no SMS row.
         await setSmsEntitlement(false);
         const customerLifecycle = await createSmsIndependenceAppointment(35);
