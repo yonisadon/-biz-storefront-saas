@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { mcall } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
-type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; actual_units_used: number; remaining_units: number; preview_count: number; };
+type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; simulated_units_used: number; remaining_units: number; simulated_count: number; pending_count: number; preview_count: number; };
 
 type SmsSettings = {
   appointment_confirmation: boolean;
@@ -20,7 +20,7 @@ const VISIBLE_SMS_EVENTS = ['appointment_confirmation', 'appointment_updated', '
 const LABELS = {
   he: {
     title: 'הודעות SMS ללקוחות',
-    description: 'בחרו אילו הודעות תפעוליות יוכנו ללקוחות בעקבות פעילות ביומן. בשלב זה ההודעות נשמרות לתצוגה בלבד ולא נשלחות בפועל.',
+    description: 'בחרו אילו הודעות תפעוליות יוכנו ללקוחות בעקבות פעילות ביומן. כרגע כל הודעה עוברת סימולציה בלבד ואינה נשלחת ללקוח בפועל.',
     appointment_confirmation: 'אישור קביעת תור',
     appointment_reminder: 'תזכורת לתור',
     appointment_updated: 'עדכון או שינוי תור',
@@ -31,7 +31,7 @@ const LABELS = {
   },
   en: {
     title: 'Customer SMS messages',
-    description: 'Choose which operational appointment messages are prepared for customers. Messages are currently stored as previews only and are not sent.',
+    description: 'Choose which operational appointment messages are prepared for customers. Messages currently pass through simulation only and are not actually sent.',
     appointment_confirmation: 'Appointment confirmation',
     appointment_reminder: 'Appointment reminder',
     appointment_updated: 'Appointment update or change',
@@ -42,7 +42,7 @@ const LABELS = {
   },
   ru: {
     title: 'SMS-сообщения клиентам',
-    description: 'Выберите, какие служебные сообщения о записи будут готовиться для клиентов. Сейчас сообщения сохраняются только как предварительный просмотр и не отправляются.',
+    description: 'Выберите, какие служебные сообщения о записи будут готовиться для клиентов. Сейчас сообщения проходят только симуляцию и фактически не отправляются.',
     appointment_confirmation: 'Подтверждение записи',
     appointment_reminder: 'Напоминание о записи',
     appointment_updated: 'Изменение записи',
@@ -106,14 +106,14 @@ export default function SmsSettingsPanel({ token }: { token: string }) {
           <p className="mt-1 text-xs text-ink/60">{usage.period_start.slice(0, 10)} – {usage.period_end.slice(0, 10)} (UTC)</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'מכסה חודשית' : language === 'ru' ? 'Месячный лимит' : 'Monthly quota'}</span><strong>{usage.monthly_quota.toLocaleString()}</strong></div>
-            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'נוצל בפועל' : language === 'ru' ? 'Использовано' : 'Actually used'}</span><strong>{usage.actual_units_used.toLocaleString()}</strong></div>
+            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'נוצל בסימולציה' : language === 'ru' ? 'В симуляции' : 'Simulated usage'}</span><strong>{usage.simulated_units_used.toLocaleString()}</strong></div>
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יתרה' : language === 'ru' ? 'Остаток' : 'Remaining'}</span><strong>{usage.remaining_units.toLocaleString()}</strong></div>
-            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'תצוגות בלבד' : language === 'ru' ? 'Предпросмотры' : 'Previews only'}</span><strong>{usage.preview_count.toLocaleString()}</strong></div>
+            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'הודעות בסימולציה' : language === 'ru' ? 'Симулировано' : 'Simulated messages'}</span><strong>{usage.simulated_count.toLocaleString()}</strong></div>
           </div>
           <p className="mt-2 text-xs leading-5 text-ink/60">
-            {language === 'he' ? 'תצוגות אינן נשלחות ואינן צורכות מהמכסה.' : language === 'ru' ? 'Предпросмотры не отправляются и не расходуют лимит.' : 'Previews are not sent and do not use the quota.'}
+            {language === 'he' ? 'הודעות הסימולציה צורכות את המכסה המדומה, אך אינן נשלחות ללקוח ואינן מחויבות על ידי ספק.' : language === 'ru' ? 'Симуляции расходуют тестовый лимит, но не отправляются клиентам и не тарифицируются провайдером.' : 'Simulations consume the simulated quota, but are not sent to customers or billed by a provider.'}
           </p>
-          <p className="mt-1 text-xs text-ink/60">{language === 'he' ? 'ההודעות עדיין במצב Dry Run ואינן נשלחות לספק.' : language === 'ru' ? 'Сообщения пока находятся в режиме Dry Run и не отправляются провайдеру.' : 'Messages are still in Dry Run and are not sent to a provider.'}</p>
+          <p className="mt-1 text-xs text-ink/60">{language === 'he' ? (usage.pending_count ? 'הודעות שממתינות לעיבוד: ' + usage.pending_count : 'מצב סימולציה פעיל — אין חיבור לספק SMS.') : language === 'ru' ? (usage.pending_count ? 'Ожидают обработки: ' + usage.pending_count : 'Активен режим симуляции — SMS-провайдер не подключен.') : (usage.pending_count ? 'Messages waiting for processing: ' + usage.pending_count : 'Simulation mode is active — no SMS provider is connected.')}</p>
         </div>
       )}
       {!settings ? (
