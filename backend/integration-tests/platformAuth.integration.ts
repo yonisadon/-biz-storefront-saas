@@ -1343,6 +1343,32 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(sellerCancelStatus, 'simulated_sent',
           'seller cancellation must enqueue and simulate a cancellation notification');
 
+        const simulationQuota = await tenantDb.query(
+          `SELECT simulation_units_used FROM public.communication_quota_counters
+            WHERE tenant_id = $1 AND channel = 'sms'
+              AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
+          [provisioned.id],
+        );
+        const simulatedUnitsUsed = Number(simulationQuota.rows[0]?.simulation_units_used ?? 0);
+        assert.ok(simulatedUnitsUsed > 0 && simulatedUnitsUsed < 10);
+        const excessiveQuotaReduction = await app.inject({
+          method: 'POST',
+          url: `/api/admin/businesses/${provisioned.id}/communication-allowances`,
+          headers: adminHeaders,
+          payload: { channel: 'sms', action: 'subtract', quantity: 10 },
+        });
+        assert.equal(excessiveQuotaReduction.statusCode, 409);
+        assert.equal(excessiveQuotaReduction.json().error, 'allowance_below_consumption',
+          'Admin must not reduce the monthly quota below simulated units already consumed');
+        const exactQuotaReduction = await app.inject({
+          method: 'POST',
+          url: `/api/admin/businesses/${provisioned.id}/communication-allowances`,
+          headers: adminHeaders,
+          payload: { channel: 'sms', action: 'subtract', quantity: 10 - simulatedUnitsUsed },
+        });
+        assert.equal(exactQuotaReduction.statusCode, 201, exactQuotaReduction.body,
+          'Admin may reduce the quota to exactly the units already consumed');
+
         await pool.query(
           `UPDATE public.platform_communication_plan_limits
               SET enabled = $2, monthly_limit = $3, updated_at = now()
