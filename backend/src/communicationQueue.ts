@@ -190,8 +190,8 @@ export async function claimCommunicationDispatchJobs(
   workerId: string,
   leaseSeconds = 30,
 ): Promise<CommunicationDispatchJob[]> {
-  const { connectRegistryWithRetry } = await import('./db');
-  const client = await connectRegistryWithRetry();
+  const { connectRegistryReadyWithRetry } = await import('./db');
+  const client = await connectRegistryReadyWithRetry();
   try {
     return await claimCommunicationDispatchJobsWithClient(client, limit, workerId, leaseSeconds);
   } finally {
@@ -260,8 +260,8 @@ export type CommunicationRelayResult = {
 };
 
 export async function runCommunicationRelay(): Promise<CommunicationRelayResult> {
-  const { connectRegistryWithRetry, queryRegistryWithRetry } = await import('./db');
-  const lockClient = await connectRegistryWithRetry();
+  const { connectRegistryReadyWithRetry, queryRegistryWithRetry } = await import('./db');
+  const lockClient = await connectRegistryReadyWithRetry();
   let lockAcquired = false;
   let tenantsChecked = 0;
   let messagesRelayed = 0;
