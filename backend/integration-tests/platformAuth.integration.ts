@@ -1403,6 +1403,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(deleteAppointment.statusCode, 204, deleteAppointment.body);
         let deleteCancellationStatus = '';
+        let deleteCancellationIdempotencyKey = '';
+        let deleteCancellationAppointmentId: string | null | undefined;
         for (let attempt = 0; attempt < 40; attempt++) {
           await runCommunicationWorker();
           const state = await tenantDb.query(
@@ -1412,11 +1414,18 @@ test('platform account lifecycle and independent marketing consents', async () =
             [deleteRequestedAt],
           );
           deleteCancellationStatus = state.rows[0]?.status ?? '';
+          deleteCancellationIdempotencyKey = state.rows[0]?.idempotency_key ?? '';
+          deleteCancellationAppointmentId = state.rows[0]?.appointment_id;
           if (deleteCancellationStatus === 'simulated_sent' || deleteCancellationStatus === 'blocked' || deleteCancellationStatus === 'failed') break;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
         assert.equal(deleteCancellationStatus, 'simulated_sent',
           'deleting a reserved seller appointment must queue a cancellation notification');
+        assert.equal(deleteCancellationIdempotencyKey,
+          `appointment:${deleteAppointmentId}:appointment_cancelled:deleted`,
+          'delete cancellation must retain its deterministic event key after the appointment row is removed');
+        assert.equal(deleteCancellationAppointmentId, null,
+          'the outbox must retain the message while releasing its foreign key to the deleted appointment');
 
         await pool.query(
           `UPDATE public.platform_communication_plan_limits
