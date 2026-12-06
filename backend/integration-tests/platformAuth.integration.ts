@@ -440,17 +440,19 @@ test('platform account lifecycle and independent marketing consents', async () =
 
         await tenantDb.query(
           `INSERT INTO public.communication_outbox
-             (tenant_id, event_type, channel, language, message_text, status, delivery_mode, quota_units, idempotency_key)
+             (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit,
+              status, delivery_mode, quota_units, idempotency_key)
            VALUES ($1, 'appointment_confirmation', 'sms', 'he', 'idempotency integration message',
-                   'pending_dispatch', 'simulation', 1, 'ci-communication-event-key')`,
+                   'GSM-7', 1, true, 'pending_dispatch', 'simulation', 1, 'ci-communication-event-key')`,
           [provisioned.id],
         );
         await assert.rejects(
           tenantDb.query(
             `INSERT INTO public.communication_outbox
-               (tenant_id, event_type, channel, language, message_text, status, delivery_mode, quota_units, idempotency_key)
+               (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit,
+                status, delivery_mode, quota_units, idempotency_key)
              VALUES ($1, 'appointment_confirmation', 'sms', 'he', 'duplicate integration message',
-                     'pending_dispatch', 'simulation', 1, 'ci-communication-event-key')`,
+                     'GSM-7', 1, true, 'pending_dispatch', 'simulation', 1, 'ci-communication-event-key')`,
             [provisioned.id],
           ),
           (error: { code?: string }) => error.code === '23505',
