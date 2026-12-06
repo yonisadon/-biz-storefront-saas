@@ -148,7 +148,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const customerLanguage = ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he';
         // The personal appointment link exists independently of SMS eligibility.
         const access = createCustomerAppointmentAccessToken();
-        const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
+        const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
         await db.query(
           `INSERT INTO customer_appointment_access (tenant_id, appointment_id, token_hash, language, expires_at)
            SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
