@@ -158,7 +158,12 @@ export async function writeAuthorizedCommunicationBestEffort(
   input: CommunicationInput,
 ): Promise<boolean> {
   const savepoint = 'btime_communication_simulation';
-  await db.query('SAVEPOINT ' + savepoint);
+  try {
+    await db.query('SAVEPOINT ' + savepoint);
+  } catch (error) {
+    console.warn('Optional communication simulation savepoint could not be created; the business operation was preserved.', error instanceof Error ? error.message : 'unknown error');
+    return false;
+  }
   try {
     const monthlyQuota = await resolveMonthlyQuota(tenantId, input.channel);
     if (monthlyQuota === null) {
@@ -169,9 +174,9 @@ export async function writeAuthorizedCommunicationBestEffort(
     await db.query('RELEASE SAVEPOINT ' + savepoint);
     return saved;
   } catch (error) {
-    await db.query('ROLLBACK TO SAVEPOINT ' + savepoint);
-    await db.query('RELEASE SAVEPOINT ' + savepoint);
-    console.warn('Optional communication simulation could not be persisted; the business operation was preserved.', error);
+    await db.query('ROLLBACK TO SAVEPOINT ' + savepoint).catch(() => {});
+    await db.query('RELEASE SAVEPOINT ' + savepoint).catch(() => {});
+    console.warn('Optional communication simulation could not be persisted; the business operation was preserved.', error instanceof Error ? error.message : 'unknown error');
     return false;
   }
 }
