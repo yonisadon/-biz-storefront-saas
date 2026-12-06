@@ -61,7 +61,7 @@ test('simulation encrypts SMS data, records pending dispatch and reserves exact 
   assert.equal(calls[1].values[8], 1);
   assert.equal(calls[1].values[10], smsInput().idempotencyKey);
   assert.equal(calls[1].values[11], 1);
-  assert.match(calls[2].sql, /simulation_units_used = communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used/);
+  assert.ok(calls[2].sql.includes('simulation_units_used = communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used'));
   assert.match(calls[2].sql, /<= \$3/);
   assert.deepEqual(calls[2].values, ['sms', 1, 10]);
   assert.match(calls[3].sql, /SET simulation_units_consumed = \$1/);
