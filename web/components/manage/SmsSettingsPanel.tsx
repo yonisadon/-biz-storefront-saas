@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { mcall } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
-type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; simulated_units_used: number; remaining_units: number; simulated_count: number; pending_count: number; preview_count: number; };
+type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; simulated_units_used: number; remaining_units: number; simulated_count: number; pending_count: number; blocked_count: number; };
 
 type SmsSettings = {
   appointment_confirmation: boolean;
@@ -109,6 +109,7 @@ export default function SmsSettingsPanel({ token }: { token: string }) {
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'נוצל בסימולציה' : language === 'ru' ? 'В симуляции' : 'Simulated usage'}</span><strong>{usage.simulated_units_used.toLocaleString()}</strong></div>
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יתרה' : language === 'ru' ? 'Остаток' : 'Remaining'}</span><strong>{usage.remaining_units.toLocaleString()}</strong></div>
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'הודעות בסימולציה' : language === 'ru' ? 'Симулировано' : 'Simulated messages'}</span><strong>{usage.simulated_count.toLocaleString()}</strong></div>
+            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'נחסמו או נכשלו' : language === 'ru' ? 'Заблокировано или ошибка' : 'Blocked or failed'}</span><strong>{usage.blocked_count.toLocaleString()}</strong></div>
           </div>
           <p className="mt-2 text-xs leading-5 text-ink/60">
             {language === 'he' ? 'הודעות הסימולציה צורכות את המכסה המדומה, אך אינן נשלחות ללקוח ואינן מחויבות על ידי ספק.' : language === 'ru' ? 'Симуляции расходуют тестовый лимит, но не отправляются клиентам и не тарифицируются провайдером.' : 'Simulations consume the simulated quota, but are not sent to customers or billed by a provider.'}
