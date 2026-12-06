@@ -480,13 +480,14 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(quotaSecurity.rows[0].relforcerowsecurity, true,
           'simulation quota counters must retain forced tenant RLS');
 
+        const provisionedTenantId = provisioned.id;
         const quotaPool = new Pool({ connectionString: tenantDatabaseUrl.toString(), max: 2 });
         try {
           const reserveOneUnit = async () => {
             const client = await quotaPool.connect();
             try {
               await client.query('BEGIN');
-              await client.query("SELECT set_config('app.current_tenant', $1, true)", [provisioned.id]);
+              await client.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
               const reserved = await client.query(
                 `INSERT INTO public.communication_quota_counters
                    (tenant_id, channel, period_start, simulation_units_used)
@@ -513,12 +514,12 @@ test('platform account lifecycle and independent marketing consents', async () =
             `SELECT simulation_units_used FROM public.communication_quota_counters
               WHERE tenant_id = $1 AND channel = 'sms'
                 AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
-            [provisioned.id],
+            [provisionedTenantId],
           );
           assert.equal(Number(used.rows[0]?.simulation_units_used ?? 0), 1);
         } finally {
           await quotaPool.end();
-          await tenantDb.query('DELETE FROM public.communication_quota_counters WHERE tenant_id = $1', [provisioned.id]);
+          await tenantDb.query('DELETE FROM public.communication_quota_counters WHERE tenant_id = $1', [provisionedTenantId]);
         }
 
         const channelColumns = await tenantDb.query(
