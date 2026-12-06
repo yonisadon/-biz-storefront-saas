@@ -304,7 +304,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const customerLanguage = entry.customer_language ?? 'he';
         // A scheduled appointment always gets its own management link; SMS is optional.
         const access = createCustomerAppointmentAccessToken();
-        const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/t/${business.slug}/${access.token}`;
+        const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${business.slug}/${access.token}`;
         await db.query(
           `INSERT INTO customer_appointment_access
              (tenant_id, appointment_id, token_hash, language, expires_at)
