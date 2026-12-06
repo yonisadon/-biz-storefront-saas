@@ -17,7 +17,7 @@ import { publicWaitlistRoutes } from './waitlist';
 import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { isSmsChannelEnabled, writeDryRunCommunication, writeDryRunCommunicationBestEffort } from '../communicationOutbox';
+import { writeAuthorizedSmsCommunicationBestEffort } from '../communicationOutbox';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -653,11 +653,29 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                     [duplicateAppointment.id],
                   )).rows[0]
                 : null;
+              let duplicateManagementUrl: string | null = duplicateSms
+                ? decryptCommunicationPii(req.tenantId, 'management_url', duplicateSms.management_url)
+                : null;
+              if (duplicateAppointment?.status === 'reserved' && !duplicateManagementUrl) {
+                const access = createCustomerAppointmentAccessToken();
+                duplicateManagementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
+                await db.query(
+                  `INSERT INTO customer_appointment_access
+                     (tenant_id, appointment_id, token_hash, language, expires_at)
+                   SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days'
+                     FROM appointments WHERE id = $1
+                   ON CONFLICT (tenant_id, appointment_id) DO UPDATE
+                     SET token_hash = EXCLUDED.token_hash, language = EXCLUDED.language,
+                         expires_at = EXCLUDED.expires_at, revoked_at = NULL`,
+                  [duplicateAppointment.id, access.tokenHash, body.language],
+                );
+              }
               return {
                 lead_id: existing.id, route: body.route, status: existing.status,
                 ...(duplicatePushToken ? { push_capability_token: duplicatePushToken } : {}),
+                ...(duplicateManagementUrl ? { customer_management_url: duplicateManagementUrl } : {}),
                 ...(duplicateSms ? { sms_preview: {
-                  message: decryptCommunicationPii(req.tenantId, 'message_text', duplicateSms.message_text), management_url: decryptCommunicationPii(req.tenantId, 'management_url', duplicateSms.management_url),
+                  message: decryptCommunicationPii(req.tenantId, 'message_text', duplicateSms.message_text), management_url: duplicateManagementUrl,
                   encoding: duplicateSms.encoding, billable_units: Number(duplicateSms.billable_units),
                   fits_single_unit: duplicateSms.fits_single_unit === true,
                 } } : {}),
@@ -744,6 +762,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           let pushCapabilityToken: string | null = null;
           let pushEventId: string | null = null;
           let smsPreview: Record<string, unknown> | null = existingSmsPreview;
+          let customerManagementUrl: string | null = typeof existingSmsPreview?.management_url === 'string' ? existingSmsPreview.management_url : null;
           if (appointmentId) {
             pushCapabilityToken = await issuePushCapability(db, req.tenantId, 'appointment', appointmentId);
             if (appointmentCreated) {
@@ -755,38 +774,10 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 payload: { title: 'BTime', body: 'נקבע תור חדש', url: '/account' },
               });
 
-              const smsEntitled = await isSmsChannelEnabled(req.tenantId);
-              let smsPreferenceEnabled = false;
-              if (smsEntitled) {
-                try {
-                  const smsPreference = await db.query(
-                    "SELECT appointment_confirmation FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()",
-                  );
-                  smsPreferenceEnabled = smsPreference.rows[0]?.appointment_confirmation !== false;
-                } catch {
-                  // A missing tenant migration must not prevent a customer booking.
-                  smsPreferenceEnabled = false;
-                }
-              }
-              if (smsPreferenceEnabled && body.customer_phone) {
-                await db.query('SAVEPOINT btime_customer_sms_confirmation');
-                try {
-              // Dry-run only: persist the exact confirmation SMS and a one-time
-              // customer capability. No provider adapter or network send is called.
+              // The personal management link is part of the appointment, not the SMS channel.
+              // Create it for every new customer booking, even when SMS is disabled or unavailable.
               const access = createCustomerAppointmentAccessToken();
-              const managementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
-              const appointmentDate = new Date(body.appointment_at!.slice(0, 10) + 'T12:00:00Z');
-              const smsLocale = body.language === 'he' ? 'he-IL' : body.language === 'ru' ? 'ru-RU' : 'en-GB';
-              const datePart = new Intl.DateTimeFormat(smsLocale, { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(appointmentDate);
-              const sms = buildAppointmentSms('appointment_confirmation', {
-                language: body.language,
-                businessName: biz.name,
-                customerName: body.customer_name,
-                serviceName: found.map((item) => { const quantity = qty.get(item.id) ?? 1; return quantity > 1 ? `${quantity} ${item.name}` : item.name; }).join(', '),
-                localDate: datePart,
-                localTime: body.appointment_at!.slice(11, 16),
-                managementUrl,
-              });
+              customerManagementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
               await db.query(
                 `INSERT INTO customer_appointment_access
                    (tenant_id, appointment_id, token_hash, language, expires_at)
@@ -797,29 +788,60 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                        expires_at = EXCLUDED.expires_at, revoked_at = NULL`,
                 [appointmentId, access.tokenHash, body.language],
               );
-              await writeDryRunCommunication(db, req.tenantId, {
-                channel: 'sms', appointmentId, eventType: 'appointment_confirmation',
-                language: body.language, recipientPhone: body.customer_phone!,
-                messageText: sms.text, managementUrl, smsLength: sms.length,
-              });
-smsPreview = {
-                message: sms.text, management_url: managementUrl,
-                encoding: sms.length.encoding, billable_units: sms.length.units,
-                fits_single_unit: sms.length.fitsSingleUnit, omitted_fields: sms.omitted,
+            }
+            if (!customerManagementUrl && !existingSmsPreview) {
+              // An idempotent retry after a booking with SMS disabled can still
+              // receive a fresh personal link without creating any SMS record.
+              const access = createCustomerAppointmentAccessToken();
+              customerManagementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
+              await db.query(
+                `INSERT INTO customer_appointment_access
+                   (tenant_id, appointment_id, token_hash, language, expires_at)
+                 SELECT app.current_tenant_id(), $1, $2, $3, a.end_at + interval '90 days'
+                   FROM appointments a WHERE a.id = $1
+                 ON CONFLICT (tenant_id, appointment_id) DO UPDATE
+                   SET token_hash = EXCLUDED.token_hash, language = EXCLUDED.language,
+                       expires_at = EXCLUDED.expires_at, revoked_at = NULL`,
+                [appointmentId, access.tokenHash, body.language],
+              );
+            }
+            if (body.customer_phone) {
+              let smsPreferenceEnabled = false;
+              try {
+                const smsPreference = await db.query(
+                  "SELECT appointment_confirmation FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()",
+                );
+                smsPreferenceEnabled = smsPreference.rows[0]?.appointment_confirmation !== false;
+              } catch {
+                // Missing tenant preferences must not prevent the booking or its personal link.
+              }
+              if (smsPreferenceEnabled) {
+                const appointmentDate = new Date(body.appointment_at!.slice(0, 10) + 'T12:00:00Z');
+                const smsLocale = body.language === 'he' ? 'he-IL' : body.language === 'ru' ? 'ru-RU' : 'en-GB';
+                const datePart = new Intl.DateTimeFormat(smsLocale, { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(appointmentDate);
+                const sms = buildAppointmentSms('appointment_confirmation', {
+                  language: body.language, businessName: biz.name, customerName: body.customer_name,
+                  serviceName: found.map((item) => { const quantity = qty.get(item.id) ?? 1; return quantity > 1 ? `${quantity} ${item.name}` : item.name; }).join(', '),
+                  localDate: datePart, localTime: body.appointment_at!.slice(11, 16),
+                  managementUrl: customerManagementUrl!,
+                });
+                const saved = await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+                  channel: 'sms', appointmentId, eventType: 'appointment_confirmation',
+                  language: body.language, recipientPhone: body.customer_phone,
+                  messageText: sms.text, managementUrl: customerManagementUrl, smsLength: sms.length,
+                });
+                if (saved) smsPreview = {
+                  message: sms.text, management_url: customerManagementUrl,
+                  encoding: sms.length.encoding, billable_units: sms.length.units,
+                  fits_single_unit: sms.length.fitsSingleUnit, omitted_fields: sms.omitted,
                 };
-                await db.query('RELEASE SAVEPOINT btime_customer_sms_confirmation');
-                } catch (error) {
-                  await db.query('ROLLBACK TO SAVEPOINT btime_customer_sms_confirmation');
-                  await db.query('RELEASE SAVEPOINT btime_customer_sms_confirmation');
-                  req.log.warn({ err: error }, 'Optional customer SMS preview could not be prepared; booking was preserved');
-                }
               }
             }
           }
-
           const out: Record<string, unknown> = {
             ...(pushCapabilityToken ? { push_capability_token: pushCapabilityToken } : {}),
             ...(smsPreview ? { sms_preview: smsPreview } : {}),
+            ...(customerManagementUrl ? { customer_management_url: customerManagementUrl } : {}),
             ...(pushEventId ? { push_event_id: pushEventId } : {}),
             ...(leadId ? { lead_id: leadId, status } : {}),
             route: body.route,
@@ -1027,8 +1049,8 @@ smsPreview = {
           localDate: date, localTime: input.start_at.slice(11, 16),
         });
         const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
-        if (phone && await isSmsChannelEnabled(req.tenantId)) {
-          await writeDryRunCommunicationBestEffort(db, req.tenantId, {
+        if (phone) {
+          await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: current.id, eventType: 'appointment_updated',
               language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
             });

@@ -654,6 +654,297 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(disableConfirmationSms.json().settings.appointment_cancelled, true,
           'changing one SMS event preference must not change the other events');
 
+        // Give the disposable integration business deterministic opening hours so
+        // the reschedule endpoint validates real, bookable wall-clock times.
+        await tenantDb.query(
+          `UPDATE public.businesses
+              SET config = COALESCE(config, '{}'::jsonb) || $2::jsonb
+            WHERE id = $1`,
+          [provisioned!.id, JSON.stringify({
+            opening_hours: {
+              days: Object.fromEntries(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+                .map((day) => [day, [{ open: '09:00', close: '18:00' }]])),
+            },
+          })],
+        );
+        // SMS is an optional side effect: appointment lifecycle actions must remain
+        // available when the platform entitlement is disabled or the monthly quota is zero.
+        const smsIndependenceService = await tenantDb.query(
+          `INSERT INTO public.products
+             (tenant_id, kind, name, requires_appointment, booking_mode, appointment_duration_minutes, is_active)
+           VALUES ($1, 'service', 'SMS independence integration service', true, 'free_datetime', 30, true)
+           RETURNING id`,
+          [provisioned!.id],
+        );
+        const createSmsIndependenceAppointment = async (daysAhead: number) => {
+          const startAt = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+          const endAt = new Date(startAt.getTime() + 30 * 60 * 1000);
+          const token = randomBytes(12).toString('base64url');
+          const appointment = await tenantDb.query(
+            `INSERT INTO public.appointments
+               (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted,
+                customer_language, start_at, end_at, source, status)
+             VALUES ($1, $2, 'SMS independence integration service', NULL, $3, 'he', $4, $5, 'website', 'reserved')
+             RETURNING id`,
+            [provisioned!.id, smsIndependenceService.rows[0].id,
+              encryptCustomerPii(provisioned!.id, 'appointments', 'customer_phone', '+972501234567'),
+              startAt, endAt],
+          );
+          const tokenHash = createHash('sha256').update(token, 'utf8').digest('hex');
+          await tenantDb.query(
+            `INSERT INTO public.customer_appointment_access
+               (tenant_id, appointment_id, token_hash, language, expires_at)
+             VALUES ($1, $2, $3, 'he', $4)`,
+            [provisioned!.id, appointment.rows[0].id, tokenHash, endAt],
+          );
+          return { id: appointment.rows[0].id as string, token, startAt };
+        };
+        const setSmsEntitlement = async (enabled: boolean) => {
+          await pool.query(
+            `INSERT INTO public.platform_channel_entitlements (tenant_id, channel, enabled)
+             VALUES ($1, 'sms', $2)
+             ON CONFLICT (tenant_id, channel) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()`,
+            [provisioned!.id, enabled],
+          );
+        };
+        const smsOutboxCount = async (appointmentId: string) => Number((await tenantDb.query(
+          "SELECT count(*)::int AS n FROM public.communication_outbox WHERE appointment_id = $1 AND channel = 'sms'",
+          [appointmentId],
+        )).rows[0].n);
+
+        // Public booking must reject a missing or malformed Israeli phone before creating an appointment.
+        for (const invalidPhone of [undefined, '12345']) {
+          const invalidBookingKey = randomUUID();
+          const invalidBookingResponse: Awaited<ReturnType<typeof app.inject>> = await app.inject({
+            method: 'POST',
+            url: `/api/biz/${provisioned.slug}/leads`,
+            payload: {
+              route: 'reserve', language: 'he', customer_phone: invalidPhone,
+              items: [{ product_id: smsIndependenceService.rows[0].id, quantity: 1 }],
+              appointment_at: new Date(Date.now() + 59 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00',
+              idempotency_key: invalidBookingKey,
+            },
+          });
+          assert.equal(invalidBookingResponse.statusCode, 400, invalidBookingResponse.body);
+          const rejectedAppointment = await tenantDb.query(
+            'SELECT 1 FROM public.appointments WHERE idempotency_key = $1', [invalidBookingKey],
+          );
+          assert.equal(rejectedAppointment.rowCount, 0,
+            'a public appointment with a missing or malformed Israeli phone must not be created');
+        }
+
+        // Availability must exclude an already-reserved slot, and rescheduling into
+        // that slot must return the specific slot_taken conflict.
+        const occupiedDate = new Date(Date.now() + 62 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const occupiedSlot = occupiedDate + 'T12:00';
+        const businessTimezone = 'Asia/Jerusalem';
+        await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted,
+              customer_language, start_at, end_at, source, status)
+           VALUES ($1, $2, 'Occupied slot integration service', NULL, $3, 'he',
+                   ($4::timestamp AT TIME ZONE $5),
+                   (($4::timestamp AT TIME ZONE $5) + interval '30 minutes'), 'website', 'reserved')`,
+          [provisioned!.id, smsIndependenceService.rows[0].id,
+            encryptCustomerPii(provisioned!.id, 'appointments', 'customer_phone', '+972501234567'),
+            occupiedSlot, businessTimezone],
+        );
+        const availabilityItems = `${smsIndependenceService.rows[0].id}:1`;
+        const dailyAvailability = await app.inject({
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/availability?date=${occupiedDate}&items=${availabilityItems}`,
+        });
+        assert.equal(dailyAvailability.statusCode, 200, dailyAvailability.body);
+        assert.ok(!dailyAvailability.json().slots.includes('12:00'),
+          'daily availability must not offer a slot occupied by another reserved appointment');
+        const rescheduleIntoOccupiedSlot = await createSmsIndependenceAppointment(63);
+        const occupiedSlotUpdate = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${rescheduleIntoOccupiedSlot.token}/update`,
+          payload: { start_at: occupiedSlot },
+        });
+        assert.equal(occupiedSlotUpdate.statusCode, 409, occupiedSlotUpdate.body);
+        assert.equal(occupiedSlotUpdate.json().error, 'slot_taken');
+
+        // Public booking must persist a personal management link even when SMS is not authorized.
+        await setSmsEntitlement(false);
+        const publicBookingDate = new Date(Date.now() + 70 * 24 * 60 * 60 * 1000);
+        const publicBookingAt = publicBookingDate.toISOString().slice(0, 10) + 'T12:00';
+        const publicBooking = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/leads`,
+          payload: {
+            route: 'reserve', language: 'he', customer_phone: '0501234567',
+            items: [{ product_id: smsIndependenceService.rows[0].id, quantity: 1 }],
+            appointment_at: publicBookingAt, idempotency_key: randomUUID(),
+          },
+        });
+        assert.equal(publicBooking.statusCode, 201, publicBooking.body);
+        const publicBookingBody = publicBooking.json() as { customer_management_url?: string; sms_preview?: unknown };
+        assert.ok(publicBookingBody.customer_management_url, 'personal management link must be returned even without SMS entitlement');
+        assert.equal(publicBookingBody.sms_preview, undefined, 'no SMS preview is returned when the platform entitlement is disabled');
+        const publicManagementToken = new URL(publicBookingBody.customer_management_url!).pathname.split('/').pop();
+        assert.ok(publicManagementToken);
+        const publicManagementPage = await app.inject({
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${publicManagementToken}`,
+        });
+        assert.equal(publicManagementPage.statusCode, 200, publicManagementPage.body);
+        const publicRescheduleAt = new Date(Date.now() + 71 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const publicReschedule = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${publicManagementToken}/update`,
+          payload: { start_at: publicRescheduleAt },
+        });
+        assert.equal(publicReschedule.statusCode, 200, publicReschedule.body);
+        const publicManagementAfterUpdate = await app.inject({
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${publicManagementToken}`,
+        });
+        assert.equal(publicManagementAfterUpdate.statusCode, 200,
+          'the same personal link must remain active after rescheduling without SMS: ' + publicManagementAfterUpdate.body);
+        const publicAccess = await tenantDb.query(
+          'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
+          [createHash('sha256').update(publicManagementToken!, 'utf8').digest('hex')],
+        );
+        assert.equal(publicAccess.rowCount, 1, 'personal link token must be stored independently of SMS');
+        const publicBookingOutbox = await tenantDb.query(
+          "SELECT count(*)::int AS n FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' AND channel = 'sms'",
+          [publicAccess.rows[0].appointment_id],
+        );
+        assert.equal(Number(publicBookingOutbox.rows[0].n), 0,
+          'public booking without entitlement must not create an SMS Outbox row');
+
+        // Seller-created appointments also get a personal link even when SMS is disabled.
+        const manualBookingAt = new Date(Date.now() + 65 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const manualBooking = await app.inject({
+          method: 'POST',
+          url: `/api/manage/${permanentToken}/appointments`,
+          headers: manageHeaders,
+          payload: {
+            service_id: smsIndependenceService.rows[0].id,
+            customer_phone: '0501234567',
+            start_at: manualBookingAt,
+          },
+        });
+        assert.equal(manualBooking.statusCode, 201, manualBooking.body);
+        const manualBookingBody = manualBooking.json() as { id: string; customer_management_url?: string };
+        assert.ok(manualBookingBody.customer_management_url,
+          'seller-created appointment must return a management link independently of SMS');
+        const manualManagementToken = new URL(manualBookingBody.customer_management_url!).pathname.split('/').pop();
+        const manualAccess = await tenantDb.query(
+          'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
+          [createHash('sha256').update(manualManagementToken!, 'utf8').digest('hex')],
+        );
+        assert.equal(manualAccess.rowCount, 1);
+        assert.equal(await smsOutboxCount(manualBookingBody.id), 0,
+          'seller-created appointment without SMS entitlement must not create an SMS Outbox row');
+
+        // No entitlement: customer rescheduling and cancellation both succeed, with no SMS row.
+        await setSmsEntitlement(false);
+        const customerLifecycle = await createSmsIndependenceAppointment(35);
+        const customerRescheduleAt = new Date(Date.now() + 36 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const customerReschedule = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${customerLifecycle.token}/update`,
+          payload: { start_at: customerRescheduleAt },
+        });
+        assert.equal(customerReschedule.statusCode, 200, customerReschedule.body);
+        assert.equal(await smsOutboxCount(customerLifecycle.id), 0,
+          'customer rescheduling must not require an SMS entitlement or create an SMS preview');
+        const customerCancel = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${customerLifecycle.token}/cancel`,
+        });
+        assert.equal(customerCancel.statusCode, 200, customerCancel.body);
+        const customerLifecycleStatus = await tenantDb.query(
+          'SELECT status FROM public.appointments WHERE id = $1', [customerLifecycle.id],
+        );
+        assert.equal(customerLifecycleStatus.rows[0].status, 'cancelled');
+        assert.equal(await smsOutboxCount(customerLifecycle.id), 0,
+          'customer cancellation must not require an SMS entitlement or create an SMS preview');
+
+        // Entitlement on but no plan quota/add-on: rescheduling must still succeed silently.
+        await setSmsEntitlement(true);
+        const zeroQuotaLifecycle = await createSmsIndependenceAppointment(40);
+        const zeroQuotaRescheduleAt = new Date(Date.now() + 41 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:00';
+        const zeroQuotaReschedule = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${zeroQuotaLifecycle.token}/update`,
+          payload: { start_at: zeroQuotaRescheduleAt },
+        });
+        assert.equal(zeroQuotaReschedule.statusCode, 200, zeroQuotaReschedule.body);
+        assert.equal(await smsOutboxCount(zeroQuotaLifecycle.id), 0,
+          'zero monthly SMS quota must not prevent customer rescheduling or create an SMS preview');
+
+        // A seller may disable only the update event even when platform entitlement and quota exist.
+        const smsPlan = await pool.query(
+          'SELECT plan_code FROM public.platform_subscriptions WHERE tenant_id = $1',
+          [provisioned!.id],
+        );
+        await pool.query(
+          `UPDATE public.platform_communication_plan_limits
+              SET enabled = true, monthly_limit = 100, updated_at = now()
+            WHERE plan_code = $1 AND channel = 'sms'`,
+          [smsPlan.rows[0].plan_code],
+        );
+        await setSmsEntitlement(true);
+        await tenantDb.query(
+          'UPDATE public.customer_sms_settings SET appointment_updated = false WHERE tenant_id = app.current_tenant_id()',
+        );
+        const sellerPreferenceLifecycle = await createSmsIndependenceAppointment(43);
+        const sellerPreferenceRescheduleAt = new Date(Date.now() + 44 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:30';
+        const sellerPreferenceReschedule = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${sellerPreferenceLifecycle.id}`,
+          headers: manageHeaders,
+          payload: { start_at: sellerPreferenceRescheduleAt },
+        });
+        assert.equal(sellerPreferenceReschedule.statusCode, 200, sellerPreferenceReschedule.body);
+        assert.equal(await smsOutboxCount(sellerPreferenceLifecycle.id), 0,
+          'a disabled seller SMS event preference must not create an Outbox row even with platform quota available');
+        await tenantDb.query(
+          'UPDATE public.customer_sms_settings SET appointment_updated = true WHERE tenant_id = app.current_tenant_id()',
+        );
+
+        // Seller update and cancellation also remain available without SMS entitlement.
+        await setSmsEntitlement(false);
+        const sellerLifecycle = await createSmsIndependenceAppointment(45);
+        const sellerRescheduleAt = new Date(Date.now() + 46 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T14:00';
+        const sellerReschedule = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${sellerLifecycle.id}`,
+          headers: manageHeaders,
+          payload: { start_at: sellerRescheduleAt },
+        });
+        assert.equal(sellerReschedule.statusCode, 200, sellerReschedule.body);
+        const sellerCancel = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${sellerLifecycle.id}`,
+          headers: manageHeaders,
+          payload: { status: 'cancelled' },
+        });
+        assert.equal(sellerCancel.statusCode, 200, sellerCancel.body);
+        assert.equal(await smsOutboxCount(sellerLifecycle.id), 0,
+          'seller update and cancellation must not require an SMS entitlement or create SMS previews');
+
+        // Deleting from the seller calendar must obey the same optional-channel rule.
+        const sellerDeleteLifecycle = await createSmsIndependenceAppointment(50);
+        const cancellationSmsBeforeDelete = Number((await tenantDb.query(
+          "SELECT count(*)::int AS n FROM public.communication_outbox WHERE channel = 'sms' AND event_type = 'appointment_cancelled'",
+        )).rows[0].n);
+        const sellerDelete = await app.inject({
+          method: 'DELETE',
+          url: `/api/manage/${permanentToken}/appointments/${sellerDeleteLifecycle.id}`,
+          headers: manageHeaders,
+        });
+        assert.equal(sellerDelete.statusCode, 204, sellerDelete.body);
+        const cancellationSmsAfterDelete = Number((await tenantDb.query(
+          "SELECT count(*)::int AS n FROM public.communication_outbox WHERE channel = 'sms' AND event_type = 'appointment_cancelled'",
+        )).rows[0].n);
+        assert.equal(cancellationSmsAfterDelete, cancellationSmsBeforeDelete,
+          'seller deletion must not create an SMS preview when the platform entitlement is disabled');
+
         const appointmentBeforeLeadDeletion = await tenantDb.query(
           'SELECT lead_id FROM public.appointments WHERE id = $1', [customerAppointment.rows[0].id],
         );

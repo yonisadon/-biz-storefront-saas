@@ -23,7 +23,7 @@ const copy = {
     title: 'פרטי התור שלך', service: 'שירות', current: 'מועד התור', change: 'שינוי מועד התור', endedStatus: 'התור הסתיים', newBooking: 'לקביעת תור חדש',
     cancel: 'ביטול התור', confirmCancel: 'האם לבטל את התור? לאחר הביטול לא ניתן יהיה לשנות אותו.', confirmCancelAction: 'כן, לבטל את התור', keepAppointment: 'להשאיר את התור', cancelling: 'מבטל את התור…', saving: 'שומר את המועד…', loading: 'טוען את פרטי התור…', unavailable: 'לא ניתן להציג את התור. ייתכן שהוא בוטל או שאינו זמין יותר.',
     updated: 'מועד התור עודכן.', error: 'לא ניתן להשלים את הפעולה כרגע. נסו שוב.',
-    conflict: 'המועד כבר אינו פנוי. בחרו מועד אחר.', noSlots: 'אין מועדים פנויים ביום הזה.',
+    conflict: 'המועד כבר אינו פנוי. בחרו מועד אחר.', serviceUnavailable: 'השירות כבר אינו זמין לשינוי תור. יש לפנות לעסק.', missingService: 'לא נמצא שירות משויך לתור ולכן לא ניתן לשנות את המועד. יש לפנות לעסק.', calendarDisabled: 'העסק אינו מאפשר כרגע שינוי מועד דרך האתר. יש לפנות לעסק.', noSlots: 'אין מועדים פנויים ביום הזה.',
     chooseDay: 'בחרו יום שבו מוצגת זמינות.', noReschedule: 'לא ניתן להציג זמינות לשינוי התור. ניתן לפנות לעסק.',
     save: 'שמירת המועד החדש', morning: 'בוקר', afternoon: 'צהריים', evening: 'ערב',
     checking: 'בודק זמינות…', monthError: 'לא ניתן לטעון את זמינות החודש.',
@@ -33,7 +33,7 @@ const copy = {
     title: 'Your appointment details', service: 'Service', current: 'Appointment time', change: 'Change appointment time', endedStatus: 'This appointment has ended', newBooking: 'Book a new appointment',
     cancel: 'Cancel appointment', confirmCancel: 'Are you sure you want to cancel this appointment? It cannot be changed after cancellation.', confirmCancelAction: 'Yes, cancel appointment', keepAppointment: 'Keep appointment', cancelling: 'Cancelling appointment…', saving: 'Saving new time…', loading: 'Loading appointment…', unavailable: 'This appointment cannot be displayed. It may have been cancelled or is no longer available.',
     updated: 'Your appointment time was updated.', error: 'The action could not be completed. Please try again.',
-    conflict: 'That time is no longer available. Choose another time.', noSlots: 'No available times on this day.',
+    conflict: 'That time is no longer available. Choose another time.', serviceUnavailable: 'This service is no longer available for rescheduling. Please contact the business.', missingService: 'This appointment is missing its service details, so it cannot be rescheduled online. Please contact the business.', calendarDisabled: 'The business has disabled online rescheduling. Please contact the business.', noSlots: 'No available times on this day.',
     chooseDay: 'Choose a day with availability.', noReschedule: 'Availability cannot be loaded for this appointment. Please contact the business.',
     save: 'Save new time', morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening',
     checking: 'Checking availability…', monthError: 'Could not load this month’s availability.',
@@ -43,7 +43,7 @@ const copy = {
     title: 'Информация о записи', service: 'Услуга', current: 'Время записи', change: 'Изменить время записи', endedStatus: 'Запись завершена', newBooking: 'Записаться снова',
     cancel: 'Отменить запись', confirmCancel: 'Вы уверены, что хотите отменить запись? После отмены её нельзя будет изменить.', confirmCancelAction: 'Да, отменить запись', keepAppointment: 'Оставить запись', cancelling: 'Отмена записи…', saving: 'Сохранение нового времени…', loading: 'Загрузка записи…', unavailable: 'Не удалось показать запись. Возможно, она отменена или больше недоступна.',
     updated: 'Время записи изменено.', error: 'Не удалось выполнить действие. Попробуйте ещё раз.',
-    conflict: 'Это время больше недоступно. Выберите другое.', noSlots: 'В этот день нет свободного времени.',
+    conflict: 'Это время больше недоступно. Выберите другое.', serviceUnavailable: 'Эта услуга больше недоступна для переноса записи. Свяжитесь с бизнесом.', missingService: 'Для записи не найдена связанная услуга, поэтому изменить время онлайн нельзя. Свяжитесь с бизнесом.', calendarDisabled: 'Бизнес временно отключил изменение времени онлайн. Свяжитесь с бизнесом.', noSlots: 'В этот день нет свободного времени.',
     chooseDay: 'Выберите день со свободным временем.', noReschedule: 'Не удалось загрузить доступность для этой записи. Свяжитесь с бизнесом.',
     save: 'Сохранить новое время', morning: 'Утро', afternoon: 'День', evening: 'Вечер',
     checking: 'Проверка доступности…', monthError: 'Не удалось загрузить доступность месяца.',
@@ -172,12 +172,18 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
       });
       const data = await response.json().catch(() => null) as { error?: string; start_at?: string; end_at?: string } | null;
       if (!response.ok && response.status === 404) { await refreshAppointment(); return; }
-      if (!response.ok) throw new Error(data?.error === 'slot_taken' ? 'conflict' : 'request');
+      if (!response.ok) {
+        const errorKey = data?.error === 'slot_taken' ? 'conflict'
+          : data?.error === 'appointment_service_unavailable' ? 'serviceUnavailable'
+            : data?.error === 'appointment_reschedule_unavailable' ? 'missingService'
+              : data?.error === 'calendar_booking_disabled' ? 'calendarDisabled' : 'request';
+        throw new Error(errorKey);
+      }
       setAppointment((current) => current ? { ...current, start_at: data?.start_at ?? (selectedDate + 'T' + selectedTime), end_at: data?.end_at ?? current.end_at, status: 'reserved', is_past: false } : current);
       setMonth(selectedDate.slice(0, 7)); setSelectedDate(''); setSelectedTime('');
       setMessage('updated');
     } catch (e) {
-      setError(e instanceof Error && e.message === 'conflict' ? 'conflict' : 'request');
+      setError(e instanceof Error && ['conflict', 'serviceUnavailable', 'missingService', 'calendarDisabled'].includes(e.message) ? e.message : 'request');
     } finally { setBusy(false); }
   }
 
@@ -208,7 +214,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
         <p className="text-sm font-semibold text-primary">BTime</p>
         <h1 className="mt-2 text-2xl font-bold">{t.title}</h1>
         {loading && <p role="status" className="mt-5 text-sm text-ink/70">{t.loading}</p>}
-        {!loading && error && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error === 'unavailable' ? t.unavailable : error === 'conflict' ? t.conflict : t.error}</p>}
+        {!loading && error && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error === 'unavailable' ? t.unavailable : error === 'conflict' ? t.conflict : error === 'serviceUnavailable' ? t.serviceUnavailable : error === 'missingService' ? t.missingService : error === 'calendarDisabled' ? t.calendarDisabled : t.error}</p>}
         {!loading && error === 'unavailable' && !appointment && <a href={'/biz/' + encodeURIComponent(businessSlug)} className="mt-3 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-center font-semibold text-white">{t.newBooking}</a>}
 
         {appointment && <>
