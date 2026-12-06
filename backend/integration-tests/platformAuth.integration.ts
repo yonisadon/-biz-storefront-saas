@@ -932,6 +932,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           appointment_reminder: true,
           appointment_updated: true,
           appointment_cancelled: true,
+          waitlist_rejected: true,
         });
         const disableConfirmationSms = await app.inject({
           method: 'PATCH', url: `/api/manage/${permanentToken}/sms/settings`,
