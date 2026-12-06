@@ -632,6 +632,64 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(simulationUsage.rows[0]?.simulation_units_used ?? 0), 1,
           'simulated units must be counted separately from provider-billed usage');
 
+        // If a seller disables the event after enqueue but before processing,
+        // the worker must block it and release the reserved simulation unit.
+        const blockedEventKey = 'integration-blocked-' + randomUUID();
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          const savedBlockedEvent = await writeAuthorizedCommunicationBestEffort(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            {
+              channel: 'sms',
+              appointmentId: noPhoneAppointment.rows[0].id,
+              eventType: 'appointment_updated',
+              idempotencyKey: blockedEventKey,
+              language: 'he',
+              recipientPhone: '+972501234567',
+              messageText: 'עדכון תור מדומה',
+              smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+            },
+          );
+          assert.equal(savedBlockedEvent, true);
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        assert.equal(await relayTenantCommunicationOutbox(provisionedTenantId), 1);
+        await tenantDb.query(
+          `UPDATE public.customer_communication_preferences
+              SET enabled = false, updated_at = now()
+            WHERE tenant_id = $1 AND event_type = 'appointment_updated'`,
+          [provisionedTenantId],
+        );
+        const blockedWorkerResult = await runCommunicationWorker();
+        assert.equal(blockedWorkerResult.blocked, 1,
+          'worker must respect a seller preference changed after the event was queued');
+        const blockedOutbox = await tenantDb.query(
+          `SELECT status, simulation_units_consumed
+             FROM public.communication_outbox WHERE idempotency_key = $1`,
+          [blockedEventKey],
+        );
+        assert.equal(blockedOutbox.rows[0].status, 'blocked');
+        assert.equal(Number(blockedOutbox.rows[0].simulation_units_consumed), 0);
+        const usageAfterBlock = await tenantDb.query(
+          `SELECT simulation_units_used FROM public.communication_quota_counters
+            WHERE tenant_id = $1 AND channel = 'sms'
+              AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
+          [provisionedTenantId],
+        );
+        assert.equal(Number(usageAfterBlock.rows[0]?.simulation_units_used ?? 0), 1,
+          'a message blocked before simulation must release its reserved quota');
+        await tenantDb.query(
+          `UPDATE public.customer_communication_preferences
+              SET enabled = true, updated_at = now()
+            WHERE tenant_id = $1 AND event_type = 'appointment_updated'`,
+          [provisionedTenantId],
+        );
+
         await pool.query(
           `UPDATE public.platform_communication_plan_limits
               SET enabled = $2, monthly_limit = $3, updated_at = now()
