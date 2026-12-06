@@ -1395,7 +1395,13 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(deleteBooking.statusCode, 201, deleteBooking.body);
         const deleteAppointmentId = deleteBooking.json().id as string;
-        const deleteRequestedAt = new Date(Date.now() - 1000);
+        const deleteAppointmentBefore = await tenantDb.query(
+          'SELECT status, customer_phone_encrypted FROM public.appointments WHERE id = $1',
+          [deleteAppointmentId],
+        );
+        assert.equal(deleteAppointmentBefore.rows[0]?.status, 'reserved');
+        assert.ok(deleteAppointmentBefore.rows[0]?.customer_phone_encrypted,
+          'seller-created appointment must retain its encrypted customer phone before deletion');
         const deleteAppointment = await app.inject({
           method: 'DELETE',
           url: `/api/manage/${permanentToken}/appointments/${deleteAppointmentId}`,
@@ -1409,15 +1415,23 @@ test('platform account lifecycle and independent marketing consents', async () =
           await runCommunicationWorker();
           const state = await tenantDb.query(
             `SELECT status, idempotency_key, appointment_id FROM public.communication_outbox
-              WHERE event_type = 'appointment_cancelled' AND created_at >= $1
+              WHERE event_type = 'appointment_cancelled'
+                AND idempotency_key = $1
               ORDER BY created_at DESC LIMIT 1`,
-            [deleteRequestedAt],
+            [`appointment:${deleteAppointmentId}:appointment_cancelled:deleted`],
           );
           deleteCancellationStatus = state.rows[0]?.status ?? '';
           deleteCancellationIdempotencyKey = state.rows[0]?.idempotency_key ?? '';
           deleteCancellationAppointmentId = state.rows[0]?.appointment_id;
           if (deleteCancellationStatus === 'simulated_sent' || deleteCancellationStatus === 'blocked' || deleteCancellationStatus === 'failed') break;
           await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        if (!deleteCancellationStatus) {
+          const recentOutbox = await tenantDb.query(
+            `SELECT appointment_id, event_type, status, idempotency_key, billable_units
+               FROM public.communication_outbox ORDER BY created_at DESC LIMIT 10`,
+          );
+          assert.fail('delete cancellation outbox row missing; recent rows: ' + JSON.stringify(recentOutbox.rows));
         }
         assert.equal(deleteCancellationStatus, 'simulated_sent',
           'deleting a reserved seller appointment must queue a cancellation notification');
