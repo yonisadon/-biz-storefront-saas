@@ -256,9 +256,9 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [x] Integration tests: tenant migration/RLS, channel preference migration, cross-channel idempotency, quota concurrency, central fair claims, one-active-job-per-tenant, expired-lease recovery, end-to-end simulation worker, and quota refund after pre-simulation block.
 - [ ] Additional route-level regression matrix: public booking, seller manual booking, waitlist conversion, customer update/cancel, seller update/cancel, CRM independence and Push.
 - [ ] Provider webhook/duplicate callback tests (not applicable until a provider adapter exists).
-- [ ] Final CI run after the latest admin retry and immediate-relay changes.
+- [x] Final CI run after the latest admin retry and immediate-relay changes: Backend build passed; Web build/lint passed; PostgreSQL queue + provisioning/deletion integration passed, including transient-only admin retry and full simulation.
 - [x] Update architecture, migration, operations, admin and seller documentation.
-- [ ] Produce a final test report and list any remaining blockers.
+- [x] Produce a final test report and list any remaining blockers (see final handoff summary in this conversation).
 
 ## 5. Acceptance rules for every phase
 
@@ -348,8 +348,9 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Phase 3 includes Registry migration `016`, bounded round-robin relay, central fair claims, leases, active simulation worker and recovery primitives.
 - Phase 4 adds tenant migration `tenant-035`, atomic simulation quota, cross-channel event idempotency, simulation success and no-provider worker handling. The legacy `customer_sms_settings` table and its provisioning/API sync code were removed after preferences migrated to the generic table.
 - Phase 5 updates Seller and Super Admin usage reporting, central queue health, normalized failure codes and audited retry of transient DB failures.
-- PostgreSQL integration verifies central queue fairness/lease recovery, one active job per tenant, cross-channel idempotency, atomic quota concurrency, full authorization → tenant outbox → central relay → simulation worker flow, and quota refund when a queued event is blocked.
+- PostgreSQL integration verifies central queue fairness/lease recovery, one active job per tenant, transient-only admin requeue, cross-channel idempotency, atomic quota concurrency, full authorization → tenant outbox → central relay → simulation worker flow, and quota refund when a queued event is blocked.
 - Appointment routes now nudge the relay immediately after commit; the periodic relay remains the recovery path.
+- CI passed on implementation commit `83c6310948b832a9926b8c62b76e1ec7875acccf`: Backend build, Web build/lint, central queue PostgreSQL integration and provisioning/deletion/full simulation PostgreSQL integration. Subsequent commits only updated documentation.
 - No real provider, provider API call, production migration, real send, deployment, PR merge or main change has occurred.
 - PR #134 (`style/appointment-management-actions`) remains a separate, open, one-file presentation change; it is not part of this work.
 - No Production migration, real provider configuration, deployment or merge was performed for this audit.
