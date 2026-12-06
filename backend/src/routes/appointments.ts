@@ -234,7 +234,8 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               });
 }
           }
-          const { customer_phone_encrypted, ...safeCancelledAppointment } = cancelledAppointment;
+          const { customer_phone_encrypted, ...safeCancelledAppointmentWithVersion } = cancelledAppointment;
+          const safeCancelledAppointment = Object.fromEntries(Object.entries(safeCancelledAppointmentWithVersion).filter(([key]) => key !== 'event_version'));
           return {
             appointment: {
               ...safeCancelledAppointment,
@@ -353,7 +354,8 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             });
 }
         }
-        const { customer_phone_encrypted, ...safeAppointment } = updatedAppointment;
+        const { customer_phone_encrypted, ...safeAppointmentWithVersion } = updatedAppointment;
+        const safeAppointment = Object.fromEntries(Object.entries(safeAppointmentWithVersion).filter(([key]) => key !== 'event_version'));
         return {
           appointment: {
             ...safeAppointment,
