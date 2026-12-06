@@ -140,23 +140,34 @@ export async function writeDryRunCommunication(
 
 
 /** Savepoint wrapper: optional preview persistence cannot abort the caller's tenant transaction. */
+/** Low-level savepoint wrapper. Route handlers should use the authorized wrapper below. */
 export async function writeDryRunCommunicationBestEffort(db: DbClient, tenantId: string, input: DryRunCommunicationInput): Promise<boolean> {
-  // This is the mandatory policy gate for every SMS Outbox write. Keep it here
-  // rather than relying on each appointment route to remember entitlement,
-  // remaining quota and seller event preferences independently.
-  if (input.channel === 'sms' && !(await isSmsChannelEnabled(tenantId, db, input.smsLength?.units ?? 1))) {
-    return false;
-  }
   const savepoint = 'btime_communication_preview';
+  await db.query('SAVEPOINT ' + savepoint);
   try {
-    await db.query('SAVEPOINT ' + savepoint);
     await writeDryRunCommunication(db, tenantId, input);
     await db.query('RELEASE SAVEPOINT ' + savepoint);
     return true;
   } catch (error) {
-    await db.query('ROLLBACK TO SAVEPOINT ' + savepoint).catch(() => {});
-    await db.query('RELEASE SAVEPOINT ' + savepoint).catch(() => {});
+    await db.query('ROLLBACK TO SAVEPOINT ' + savepoint);
+    await db.query('RELEASE SAVEPOINT ' + savepoint);
     console.warn('Optional communication preview could not be persisted; the business operation was preserved.', error);
     return false;
   }
+}
+
+/**
+ * Mandatory route-level gate for SMS. A preview is recorded only when platform
+ * entitlement, remaining monthly provider quota and the seller event preference
+ * all permit it. The underlying appointment action never depends on this result.
+ */
+export async function writeAuthorizedSmsCommunicationBestEffort(
+  db: DbClient,
+  tenantId: string,
+  input: DryRunCommunicationInput,
+): Promise<boolean> {
+  if (input.channel === 'sms' && !(await isSmsChannelEnabled(tenantId, db, input.smsLength?.units ?? 1))) {
+    return false;
+  }
+  return writeDryRunCommunicationBestEffort(db, tenantId, input);
 }
