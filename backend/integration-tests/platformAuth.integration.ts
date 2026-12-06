@@ -1195,7 +1195,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(routeSimulationOutboxCreated.rowCount, 1,
           'authorized seller booking must persist a communication event before relay');
-        const { dispatchCommunicationOutboxAfterCommit, runCommunicationWorker } = await import('../src/communicationQueue');
+        const { dispatchCommunicationOutboxAfterCommit } = await import('../src/communicationQueue');
         await dispatchCommunicationOutboxAfterCommit(provisioned.id);
         let routeSimulationStatus = '';
         let routeSimulationError = '';
