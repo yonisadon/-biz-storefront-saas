@@ -2,18 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveContactOptions, resolveLeadRoute, validateContactOptions } from '../src/crmRouting';
 
-test('legacy global settings map to the new product and service settings', () => {
+test('legacy business-level settings map to the new product and service settings', () => {
   const config = { order_flow: { whatsapp_enabled: true, site_inquiry_enabled: true } };
-  assert.deepEqual(resolveContactOptions(config, true), {
+  assert.deepEqual(resolveContactOptions(config), {
     products: { whatsapp_enabled: true, crm_enabled: true },
     services: { calendar_enabled: true, whatsapp_enabled: true, crm_enabled: true },
   });
 });
 
-test('legacy free-datetime services map to calendar-enabled services for waitlist migration', () => {
-  const config = { order_flow: { whatsapp_enabled: false }, crm_enabled: true };
-  assert.equal(resolveContactOptions(config, true).services.calendar_enabled, true);
-  assert.equal(resolveContactOptions(config, false).services.calendar_enabled, false);
+test('legacy calendar fallback uses business settings, never per-service booking flags', () => {
+  const noWhatsapp = { order_flow: { whatsapp_enabled: false }, crm_enabled: true };
+  assert.equal(resolveContactOptions(noWhatsapp).services.calendar_enabled, true);
+  const whatsappOnly = {
+    site_mode: 'catalog_order',
+    order_flow: { whatsapp_enabled: true, site_inquiry_enabled: false },
+    crm_enabled: true,
+  };
+  assert.equal(resolveContactOptions(whatsappOnly).services.calendar_enabled, false);
 });
 
 test('product CRM enables website inquiry and records WhatsApp when enabled', () => {
