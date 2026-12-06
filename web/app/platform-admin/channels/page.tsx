@@ -284,7 +284,7 @@ export default function ChannelEntitlementsPage() {
         </section>
 
         <section className="mb-6 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-950">
-          <strong>מצב נוכחי: Dry Run בלבד.</strong> אין שליחה לספק ואין חיוב אמיתי. נתוני השימוש להלן מציגים יצירת תצוגות והודעות שנחסמו בלבד; שליחות וחיובי ספק בפועל הם 0 עד לחיבור ואישור ספק.
+          <strong>מצב נוכחי: סימולציה בלבד.</strong> אין שליחה לספק ואין חיוב אמיתי. נתוני השימוש מציגים הודעות שעברו סימולציה, ממתינות לעיבוד או נחסמו; שליחות וחיובי ספק בפועל הם 0 עד לחיבור ואישור ספק.
         </section>
 
         {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
