@@ -712,6 +712,62 @@ test('platform account lifecycle and independent marketing consents', async () =
           [appointmentId],
         )).rows[0].n);
 
+        // Public booking must reject a missing or malformed Israeli phone before creating an appointment.
+        for (const invalidPhone of [undefined, '12345']) {
+          const invalidBookingKey = randomUUID();
+          const invalidBooking = await app.inject({
+            method: 'POST',
+            url: `/api/biz/${provisioned.slug}/leads`,
+            payload: {
+              route: 'reserve', language: 'he', customer_phone: invalidPhone,
+              items: [{ product_id: smsIndependenceService.rows[0].id, quantity: 1 }],
+              appointment_at: new Date(Date.now() + 59 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00',
+              idempotency_key: invalidBookingKey,
+            },
+          });
+          assert.equal(invalidBooking.statusCode, 400, invalidBooking.body);
+          const rejectedAppointment = await tenantDb.query(
+            'SELECT 1 FROM public.appointments WHERE idempotency_key = $1', [invalidBookingKey],
+          );
+          assert.equal(rejectedAppointment.rowCount, 0,
+            'a public appointment with a missing or malformed Israeli phone must not be created');
+        }
+
+        // Availability must exclude an already-reserved slot, and rescheduling into
+        // that slot must return the specific slot_taken conflict.
+        const occupiedDate = new Date(Date.now() + 62 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const occupiedSlot = occupiedDate + 'T12:00';
+        const businessTimezone = (await tenantDb.query(
+          'SELECT timezone FROM public.businesses WHERE id = app.current_tenant_id()',
+        )).rows[0].timezone as string;
+        await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted,
+              customer_language, start_at, end_at, source, status)
+           VALUES ($1, $2, 'Occupied slot integration service', NULL, $3, 'he',
+                   ($4::timestamp AT TIME ZONE $5),
+                   (($4::timestamp AT TIME ZONE $5) + interval '30 minutes'), 'website', 'reserved')`,
+          [provisioned!.id, smsIndependenceService.rows[0].id,
+            encryptCustomerPii(provisioned!.id, 'appointments', 'customer_phone', '+972501234567'),
+            occupiedSlot, businessTimezone],
+        );
+        const availabilityItems = `${smsIndependenceService.rows[0].id}:1`;
+        const dailyAvailability = await app.inject({
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/availability?date=${occupiedDate}&items=${availabilityItems}`,
+        });
+        assert.equal(dailyAvailability.statusCode, 200, dailyAvailability.body);
+        assert.ok(!dailyAvailability.json().slots.includes('12:00'),
+          'daily availability must not offer a slot occupied by another reserved appointment');
+        const rescheduleIntoOccupiedSlot = await createSmsIndependenceAppointment(63);
+        const occupiedSlotUpdate = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${rescheduleIntoOccupiedSlot.token}/update`,
+          payload: { start_at: occupiedSlot },
+        });
+        assert.equal(occupiedSlotUpdate.statusCode, 409, occupiedSlotUpdate.body);
+        assert.equal(occupiedSlotUpdate.json().error, 'slot_taken');
+
         // Public booking must persist a personal management link even when SMS is not authorized.
         await setSmsEntitlement(false);
         const publicBookingDate = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000);
