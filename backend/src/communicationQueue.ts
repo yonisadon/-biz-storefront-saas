@@ -351,7 +351,7 @@ function retryableCommunicationError(error: unknown): boolean {
   const code = (error as { code?: string })?.code;
   return new Set([
     'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH',
-    '57P03', '08001', '08006', '40001', '40P01', '55P03',
+    '57P03', '08001', '08006', 'tenant_database_unavailable', '40001', '40P01', '55P03',
   ]).has(String(code ?? ''));
 }
 
@@ -359,27 +359,6 @@ async function simulateCommunicationDispatch(
   job: CommunicationDispatchJob,
 ): Promise<'completed' | 'blocked' | 'missing'> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
-  const entitlement = await queryRegistryWithRetry(
-    `SELECT COALESCE(e.enabled, false) AS entitled,
-            app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
-       FROM public.businesses b
-       LEFT JOIN public.platform_channel_entitlements e
-         ON e.tenant_id = b.id AND e.channel = $2
-      WHERE b.id = $1 AND b.status = 'active'`,
-    [job.tenant_id, job.channel],
-  );
-  if (entitlement.rows[0]?.entitled !== true || entitlement.rows[0]?.subscription_accessible !== true) {
-    return withTenant(job.tenant_id, async (db) => {
-      await db.query(
-        `UPDATE public.communication_outbox
-            SET status = 'blocked', last_error_code = 'channel_not_entitled', updated_at = now()
-          WHERE id = $1 AND status = 'pending_dispatch'`,
-        [job.communication_id],
-      );
-      return 'blocked';
-    });
-  }
-
   return withTenant(job.tenant_id, async (db) => {
     const message = (await db.query(
       `SELECT id, status, delivery_mode, channel, event_type
@@ -392,6 +371,25 @@ async function simulateCommunicationDispatch(
     } | undefined;
     if (!message) return 'missing';
     if (message.status === 'simulated_sent') return 'completed';
+    const entitlement = await queryRegistryWithRetry(
+      `SELECT COALESCE(e.enabled, false) AS entitled,
+              app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
+         FROM public.businesses b
+         LEFT JOIN public.platform_channel_entitlements e
+           ON e.tenant_id = b.id AND e.channel = $2
+        WHERE b.id = $1 AND b.status = 'active'`,
+      [job.tenant_id, job.channel],
+    );
+    if (entitlement.rows[0]?.entitled !== true || entitlement.rows[0]?.subscription_accessible !== true) {
+      await db.query(
+        `UPDATE public.communication_outbox
+            SET status = 'blocked', last_error_code = 'channel_not_entitled', updated_at = now()
+          WHERE id = $1 AND status = 'pending_dispatch'`,
+        [job.communication_id],
+      );
+      return 'blocked';
+    }
+
     if (message.status !== 'pending_dispatch' || message.delivery_mode !== 'simulation' ||
         message.channel !== job.channel || message.event_type !== job.event_type) {
       await db.query(
