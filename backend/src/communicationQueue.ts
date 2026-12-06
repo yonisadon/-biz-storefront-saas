@@ -375,12 +375,16 @@ const COMMUNICATION_WORKER_LEASE_SECONDS = 45;
 const COMMUNICATION_WORKER_INTERVAL_MS = 5_000;
 const COMMUNICATION_WORKER_ID = 'btime-communication-' + process.pid + '-' + randomUUID();
 
-function retryableCommunicationError(error: unknown): boolean {
+export function isRetryableCommunicationInfrastructureError(error: unknown): boolean {
   const code = (error as { code?: string })?.code;
   return new Set([
     'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH',
     '57P03', '08001', '08006', 'tenant_database_unavailable', '40001', '40P01', '55P03',
   ]).has(String(code ?? ''));
+}
+
+export function communicationRetryDelaySeconds(attemptCount: number): number {
+  return Math.min(30 * (2 ** Math.max(0, attemptCount - 1)), 900);
 }
 
 async function blockPendingSimulationMessage(
@@ -525,8 +529,8 @@ export async function runCommunicationWorker(): Promise<CommunicationWorkerResul
         else result.failed++;
       }
     } catch (error) {
-      if (retryableCommunicationError(error) && job.attempt_count < 5) {
-        const delaySeconds = Math.min(30 * (2 ** Math.max(0, job.attempt_count - 1)), 900);
+      if (isRetryableCommunicationInfrastructureError(error) && job.attempt_count < 5) {
+        const delaySeconds = communicationRetryDelaySeconds(job.attempt_count);
         const rescheduled = await retryCommunicationDispatchJob(
           job.id,
           COMMUNICATION_WORKER_ID,
