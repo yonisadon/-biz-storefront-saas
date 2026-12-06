@@ -341,6 +341,187 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
   }
 }
 
+const COMMUNICATION_WORKER_BATCH_SIZE = 10;
+const COMMUNICATION_WORKER_LEASE_SECONDS = 45;
+const COMMUNICATION_WORKER_INTERVAL_MS = 5_000;
+const COMMUNICATION_WORKER_ID = 'btime-communication-' + process.pid + '-' + (await import('node:crypto')).randomUUID();
+
+function retryableCommunicationError(error: unknown): boolean {
+  const code = (error as { code?: string })?.code;
+  return new Set([
+    'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH',
+    '57P03', '08001', '08006', '40001', '40P01', '55P03',
+  ]).has(String(code ?? ''));
+}
+
+async function simulateCommunicationDispatch(
+  job: CommunicationDispatchJob,
+): Promise<'completed' | 'blocked' | 'missing'> {
+  const { queryRegistryWithRetry, withTenant } = await import('./db');
+  const entitlement = await queryRegistryWithRetry(
+    `SELECT COALESCE(e.enabled, false) AS entitled,
+            app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
+       FROM public.businesses b
+       LEFT JOIN public.platform_channel_entitlements e
+         ON e.tenant_id = b.id AND e.channel = $2
+      WHERE b.id = $1 AND b.status = 'active'`,
+    [job.tenant_id, job.channel],
+  );
+  if (entitlement.rows[0]?.entitled !== true || entitlement.rows[0]?.subscription_accessible !== true) {
+    return withTenant(job.tenant_id, async (db) => {
+      await db.query(
+        `UPDATE public.communication_outbox
+            SET status = 'blocked', last_error_code = 'channel_not_entitled', updated_at = now()
+          WHERE id = $1 AND status = 'pending_dispatch'`,
+        [job.communication_id],
+      );
+      return 'blocked';
+    });
+  }
+
+  return withTenant(job.tenant_id, async (db) => {
+    const message = (await db.query(
+      `SELECT id, status, delivery_mode, channel, event_type
+         FROM public.communication_outbox
+        WHERE id = $1
+        FOR UPDATE`,
+      [job.communication_id],
+    )).rows[0] as {
+      id: string; status: string; delivery_mode: string; channel: string; event_type: string;
+    } | undefined;
+    if (!message) return 'missing';
+    if (message.status === 'simulated_sent') return 'completed';
+    if (message.status !== 'pending_dispatch' || message.delivery_mode !== 'simulation' ||
+        message.channel !== job.channel || message.event_type !== job.event_type) {
+      await db.query(
+        `UPDATE public.communication_outbox
+            SET status = 'blocked', last_error_code = 'unsupported_dispatch_state', updated_at = now()
+          WHERE id = $1`,
+        [job.communication_id],
+      );
+      return 'blocked';
+    }
+
+    const preferenceEventType = message.event_type === 'appointment_updated_by_business'
+      ? 'appointment_updated'
+      : message.event_type;
+    const preference = await db.query(
+      `SELECT channel, enabled
+         FROM public.customer_communication_preferences
+        WHERE tenant_id = app.current_tenant_id() AND event_type = $1`,
+      [preferenceEventType],
+    );
+    const selected = preference.rows[0];
+    if (!selected || selected.enabled !== true || selected.channel !== message.channel) {
+      await db.query(
+        `UPDATE public.communication_outbox
+            SET status = 'blocked', last_error_code = 'seller_channel_preference_changed', updated_at = now()
+          WHERE id = $1`,
+        [job.communication_id],
+      );
+      return 'blocked';
+    }
+
+    // Simulation is the only adapter enabled in this phase. No phone/body is
+    // decrypted and no provider or network request is made by this worker.
+    await db.query(
+      `UPDATE public.communication_outbox
+          SET status = 'simulated_sent', simulated_at = now(), updated_at = now(),
+              last_error_code = NULL
+        WHERE id = $1 AND status = 'pending_dispatch'`,
+      [job.communication_id],
+    );
+    return 'completed';
+  });
+}
+
+export type CommunicationWorkerResult = {
+  claimed: number;
+  simulated: number;
+  blocked: number;
+  retried: number;
+  failed: number;
+  skipped: boolean;
+};
+
+export async function runCommunicationWorker(): Promise<CommunicationWorkerResult> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const schema = await queryRegistryWithRetry(
+    `SELECT to_regclass('public.platform_communication_dispatch_queue') AS queue_table,
+            to_regclass('public.platform_communication_relay_state') AS dispatch_state`,
+  );
+  if (!schema.rows[0]?.queue_table || !schema.rows[0]?.dispatch_state) {
+    return { claimed: 0, simulated: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
+  }
+
+  const jobs = await claimCommunicationDispatchJobs(
+    COMMUNICATION_WORKER_BATCH_SIZE,
+    COMMUNICATION_WORKER_ID,
+    COMMUNICATION_WORKER_LEASE_SECONDS,
+  );
+  const result: CommunicationWorkerResult = {
+    claimed: jobs.length, simulated: 0, blocked: 0, retried: 0, failed: 0, skipped: false,
+  };
+
+  await Promise.all(jobs.map(async (job) => {
+    try {
+      const outcome = await simulateCommunicationDispatch(job);
+      if (outcome === 'completed') {
+        if (await completeCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID)) result.simulated++;
+      } else {
+        await failCommunicationDispatchJob(
+          job.id,
+          COMMUNICATION_WORKER_ID,
+          outcome === 'missing' ? 'tenant_outbox_message_missing' : 'communication_blocked',
+        );
+        if (outcome === 'blocked') result.blocked++;
+        else result.failed++;
+      }
+    } catch (error) {
+      if (retryableCommunicationError(error) && job.attempt_count < 5) {
+        const delaySeconds = Math.min(30 * (2 ** Math.max(0, job.attempt_count - 1)), 900);
+        const rescheduled = await retryCommunicationDispatchJob(
+          job.id,
+          COMMUNICATION_WORKER_ID,
+          delaySeconds,
+          String((error as { code?: string })?.code ?? 'temporary_database_error'),
+        );
+        if (rescheduled) result.retried++;
+      } else {
+        await failCommunicationDispatchJob(
+          job.id,
+          COMMUNICATION_WORKER_ID,
+          String((error as { code?: string })?.code ?? 'communication_worker_error'),
+        );
+        result.failed++;
+      }
+    }
+  }));
+
+  if (jobs.length) {
+    console.info(
+      'Communication simulation worker claimed ' + result.claimed +
+      ', simulated ' + result.simulated + ', blocked ' + result.blocked +
+      ', retried ' + result.retried + ', failed ' + result.failed + '.',
+    );
+  }
+  return result;
+}
+
+export function startCommunicationWorkerScheduler(): NodeJS.Timeout {
+  console.info('Communication simulation worker enabled; interval: 5 seconds; max concurrent jobs: 10.');
+  void runCommunicationWorker().catch((error) => {
+    console.error('Initial communication simulation worker run failed:', error instanceof Error ? error.message : 'unknown error');
+  });
+  const timer = setInterval(() => {
+    void runCommunicationWorker().catch((error) => {
+      console.error('Communication simulation worker run failed:', error instanceof Error ? error.message : 'unknown error');
+    });
+  }, COMMUNICATION_WORKER_INTERVAL_MS);
+  timer.unref();
+  return timer;
+}
+
 export function startCommunicationRelayScheduler(): NodeJS.Timeout {
   console.info('Communication outbox relay scheduler enabled; interval: 15 seconds.');
   void runCommunicationRelay().catch((error) => {
