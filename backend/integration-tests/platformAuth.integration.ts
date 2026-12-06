@@ -456,8 +456,70 @@ test('platform account lifecycle and independent marketing consents', async () =
             [provisioned.id],
           ),
           (error: { code?: string }) => error.code === '23505',
-          'a repeated event/channel idempotency key must be rejected by PostgreSQL',
+          'a repeated event idempotency key must be rejected by PostgreSQL',
         );
+        await assert.rejects(
+          tenantDb.query(
+            `INSERT INTO public.communication_outbox
+               (tenant_id, event_type, channel, language, message_text, status, delivery_mode, quota_units, idempotency_key)
+             VALUES ($1, 'appointment_confirmation', 'whatsapp', 'he', 'cross-channel duplicate',
+                     'pending_dispatch', 'simulation', 1, 'ci-communication-event-key')`,
+            [provisioned.id],
+          ),
+          (error: { code?: string }) => error.code === '23505',
+          'the same business event must not be queued through a second channel',
+        );
+
+        const quotaSecurity = await tenantDb.query(
+          `SELECT c.relrowsecurity, c.relforcerowsecurity
+             FROM pg_class c
+            WHERE c.oid = 'public.communication_quota_counters'::regclass`,
+        );
+        assert.equal(quotaSecurity.rowCount, 1);
+        assert.equal(quotaSecurity.rows[0].relrowsecurity, true);
+        assert.equal(quotaSecurity.rows[0].relforcerowsecurity, true,
+          'simulation quota counters must retain forced tenant RLS');
+
+        const quotaPool = new Pool({ connectionString: tenantDatabaseUrl.toString(), max: 2 });
+        try {
+          const reserveOneUnit = async () => {
+            const client = await quotaPool.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query("SELECT set_config('app.current_tenant', $1, true)", [provisioned.id]);
+              const reserved = await client.query(
+                `INSERT INTO public.communication_quota_counters
+                   (tenant_id, channel, period_start, simulation_units_used)
+                 VALUES (app.current_tenant_id(), 'sms', date_trunc('month', now() AT TIME ZONE 'UTC')::date, 1)
+                 ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
+                   SET simulation_units_used = communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used,
+                       updated_at = now()
+                 WHERE communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used <= 1
+                 RETURNING simulation_units_used`,
+              );
+              await client.query('COMMIT');
+              return reserved.rowCount;
+            } catch (error) {
+              await client.query('ROLLBACK').catch(() => {});
+              throw error;
+            } finally {
+              client.release();
+            }
+          };
+          const reservations = await Promise.all([reserveOneUnit(), reserveOneUnit()]);
+          assert.deepEqual(reservations.sort(), [0, 1],
+            'two concurrent reservations for the final unit must never exceed the monthly quota');
+          const used = await tenantDb.query(
+            `SELECT simulation_units_used FROM public.communication_quota_counters
+              WHERE tenant_id = $1 AND channel = 'sms'
+                AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
+            [provisioned.id],
+          );
+          assert.equal(Number(used.rows[0]?.simulation_units_used ?? 0), 1);
+        } finally {
+          await quotaPool.end();
+          await tenantDb.query('DELETE FROM public.communication_quota_counters WHERE tenant_id = $1', [provisioned.id]);
+        }
 
         const channelColumns = await tenantDb.query(
           "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
