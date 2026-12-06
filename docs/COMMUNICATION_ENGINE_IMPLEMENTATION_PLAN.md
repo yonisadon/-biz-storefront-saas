@@ -320,7 +320,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Worker tick: every 5 seconds; up to 10 jobs per API process; local batches do not overlap.
 - Tenant fairness: round-robin cursor; at most one active in-flight job per tenant across all worker instances.
 - Lease: 45 seconds in the active worker (claim API permits 5–300 seconds).
-- Transient DB errors: connection/transaction initialization has its own bounded retry (up to six attempts, 250ms–3s increasing delays); once a job is claimed, the Worker applies capped exponential retry (30, 60, 120, 240 seconds) for up to five claims. Expired leases can be reclaimed. The 5-second Worker tick and 15-second Relay scan provide additional recovery; a cold-start failure must leave the Tenant outbox eligible for a later relay pass.
+- Registry route resolution retries up to seven attempts with 1–5 second delays; Tenant connection/transaction initialization retries up to six attempts with 250ms–3s increasing delays. Worker/Relay clients now verify Registry readiness with `SELECT 1` inside the bounded retry before issuing their first queue statement. Once a job is claimed, the Worker applies capped exponential retry (30, 60, 120, 240 seconds) for up to five claims. Expired leases can be reclaimed. The 5-second Worker tick and 15-second Relay scan provide additional recovery; a cold-start failure must leave the Tenant outbox eligible for a later relay pass.
 - Admin manual retry: up to 100 failed jobs per business, and only known transient DB error codes. Permanent blocks are not requeued.
 - These are simulation worker parameters. A provider-account global throughput limit across multiple API processes is still required before real provider activation.
 
