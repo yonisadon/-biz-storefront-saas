@@ -1215,14 +1215,20 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(routeSimulationStatus, 'simulated_sent',
           'seller booking route must immediately relay and simulate the authorized confirmation; last error: ' + routeSimulationError);
         const routeSimulationOutbox = await tenantDb.query(
-          `SELECT delivery_mode, simulation_units_consumed, provider_billed_units
+          `SELECT delivery_mode, billable_units, simulation_units_consumed, provider_billed_units
              FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
             ORDER BY created_at DESC LIMIT 1`,
           [routeSimulationAppointment.id],
         );
         assert.equal(routeSimulationOutbox.rows[0].delivery_mode, 'simulation');
-        assert.equal(Number(routeSimulationOutbox.rows[0].simulation_units_consumed), 1);
+        assert.ok(Number(routeSimulationOutbox.rows[0].billable_units) > 1,
+          'Hebrew confirmation with a management link must be allowed to span multiple SMS segments');
+        assert.equal(
+          Number(routeSimulationOutbox.rows[0].simulation_units_consumed),
+          Number(routeSimulationOutbox.rows[0].billable_units),
+          'simulation quota must consume the exact measured number of SMS segments',
+        );
         assert.equal(Number(routeSimulationOutbox.rows[0].provider_billed_units), 0);
 
         await pool.query(
