@@ -53,6 +53,8 @@ test('central claim takes one due job per tenant with a lease and fair cursor', 
   assert.match(calls[2].sql, /locked_until = now\(\) \+ make_interval/);
   assert.match(calls[2].sql, /attempt_count = q.attempt_count \+ 1/);
   assert.ok(calls[2].sql.includes('last_dispatched_tenant_id'));
+  assert.ok(calls[2].sql.includes("active.status = 'processing'"));
+  assert.ok(calls[2].sql.includes('active.locked_until > now()'));
   assert.deepEqual(calls[2].values, [20, 'tenant-0', 45, 'worker-ci']);
   assert.equal(calls.at(-1)?.sql, 'COMMIT');
 });
