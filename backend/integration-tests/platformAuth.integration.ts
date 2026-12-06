@@ -654,6 +654,19 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(disableConfirmationSms.json().settings.appointment_cancelled, true,
           'changing one SMS event preference must not change the other events');
 
+        // Give the disposable integration business deterministic opening hours so
+        // the reschedule endpoint validates real, bookable wall-clock times.
+        await tenantDb.query(
+          `UPDATE public.businesses
+              SET config = COALESCE(config, '{}'::jsonb) || $2::jsonb
+            WHERE id = $1`,
+          [provisioned!.id, JSON.stringify({
+            opening_hours: {
+              days: Object.fromEntries(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+                .map((day) => [day, [{ open: '09:00', close: '18:00' }]])),
+            },
+          })],
+        );
         // SMS is an optional side effect: appointment lifecycle actions must remain
         // available when the platform entitlement is disabled or the monthly quota is zero.
         const smsIndependenceService = await tenantDb.query(
