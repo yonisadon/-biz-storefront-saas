@@ -1136,6 +1136,94 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(await smsOutboxCount(manualBookingBody.id), 0,
           'seller-created appointment without SMS entitlement must not create an SMS Outbox row');
 
+        // Route-level positive path: an authorized seller booking must enqueue,
+        // relay and complete a simulation without a real provider call.
+        const routeSimulationPlan = await pool.query(
+          `SELECT COALESCE(plan_code, 'standard') AS plan_code
+             FROM public.platform_subscriptions WHERE tenant_id = $1`,
+          [provisioned.id],
+        );
+        const routePlanCode = routeSimulationPlan.rows[0]?.plan_code ?? 'standard';
+        const routeOriginalPlan = await pool.query(
+          `SELECT enabled, monthly_limit FROM public.platform_communication_plan_limits
+            WHERE plan_code = $1 AND channel = 'sms'`,
+          [routePlanCode],
+        );
+        const routeOriginalSubscription = await pool.query(
+          `SELECT status, trial_ends_at, current_period_ends_at
+             FROM public.platform_subscriptions WHERE tenant_id = $1`,
+          [provisioned.id],
+        );
+        await pool.query(
+          `UPDATE public.platform_communication_plan_limits
+              SET enabled = true, monthly_limit = 10, updated_at = now()
+            WHERE plan_code = $1 AND channel = 'sms'`,
+          [routePlanCode],
+        );
+        await pool.query(
+          `UPDATE public.platform_subscriptions
+              SET status = 'active', current_period_ends_at = now() + interval '30 days'
+            WHERE tenant_id = $1`,
+          [provisioned.id],
+        );
+        await setSmsEntitlement(true);
+        const routeSimulationAt = new Date(Date.now() + 68 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const routeSimulationBooking = await app.inject({
+          method: 'POST',
+          url: `/api/manage/${permanentToken}/appointments`,
+          headers: manageHeaders,
+          payload: {
+            service_id: smsIndependenceService.rows[0].id,
+            customer_phone: '0501234567',
+            start_at: routeSimulationAt,
+          },
+        });
+        assert.equal(routeSimulationBooking.statusCode, 201, routeSimulationBooking.body);
+        const routeSimulationAppointment = routeSimulationBooking.json() as { id: string };
+        const { dispatchCommunicationOutboxAfterCommit } = await import('../src/communicationQueue');
+        await dispatchCommunicationOutboxAfterCommit(provisioned.id);
+        let routeSimulationStatus = '';
+        for (let attempt = 0; attempt < 40; attempt++) {
+          const state = await tenantDb.query(
+            `SELECT status FROM public.communication_outbox
+              WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
+              ORDER BY created_at DESC LIMIT 1`,
+            [routeSimulationAppointment.id],
+          );
+          routeSimulationStatus = state.rows[0]?.status ?? '';
+          if (routeSimulationStatus === 'simulated_sent') break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.equal(routeSimulationStatus, 'simulated_sent',
+          'seller booking route must immediately relay and simulate the authorized confirmation');
+        const routeSimulationOutbox = await tenantDb.query(
+          `SELECT delivery_mode, simulation_units_consumed, provider_billed_units
+             FROM public.communication_outbox
+            WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
+            ORDER BY created_at DESC LIMIT 1`,
+          [routeSimulationAppointment.id],
+        );
+        assert.equal(routeSimulationOutbox.rows[0].delivery_mode, 'simulation');
+        assert.equal(Number(routeSimulationOutbox.rows[0].simulation_units_consumed), 1);
+        assert.equal(Number(routeSimulationOutbox.rows[0].provider_billed_units), 0);
+
+        await pool.query(
+          `UPDATE public.platform_communication_plan_limits
+              SET enabled = $2, monthly_limit = $3, updated_at = now()
+            WHERE plan_code = $1 AND channel = 'sms'`,
+          [routePlanCode, routeOriginalPlan.rows[0]?.enabled ?? false, routeOriginalPlan.rows[0]?.monthly_limit ?? null],
+        );
+        if (routeOriginalSubscription.rows[0]) {
+          await pool.query(
+            `UPDATE public.platform_subscriptions
+                SET status = $2, trial_ends_at = $3, current_period_ends_at = $4
+              WHERE tenant_id = $1`,
+            [provisioned.id, routeOriginalSubscription.rows[0].status,
+             routeOriginalSubscription.rows[0].trial_ends_at, routeOriginalSubscription.rows[0].current_period_ends_at],
+          );
+        }
+        await setSmsEntitlement(false);
+
         // No entitlement: customer rescheduling and cancellation both succeed, with no SMS row.
         await setSmsEntitlement(false);
         const customerLifecycle = await createSmsIndependenceAppointment(35);
