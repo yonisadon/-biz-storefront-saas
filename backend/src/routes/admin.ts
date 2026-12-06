@@ -570,16 +570,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           try {
             await tenant.connect();
             const used = await tenant.query(
-              `SELECT CASE WHEN $2 = 'sms'
-                         THEN COALESCE(SUM(billable_units), 0)::int
-                         ELSE COUNT(*)::int
-                       END AS units
-                 FROM public.communication_outbox
-                WHERE tenant_id = $1 AND channel = $2
-                  AND status IN ('sent', 'delivered')
-                  AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC')
-                  AND created_at < date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month'`,
-              [id, input.channel],
+              `SELECT COALESCE(SUM(simulation_units_used + provider_units_reserved + provider_units_billed), 0)::int AS units
+                 FROM public.communication_quota_counters
+                WHERE tenant_id = $1 AND channel = $2 AND period_start = $3`,
+              [id, input.channel, periodStart],
             );
             actualUnitsUsed = Number(used.rows[0]?.units ?? 0);
           } catch {
@@ -588,7 +582,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         }
         const allowanceError = monthlyAllowanceValidationError(targetAllowance, actualUnitsUsed);
         if (allowanceError === 'allowance_cannot_be_negative') throw new HttpError(409, allowanceError, 'המכסה הכוללת אינה יכולה להיות שלילית.');
-        if (allowanceError === 'allowance_below_consumption') throw new HttpError(409, allowanceError, 'לא ניתן להפחית את המכסה מתחת ליחידות שכבר נוצלו בפועל.');
+        if (allowanceError === 'allowance_below_consumption') throw new HttpError(409, allowanceError, 'לא ניתן להפחית את המכסה מתחת ליחידות שכבר נוצלו או נשמרו.');
         if (allowanceError === 'allowance_too_high') throw new HttpError(409, allowanceError, 'המכסה הכוללת לא יכולה לעלות על 1,000,000 יחידות.');
         const saved = await registry.query(
           `INSERT INTO public.platform_business_communication_allowances
