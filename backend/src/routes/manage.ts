@@ -144,16 +144,6 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         }
         savedSettings[eventType] = enabled && channel === 'sms';
       }
-      // Keep the legacy SMS settings projection synchronized until all old
-      // references are retired in a later cleanup migration.
-      await db.query(
-        `UPDATE customer_sms_settings
-            SET appointment_confirmation = $1, appointment_reminder = $2,
-                appointment_updated = $3, appointment_cancelled = $4, updated_at = now()
-          WHERE tenant_id = app.current_tenant_id()`,
-        [savedSettings.appointment_confirmation, savedSettings.appointment_reminder,
-         savedSettings.appointment_updated, savedSettings.appointment_cancelled],
-      );
       return { settings: savedSettings, delivery_mode: 'simulation' };
     });
   });
