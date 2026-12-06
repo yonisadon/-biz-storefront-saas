@@ -759,13 +759,19 @@ test('platform account lifecycle and independent marketing consents', async () =
 
         // Deleting from the seller calendar must obey the same optional-channel rule.
         const sellerDeleteLifecycle = await createSmsIndependenceAppointment(50);
+        const cancellationSmsBeforeDelete = Number((await tenantDb.query(
+          "SELECT count(*)::int AS n FROM public.communication_outbox WHERE channel = 'sms' AND event_type = 'appointment_cancelled'",
+        )).rows[0].n);
         const sellerDelete = await app.inject({
           method: 'DELETE',
           url: `/api/manage/${permanentToken}/appointments/${sellerDeleteLifecycle.id}`,
           headers: manageHeaders,
         });
         assert.equal(sellerDelete.statusCode, 204, sellerDelete.body);
-        assert.equal(await smsOutboxCount(sellerDeleteLifecycle.id), 0,
+        const cancellationSmsAfterDelete = Number((await tenantDb.query(
+          "SELECT count(*)::int AS n FROM public.communication_outbox WHERE channel = 'sms' AND event_type = 'appointment_cancelled'",
+        )).rows[0].n);
+        assert.equal(cancellationSmsAfterDelete, cancellationSmsBeforeDelete,
           'seller deletion must not create an SMS preview when the platform entitlement is disabled');
 
         const appointmentBeforeLeadDeletion = await tenantDb.query(
