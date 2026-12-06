@@ -96,7 +96,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       appointment_updated: preferences.get('appointment_updated')?.channel === 'sms' && preferences.get('appointment_updated')?.enabled === true,
       appointment_cancelled: preferences.get('appointment_cancelled')?.channel === 'sms' && preferences.get('appointment_cancelled')?.enabled === true,
     };
-    return { settings, channel: 'sms', delivery_mode: 'dry_run' };
+    return { settings, channel: 'sms', delivery_mode: 'simulation' };
   }));
 
   app.patch('/sms/settings', async (req) => {
@@ -154,7 +154,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         [savedSettings.appointment_confirmation, savedSettings.appointment_reminder,
          savedSettings.appointment_updated, savedSettings.appointment_cancelled],
       );
-      return { settings: savedSettings, delivery_mode: 'dry_run' };
+      return { settings: savedSettings, delivery_mode: 'simulation' };
     });
   });
 
