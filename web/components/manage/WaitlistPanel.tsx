@@ -192,7 +192,7 @@ export default function WaitlistPanel({ token }: { token: string }) {
             )}
             {managementLinks[entry.id] && (
               <div className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
-                <p className="text-sm font-semibold">{language === 'he' ? 'קישור אישי ללקוח לניהול התור' : language === 'ru' ? 'Личная ссылка клиента для управления записью' : 'Customer's personal appointment management link'}</p>
+                <p className="text-sm font-semibold">{language === 'he' ? 'קישור אישי ללקוח לניהול התור' : language === 'ru' ? 'Личная ссылка клиента для управления записью' : "Customer's personal appointment management link"}</p>
                 <p className="mt-1 break-all text-xs text-gray-600" dir="ltr">{managementLinks[entry.id]}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button type="button" onClick={async () => {
