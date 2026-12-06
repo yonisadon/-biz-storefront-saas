@@ -66,6 +66,11 @@ const DomainInput = z.object({
 
 const ManagementLinkAssociationInput = z.object({ management_url: z.string().url().max(2000) }).strict();
 
+const RETRYABLE_COMMUNICATION_QUEUE_ERRORS = [
+  'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH',
+  '57P03', '08001', '08006', 'tenant_database_unavailable', '40001', '40P01', '55P03',
+] as const;
+
 
 const RetentionPolicyRowInput = z.object({
   plan_code: z.enum(['standard', 'plus']),
@@ -761,6 +766,55 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       throw error;
     } finally {
       if (tenant) await tenant.end().catch(() => {});
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.post('/businesses/:id/communication-queue/retry', async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      const requeued = await registry.query(
+        `WITH retryable AS (
+           SELECT id
+             FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1 AND status = 'failed'
+              AND last_error_code = ANY($2::text[])
+            ORDER BY updated_at, created_at
+            LIMIT 100
+            FOR UPDATE SKIP LOCKED
+         )
+         UPDATE public.platform_communication_dispatch_queue q
+            SET status = 'pending', attempt_count = 0, available_at = now(),
+                locked_until = NULL, locked_by = NULL, last_error_code = NULL, updated_at = now()
+           FROM retryable r
+          WHERE q.id = r.id
+          RETURNING q.id, q.channel`,
+        [id, RETRYABLE_COMMUNICATION_QUEUE_ERRORS],
+      );
+      const channelCounts = requeued.rows.reduce((counts: Record<string, number>, row) => {
+        counts[row.channel] = (counts[row.channel] ?? 0) + 1;
+        return counts;
+      }, {});
+      await registry.query(
+        `INSERT INTO public.platform_audit_log
+           (actor_type, actor_email, action, tenant_id, metadata)
+         VALUES ('super_admin', 'super_admin', 'communication_queue_transient_retry', $1, $2::jsonb)`,
+        [id, JSON.stringify({ requeued_count: requeued.rowCount ?? 0, channel_counts: channelCounts })],
+      );
+      await registry.query('COMMIT');
+      return { requeued_count: requeued.rowCount ?? 0, channel_counts: channelCounts, max_batch_size: 100 };
+    } catch (error) {
+      await registry.query('ROLLBACK').catch(() => {});
+      if ((error as { code?: string }).code === '42P01') {
+        throw new HttpError(503, 'communication_queue_not_migrated');
+      }
+      throw error;
+    } finally {
       await registry.end().catch(() => {});
     }
   });
