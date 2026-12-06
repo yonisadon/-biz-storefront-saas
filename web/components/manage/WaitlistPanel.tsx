@@ -57,6 +57,8 @@ export default function WaitlistPanel({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [scheduleTimes, setScheduleTimes] = useState<Record<string, string>>({});
+  const [managementLinks, setManagementLinks] = useState<Record<string, string>>({});
+  const [copiedManagementLinkId, setCopiedManagementLinkId] = useState<string | null>(null);
   const [businessTimezone, setBusinessTimezone] = useState('Asia/Jerusalem');
   const minimumScheduleDateTime = dateTimeInTimezone(businessTimezone);
 
@@ -103,11 +105,14 @@ export default function WaitlistPanel({ token }: { token: string }) {
     if (!start_at) { setError(t('chooseAppointmentDateTime')); return; }
     setBusy(true); setError(null); setMessage(null);
     try {
-      await mcallWithTimeout(
+      const result = await mcallWithTimeout<{ customer_management_url?: string }>(
         token,
         'waitlist/' + entry.id + '/schedule',
         { method: 'POST', body: JSON.stringify({ start_at }) },
       );
+      if (typeof result.customer_management_url === 'string' && result.customer_management_url) {
+        setManagementLinks((current) => ({ ...current, [entry.id]: result.customer_management_url! }));
+      }
       setMessage(t('waitlistAppointmentCreated'));
       setScheduleTimes((current) => { const next = { ...current }; delete next[entry.id]; return next; });
       await load();
@@ -184,6 +189,29 @@ export default function WaitlistPanel({ token }: { token: string }) {
                 {t('linkedAppointment')}{entry.appointment_start_at ? ': ' + new Date(entry.appointment_start_at).toLocaleString(locale) : ' ('+t('appointmentRecordMissing')+')'}.
                 {t('changeAppointmentInCalendar')}
               </p>
+            )}
+            {managementLinks[entry.id] && (
+              <div className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
+                <p className="text-sm font-semibold">{language === 'he' ? 'קישור אישי ללקוח לניהול התור' : language === 'ru' ? 'Личная ссылка клиента для управления записью' : 'Customer's personal appointment management link'}</p>
+                <p className="mt-1 break-all text-xs text-gray-600" dir="ltr">{managementLinks[entry.id]}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button type="button" onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(managementLinks[entry.id]);
+                      setCopiedManagementLinkId(entry.id);
+                    } catch {
+                      setCopiedManagementLinkId(null);
+                    }
+                  }} className="min-h-9 rounded-lg border border-primary/30 bg-white px-3 text-xs font-semibold text-primary">
+                    {copiedManagementLinkId === entry.id
+                      ? (language === 'he' ? 'הקישור הועתק' : language === 'ru' ? 'Ссылка скопирована' : 'Link copied')
+                      : (language === 'he' ? 'העתקת הקישור' : language === 'ru' ? 'Скопировать ссылку' : 'Copy link')}
+                  </button>
+                  <a href={managementLinks[entry.id]} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center rounded-lg border border-primary/30 bg-white px-3 text-xs font-semibold text-primary">
+                    {language === 'he' ? 'פתיחת הקישור' : language === 'ru' ? 'Открыть ссылку' : 'Open link'}
+                  </a>
+                </div>
+              </div>
             )}
             {entry.status === 'waiting' && (
               <div className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
