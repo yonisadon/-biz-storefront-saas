@@ -759,7 +759,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               // The personal management link is part of the appointment, not the SMS channel.
               // Create it for every new customer booking, even when SMS is disabled or unavailable.
               const access = createCustomerAppointmentAccessToken();
-              customerManagementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
+              customerManagementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
               await db.query(
                 `INSERT INTO customer_appointment_access
                    (tenant_id, appointment_id, token_hash, language, expires_at)
@@ -775,7 +775,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               // An idempotent retry after a booking with SMS disabled can still
               // receive a fresh personal link without creating any SMS record.
               const access = createCustomerAppointmentAccessToken();
-              customerManagementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
+              customerManagementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
               await db.query(
                 `INSERT INTO customer_appointment_access
                    (tenant_id, appointment_id, token_hash, language, expires_at)
