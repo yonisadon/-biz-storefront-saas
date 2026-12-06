@@ -13,6 +13,10 @@ type SmsSettings = {
   appointment_cancelled: boolean;
 };
 
+// Reminders stay hidden until a real scheduling + delivery workflow exists.
+// Keep the API/schema field for compatibility, but do not expose an inactive control.
+const VISIBLE_SMS_EVENTS = ['appointment_confirmation', 'appointment_updated', 'appointment_cancelled'] as const;
+
 const LABELS = {
   he: {
     title: 'הודעות SMS ללקוחות',
@@ -116,7 +120,7 @@ export default function SmsSettingsPanel({ token }: { token: string }) {
         <p role="status" className="text-sm text-ink/60">{message || '…'}</p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
-          {(Object.keys(t).filter((key) => key.startsWith('appointment_')) as (keyof SmsSettings)[]).map((field) => (
+          {VISIBLE_SMS_EVENTS.map((field) => (
             <label key={field} className="flex items-start gap-3 rounded-xl border border-ink/10 p-3">
               <input type="checkbox" checked={settings[field]} disabled={saving}
                 onChange={(event) => void update(field, event.target.checked)}
