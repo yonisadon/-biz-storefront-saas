@@ -438,6 +438,25 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(businessUpdateEvent.rows[0].event_type, 'appointment_updated_by_business',
           'the outbox event constraint must allow seller-initiated appointment updates');
 
+        await tenantDb.query(
+          `INSERT INTO public.communication_outbox
+             (tenant_id, event_type, channel, language, message_text, status, delivery_mode, quota_units, idempotency_key)
+           VALUES ($1, 'appointment_confirmation', 'sms', 'he', 'idempotency integration message',
+                   'pending_dispatch', 'simulation', 1, 'ci-communication-event-key')`,
+          [provisioned.id],
+        );
+        await assert.rejects(
+          tenantDb.query(
+            `INSERT INTO public.communication_outbox
+               (tenant_id, event_type, channel, language, message_text, status, delivery_mode, quota_units, idempotency_key)
+             VALUES ($1, 'appointment_confirmation', 'sms', 'he', 'duplicate integration message',
+                     'pending_dispatch', 'simulation', 1, 'ci-communication-event-key')`,
+            [provisioned.id],
+          ),
+          (error: { code?: string }) => error.code === '23505',
+          'a repeated event/channel idempotency key must be rejected by PostgreSQL',
+        );
+
         const channelColumns = await tenantDb.query(
           "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
         );
