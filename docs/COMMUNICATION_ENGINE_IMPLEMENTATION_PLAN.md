@@ -195,16 +195,18 @@ Schema and application-preference milestone completed and verified in PostgreSQL
 
 ### Phase 3 — Central queue, relay and worker
 
-Queue/relay foundation implemented (not yet activated for live messages): migration `016_platform_communication_dispatch_queue.sql` creates the central reference-only queue and round-robin tenant cursor. `communicationQueue.ts` scans each tenant's `pending_dispatch` rows with `FOR UPDATE SKIP LOCKED`, inserts central references idempotently, and only then stamps `dispatch_enqueued_at`. If central insertion fails, the tenant transaction rolls back and the next relay pass can retry. The API process scheduler runs every 15 seconds, uses a Registry advisory lock to prevent overlapping replicas, and scans tenants in bounded batches of 50 with a persisted cursor. A manual `process-communication-relay` runner is also available.
+Queue and claim foundation implemented (not yet activated for live messages): migration `016_platform_communication_dispatch_queue.sql` creates the central reference-only queue and separate relay/dispatch cursors. `communicationQueue.ts` scans each tenant's `pending_dispatch` rows with `FOR UPDATE SKIP LOCKED`, inserts central references idempotently, and only then stamps `dispatch_enqueued_at`. If central insertion fails, the tenant transaction rolls back and the next relay pass can retry. The API process relay scheduler runs every 15 seconds, uses a Registry advisory lock to prevent overlapping replicas, and scans tenants in bounded batches of 50 with a persisted cursor. A manual `process-communication-relay` runner is also available. The claim API takes at most one due job per tenant per batch, rotates the tenant cursor, increments attempts and leases jobs to a worker; expired leases can be reclaimed. Completion/retry/failure updates require the same worker ID that owns the lease.
 
 Important current boundary: existing message creation still writes `dry_run`, so the relay has no live records to move yet. The new Registry migration is registered in the controlled migration script and migration smoke workflow but has not been applied to Production. No provider or message-sending worker exists yet.
 
 - [x] Add central Registry dispatch queue with tenant/message references only; no customer phone/body is copied to Registry.
 - [x] Add idempotent recovery relay for the cross-database insert/marker gap.
 - [x] Add bounded tenant scanning, persistent round-robin cursor and global advisory lock for multi-instance safety.
-- [ ] Add worker claims, leases, concurrency bounds, fair per-business scheduling and global throughput limits.
-- [ ] Process initial messages promptly through a real simulation/provider adapter; daily recovery is only a safety net.
-- [ ] Add stale queue lease recovery and shutdown-safe worker behavior.
+- [x] Add bounded central job claims with `FOR UPDATE SKIP LOCKED`, one job per tenant per batch, a persisted round-robin dispatch cursor and worker-owned leases (5–300 seconds).
+- [x] Reclaim jobs whose processing lease expires and increment attempt count; worker-owned complete/retry/fail transitions refuse updates from a different worker.
+- [ ] Add global provider throughput limits and an active worker loop that consumes claims.
+- [ ] Process initial messages promptly through the simulation adapter; daily recovery is only a safety net.
+- [ ] Add shutdown-safe worker draining and recovery reconciliation for provider-ambiguous outcomes.
 
 ### Phase 4 — Full simulation engine
 - [ ] Route SMS and future WhatsApp events through one authorization/validation interface.
@@ -267,7 +269,7 @@ Important current boundary: existing message creation still writes `dry_run`, so
 - Working branch `feat/sms-provider-ready-simulation` currently starts at the same commit as main: `2683f54eebb7202214219d074114c467a1d2620a`.
 - Phase 1 implementation commit: `382505c791893703f91c1e4b425ddd085e7a61a0` hides the inactive reminder switch while preserving the API/schema field for compatibility. Web lint/build passed.
 - Phase 2 implementation includes tenant migration `tenant-034`, generic preference enforcement/API projection, migration postflight checks and integration tests. Backend build/unit tests and PostgreSQL provisioning integration passed on `7baa08d7ea59a34689436671a97cdbceccab7bd5`.
-- Phase 3 foundation adds Registry migration `016`, relay code, scheduler, manual runner and relay unit tests. Backend build and unit-test CI is running for the latest commits; the migration smoke test runs on a PR to `main`.
+- Phase 3 foundation adds Registry migration `016`, relay code, scheduler, manual runner, idempotent relay tests, fair claim/lease APIs and PostgreSQL integration coverage. The PostgreSQL test has verified one-job-per-tenant batching, worker leases and expired-lease recovery. Backend build/unit-test CI is running for the latest test commit; business-lifecycle integration CI has passed the central queue claim/lease step.
 - No provider, queue consumer/sending worker, production migration, real send, deployment or merge has occurred.
 - PR #134 (`style/appointment-management-actions`) remains a separate, open, one-file presentation change; it is not part of this work.
 - No Production migration, real provider configuration, deployment or merge was performed for this audit.
