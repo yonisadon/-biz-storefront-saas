@@ -928,7 +928,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         await setSmsEntitlement(true);
         await tenantDb.query(
           'UPDATE public.customer_sms_settings SET appointment_updated = false WHERE tenant_id = $1',
-        , [provisioned.id]);
+          [provisioned.id],
+        );
         const sellerPreferenceLifecycle = await createSmsIndependenceAppointment(43);
         const sellerPreferenceRescheduleAt = new Date(Date.now() + 44 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:30';
         const sellerPreferenceReschedule = await app.inject({
@@ -942,7 +943,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           'a disabled seller SMS event preference must not create an Outbox row even with platform quota available');
         await tenantDb.query(
           'UPDATE public.customer_sms_settings SET appointment_updated = true WHERE tenant_id = $1',
-        , [provisioned.id]);
+          [provisioned.id],
+        );
 
         // Seller update and cancellation also remain available without SMS entitlement.
         await setSmsEntitlement(false);
