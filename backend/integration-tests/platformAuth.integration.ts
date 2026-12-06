@@ -1197,8 +1197,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         if (customerAppointmentBeforeCancel.rows[0]?.lead_id) {
           await tenantDb.query(
-            'UPDATE public.leads SET notes = $2 WHERE id = $1',
-            [customerAppointmentBeforeCancel.rows[0].lead_id, 'preserve customer cancellation notes'],
+            'INSERT INTO public.lead_notes (tenant_id, lead_id, body) VALUES ($1, $2, $3)',
+            [provisioned.id, customerAppointmentBeforeCancel.rows[0].lead_id, 'preserve customer cancellation notes'],
           );
         }
         const customerCancelWithSmsEnabled = await app.inject({
@@ -1215,11 +1215,15 @@ test('platform account lifecycle and independent marketing consents', async () =
           'customer self-cancellation must not enqueue an SMS');
         if (customerAppointmentBeforeCancel.rows[0]?.lead_id) {
           const cancelledLead = await tenantDb.query(
-            'SELECT status, notes FROM public.leads WHERE id = $1',
+            'SELECT status FROM public.leads WHERE id = $1',
+            [customerAppointmentBeforeCancel.rows[0].lead_id],
+          );
+          const preservedLeadNotes = await tenantDb.query(
+            'SELECT body FROM public.lead_notes WHERE lead_id = $1 ORDER BY created_at DESC LIMIT 1',
             [customerAppointmentBeforeCancel.rows[0].lead_id],
           );
           assert.equal(cancelledLead.rows[0]?.status, 'customer_cancelled');
-          assert.equal(cancelledLead.rows[0]?.notes, 'preserve customer cancellation notes');
+          assert.equal(preservedLeadNotes.rows[0]?.body, 'preserve customer cancellation notes');
         }
 
         const routeSimulationAt = new Date(Date.now() + 68 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
