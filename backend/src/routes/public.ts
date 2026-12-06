@@ -658,7 +658,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 : null;
               if (duplicateAppointment?.status === 'reserved' && !duplicateManagementUrl) {
                 const access = createCustomerAppointmentAccessToken();
-                duplicateManagementUrl = `${env.PUBLIC_BASE_URL?.replace(/\\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
+                duplicateManagementUrl = `${env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? ''}/t/${biz.slug}/${access.token}`;
                 await db.query(
                   `INSERT INTO customer_appointment_access
                      (tenant_id, appointment_id, token_hash, language, expires_at)
