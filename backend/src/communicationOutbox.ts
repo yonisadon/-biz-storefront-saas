@@ -63,9 +63,8 @@ export async function writeSimulationCommunication(
   if (input.channel === 'sms' && !input.smsLength) {
     throw new Error('sms_length_metadata_required');
   }
-  // Current operational SMS policy is one billable segment maximum. Templates
-  // trim optional fields before reaching this boundary; oversized messages stop here.
-  if (input.channel === 'sms' && (!input.smsLength!.fitsSingleUnit || input.smsLength!.units !== 1)) return false;
+  // SMS may legitimately span multiple segments. Quota is measured in actual
+  // billable segments; block only when the tenant lacks enough remaining units.
   if (input.channel === 'whatsapp' && input.smsLength) {
     throw new Error('whatsapp_must_not_use_sms_length_metadata');
   }
