@@ -186,7 +186,7 @@ async function main() {
         );
       }
     }
-    console.log('Applying additive tenant migrations...');
+    console.log('Applying pending tenant migrations...');
     for (const tenant of tenants) {
       const db = await connect(databaseUrl(tenant.database_name), `tenant database ${tenant.database_name}`);
       try {
