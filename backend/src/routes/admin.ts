@@ -693,13 +693,44 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           ORDER BY channel`,
         [id, periodStart],
       );
+      const dispatch = await registry.query(
+        `SELECT channel,
+                COUNT(*) FILTER (WHERE status = 'pending')::int AS queue_pending_count,
+                COUNT(*) FILTER (WHERE status = 'processing')::int AS queue_processing_count,
+                COUNT(*) FILTER (WHERE status = 'failed')::int AS queue_failed_count,
+                COUNT(*) FILTER (WHERE status = 'completed')::int AS queue_completed_count,
+                COALESCE(MAX(attempt_count) FILTER (WHERE status = 'failed'), 0)::int AS max_failed_attempts,
+                COALESCE(array_agg(DISTINCT last_error_code) FILTER (WHERE status = 'failed' AND last_error_code IS NOT NULL), ARRAY[]::text[]) AS failed_error_codes
+           FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1 AND created_at >= $2 AND created_at < $3
+          GROUP BY channel
+          ORDER BY channel`,
+        [id, periodStart, periodEnd],
+      );
       const quotaByChannel = new Map(quota.rows.map((row) => [row.channel, row]));
-      const channels = result.rows.map((row) => ({
-        ...row,
-        simulation_units_used: Number(quotaByChannel.get(row.channel)?.simulation_units_used ?? 0),
-        provider_units_reserved: Number(quotaByChannel.get(row.channel)?.provider_units_reserved ?? 0),
-        provider_units_billed: Number(quotaByChannel.get(row.channel)?.provider_units_billed ?? row.provider_billed_units ?? 0),
-      }));
+      const messageByChannel = new Map(result.rows.map((row) => [row.channel, row]));
+      const dispatchByChannel = new Map(dispatch.rows.map((row) => [row.channel, row]));
+      const channelNames = new Set([
+        ...result.rows.map((row) => row.channel),
+        ...quota.rows.map((row) => row.channel),
+        ...dispatch.rows.map((row) => row.channel),
+      ]);
+      const channels = [...channelNames].sort().map((channel) => {
+        const row = messageByChannel.get(channel) ?? { channel };
+        const queue = dispatchByChannel.get(channel) ?? {};
+        return {
+          ...row,
+          queue_pending_count: Number(queue.queue_pending_count ?? 0),
+          queue_processing_count: Number(queue.queue_processing_count ?? 0),
+          queue_failed_count: Number(queue.queue_failed_count ?? 0),
+          queue_completed_count: Number(queue.queue_completed_count ?? 0),
+          max_failed_attempts: Number(queue.max_failed_attempts ?? 0),
+          failed_error_codes: queue.failed_error_codes ?? [],
+          simulation_units_used: Number(quotaByChannel.get(channel)?.simulation_units_used ?? 0),
+          provider_units_reserved: Number(quotaByChannel.get(channel)?.provider_units_reserved ?? 0),
+          provider_units_billed: Number(quotaByChannel.get(channel)?.provider_units_billed ?? row.provider_billed_units ?? 0),
+        };
+      });
       return {
         period_start: periodStart.toISOString(),
         period_end: periodEnd.toISOString(),
@@ -710,6 +741,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         simulated_units_used: Number(channels.reduce((sum, row) => sum + Number(row.simulation_units_used ?? 0), 0)),
         pending_count: Number(channels.reduce((sum, row) => sum + Number(row.pending_count ?? 0), 0)),
         blocked_count: Number(channels.reduce((sum, row) => sum + Number(row.blocked_count ?? 0), 0)),
+        queue_pending_count: Number(channels.reduce((sum, row) => sum + Number(row.queue_pending_count ?? 0), 0)),
+        queue_processing_count: Number(channels.reduce((sum, row) => sum + Number(row.queue_processing_count ?? 0), 0)),
+        queue_failed_count: Number(channels.reduce((sum, row) => sum + Number(row.queue_failed_count ?? 0), 0)),
+        queue_completed_count: Number(channels.reduce((sum, row) => sum + Number(row.queue_completed_count ?? 0), 0)),
         provider_delivered_count: Number(channels.reduce((sum, row) => sum + Number(row.provider_delivered_count ?? 0), 0)),
         provider_billed_units: Number(channels.reduce((sum, row) => sum + Number(row.provider_units_billed ?? 0), 0)),
         channels,
