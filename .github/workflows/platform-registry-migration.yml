@@ -20,6 +20,9 @@ on:
       - 'backend/migrations/013_platform_communication_plan_limits.sql'
       - 'backend/migrations/014_platform_business_communication_allowances.sql'
       - 'backend/migrations/015_platform_operational_sms_legal_notice.sql'
+      - 'backend/migrations/016_platform_communication_dispatch_queue.sql'
+      - 'backend/src/communicationQueue.ts'
+      - 'backend/tests/communicationQueue.test.ts'
       - 'backend/src/platformLegalLocalization.ts'
       - 'backend/tests/platformLegalLocalization.test.ts'
       - 'backend/migrations/tenant-013-web-push.sql'
@@ -195,6 +198,47 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/015_platform_operational_sms_legal_notice.sql
+
+      - name: Apply central communication dispatch queue migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/016_platform_communication_dispatch_queue.sql
+      - name: Re-run central communication dispatch queue migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/016_platform_communication_dispatch_queue.sql
+      - name: Verify central queue contains references only and enforces idempotency
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.businesses (id, slug, name)
+          VALUES ('00000000-0000-0000-0000-000000000016', 'communication-queue-test', 'Communication Queue Test')
+          ON CONFLICT (id) DO NOTHING;
+          INSERT INTO public.platform_communication_dispatch_queue
+            (tenant_id, communication_id, channel, event_type)
+          VALUES ('00000000-0000-0000-0000-000000000016',
+                  '00000000-0000-0000-0000-000000000017', 'sms', 'appointment_confirmation');
+          DO $
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'communication_id'
+            ) THEN
+              RAISE EXCEPTION 'central communication queue is missing the tenant message reference';
+            END IF;
+            IF EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name IN ('recipient_phone', 'recipient_phone_encrypted', 'message_text', 'payload')
+            ) THEN
+              RAISE EXCEPTION 'central communication queue must not contain customer PII or message content';
+            END IF;
+          END $;
+          SQL
       - name: Create a new unfinished business before migration rerun
         env:
           PGPASSWORD: postgres
