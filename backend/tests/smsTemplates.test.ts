@@ -96,6 +96,10 @@ test('all operational event templates exist in Hebrew, English and Russian for S
       if (event === 'appointment_updated_by_business') {
         assert.match(sms.text, /BTime Demo/);
       }
+      if (event === 'waitlist_rejected') {
+        assert.match(sms.text, /BTime Demo/);
+        assert.doesNotMatch(sms.text, /secure-token/, 'waitlist rejection must not expose an appointment management link');
+      }
     }
   }
 });
