@@ -47,8 +47,12 @@ CREATE INDEX IF NOT EXISTS idx_platform_communication_queue_expired_locks
 CREATE TABLE IF NOT EXISTS public.platform_communication_relay_state (
   id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   last_tenant_id uuid,
+  last_dispatched_tenant_id uuid,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.platform_communication_relay_state
+  ADD COLUMN IF NOT EXISTS last_dispatched_tenant_id uuid;
 
 INSERT INTO public.platform_communication_relay_state (id)
 VALUES (1)
