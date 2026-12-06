@@ -1,5 +1,5 @@
 export type SmsLanguage = 'he' | 'en' | 'ru';
-export type SmsEvent = 'appointment_confirmation' | 'appointment_reminder' | 'appointment_updated' | 'appointment_updated_by_business' | 'appointment_cancelled';
+export type SmsEvent = 'appointment_confirmation' | 'appointment_reminder' | 'appointment_updated' | 'appointment_updated_by_business' | 'appointment_cancelled' | 'waitlist_rejected';
 
 export interface AppointmentSmsDetails {
   language: SmsLanguage;
@@ -46,6 +46,7 @@ const copy: Record<SmsLanguage, Record<SmsEvent, (d: AppointmentSmsDetails) => s
     appointment_updated: (d) => 'התור שלך עודכן ל-' + d.localDate + ' בשעה ' + d.localTime + '.',
     appointment_updated_by_business: (d) => 'העסק ' + d.businessName + ' עדכן את התור ל-' + d.localDate + ' ' + d.localTime + '.',
     appointment_cancelled: (d) => 'התור ב' + d.businessName + ' ל-' + d.localDate + ' ' + d.localTime + ' בוטל.',
+    waitlist_rejected: (d) => 'בקשתך להצטרף לרשימת ההמתנה ב' + d.businessName + ' לא אושרה.',
   },
   en: {
     appointment_confirmation: (d) => 'Your ' + (d.serviceName || 'appointment') + ' at ' + d.businessName + ' is booked for ' + d.localDate + ' ' + d.localTime + '. Details/manage: ' + (d.managementUrl || ''),
@@ -53,6 +54,7 @@ const copy: Record<SmsLanguage, Record<SmsEvent, (d: AppointmentSmsDetails) => s
     appointment_updated: (d) => 'Your appointment was updated to ' + d.localDate + ' at ' + d.localTime + '.',
     appointment_updated_by_business: (d) => d.businessName + ' updated your appointment to ' + d.localDate + ' ' + d.localTime + '.',
     appointment_cancelled: (d) => 'Your appointment at ' + d.businessName + ' on ' + d.localDate + ' ' + d.localTime + ' was cancelled.',
+    waitlist_rejected: (d) => 'Your waitlist request at ' + d.businessName + ' was not approved.',
   },
   ru: {
     appointment_confirmation: (d) => 'Вы записаны в ' + d.businessName + ' на ' + (d.serviceName || 'услугу') + ': ' + d.localDate + ' ' + d.localTime + '. Подробнее и управление: ' + (d.managementUrl || ''),
@@ -60,6 +62,7 @@ const copy: Record<SmsLanguage, Record<SmsEvent, (d: AppointmentSmsDetails) => s
     appointment_updated: (d) => 'Ваша запись изменена: ' + d.localDate + ', ' + d.localTime + '.',
     appointment_updated_by_business: (d) => d.businessName + ' изменила вашу запись: ' + d.localDate + ' ' + d.localTime + '.',
     appointment_cancelled: (d) => 'Запись на ' + d.localDate + ', ' + d.localTime + ' отменена.',
+    waitlist_rejected: (d) => 'Ваша заявка в список ожидания в ' + d.businessName + ' не была одобрена.',
   },
 };
 
