@@ -467,7 +467,14 @@ export type CommunicationWorkerResult = {
   skipped: boolean;
 };
 
+let communicationWorkerRunInFlight = false;
+
 export async function runCommunicationWorker(): Promise<CommunicationWorkerResult> {
+  if (communicationWorkerRunInFlight) {
+    return { claimed: 0, simulated: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
+  }
+  communicationWorkerRunInFlight = true;
+  try {
   const { queryRegistryWithRetry } = await import('./db');
   const schema = await queryRegistryWithRetry(
     `SELECT to_regclass('public.platform_communication_dispatch_queue') AS queue_table,
@@ -529,6 +536,9 @@ export async function runCommunicationWorker(): Promise<CommunicationWorkerResul
     );
   }
   return result;
+  } finally {
+    communicationWorkerRunInFlight = false;
+  }
 }
 
 export function startCommunicationWorkerScheduler(): NodeJS.Timeout {
