@@ -6,6 +6,7 @@ import { normalizeILPhone } from '../util';
 import { validateAppointmentSelection } from '../appointmentRules';
 import { processGoogleCalendarJobs } from '../googleCalendarService';
 import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability } from '../pushService';
+import { dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 import { hasUniqueServiceIds, isValidCalendarDate } from '../waitlistRules';
 import { resolveContactOptions } from '../crmRouting';
 import { customerLeadSearchTokens, customerPhoneLookupHash, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
