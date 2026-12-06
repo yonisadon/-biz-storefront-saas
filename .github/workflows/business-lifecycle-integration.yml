@@ -9,6 +9,9 @@ on:
       - 'backend/src/routes/auth.ts'
       - 'backend/src/routes/public.ts'
       - 'backend/integration-tests/platformAuth.integration.ts'
+      - 'backend/integration-tests/communicationQueue.integration.ts'
+      - 'backend/src/communicationQueue.ts'
+      - 'backend/src/communicationOutbox.ts'
       - 'backend/migrations/**'
       - '.github/workflows/business-lifecycle-integration.yml'
   push:
@@ -19,6 +22,9 @@ on:
       - 'backend/src/routes/auth.ts'
       - 'backend/src/routes/public.ts'
       - 'backend/integration-tests/platformAuth.integration.ts'
+      - 'backend/integration-tests/communicationQueue.integration.ts'
+      - 'backend/src/communicationQueue.ts'
+      - 'backend/src/communicationOutbox.ts'
       - 'backend/migrations/**'
       - '.github/workflows/business-lifecycle-integration.yml'
 
