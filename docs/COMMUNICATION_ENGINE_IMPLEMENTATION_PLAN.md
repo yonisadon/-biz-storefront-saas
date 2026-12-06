@@ -218,11 +218,11 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [x] Add a simulated adapter that never performs network I/O.
 - [x] Use atomic simulated quota reservation under concurrent bookings; PostgreSQL integration test races two final-unit reservations and verifies only one succeeds.
 - [x] Record simulated success and usage distinctly from previews and provider-billed usage.
-- [x] Refund simulated units when a queued event is blocked before simulation; verified in PostgreSQL integration.
+- [ ] Add PostgreSQL integration coverage for refunding simulated units when a queued event is blocked before simulation. The implementation exists, but the current committed integration suite does not execute this worker path end-to-end.
 - [x] Keep communication best-effort so blocked/failed communication never rolls back appointment, CRM or waitlist changes.
 
 ### Phase 5 — Quotas and Admin/Seller reporting
-- [x] Atomic reservation and release rules for simulated quota; PostgreSQL integration covers concurrent final-unit reservation and refund on pre-simulation block.
+- [ ] Add PostgreSQL concurrency integration for atomic simulated-quota reservation and refund. Unit tests currently verify the writer's SQL contract with a fake DB; they do not prove concurrent database behavior.
 - [ ] Real provider reservation/settlement rules (must remain separate from simulated units).
 - [x] Keep Super Admin plan limits, business entitlements and add/subtract adjustments; the unified simulation usage is reported separately.
 - [x] Show simulation usage separately from real provider accepted/delivered/billed usage in Seller and Super Admin reporting.
@@ -255,15 +255,16 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 
 ### Phase 9 — Verification and handoff
 - [x] Unit tests: simulation writer, channel validation, idempotency, multi-segment SMS quota accounting, quota exhaustion, queue claim/lease SQL contracts, transient infrastructure retry classification, and SMS/WhatsApp event-copy coverage in Hebrew, English and Russian.
-- [x] Integration tests: tenant migration/RLS, channel preference migration, cross-channel idempotency, quota concurrency, central fair claims, one-active-job-per-tenant, expired-lease recovery, end-to-end simulation worker, and quota refund after pre-simulation block.
-- [x] Route-level regression: public booking and seller manual booking; authorized seller confirmation enters the central queue and completes simulation.
-- [x] Route-level regression: customer self-reschedule/cancel remain SMS-independent even with entitlement and preference enabled; CRM lead is marked `customer_cancelled` and linked notes are preserved.
-- [x] Route-level regression: seller-initiated update and cancellation enter the queue and complete simulation; business update uses the compact template.
-- [x] Route-level regression: waitlist-to-appointment conversion enters the same central queue and completes simulation.
+- [x] PostgreSQL integration: central Registry queue fair claims, one-active-job-per-tenant, expired-lease recovery and transient-only Admin requeue are exercised by `communicationQueue.integration.ts`.
+- [ ] PostgreSQL integration: tenant migration/RLS, cross-channel idempotency, quota concurrency, full authorization → tenant outbox → central relay → simulation worker, and quota refund after pre-simulation block still need dedicated execution coverage.
+- [ ] Route-level regression: public booking and seller manual booking; inspect-only confirmation exists, but no automated route test currently proves the event reaches the central queue and simulation worker.
+- [ ] Route-level regression: customer self-reschedule/cancel remain SMS-independent while CRM lead cleanup and note preservation are verified through the actual API routes.
+- [ ] Route-level regression: seller-initiated update and cancellation enter the queue and complete simulation; current tests cover template generation and queue primitives separately, not the complete API route.
+- [ ] Route-level regression: waitlist scheduling and subsequent seller time changes enter the same central queue and complete simulation; current code path was inspected but not exercised by an automated route test.
 - [x] Route-level regression: deleting a reserved seller appointment preserves the outbox message and deterministic idempotency key after the appointment foreign key is set to NULL.
 - [ ] Broader Push independence matrix and additional CRM edge cases remain.
 - [ ] Provider webhook/duplicate callback tests (not applicable until a provider adapter exists).
-- [x] Latest backend build and unit tests passed on commit `a9e8d5bb585c3888d737d3a33dcc73855c85258f`.
+- [x] Latest backend build and unit tests passed on commit `2510c48aa407a5decbaa082a894f4f9191809bb2`, including retry-classification and three-language message-template coverage.
 - [x] Web build/lint passed after Seller and Super Admin quota-label changes (commit `a9de9983a31dd62bef6c706b2093d3d82dabb067`).
 - [x] PostgreSQL queue and provisioning/deletion integration passed on commit `531bc4253bc372dd586f4d2c710fe87eeee1d9f2`, including customer update/cancel, seller update/cancel and CRM note preservation.
 - [x] Update architecture, migration, operations, admin and seller documentation.
