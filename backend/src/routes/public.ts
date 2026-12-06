@@ -736,6 +736,8 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                   message: decryptCommunicationPii(req.tenantId, 'message_text', savedSms.message_text), management_url: decryptCommunicationPii(req.tenantId, 'management_url', savedSms.management_url),
                   encoding: savedSms.encoding, billable_units: Number(savedSms.billable_units),
                   fits_single_unit: savedSms.fits_single_unit === true,
+                  delivery_mode: savedSms.delivery_mode ?? 'preview',
+                  simulated: savedSms.delivery_mode === 'simulation' && savedSms.status === 'simulated_sent',
                 };
               }
             } catch (error) {
