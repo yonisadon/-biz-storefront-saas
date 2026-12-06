@@ -15,7 +15,7 @@ pool.on('error', (err) => console.error('pg registry pool error', err));
 
 const TRANSIENT_CONNECTION_CODES = new Set([
   'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH',
-  'EAI_AGAIN', '57P03', '08001', '08006',
+  'EAI_AGAIN', '57P01', '57P02', '57P03', '08000', '08001', '08003', '08006',
 ]);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
