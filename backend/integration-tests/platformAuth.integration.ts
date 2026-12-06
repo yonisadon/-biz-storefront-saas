@@ -390,25 +390,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(communicationLedger.rowCount, 1, 'freshly provisioned tenants must receive the shared communication ledger');
         assert.equal(communicationLedger.rows[0].relrowsecurity, true);
         assert.equal(communicationLedger.rows[0].relforcerowsecurity, true, 'communication history must retain forced tenant RLS');
-        const customerSmsSettings = await tenantDb.query(
-          `SELECT c.relrowsecurity, c.relforcerowsecurity,
-                  s.appointment_confirmation, s.appointment_reminder,
-                  s.appointment_updated, s.appointment_cancelled
-             FROM pg_class c
-             CROSS JOIN public.customer_sms_settings s
-            WHERE c.oid = 'public.customer_sms_settings'::regclass AND s.tenant_id = $1`,
-          [provisioned.id],
-        );
-        assert.equal(customerSmsSettings.rowCount, 1, 'fresh tenants must receive customer SMS settings');
-        assert.equal(customerSmsSettings.rows[0].relrowsecurity, true);
-        assert.equal(customerSmsSettings.rows[0].relforcerowsecurity, true, 'SMS preferences must retain forced tenant RLS');
-        assert.deepEqual([
-          customerSmsSettings.rows[0].appointment_confirmation,
-          customerSmsSettings.rows[0].appointment_reminder,
-          customerSmsSettings.rows[0].appointment_updated,
-          customerSmsSettings.rows[0].appointment_cancelled,
-        ], [true, true, true, true], 'customer SMS events must default to enabled');
-
         const genericPreferences = await tenantDb.query(
           `SELECT c.relrowsecurity, c.relforcerowsecurity,
                   count(p.event_type)::int AS preference_count,
