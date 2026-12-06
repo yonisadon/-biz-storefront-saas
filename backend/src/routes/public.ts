@@ -17,7 +17,7 @@ import { publicWaitlistRoutes } from './waitlist';
 import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { isSmsChannelEnabled, writeDryRunCommunication, writeDryRunCommunicationBestEffort } from '../communicationOutbox';
+import { writeAuthorizedSmsCommunicationBestEffort } from '../communicationOutbox';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -797,7 +797,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                        expires_at = EXCLUDED.expires_at, revoked_at = NULL`,
                 [appointmentId, access.tokenHash, body.language],
               );
-              await writeDryRunCommunication(db, req.tenantId, {
+              await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
                 channel: 'sms', appointmentId, eventType: 'appointment_confirmation',
                 language: body.language, recipientPhone: body.customer_phone!,
                 messageText: sms.text, managementUrl, smsLength: sms.length,
@@ -1027,8 +1027,8 @@ smsPreview = {
           localDate: date, localTime: input.start_at.slice(11, 16),
         });
         const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
-        if (phone && await isSmsChannelEnabled(req.tenantId)) {
-          await writeDryRunCommunicationBestEffort(db, req.tenantId, {
+        if (phone) {
+          await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: current.id, eventType: 'appointment_updated',
               language: current.language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
             });
