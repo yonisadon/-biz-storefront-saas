@@ -120,11 +120,21 @@ export async function claimCommunicationDispatchJobsWithClient(
          SELECT q.id, q.tenant_id,
                 row_number() OVER (
                   PARTITION BY q.tenant_id
-                  ORDER BY q.priority DESC, q.available_at, q.created_at
+                  ORDER BY CASE WHEN q.status = 'processing' THEN 0 ELSE 1 END,
+                           q.priority DESC, q.available_at, q.created_at
                 ) AS tenant_rank
            FROM public.platform_communication_dispatch_queue q
-          WHERE (q.status = 'pending' AND q.available_at <= now())
-             OR (q.status = 'processing' AND (q.locked_until IS NULL OR q.locked_until <= now()))
+          WHERE (
+                  (q.status = 'pending' AND q.available_at <= now())
+               OR (q.status = 'processing' AND (q.locked_until IS NULL OR q.locked_until <= now()))
+                )
+            AND NOT EXISTS (
+              SELECT 1
+                FROM public.platform_communication_dispatch_queue active
+               WHERE active.tenant_id = q.tenant_id
+                 AND active.status = 'processing'
+                 AND active.locked_until > now()
+            )
        ),
        picked AS (
          SELECT q.id, q.tenant_id,
