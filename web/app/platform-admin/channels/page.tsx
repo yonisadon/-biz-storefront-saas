@@ -229,6 +229,7 @@ export default function ChannelEntitlementsPage() {
     const queuePending = item?.queue_pending_count ?? 0;
     const queueProcessing = item?.queue_processing_count ?? 0;
     const queueFailed = item?.queue_failed_count ?? 0;
+    const queueCompleted = item?.queue_completed_count ?? 0;
     const failedCodes = item?.failed_error_codes ?? [];
     const blocked = item?.blocked_count ?? 0;
     const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
@@ -244,6 +245,7 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בטיפול Worker</span><strong>{queueProcessing}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נכשלו בתור המרכזי</span><strong>{queueFailed}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">הושלמו בתור המרכזי</span><strong>{queueCompleted}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות ישנות</span><strong>{previews}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו או נכשלו</span><strong>{blocked}</strong></div>
         {failedCodes.length > 0 && <p className="text-rose-700 sm:col-span-2">קודי שגיאה בתור: {failedCodes.join(', ')} · ניסיונות מקסימליים: {item?.max_failed_attempts ?? 0}</p>}
