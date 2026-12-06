@@ -6,7 +6,12 @@ ALTER TABLE public.communication_outbox
   DROP CONSTRAINT IF EXISTS sms_outbox_event_type_check,
   DROP CONSTRAINT IF EXISTS communication_outbox_event_type_check,
   DROP CONSTRAINT IF EXISTS sms_outbox_status_check,
-  DROP CONSTRAINT IF EXISTS communication_outbox_status_check;
+  DROP CONSTRAINT IF EXISTS communication_outbox_status_check,
+  DROP CONSTRAINT IF EXISTS communication_outbox_delivery_mode_check,
+  DROP CONSTRAINT IF EXISTS communication_outbox_quota_units_check,
+  DROP CONSTRAINT IF EXISTS communication_outbox_simulation_units_check,
+  DROP CONSTRAINT IF EXISTS communication_outbox_provider_billed_units_check,
+  DROP CONSTRAINT IF EXISTS communication_outbox_attempt_count_check;
 
 ALTER TABLE public.communication_outbox
   ADD CONSTRAINT communication_outbox_event_type_check
@@ -26,6 +31,7 @@ ALTER TABLE public.communication_outbox
       'processing',
       'simulated_sent',
       'provider_accepted',
+      'sent',
       'delivered',
       'failed',
       'blocked',
