@@ -116,7 +116,6 @@ async function main() {
           }
         }
         for (const [name, expectedType] of [
-          ['products.requires_appointment', 'boolean'],
           ['products.appointment_duration_minutes', 'smallint'],
         ] as const) {
           const column = columns.get(name);
