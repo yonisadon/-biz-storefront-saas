@@ -661,7 +661,7 @@ test('platform account lifecycle and independent marketing consents', async () =
              (tenant_id, kind, name, requires_appointment, booking_mode, appointment_duration_minutes, is_active)
            VALUES ($1, 'service', 'SMS independence integration service', true, 'free_datetime', 30, true)
            RETURNING id`,
-          [provisioned.id],
+          [provisioned!.id],
         );
         const createSmsIndependenceAppointment = async (daysAhead: number) => {
           const startAt = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
@@ -673,8 +673,8 @@ test('platform account lifecycle and independent marketing consents', async () =
                 customer_language, start_at, end_at, source, status)
              VALUES ($1, $2, 'SMS independence integration service', NULL, $3, 'he', $4, $5, 'website', 'reserved')
              RETURNING id`,
-            [provisioned.id, smsIndependenceService.rows[0].id,
-              encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            [provisioned!.id, smsIndependenceService.rows[0].id,
+              encryptCustomerPii(provisioned!.id, 'appointments', 'customer_phone', '+972501234567'),
               startAt, endAt],
           );
           const tokenHash = createHash('sha256').update(token, 'utf8').digest('hex');
@@ -682,7 +682,7 @@ test('platform account lifecycle and independent marketing consents', async () =
             `INSERT INTO public.customer_appointment_access
                (tenant_id, appointment_id, token_hash, language, expires_at)
              VALUES ($1, $2, $3, 'he', $4)`,
-            [provisioned.id, appointment.rows[0].id, tokenHash, endAt],
+            [provisioned!.id, appointment.rows[0].id, tokenHash, endAt],
           );
           return { id: appointment.rows[0].id as string, token, startAt };
         };
