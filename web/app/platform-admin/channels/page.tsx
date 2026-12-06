@@ -32,6 +32,11 @@ type UsageChannel = {
   preview_count: number;
   blocked_count: number;
   preview_sms_units: number;
+  simulated_count?: number;
+  pending_count?: number;
+  simulation_units_used?: number;
+  provider_units_reserved?: number;
+  provider_units_billed?: number;
 };
 type CommunicationUsage = {
   available?: boolean;
@@ -39,7 +44,10 @@ type CommunicationUsage = {
   period_start?: string;
   period_end?: string;
   timezone?: string;
-  mode?: 'dry_run';
+  mode?: 'simulation';
+  simulated_count?: number;
+  simulated_units_used?: number;
+  pending_count?: number;
   provider_delivery_available?: boolean;
   provider_delivered_count?: number;
   provider_billed_units?: number;
@@ -205,19 +213,23 @@ export default function ChannelEntitlementsPage() {
     if (!current?.available && current?.reason) return <p className="mt-2 text-xs text-amber-800">סכימת התקשורת עדיין לא הוחלה בעסק הזה.</p>;
     const item = current?.channels?.find((row) => row.channel === channel);
     const previews = item?.preview_count ?? 0;
+    const simulatedCount = item?.simulated_count ?? 0;
+    const simulatedUnits = item?.simulation_units_used ?? 0;
+    const pending = item?.pending_count ?? 0;
     const blocked = item?.blocked_count ?? 0;
     const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
     const planEnabled = channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled;
-    const consumed = channel === 'sms' ? (current?.provider_billed_units ?? 0) : (current?.provider_delivered_count ?? 0);
-    const remaining = limit == null ? null : Math.max(0, limit - consumed);
+    const remaining = limit == null ? null : Math.max(0, limit - simulatedUnits);
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">מכסה חודשית זמינה</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
-        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">נוצל בפועל אצל הספק</span><strong className="text-base">{consumed.toLocaleString('he-IL')}</strong></div>
-        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרה זמינה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות Dry Run — לא נשלחו</span><strong>{previews}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו בגלל אורך</span><strong>{blocked}</strong></div>
-        {channel === 'sms' && <p className="text-slate-500 sm:col-span-2">יחידות SMS משוערות בתצוגות: {item?.preview_sms_units ?? 0}. הן אינן נחשבות לניצול מכסה ולא נשלחו בפועל.</p>}
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">נוצל בסימולציה</span><strong className="text-base">{simulatedUnits.toLocaleString('he-IL')}</strong></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרה מדומה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">הודעות שעברו סימולציה</span><strong>{simulatedCount}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות לעיבוד</span><strong>{pending}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות ישנות</span><strong>{previews}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו או נכשלו</span><strong>{blocked}</strong></div>
+        <p className="text-slate-500 sm:col-span-2">הודעות הסימולציה אינן נשלחות ללקוח ואינן מחויבות על ידי ספק. {previews ? 'תצוגות ה-Dry Run הישנות אינן צורכות מכסה.' : ''}</p>
       </div>
     );
   }
@@ -349,7 +361,7 @@ export default function ChannelEntitlementsPage() {
                           <div><h3 className="text-sm font-semibold">SMS</h3>{usageSummary(business, 'sms')}</div>
                           <div><h3 className="text-sm font-semibold">WhatsApp</h3>{usageSummary(business, 'whatsapp')}</div>
                         </div>
-                        <p className="mt-3 text-xs text-slate-500">נשלחו בפועל: {usage[business.id].provider_delivered_count ?? 0} · יחידות שחויבו אצל ספק: {usage[business.id].provider_billed_units ?? 0}</p>
+                        <p className="mt-3 text-xs text-slate-500">עברו סימולציה: {usage[business.id].simulated_count ?? 0} · יחידות סימולציה: {usage[business.id].simulated_units_used ?? 0} · נשלחו לספק: {usage[business.id].provider_delivered_count ?? 0}</p>
                       </>
                     )}
                   </div>
