@@ -98,9 +98,10 @@ export type CommunicationDispatchJob = {
 };
 
 /**
- * Claim at most one due job per tenant in a single batch. A locked cursor row
- * serializes only the short claim transaction; actual delivery work can run in
- * parallel in separate workers. Expired leases are reclaimable after crashes.
+ * Claim at most one due job per tenant and refuse another claim while that tenant
+ * already owns an unexpired lease. A locked cursor row serializes only the short
+ * claim transaction; actual delivery work can run in parallel across tenants.
+ * Expired leases are reclaimable after crashes.
  */
 export async function claimCommunicationDispatchJobsWithClient(
   client: pg.PoolClient,
