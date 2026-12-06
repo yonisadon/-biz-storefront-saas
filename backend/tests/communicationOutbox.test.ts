@@ -55,7 +55,7 @@ test('simulation encrypts SMS data, records pending dispatch and reserves exact 
   assert.match(calls[0].sql, /customer_communication_preferences/);
   assert.match(calls[1].sql, /'pending_dispatch'/);
   assert.match(calls[1].sql, /'simulation'/);
-  assert.match(calls[1].sql, /ON CONFLICT \(tenant_id, idempotency_key\) DO NOTHING/);
+  assert.ok(calls[1].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
   assert.equal(calls[1].values[1], 'sms');
   assert.equal(calls[1].values[7], 'UCS-2');
   assert.equal(calls[1].values[8], 1);
