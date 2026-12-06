@@ -45,26 +45,40 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         WHERE b.id = $1 AND b.status = 'active'`,
       [req.tenantId, periodStart],
     );
-    const aggregate = await withTenant(req.tenantId, async (db) => (await db.query(
-      `SELECT COUNT(*) FILTER (WHERE status = 'dry_run')::int AS preview_count,
-              COUNT(*) FILTER (WHERE status = 'blocked_length')::int AS blocked_count,
-              COALESCE(SUM(billable_units) FILTER (WHERE status = 'dry_run'), 0)::int AS preview_sms_units,
-              COALESCE(SUM(billable_units) FILTER (WHERE status IN ('sent', 'delivered')), 0)::int AS actual_units_used
-         FROM communication_outbox WHERE tenant_id = app.current_tenant_id() AND channel = 'sms'
-          AND created_at >= $1 AND created_at < $2`,
-      [periodStart, periodEnd],
-    )).rows[0]);
+    const aggregate = await withTenant(req.tenantId, async (db) => {
+      const messages = (await db.query(
+        `SELECT COUNT(*) FILTER (WHERE status = 'dry_run')::int AS preview_count,
+                COUNT(*) FILTER (WHERE status = 'simulated_sent')::int AS simulated_count,
+                COUNT(*) FILTER (WHERE status IN ('pending_dispatch', 'processing'))::int AS pending_count,
+                COUNT(*) FILTER (WHERE status IN ('blocked', 'failed', 'blocked_length'))::int AS blocked_count,
+                COALESCE(SUM(billable_units) FILTER (WHERE status = 'dry_run'), 0)::int AS preview_sms_units,
+                COALESCE(SUM(provider_billed_units), 0)::int AS provider_billed_units
+           FROM communication_outbox
+          WHERE tenant_id = app.current_tenant_id() AND channel = 'sms'
+            AND created_at >= $1 AND created_at < $2`,
+        [periodStart, periodEnd],
+      )).rows[0];
+      const quota = (await db.query(
+        `SELECT simulation_units_used, provider_units_reserved, provider_units_billed
+           FROM communication_quota_counters
+          WHERE tenant_id = app.current_tenant_id() AND channel = 'sms' AND period_start = $1`,
+        [periodStart],
+      )).rows[0];
+      return { ...messages, ...quota };
+    });
     const baseQuota = Number(entitlement.rows[0]?.base_quota ?? 0);
     const adjustments = Number(entitlement.rows[0]?.adjustments ?? 0);
     const monthlyQuota = Math.max(0, baseQuota + adjustments);
-    // Current outbox schema is Dry Run only, so no units have been accepted by a provider.
-    const actualUnitsUsed = Number(aggregate?.actual_units_used ?? 0);
+    const simulatedUnitsUsed = Number(aggregate?.simulation_units_used ?? 0);
+    const providerBilledUnits = Number(aggregate?.provider_units_billed ?? aggregate?.provider_billed_units ?? 0);
     return { period_start: periodStart.toISOString(), period_end: periodEnd.toISOString(), timezone: 'UTC',
       channel_enabled: entitlement.rows[0]?.channel_enabled === true, base_quota: baseQuota, adjustments,
-      monthly_quota: monthlyQuota, actual_units_used: actualUnitsUsed,
-      remaining_units: Math.max(0, monthlyQuota - actualUnitsUsed),
-      preview_count: Number(aggregate?.preview_count ?? 0), blocked_count: Number(aggregate?.blocked_count ?? 0),
-      preview_sms_units: Number(aggregate?.preview_sms_units ?? 0), delivery_mode: 'dry_run', provider_delivery_available: false };
+      monthly_quota: monthlyQuota, simulated_units_used: simulatedUnitsUsed,
+      provider_billed_units: providerBilledUnits,
+      remaining_units: Math.max(0, monthlyQuota - simulatedUnitsUsed),
+      preview_count: Number(aggregate?.preview_count ?? 0), simulated_count: Number(aggregate?.simulated_count ?? 0),
+      pending_count: Number(aggregate?.pending_count ?? 0), blocked_count: Number(aggregate?.blocked_count ?? 0),
+      preview_sms_units: Number(aggregate?.preview_sms_units ?? 0), delivery_mode: 'simulation', provider_delivery_available: false };
   });
 
   // Compatibility API for the seller SMS panel. The channel-neutral preference
