@@ -207,6 +207,7 @@ The relay and worker are now active in the application process, but only for the
 - [x] Add an active worker loop that consumes claims with a bounded batch of 10 jobs per API process and at most one active in-flight job per tenant across batches; this is a simulation concurrency bound, not a provider throughput setting.
 - [x] Process queued simulation messages promptly with a 5-second worker tick; the relay runs every 15 seconds.
 - [x] Retry transient tenant/Registry database failures with capped exponential backoff and a maximum of five claims; expired 45-second leases are recoverable.
+- [x] Retry database cold-start/network errors consistently at connection initialization and worker classification, including PostgreSQL startup/shutdown states (`57P01`–`57P03`), connection states (`08000`, `08001`, `08003`, `08006`) and transient DNS/network errors (`EAI_AGAIN`, `ENETUNREACH`).
 - [ ] Add provider-specific global throughput limits, graceful shutdown draining and reconciliation for provider-ambiguous outcomes.
 
 ### Phase 4 — Full simulation engine
@@ -318,7 +319,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Worker tick: every 5 seconds; up to 10 jobs per API process; local batches do not overlap.
 - Tenant fairness: round-robin cursor; at most one active in-flight job per tenant across all worker instances.
 - Lease: 45 seconds in the active worker (claim API permits 5–300 seconds).
-- Transient DB errors: capped exponential backoff (30, 60, 120, 240 seconds) and maximum five claims. Expired leases can be reclaimed.
+- Transient DB errors: connection/transaction initialization has its own bounded retry (up to six attempts, 250ms–3s increasing delays); once a job is claimed, the Worker applies capped exponential retry (30, 60, 120, 240 seconds) for up to five claims. Expired leases can be reclaimed. The 5-second Worker tick and 15-second Relay scan provide additional recovery; a cold-start failure must leave the Tenant outbox eligible for a later relay pass.
 - Admin manual retry: up to 100 failed jobs per business, and only known transient DB error codes. Permanent blocks are not requeued.
 - These are simulation worker parameters. A provider-account global throughput limit across multiple API processes is still required before real provider activation.
 
@@ -346,7 +347,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Web build/lint passed after the latest Seller and Super Admin quota-label changes.
 - PostgreSQL integration passed on commit `531bc4253bc372dd586f4d2c710fe87eeee1d9f2` for tenant migration/RLS, cross-channel idempotency, quota concurrency, queue fairness/leases/recovery, full simulation, customer self-update/cancel, seller update/cancel and CRM note preservation.
 - Intermediate CI failures were investigated and corrected (outdated template assertions, CRM notes stored in `lead_notes`, and a duplicate test variable); the latest relevant runs passed.
-- Still not verified end-to-end: full Push independence matrix and real provider retry/webhook behavior. The provider adapter is intentionally not connected.
+- Still not verified end-to-end: full Push independence matrix, explicit live cold-start/wake-up integration against a sleeping Railway database, and real provider retry/webhook behavior. The provider adapter is intentionally not connected. Unit coverage verifies that transient DNS/network and PostgreSQL startup/shutdown codes are classified for retry; it does not simulate Railway sleeping.
 - No Production migration, provider credentials, real message, deployment or merge has occurred.
 
 ## 7. Current Git state
@@ -359,7 +360,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Phase 5 updates Seller and Super Admin usage reporting, central queue health, normalized failure codes and audited retry of transient DB failures.
 - PostgreSQL integration verifies central queue fairness/lease recovery, one active job per tenant, transient-only admin requeue, cross-channel idempotency, atomic quota concurrency, full authorization → tenant outbox → central relay → simulation worker flow, and quota refund when a queued event is blocked.
 - Appointment routes now nudge the relay immediately after commit; the periodic relay remains the recovery path.
-- CI passed on implementation commit `83c6310948b832a9926b8c62b76e1ec7875acccf`: Backend build, Web build/lint, central queue PostgreSQL integration and provisioning/deletion/full simulation PostgreSQL integration. Subsequent commits only updated documentation.
+- CI passed on implementation commit `83c6310948b832a9926b8c62b76e1ec7875acccf`: Backend build, Web build/lint, central queue PostgreSQL integration and provisioning/deletion/full simulation PostgreSQL integration. Subsequent commits before the current cold-start retry hardening were documented. The latest retry-classification changes still require a fresh CI run.
 - No real provider, provider API call, production migration, real send, deployment, PR merge or main change has occurred.
 - PR #134 (`style/appointment-management-actions`) remains a separate, open, one-file presentation change; it is not part of this work.
 - No Production migration, real provider configuration, deployment or merge was performed for this audit.
