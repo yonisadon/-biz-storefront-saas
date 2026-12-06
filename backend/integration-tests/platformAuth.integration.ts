@@ -1087,9 +1087,9 @@ test('platform account lifecycle and independent marketing consents', async () =
           },
         });
         assert.equal(publicBooking.statusCode, 201, publicBooking.body);
-        const publicBookingBody = publicBooking.json() as { customer_management_url?: string; sms_preview?: unknown };
+        const publicBookingBody = publicBooking.json() as { customer_management_url?: string };
         assert.ok(publicBookingBody.customer_management_url, 'personal management link must be returned even without SMS entitlement');
-        assert.equal(publicBookingBody.sms_preview, undefined, 'no SMS preview is returned when the platform entitlement is disabled');
+        assert.equal('sms_preview' in publicBookingBody, false, 'public booking must never return a legacy SMS preview to the customer');
         const publicManagementToken = new URL(publicBookingBody.customer_management_url!).pathname.split('/').pop();
         assert.ok(publicManagementToken);
         const publicManagementPage = await app.inject({
@@ -1199,6 +1199,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(publicSmsBooking.statusCode, 201, publicSmsBooking.body);
         const publicSmsBookingBody = publicSmsBooking.json() as { customer_management_url?: string };
+        assert.equal('sms_preview' in publicSmsBookingBody, false,
+          'authorized public booking must also keep internal SMS content out of the customer response');
         assert.ok(publicSmsBookingBody.customer_management_url);
         const publicSmsManagementToken = new URL(publicSmsBookingBody.customer_management_url!).pathname.split('/').pop();
         const publicSmsAccess = await tenantDb.query(
