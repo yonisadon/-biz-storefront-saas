@@ -736,12 +736,14 @@ test('platform account lifecycle and independent marketing consents', async () =
           url: `/api/biz/${provisioned.slug}/customer-appointments/${publicManagementToken}`,
         });
         assert.equal(publicManagementPage.statusCode, 200, publicManagementPage.body);
-        const publicBookingAppointment = await tenantDb.query(
-          "SELECT id FROM public.appointments WHERE idempotency_key = $1",
-          [JSON.parse(publicBooking.body).idempotency_key ?? null],
+        const publicAccess = await tenantDb.query(
+          'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
+          [createHash('sha256').update(publicManagementToken!, 'utf8').digest('hex')],
         );
+        assert.equal(publicAccess.rowCount, 1, 'personal link token must be stored independently of SMS');
         const publicBookingOutbox = await tenantDb.query(
-          "SELECT count(*)::int AS n FROM public.communication_outbox WHERE event_type = 'appointment_confirmation' AND channel = 'sms' AND created_at > now() - interval '2 minutes'",
+          "SELECT count(*)::int AS n FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' AND channel = 'sms'",
+          [publicAccess.rows[0].appointment_id],
         );
         assert.equal(Number(publicBookingOutbox.rows[0].n), 0,
           'public booking without entitlement must not create an SMS Outbox row');
