@@ -61,3 +61,40 @@ test('business-initiated appointment updates are clearly attributed to the busin
   assert.match(result.text, /04\/12\/2026 17:30/);
   assert.equal(result.length.units, 1, 'business update notification should be compact enough for one Hebrew segment in this fixture');
 });
+
+
+test('all operational event templates exist in Hebrew, English and Russian for SMS and WhatsApp', () => {
+  const events = [
+    'appointment_confirmation',
+    'appointment_reminder',
+    'appointment_updated',
+    'appointment_updated_by_business',
+    'appointment_cancelled',
+  ] as const;
+  const languages = ['he', 'en', 'ru'] as const;
+
+  for (const language of languages) {
+    for (const event of events) {
+      const details = {
+        language,
+        businessName: 'BTime Demo',
+        serviceName: 'Consultation',
+        localDate: '06/12/2026',
+        localTime: '16:30',
+        managementUrl: 'https://btime.example/t/demo/secure-token',
+      };
+      const sms = buildAppointmentSms(event, details);
+      const whatsapp = buildAppointmentWhatsApp(event, details);
+      assert.ok(sms.text.trim().length > 0, language + '/' + event + ' SMS template must not be empty');
+      assert.ok(sms.length.units >= 1, language + '/' + event + ' SMS must have a measured quota unit');
+      assert.equal(whatsapp.text, sms.text, language + '/' + event + ' WhatsApp preview must reuse localized event copy');
+      assert.doesNotMatch(sms.text, /undefined|null/);
+      if (event === 'appointment_confirmation') {
+        assert.match(sms.text, /secure-token/);
+      }
+      if (event === 'appointment_updated_by_business') {
+        assert.match(sms.text, /BTime Demo/);
+      }
+    }
+  }
+});
