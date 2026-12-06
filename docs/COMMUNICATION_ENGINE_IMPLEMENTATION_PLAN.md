@@ -337,7 +337,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Backend build and unit-test CI passed on the latest implementation code before the newest documentation-only commits.
 - Web build/lint passed after Seller and Super Admin simulation/queue UI changes.
 - PostgreSQL integration passed for tenant migration/postflight, RLS, legacy SMS settings retirement, cross-channel event uniqueness, quota concurrency, central queue fairness, one active job per tenant, expired-lease recovery, full simulation processing and quota refund when seller preference changes after enqueue.
-- Latest queue/admin retry integration test is running in CI; final handoff waits for it to pass.
+- Latest queue/admin retry integration test passed in CI; no blocking CI failures remain on the current implementation branch.
 - No Production migration, provider credentials, real message, deployment or merge has occurred.
 
 ## 7. Current Git state
