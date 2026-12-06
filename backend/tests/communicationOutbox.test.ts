@@ -6,12 +6,24 @@ import { writeDryRunCommunication, writeDryRunCommunicationBestEffort } from '..
 
 const encryptionKey = '44'.repeat(32);
 
-function fakeDb(settings?: Record<string, boolean>) {
+function fakeDb(
+  settings: Record<string, boolean> = {
+    appointment_confirmation: true,
+    appointment_reminder: true,
+    appointment_updated: true,
+    appointment_cancelled: true,
+  },
+  selectedChannel: 'sms' | 'whatsapp' = 'sms',
+) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const db = {
     query: async (sql: string, values: unknown[] = []) => {
       calls.push({ sql, values });
-      return { rows: sql.includes('SELECT appointment_confirmation') && settings ? [settings] : [], rowCount: 1 };
+      if (sql.includes('FROM customer_communication_preferences')) {
+        const eventType = String(values[0] ?? '');
+        return { rows: [{ channel: selectedChannel, enabled: settings[eventType] ?? false }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
     },
   };
   return { db: db as unknown as pg.PoolClient, calls };
@@ -31,7 +43,7 @@ test('shared outbox encrypts SMS data and stores its segment decision', async ()
     smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
   });
   assert.equal(calls.length, 2);
-  assert.match(calls[0].sql, /SELECT appointment_confirmation/);
+  assert.match(calls[0].sql, /customer_communication_preferences/);
   assert.match(calls[1].sql, /INSERT INTO communication_outbox/);
   const values = calls[1].values;
   assert.equal(values[1], 'sms');
@@ -56,7 +68,7 @@ test('SMS over one segment remains a multi-unit dry run and WhatsApp has no SMS 
   assert.equal(sms.calls[1].values[9], false);
   assert.equal(sms.calls[1].values[10], 'dry_run');
 
-  const whatsapp = fakeDb();
+  const whatsapp = fakeDb(undefined, 'whatsapp');
   await writeDryRunCommunication(whatsapp.db, 'tenant-a', {
     channel: 'whatsapp', appointmentId: null, eventType: 'appointment_reminder',
     language: 'en', recipientPhone: '+972501234567', messageText: 'Reminder',
@@ -96,7 +108,7 @@ test('disabled customer SMS event is enforced in the shared writer', async () =>
     smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true },
   });
   assert.equal(disabled.calls.length, 1, 'only the preference read should occur');
-  assert.match(disabled.calls[0].sql, /SELECT appointment_confirmation/);
+  assert.match(disabled.calls[0].sql, /customer_communication_preferences/);
   assert.equal(disabled.calls.some((call) => /INSERT INTO communication_outbox/.test(call.sql)), false);
 });
 
@@ -138,7 +150,7 @@ test('business-initiated updates use the customer appointment-updated preference
 test('best-effort preview failure rolls back to its savepoint and does not throw', async () => {
   process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
   const statements: string[] = [];
-  const db = { query: async (sql: string) => { statements.push(sql); if (sql.includes('INSERT INTO communication_outbox')) throw new Error('simulated_outbox_failure'); return { rows: sql.includes('SELECT appointment_confirmation') ? [{ appointment_confirmation: true, appointment_reminder: true, appointment_updated: true, appointment_cancelled: true }] : [], rowCount: 1 }; } } as unknown as pg.PoolClient;
+  const db = { query: async (sql: string) => { statements.push(sql); if (sql.includes('INSERT INTO communication_outbox')) throw new Error('simulated_outbox_failure'); return { rows: sql.includes('FROM customer_communication_preferences') ? [{ channel: 'sms', enabled: true }] : [], rowCount: 1 }; } } as unknown as pg.PoolClient;
   const previousWarn = console.warn; console.warn = () => {};
   try {
     const saved = await writeDryRunCommunicationBestEffort(db, 'tenant-a', { channel: 'sms', appointmentId: 'appointment-a', eventType: 'appointment_confirmation', language: 'he', recipientPhone: '+972501234567', messageText: 'Confirmation', smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true } });
