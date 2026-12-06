@@ -522,6 +522,101 @@ test('platform account lifecycle and independent marketing consents', async () =
           await tenantDb.query('DELETE FROM public.communication_quota_counters WHERE tenant_id = $1', [provisionedTenantId]);
         }
 
+        // Exercise the full provider-free simulation path: platform entitlement,
+        // atomic tenant quota, tenant outbox, central relay and simulation worker.
+        await tenantDb.query("DELETE FROM public.communication_outbox WHERE idempotency_key = 'ci-communication-event-key'");
+        const plan = await pool.query(
+          `SELECT COALESCE(plan_code, 'standard') AS plan_code
+             FROM public.platform_subscriptions WHERE tenant_id = $1`,
+          [provisionedTenantId],
+        );
+        const planCode = plan.rows[0]?.plan_code ?? 'standard';
+        await pool.query(
+          `UPDATE public.platform_communication_plan_limits
+              SET enabled = true, monthly_limit = 10, updated_at = now()
+            WHERE plan_code = $1 AND channel = 'sms'`,
+          [planCode],
+        );
+        await pool.query(
+          `UPDATE public.platform_channel_entitlements
+              SET enabled = true, updated_at = now()
+            WHERE tenant_id = $1 AND channel = 'sms'`,
+          [provisionedTenantId],
+        );
+        await pool.query(
+          `UPDATE public.platform_subscriptions
+              SET status = 'active', current_period_ends_at = now() + interval '30 days'
+            WHERE tenant_id = $1`,
+          [provisionedTenantId],
+        );
+
+        const { writeAuthorizedCommunicationBestEffort } = await import('../src/communicationOutbox');
+        const { relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
+        const simulationEventKey = 'integration-simulation-' + randomUUID();
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          const savedSimulation = await writeAuthorizedCommunicationBestEffort(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            {
+              channel: 'sms',
+              appointmentId: noPhoneAppointment.rows[0].id,
+              eventType: 'appointment_confirmation',
+              idempotencyKey: simulationEventKey,
+              language: 'he',
+              recipientPhone: '+972501234567',
+              messageText: 'תור בדיקת סימולציה',
+              smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+            },
+          );
+          assert.equal(savedSimulation, true, 'authorized simulation must reserve quota and persist an outbox event');
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+
+        const simulationOutbox = await tenantDb.query(
+          `SELECT id, status, delivery_mode, simulation_units_consumed, provider_billed_units
+             FROM public.communication_outbox WHERE idempotency_key = $1`,
+          [simulationEventKey],
+        );
+        assert.equal(simulationOutbox.rowCount, 1);
+        assert.equal(simulationOutbox.rows[0].status, 'pending_dispatch');
+        assert.equal(simulationOutbox.rows[0].delivery_mode, 'simulation');
+        assert.equal(Number(simulationOutbox.rows[0].simulation_units_consumed), 1);
+        assert.equal(Number(simulationOutbox.rows[0].provider_billed_units), 0);
+
+        const relayed = await relayTenantCommunicationOutbox(provisionedTenantId);
+        assert.equal(relayed, 1, 'tenant outbox event must be relayed to the central queue');
+        const workerResult = await runCommunicationWorker();
+        assert.equal(workerResult.simulated, 1, 'worker must finish the event in simulation mode without a provider');
+        const completedSimulation = await tenantDb.query(
+          `SELECT status, simulated_at, simulation_units_consumed, provider_billed_units
+             FROM public.communication_outbox WHERE idempotency_key = $1`,
+          [simulationEventKey],
+        );
+        assert.equal(completedSimulation.rows[0].status, 'simulated_sent');
+        assert.ok(completedSimulation.rows[0].simulated_at);
+        assert.equal(Number(completedSimulation.rows[0].simulation_units_consumed), 1);
+        assert.equal(Number(completedSimulation.rows[0].provider_billed_units), 0);
+        const centralSimulation = await pool.query(
+          `SELECT status, attempt_count FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1 AND communication_id = $2`,
+          [provisionedTenantId, simulationOutbox.rows[0].id],
+        );
+        assert.equal(centralSimulation.rows[0].status, 'completed');
+        assert.equal(Number(centralSimulation.rows[0].attempt_count), 1);
+        const simulationUsage = await tenantDb.query(
+          `SELECT simulation_units_used FROM public.communication_quota_counters
+            WHERE tenant_id = $1 AND channel = 'sms'
+              AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
+          [provisionedTenantId],
+        );
+        assert.equal(Number(simulationUsage.rows[0]?.simulation_units_used ?? 0), 1,
+          'simulated units must be counted separately from provider-billed usage');
+
         const channelColumns = await tenantDb.query(
           "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
         );
