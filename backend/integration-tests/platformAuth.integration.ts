@@ -531,6 +531,21 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisionedTenantId],
         );
         const planCode = plan.rows[0]?.plan_code ?? 'standard';
+        const originalPlanLimit = await pool.query(
+          `SELECT enabled, monthly_limit FROM public.platform_communication_plan_limits
+            WHERE plan_code = $1 AND channel = 'sms'`,
+          [planCode],
+        );
+        const originalEntitlement = await pool.query(
+          `SELECT enabled FROM public.platform_channel_entitlements
+            WHERE tenant_id = $1 AND channel = 'sms'`,
+          [provisionedTenantId],
+        );
+        const originalSubscription = await pool.query(
+          `SELECT status, trial_ends_at, current_period_ends_at
+             FROM public.platform_subscriptions WHERE tenant_id = $1`,
+          [provisionedTenantId],
+        );
         await pool.query(
           `UPDATE public.platform_communication_plan_limits
               SET enabled = true, monthly_limit = 10, updated_at = now()
@@ -616,6 +631,27 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(Number(simulationUsage.rows[0]?.simulation_units_used ?? 0), 1,
           'simulated units must be counted separately from provider-billed usage');
+
+        await pool.query(
+          `UPDATE public.platform_communication_plan_limits
+              SET enabled = $2, monthly_limit = $3, updated_at = now()
+            WHERE plan_code = $1 AND channel = 'sms'`,
+          [planCode, originalPlanLimit.rows[0]?.enabled ?? false, originalPlanLimit.rows[0]?.monthly_limit ?? null],
+        );
+        await pool.query(
+          `UPDATE public.platform_channel_entitlements SET enabled = $2, updated_at = now()
+            WHERE tenant_id = $1 AND channel = 'sms'`,
+          [provisionedTenantId, originalEntitlement.rows[0]?.enabled ?? false],
+        );
+        if (originalSubscription.rows[0]) {
+          await pool.query(
+            `UPDATE public.platform_subscriptions
+                SET status = $2, trial_ends_at = $3, current_period_ends_at = $4
+              WHERE tenant_id = $1`,
+            [provisionedTenantId, originalSubscription.rows[0].status,
+             originalSubscription.rows[0].trial_ends_at, originalSubscription.rows[0].current_period_ends_at],
+          );
+        }
 
         const channelColumns = await tenantDb.query(
           "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
