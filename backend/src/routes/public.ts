@@ -796,9 +796,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               );
             }
             if (body.customer_phone) {
-              const appointmentDate = new Date(body.appointment_at!.slice(0, 10) + 'T12:00:00Z');
-              const smsLocale = body.language === 'he' ? 'he-IL' : body.language === 'ru' ? 'ru-RU' : 'en-GB';
-              const datePart = new Intl.DateTimeFormat(smsLocale, { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(appointmentDate);
+              const datePart = body.appointment_at!.slice(8, 10) + '/' + body.appointment_at!.slice(5, 7);
               const sms = buildAppointmentSms('appointment_confirmation', {
                 language: body.language, businessName: biz.name, customerName: body.customer_name,
                 serviceName: found.map((item) => { const quantity = qty.get(item.id) ?? 1; return quantity > 1 ? `${quantity} ${item.name}` : item.name; }).join(', '),
