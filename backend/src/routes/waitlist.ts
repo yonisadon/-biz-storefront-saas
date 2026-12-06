@@ -12,7 +12,7 @@ import { customerLeadSearchTokens, customerPhoneLookupHash, decryptCustomerPii, 
 import { env } from '../config';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { isSmsChannelEnabled, writeDryRunCommunication, writeDryRunCommunicationBestEffort } from '../communicationOutbox';
+import { writeAuthorizedSmsCommunicationBestEffort } from '../communicationOutbox';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = z.string().refine(isValidCalendarDate, { message: 'invalid_date' });
@@ -323,8 +323,8 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
              SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
             [appointment.id, access.tokenHash, customerLanguage],
           );
-          if (waitlistPhone && await isSmsChannelEnabled(req.tenantId)) {
-            await writeDryRunCommunication(db, req.tenantId, {
+          if (waitlistPhone) {
+            await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
               language: customerLanguage, recipientPhone: waitlistPhone,
               messageText: sms.text, managementUrl, smsLength: sms.length,
