@@ -791,36 +791,26 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               );
             }
             if (body.customer_phone) {
-              let smsPreferenceEnabled = false;
-              try {
-                const smsPreference = await db.query(
-                  "SELECT appointment_confirmation FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()",
-                );
-                smsPreferenceEnabled = smsPreference.rows[0]?.appointment_confirmation !== false;
-              } catch {
-                // Missing tenant preferences must not prevent the booking or its personal link.
-              }
-              if (smsPreferenceEnabled) {
-                const appointmentDate = new Date(body.appointment_at!.slice(0, 10) + 'T12:00:00Z');
-                const smsLocale = body.language === 'he' ? 'he-IL' : body.language === 'ru' ? 'ru-RU' : 'en-GB';
-                const datePart = new Intl.DateTimeFormat(smsLocale, { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(appointmentDate);
-                const sms = buildAppointmentSms('appointment_confirmation', {
-                  language: body.language, businessName: biz.name, customerName: body.customer_name,
-                  serviceName: found.map((item) => { const quantity = qty.get(item.id) ?? 1; return quantity > 1 ? `${quantity} ${item.name}` : item.name; }).join(', '),
-                  localDate: datePart, localTime: body.appointment_at!.slice(11, 16),
-                  managementUrl: customerManagementUrl!,
-                });
-                const saved = await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
-                  channel: 'sms', appointmentId, eventType: 'appointment_confirmation',
-                  language: body.language, recipientPhone: body.customer_phone,
-                  messageText: sms.text, managementUrl: customerManagementUrl, smsLength: sms.length,
-                });
-                if (saved) smsPreview = {
-                  message: sms.text, management_url: customerManagementUrl,
-                  encoding: sms.length.encoding, billable_units: sms.length.units,
-                  fits_single_unit: sms.length.fitsSingleUnit, omitted_fields: sms.omitted,
-                };
-              }
+              const appointmentDate = new Date(body.appointment_at!.slice(0, 10) + 'T12:00:00Z');
+              const smsLocale = body.language === 'he' ? 'he-IL' : body.language === 'ru' ? 'ru-RU' : 'en-GB';
+              const datePart = new Intl.DateTimeFormat(smsLocale, { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(appointmentDate);
+              const sms = buildAppointmentSms('appointment_confirmation', {
+                language: body.language, businessName: biz.name, customerName: body.customer_name,
+                serviceName: found.map((item) => { const quantity = qty.get(item.id) ?? 1; return quantity > 1 ? `${quantity} ${item.name}` : item.name; }).join(', '),
+                localDate: datePart, localTime: body.appointment_at!.slice(11, 16),
+                managementUrl: customerManagementUrl!,
+              });
+              const saved = await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+                channel: 'sms', appointmentId, eventType: 'appointment_confirmation',
+                idempotencyKey: 'appointment:' + appointmentId + ':appointment_confirmation:created',
+                language: body.language, recipientPhone: body.customer_phone,
+                messageText: sms.text, managementUrl: customerManagementUrl, smsLength: sms.length,
+              });
+              if (saved) smsPreview = {
+                message: sms.text, management_url: customerManagementUrl,
+                encoding: sms.length.encoding, billable_units: sms.length.units,
+                fits_single_unit: sms.length.fitsSingleUnit, omitted_fields: sms.omitted,
+              };
             }
           }
           const out: Record<string, unknown> = {
