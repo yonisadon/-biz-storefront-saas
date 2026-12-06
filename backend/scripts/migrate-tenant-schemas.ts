@@ -205,10 +205,11 @@ async function main() {
                   to_regclass('public.customer_appointment_access') AS customer_appointment_access,
                   to_regclass('public.communication_outbox') AS communication_outbox,
                   to_regclass('public.customer_sms_settings') AS customer_sms_settings,
-                  to_regclass('public.customer_communication_preferences') AS customer_communication_preferences`,
+                  to_regclass('public.customer_communication_preferences') AS customer_communication_preferences,
+                  to_regclass('public.communication_quota_counters') AS communication_quota_counters`,
         );
         const post = postflight.rows[0];
-        if (!post.appointments || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs || !post.customer_appointment_access || !post.communication_outbox || !post.customer_sms_settings || !post.customer_communication_preferences) {
+        if (!post.appointments || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs || !post.customer_appointment_access || !post.communication_outbox || !post.customer_sms_settings || !post.customer_communication_preferences || !post.communication_quota_counters) {
           throw new Error(`Postflight failed for ${tenant.database_name}: expected booking/custom-domain/product-image tables are missing.`);
         }
         const productDetailsColumn = await db.query(
@@ -242,6 +243,7 @@ async function main() {
                 OR (table_name = 'waitlist_entries' AND column_name IN ('preferred_time', 'appointment_id', 'lead_id', 'customer_language'))
                 OR (table_name = 'communication_outbox' AND column_name IN ('channel', 'idempotency_key', 'delivery_mode', 'quota_units', 'simulation_units_consumed', 'provider_billed_units', 'attempt_count', 'dispatch_enqueued_at'))
                 OR (table_name = 'customer_communication_preferences' AND column_name IN ('event_type', 'channel', 'enabled'))
+                OR (table_name = 'communication_quota_counters' AND column_name IN ('channel', 'period_start', 'simulation_units_used', 'provider_units_reserved', 'provider_units_billed'))
                 OR (table_name = 'customer_sms_settings' AND column_name IN ('appointment_confirmation', 'appointment_reminder', 'appointment_updated', 'appointment_cancelled'))
                 OR (table_name = 'appointment_blocks' AND column_name IN ('start_at', 'end_at')))`,
         );
@@ -257,6 +259,9 @@ async function main() {
           'communication_outbox.attempt_count', 'communication_outbox.dispatch_enqueued_at',
           'customer_communication_preferences.event_type', 'customer_communication_preferences.channel',
           'customer_communication_preferences.enabled',
+          'communication_quota_counters.channel', 'communication_quota_counters.period_start',
+          'communication_quota_counters.simulation_units_used', 'communication_quota_counters.provider_units_reserved',
+          'communication_quota_counters.provider_units_billed',
           'customer_sms_settings.appointment_confirmation', 'customer_sms_settings.appointment_reminder',
           'customer_sms_settings.appointment_updated', 'customer_sms_settings.appointment_cancelled',
           'appointment_blocks.start_at', 'appointment_blocks.end_at',
