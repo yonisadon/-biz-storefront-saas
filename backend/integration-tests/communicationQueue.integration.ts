@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import pg from 'pg';
+import { claimCommunicationDispatchJobsWithClient } from '../src/communicationQueue';
+
+test('central communication queue claims fairly, leases jobs and recovers expired leases', async () => {
+  const connectionString = process.env.APP_DATABASE_URL;
+  if (!connectionString) throw new Error('APP_DATABASE_URL is required for communication queue integration tests');
+  const pool = new pg.Pool({ connectionString });
+  const tenantA = randomUUID();
+  const tenantB = randomUUID();
+  const tenantAJob1 = randomUUID();
+  const tenantAJob2 = randomUUID();
+  const tenantBJob1 = randomUUID();
+  const ids = [tenantA, tenantB];
+
+  try {
+    await pool.query(
+      `INSERT INTO public.businesses (id, slug, name)
+       VALUES ($1, $2, 'Communication Queue Integration A'),
+              ($3, $4, 'Communication Queue Integration B')`,
+      [tenantA, 'queue-a-' + tenantA.slice(0, 8), tenantB, 'queue-b-' + tenantB.slice(0, 8)],
+    );
+    await pool.query(
+      `UPDATE public.platform_communication_relay_state
+          SET last_dispatched_tenant_id = NULL
+        WHERE id = 1`,
+    );
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, priority)
+       VALUES
+         ($1, $3, 'sms', 'appointment_confirmation', 5),
+         ($1, $4, 'sms', 'appointment_updated', 10),
+         ($2, $5, 'whatsapp', 'appointment_cancelled', 20)`,
+      [tenantA, tenantB, tenantAJob1, tenantAJob2, tenantBJob1],
+    );
+
+    const client = await pool.connect();
+    try {
+      const firstBatch = await claimCommunicationDispatchJobsWithClient(client, 2, 'integration-worker-1', 30);
+      assert.equal(firstBatch.length, 2, 'a batch must claim one job from each eligible tenant');
+      assert.equal(new Set(firstBatch.map((job) => job.tenant_id)).size, 2,
+        'one busy tenant must not occupy the entire first batch');
+      assert.ok(firstBatch.every((job) => job.attempt_count === 1));
+      const firstIds = firstBatch.map((job) => job.communication_id);
+      assert.ok(firstIds.includes(tenantAJob1) || firstIds.includes(tenantAJob2));
+      assert.ok(firstIds.includes(tenantBJob1));
+
+      const secondBatch = await claimCommunicationDispatchJobsWithClient(client, 2, 'integration-worker-2', 30);
+      assert.equal(secondBatch.length, 1, 'only the second pending tenant-A event should remain');
+      assert.equal(secondBatch[0].tenant_id, tenantA);
+      assert.equal(secondBatch[0].attempt_count, 1);
+
+      const expiredId = firstBatch[0].id;
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET locked_until = now() - interval '1 second'
+          WHERE id = $1`,
+        [expiredId],
+      );
+      const recovered = await claimCommunicationDispatchJobsWithClient(client, 1, 'integration-worker-3', 30);
+      assert.equal(recovered.length, 1, 'expired processing lease must be reclaimable');
+      assert.equal(recovered[0].id, expiredId);
+      assert.equal(recovered[0].attempt_count, 2, 'lease recovery must increment the attempt counter');
+
+      const ownership = await pool.query(
+        `SELECT status, locked_by, attempt_count
+           FROM public.platform_communication_dispatch_queue
+          WHERE id = $1`,
+        [expiredId],
+      );
+      assert.equal(ownership.rows[0].status, 'processing');
+      assert.equal(ownership.rows[0].locked_by, 'integration-worker-3');
+      assert.equal(Number(ownership.rows[0].attempt_count), 2);
+    } finally {
+      client.release();
+    }
+  } finally {
+    await pool.query(
+      'DELETE FROM public.businesses WHERE id = ANY($1::uuid[])',
+      [ids],
+    );
+    await pool.query(
+      `UPDATE public.platform_communication_relay_state
+          SET last_dispatched_tenant_id = NULL
+        WHERE id = 1`,
+    );
+    await pool.end();
+  }
+});
