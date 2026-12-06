@@ -12,8 +12,7 @@ import type { ContactOptions, DayHours, Product, PublicCatalogPage } from '@/lib
 type Layout = 'cards' | 'gallery' | 'list' | 'grid' | 'carousel' | 'luxury_catalog';
 type Props = { apiBase: string; items: Product[]; quoteLabel: string; contactOptions: ContactOptions; kind: 'product' | 'service'; businessTimezone: string; openingHours: Record<string, DayHours> | null; catalogTotal: number; hasMore: boolean; productLayout: Layout; serviceLayout: Layout };
 type Route = 'whatsapp' | 'site' | 'reserve';
-type SmsPreview = { message: string; management_url: string; encoding: string; billable_units: number; fits_single_unit: boolean; omitted_fields?: string[] };
-type Done = { route: 'site' | 'reserve'; message: string; pushCapabilityToken?: string; customerManagementUrl?: string; smsPreview?: SmsPreview } | { route: 'whatsapp'; url: string; message: string; pushCapabilityToken?: string };
+type Done = { route: 'site' | 'reserve'; message: string; pushCapabilityToken?: string; customerManagementUrl?: string } | { route: 'whatsapp'; url: string; message: string; pushCapabilityToken?: string };
 type Step = 'choose' | 'site' | 'reserve';
 
 type ApiErrorPayload = { issues?: { message: string }[]; error?: string; route?: string; whatsapp_url?: string; success_message?: string; push_capability_token?: string; customer_management_url?: string; sms_preview?: SmsPreview };
@@ -112,8 +111,8 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const [idempotencyKey, setIdempotencyKey] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
-  const [smsCopied, setSmsCopied] = useState(false);
-  const [smsCopyError, setSmsCopyError] = useState(false);
+  const [managementLinkCopied, setManagementLinkCopied] = useState(false);
+  const [managementLinkCopyError, setManagementLinkCopyError] = useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [waitlistDone, setWaitlistDone] = useState(false);
   const [waitlistPushCapability, setWaitlistPushCapability] = useState<string | null>(null);
@@ -600,9 +599,9 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         if (!data?.whatsapp_url) return setError(t('whatsappLinkFailed'));
         setDone({ route: 'whatsapp', url: data.whatsapp_url, message: t('inquirySavedWhatsapp'), pushCapabilityToken: data.push_capability_token });
       } else {
-        setSmsCopied(false);
-        setSmsCopyError(false);
-        setDone({ route, message: route === 'reserve' ? (data?.customer_management_url ? t('appointmentSavedWithManagement') : t('appointmentSavedDetails')) : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, customerManagementUrl: route === 'reserve' ? data?.customer_management_url : undefined, smsPreview: route === 'reserve' ? data?.sms_preview : undefined });
+        setManagementLinkCopied(false);
+        setManagementLinkCopyError(false);
+        setDone({ route, message: route === 'reserve' ? t('appointmentSavedWithManagement') : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, customerManagementUrl: route === 'reserve' ? data?.customer_management_url : undefined });
       }
     } catch {
       setError(t('networkError'));
@@ -926,14 +925,10 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             <p ref={successRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true" className="mb-4 text-lg font-medium focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
               {done.message}
             </p>
-            {done.route === 'reserve' && done.customerManagementUrl && <a href={done.customerManagementUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center rounded-full border border-primary/25 px-5 py-2 text-sm font-semibold text-primary">{t('smsPreviewOpenLink')}</a>}
-            {done.route === 'reserve' && done.smsPreview && <div className="mx-auto mt-4 max-w-md rounded-xl border border-primary/20 bg-primary/5 p-3 text-start">
-              <p className="font-semibold">{t('smsPreviewTitle')}</p>
-              <textarea readOnly aria-label={t('smsPreviewTitle')} value={done.smsPreview.message} rows={7} dir="auto" className="mt-2 w-full rounded-lg border border-ink/15 bg-white p-3 text-sm leading-6" />
-              <div className="mt-2 flex flex-wrap items-center gap-3">
-                <button type="button" onClick={async () => { setSmsCopied(false); setSmsCopyError(false); try { if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable'); await navigator.clipboard.writeText(done.smsPreview!.message); setSmsCopied(true); } catch { setSmsCopyError(true); } }} className="min-h-10 rounded-full bg-primary/10 px-4 text-sm font-semibold text-primary">{smsCopied ? t('smsPreviewCopied') : t('smsPreviewCopy')}</button>
-              </div>
-              {smsCopyError && <p role="alert" className="mt-2 text-xs text-red-700">{t('smsPreviewCopyFailed')}</p>}
+            {done.route === 'reserve' && done.customerManagementUrl && <div className="mx-auto flex max-w-md flex-wrap justify-center gap-2">
+              <button type="button" onClick={async () => { setManagementLinkCopied(false); setManagementLinkCopyError(false); try { if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable'); await navigator.clipboard.writeText(done.customerManagementUrl!); setManagementLinkCopied(true); } catch { setManagementLinkCopyError(true); } }} className="inline-flex min-h-11 items-center justify-center rounded-full border border-primary/25 px-5 py-2 text-sm font-semibold text-primary">{managementLinkCopied ? t('appointmentLinkCopied') : t('appointmentCopyLink')}</button>
+              <a href={done.customerManagementUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary/10 px-5 py-2 text-sm font-semibold text-primary">{t('appointmentOpenManagement')}</a>
+              {managementLinkCopyError && <p role="alert" className="w-full text-center text-xs text-red-700">{t('appointmentCopyFailed')}</p>}
             </div>}
             {done.route === 'whatsapp' && <a href={done.url} onClick={() => dlg.current?.close()} aria-label={t('pushWhatsAppAria')} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#168A52]/10 px-5 py-2 font-medium text-[#168A52] transition hover:bg-[#168A52]/10">{t('pushWhatsAppSend')}</a>}
             {done.pushCapabilityToken && pushPublicKey && (
