@@ -1039,6 +1039,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         return { ok: true, language: current.language, start_at: updated.start_at, end_at: updated.end_at };
       });
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer appointment update failed'));
+      void dispatchCommunicationOutboxAfterCommit(req.tenantId);
       return result;
     });
   };
