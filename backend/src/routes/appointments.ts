@@ -10,7 +10,7 @@ import { cleanupDeletedAppointmentPushTargets, dispatchPushEventAfterCommit, enq
 import { decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { writeAuthorizedSmsCommunicationBestEffort } from '../communicationOutbox';
+import { writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
 import { dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 
 
@@ -161,7 +161,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             localDate: input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7),
             localTime: input.start_at.slice(11, 16), managementUrl,
           });
-          await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+          await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
             channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
             idempotencyKey: 'appointment:' + appointment.id + ':appointment_confirmation:created',
             language: customerLanguage, recipientPhone: input.customer_phone,
@@ -228,7 +228,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
                 language: current.customer_language ?? 'he', businessName: biz.name,
                 localDate: local.slice(8, 10) + '/' + local.slice(5, 7), localTime: local.slice(11, 16),
               });
-              await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+              await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
                 channel: 'sms', appointmentId: id, eventType: 'appointment_cancelled',
                 idempotencyKey: 'appointment:' + id + ':appointment_cancelled:' + String(cancelled.rows[0].event_version),
                 language: current.customer_language ?? 'he', recipientPhone: phone,
@@ -348,7 +348,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               language: current.customer_language ?? 'he', businessName: biz.name,
               localDate: startAt.slice(8, 10) + '/' + startAt.slice(5, 7), localTime: startAt.slice(11, 16),
             });
-            await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+            await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: id, eventType: smsEvent,
               idempotencyKey: 'appointment:' + id + ':' + smsEvent + ':' + String(updatedAppointment.event_version),
               language: current.customer_language ?? 'he', recipientPhone: phone,
@@ -400,7 +400,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             language, businessName: business.name,
             localDate: local.slice(8, 10) + '/' + local.slice(5, 7), localTime: local.slice(11, 16),
           });
-          await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+          await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: id, eventType: 'appointment_cancelled',
               idempotencyKey: 'appointment:' + id + ':appointment_cancelled:deleted',
               language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
