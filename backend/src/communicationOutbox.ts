@@ -21,8 +21,9 @@ export interface DryRunCommunicationInput {
  * SMS preview/dry-run is available only when the platform has granted the
  * business an effective SMS entitlement and enough remaining monthly quota.
  */
-export async function isSmsChannelEnabled(
+export async function isCommunicationChannelEnabled(
   tenantId: string,
+  channel: CommunicationChannel,
   db?: DbClient,
   requestedUnits = 1,
 ): Promise<boolean> {
@@ -33,41 +34,53 @@ export async function isSmsChannelEnabled(
     const result = await pool.query(
       `SELECT
          COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
-                    WHERE e.tenant_id = b.id AND e.channel = 'sms'), false) AS entitled,
+                    WHERE e.tenant_id = b.id AND e.channel = $2), false) AS entitled,
          (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END
                       FROM public.platform_communication_plan_limits l
-                     WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
+                     WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = $2), 0)
           + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
-                       WHERE a.tenant_id = b.id AND a.channel = 'sms'
+                       WHERE a.tenant_id = b.id AND a.channel = $2
                          AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) AS effective_limit,
          app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
        FROM public.businesses b
        LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
       WHERE b.id = $1 AND b.status = 'active'`,
-      [tenantId],
+      [tenantId, channel],
     );
     const entitlement = result.rows[0];
     if (entitlement?.entitled !== true || entitlement.subscription_accessible !== true) return false;
+    const units = Math.max(1, requestedUnits);
     const effectiveLimit = Math.max(0, Number(entitlement.effective_limit ?? 0));
-    if (effectiveLimit < Math.max(1, requestedUnits)) return false;
+    if (effectiveLimit < units) return false;
     if (!db) return true;
 
-    // Dry-run previews do not consume quota. Only provider-accepted SMS units
-    // count against the monthly allowance. Check the remaining balance, not
-    // merely whether the plan has a positive configured limit.
+    // Legacy provider-accepted usage is retained for compatibility. Simulation
+    // reservations are added as a separate atomic ledger in the simulation phase.
     const usage = await db.query(
-      `SELECT COALESCE(SUM(billable_units), 0)::int AS used_units
+      `SELECT COALESCE(SUM(
+                CASE WHEN channel = 'sms' THEN billable_units ELSE 1 END
+              ), 0)::int AS used_units
          FROM communication_outbox
-        WHERE channel = 'sms' AND status IN ('sent', 'delivered')
+        WHERE channel = $1 AND status IN ('sent', 'delivered', 'provider_accepted')
           AND created_at >= (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
           AND created_at < ((date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC')`,
+      [channel],
     );
     const usedUnits = Number(usage.rows[0]?.used_units ?? 0);
-    return effectiveLimit - usedUnits >= Math.max(1, requestedUnits);
+    return effectiveLimit - usedUnits >= units;
   } catch {
     // Registry or usage lookup failures must never prevent appointment operations.
     return false;
   }
+}
+
+/** Compatibility wrapper for the existing SMS route call sites. */
+export async function isSmsChannelEnabled(
+  tenantId: string,
+  db?: DbClient,
+  requestedUnits = 1,
+): Promise<boolean> {
+  return isCommunicationChannelEnabled(tenantId, 'sms', db, requestedUnits);
 }
 
 /**
@@ -163,13 +176,22 @@ export async function writeDryRunCommunicationBestEffort(db: DbClient, tenantId:
  * entitlement, remaining monthly provider quota and the seller event preference
  * all permit it. The underlying appointment action never depends on this result.
  */
+export async function writeAuthorizedCommunicationBestEffort(
+  db: DbClient,
+  tenantId: string,
+  input: DryRunCommunicationInput,
+): Promise<boolean> {
+  const requestedUnits = input.channel === 'sms' ? input.smsLength?.units ?? 1 : 1;
+  if (!(await isCommunicationChannelEnabled(tenantId, input.channel, db, requestedUnits))) return false;
+  return writeDryRunCommunicationBestEffort(db, tenantId, input);
+}
+
+/** Compatibility wrapper for existing SMS route call sites. */
 export async function writeAuthorizedSmsCommunicationBestEffort(
   db: DbClient,
   tenantId: string,
   input: DryRunCommunicationInput,
 ): Promise<boolean> {
-  if (input.channel === 'sms' && !(await isSmsChannelEnabled(tenantId, db, input.smsLength?.units ?? 1))) {
-    return false;
-  }
-  return writeDryRunCommunicationBestEffort(db, tenantId, input);
+  if (input.channel !== 'sms') return false;
+  return writeAuthorizedCommunicationBestEffort(db, tenantId, input);
 }
