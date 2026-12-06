@@ -67,13 +67,21 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       preview_sms_units: Number(aggregate?.preview_sms_units ?? 0), delivery_mode: 'dry_run', provider_delivery_available: false };
   });
 
-  // Per-event customer SMS preferences. Defaults preserve current behavior.
+  // Compatibility API for the seller SMS panel. The channel-neutral preference
+  // table is the source of truth; this endpoint projects only SMS-selected events.
   app.get('/sms/settings', async (req) => withTenant(req.tenantId, async (db) => {
-    await db.query("INSERT INTO customer_sms_settings (tenant_id) VALUES (app.current_tenant_id()) ON CONFLICT (tenant_id) DO NOTHING");
-    const settings = (await db.query(
-      `SELECT appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled
-         FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()`,
-    )).rows[0];
+    const rows = (await db.query(
+      `SELECT event_type, channel, enabled
+         FROM customer_communication_preferences
+        WHERE tenant_id = app.current_tenant_id()`,
+    )).rows as Array<{ event_type: string; channel: 'sms' | 'whatsapp'; enabled: boolean }>;
+    const preferences = new Map(rows.map((row) => [row.event_type, row]));
+    const settings = {
+      appointment_confirmation: preferences.get('appointment_confirmation')?.channel === 'sms' && preferences.get('appointment_confirmation')?.enabled === true,
+      appointment_reminder: preferences.get('appointment_reminder')?.channel === 'sms' && preferences.get('appointment_reminder')?.enabled === true,
+      appointment_updated: preferences.get('appointment_updated')?.channel === 'sms' && preferences.get('appointment_updated')?.enabled === true,
+      appointment_cancelled: preferences.get('appointment_cancelled')?.channel === 'sms' && preferences.get('appointment_cancelled')?.enabled === true,
+    };
     return { settings, channel: 'sms', delivery_mode: 'dry_run' };
   }));
 
@@ -85,23 +93,54 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       appointment_cancelled: z.boolean().optional(),
     }).strict().refine((value) => Object.values(value).some((item) => item !== undefined)).parse(req.body);
     return withTenant(req.tenantId, async (db) => {
-      await db.query("INSERT INTO customer_sms_settings (tenant_id) VALUES (app.current_tenant_id()) ON CONFLICT (tenant_id) DO NOTHING");
-      const current = (await db.query(
-        `SELECT appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled
-           FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id() FOR UPDATE`,
-      )).rows[0];
-      const saved = await db.query(
+      const currentRows = (await db.query(
+        `SELECT event_type, channel, enabled
+           FROM customer_communication_preferences
+          WHERE tenant_id = app.current_tenant_id() FOR UPDATE`,
+      )).rows as Array<{ event_type: string; channel: 'sms' | 'whatsapp'; enabled: boolean }>;
+      const current = new Map(currentRows.map((row) => [row.event_type, row]));
+      const fields = [
+        'appointment_confirmation',
+        'appointment_reminder',
+        'appointment_updated',
+        'appointment_cancelled',
+      ] as const;
+      const savedSettings: Record<(typeof fields)[number], boolean> = {
+        appointment_confirmation: false,
+        appointment_reminder: false,
+        appointment_updated: false,
+        appointment_cancelled: false,
+      };
+      for (const eventType of fields) {
+        const existing = current.get(eventType);
+        const requested = input[eventType];
+        const enabled = requested ?? (existing?.enabled === true && existing.channel === 'sms');
+        const channel = requested === true ? 'sms' : existing?.channel ?? 'sms';
+        if (requested !== undefined || !existing) {
+          await db.query(
+            `INSERT INTO customer_communication_preferences
+               (tenant_id, event_type, channel, enabled)
+             VALUES (app.current_tenant_id(), $1, $2, $3)
+             ON CONFLICT (tenant_id, event_type) DO UPDATE
+               SET channel = CASE WHEN $3 THEN 'sms' ELSE customer_communication_preferences.channel END,
+                   enabled = EXCLUDED.enabled,
+                   updated_at = now()`,
+            [eventType, channel, enabled],
+          );
+        }
+        savedSettings[eventType] = enabled && channel === 'sms';
+      }
+      // Keep the legacy SMS settings projection synchronized until all old
+      // references are retired in a later cleanup migration.
+      await db.query(
         `UPDATE customer_sms_settings
             SET appointment_confirmation = $1, appointment_reminder = $2,
                 appointment_updated = $3, appointment_cancelled = $4, updated_at = now()
-          WHERE tenant_id = app.current_tenant_id()
-          RETURNING appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled`,
-        [input.appointment_confirmation ?? current.appointment_confirmation,
-         input.appointment_reminder ?? current.appointment_reminder,
-         input.appointment_updated ?? current.appointment_updated,
-         input.appointment_cancelled ?? current.appointment_cancelled],
+          WHERE tenant_id = app.current_tenant_id()`,
+        [savedSettings.appointment_confirmation, savedSettings.appointment_reminder,
+         savedSettings.appointment_updated, savedSettings.appointment_cancelled],
       );
-      return { settings: saved.rows[0], delivery_mode: 'dry_run' };
+      return { settings: savedSettings, delivery_mode: 'dry_run' };
     });
   });
 
