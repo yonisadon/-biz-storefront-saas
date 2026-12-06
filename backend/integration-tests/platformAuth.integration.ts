@@ -1284,6 +1284,45 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(Number(routeSimulationOutbox.rows[0].provider_billed_units), 0);
 
+        // Waitlist conversion must use the same central queue and simulation path.
+        const waitlistDate = new Date(Date.now() + 67 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const waitlistCreated = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/waitlist`,
+          payload: {
+            customer_name: 'Waitlist Integration Customer',
+            customer_phone: '0501234567',
+            service_ids: [smsIndependenceService.rows[0].id],
+            preferred_date: waitlistDate,
+            language: 'he',
+          },
+        });
+        assert.equal(waitlistCreated.statusCode, 201, waitlistCreated.body);
+        const waitlistEntryId = waitlistCreated.json().id as string;
+        const waitlistScheduled = await app.inject({
+          method: 'POST',
+          url: `/api/manage/${permanentToken}/waitlist/${waitlistEntryId}/schedule`,
+          headers: manageHeaders,
+          payload: { start_at: waitlistDate + 'T14:00' },
+        });
+        assert.equal(waitlistScheduled.statusCode, 201, waitlistScheduled.body);
+        const waitlistAppointmentId = waitlistScheduled.json().id as string;
+        let waitlistSimulationStatus = '';
+        for (let attempt = 0; attempt < 40; attempt++) {
+          await runCommunicationWorker();
+          const state = await tenantDb.query(
+            `SELECT status FROM public.communication_outbox
+              WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
+              ORDER BY created_at DESC LIMIT 1`,
+            [waitlistAppointmentId],
+          );
+          waitlistSimulationStatus = state.rows[0]?.status ?? '';
+          if (waitlistSimulationStatus === 'simulated_sent' || waitlistSimulationStatus === 'blocked' || waitlistSimulationStatus === 'failed') break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.equal(waitlistSimulationStatus, 'simulated_sent',
+          'waitlist conversion must enqueue and simulate its appointment confirmation');
+
         // Seller-initiated changes still notify the customer, using a compact
         // business-attributed template; seller cancellation also stays queued.
         const sellerUpdateAt = new Date(Date.now() + 69 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:00';
