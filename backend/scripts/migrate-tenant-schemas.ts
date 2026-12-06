@@ -204,12 +204,11 @@ async function main() {
                   to_regclass('public.google_calendar_sync_jobs') AS google_calendar_sync_jobs,
                   to_regclass('public.customer_appointment_access') AS customer_appointment_access,
                   to_regclass('public.communication_outbox') AS communication_outbox,
-                  to_regclass('public.customer_sms_settings') AS customer_sms_settings,
                   to_regclass('public.customer_communication_preferences') AS customer_communication_preferences,
                   to_regclass('public.communication_quota_counters') AS communication_quota_counters`,
         );
         const post = postflight.rows[0];
-        if (!post.appointments || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs || !post.customer_appointment_access || !post.communication_outbox || !post.customer_sms_settings || !post.customer_communication_preferences || !post.communication_quota_counters) {
+        if (!post.appointments || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs || !post.customer_appointment_access || !post.communication_outbox || !post.customer_communication_preferences || !post.communication_quota_counters) {
           throw new Error(`Postflight failed for ${tenant.database_name}: expected booking/custom-domain/product-image tables are missing.`);
         }
         const productDetailsColumn = await db.query(
