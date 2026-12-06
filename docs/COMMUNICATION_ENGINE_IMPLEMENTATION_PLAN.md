@@ -108,7 +108,7 @@ Do not merge Push fan-out storage into the SMS/WhatsApp message queue. Reuse gen
 1. No real SMS provider adapter, credentials, sender configuration or provider API call.
 2. No real provider global throughput cap shared across multiple API instances; current limit of 10 concurrent jobs is per API process and simulation-only.
 3. No configurable recipient short-window burst control/anomaly detection yet. Do not add an arbitrary monthly per-customer cap.
-4. No real-provider quota reservation/settlement, callback/webhook verification, duplicate callback handling or ambiguous-outcome reconciliation.
+4. No real-provider quota reservation/settlement, callback/webhook verification, duplicate callback handling or ambiguous-outcome reconciliation. `communication_outbox` already has an internal UUID plus `provider_name` / `provider_message_id` fields and a uniqueness index, but a provider-specific webhook correlation/routing mechanism is not implemented. Before selecting a provider, define how callbacks map safely to the tenant/message without scanning tenant databases; use a signed internal correlation reference or a PII-free central provider-message index where supported.
 5. WhatsApp has shared schema/authorization/simulation groundwork, but no operational producer, seller channel selector, Meta consent/template/window validation, sender onboarding or provider adapter.
 6. Push remains a separate delivery system; shared retry helpers are not yet extracted, and Push regression coverage is still required before any unification.
 7. Reminder remains hidden until scheduler, staleness/cancellation behavior and end-to-end tests exist.
@@ -254,7 +254,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [ ] Reminder stays hidden until its scheduler, worker path, cancellation/staleness rules and tests are complete.
 
 ### Phase 9 — Verification and handoff
-- [x] Unit tests: simulation writer, channel validation, idempotency, multi-segment SMS quota accounting, quota exhaustion and queue claim/lease SQL contracts.
+- [x] Unit tests: simulation writer, channel validation, idempotency, multi-segment SMS quota accounting, quota exhaustion, queue claim/lease SQL contracts, transient infrastructure retry classification, and SMS/WhatsApp event-copy coverage in Hebrew, English and Russian.
 - [x] Integration tests: tenant migration/RLS, channel preference migration, cross-channel idempotency, quota concurrency, central fair claims, one-active-job-per-tenant, expired-lease recovery, end-to-end simulation worker, and quota refund after pre-simulation block.
 - [x] Route-level regression: public booking and seller manual booking; authorized seller confirmation enters the central queue and completes simulation.
 - [x] Route-level regression: customer self-reschedule/cancel remain SMS-independent even with entitlement and preference enabled; CRM lead is marked `customer_cancelled` and linked notes are preserved.
@@ -347,7 +347,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Web build/lint passed after the latest Seller and Super Admin quota-label changes.
 - PostgreSQL integration passed on commit `531bc4253bc372dd586f4d2c710fe87eeee1d9f2` for tenant migration/RLS, cross-channel idempotency, quota concurrency, queue fairness/leases/recovery, full simulation, customer self-update/cancel, seller update/cancel and CRM note preservation.
 - Intermediate CI failures were investigated and corrected (outdated template assertions, CRM notes stored in `lead_notes`, and a duplicate test variable); the latest relevant runs passed.
-- Still not verified end-to-end: full Push independence matrix, explicit live cold-start/wake-up integration against a sleeping Railway database, and real provider retry/webhook behavior. The provider adapter is intentionally not connected. Unit coverage verifies that transient DNS/network and PostgreSQL startup/shutdown codes are classified for retry; it does not simulate Railway sleeping.
+- Still not verified end-to-end: full Push independence matrix, explicit live cold-start/wake-up integration against a sleeping Railway database, and real provider retry/webhook behavior. The provider adapter is intentionally not connected. Unit coverage verifies that transient DNS/network and PostgreSQL startup/shutdown codes are classified for retry; it does not simulate Railway sleeping. The Tenant outbox already has an internal message UUID and provider message ID fields, but webhook-to-tenant correlation still needs a provider-aware design.
 - No Production migration, provider credentials, real message, deployment or merge has occurred.
 
 ## 7. Current Git state
@@ -360,7 +360,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Phase 5 updates Seller and Super Admin usage reporting, central queue health, normalized failure codes and audited retry of transient DB failures.
 - PostgreSQL integration verifies central queue fairness/lease recovery, one active job per tenant, transient-only admin requeue, cross-channel idempotency, atomic quota concurrency, full authorization → tenant outbox → central relay → simulation worker flow, and quota refund when a queued event is blocked.
 - Appointment routes now nudge the relay immediately after commit; the periodic relay remains the recovery path.
-- CI passed on implementation commit `83c6310948b832a9926b8c62b76e1ec7875acccf`: Backend build, Web build/lint, central queue PostgreSQL integration and provisioning/deletion/full simulation PostgreSQL integration. Subsequent commits before the current cold-start retry hardening were documented. The latest retry-classification changes still require a fresh CI run.
+- CI passed on implementation commit `83c6310948b832a9926b8c62b76e1ec7875acccf`: Backend build, Web build/lint, central queue PostgreSQL integration and provisioning/deletion/full simulation PostgreSQL integration. The latest backend build and unit tests also passed on `2510c48aa407a5decbaa082a894f4f9191809bb2`, including the new three-language SMS/WhatsApp template matrix and expanded transient-error classification. The provisioning/deletion + central queue integration workflow passed on `969828a46d8c88afb392afebb8dbc4910c3aa897`; no route code changed in the subsequent retry/test commits.
 - No real provider, provider API call, production migration, real send, deployment, PR merge or main change has occurred.
 - PR #134 (`style/appointment-management-actions`) remains a separate, open, one-file presentation change; it is not part of this work.
 - No Production migration, real provider configuration, deployment or merge was performed for this audit.
