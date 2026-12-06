@@ -634,7 +634,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 : null;
               const duplicateSms = duplicateAppointment?.status === 'reserved'
                 ? (await db.query(
-                    "SELECT message_text, management_url, encoding, billable_units, fits_single_unit, delivery_mode, status FROM communication_outbox " +
+                    "SELECT management_url FROM communication_outbox " +
                     "WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' ORDER BY created_at DESC LIMIT 1",
                     [duplicateAppointment.id],
                   )).rows[0]
@@ -660,13 +660,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 lead_id: existing.id, route: body.route, status: existing.status,
                 ...(duplicatePushToken ? { push_capability_token: duplicatePushToken } : {}),
                 ...(duplicateManagementUrl ? { customer_management_url: duplicateManagementUrl } : {}),
-                ...(duplicateSms ? { sms_preview: {
-                  message: decryptCommunicationPii(req.tenantId, 'message_text', duplicateSms.message_text), management_url: duplicateManagementUrl,
-                  encoding: duplicateSms.encoding, billable_units: Number(duplicateSms.billable_units),
-                  fits_single_unit: duplicateSms.fits_single_unit === true,
-                  delivery_mode: duplicateSms.delivery_mode ?? 'preview',
-                  simulated: duplicateSms.delivery_mode === 'simulation' && duplicateSms.status === 'simulated_sent',
-                } } : {}),
+
                 estimated_total_agorot: existing.estimated_total_agorot,
                 has_quote_items: existing.metadata?.has_quote_items === true,
                 duplicate: true,
@@ -700,7 +694,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
 
           let appointmentId: string | null = null;
           let appointmentCreated = false;
-          let existingSmsPreview: Record<string, unknown> | null = null;
+          let existingSmsManagementUrl: string | null = null;
           if (body.route === 'reserve') {
             try {
               const inserted = await db.query(
@@ -729,17 +723,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 if (!existingAppointment || existingAppointment.status !== 'reserved') throw new HttpError(409, 'duplicate_request');
                 appointmentId = existingAppointment.id as string;
                 const savedSms = (await db.query(
-                  "SELECT message_text, management_url, encoding, billable_units, fits_single_unit FROM communication_outbox " +
+                  "SELECT management_url FROM communication_outbox " +
                   "WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' ORDER BY created_at DESC LIMIT 1",
                   [appointmentId],
                 )).rows[0];
-                if (savedSms) existingSmsPreview = {
-                  message: decryptCommunicationPii(req.tenantId, 'message_text', savedSms.message_text), management_url: decryptCommunicationPii(req.tenantId, 'management_url', savedSms.management_url),
-                  encoding: savedSms.encoding, billable_units: Number(savedSms.billable_units),
-                  fits_single_unit: savedSms.fits_single_unit === true,
-                  delivery_mode: savedSms.delivery_mode ?? 'preview',
-                  simulated: savedSms.delivery_mode === 'simulation' && savedSms.status === 'simulated_sent',
-                };
+                if (savedSms) existingSmsManagementUrl = decryptCommunicationPii(req.tenantId, 'management_url', savedSms.management_url);
               }
             } catch (error) {
               if ((error as { code?: string }).code === '23P01' || (error as { code?: string }).code === '23505') {
@@ -751,8 +739,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
 
           let pushCapabilityToken: string | null = null;
           let pushEventId: string | null = null;
-          let smsPreview: Record<string, unknown> | null = existingSmsPreview;
-          let customerManagementUrl: string | null = typeof existingSmsPreview?.management_url === 'string' ? existingSmsPreview.management_url : null;
+          let customerManagementUrl: string | null = existingSmsManagementUrl;
           if (appointmentId) {
             pushCapabilityToken = await issuePushCapability(db, req.tenantId, 'appointment', appointmentId);
             if (appointmentCreated) {
@@ -779,7 +766,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 [appointmentId, access.tokenHash, body.language],
               );
             }
-            if (!customerManagementUrl && !existingSmsPreview) {
+            if (!customerManagementUrl) {
               // An idempotent retry after a booking with SMS disabled can still
               // receive a fresh personal link without creating any SMS record.
               const access = createCustomerAppointmentAccessToken();
@@ -803,22 +790,16 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 localDate: datePart, localTime: body.appointment_at!.slice(11, 16),
                 managementUrl: customerManagementUrl!,
               });
-              const saved = await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
+              await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
                 channel: 'sms', appointmentId, eventType: 'appointment_confirmation',
                 idempotencyKey: 'appointment:' + appointmentId + ':appointment_confirmation:created',
                 language: body.language, recipientPhone: body.customer_phone,
                 messageText: sms.text, managementUrl: customerManagementUrl, smsLength: sms.length,
               });
-              if (saved) smsPreview = {
-                message: sms.text, management_url: customerManagementUrl,
-                encoding: sms.length.encoding, billable_units: sms.length.units,
-                fits_single_unit: sms.length.fitsSingleUnit, omitted_fields: sms.omitted,
-              };
             }
           }
           const out: Record<string, unknown> = {
             ...(pushCapabilityToken ? { push_capability_token: pushCapabilityToken } : {}),
-            ...(smsPreview ? { sms_preview: smsPreview } : {}),
             ...(customerManagementUrl ? { customer_management_url: customerManagementUrl } : {}),
             ...(pushEventId ? { push_event_id: pushEventId } : {}),
             ...(leadId ? { lead_id: leadId, status } : {}),
