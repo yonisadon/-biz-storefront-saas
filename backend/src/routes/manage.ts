@@ -229,12 +229,9 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       );
       const business = result.rows[0];
       if (!business) return null;
-      const legacyCalendar = !business.config?.contact_options && Boolean((await db.query(
-        "SELECT EXISTS (SELECT 1 FROM products WHERE kind = 'service' AND is_active AND COALESCE(booking_mode, CASE WHEN requires_appointment THEN 'free_datetime' ELSE 'none' END) <> 'none') AS enabled",
-      )).rows[0]?.enabled);
       return {
         ...business,
-        config: { ...business.config, contact_options: resolveContactOptions(business.config, legacyCalendar) },
+        config: { ...business.config, contact_options: resolveContactOptions(business.config) },
       };
     });
     if (!biz) throw new HttpError(404, 'not_found');

@@ -83,10 +83,7 @@ async function buildPublicPayload(db: pg.PoolClient) {
   // Missing flags preserve legacy behavior for existing businesses.
   const hours = cfg.opening_hours ?? {};
 
-  const legacyCalendarServices = !cfg.contact_options && Boolean((await db.query(
-    "SELECT EXISTS (SELECT 1 FROM products WHERE kind = 'service' AND is_active AND COALESCE(booking_mode, CASE WHEN requires_appointment THEN 'free_datetime' ELSE 'none' END) <> 'none') AS enabled",
-  )).rows[0]?.enabled);
-  const contactOptions = resolveContactOptions(cfg, legacyCalendarServices);
+  const contactOptions = resolveContactOptions(cfg);
   const products = await loadPublicCatalog(db, 'product', PUBLIC_CATALOG_PAGE_SIZE);
   const services = await loadPublicCatalog(db, 'service', PUBLIC_CATALOG_PAGE_SIZE);
 
@@ -364,11 +361,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         )).rows;
         if (rows.length !== ids.length) throw new HttpError(400, 'unknown_product');
         if (rows.some((item) => item.kind !== 'service')) throw new HttpError(400, 'mixed_catalog_types');
-        const legacyCalendar = !biz.config?.contact_options && Boolean((await db.query(
-          "SELECT EXISTS (SELECT 1 FROM products WHERE id = ANY($1::uuid[]) AND kind = 'service' AND is_active AND COALESCE(booking_mode, CASE WHEN requires_appointment THEN 'free_datetime' ELSE 'none' END) <> 'none') AS enabled",
-          [ids],
-        )).rows[0]?.enabled);
-        if (!resolveContactOptions(biz.config, legacyCalendar).services.calendar_enabled) throw new HttpError(403, 'calendar_booking_disabled');
+        if (!resolveContactOptions(biz.config).services.calendar_enabled) throw new HttpError(403, 'calendar_booking_disabled');
         const qty = new Map(selected.map((item) => [item.id, item.quantity]));
         const duration = rows.reduce((sum, item) => sum + (item.appointment_duration_minutes ?? 30) * (qty.get(item.id) ?? 1), 0);
         if (duration <= 0 || duration > 480) throw new HttpError(400, 'invalid_appointment_time');
@@ -451,11 +444,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         )).rows : [];
         if (rows.length !== ids.length) throw new HttpError(400, 'unknown_product');
         if (rows.some((item) => item.kind !== 'service')) throw new HttpError(400, 'mixed_catalog_types');
-        const legacyCalendar = !biz.config?.contact_options && Boolean((await db.query(
-          "SELECT EXISTS (SELECT 1 FROM products WHERE id = ANY($1::uuid[]) AND kind = 'service' AND is_active AND COALESCE(booking_mode, CASE WHEN requires_appointment THEN 'free_datetime' ELSE 'none' END) <> 'none') AS enabled",
-          [ids],
-        )).rows[0]?.enabled);
-        if (!resolveContactOptions(biz.config, legacyCalendar).services.calendar_enabled) throw new HttpError(403, 'calendar_booking_disabled');
+        if (!resolveContactOptions(biz.config).services.calendar_enabled) throw new HttpError(403, 'calendar_booking_disabled');
         const qty = new Map(selected.map((item) => [item.id, item.quantity]));
         const duration = rows.reduce((sum, item) => sum + (item.appointment_duration_minutes ?? 30) * (qty.get(item.id) ?? 1), 0);
         if (duration <= 0 || duration > 480) throw new HttpError(400, 'invalid_appointment_time');
@@ -555,11 +544,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           if (body.route === 'site' && domain !== 'products') throw new HttpError(400, 'invalid_contact_flow');
           if (body.route !== 'reserve' && body.appointment_at) throw new HttpError(400, 'invalid_contact_flow');
 
-          const legacyCalendarServices = !biz.config?.contact_options && domain === 'services' && Boolean((await db.query(
-            "SELECT EXISTS (SELECT 1 FROM products WHERE id = ANY($1::uuid[]) AND kind = 'service' AND is_active AND COALESCE(booking_mode, CASE WHEN requires_appointment THEN 'free_datetime' ELSE 'none' END) <> 'none') AS enabled",
-            [ids],
-          )).rows[0]?.enabled);
-          const routeSettings = resolveLeadRoute(biz.config, body.route, domain, legacyCalendarServices);
+          const routeSettings = resolveLeadRoute(biz.config, body.route, domain);
           if (!routeSettings.routeEnabled) throw new HttpError(403, 'route_disabled');
           if (body.route === 'whatsapp' && !biz.whatsapp_number) throw new HttpError(409, 'whatsapp_not_configured');
 
@@ -996,16 +981,13 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         const serviceItems = linkedItems.length ? linkedItems : current.service_id ? [{ product_id: current.service_id, quantity: 1 }] : [];
         if (!serviceItems.length) throw new HttpError(409, 'appointment_reschedule_unavailable');
         const activeServices = await db.query(
-          "SELECT id, kind, booking_mode, requires_appointment FROM products WHERE is_active = true AND id = ANY($1::uuid[])",
+          "SELECT id, kind FROM products WHERE is_active = true AND id = ANY($1::uuid[])",
           [serviceItems.map((item: { product_id: string }) => item.product_id)],
         );
-        if (activeServices.rows.length !== serviceItems.length || activeServices.rows.some((item: { kind: string; booking_mode: string | null; requires_appointment: boolean }) =>
-          item.kind !== 'service' || (item.booking_mode ?? (item.requires_appointment ? 'free_datetime' : 'none')) === 'none')) {
+        if (activeServices.rows.length !== serviceItems.length || activeServices.rows.some((item: { kind: string }) => item.kind !== 'service')) {
           throw new HttpError(409, 'appointment_service_unavailable');
         }
-        const legacyCalendar = !current.config?.contact_options && activeServices.rows.some((item: { booking_mode: string | null; requires_appointment: boolean }) =>
-          (item.booking_mode ?? (item.requires_appointment ? 'free_datetime' : 'none')) !== 'none');
-        if (!resolveContactOptions(current.config, legacyCalendar).services.calendar_enabled) {
+        if (!resolveContactOptions(current.config).services.calendar_enabled) {
           throw new HttpError(403, 'calendar_booking_disabled');
         }
         const duration = Math.round((new Date(current.end_at).getTime() - new Date(current.start_at).getTime()) / 60_000);

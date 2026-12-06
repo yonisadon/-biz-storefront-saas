@@ -67,11 +67,7 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
         if (services.length !== input.service_ids.length || services.some((service) => service.kind !== 'service')) {
           throw new HttpError(400, 'invalid_waitlist_services');
         }
-        const legacyCalendar = !business.config?.contact_options && Boolean((await db.query(
-          "SELECT EXISTS (SELECT 1 FROM products WHERE id = ANY($1::uuid[]) AND kind = 'service' AND is_active AND COALESCE(booking_mode, CASE WHEN requires_appointment THEN 'free_datetime' ELSE 'none' END) <> 'none') AS enabled",
-          [input.service_ids],
-        )).rows[0]?.enabled);
-        const contactOptions = resolveContactOptions(business.config, legacyCalendar);
+        const contactOptions = resolveContactOptions(business.config);
         if (!contactOptions.services.calendar_enabled) throw new HttpError(403, 'calendar_booking_disabled');
 
         let leadId: string | null = null;

@@ -667,12 +667,20 @@ test('platform account lifecycle and independent marketing consents', async () =
             },
           })],
         );
+        const retiredBookingColumns = await tenantDb.query(
+          `SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'products'
+              AND column_name IN ('booking_mode', 'requires_appointment')`,
+        );
+        assert.equal(retiredBookingColumns.rowCount, 0,
+          'fresh tenant provisioning must remove obsolete per-item booking fields');
+
         // SMS is an optional side effect: appointment lifecycle actions must remain
         // available when the platform entitlement is disabled or the monthly quota is zero.
         const smsIndependenceService = await tenantDb.query(
           `INSERT INTO public.products
-             (tenant_id, kind, name, requires_appointment, booking_mode, appointment_duration_minutes, is_active)
-           VALUES ($1, 'service', 'SMS independence integration service', true, 'free_datetime', 30, true)
+             (tenant_id, kind, name, appointment_duration_minutes, is_active)
+           VALUES ($1, 'service', 'SMS independence integration service', 30, true)
            RETURNING id`,
           [provisioned!.id],
         );

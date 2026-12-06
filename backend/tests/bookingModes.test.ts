@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ProductCreate, ProductPatch } from '../src/catalogSchemas';
 import { LeadInput } from '../src/schemas';
+import { resolveContactOptions } from '../src/crmRouting';
 
 const productId = '00000000-0000-4000-8000-000000000001';
 
@@ -16,6 +17,28 @@ test('catalog schemas reject retired per-service booking fields', () => {
   assert.throws(() => ProductCreate.parse({ kind: 'service', name: 'Test service', booking_mode: 'availability' }));
   assert.throws(() => ProductCreate.parse({ kind: 'service', name: 'Test service', requires_appointment: true }));
   assert.equal(ProductPatch.parse({ appointment_duration_minutes: 60 }).appointment_duration_minutes, 60);
+});
+
+test('calendar booking is resolved only from business-level contact options', () => {
+  const configured = {
+    contact_options: {
+      products: { whatsapp_enabled: false, crm_enabled: true },
+      services: { calendar_enabled: true, whatsapp_enabled: false, crm_enabled: true },
+    },
+  };
+  assert.equal(resolveContactOptions(configured).services.calendar_enabled, true);
+
+  const legacyWhatsappOnly = {
+    site_mode: 'catalog_order',
+    order_flow: { whatsapp_enabled: true, site_inquiry_enabled: false },
+  };
+  assert.equal(resolveContactOptions(legacyWhatsappOnly).services.calendar_enabled, false);
+
+  const legacyNoWhatsapp = {
+    site_mode: 'services_whatsapp',
+    order_flow: { whatsapp_enabled: false, site_inquiry_enabled: false },
+  };
+  assert.equal(resolveContactOptions(legacyNoWhatsapp).services.calendar_enabled, true);
 });
 
 test('site product inquiries require a phone but not a customer name', () => {

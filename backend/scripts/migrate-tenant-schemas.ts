@@ -116,7 +116,6 @@ async function main() {
           }
         }
         for (const [name, expectedType] of [
-          ['products.requires_appointment', 'boolean'],
           ['products.appointment_duration_minutes', 'smallint'],
         ] as const) {
           const column = columns.get(name);
@@ -187,7 +186,7 @@ async function main() {
         );
       }
     }
-    console.log('Applying additive tenant migrations...');
+    console.log('Applying pending tenant migrations...');
     for (const tenant of tenants) {
       const db = await connect(databaseUrl(tenant.database_name), `tenant database ${tenant.database_name}`);
       try {
@@ -237,8 +236,7 @@ async function main() {
           `SELECT table_name, column_name
              FROM information_schema.columns
             WHERE table_schema = 'public'
-              AND ((table_name = 'products' AND column_name = 'booking_mode')
-                OR (table_name = 'leads' AND column_name IN ('idempotency_key', 'retention_closed_at', 'retention_opened_at'))
+              AND ((table_name = 'leads' AND column_name IN ('idempotency_key', 'retention_closed_at', 'retention_opened_at'))
                 OR (table_name = 'appointments' AND column_name IN ('lead_id', 'start_at', 'end_at', 'status', 'source', 'status_changed_at', 'customer_language'))
                 OR (table_name = 'waitlist_entries' AND column_name IN ('preferred_time', 'appointment_id', 'lead_id', 'customer_language'))
                 OR (table_name = 'communication_outbox' AND column_name = 'channel')
@@ -247,7 +245,7 @@ async function main() {
         );
         const present = new Set(requiredColumns.rows.map((row) => `${row.table_name}.${row.column_name}`));
         for (const required of [
-          'products.booking_mode', 'leads.idempotency_key', 'leads.retention_closed_at', 'leads.retention_opened_at',
+          'leads.idempotency_key', 'leads.retention_closed_at', 'leads.retention_opened_at',
           'appointments.lead_id', 'appointments.start_at', 'appointments.end_at',
           'appointments.status', 'appointments.source', 'appointments.status_changed_at', 'appointments.customer_language',
           'waitlist_entries.preferred_time', 'waitlist_entries.appointment_id', 'waitlist_entries.lead_id', 'waitlist_entries.customer_language',
@@ -257,6 +255,14 @@ async function main() {
           'appointment_blocks.start_at', 'appointment_blocks.end_at',
         ]) {
           if (!present.has(required)) throw new Error(`Postflight failed for ${tenant.database_name}: missing ${required}.`);
+        }
+        const retiredBookingColumns = await db.query(
+          `SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'products'
+              AND column_name IN ('booking_mode', 'requires_appointment')`,
+        );
+        if (retiredBookingColumns.rowCount) {
+          throw new Error(`Postflight failed for ${tenant.database_name}: retired product booking columns remain: ${retiredBookingColumns.rows.map((row) => row.column_name).join(', ')}.`);
         }
         const retentionAppointmentFk = await db.query(
           `SELECT pg_get_constraintdef(oid) AS definition

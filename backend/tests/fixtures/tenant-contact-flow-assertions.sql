@@ -9,6 +9,14 @@ BEGIN
     RAISE EXCEPTION 'legacy booking trigger was not retired';
   END IF;
 
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'products'
+       AND column_name IN ('booking_mode', 'requires_appointment')
+  ) THEN
+    RAISE EXCEPTION 'retired per-item booking columns still exist';
+  END IF;
+
   SELECT config->'contact_options' INTO opts FROM public.businesses
    WHERE id='00000000-0000-0000-0000-000000000101';
   IF opts #>> '{products,whatsapp_enabled}' <> 'true'
