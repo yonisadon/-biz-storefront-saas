@@ -184,11 +184,13 @@ An ambiguous provider timeout must not trigger a blind resend. Reconcile by prov
 - [x] Web lint/build passed for the UI change (GitHub Actions run 47645726113). No dedicated component test currently exists; add one if a suitable test harness is introduced.
 
 ### Phase 2 — Channel-neutral domain model and tenant schema
-- [ ] Define a shared event contract and channel selection per event.
-- [ ] Add tenant schema for idempotency keys, dispatch state, separate simulation/provider accounting, attempts and normalized status/error data.
-- [ ] Preserve existing encrypted PII and tenant RLS/FORCE RLS.
-- [ ] Add unique constraints and indexes for idempotency and bounded worker reads.
-- [ ] Keep legacy data readable; use additive migrations and dependency mapping before removing any old columns/tables.
+
+Schema milestone completed and verified in PostgreSQL integration CI: `tenant-034-channel-neutral-communication-model.sql`, RLS postflight updates and seller-update event constraint coverage. Backend build and the provisioning/deletion integration test passed on commit `674d97c075b710a49a53de3cba44e37afabea6b5`. Application routes/UI still need to switch to the new preferences model in the next sub-step.
+- [x] Define a shared event contract and one selected channel per event; migration `tenant-034` adds `customer_communication_preferences` and prevents accidental dual-channel selection.
+- [x] Add tenant schema groundwork for idempotency keys, dispatch enqueue tracking, separate simulation/provider accounting, attempts and normalized status/error data (`tenant-034`).
+- [x] Preserve encrypted PII and tenant RLS/FORCE RLS; add the new preferences table to the tenant RLS postflight.
+- [x] Add unique idempotency/provider-message indexes and a bounded pending-dispatch index.
+- [x] Keep legacy data readable through an additive migration; legacy SMS settings remain in place pending full dependency retirement.
 
 ### Phase 3 — Full simulation engine
 - [ ] Route SMS and future WhatsApp events through one authorization/validation interface.
