@@ -798,6 +798,36 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(await smsOutboxCount(zeroQuotaLifecycle.id), 0,
           'zero monthly SMS quota must not prevent customer rescheduling or create an SMS preview');
 
+        // A seller may disable only the update event even when platform entitlement and quota exist.
+        const smsPlan = await pool.query(
+          'SELECT plan_code FROM public.platform_subscriptions WHERE tenant_id = $1',
+          [provisioned!.id],
+        );
+        await pool.query(
+          `UPDATE public.platform_communication_plan_limits
+              SET enabled = true, monthly_limit = 100, updated_at = now()
+            WHERE plan_code = $1 AND channel = 'sms'`,
+          [smsPlan.rows[0].plan_code],
+        );
+        await setSmsEntitlement(true);
+        await tenantDb.query(
+          'UPDATE public.customer_sms_settings SET appointment_updated = false WHERE tenant_id = app.current_tenant_id()',
+        );
+        const sellerPreferenceLifecycle = await createSmsIndependenceAppointment(43);
+        const sellerPreferenceRescheduleAt = new Date(Date.now() + 44 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:30';
+        const sellerPreferenceReschedule = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${sellerPreferenceLifecycle.id}`,
+          headers: manageHeaders,
+          payload: { start_at: sellerPreferenceRescheduleAt },
+        });
+        assert.equal(sellerPreferenceReschedule.statusCode, 200, sellerPreferenceReschedule.body);
+        assert.equal(await smsOutboxCount(sellerPreferenceLifecycle.id), 0,
+          'a disabled seller SMS event preference must not create an Outbox row even with platform quota available');
+        await tenantDb.query(
+          'UPDATE public.customer_sms_settings SET appointment_updated = true WHERE tenant_id = app.current_tenant_id()',
+        );
+
         // Seller update and cancellation also remain available without SMS entitlement.
         await setSmsEntitlement(false);
         const sellerLifecycle = await createSmsIndependenceAppointment(45);
