@@ -1357,6 +1357,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(rejectionEvent.rowCount, 1, 'seller rejection must create one idempotent waitlist notification');
         assert.equal(rejectionEvent.rows[0].appointment_id, null, 'waitlist rejection must not create or reference an appointment');
         assert.equal(rejectionEvent.rows[0].management_url, null, 'waitlist rejection must not include an appointment management link');
+        await dispatchCommunicationOutboxAfterCommit(provisioned.id);
         let waitlistRejectionStatus = '';
         for (let attempt = 0; attempt < 40; attempt++) {
           await runCommunicationWorker();
