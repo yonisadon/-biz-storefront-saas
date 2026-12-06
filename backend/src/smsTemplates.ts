@@ -41,24 +41,24 @@ export function measureSms(text: string): SmsLength {
 
 const copy: Record<SmsLanguage, Record<SmsEvent, (d: AppointmentSmsDetails) => string>> = {
   he: {
-    appointment_confirmation: (d) => 'שלום' + (d.customerName ? ' ' + d.customerName : '') + ',\n\nפרטי התור שקבעת\nנקבע לך תור ב' + d.businessName + ' ל' + (d.serviceName || 'שירות') + ' ' + d.localDate + ' בשעה ' + d.localTime + '.\n\nלצפייה בפרטי התור 👇\n' + (d.managementUrl || ''),
+    appointment_confirmation: (d) => 'התור ב' + d.businessName + ' ל' + (d.serviceName || 'שירות') + ' נקבע ל-' + d.localDate + ' ' + d.localTime + '. לפרטים ולניהול: ' + (d.managementUrl || ''),
     appointment_reminder: (d) => 'תזכורת: התור שלך ב-' + d.localDate + ' בשעה ' + d.localTime + '.',
     appointment_updated: (d) => 'התור שלך עודכן ל-' + d.localDate + ' בשעה ' + d.localTime + '.',
-    appointment_updated_by_business: (d) => 'העסק ' + d.businessName + ' עדכן את מועד התור שלך ל-' + d.localDate + ' בשעה ' + d.localTime + '.',
-    appointment_cancelled: (d) => 'התור שלך ל-' + d.localDate + ' בשעה ' + d.localTime + ' בוטל.',
+    appointment_updated_by_business: (d) => 'העסק ' + d.businessName + ' עדכן את התור ל-' + d.localDate + ' ' + d.localTime + '.',
+    appointment_cancelled: (d) => 'התור ב' + d.businessName + ' ל-' + d.localDate + ' ' + d.localTime + ' בוטל.',
   },
   en: {
-    appointment_confirmation: (d) => 'Hello' + (d.customerName ? ' ' + d.customerName : '') + ',\n\nYour appointment details\nYour appointment at ' + d.businessName + ' for ' + (d.serviceName || 'a service') + ' is booked for ' + d.localDate + ' at ' + d.localTime + '.\n\nView your appointment 👇\n' + (d.managementUrl || ''),
+    appointment_confirmation: (d) => 'Your ' + (d.serviceName || 'appointment') + ' at ' + d.businessName + ' is booked for ' + d.localDate + ' ' + d.localTime + '. Details/manage: ' + (d.managementUrl || ''),
     appointment_reminder: (d) => 'Reminder: your appointment is ' + d.localDate + ' at ' + d.localTime + '.',
     appointment_updated: (d) => 'Your appointment was updated to ' + d.localDate + ' at ' + d.localTime + '.',
-    appointment_updated_by_business: (d) => d.businessName + ' has updated your appointment to ' + d.localDate + ' at ' + d.localTime + '.',
-    appointment_cancelled: (d) => 'Your appointment on ' + d.localDate + ' at ' + d.localTime + ' was cancelled.',
+    appointment_updated_by_business: (d) => d.businessName + ' updated your appointment to ' + d.localDate + ' ' + d.localTime + '.',
+    appointment_cancelled: (d) => 'Your appointment at ' + d.businessName + ' on ' + d.localDate + ' ' + d.localTime + ' was cancelled.',
   },
   ru: {
-    appointment_confirmation: (d) => 'Здравствуйте' + (d.customerName ? ', ' + d.customerName : '') + '!\n\nИнформация о записи\nВы записаны в ' + d.businessName + ' на услугу ' + (d.serviceName || 'услуга') + ': ' + d.localDate + ' в ' + d.localTime + '.\n\nПосмотреть запись 👇\n' + (d.managementUrl || ''),
+    appointment_confirmation: (d) => 'Вы записаны в ' + d.businessName + ' на ' + (d.serviceName || 'услугу') + ': ' + d.localDate + ' ' + d.localTime + '. Подробнее и управление: ' + (d.managementUrl || ''),
     appointment_reminder: (d) => 'Напоминание: запись ' + d.localDate + ' в ' + d.localTime + '.',
     appointment_updated: (d) => 'Ваша запись изменена: ' + d.localDate + ', ' + d.localTime + '.',
-    appointment_updated_by_business: (d) => d.businessName + ' изменила время вашей записи: ' + d.localDate + ', ' + d.localTime + '.',
+    appointment_updated_by_business: (d) => d.businessName + ' изменила вашу запись: ' + d.localDate + ' ' + d.localTime + '.',
     appointment_cancelled: (d) => 'Запись на ' + d.localDate + ', ' + d.localTime + ' отменена.',
   },
 };
