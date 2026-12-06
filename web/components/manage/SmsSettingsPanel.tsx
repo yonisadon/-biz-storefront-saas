@@ -11,11 +11,12 @@ type SmsSettings = {
   appointment_reminder: boolean;
   appointment_updated: boolean;
   appointment_cancelled: boolean;
+  waitlist_rejected: boolean;
 };
 
 // Reminders stay hidden until a real scheduling + delivery workflow exists.
 // Keep the API/schema field for compatibility, but do not expose an inactive control.
-const VISIBLE_SMS_EVENTS = ['appointment_confirmation', 'appointment_updated', 'appointment_cancelled'] as const;
+const VISIBLE_SMS_EVENTS = ['appointment_confirmation', 'appointment_updated', 'appointment_cancelled', 'waitlist_rejected'] as const;
 
 const LABELS = {
   he: {
@@ -25,6 +26,7 @@ const LABELS = {
     appointment_reminder: 'תזכורת לתור',
     appointment_updated: 'עדכון תור על ידי העסק',
     appointment_cancelled: 'ביטול תור',
+    waitlist_rejected: 'דחיית בקשה ברשימת המתנה',
     saved: 'ההגדרות נשמרו',
     failed: 'לא ניתן לשמור את ההגדרות',
     loadFailed: 'לא ניתן לטעון את הגדרות ה-SMS',
@@ -36,6 +38,7 @@ const LABELS = {
     appointment_reminder: 'Appointment reminder',
     appointment_updated: 'Business-initiated appointment update',
     appointment_cancelled: 'Appointment cancellation',
+    waitlist_rejected: 'Waitlist request rejection',
     saved: 'Settings saved',
     failed: 'Could not save settings',
     loadFailed: 'Could not load SMS settings',
@@ -47,6 +50,7 @@ const LABELS = {
     appointment_reminder: 'Напоминание о записи',
     appointment_updated: 'Изменение записи со стороны бизнеса',
     appointment_cancelled: 'Отмена записи',
+    waitlist_rejected: 'Отклонение заявки из списка ожидания',
     saved: 'Настройки сохранены',
     failed: 'Не удалось сохранить настройки',
     loadFailed: 'Не удалось загрузить настройки SMS',
