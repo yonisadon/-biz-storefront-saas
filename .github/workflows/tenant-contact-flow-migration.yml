@@ -52,14 +52,13 @@ jobs:
             backend/migrations/tenant-033-remove-per-item-booking-fields.sql; do
             psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f "$migration"
           done
-      - name: Re-run contact-flow migrations to verify idempotence
+      - name: Re-run idempotent contact-flow migrations after legacy fields are retired
         env:
           PGPASSWORD: postgres
         run: |
           set -euo pipefail
           for migration in \
             backend/migrations/tenant-014-waitlist-crm-link.sql \
-            backend/migrations/tenant-015-contact-options.sql \
             backend/migrations/tenant-016-retire-service-booking-trigger.sql \
             backend/migrations/tenant-017-decouple-appointment-crm-link.sql \
             backend/migrations/tenant-033-remove-per-item-booking-fields.sql; do
