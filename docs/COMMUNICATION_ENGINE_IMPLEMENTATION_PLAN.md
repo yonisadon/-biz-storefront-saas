@@ -42,7 +42,7 @@ This work is simulation-only until separately approved:
 
 ### 2.2 Current SMS event paths
 
-The following routes now write SMS simulation events through the channel-neutral `writeAuthorizedCommunicationBestEffort` (the SMS-specific wrapper remains for compatibility):
+The following routes write simulation events directly through the channel-neutral `writeAuthorizedCommunicationBestEffort`; the obsolete SMS-only compatibility wrapper has been removed:
 
 - Public customer appointment creation.
 - Seller/manual appointment creation.
@@ -231,7 +231,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 ### Phase 6 — Idempotency, anti-abuse and retries
 - [x] Add deterministic event keys to public booking, waitlist conversion, seller create/update/cancel/delete paths; PostgreSQL uniqueness spans channels so the same event cannot be sent twice after a channel switch. Customer self-update/cancel intentionally create no SMS event.
 - [ ] Add provider-account global throughput controls and configurable per-recipient short-window burst protection/anomaly controls. Do not introduce an arbitrary fixed monthly cap such as 10 messages per customer; event idempotency, per-business quota and short-window burst detection are the intended layers.
-- [x] Add capped retry classification and backoff for transient database/tenant failures only; permanent logical blocks are not retried.
+- [x] Add capped retry classification and backoff for transient database/tenant failures only; permanent logical blocks are not retried. Unit tests cover transient/permanent classification and exponential delay.
 - [x] Simulation has no provider outcome ambiguity; provider-accepted/unknown outcomes must be reconciled before any real provider retry is implemented.
 - [ ] Preserve Push behavior; share helpers only with regression coverage.
 
@@ -258,7 +258,8 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - [x] Route-level regression: public booking and seller manual booking; authorized seller confirmation enters the central queue and completes simulation.
 - [x] Route-level regression: customer self-reschedule/cancel remain SMS-independent even with entitlement and preference enabled; CRM lead is marked `customer_cancelled` and linked notes are preserved.
 - [x] Route-level regression: seller-initiated update and cancellation enter the queue and complete simulation; business update uses the compact template.
-- [ ] Route-level regression still needed: waitlist conversion and seller delete path; broader CRM/Push independence matrix.
+- [x] Route-level regression: waitlist-to-appointment conversion enters the same central queue and completes simulation.
+- [ ] Route-level regression still needed: seller delete notification and broader CRM/Push independence matrix.
 - [ ] Provider webhook/duplicate callback tests (not applicable until a provider adapter exists).
 - [x] Latest backend build and unit tests passed on commit `38900959deda40e7b9c1a8f2f09efca9dbb8b219`.
 - [x] Web build/lint passed after Seller and Super Admin quota-label changes (commit `a9de9983a31dd62bef6c706b2093d3d82dabb067`).
