@@ -21,29 +21,51 @@ export interface DryRunCommunicationInput {
  * SMS preview/dry-run is available only when the platform has granted the
  * business an effective SMS entitlement and positive monthly allowance.
  */
-export async function isSmsChannelEnabled(tenantId: string): Promise<boolean> {
+export async function isSmsChannelEnabled(
+  tenantId: string,
+  db?: DbClient,
+  requestedUnits = 1,
+): Promise<boolean> {
   try {
     // Load the registry pool lazily so pure outbox tests do not require runtime
     // database environment variables merely to import this module.
     const { pool } = await import('./db');
     const result = await pool.query(
-      `SELECT COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
-                         WHERE e.tenant_id = b.id AND e.channel = 'sms'), false)
-              AND (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END
-                               FROM public.platform_communication_plan_limits l
-                              WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
-                   + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
-                                WHERE a.tenant_id = b.id AND a.channel = 'sms'
-                                  AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) > 0
-              AND app.is_tenant_subscription_accessible(b.id) AS enabled
-         FROM public.businesses b
-         LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
-        WHERE b.id = $1 AND b.status = 'active'`,
+      `SELECT
+         COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
+                    WHERE e.tenant_id = b.id AND e.channel = 'sms'), false) AS entitled,
+         (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END
+                      FROM public.platform_communication_plan_limits l
+                     WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
+          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
+                       WHERE a.tenant_id = b.id AND a.channel = 'sms'
+                         AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) AS effective_limit,
+         app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
+       FROM public.businesses b
+       LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
+      WHERE b.id = $1 AND b.status = 'active'`,
       [tenantId],
     );
-    return result.rows[0]?.enabled === true;
+    const entitlement = result.rows[0];
+    if (entitlement?.entitled !== true || entitlement.subscription_accessible !== true) return false;
+    const effectiveLimit = Math.max(0, Number(entitlement.effective_limit ?? 0));
+    if (effectiveLimit < Math.max(1, requestedUnits)) return false;
+    if (!db) return true;
+
+    // Dry-run previews do not consume quota. Only provider-accepted SMS units
+    // count against the monthly allowance. Check the remaining balance, not
+    // merely whether the plan has a positive configured limit.
+    const usage = await db.query(
+      `SELECT COALESCE(SUM(billable_units), 0)::int AS used_units
+         FROM communication_outbox
+        WHERE channel = 'sms' AND status IN ('sent', 'delivered')
+          AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC')
+          AND created_at < date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month'`,
+    );
+    const usedUnits = Number(usage.rows[0]?.used_units ?? 0);
+    return effectiveLimit - usedUnits >= Math.max(1, requestedUnits);
   } catch {
-    // Registry outages must never prevent the underlying booking or cancellation.
+    // Registry or usage lookup failures must never prevent appointment operations.
     return false;
   }
 }
@@ -119,15 +141,21 @@ export async function writeDryRunCommunication(
 
 /** Savepoint wrapper: optional preview persistence cannot abort the caller's tenant transaction. */
 export async function writeDryRunCommunicationBestEffort(db: DbClient, tenantId: string, input: DryRunCommunicationInput): Promise<boolean> {
+  // This is the mandatory policy gate for every SMS Outbox write. Keep it here
+  // rather than relying on each appointment route to remember entitlement,
+  // remaining quota and seller event preferences independently.
+  if (input.channel === 'sms' && !(await isSmsChannelEnabled(tenantId, db, input.smsLength?.units ?? 1))) {
+    return false;
+  }
   const savepoint = 'btime_communication_preview';
-  await db.query('SAVEPOINT ' + savepoint);
   try {
+    await db.query('SAVEPOINT ' + savepoint);
     await writeDryRunCommunication(db, tenantId, input);
     await db.query('RELEASE SAVEPOINT ' + savepoint);
     return true;
   } catch (error) {
-    await db.query('ROLLBACK TO SAVEPOINT ' + savepoint);
-    await db.query('RELEASE SAVEPOINT ' + savepoint);
+    await db.query('ROLLBACK TO SAVEPOINT ' + savepoint).catch(() => {});
+    await db.query('RELEASE SAVEPOINT ' + savepoint).catch(() => {});
     console.warn('Optional communication preview could not be persisted; the business operation was preserved.', error);
     return false;
   }
