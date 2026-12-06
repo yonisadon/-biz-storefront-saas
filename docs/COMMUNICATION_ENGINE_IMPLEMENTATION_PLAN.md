@@ -229,7 +229,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 
 ### Phase 6 — Idempotency, anti-abuse and retries
 - [x] Add deterministic event keys to public booking, waitlist conversion, seller create/update/cancel/delete and customer reschedule paths; PostgreSQL uniqueness spans channels so the same event cannot be sent twice after a channel switch.
-- [ ] Add global/per-business throughput controls, per-recipient cooldowns and anomaly controls.
+- [ ] Add provider-account global throughput controls and configurable per-recipient short-window burst protection/anomaly controls. Do not introduce an arbitrary fixed monthly cap such as 10 messages per customer; event idempotency, per-business quota and short-window burst detection are the intended layers.
 - [x] Add capped retry classification and backoff for transient database/tenant failures only; permanent logical blocks are not retried.
 - [x] Simulation has no provider outcome ambiguity; provider-accepted/unknown outcomes must be reconciled before any real provider retry is implemented.
 - [ ] Preserve Push behavior; share helpers only with regression coverage.
