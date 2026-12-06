@@ -210,12 +210,43 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
       if (exists.rows[0].status === 'closed' || exists.rows[0].appointment_id) {
         throw new HttpError(409, 'waitlist_already_scheduled', 'בקשה שכבר שובצה ביומן מנוהלת דרך התור עצמו.');
       }
+      const previousStatus = exists.rows[0].status as string;
       const updated = await db.query(
         'UPDATE waitlist_entries SET status = $1, updated_at = now() WHERE id = $2 RETURNING id, status, appointment_id, updated_at',
         [input.status, id],
       );
-      return updated.rows[0];
+      let communicationQueued = false;
+      if (input.status === 'rejected' && previousStatus !== 'rejected') {
+        const entry = (await db.query(
+          `SELECT customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
+                  customer_language, preferred_date, preferred_time
+             FROM waitlist_entries WHERE id = $1`, [id],
+        )).rows[0];
+        const business = (await db.query(
+          'SELECT name FROM businesses WHERE id = app.current_tenant_id()',
+        )).rows[0];
+        const recipientPhone = decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', entry.customer_phone_encrypted, entry.customer_phone);
+        if (recipientPhone && business) {
+          const language = (entry.customer_language ?? 'he') as 'he' | 'en' | 'ru';
+          const preferredDate = entry.preferred_date instanceof Date
+            ? entry.preferred_date.toISOString().slice(0, 10)
+            : String(entry.preferred_date).slice(0, 10);
+          const sms = buildAppointmentSms('waitlist_rejected', {
+            language, businessName: business.name,
+            localDate: preferredDate.split('-').reverse().join('/'),
+            localTime: entry.preferred_time ? String(entry.preferred_time).slice(0, 5) : '',
+          });
+          communicationQueued = await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
+            channel: 'sms', appointmentId: null, eventType: 'waitlist_rejected',
+            idempotencyKey: 'waitlist:' + id + ':waitlist_rejected',
+            language, recipientPhone, messageText: sms.text, smsLength: sms.length,
+          });
+        }
+      }
+      return { updated: updated.rows[0], communicationQueued };
     });
+    if (result.communicationQueued) void dispatchCommunicationOutboxAfterCommit(req.tenantId);
+    return result.updated;
   });
   app.post('/waitlist/:id/schedule', async (req, reply) => {
     const id = idFrom(req);
