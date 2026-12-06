@@ -37,6 +37,12 @@ type UsageChannel = {
   simulation_units_used?: number;
   provider_units_reserved?: number;
   provider_units_billed?: number;
+  queue_pending_count?: number;
+  queue_processing_count?: number;
+  queue_failed_count?: number;
+  queue_completed_count?: number;
+  max_failed_attempts?: number;
+  failed_error_codes?: string[];
 };
 type CommunicationUsage = {
   available?: boolean;
@@ -216,6 +222,9 @@ export default function ChannelEntitlementsPage() {
     const simulatedCount = item?.simulated_count ?? 0;
     const simulatedUnits = item?.simulation_units_used ?? 0;
     const pending = item?.pending_count ?? 0;
+    const queuePending = item?.queue_pending_count ?? 0;
+    const queueProcessing = item?.queue_processing_count ?? 0;
+    const queueFailed = item?.queue_failed_count ?? 0;
     const blocked = item?.blocked_count ?? 0;
     const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
     const planEnabled = channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled;
@@ -226,7 +235,10 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">נוצל בסימולציה</span><strong className="text-base">{simulatedUnits.toLocaleString('he-IL')}</strong></div>
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרה מדומה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">הודעות שעברו סימולציה</span><strong>{simulatedCount}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות לעיבוד</span><strong>{pending}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות במסד העסק</span><strong>{pending}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בטיפול Worker</span><strong>{queueProcessing}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נכשלו בתור המרכזי</span><strong>{queueFailed}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות ישנות</span><strong>{previews}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו או נכשלו</span><strong>{blocked}</strong></div>
         <p className="text-slate-500 sm:col-span-2">הודעות הסימולציה אינן נשלחות ללקוח ואינן מחויבות על ידי ספק. {previews ? 'תצוגות ה-Dry Run הישנות אינן צורכות מכסה.' : ''}</p>
