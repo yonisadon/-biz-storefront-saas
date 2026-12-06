@@ -715,7 +715,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         // Public booking must reject a missing or malformed Israeli phone before creating an appointment.
         for (const invalidPhone of [undefined, '12345']) {
           const invalidBookingKey = randomUUID();
-          const invalidBooking = await app.inject({
+          const invalidBookingResponse: Awaited<ReturnType<typeof app.inject>> = await app.inject({
             method: 'POST',
             url: `/api/biz/${provisioned.slug}/leads`,
             payload: {
@@ -725,7 +725,7 @@ test('platform account lifecycle and independent marketing consents', async () =
               idempotency_key: invalidBookingKey,
             },
           });
-          assert.equal(invalidBooking.statusCode, 400, invalidBooking.body);
+          assert.equal(invalidBookingResponse.statusCode, 400, invalidBookingResponse.body);
           const rejectedAppointment = await tenantDb.query(
             'SELECT 1 FROM public.appointments WHERE idempotency_key = $1', [invalidBookingKey],
           );
@@ -737,9 +737,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         // that slot must return the specific slot_taken conflict.
         const occupiedDate = new Date(Date.now() + 62 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const occupiedSlot = occupiedDate + 'T12:00';
-        const businessTimezone = (await tenantDb.query(
-          'SELECT timezone FROM public.businesses WHERE id = app.current_tenant_id()',
-        )).rows[0].timezone as string;
+        const businessTimezone = 'Asia/Jerusalem';
         await tenantDb.query(
           `INSERT INTO public.appointments
              (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted,
