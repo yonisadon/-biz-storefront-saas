@@ -211,12 +211,13 @@ The relay and worker are now active in the application process, but only for the
 
 ### Phase 4 — Full simulation engine
 
-Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral authorization entry point, with an SMS compatibility wrapper. It checks platform entitlement, subscription accessibility, plan limit/add-ons and seller-selected channel preference. `writeSimulationCommunication` creates a `pending_dispatch` row in `delivery_mode='simulation'`, reserves monthly units atomically in the tenant database, and uses a deterministic event key. The simulation Worker marks success as `simulated_sent`; it never decrypts recipient/message PII and never calls a provider or network API. Simulation units, pending messages and provider-billed units remain separate.
+Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral authorization entry point, with an SMS compatibility wrapper. It checks platform entitlement, subscription accessibility, plan limit/add-ons and seller-selected channel preference. `writeSimulationCommunication` creates a `pending_dispatch` row in `delivery_mode='simulation'`, reserves monthly units atomically in the tenant database, and uses a deterministic event key. The simulation Worker marks success as `simulated_sent`; it never decrypts recipient/message PII and never calls a provider or network API. If the seller disables an event or the platform revokes entitlement after enqueue but before simulation, the message is blocked and its reserved simulated units are refunded atomically. Current SMS policy remains one segment maximum; oversized messages are not queued. Simulation units, pending messages and provider-billed units remain separate.
 
 - [x] Route current SMS events and future WhatsApp-compatible records through one authorization/validation interface.
 - [x] Add a simulated adapter that never performs network I/O.
 - [x] Use atomic simulated quota reservation under concurrent bookings; PostgreSQL integration test races two final-unit reservations and verifies only one succeeds.
 - [x] Record simulated success and usage distinctly from previews and provider-billed usage.
+- [x] Refund simulated units when a queued event is blocked before simulation; verified in PostgreSQL integration.
 - [x] Keep communication best-effort so blocked/failed communication never rolls back appointment, CRM or waitlist changes.
 
 ### Phase 5 — Quotas and Admin/Seller reporting
@@ -275,7 +276,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Phase 1 hides the inactive reminder switch; Web lint/build passed.
 - Phase 2 includes tenant migration `tenant-034`, channel-neutral preferences, event constraint correction, RLS postflight and integration tests.
 - Phase 3 includes Registry migration `016`, bounded round-robin relay, central fair claims, leases, active simulation worker and recovery primitives.
-- Phase 4 adds tenant migration `tenant-035`, atomic simulation quota, cross-channel event idempotency, simulation success and no-provider worker handling.
+- Phase 4 adds tenant migration `tenant-035`, atomic simulation quota, cross-channel event idempotency, simulation success and no-provider worker handling. The legacy `customer_sms_settings` table and its provisioning/API sync code were removed after preferences migrated to the generic table.
 - Phase 5 updates Seller and Super Admin usage reporting to distinguish simulated from provider-billed units.
 - PostgreSQL integration has verified central queue fairness/lease recovery, tenant quota concurrency, and is being extended to exercise the full authorization → tenant outbox → central relay → simulation worker path.
 - No real provider, provider API call, production migration, real send, deployment, PR merge or main change has occurred.
