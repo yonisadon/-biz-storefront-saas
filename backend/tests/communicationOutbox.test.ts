@@ -73,11 +73,11 @@ test('SMS over one segment remains a multi-unit dry run and WhatsApp has no SMS 
     channel: 'whatsapp', appointmentId: null, eventType: 'appointment_reminder',
     language: 'en', recipientPhone: '+972501234567', messageText: 'Reminder',
   });
-  assert.equal(whatsapp.calls[0].values[1], 'whatsapp');
-  assert.equal(whatsapp.calls[0].values[7], null);
-  assert.equal(whatsapp.calls[0].values[8], null);
-  assert.equal(whatsapp.calls[0].values[9], null);
-  assert.equal(whatsapp.calls[0].values[10], 'dry_run');
+  assert.equal(whatsapp.calls[1].values[1], 'whatsapp');
+  assert.equal(whatsapp.calls[1].values[7], null);
+  assert.equal(whatsapp.calls[1].values[8], null);
+  assert.equal(whatsapp.calls[1].values[9], null);
+  assert.equal(whatsapp.calls[1].values[10], 'dry_run');
 });
 
 test('channel-specific SMS metadata is validated before persistence', async () => {
