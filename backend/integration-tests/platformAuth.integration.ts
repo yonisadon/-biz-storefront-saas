@@ -409,6 +409,35 @@ test('platform account lifecycle and independent marketing consents', async () =
           customerSmsSettings.rows[0].appointment_cancelled,
         ], [true, true, true, true], 'customer SMS events must default to enabled');
 
+        const genericPreferences = await tenantDb.query(
+          `SELECT c.relrowsecurity, c.relforcerowsecurity,
+                  count(p.event_type)::int AS preference_count,
+                  bool_and(p.channel = 'sms' AND p.enabled) AS default_sms_selected
+             FROM pg_class c
+             JOIN public.customer_communication_preferences p ON p.tenant_id = $1
+            WHERE c.oid = 'public.customer_communication_preferences'::regclass
+            GROUP BY c.relrowsecurity, c.relforcerowsecurity`,
+          [provisioned.id],
+        );
+        assert.equal(genericPreferences.rowCount, 1, 'new tenants must receive channel-neutral communication preferences');
+        assert.equal(genericPreferences.rows[0].relrowsecurity, true);
+        assert.equal(genericPreferences.rows[0].relforcerowsecurity, true,
+          'channel-neutral communication preferences must retain forced tenant RLS');
+        assert.equal(genericPreferences.rows[0].preference_count, 4,
+          'all supported appointment events must receive one channel selection');
+        assert.equal(genericPreferences.rows[0].default_sms_selected, true,
+          'existing seller behavior must migrate to SMS without changing defaults');
+
+        const businessUpdateEvent = await tenantDb.query(
+          `INSERT INTO public.communication_outbox
+             (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status)
+           VALUES ($1, 'appointment_updated_by_business', 'sms', 'he', 'seller changed appointment', 'GSM-7', 1, true, 'dry_run')
+           RETURNING event_type`,
+          [provisioned.id],
+        );
+        assert.equal(businessUpdateEvent.rows[0].event_type, 'appointment_updated_by_business',
+          'the outbox event constraint must allow seller-initiated appointment updates');
+
         const channelColumns = await tenantDb.query(
           "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
         );
