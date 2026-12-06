@@ -23,7 +23,7 @@ function fakeDb(options: {
         return { rows: options.duplicate ? [] : [{ id: 'outbox-message-1' }], rowCount: options.duplicate ? 0 : 1 };
       }
       if (sql.includes('INSERT INTO communication_quota_counters')) {
-        return { rows: options.quotaAvailable === false ? [] : [{ simulation_units_used: 1 }], rowCount: options.quotaAvailable === false ? 0 : 1 };
+        return { rows: options.quotaAvailable === false ? [] : [{ simulation_units_used: Number(values[1] ?? 1) }], rowCount: options.quotaAvailable === false ? 0 : 1 };
       }
       return { rows: [], rowCount: 1 };
     },
@@ -112,11 +112,21 @@ test('quota exhaustion removes the tentative outbox row and consumes no units', 
   assert.equal(calls.some((call) => call.sql.includes('SET simulation_units_consumed')), false);
 });
 
-test('invalid phone and oversized SMS never create an outbox row', async () => {
+test('invalid phone is blocked, while multi-segment SMS is allowed only within quota', async () => {
   const invalid = fakeDb();
   const invalidSaved = await writeSimulationCommunication(invalid.db, 'tenant-a', smsInput({ recipientPhone: 'not-a-phone' }), 10);
   assert.equal(invalidSaved, false);
   assert.equal(invalid.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
+
+  const multiSegment = fakeDb();
+  const multiSegmentSaved = await writeSimulationCommunication(multiSegment.db, 'tenant-a', smsInput({
+    smsLength: { encoding: 'UCS-2', units: 2, singleUnitLimit: 70, fitsSingleUnit: false },
+  }), 10);
+  assert.equal(multiSegmentSaved, true, 'valid multi-segment messages must not be silently dropped');
+  assert.equal(multiSegment.calls[1].values[8], 2);
+  assert.equal(multiSegment.calls[1].values[11], 2);
+  assert.deepEqual(multiSegment.calls[2].values, ['sms', 2, 10]);
+  assert.equal(multiSegment.calls[3].values[0], 2);
 
   const insufficient = fakeDb();
   const insufficientSaved = await writeSimulationCommunication(insufficient.db, 'tenant-a', smsInput({
