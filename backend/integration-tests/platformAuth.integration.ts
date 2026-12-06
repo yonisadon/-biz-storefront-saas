@@ -1323,6 +1323,53 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(waitlistSimulationStatus, 'simulated_sent',
           'waitlist conversion must enqueue and simulate its appointment confirmation');
 
+        // Seller rejection of a request that was not scheduled sends one
+        // dedicated event, without inventing an appointment or management link.
+        const rejectedWaitlistDate = new Date(Date.now() + 66 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const rejectedWaitlistCreated = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/waitlist`,
+          payload: {
+            customer_name: 'Rejected Waitlist Integration Customer',
+            customer_phone: '0501234567',
+            service_ids: [smsIndependenceService.rows[0].id],
+            preferred_date: rejectedWaitlistDate,
+            language: 'he',
+          },
+        });
+        assert.equal(rejectedWaitlistCreated.statusCode, 201, rejectedWaitlistCreated.body);
+        const rejectedWaitlistId = rejectedWaitlistCreated.json().id as string;
+        const rejectedWaitlistResponse = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/waitlist/${rejectedWaitlistId}`,
+          headers: manageHeaders,
+          payload: { status: 'rejected' },
+        });
+        assert.equal(rejectedWaitlistResponse.statusCode, 200, rejectedWaitlistResponse.body);
+        const rejectionEventKey = 'waitlist:' + rejectedWaitlistId + ':waitlist_rejected';
+        const rejectionEvent = await tenantDb.query(
+          `SELECT id, appointment_id, status, delivery_mode, management_url
+             FROM public.communication_outbox
+            WHERE idempotency_key = $1 AND event_type = 'waitlist_rejected'`,
+          [rejectionEventKey],
+        );
+        assert.equal(rejectionEvent.rowCount, 1, 'seller rejection must create one idempotent waitlist notification');
+        assert.equal(rejectionEvent.rows[0].appointment_id, null, 'waitlist rejection must not create or reference an appointment');
+        assert.equal(rejectionEvent.rows[0].management_url, null, 'waitlist rejection must not include an appointment management link');
+        let waitlistRejectionStatus = '';
+        for (let attempt = 0; attempt < 40; attempt++) {
+          await runCommunicationWorker();
+          const state = await tenantDb.query(
+            `SELECT status FROM public.communication_outbox WHERE id = $1`,
+            [rejectionEvent.rows[0].id],
+          );
+          waitlistRejectionStatus = state.rows[0]?.status ?? '';
+          if (waitlistRejectionStatus === 'simulated_sent' || waitlistRejectionStatus === 'blocked' || waitlistRejectionStatus === 'failed') break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.equal(waitlistRejectionStatus, 'simulated_sent',
+          'authorized waitlist rejection must use the central communication simulation worker');
+
         // Seller-initiated changes still notify the customer, using a compact
         // business-attributed template; seller cancellation also stays queued.
         const sellerUpdateAt = new Date(Date.now() + 69 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:00';
