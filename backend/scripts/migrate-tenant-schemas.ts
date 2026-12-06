@@ -241,7 +241,7 @@ async function main() {
               AND ((table_name = 'leads' AND column_name IN ('idempotency_key', 'retention_closed_at', 'retention_opened_at'))
                 OR (table_name = 'appointments' AND column_name IN ('lead_id', 'start_at', 'end_at', 'status', 'source', 'status_changed_at', 'customer_language'))
                 OR (table_name = 'waitlist_entries' AND column_name IN ('preferred_time', 'appointment_id', 'lead_id', 'customer_language'))
-                OR (table_name = 'communication_outbox' AND column_name IN ('channel', 'idempotency_key', 'delivery_mode', 'quota_units', 'simulation_units_consumed', 'provider_billed_units', 'attempt_count', 'dispatch_enqueued_at'))
+                OR (table_name = 'communication_outbox' AND column_name IN ('channel', 'idempotency_key', 'delivery_mode', 'quota_units', 'simulation_units_consumed', 'provider_billed_units', 'dispatch_enqueued_at'))
                 OR (table_name = 'customer_communication_preferences' AND column_name IN ('event_type', 'channel', 'enabled'))
                 OR (table_name = 'communication_quota_counters' AND column_name IN ('channel', 'period_start', 'simulation_units_used', 'provider_units_reserved', 'provider_units_billed'))
                 OR (table_name = 'customer_sms_settings' AND column_name IN ('appointment_confirmation', 'appointment_reminder', 'appointment_updated', 'appointment_cancelled'))
@@ -256,7 +256,7 @@ async function main() {
           'communication_outbox.channel', 'communication_outbox.idempotency_key',
           'communication_outbox.delivery_mode', 'communication_outbox.quota_units',
           'communication_outbox.simulation_units_consumed', 'communication_outbox.provider_billed_units',
-          'communication_outbox.attempt_count', 'communication_outbox.dispatch_enqueued_at',
+          'communication_outbox.dispatch_enqueued_at',
           'customer_communication_preferences.event_type', 'customer_communication_preferences.channel',
           'customer_communication_preferences.enabled',
           'communication_quota_counters.channel', 'communication_quota_counters.period_start',
