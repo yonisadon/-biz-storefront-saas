@@ -1185,6 +1185,46 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisioned.id],
         );
 
+        // Authorized public booking must use the same outbox -> central queue
+        // -> simulation worker path as seller-created appointments.
+        const publicSmsBookingAt = new Date(Date.now() + 74 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const publicSmsBooking = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/leads`,
+          payload: {
+            route: 'reserve', language: 'he', customer_phone: '0501234567',
+            items: [{ product_id: smsIndependenceService.rows[0].id, quantity: 1 }],
+            appointment_at: publicSmsBookingAt, idempotency_key: randomUUID(),
+          },
+        });
+        assert.equal(publicSmsBooking.statusCode, 201, publicSmsBooking.body);
+        const publicSmsBookingBody = publicSmsBooking.json() as { customer_management_url?: string };
+        assert.ok(publicSmsBookingBody.customer_management_url);
+        const publicSmsManagementToken = new URL(publicSmsBookingBody.customer_management_url!).pathname.split('/').pop();
+        const publicSmsAccess = await tenantDb.query(
+          'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
+          [createHash('sha256').update(publicSmsManagementToken!, 'utf8').digest('hex')],
+        );
+        assert.equal(publicSmsAccess.rowCount, 1);
+        const publicSmsOutbox = await tenantDb.query(
+          `SELECT id, status FROM public.communication_outbox
+            WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' AND channel = 'sms'`,
+          [publicSmsAccess.rows[0].appointment_id],
+        );
+        assert.equal(publicSmsOutbox.rowCount, 1, 'authorized public booking must create one confirmation event');
+        const { dispatchCommunicationOutboxAfterCommit: dispatchPublicBooking } = await import('../src/communicationQueue');
+        await dispatchPublicBooking(provisioned.id);
+        let publicSmsStatus = '';
+        for (let attempt = 0; attempt < 40; attempt++) {
+          await runCommunicationWorker();
+          const state = await tenantDb.query('SELECT status FROM public.communication_outbox WHERE id = $1', [publicSmsOutbox.rows[0].id]);
+          publicSmsStatus = state.rows[0]?.status ?? '';
+          if (publicSmsStatus === 'simulated_sent' || publicSmsStatus === 'blocked' || publicSmsStatus === 'failed') break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.equal(publicSmsStatus, 'simulated_sent',
+          'authorized public booking must relay and simulate its confirmation without a provider');
+
         // Customer-initiated rescheduling must not enqueue a paid SMS, even
         // when the business has SMS entitlement and the event preference is enabled.
         const customerRescheduleWithSmsEnabled = await app.inject({
