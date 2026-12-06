@@ -28,6 +28,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_communication_outbox_event_idempotency
   ON public.communication_outbox (tenant_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL;
 
+DROP TABLE IF EXISTS public.customer_sms_settings;
+
 COMMENT ON TABLE public.communication_quota_counters IS
   'Atomic monthly communication accounting per tenant/channel. Simulated units are separate from provider reservations and provider-billed units.';
 COMMENT ON COLUMN public.communication_outbox.idempotency_key IS
