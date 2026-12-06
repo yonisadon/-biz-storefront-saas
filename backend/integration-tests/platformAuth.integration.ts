@@ -1167,6 +1167,12 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisioned.id],
         );
         await setSmsEntitlement(true);
+        await tenantDb.query(
+          `UPDATE public.customer_communication_preferences
+              SET channel = 'sms', enabled = true, updated_at = now()
+            WHERE tenant_id = $1 AND event_type = 'appointment_confirmation'`,
+          [provisioned.id],
+        );
         const routeSimulationAt = new Date(Date.now() + 68 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
         const routeSimulationBooking = await app.inject({
           method: 'POST',
@@ -1180,22 +1186,34 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(routeSimulationBooking.statusCode, 201, routeSimulationBooking.body);
         const routeSimulationAppointment = routeSimulationBooking.json() as { id: string };
-        const { dispatchCommunicationOutboxAfterCommit } = await import('../src/communicationQueue');
+        const routeSimulationOutboxCreated = await tenantDb.query(
+          `SELECT status, delivery_mode, quota_units, simulation_units_consumed
+             FROM public.communication_outbox
+            WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
+            ORDER BY created_at DESC LIMIT 1`,
+          [routeSimulationAppointment.id],
+        );
+        assert.equal(routeSimulationOutboxCreated.rowCount, 1,
+          'authorized seller booking must persist a communication event before relay');
+        const { dispatchCommunicationOutboxAfterCommit, runCommunicationWorker } = await import('../src/communicationQueue');
         await dispatchCommunicationOutboxAfterCommit(provisioned.id);
         let routeSimulationStatus = '';
+        let routeSimulationError = '';
         for (let attempt = 0; attempt < 40; attempt++) {
+          await runCommunicationWorker();
           const state = await tenantDb.query(
-            `SELECT status FROM public.communication_outbox
+            `SELECT status, last_error_code FROM public.communication_outbox
               WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
               ORDER BY created_at DESC LIMIT 1`,
             [routeSimulationAppointment.id],
           );
           routeSimulationStatus = state.rows[0]?.status ?? '';
-          if (routeSimulationStatus === 'simulated_sent') break;
+          routeSimulationError = state.rows[0]?.last_error_code ?? '';
+          if (routeSimulationStatus === 'simulated_sent' || routeSimulationStatus === 'blocked' || routeSimulationStatus === 'failed') break;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
         assert.equal(routeSimulationStatus, 'simulated_sent',
-          'seller booking route must immediately relay and simulate the authorized confirmation');
+          'seller booking route must immediately relay and simulate the authorized confirmation; last error: ' + routeSimulationError);
         const routeSimulationOutbox = await tenantDb.query(
           `SELECT delivery_mode, simulation_units_consumed, provider_billed_units
              FROM public.communication_outbox
