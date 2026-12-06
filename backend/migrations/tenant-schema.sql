@@ -67,8 +67,8 @@ BEGIN
   RETURN NEW;
 END $$;
 
--- Legacy booking_mode columns remain temporarily for migration compatibility only.
--- New application behavior is configured once per business in config.contact_options.
+-- Legacy per-item booking columns are retained only so the historical migration chain
+-- can map existing settings into config.contact_options; tenant migration 033 drops them.
 
 -- ---------------------------------------------------------------------
 -- 3. Tables
