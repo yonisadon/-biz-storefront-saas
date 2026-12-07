@@ -22,6 +22,7 @@ on:
       - 'backend/migrations/015_platform_operational_sms_legal_notice.sql'
       - 'backend/migrations/016_platform_communication_dispatch_queue.sql'
       - 'backend/migrations/017_platform_waitlist_rejection_dispatch.sql'
+      - 'backend/migrations/018_platform_communication_relay_wakeups.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/tests/communicationQueue.test.ts'
       - 'backend/src/platformLegalLocalization.ts'
@@ -216,6 +217,15 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/017_platform_waitlist_rejection_dispatch.sql
+
+      - name: Apply targeted communication relay wakeup registry
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/018_platform_communication_relay_wakeups.sql
+      - name: Re-run targeted communication relay wakeup migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/018_platform_communication_relay_wakeups.sql
       - name: Verify central queue contains references only and enforces idempotency
         env:
           PGPASSWORD: postgres
@@ -245,6 +255,21 @@ jobs:
                  AND column_name IN ('recipient_phone', 'recipient_phone_encrypted', 'message_text', 'payload')
             ) THEN
               RAISE EXCEPTION 'central communication queue must not contain customer PII or message content';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.tables
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_relay_wakeups'
+            ) THEN
+              RAISE EXCEPTION 'targeted communication relay wakeup table is missing';
+            END IF;
+            IF EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_relay_wakeups'
+                 AND column_name IN ('recipient_phone', 'recipient_phone_encrypted', 'message_text', 'payload')
+            ) THEN
+              RAISE EXCEPTION 'communication wakeup registry must not contain customer PII or message content';
             END IF;
           END $;
           SQL
