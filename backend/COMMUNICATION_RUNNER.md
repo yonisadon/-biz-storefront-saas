@@ -116,6 +116,6 @@ The service must remain running for its in-process timers to fire. Railway confi
 ## Current implementation status
 
 - Implemented on branch `feat/sms-provider-ready-simulation`.
-- Backend build and automated test workflow passed on commit `aa069c936f716d42880088c334e90091402ee219`. The Registry/provisioning integration workflow also passed on that commit.
+- Backend build and automated test workflow passed on commit `1d32c7692d6829f6615205b36674d5a66026d5f6`. The Registry/provisioning and communication queue lease integration workflow passed on code commit `aa069c936f716d42880088c334e90091402ee219`.
 - A separate Railway wake-from-sleep test has not yet been performed.
 - No Railway variables, services, deployments, database migrations, or production data were changed as part of this implementation.
