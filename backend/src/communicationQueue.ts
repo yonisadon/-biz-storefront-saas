@@ -193,17 +193,29 @@ export async function runCommunicationRelayWakeups(): Promise<CommunicationRelay
             `UPDATE public.platform_communication_relay_wakeups
                 SET available_at = now(), locked_until = NULL, locked_by = NULL,
                     last_error_code = NULL, updated_at = now()
-              WHERE tenant_id = $1 AND locked_by = $2 AND generation = $3::bigint`,
-            [tenantId, RELAY_WAKEUP_WORKER_ID, generation],
+              WHERE tenant_id = $1 AND locked_by = $2`,
+            [tenantId, RELAY_WAKEUP_WORKER_ID],
           );
         } else {
           // Delete only the generation we claimed. A concurrent enqueue bumps
           // generation, making this delete a no-op and preserving the new wakeup.
-          await queryRegistryWithRetry(
+          const deleted = await queryRegistryWithRetry(
             `DELETE FROM public.platform_communication_relay_wakeups
-              WHERE tenant_id = $1 AND locked_by = $2 AND generation = $3::bigint`,
+              WHERE tenant_id = $1 AND locked_by = $2 AND generation = $3::bigint
+              RETURNING tenant_id`,
             [tenantId, RELAY_WAKEUP_WORKER_ID, generation],
           );
+          if (deleted.rowCount === 0) {
+            // A newer event arrived while this generation was being relayed.
+            // Release our lease so the new generation can be processed promptly.
+            await queryRegistryWithRetry(
+              `UPDATE public.platform_communication_relay_wakeups
+                  SET available_at = now(), locked_until = NULL, locked_by = NULL,
+                      updated_at = now()
+                WHERE tenant_id = $1 AND locked_by = $2`,
+              [tenantId, RELAY_WAKEUP_WORKER_ID],
+            );
+          }
         }
       } catch (error) {
         result.failures++;
