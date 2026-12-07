@@ -7,7 +7,11 @@ const TENANTS_PER_TICK = 50;
 const MESSAGES_PER_TENANT_PER_TICK = 25;
 // The relay is a recovery sweep, not the normal delivery path. Business routes
 // nudge it immediately after commit; a slower sweep recovers missed nudges.
-const RELAY_INTERVAL_MS = 5 * 60_000;
+const RELAY_INTERVAL_MS = 30 * 60_000;
+const RELAY_WAKEUP_INTERVAL_MS = 60_000;
+const RELAY_WAKEUP_BATCH_SIZE = 50;
+const RELAY_WAKEUP_LEASE_SECONDS = 60;
+const RELAY_WAKEUP_WORKER_ID = 'btime-relay-wakeup-' + process.pid + '-' + randomUUID();
 
 type PendingCommunication = {
   id: string;
@@ -87,6 +91,162 @@ export async function relayTenantCommunicationOutbox(
     },
     limit,
   ));
+}
+
+/**
+ * A central wakeup is written only when the normal post-commit tenant relay
+ * fails. It stores tenant routing metadata only; message data remains tenant-local.
+ * Generation prevents a concurrent new wakeup from being deleted by an older
+ * relay attempt that is finishing at the same time.
+ */
+export async function enqueueCommunicationRelayWakeup(tenantId: string): Promise<void> {
+  const { queryRegistryWithRetry } = await import('./db');
+  await queryRegistryWithRetry(
+    `INSERT INTO public.platform_communication_relay_wakeups
+       (tenant_id, generation, available_at)
+     VALUES ($1, 1, now())
+     ON CONFLICT (tenant_id) DO UPDATE
+       SET generation = public.platform_communication_relay_wakeups.generation + 1,
+           available_at = LEAST(public.platform_communication_relay_wakeups.available_at, now()),
+           updated_at = now(),
+           last_error_code = NULL`,
+    [tenantId],
+  );
+}
+
+type CommunicationRelayWakeup = {
+  tenant_id: string;
+  generation: string | number;
+  attempt_count: number;
+};
+
+async function claimCommunicationRelayWakeups(): Promise<CommunicationRelayWakeup[]> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const result = await queryRegistryWithRetry(
+    `WITH picked AS (
+       SELECT tenant_id
+         FROM public.platform_communication_relay_wakeups
+        WHERE available_at <= now()
+          AND (locked_until IS NULL OR locked_until <= now())
+        ORDER BY available_at, created_at, tenant_id
+        LIMIT $1
+        FOR UPDATE SKIP LOCKED
+     )
+     UPDATE public.platform_communication_relay_wakeups w
+        SET locked_until = now() + make_interval(secs => $2::int),
+            locked_by = $3,
+            attempt_count = w.attempt_count + 1,
+            updated_at = now()
+       FROM picked
+      WHERE w.tenant_id = picked.tenant_id
+      RETURNING w.tenant_id, w.generation, w.attempt_count`,
+    [RELAY_WAKEUP_BATCH_SIZE, RELAY_WAKEUP_LEASE_SECONDS, RELAY_WAKEUP_WORKER_ID],
+  );
+  return result.rows as CommunicationRelayWakeup[];
+}
+
+export type CommunicationRelayWakeupResult = {
+  claimed: number;
+  tenantsRelayed: number;
+  messagesRelayed: number;
+  failures: number;
+  skipped: boolean;
+};
+
+let communicationRelayWakeupsInFlight = false;
+
+export async function runCommunicationRelayWakeups(): Promise<CommunicationRelayWakeupResult> {
+  if (communicationRelayWakeupsInFlight) {
+    return { claimed: 0, tenantsRelayed: 0, messagesRelayed: 0, failures: 0, skipped: true };
+  }
+  communicationRelayWakeupsInFlight = true;
+  try {
+    const { queryRegistryWithRetry } = await import('./db');
+    const schema = await queryRegistryWithRetry(
+      `SELECT to_regclass('public.platform_communication_relay_wakeups') AS wakeup_table`,
+    );
+    if (!schema.rows[0]?.wakeup_table) {
+      return { claimed: 0, tenantsRelayed: 0, messagesRelayed: 0, failures: 0, skipped: true };
+    }
+
+    const wakeups = await claimCommunicationRelayWakeups();
+    const result: CommunicationRelayWakeupResult = {
+      claimed: wakeups.length, tenantsRelayed: 0, messagesRelayed: 0, failures: 0, skipped: false,
+    };
+
+    await Promise.all(wakeups.map(async (wakeup) => {
+      const tenantId = String(wakeup.tenant_id);
+      const generation = String(wakeup.generation);
+      try {
+        const relayed = await relayTenantCommunicationOutbox(tenantId, 100);
+        result.tenantsRelayed++;
+        result.messagesRelayed += relayed;
+        if (relayed > 0) {
+          void runCommunicationWorker().catch((error) => {
+            console.warn('Worker nudge after targeted relay failed; scheduled worker will recover.', error instanceof Error ? error.message : 'unknown error');
+          });
+        }
+
+        if (relayed >= 100) {
+          // More than one bounded batch may be waiting for this tenant.
+          await queryRegistryWithRetry(
+            `UPDATE public.platform_communication_relay_wakeups
+                SET available_at = now(), locked_until = NULL, locked_by = NULL,
+                    last_error_code = NULL, updated_at = now()
+              WHERE tenant_id = $1 AND locked_by = $2 AND generation = $3::bigint`,
+            [tenantId, RELAY_WAKEUP_WORKER_ID, generation],
+          );
+        } else {
+          // Delete only the generation we claimed. A concurrent enqueue bumps
+          // generation, making this delete a no-op and preserving the new wakeup.
+          await queryRegistryWithRetry(
+            `DELETE FROM public.platform_communication_relay_wakeups
+              WHERE tenant_id = $1 AND locked_by = $2 AND generation = $3::bigint`,
+            [tenantId, RELAY_WAKEUP_WORKER_ID, generation],
+          );
+        }
+      } catch (error) {
+        result.failures++;
+        const delaySeconds = Math.min(1800, 60 * (2 ** Math.min(5, Math.max(0, Number(wakeup.attempt_count) - 1))));
+        await queryRegistryWithRetry(
+          `UPDATE public.platform_communication_relay_wakeups
+              SET available_at = now() + make_interval(secs => $4::int),
+                  locked_until = NULL, locked_by = NULL,
+                  last_error_code = $3, updated_at = now()
+            WHERE tenant_id = $1 AND locked_by = $2`,
+          [tenantId, RELAY_WAKEUP_WORKER_ID,
+            String((error as { code?: string })?.code ?? 'tenant_relay_failed').slice(0, 128),
+            delaySeconds],
+        ).catch((registryError) => {
+          console.warn('Could not reschedule communication wakeup; periodic safety sweep will recover.', registryError instanceof Error ? registryError.message : 'unknown error');
+        });
+        console.warn('Targeted communication relay failed for tenant ' + tenantId + ':', error instanceof Error ? error.message : 'unknown error');
+      }
+    }));
+
+    if (wakeups.length) {
+      console.info('Communication targeted relay claimed ' + result.claimed +
+        ' tenant wakeup(s), relayed ' + result.messagesRelayed +
+        ' message reference(s), failures: ' + result.failures + '.');
+    }
+    return result;
+  } finally {
+    communicationRelayWakeupsInFlight = false;
+  }
+}
+
+export function startCommunicationRelayWakeupScheduler(): NodeJS.Timeout {
+  console.info('Communication targeted recovery scheduler enabled; central wakeup poll interval: 60 seconds.');
+  void runCommunicationRelayWakeups().catch((error) => {
+    console.error('Initial targeted communication recovery failed:', error instanceof Error ? error.message : 'unknown error');
+  });
+  const timer = setInterval(() => {
+    void runCommunicationRelayWakeups().catch((error) => {
+      console.error('Targeted communication recovery failed:', error instanceof Error ? error.message : 'unknown error');
+    });
+  }, RELAY_WAKEUP_INTERVAL_MS);
+  timer.unref();
+  return timer;
 }
 
 export type CommunicationDispatchJob = {
@@ -374,7 +534,15 @@ export async function dispatchCommunicationOutboxAfterCommit(tenantId: string): 
       });
     }
   } catch (error) {
-    console.warn('Immediate communication relay nudge failed; scheduled relay will recover.', error instanceof Error ? error.message : 'unknown error');
+    console.warn('Immediate communication relay nudge failed; registering tenant for targeted recovery.', error instanceof Error ? error.message : 'unknown error');
+    try {
+      await enqueueCommunicationRelayWakeup(tenantId);
+      void runCommunicationRelayWakeups().catch((wakeupError) => {
+        console.warn('Immediate targeted communication recovery failed; wakeup scheduler will recover.', wakeupError instanceof Error ? wakeupError.message : 'unknown error');
+      });
+    } catch (wakeupError) {
+      console.warn('Could not register communication recovery wakeup; periodic safety sweep will recover.', wakeupError instanceof Error ? wakeupError.message : 'unknown error');
+    }
   }
 }
 
@@ -588,7 +756,7 @@ export function startCommunicationWorkerScheduler(): NodeJS.Timeout {
 }
 
 export function startCommunicationRelayScheduler(): NodeJS.Timeout {
-  console.info('Communication outbox relay recovery sweep enabled; interval: 5 minutes. Immediate post-commit relay nudges remain enabled.');
+  console.info('Communication outbox safety sweep enabled; interval: 30 minutes. Normal dispatch is event-driven; targeted wakeups recover failed post-commit relays.');
   void runCommunicationRelay().catch((error) => {
     console.error('Initial communication outbox relay run failed:', error instanceof Error ? error.message : 'unknown error');
   });
