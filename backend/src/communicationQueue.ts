@@ -478,7 +478,11 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       const tenantId = String(row.tenant_id);
       tenantsChecked++;
       try {
-        messagesRelayed += await relayTenantCommunicationOutbox(tenantId);
+        const relayed = await relayTenantCommunicationOutbox(tenantId, 100);
+        messagesRelayed += relayed;
+        if (relayed >= 100) {
+          await enqueueCommunicationRelayWakeup(tenantId);
+        }
       } catch (error) {
         failures++;
         console.error(
@@ -531,6 +535,13 @@ export async function dispatchCommunicationOutboxAfterCommit(tenantId: string): 
     if (relayed > 0) {
       void runCommunicationWorker().catch((error) => {
         console.warn('Immediate communication simulation worker nudge failed; scheduled worker will recover.', error instanceof Error ? error.message : 'unknown error');
+      });
+    }
+    if (relayed >= 25) {
+      // A bounded immediate relay may have left additional rows in this tenant.
+      await enqueueCommunicationRelayWakeup(tenantId);
+      void runCommunicationRelayWakeups().catch((error) => {
+        console.warn('Immediate follow-up relay for a busy tenant failed; wakeup scheduler will recover.', error instanceof Error ? error.message : 'unknown error');
       });
     }
   } catch (error) {
