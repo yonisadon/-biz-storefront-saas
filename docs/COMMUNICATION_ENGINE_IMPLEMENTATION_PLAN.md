@@ -160,7 +160,7 @@ Real path (future, disabled until approval):
 - Records provider acceptance separately from final delivery callback.
 - Stores provider message ID and normalized provider error/status.
 - Reconciles callback/webhook events idempotently.
-- Counts provider usage according to the selected provider's accepted/billed rules, not by preview rows.
+- Counts provider usage according to the selected provider's accepted/billed rules, not by internal processing records.
 
 An ambiguous provider timeout must not trigger a blind resend. Reconcile by provider idempotency key/message lookup where available; otherwise mark the outcome unknown for controlled reconciliation.
 
@@ -170,8 +170,8 @@ An ambiguous provider timeout must not trigger a blind resend. Reconcile by prov
 - Database uniqueness prevents concurrent duplicate inserts and browser/API retries from creating duplicate messages.
 - Distinct legitimate appointment updates remain distinct events.
 - Separate rate limits from deduplication: short-window limits per business and recipient/event type, global provider throughput, fair scheduling and anomaly/cooldown controls.
-- Public waitlist intake additionally needs privacy-preserving per-tenant/per-phone-hash rolling limits, with a clear customer-facing response and a seller-visible abuse signal. Keep legitimate multiple services/dates possible; choose thresholds from observed usage rather than an arbitrary lifetime/monthly cap.
-- Outbound transactional notifications need a recipient-level short-window burst guard across distinct appointment event versions. Idempotency alone blocks duplicates of the same event but does not stop repeated legitimate-looking updates from flooding one recipient.
+- Public waitlist intake currently has IP-based rate limiting and exact-duplicate prevention. A per-phone cap is not assumed to be a standard product requirement; add one only if real abuse patterns justify it, with privacy-preserving hashes and without blocking legitimate bookings.
+- Before real-provider activation, assess whether an outbound recipient-level short-window burst guard is needed. Idempotency prevents duplicate event processing, but does not by itself limit many distinct legitimate-looking updates. Any guard must be designed to avoid blocking legitimate appointment activity.
 - No arbitrary fixed monthly cap such as ten messages per customer. Apply event-aware limits and suspicious-pattern controls.
 - Invalid phone, no entitlement, no consent, exhausted quota and permanent provider errors are terminal/non-retryable.
 - Retry only transient technical failures, with capped attempts, exponential backoff, leases and idempotency.
@@ -192,12 +192,12 @@ An ambiguous provider timeout must not trigger a blind resend. Reconcile by prov
 
 ### Phase 2 — Channel-neutral domain model and tenant schema
 
-Schema and application-preference milestone completed and verified in PostgreSQL integration CI: `tenant-034-channel-neutral-communication-model.sql`, RLS postflight updates, seller-update event constraint coverage, and database-level idempotency uniqueness. The legacy `writeDryRunCommunication` writer and SMS-only compatibility delivery wrapper have been removed from new event creation; all new events use `writeAuthorizedCommunicationBestEffort` and the channel-neutral preferences/quota gate. The seller SMS settings API remains a compatibility projection over the generic preferences table; this is a settings/API compatibility layer, not a second delivery path. Historical `dry_run` rows remain readable for audit/history, but no new code writes them and they are not queued or delivered. The seller UI still does not expose WhatsApp selection.
+Schema and application-preference milestone completed and verified in PostgreSQL integration CI: `tenant-034-channel-neutral-communication-model.sql`, RLS postflight updates, seller-update event constraint coverage, and database-level idempotency uniqueness. All active event producers use the channel-neutral authorization and quota gate. The seller-facing settings remain SMS-oriented; WhatsApp selection is not enabled in the UI.
 - [x] Define a shared event contract and one selected channel per event; migration `tenant-034` adds `customer_communication_preferences` and prevents accidental dual-channel selection.
 - [x] Add tenant schema groundwork for idempotency keys, dispatch enqueue tracking, separate simulation/provider accounting and normalized status/error data (`tenant-034`); retry attempts/leases live only in the central queue.
 - [x] Preserve encrypted PII and tenant RLS/FORCE RLS; add the new preferences table to the tenant RLS postflight.
 - [x] Add unique idempotency/provider-message indexes and a bounded pending-dispatch index.
-- [x] Migrate existing SMS preferences to the generic table and remove the obsolete `customer_sms_settings` table after migration.
+- [x] Use `customer_communication_preferences` as the single active event-preference table.
 
 ### Phase 3 — Central queue, relay and worker
 
@@ -310,7 +310,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Tenant migration `tenant-035-atomic-communication-simulation-quota.sql`:
   - Adds `communication_quota_counters` keyed by tenant + channel + UTC month, with separate simulation used, provider reserved and provider billed units; RLS/FORCE RLS applies.
   - Changes idempotency uniqueness to tenant + event key across channels.
-  - Drops obsolete `customer_sms_settings` after preferences have been copied to the generic table.
+  - The active schema uses the generic communication-preferences table; no separate SMS-preferences table is used by the application.
 - Recipient phone, message body and management URL remain encrypted in the Tenant DB. Registry queue and Admin queue-health results contain no customer PII.
 - Retry attempts and leases exist only in the Registry queue; they are not duplicated in the Tenant outbox.
 
