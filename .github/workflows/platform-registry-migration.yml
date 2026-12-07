@@ -238,7 +238,7 @@ jobs:
             (tenant_id, communication_id, channel, event_type)
           VALUES ('00000000-0000-0000-0000-000000000016',
                   '00000000-0000-0000-0000-000000000017', 'sms', 'appointment_confirmation');
-          DO $
+          DO $$
           BEGIN
             IF NOT EXISTS (
               SELECT 1 FROM information_schema.columns
@@ -271,7 +271,7 @@ jobs:
             ) THEN
               RAISE EXCEPTION 'communication wakeup registry must not contain customer PII or message content';
             END IF;
-          END $;
+          END $$;
           SQL
       - name: Create a new unfinished business before migration rerun
         env:
