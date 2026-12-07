@@ -3148,3 +3148,14 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - תצורת Railway המתוכננת לשירות הקיים: Start Command `npm run start:crm-communication-runner`, Restart Policy `ALWAYS`, Sleep כבוי, ללא Cron Schedule. משתני CRM הקיימים נשמרים; משתני Runner נוספים מוגדרים על אותו שירות. אותו `COMMUNICATION_RECOVERY_TOKEN` מוגדר גם ב-API.
 - אין להפעיל את התצורה ב-Production עד שקוד ה-API התואם נבדק בסביבת בדיקה מבודדת. ענף העבודה כולל שינויים נוספים רבים מעבר ל-Runner ולכן אין לפרוס אותו ל-Production רק כדי לבדוק את מנגנון ההתעוררות.
 - קוד התהליך המשולב: `backend/src/crmCommunicationRunner.ts`. בדיקות תזמון: `backend/tests/crmCommunicationRunner.test.ts`.
+
+
+## 2026-12-07 — מצב Production מעודכן: מנוע תקשורת ו-Runner
+
+- PR #136 מוזג ל-`main` וה-API והשירות המשולב נפרסו ב-Railway על commit `b8f6d43f5fe5a119c2bf50b179794f6000a17cb2`.
+- השירות הקיים `crm-retention-cleanup` משמש Runner רציף לצד ניקוי ה-CRM. לא נוצר שירות Runner נוסף. ה-Runner שולח HTTPS מאומת ל-API ואינו מתחבר למסדי נתונים ואינו שולח SMS.
+- ברירות המחדל הוחזרו ל-Worker כל 2 דקות ול-Targeted Relay Wakeups כל 30 דקות. פריסת השחזור `c96e6cb3-3a46-4981-b59a-aa15920397b8` אומתה כ-`SUCCESS`.
+- ב-2026-12-07 אומתה התעוררות API ממצב SLEEPING בשני המסלולים: Worker ו-Relay Wakeups. שני ה-Endpoints השלימו בהצלחה והחזירו HTTP 200; חיבורי DB התאוששו לאחר ניסיונות חיבור חוזרים. בשתי הבדיקות לא היו הודעות/עסקים לעיבוד.
+- משמעות הבדיקה מוגבלת: היא מוכיחה שה-Runner מעיר את ה-API ושה-API מסוגל להשלים את משימות ההתאוששות. היא אינה מוכיחה שליחת SMS או מסירה ללקוח. אין ספק חיצוני מחובר; מצב SMS נשאר סימולציה.
+- Push Recovery מחזורי נשאר כבוי. אין לשנות או להפעיל אותו כחלק מעבודת SMS.
+- מסמך המקור למנוע התקשורת ולפערי ההשלמה: `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md`. מדריך Runner: `backend/COMMUNICATION_RUNNER.md`. קטלוג אירועים ונוסחים: `docs/SMS_MESSAGE_CATALOG.md`.
