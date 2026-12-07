@@ -3137,3 +3137,14 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - Scheduler מחזורי של Push Recovery כל 24 שעות הוסר. Push נשאר event-driven בלבד; סקריפט ההתאוששות הידני נשאר זמין לתפעול יזום. ניקוי היסטוריית Push דרך מדיניות retention של CRM הוא תהליך נפרד.
 - תיעוד תפעול ופריסת Runner: `backend/COMMUNICATION_RUNNER.md`.
 - סטטוס: הקוד נמצא בענף `feat/sms-provider-ready-simulation`; טרם בוצעה בדיקת התעוררות חיה מול Railway, לא הוגדרו secrets או שירות Runner ב-Railway, ולא בוצעו merge/deploy/מיגרציות/שינויי Production.
+
+
+## 2026-12-07 — Communication Runner על שירות CRM הקיים
+
+- אין להקים שירות Railway נפרד עבור Communication Runner.
+- שירות Railway הקיים `crm-retention-cleanup` הוא Cron שרץ בשעות 22:00 ו-23:00 UTC ומסתיים; הוא אינו תהליך רציף. יש לשמר את אותה משימת CRM באותו שירות ולהפוך את השירות לתהליך רציף משולב.
+- התהליך המשולב מפעיל את רכיב Communication Runner, ששולח בקשות HTTPS מאומתות ל-API כדי להפעיל את Worker ואת Relay Wakeups הקיימים ב-API. רכיב התקשורת אינו מתחבר ל-Registry או למסדי Tenant ואינו מממש Worker/Relay בעצמו.
+- אותו תהליך מפעיל את סקריפט `cleanup-expired-crm` כ-child process בשעות 22:00 ו-23:00 UTC. הסקריפט המקורי נשאר ללא שינוי ושומר על ה-local-hour guard, retries, preflight, advisory lock ומדיניות המחיקה הקיימים.
+- תצורת Railway המתוכננת לשירות הקיים: Start Command `npm run start:crm-communication-runner`, Restart Policy `ALWAYS`, Sleep כבוי, ללא Cron Schedule. משתני CRM הקיימים נשמרים; משתני Runner נוספים מוגדרים על אותו שירות. אותו `COMMUNICATION_RECOVERY_TOKEN` מוגדר גם ב-API.
+- אין להפעיל את התצורה ב-Production עד שקוד ה-API התואם נבדק בסביבת בדיקה מבודדת. ענף העבודה כולל שינויים נוספים רבים מעבר ל-Runner ולכן אין לפרוס אותו ל-Production רק כדי לבדוק את מנגנון ההתעוררות.
+- קוד התהליך המשולב: `backend/src/crmCommunicationRunner.ts`. בדיקות תזמון: `backend/tests/crmCommunicationRunner.test.ts`.
