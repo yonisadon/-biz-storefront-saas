@@ -15,8 +15,6 @@ import { googleCalendarCallbackRoutes } from './routes/googleCalendar';
 import { platformContentRoutes } from './routes/platformContent';
 import { brevoWebhookRoutes } from './routes/brevoWebhook';
 import { startMediaCleanupScheduler } from './mediaCleanup';
-import { startPushRecoveryScheduler } from './pushRecovery';
-import { startCommunicationRelayWakeupScheduler, startCommunicationWorkerScheduler } from './communicationQueue';
 
 // Management tokens are secrets: keep them out of logs
 const redactUrl = (url: string) => url
@@ -91,8 +89,6 @@ export async function buildServer() {
   await app.register(platformContentRoutes, { prefix: '/api/platform-content' });
   await app.register(brevoWebhookRoutes, { prefix: '/api/webhooks/brevo' });
 
-
-
   return app;
 }
 
@@ -101,11 +97,11 @@ if (require.main === module) {
   buildServer()
     .then(async (app) => {
       await app.listen({ port: env.PORT, host: '0.0.0.0' });
-      // Runs inside the API process so local media cleanup uses the API's mounted volume.
+      // Media cleanup stays in the API process because it uses the API's mounted volume.
       startMediaCleanupScheduler();
-      startPushRecoveryScheduler();
-      startCommunicationRelayWakeupScheduler();
-      startCommunicationWorkerScheduler();
+      // Communication periodic schedules and Push recovery are intentionally
+      // not started here. The dedicated communication runner owns its timers;
+      // immediate post-commit nudges remain in the API request path.
     })
     .catch((err) => { console.error(err); process.exit(1); });
 }
