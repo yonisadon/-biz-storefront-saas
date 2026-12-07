@@ -47,11 +47,9 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     );
     const aggregate = await withTenant(req.tenantId, async (db) => {
       const messages = (await db.query(
-        `SELECT COUNT(*) FILTER (WHERE status = 'dry_run')::int AS preview_count,
-                COUNT(*) FILTER (WHERE status = 'simulated_sent')::int AS simulated_count,
-                COUNT(*) FILTER (WHERE status IN ('pending_dispatch', 'processing'))::int AS pending_count,
-                COUNT(*) FILTER (WHERE status IN ('blocked', 'failed', 'blocked_length'))::int AS blocked_count,
-                COALESCE(SUM(billable_units) FILTER (WHERE status = 'dry_run'), 0)::int AS preview_sms_units,
+        `SELECT COUNT(*) FILTER (WHERE status = 'simulated_sent')::int AS simulated_count,
+                COUNT(*) FILTER (WHERE status IN ('pending_dispatch', 'queued', 'processing'))::int AS pending_count,
+                COUNT(*) FILTER (WHERE status IN ('blocked', 'failed', 'unknown'))::int AS blocked_count,
                 COALESCE(SUM(provider_billed_units), 0)::int AS provider_billed_units
            FROM communication_outbox
           WHERE tenant_id = app.current_tenant_id() AND channel = 'sms'
@@ -76,9 +74,9 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       monthly_quota: monthlyQuota, simulated_units_used: simulatedUnitsUsed,
       provider_billed_units: providerBilledUnits,
       remaining_units: Math.max(0, monthlyQuota - simulatedUnitsUsed),
-      preview_count: Number(aggregate?.preview_count ?? 0), simulated_count: Number(aggregate?.simulated_count ?? 0),
+      simulated_count: Number(aggregate?.simulated_count ?? 0),
       pending_count: Number(aggregate?.pending_count ?? 0), blocked_count: Number(aggregate?.blocked_count ?? 0),
-      preview_sms_units: Number(aggregate?.preview_sms_units ?? 0), delivery_mode: 'simulation', provider_delivery_available: false };
+      delivery_mode: 'simulation', provider_delivery_available: false };
   });
 
   // Compatibility API for the seller SMS panel. The channel-neutral preference
