@@ -672,11 +672,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       await tenant.connect();
       const result = await tenant.query(
         `SELECT channel,
-                COUNT(*) FILTER (WHERE status = 'dry_run')::int AS preview_count,
                 COUNT(*) FILTER (WHERE status = 'simulated_sent')::int AS simulated_count,
-                COUNT(*) FILTER (WHERE status IN ('pending_dispatch', 'processing'))::int AS pending_count,
-                COUNT(*) FILTER (WHERE status IN ('blocked', 'failed', 'blocked_length'))::int AS blocked_count,
-                COALESCE(SUM(billable_units) FILTER (WHERE channel = 'sms' AND status = 'dry_run'), 0)::int AS preview_sms_units,
+                COUNT(*) FILTER (WHERE status IN ('pending_dispatch', 'queued', 'processing'))::int AS pending_count,
+                COUNT(*) FILTER (WHERE status IN ('blocked', 'failed', 'unknown'))::int AS blocked_count,
                 COUNT(*) FILTER (WHERE status IN ('sent', 'delivered'))::int AS provider_delivered_count,
                 COALESCE(SUM(provider_billed_units), 0)::int AS provider_billed_units
            FROM public.communication_outbox
