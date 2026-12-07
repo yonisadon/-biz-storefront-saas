@@ -30,7 +30,7 @@ export function nextCrmCleanupAt(after: Date): Date {
 export function startCrmCommunicationRunner(): { stop: () => void } {
   const config = parseCommunicationRunnerConfig();
   const communicationRunner = startCommunicationRunner(config);
-  const cleanupScript = join(__dirname, 'scripts', 'cleanup-expired-crm.js');
+  const cleanupScript = join(__dirname, '..', 'scripts', 'cleanup-expired-crm.js');
 
   let stopped = false;
   let cleanupTimer: NodeJS.Timeout | undefined;
