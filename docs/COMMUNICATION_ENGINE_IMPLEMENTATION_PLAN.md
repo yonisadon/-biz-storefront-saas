@@ -198,6 +198,7 @@ Schema and application-preference milestone completed and verified in PostgreSQL
 - [x] Preserve encrypted PII and tenant RLS/FORCE RLS; add the new preferences table to the tenant RLS postflight.
 - [x] Add unique idempotency/provider-message indexes and a bounded pending-dispatch index.
 - [x] Use `customer_communication_preferences` as the single active event-preference table.
+- [x] Add tenant migration `tenant-037-retire-communication-preview-states.sql`: old preview-only statuses and delivery mode are removed from the active schema; any existing rows are retained as expired, non-dispatchable records.
 
 ### Phase 3 — Central queue, relay and worker
 
@@ -386,3 +387,8 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Seller cancellation continues to enqueue a cancellation message. Customer self-cancellation remains silent and releases the appointment/CRM access as implemented.
 - Appointment confirmation content was shortened to retain the business, service, date/time and management link while removing greeting, decorative lines and emoji. The exact simulated segment count is measured from the final content; the target is to reduce segment usage, not promise a fixed count.
 - The current GSM-7/UCS-2 counter is an estimate for planning simulation quotas. Provider pricing, concatenation handling, sender settings, Unicode treatment and billing increments must be verified against the selected provider before showing real monetary cost or activating provider billing. Do not equate simulated segments with a fixed shekel amount.
+
+
+### 6.3 Active schema cleanup
+
+Tenant migration `tenant-037-retire-communication-preview-states.sql` removes preview-only status and delivery-mode values from the active `communication_outbox` constraints. Existing preview-only rows, if present, are retained as `expired` records with `delivery_mode='simulation'`; they are not dispatched. The old SMS-specific table names remain only in the ordered historical migration files that are required to upgrade existing tenant databases. They are not active application tables or runtime code paths.
