@@ -150,8 +150,20 @@ export type CommunicationRelayWakeupResult = {
 };
 
 let communicationRelayWakeupsInFlight = false;
+let communicationRelayWakeupsPromise: Promise<CommunicationRelayWakeupResult> | null = null;
 
-export async function runCommunicationRelayWakeups(): Promise<CommunicationRelayWakeupResult> {
+export function runCommunicationRelayWakeups(): Promise<CommunicationRelayWakeupResult> {
+  if (communicationRelayWakeupsPromise) return communicationRelayWakeupsPromise;
+  const currentRun = performCommunicationRelayWakeups();
+  communicationRelayWakeupsPromise = currentRun;
+  void currentRun.then(
+    () => { if (communicationRelayWakeupsPromise === currentRun) communicationRelayWakeupsPromise = null; },
+    () => { if (communicationRelayWakeupsPromise === currentRun) communicationRelayWakeupsPromise = null; },
+  );
+  return currentRun;
+}
+
+async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWakeupResult> {
   if (communicationRelayWakeupsInFlight) {
     return { claimed: 0, tenantsRelayed: 0, messagesRelayed: 0, failures: 0, skipped: true };
   }
@@ -178,9 +190,9 @@ export async function runCommunicationRelayWakeups(): Promise<CommunicationRelay
         result.tenantsRelayed++;
         result.messagesRelayed += relayed;
         if (relayed > 0) {
-          void runCommunicationWorker().catch((error) => {
-            console.warn('Worker nudge after targeted relay failed; scheduled worker will recover.', error instanceof Error ? error.message : 'unknown error');
-          });
+          // Await the shared Worker promise so an HTTP-triggered Relay request
+          // does not finish while its follow-up work is still running.
+          await runCommunicationWorker();
         }
 
         if (relayed >= 100) {
@@ -670,8 +682,20 @@ export type CommunicationWorkerResult = {
 };
 
 let communicationWorkerRunInFlight = false;
+let communicationWorkerRunPromise: Promise<CommunicationWorkerResult> | null = null;
 
-export async function runCommunicationWorker(): Promise<CommunicationWorkerResult> {
+export function runCommunicationWorker(): Promise<CommunicationWorkerResult> {
+  if (communicationWorkerRunPromise) return communicationWorkerRunPromise;
+  const currentRun = performCommunicationWorker();
+  communicationWorkerRunPromise = currentRun;
+  void currentRun.then(
+    () => { if (communicationWorkerRunPromise === currentRun) communicationWorkerRunPromise = null; },
+    () => { if (communicationWorkerRunPromise === currentRun) communicationWorkerRunPromise = null; },
+  );
+  return currentRun;
+}
+
+async function performCommunicationWorker(): Promise<CommunicationWorkerResult> {
   if (communicationWorkerRunInFlight) {
     return { claimed: 0, simulated: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
   }
