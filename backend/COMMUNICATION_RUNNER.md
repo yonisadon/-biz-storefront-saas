@@ -121,9 +121,13 @@ The service must remain running for its communication timers and CRM cleanup sch
 
 ## Current implementation status
 
-- Implemented on branch `feat/sms-provider-ready-simulation`.
-- Backend build and automated test workflow passed on commit `1d32c7692d6829f6615205b36674d5a66026d5f6`. The Registry/provisioning and communication queue lease integration workflow passed on code commit `aa069c936f716d42880088c334e90091402ee219`.
-- Added `src/crmCommunicationRunner.ts`, which combines the existing CRM cleanup schedule with the communication wake-up timers in the same process, plus tests for the preserved 22:00/23:00 UTC schedule.
-- CI for the new combined-runner commits has not yet been verified; no successful build/test claim is made for these latest changes.
-- A live Railway wake-from-sleep test has not yet been performed.
-- The staged extra `btime-communication-runner` service was removed. No additional Railway service is required. The existing CRM service configuration has not yet been changed or deployed; no production database migration or data change is part of this runner change.
+- Merged through PR #136 into `main`; production commit: `b8f6d43f5fe5a119c2bf50b179794f6000a17cb2`.
+- Deployed on Railway as part of the existing `crm-retention-cleanup` service. No additional Runner service was created.
+- The combined process retains the existing CRM cleanup script and its 22:00/23:00 UTC schedule while running the communication wake-up timers.
+- Production defaults: Worker every 120,000ms (2 minutes); targeted Relay Wakeups every 1,800,000ms (30 minutes). The first timer fires only after its configured interval.
+- Live Railway wake-up verification completed on 2026-12-07:
+  - Worker request woke an API deployment confirmed to be SLEEPING. The internal endpoint completed with HTTP 200. Registry/Tenant DB connection attempts initially returned ECONNREFUSED and recovered after 4 connection attempts. No dispatch rows were available, so the Worker counters were all zero.
+  - Relay Wakeups request independently woke an API deployment confirmed to be SLEEPING. The endpoint completed with HTTP 200 and the Runner succeeded on its first HTTP attempt. Registry DB connectivity recovered after 3 connection attempts. No relay wakeups were pending, so tenant/message counters were zero.
+  - These tests prove wake-up, endpoint execution and DB connection recovery only. They do not prove provider delivery or real SMS sending.
+- During the controlled tests, temporary intervals were used and then restored to the 2-minute / 30-minute production defaults. Railway deployment `c96e6cb3-3a46-4981-b59a-aa15920397b8` was verified as `SUCCESS`.
+- The Worker remains in simulation mode. No SMS provider credentials or provider integration are configured.
