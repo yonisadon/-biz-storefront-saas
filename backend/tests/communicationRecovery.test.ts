@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import Fastify from 'fastify';
 import { createCommunicationRecoveryRoutes } from '../src/routes/communicationRecovery';
 import {
+  parseCommunicationRunnerConfig,
   requestCommunicationTask,
   startCommunicationRunner,
   type CommunicationRunnerConfig,
@@ -188,4 +189,50 @@ test('runner retries transient gateway failures for up to five HTTP attempts', a
   assert.equal(result.attempts, 5);
   assert.equal(calls, 5);
   assert.deepEqual(slept, [1_000, 3_000, 7_000, 15_000]);
+});
+
+test('runner config defaults to 2-minute Worker and 30-minute Relay and supports temporary overrides', () => {
+  const defaults = parseCommunicationRunnerConfig({
+    COMMUNICATION_API_URL: 'https://btime-api.example/',
+    COMMUNICATION_RECOVERY_TOKEN: token,
+  });
+  assert.equal(defaults.apiUrl, 'https://btime-api.example');
+  assert.equal(defaults.workerIntervalMs, 120_000);
+  assert.equal(defaults.relayWakeupIntervalMs, 1_800_000);
+
+  const testIntervals = parseCommunicationRunnerConfig({
+    COMMUNICATION_API_URL: 'https://btime-api.example',
+    COMMUNICATION_RECOVERY_TOKEN: token,
+    COMMUNICATION_WORKER_INTERVAL_MS: '900000',
+    COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS: '300000',
+  });
+  assert.equal(testIntervals.workerIntervalMs, 900_000);
+  assert.equal(testIntervals.relayWakeupIntervalMs, 300_000);
+  assert.throws(() => parseCommunicationRunnerConfig({
+    COMMUNICATION_API_URL: 'http://btime-api.example',
+    COMMUNICATION_RECOVERY_TOKEN: token,
+  }));
+});
+
+test('runner coalesces overlapping triggers for the same task', async () => {
+  let resolveFetch!: (response: Response) => void;
+  const pendingResponse = new Promise<Response>((resolve) => { resolveFetch = resolve; });
+  const runner = startCommunicationRunner(config, {
+    fetcher: async () => pendingResponse,
+    sleep: async () => {},
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    setIntervalFn: (() => ({}) as unknown as NodeJS.Timeout) as typeof setInterval,
+    clearIntervalFn: (() => {}) as typeof clearInterval,
+  });
+
+  const first = runner.trigger('worker');
+  await Promise.resolve();
+  const second = await runner.trigger('worker');
+  assert.equal(second, null, 'a second trigger must not overlap an active request');
+  resolveFetch(new Response(JSON.stringify({ ok: true, result: {} }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  }));
+  assert.equal((await first)?.ok, true);
+  runner.stop();
 });
