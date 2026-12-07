@@ -563,7 +563,7 @@ export async function dispatchCommunicationOutboxAfterCommit(tenantId: string): 
         console.warn('Immediate targeted communication recovery failed; wakeup scheduler will recover.', wakeupError instanceof Error ? wakeupError.message : 'unknown error');
       });
     } catch (wakeupError) {
-      console.warn('Could not register communication recovery wakeup; periodic safety sweep will recover.', wakeupError instanceof Error ? wakeupError.message : 'unknown error');
+      console.warn('Could not register communication recovery wakeup; pending outbox rows may require manual recovery.', wakeupError instanceof Error ? wakeupError.message : 'unknown error');
     }
   }
 }
