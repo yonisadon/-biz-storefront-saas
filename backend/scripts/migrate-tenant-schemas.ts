@@ -204,10 +204,11 @@ async function main() {
                   to_regclass('public.google_calendar_sync_jobs') AS google_calendar_sync_jobs,
                   to_regclass('public.customer_appointment_access') AS customer_appointment_access,
                   to_regclass('public.communication_outbox') AS communication_outbox,
-                  to_regclass('public.customer_sms_settings') AS customer_sms_settings`,
+                  to_regclass('public.customer_communication_preferences') AS customer_communication_preferences,
+                  to_regclass('public.communication_quota_counters') AS communication_quota_counters`,
         );
         const post = postflight.rows[0];
-        if (!post.appointments || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs || !post.customer_appointment_access || !post.communication_outbox || !post.customer_sms_settings) {
+        if (!post.appointments || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs || !post.customer_appointment_access || !post.communication_outbox || !post.customer_communication_preferences || !post.communication_quota_counters) {
           throw new Error(`Postflight failed for ${tenant.database_name}: expected booking/custom-domain/product-image tables are missing.`);
         }
         const productDetailsColumn = await db.query(
@@ -239,8 +240,9 @@ async function main() {
               AND ((table_name = 'leads' AND column_name IN ('idempotency_key', 'retention_closed_at', 'retention_opened_at'))
                 OR (table_name = 'appointments' AND column_name IN ('lead_id', 'start_at', 'end_at', 'status', 'source', 'status_changed_at', 'customer_language'))
                 OR (table_name = 'waitlist_entries' AND column_name IN ('preferred_time', 'appointment_id', 'lead_id', 'customer_language'))
-                OR (table_name = 'communication_outbox' AND column_name = 'channel')
-                OR (table_name = 'customer_sms_settings' AND column_name IN ('appointment_confirmation', 'appointment_reminder', 'appointment_updated', 'appointment_cancelled'))
+                OR (table_name = 'communication_outbox' AND column_name IN ('channel', 'idempotency_key', 'delivery_mode', 'quota_units', 'simulation_units_consumed', 'provider_billed_units', 'dispatch_enqueued_at'))
+                OR (table_name = 'customer_communication_preferences' AND column_name IN ('event_type', 'channel', 'enabled'))
+                OR (table_name = 'communication_quota_counters' AND column_name IN ('channel', 'period_start', 'simulation_units_used', 'provider_units_reserved', 'provider_units_billed'))
                 OR (table_name = 'appointment_blocks' AND column_name IN ('start_at', 'end_at')))`,
         );
         const present = new Set(requiredColumns.rows.map((row) => `${row.table_name}.${row.column_name}`));
@@ -249,9 +251,15 @@ async function main() {
           'appointments.lead_id', 'appointments.start_at', 'appointments.end_at',
           'appointments.status', 'appointments.source', 'appointments.status_changed_at', 'appointments.customer_language',
           'waitlist_entries.preferred_time', 'waitlist_entries.appointment_id', 'waitlist_entries.lead_id', 'waitlist_entries.customer_language',
-          'communication_outbox.channel',
-          'customer_sms_settings.appointment_confirmation', 'customer_sms_settings.appointment_reminder',
-          'customer_sms_settings.appointment_updated', 'customer_sms_settings.appointment_cancelled',
+          'communication_outbox.channel', 'communication_outbox.idempotency_key',
+          'communication_outbox.delivery_mode', 'communication_outbox.quota_units',
+          'communication_outbox.simulation_units_consumed', 'communication_outbox.provider_billed_units',
+          'communication_outbox.dispatch_enqueued_at',
+          'customer_communication_preferences.event_type', 'customer_communication_preferences.channel',
+          'customer_communication_preferences.enabled',
+          'communication_quota_counters.channel', 'communication_quota_counters.period_start',
+          'communication_quota_counters.simulation_units_used', 'communication_quota_counters.provider_units_reserved',
+          'communication_quota_counters.provider_units_billed',
           'appointment_blocks.start_at', 'appointment_blocks.end_at',
         ]) {
           if (!present.has(required)) throw new Error(`Postflight failed for ${tenant.database_name}: missing ${required}.`);

@@ -46,7 +46,7 @@
 - subscription endpoint ו-key material מוצפנים במנוחה ב-AES-256-GCM. מימוש Web Push משתמש ב-VAPID ES256 ובהצפנת payload aes128gcm דרך node:crypto; אין תלות npm חיצונית.
 - משתני backend נדרשים: WEB_PUSH_VAPID_PUBLIC_KEY, WEB_PUSH_VAPID_PRIVATE_KEY, WEB_PUSH_VAPID_SUBJECT, PUSH_SUBSCRIPTION_ENCRYPTION_KEY ו-PUSH_CAPABILITY_HMAC_KEY. יצירתם מקומית מתבצעת ב-npm run generate-web-push-keys; יש לשמור אותם כ-secrets בלבד.
 - public API מאפשר opt-in רק אחרי פעולה מוצלחת, ולכל הזמנה/בקשת המתנה בנפרד. API מוכר מפריד בין העדפות Push למוכר וללקוחות לבין entitlement והרשאת הדפדפן.
-- outbox נכתב באותה transaction של הפעולה העסקית. ניסיון שליחה מיידי מתבצע רק אחרי COMMIT; recovery command הוא npm run process-push-outbox, ומיועד ל-Cron חיצוני כל 30 דקות.
+- outbox נכתב באותה transaction של הפעולה העסקית. ניסיון שליחה מיידי מתבצע רק אחרי COMMIT. `npm run process-push-outbox` נשאר כלי התאוששות ידני בלבד; אין Scheduler או Cron מחזורי ל-Push. עיבוד Push נשאר event-driven.
 - ה-Service Worker מטפל באירוע push ובלחיצה, ופותח רק כתובת מאותו origin. אין שינוי בהתנהגות cache/offline הקיימת.
 - הודעות שנמסרו לספק Push מוגדרות עם TTL של 24 שעות. הסרת מכשיר מקהל המוכר אינה מבטלת את ה-PushSubscription הכללי בדפדפן, כדי לא לפגוע בהסכמות לקוח נפרדות באותו מכשיר.
 - CRM cleanup כולל retry ו-advisory lock; שכבת DB מוסיפה retry מוגבל לרכישת חיבור Registry/Tenant. מדיניות retention לא השתנתה.
@@ -3124,3 +3124,27 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - לבדוק ולידציות לקוח/שרת: טלפון ישראלי חובה בהזמנה ציבורית, תאריך ושעה פנויים בלבד, מניעת הזמנה כפולה/בקשות חוזרות (idempotency), מניעת שינוי או ביטול דרך קישור לא תקף/פג/מבוטל, ומניעת שינוי תור שכבר אינו reserved.
 - לאמת ישירות ב-DB של סביבת הבדיקה את השדות, הסטטוסים, חותמות הזמן, קישור lead_id, capability/revocation ו-outbox לפני ואחרי כל פעולה. אין לבצע תרחישי כתיבה מול Production דרך Preview.
 - יש להפריד בין בדיקת קוד/בדיקות אוטומטיות לבין בדיקת נתוני DB בפועל; אין לטעון שהנתונים אומתו לפני שבוצעה בדיקה על סביבת DB מורשית.
+
+
+## 2026-12-07 — תקשורת: Runner חיצוני שמפעיל את ה-API
+
+- ה-Runner הוא שירות רציף ונפרד. הוא אינו מתחבר למסד נתונים, אינו קורא Outbox ואינו מממש Worker/Relay. תפקידו לשלוח בקשות HTTPS מאומתות ל-API.
+- `POST /internal/communication/worker` מפעיל ב-API את `runCommunicationWorker()`; ברירת המחדל של Runner היא כל 2 דקות.
+- `POST /internal/communication/relay-wakeups` מפעיל ב-API את `runCommunicationRelayWakeups()`; ברירת המחדל היא כל 30 דקות. זהו מנגנון ממוקד לפי Wakeups קיימים, לא סריקת כלל העסקים.
+- ה-API ממתין לסיום הפונקציה לפני תשובת HTTP. Relay ממוקד ממתין גם ל-Worker המשותף לאחר העברת הודעות, כדי שהבקשה לא תסתיים בזמן שעבודת ההמשך עדיין רצה.
+- הפעלה מיידית לאחר COMMIT נשארת ללא שינוי. הפעלה מיידית והפעלה מחזורית משתמשות באותן פונקציות; הבטיחות נשענת על Promise coalescing בתוך התהליך, מנגנוני Lease/locks ו-Idempotency במסד.
+- ה-Runner ממתין למרווח הראשון לפני בקשתו הראשונה (אין wakeup מיידי בעת startup), מונע חפיפה של אותו task, משתמש ב-HTTPS וב-Bearer token משותף, ומבצע עד חמישה ניסיונות בבקשות רשת/שער/שרת זמניות.
+- Scheduler מחזורי של Push Recovery כל 24 שעות הוסר. Push נשאר event-driven בלבד; סקריפט ההתאוששות הידני נשאר זמין לתפעול יזום. ניקוי היסטוריית Push דרך מדיניות retention של CRM הוא תהליך נפרד.
+- תיעוד תפעול ופריסת Runner: `backend/COMMUNICATION_RUNNER.md`.
+- סטטוס: הקוד נמצא בענף `feat/sms-provider-ready-simulation`; טרם בוצעה בדיקת התעוררות חיה מול Railway, לא הוגדרו secrets או שירות Runner ב-Railway, ולא בוצעו merge/deploy/מיגרציות/שינויי Production.
+
+
+## 2026-12-07 — Communication Runner על שירות CRM הקיים
+
+- אין להקים שירות Railway נפרד עבור Communication Runner.
+- שירות Railway הקיים `crm-retention-cleanup` הוא Cron שרץ בשעות 22:00 ו-23:00 UTC ומסתיים; הוא אינו תהליך רציף. יש לשמר את אותה משימת CRM באותו שירות ולהפוך את השירות לתהליך רציף משולב.
+- התהליך המשולב מפעיל את רכיב Communication Runner, ששולח בקשות HTTPS מאומתות ל-API כדי להפעיל את Worker ואת Relay Wakeups הקיימים ב-API. רכיב התקשורת אינו מתחבר ל-Registry או למסדי Tenant ואינו מממש Worker/Relay בעצמו.
+- אותו תהליך מפעיל את סקריפט `cleanup-expired-crm` כ-child process בשעות 22:00 ו-23:00 UTC. הסקריפט המקורי נשאר ללא שינוי ושומר על ה-local-hour guard, retries, preflight, advisory lock ומדיניות המחיקה הקיימים.
+- תצורת Railway המתוכננת לשירות הקיים: Start Command `npm run start:crm-communication-runner`, Restart Policy `ALWAYS`, Sleep כבוי, ללא Cron Schedule. משתני CRM הקיימים נשמרים; משתני Runner נוספים מוגדרים על אותו שירות. אותו `COMMUNICATION_RECOVERY_TOKEN` מוגדר גם ב-API.
+- אין להפעיל את התצורה ב-Production עד שקוד ה-API התואם נבדק בסביבת בדיקה מבודדת. ענף העבודה כולל שינויים נוספים רבים מעבר ל-Runner ולכן אין לפרוס אותו ל-Production רק כדי לבדוק את מנגנון ההתעוררות.
+- קוד התהליך המשולב: `backend/src/crmCommunicationRunner.ts`. בדיקות תזמון: `backend/tests/crmCommunicationRunner.test.ts`.

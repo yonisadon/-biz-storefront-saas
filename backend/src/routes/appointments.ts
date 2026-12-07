@@ -10,7 +10,8 @@ import { cleanupDeletedAppointmentPushTargets, dispatchPushEventAfterCommit, enq
 import { decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { writeAuthorizedSmsCommunicationBestEffort } from '../communicationOutbox';
+import { writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
+import { dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -157,11 +158,12 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         if (input.customer_phone) {
           const sms = buildAppointmentSms('appointment_confirmation', {
             language: customerLanguage, businessName: biz.name, serviceName: service.name,
-            localDate: new Intl.DateTimeFormat(customerLanguage === 'he' ? 'he-IL' : customerLanguage === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(input.start_at.slice(0, 10) + 'T12:00:00Z')),
+            localDate: input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7),
             localTime: input.start_at.slice(11, 16), managementUrl,
           });
-          await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+          await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
             channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
+            idempotencyKey: 'appointment:' + appointment.id + ':appointment_confirmation:created',
             language: customerLanguage, recipientPhone: input.customer_phone,
             messageText: sms.text, managementUrl, smsLength: sms.length,
           });
@@ -169,6 +171,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const { customer_phone_encrypted, ...safeAppointment } = appointment;
         return { ...safeAppointment, customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, appointment.customer_phone), customer_management_url: managementUrl };
       });
+      void dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment create failed'));
       return reply.code(201).send(appointment);
     } catch (error) { slotConflict(error); throw error; }
@@ -192,7 +195,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0] : null;
         if ((!service || service.kind !== 'service') && patch.status === 'cancelled' && !patch.service_id && !patch.start_at) {
           const cancelled = await db.query(
-            "UPDATE appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by",
+            "UPDATE appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version",
             [id],
           );
           let pushEventId: string | null = null;
@@ -225,14 +228,16 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
                 language: current.customer_language ?? 'he', businessName: biz.name,
                 localDate: local.slice(8, 10) + '/' + local.slice(5, 7), localTime: local.slice(11, 16),
               });
-              await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+              await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
                 channel: 'sms', appointmentId: id, eventType: 'appointment_cancelled',
+                idempotencyKey: 'appointment:' + id + ':appointment_cancelled:' + String(cancelled.rows[0].event_version),
                 language: current.customer_language ?? 'he', recipientPhone: phone,
                 messageText: sms.text, smsLength: sms.length,
               });
 }
           }
-          const { customer_phone_encrypted, ...safeCancelledAppointment } = cancelledAppointment;
+          const { customer_phone_encrypted, ...safeCancelledAppointmentWithVersion } = cancelledAppointment;
+          const safeCancelledAppointment = Object.fromEntries(Object.entries(safeCancelledAppointmentWithVersion).filter(([key]) => key !== 'event_version'));
           return {
             appointment: {
               ...safeCancelledAppointment,
@@ -294,18 +299,18 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           ? encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', nextPhone)
           : current.customer_phone_encrypted ?? null;
         const nextServiceId = service?.id ?? null;
-        const changed = nextServiceId !== current.service_id || serviceName !== current.service_name ||
-          (phoneWasPatched && nextPhone !== currentPhone) || startAt !== oldStartAt || status !== current.status;
+        const customerRelevantChange = nextServiceId !== current.service_id || serviceName !== current.service_name ||
+          startAt !== oldStartAt || status !== current.status;
         const updated = await db.query(
           'UPDATE appointments SET service_id = $1, service_name = $2, customer_phone = $3, customer_phone_encrypted = $4, status_changed_at = CASE WHEN status IS DISTINCT FROM $8 THEN now() ELSE status_changed_at END, ' +
           'start_at = ($5::timestamp AT TIME ZONE $6), ' +
           'end_at = (($5::timestamp AT TIME ZONE $6) + ($7::int * interval \'1 minute\')), ' +
           "status = $8, cancelled_by = CASE WHEN $8 = 'cancelled' AND status IS DISTINCT FROM 'cancelled' THEN 'seller' WHEN $8 = 'reserved' THEN NULL ELSE cancelled_by END WHERE id = $9 " +
-          'RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by',
+          'RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version',
           [nextServiceId, serviceName, nextLegacyPhone, nextEncryptedPhone, startAt, biz.timezone, duration, status, id],
         );
         let pushEventId: string | null = null;
-        const shouldNotifyCustomer = changed && (current.status !== 'cancelled' || status !== 'cancelled');
+        const shouldNotifyCustomer = customerRelevantChange && (current.status !== 'cancelled' || status !== 'cancelled');
         if (shouldNotifyCustomer) {
           const waitlistOrigin = await db.query(
             "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) OR " +
@@ -343,14 +348,16 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               language: current.customer_language ?? 'he', businessName: biz.name,
               localDate: startAt.slice(8, 10) + '/' + startAt.slice(5, 7), localTime: startAt.slice(11, 16),
             });
-            await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+            await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: id, eventType: smsEvent,
+              idempotencyKey: 'appointment:' + id + ':' + smsEvent + ':' + String(updatedAppointment.event_version),
               language: current.customer_language ?? 'he', recipientPhone: phone,
               messageText: sms.text, smsLength: sms.length,
             });
 }
         }
-        const { customer_phone_encrypted, ...safeAppointment } = updatedAppointment;
+        const { customer_phone_encrypted, ...safeAppointmentWithVersion } = updatedAppointment;
+        const safeAppointment = Object.fromEntries(Object.entries(safeAppointmentWithVersion).filter(([key]) => key !== 'event_version'));
         return {
           appointment: {
             ...safeAppointment,
@@ -359,6 +366,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           push_event_id: pushEventId,
         };
       });
+      void dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment update failed'));
       const response = updateResult as { appointment: Record<string, unknown>; push_event_id: string | null };
       if (response.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, response.push_event_id, req.log);
@@ -392,8 +400,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             language, businessName: business.name,
             localDate: local.slice(8, 10) + '/' + local.slice(5, 7), localTime: local.slice(11, 16),
           });
-          await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+          await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
               channel: 'sms', appointmentId: id, eventType: 'appointment_cancelled',
+              idempotencyKey: 'appointment:' + id + ':appointment_cancelled:deleted',
               language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
             });
 }
@@ -420,6 +429,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       return { ...deleted.rows[0], push_event_id: pushEventId };
     });
     void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment delete failed'));
+    void dispatchCommunicationOutboxAfterCommit(req.tenantId);
     if (result.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, result.push_event_id, req.log);
     // A hard-deleted appointment no longer needs a device-target link. Keep it
     // only while an associated Push event/delivery is still pending or processing.

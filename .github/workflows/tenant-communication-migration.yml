@@ -1,0 +1,84 @@
+name: Tenant communication schema migration smoke test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/migrations/tenant-034-channel-neutral-communication-model.sql'
+      - 'backend/migrations/tenant-035-atomic-communication-simulation-quota.sql'
+      - 'backend/migrations/tenant-036-waitlist-rejection-communication.sql'
+      - 'backend/migrations/tenant-037-retire-communication-preview-states.sql'
+      - 'backend/tests/fixtures/tenant-communication-preview-prerequisites.sql'
+      - 'backend/tests/fixtures/tenant-communication-preview-assertions.sql'
+      - '.github/workflows/tenant-communication-migration.yml'
+  push:
+    branches: ['**']
+    paths:
+      - 'backend/migrations/tenant-034-channel-neutral-communication-model.sql'
+      - 'backend/migrations/tenant-035-atomic-communication-simulation-quota.sql'
+      - 'backend/migrations/tenant-036-waitlist-rejection-communication.sql'
+      - 'backend/migrations/tenant-037-retire-communication-preview-states.sql'
+      - 'backend/tests/fixtures/tenant-communication-preview-prerequisites.sql'
+      - 'backend/tests/fixtures/tenant-communication-preview-assertions.sql'
+      - '.github/workflows/tenant-communication-migration.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  communication-schema:
+    name: Communication migration and legacy-state cleanup
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: btime_tenant_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d btime_tenant_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create disposable communication schema prerequisites
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/tenant-communication-preview-prerequisites.sql
+      - name: Apply channel-neutral communication migrations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          for migration in \
+            backend/migrations/tenant-034-channel-neutral-communication-model.sql \
+            backend/migrations/tenant-035-atomic-communication-simulation-quota.sql \
+            backend/migrations/tenant-036-waitlist-rejection-communication.sql; do
+            psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: Seed legacy preview rows and apply cleanup migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.communication_outbox
+            (tenant_id, channel, event_type, language, status, delivery_mode, billable_units)
+          VALUES
+            ('00000000-0000-0000-0000-000000000001', 'sms', 'appointment_confirmation', 'he', 'dry_run', 'preview', 1),
+            ('00000000-0000-0000-0000-000000000001', 'sms', 'appointment_confirmation', 'he', 'blocked_length', 'preview', 2),
+            ('00000000-0000-0000-0000-000000000001', 'sms', 'appointment_confirmation', 'he', 'pending_dispatch', 'simulation', 1);
+          SQL
+          psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-037-retire-communication-preview-states.sql
+      - name: Re-run cleanup migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-037-retire-communication-preview-states.sql
+      - name: Verify legacy rows are preserved but preview states are retired
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/tenant-communication-preview-assertions.sql

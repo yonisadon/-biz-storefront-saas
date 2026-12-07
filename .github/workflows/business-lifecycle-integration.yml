@@ -8,7 +8,12 @@ on:
       - 'backend/src/routes/admin.ts'
       - 'backend/src/routes/auth.ts'
       - 'backend/src/routes/public.ts'
+      - 'backend/src/routes/appointments.ts'
+      - 'backend/src/routes/waitlist.ts'
       - 'backend/integration-tests/platformAuth.integration.ts'
+      - 'backend/integration-tests/communicationQueue.integration.ts'
+      - 'backend/src/communicationQueue.ts'
+      - 'backend/src/communicationOutbox.ts'
       - 'backend/migrations/**'
       - '.github/workflows/business-lifecycle-integration.yml'
   push:
@@ -18,7 +23,12 @@ on:
       - 'backend/src/routes/admin.ts'
       - 'backend/src/routes/auth.ts'
       - 'backend/src/routes/public.ts'
+      - 'backend/src/routes/appointments.ts'
+      - 'backend/src/routes/waitlist.ts'
       - 'backend/integration-tests/platformAuth.integration.ts'
+      - 'backend/integration-tests/communicationQueue.integration.ts'
+      - 'backend/src/communicationQueue.ts'
+      - 'backend/src/communicationOutbox.ts'
       - 'backend/migrations/**'
       - '.github/workflows/business-lifecycle-integration.yml'
 
@@ -97,6 +107,20 @@ jobs:
            WHERE content_key = 'legal_documents';
           SQL
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/015_platform_operational_sms_legal_notice.sql
+          # Central queue is reference-only; run twice to verify idempotence.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/016_platform_communication_dispatch_queue.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/016_platform_communication_dispatch_queue.sql
+          # Extend the metadata-only central queue for the new waitlist rejection event.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/017_platform_waitlist_rejection_dispatch.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/017_platform_waitlist_rejection_dispatch.sql
+          # Targeted recovery registry; run twice to verify idempotence.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/018_platform_communication_relay_wakeups.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/018_platform_communication_relay_wakeups.sql
+      - name: Test fair central communication queue claims and lease recovery
+        working-directory: backend
+        env:
+          APP_DATABASE_URL: postgres://postgres:postgres@localhost:5432/btime_registry_test
+        run: npm run test:communication-queue-integration
       - name: Run end-to-end provisioning and deletion integration test
         working-directory: backend
         run: npm run test:platform-integration

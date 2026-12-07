@@ -32,6 +32,17 @@ type UsageChannel = {
   preview_count: number;
   blocked_count: number;
   preview_sms_units: number;
+  simulated_count?: number;
+  pending_count?: number;
+  simulation_units_used?: number;
+  provider_units_reserved?: number;
+  provider_units_billed?: number;
+  queue_pending_count?: number;
+  queue_processing_count?: number;
+  queue_failed_count?: number;
+  queue_completed_count?: number;
+  max_failed_attempts?: number;
+  failed_error_codes?: string[];
 };
 type CommunicationUsage = {
   available?: boolean;
@@ -39,7 +50,14 @@ type CommunicationUsage = {
   period_start?: string;
   period_end?: string;
   timezone?: string;
-  mode?: 'dry_run';
+  mode?: 'simulation';
+  simulated_count?: number;
+  simulated_units_used?: number;
+  pending_count?: number;
+  queue_pending_count?: number;
+  queue_processing_count?: number;
+  queue_failed_count?: number;
+  queue_completed_count?: number;
   provider_delivery_available?: boolean;
   provider_delivered_count?: number;
   provider_billed_units?: number;
@@ -48,6 +66,7 @@ type CommunicationUsage = {
 
 const channelLabels: Record<Channel, string> = { push: 'Push', sms: 'SMS', whatsapp: 'WhatsApp' };
 const planLabels: Record<PlanCode, string> = { standard: 'Standard', plus: 'Plus' };
+const retryableQueueErrors = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', '57P03', '08001', '08006', 'tenant_database_unavailable', '40001', '40P01', '55P03']);
 
 export default function ChannelEntitlementsPage() {
   const [businesses, setBusinesses] = useState<BusinessEntitlement[]>([]);
@@ -60,6 +79,7 @@ export default function ChannelEntitlementsPage() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [savingPlanKey, setSavingPlanKey] = useState<string | null>(null);
   const [usageLoadingId, setUsageLoadingId] = useState<string | null>(null);
+  const [queueRetryingId, setQueueRetryingId] = useState<string | null>(null);
   const [allowanceBusinessId, setAllowanceBusinessId] = useState<string | null>(null);
   const [allowanceDraft, setAllowanceDraft] = useState({ channel: 'sms' as 'sms' | 'whatsapp', action: 'add' as 'add' | 'subtract', quantity: '' });
   const [allowanceSaving, setAllowanceSaving] = useState(false);
@@ -200,24 +220,69 @@ export default function ChannelEntitlementsPage() {
     }
   }
 
+  async function retryFailedQueue(business: BusinessEntitlement) {
+    setQueueRetryingId(business.id);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/businesses/' + business.id + '/communication-queue/retry', {
+        method: 'POST', credentials: 'same-origin',
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message ?? 'לא ניתן להחזיר הודעות לתור.');
+      const count = Number(data?.requeued_count ?? 0);
+      setMessage(count
+        ? 'הוחזרו ' + count + ' הודעות שנכשלו זמנית לתור של ' + business.name + '.'
+        : 'לא נמצאו הודעות שניתן לנסות שוב עבור ' + business.name + '.');
+      await loadUsage(business);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ניסיון החזרת ההודעות נכשל.');
+    } finally {
+      setQueueRetryingId(null);
+    }
+  }
+
   function usageSummary(business: BusinessEntitlement, channel: 'sms' | 'whatsapp') {
     const current = usage[business.id];
     if (!current?.available && current?.reason) return <p className="mt-2 text-xs text-amber-800">סכימת התקשורת עדיין לא הוחלה בעסק הזה.</p>;
     const item = current?.channels?.find((row) => row.channel === channel);
     const previews = item?.preview_count ?? 0;
+    const simulatedCount = item?.simulated_count ?? 0;
+    const simulatedUnits = item?.simulation_units_used ?? 0;
+    const pending = item?.pending_count ?? 0;
+    const queuePending = item?.queue_pending_count ?? 0;
+    const queueProcessing = item?.queue_processing_count ?? 0;
+    const queueFailed = item?.queue_failed_count ?? 0;
+    const queueCompleted = item?.queue_completed_count ?? 0;
+    const failedCodes = item?.failed_error_codes ?? [];
     const blocked = item?.blocked_count ?? 0;
     const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
     const planEnabled = channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled;
-    const consumed = channel === 'sms' ? (current?.provider_billed_units ?? 0) : (current?.provider_delivered_count ?? 0);
-    const remaining = limit == null ? null : Math.max(0, limit - consumed);
+    const remaining = limit == null ? null : Math.max(0, limit - simulatedUnits);
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">מכסה חודשית זמינה</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
-        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">נוצל בפועל אצל הספק</span><strong className="text-base">{consumed.toLocaleString('he-IL')}</strong></div>
-        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרה זמינה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות Dry Run — לא נשלחו</span><strong>{previews}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו בגלל אורך</span><strong>{blocked}</strong></div>
-        {channel === 'sms' && <p className="text-slate-500 sm:col-span-2">יחידות SMS משוערות בתצוגות: {item?.preview_sms_units ?? 0}. הן אינן נחשבות לניצול מכסה ולא נשלחו בפועל.</p>}
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות במכסה החודשית</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות שנוצלו בסימולציה</span><strong className="text-base">{simulatedUnits.toLocaleString('he-IL')}</strong></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרת יחידות מדומה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מספר הודעות שעברו סימולציה</span><strong>{simulatedCount}</strong></div>
+        <p className="text-slate-500 sm:col-span-2">יחידת SMS בסימולציה היא מקטע מחושב לפי אורך וקידוד. היא אינה משקפת מחיר או חיוב של ספק SMS.</p>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות במסד העסק</span><strong>{pending}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בטיפול Worker</span><strong>{queueProcessing}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נכשלו בתור המרכזי</span><strong>{queueFailed}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">הושלמו בתור המרכזי</span><strong>{queueCompleted}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות ישנות</span><strong>{previews}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו או נכשלו</span><strong>{blocked}</strong></div>
+        {failedCodes.length > 0 && <p className="text-rose-700 sm:col-span-2">קודי שגיאה בתור: {failedCodes.join(', ')} · ניסיונות מקסימליים: {item?.max_failed_attempts ?? 0}</p>}
+        {failedCodes.some((code) => retryableQueueErrors.has(code)) && (
+          <div className="sm:col-span-2">
+            <button type="button" onClick={() => void retryFailedQueue(business)} disabled={queueRetryingId === business.id}
+              className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">
+              {queueRetryingId === business.id ? 'מחזיר לתור…' : 'נסה שוב הודעות שנכשלו זמנית'}
+            </button>
+          </div>
+        )}
+        <p className="text-slate-500 sm:col-span-2">הודעות הסימולציה אינן נשלחות ללקוח ואינן מחויבות על ידי ספק. {previews ? 'תצוגות ה-Dry Run הישנות אינן צורכות מכסה.' : ''}</p>
       </div>
     );
   }
@@ -272,7 +337,7 @@ export default function ChannelEntitlementsPage() {
         </section>
 
         <section className="mb-6 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-950">
-          <strong>מצב נוכחי: Dry Run בלבד.</strong> אין שליחה לספק ואין חיוב אמיתי. נתוני השימוש להלן מציגים יצירת תצוגות והודעות שנחסמו בלבד; שליחות וחיובי ספק בפועל הם 0 עד לחיבור ואישור ספק.
+          <strong>מצב נוכחי: סימולציה בלבד.</strong> אין שליחה לספק ואין חיוב אמיתי. נתוני השימוש מציגים הודעות שעברו סימולציה, ממתינות לעיבוד או נחסמו; שליחות וחיובי ספק בפועל הם 0 עד לחיבור ואישור ספק.
         </section>
 
         {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
@@ -349,7 +414,7 @@ export default function ChannelEntitlementsPage() {
                           <div><h3 className="text-sm font-semibold">SMS</h3>{usageSummary(business, 'sms')}</div>
                           <div><h3 className="text-sm font-semibold">WhatsApp</h3>{usageSummary(business, 'whatsapp')}</div>
                         </div>
-                        <p className="mt-3 text-xs text-slate-500">נשלחו בפועל: {usage[business.id].provider_delivered_count ?? 0} · יחידות שחויבו אצל ספק: {usage[business.id].provider_billed_units ?? 0}</p>
+                        <p className="mt-3 text-xs text-slate-500">עברו סימולציה: {usage[business.id].simulated_count ?? 0} · יחידות סימולציה: {usage[business.id].simulated_units_used ?? 0} · נשלחו לספק: {usage[business.id].provider_delivered_count ?? 0}</p>
                       </>
                     )}
                   </div>

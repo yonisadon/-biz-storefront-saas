@@ -2,146 +2,151 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
 import { decryptCommunicationPii } from '../src/customerPiiCrypto';
-import { writeDryRunCommunication, writeDryRunCommunicationBestEffort } from '../src/communicationOutbox';
+import { writeSimulationCommunication, type CommunicationInput } from '../src/communicationOutbox';
 
 const encryptionKey = '44'.repeat(32);
 
-function fakeDb(settings?: Record<string, boolean>) {
+function fakeDb(options: {
+  selectedChannel?: 'sms' | 'whatsapp';
+  enabled?: boolean;
+  duplicate?: boolean;
+  quotaAvailable?: boolean;
+} = {}) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const db = {
     query: async (sql: string, values: unknown[] = []) => {
       calls.push({ sql, values });
-      return { rows: sql.includes('SELECT appointment_confirmation') && settings ? [settings] : [], rowCount: 1 };
+      if (sql.includes('FROM customer_communication_preferences')) {
+        return { rows: [{ channel: options.selectedChannel ?? 'sms', enabled: options.enabled ?? true }], rowCount: 1 };
+      }
+      if (sql.includes('INSERT INTO communication_outbox')) {
+        return { rows: options.duplicate ? [] : [{ id: 'outbox-message-1' }], rowCount: options.duplicate ? 0 : 1 };
+      }
+      if (sql.includes('INSERT INTO communication_quota_counters')) {
+        return { rows: options.quotaAvailable === false ? [] : [{ simulation_units_used: Number(values[1] ?? 1) }], rowCount: options.quotaAvailable === false ? 0 : 1 };
+      }
+      return { rows: [], rowCount: 1 };
     },
   };
   return { db: db as unknown as pg.PoolClient, calls };
 }
 
-test('shared outbox encrypts SMS data and stores its segment decision', async () => {
-  process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
-  const { db, calls } = fakeDb();
-  await writeDryRunCommunication(db, 'tenant-a', {
+function smsInput(overrides: Partial<CommunicationInput> = {}): CommunicationInput {
+  return {
     channel: 'sms',
     appointmentId: 'appointment-a',
     eventType: 'appointment_confirmation',
+    idempotencyKey: 'appointment:appointment-a:appointment_confirmation:created',
     language: 'he',
     recipientPhone: '+972501234567',
     messageText: 'תור 02/12 16:00',
     managementUrl: 'https://btime.co.il/t/demo/abcdefghijklmnop',
     smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
-  });
-  assert.equal(calls.length, 2);
-  assert.match(calls[0].sql, /SELECT appointment_confirmation/);
-  assert.match(calls[1].sql, /INSERT INTO communication_outbox/);
-  const values = calls[1].values;
-  assert.equal(values[1], 'sms');
-  assert.equal(values[7], 'UCS-2');
-  assert.equal(values[8], 1);
-  assert.equal(values[9], true);
-  assert.equal(values[10], 'dry_run');
-  assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', values[4] as string), '+972501234567');
-  assert.equal(decryptCommunicationPii('tenant-a', 'message_text', values[5] as string), 'תור 02/12 16:00');
-  assert.equal(decryptCommunicationPii('tenant-a', 'management_url', values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
-});
+    ...overrides,
+  };
+}
 
-test('SMS over one segment remains a multi-unit dry run and WhatsApp has no SMS segment metadata', async () => {
+test('simulation encrypts SMS data, records pending dispatch and reserves exact segment units', async () => {
   process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
-  const sms = fakeDb();
-  await writeDryRunCommunication(sms.db, 'tenant-a', {
-    channel: 'sms', appointmentId: null, eventType: 'appointment_reminder',
-    language: 'en', recipientPhone: '+972501234567', messageText: 'x'.repeat(71),
-    smsLength: { encoding: 'UCS-2', units: 2, singleUnitLimit: 70, fitsSingleUnit: false },
-  });
-  assert.equal(sms.calls[1].values[8], 2);
-  assert.equal(sms.calls[1].values[9], false);
-  assert.equal(sms.calls[1].values[10], 'dry_run');
-
-  const whatsapp = fakeDb();
-  await writeDryRunCommunication(whatsapp.db, 'tenant-a', {
-    channel: 'whatsapp', appointmentId: null, eventType: 'appointment_reminder',
-    language: 'en', recipientPhone: '+972501234567', messageText: 'Reminder',
-  });
-  assert.equal(whatsapp.calls[0].values[1], 'whatsapp');
-  assert.equal(whatsapp.calls[0].values[7], null);
-  assert.equal(whatsapp.calls[0].values[8], null);
-  assert.equal(whatsapp.calls[0].values[9], null);
-  assert.equal(whatsapp.calls[0].values[10], 'dry_run');
-});
-
-test('channel-specific SMS metadata is validated before persistence', async () => {
   const { db, calls } = fakeDb();
-  await assert.rejects(() => writeDryRunCommunication(db, 'tenant-a', {
-    channel: 'sms', appointmentId: null, eventType: 'appointment_reminder',
-    language: 'en', recipientPhone: '+972501234567', messageText: 'Reminder',
-  }), /sms_length_metadata_required/);
-  await assert.rejects(() => writeDryRunCommunication(db, 'tenant-a', {
-    channel: 'whatsapp', appointmentId: null, eventType: 'appointment_reminder',
-    language: 'en', recipientPhone: '+972501234567', messageText: 'Reminder',
-    smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true },
-  }), /whatsapp_must_not_use_sms_length_metadata/);
-  assert.equal(calls.length, 0, 'invalid channel metadata must not be persisted');
+  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput(), 10);
+  assert.equal(saved, true);
+  assert.equal(calls.length, 4);
+  assert.match(calls[0].sql, /customer_communication_preferences/);
+  assert.match(calls[1].sql, /'pending_dispatch'/);
+  assert.match(calls[1].sql, /'simulation'/);
+  assert.ok(calls[1].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
+  assert.equal(calls[1].values[1], 'sms');
+  assert.equal(calls[1].values[7], 'UCS-2');
+  assert.equal(calls[1].values[8], 1);
+  assert.equal(calls[1].values[10], smsInput().idempotencyKey);
+  assert.equal(calls[1].values[11], 1);
+  assert.ok(calls[2].sql.includes('simulation_units_used = communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used'));
+  assert.match(calls[2].sql, /<= \$3/);
+  assert.deepEqual(calls[2].values, ['sms', 1, 10]);
+  assert.match(calls[3].sql, /SET simulation_units_consumed = \$1/);
+  assert.equal(calls[3].values[0], 1);
+  assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', calls[1].values[4] as string), '+972501234567');
+  assert.equal(decryptCommunicationPii('tenant-a', 'message_text', calls[1].values[5] as string), 'תור 02/12 16:00');
+  assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[1].values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
 });
 
-
-test('disabled customer SMS event is enforced in the shared writer', async () => {
-  const disabled = fakeDb({
-    appointment_confirmation: false,
-    appointment_reminder: true,
-    appointment_updated: true,
-    appointment_cancelled: true,
-  });
-  await writeDryRunCommunication(disabled.db, 'tenant-a', {
-    channel: 'sms', appointmentId: 'appointment-a', eventType: 'appointment_confirmation',
-    language: 'he', recipientPhone: '+972501234567', messageText: 'Confirmation',
-    smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true },
-  });
-  assert.equal(disabled.calls.length, 1, 'only the preference read should occur');
-  assert.match(disabled.calls[0].sql, /SELECT appointment_confirmation/);
-  assert.equal(disabled.calls.some((call) => /INSERT INTO communication_outbox/.test(call.sql)), false);
+test('WhatsApp simulation has no SMS segment metadata and consumes one channel unit', async () => {
+  const { db, calls } = fakeDb({ selectedChannel: 'whatsapp' });
+  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput({
+    channel: 'whatsapp',
+    eventType: 'appointment_reminder',
+    idempotencyKey: 'appointment:appointment-a:appointment_reminder:version-1',
+    smsLength: undefined,
+    messageText: 'Appointment reminder',
+  }), 3);
+  assert.equal(saved, true);
+  assert.equal(calls[1].values[1], 'whatsapp');
+  assert.equal(calls[1].values[7], null);
+  assert.equal(calls[1].values[8], null);
+  assert.equal(calls[1].values[9], null);
+  assert.equal(calls[1].values[11], 1);
+  assert.deepEqual(calls[2].values, ['whatsapp', 1, 3]);
 });
 
-
-test('foreign or malformed phone numbers are never written to the Israeli SMS outbox', async () => {
-  const foreign = fakeDb();
-  await writeDryRunCommunication(foreign.db, 'tenant-a', {
-    channel: 'sms', appointmentId: 'appointment-a', eventType: 'appointment_confirmation',
-    language: 'he', recipientPhone: '+1 415 555 2671', messageText: 'Confirmation',
-    smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true },
-  });
-  assert.equal(foreign.calls.length, 0, 'foreign numbers must be skipped before touching the database');
-
-  const malformed = fakeDb();
-  await writeDryRunCommunication(malformed.db, 'tenant-a', {
-    channel: 'sms', appointmentId: 'appointment-a', eventType: 'appointment_confirmation',
-    language: 'he', recipientPhone: 'not-a-phone', messageText: 'Confirmation',
-    smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true },
-  });
-  assert.equal(malformed.calls.length, 0, 'malformed numbers must be skipped before touching the database');
+test('a changed channel cannot create a second message for the same event', async () => {
+  const { db, calls } = fakeDb({ selectedChannel: 'whatsapp' });
+  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput(), 10);
+  assert.equal(saved, false);
+  assert.equal(calls.length, 1, 'preference mismatch must stop before outbox insert');
 });
 
-test('business-initiated updates use the customer appointment-updated preference', async () => {
-  const disabled = fakeDb({
-    appointment_confirmation: true,
-    appointment_reminder: true,
-    appointment_updated: false,
-    appointment_cancelled: true,
-  });
-  await writeDryRunCommunication(disabled.db, 'tenant-a', {
-    channel: 'sms', appointmentId: 'appointment-a', eventType: 'appointment_updated_by_business',
-    language: 'he', recipientPhone: '+972501234567', messageText: 'Business update',
-    smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true },
-  });
-  assert.equal(disabled.calls.length, 1, 'disabled update preference prevents a business update SMS');
+test('duplicate event idempotency key does not reserve another quota unit', async () => {
+  const { db, calls } = fakeDb({ duplicate: true });
+  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput(), 10);
+  assert.equal(saved, false);
+  assert.equal(calls.length, 2);
+  assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
 
+test('quota exhaustion removes the tentative outbox row and consumes no units', async () => {
+  const { db, calls } = fakeDb({ quotaAvailable: false });
+  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput(), 1);
+  assert.equal(saved, false);
+  assert.equal(calls.some((call) => call.sql.includes('DELETE FROM communication_outbox')), true);
+  assert.equal(calls.some((call) => call.sql.includes('SET simulation_units_consumed')), false);
+});
 
-test('best-effort preview failure rolls back to its savepoint and does not throw', async () => {
-  process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
-  const statements: string[] = [];
-  const db = { query: async (sql: string) => { statements.push(sql); if (sql.includes('INSERT INTO communication_outbox')) throw new Error('simulated_outbox_failure'); return { rows: sql.includes('SELECT appointment_confirmation') ? [{ appointment_confirmation: true, appointment_reminder: true, appointment_updated: true, appointment_cancelled: true }] : [], rowCount: 1 }; } } as unknown as pg.PoolClient;
-  const previousWarn = console.warn; console.warn = () => {};
-  try {
-    const saved = await writeDryRunCommunicationBestEffort(db, 'tenant-a', { channel: 'sms', appointmentId: 'appointment-a', eventType: 'appointment_confirmation', language: 'he', recipientPhone: '+972501234567', messageText: 'Confirmation', smsLength: { encoding: 'GSM-7', units: 1, singleUnitLimit: 160, fitsSingleUnit: true } });
-    assert.equal(saved, false); assert.match(statements[0], /SAVEPOINT/); assert.ok(statements.some((sql) => /ROLLBACK TO SAVEPOINT/.test(sql))); assert.ok(statements.some((sql) => /RELEASE SAVEPOINT/.test(sql)));
-  } finally { console.warn = previousWarn; }
+test('invalid phone is blocked, while multi-segment SMS is allowed only within quota', async () => {
+  const invalid = fakeDb();
+  const invalidSaved = await writeSimulationCommunication(invalid.db, 'tenant-a', smsInput({ recipientPhone: 'not-a-phone' }), 10);
+  assert.equal(invalidSaved, false);
+  assert.equal(invalid.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
+
+  const multiSegment = fakeDb();
+  const multiSegmentSaved = await writeSimulationCommunication(multiSegment.db, 'tenant-a', smsInput({
+    smsLength: { encoding: 'UCS-2', units: 2, singleUnitLimit: 70, fitsSingleUnit: false },
+  }), 10);
+  assert.equal(multiSegmentSaved, true, 'valid multi-segment messages must not be silently dropped');
+  assert.equal(multiSegment.calls[1].values[8], 2);
+  assert.equal(multiSegment.calls[1].values[11], 2);
+  assert.deepEqual(multiSegment.calls[2].values, ['sms', 2, 10]);
+  assert.equal(multiSegment.calls[3].values[0], 2);
+
+  const insufficient = fakeDb();
+  const insufficientSaved = await writeSimulationCommunication(insufficient.db, 'tenant-a', smsInput({
+    smsLength: { encoding: 'UCS-2', units: 2, singleUnitLimit: 70, fitsSingleUnit: false },
+  }), 1);
+  assert.equal(insufficientSaved, false);
+  assert.equal(insufficient.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
+});
+
+test('zero simulated quota never creates an outbox row', async () => {
+  const { db, calls } = fakeDb();
+  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput(), 0);
+  assert.equal(saved, false);
+  assert.equal(calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
+});
+
+test('simulation requires a deterministic event idempotency key', async () => {
+  const { db } = fakeDb();
+  await assert.rejects(
+    () => writeSimulationCommunication(db, 'tenant-a', smsInput({ idempotencyKey: '' }), 10),
+    /communication_idempotency_key_required/,
+  );
 });

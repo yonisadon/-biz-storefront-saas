@@ -6,13 +6,14 @@ import { normalizeILPhone } from '../util';
 import { validateAppointmentSelection } from '../appointmentRules';
 import { processGoogleCalendarJobs } from '../googleCalendarService';
 import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability } from '../pushService';
+import { dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 import { hasUniqueServiceIds, isValidCalendarDate } from '../waitlistRules';
 import { resolveContactOptions } from '../crmRouting';
 import { customerLeadSearchTokens, customerPhoneLookupHash, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { env } from '../config';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { writeAuthorizedSmsCommunicationBestEffort } from '../communicationOutbox';
+import { writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = z.string().refine(isValidCalendarDate, { message: 'invalid_date' });
@@ -200,7 +201,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/waitlist/:id', async (req) => {
     const id = idFrom(req);
     const input = z.object({ status: z.enum(['waiting', 'rejected', 'scheduled_without_booking']) }).strict().parse(req.body);
-    return withTenant(req.tenantId, async (db) => {
+    const result = await withTenant(req.tenantId, async (db) => {
       const exists = await db.query(
         'SELECT status, appointment_id FROM waitlist_entries WHERE id = $1 FOR UPDATE',
         [id],
@@ -209,12 +210,43 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
       if (exists.rows[0].status === 'closed' || exists.rows[0].appointment_id) {
         throw new HttpError(409, 'waitlist_already_scheduled', 'בקשה שכבר שובצה ביומן מנוהלת דרך התור עצמו.');
       }
+      const previousStatus = exists.rows[0].status as string;
       const updated = await db.query(
         'UPDATE waitlist_entries SET status = $1, updated_at = now() WHERE id = $2 RETURNING id, status, appointment_id, updated_at',
         [input.status, id],
       );
-      return updated.rows[0];
+      let communicationQueued = false;
+      if (input.status === 'rejected' && previousStatus !== 'rejected') {
+        const entry = (await db.query(
+          `SELECT customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
+                  customer_language, preferred_date, preferred_time
+             FROM waitlist_entries WHERE id = $1`, [id],
+        )).rows[0];
+        const business = (await db.query(
+          'SELECT name FROM businesses WHERE id = app.current_tenant_id()',
+        )).rows[0];
+        const recipientPhone = decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', entry.customer_phone_encrypted, entry.customer_phone);
+        if (recipientPhone && business) {
+          const language = (entry.customer_language ?? 'he') as 'he' | 'en' | 'ru';
+          const preferredDate = entry.preferred_date instanceof Date
+            ? entry.preferred_date.toISOString().slice(0, 10)
+            : String(entry.preferred_date).slice(0, 10);
+          const sms = buildAppointmentSms('waitlist_rejected', {
+            language, businessName: business.name,
+            localDate: preferredDate.split('-').reverse().join('/'),
+            localTime: entry.preferred_time ? String(entry.preferred_time).slice(0, 5) : '',
+          });
+          communicationQueued = await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
+            channel: 'sms', appointmentId: null, eventType: 'waitlist_rejected',
+            idempotencyKey: 'waitlist:' + id + ':waitlist_rejected',
+            language, recipientPhone, messageText: sms.text, smsLength: sms.length,
+          });
+        }
+      }
+      return { updated: updated.rows[0], communicationQueued };
     });
+    if (result.communicationQueued) void dispatchCommunicationOutboxAfterCommit(req.tenantId);
+    return result.updated;
   });
   app.post('/waitlist/:id/schedule', async (req, reply) => {
     const id = idFrom(req);
@@ -316,11 +348,12 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
           const sms = buildAppointmentSms('appointment_confirmation', {
             language: customerLanguage, businessName: business.name, customerName,
             serviceName: serviceNames.join(' + '),
-            localDate: new Intl.DateTimeFormat(customerLanguage === 'he' ? 'he-IL' : customerLanguage === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(input.start_at.slice(0, 10) + 'T12:00:00Z')),
+            localDate: input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7),
             localTime: input.start_at.slice(11, 16), address, managementUrl,
           });
-          await writeAuthorizedSmsCommunicationBestEffort(db, req.tenantId, {
+          await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
             channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_confirmation',
+            idempotencyKey: 'appointment:' + appointment.id + ':appointment_confirmation:created',
             language: customerLanguage, recipientPhone: waitlistPhone,
             messageText: sms.text, managementUrl, smsLength: sms.length,
           });
@@ -353,6 +386,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
       const response = result as Record<string, unknown>;
       const pushEventId = typeof response.push_event_id === 'string' ? response.push_event_id : null;
       delete response.push_event_id;
+      void dispatchCommunicationOutboxAfterCommit(req.tenantId);
       if (pushEventId) await dispatchPushEventAfterCommit(req.tenantId, pushEventId, req.log);
       return reply.code(201).send(response);
     } catch (error) {

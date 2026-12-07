@@ -45,36 +45,57 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         WHERE b.id = $1 AND b.status = 'active'`,
       [req.tenantId, periodStart],
     );
-    const aggregate = await withTenant(req.tenantId, async (db) => (await db.query(
-      `SELECT COUNT(*) FILTER (WHERE status = 'dry_run')::int AS preview_count,
-              COUNT(*) FILTER (WHERE status = 'blocked_length')::int AS blocked_count,
-              COALESCE(SUM(billable_units) FILTER (WHERE status = 'dry_run'), 0)::int AS preview_sms_units,
-              COALESCE(SUM(billable_units) FILTER (WHERE status IN ('sent', 'delivered')), 0)::int AS actual_units_used
-         FROM communication_outbox WHERE tenant_id = app.current_tenant_id() AND channel = 'sms'
-          AND created_at >= $1 AND created_at < $2`,
-      [periodStart, periodEnd],
-    )).rows[0]);
+    const aggregate = await withTenant(req.tenantId, async (db) => {
+      const messages = (await db.query(
+        `SELECT COUNT(*) FILTER (WHERE status = 'simulated_sent')::int AS simulated_count,
+                COUNT(*) FILTER (WHERE status IN ('pending_dispatch', 'queued', 'processing'))::int AS pending_count,
+                COUNT(*) FILTER (WHERE status IN ('blocked', 'failed', 'unknown'))::int AS blocked_count,
+                COALESCE(SUM(provider_billed_units), 0)::int AS provider_billed_units
+           FROM communication_outbox
+          WHERE tenant_id = app.current_tenant_id() AND channel = 'sms'
+            AND created_at >= $1 AND created_at < $2`,
+        [periodStart, periodEnd],
+      )).rows[0];
+      const quota = (await db.query(
+        `SELECT simulation_units_used, provider_units_reserved, provider_units_billed
+           FROM communication_quota_counters
+          WHERE tenant_id = app.current_tenant_id() AND channel = 'sms' AND period_start = $1`,
+        [periodStart],
+      )).rows[0];
+      return { ...messages, ...quota };
+    });
     const baseQuota = Number(entitlement.rows[0]?.base_quota ?? 0);
     const adjustments = Number(entitlement.rows[0]?.adjustments ?? 0);
     const monthlyQuota = Math.max(0, baseQuota + adjustments);
-    // Current outbox schema is Dry Run only, so no units have been accepted by a provider.
-    const actualUnitsUsed = Number(aggregate?.actual_units_used ?? 0);
+    const simulatedUnitsUsed = Number(aggregate?.simulation_units_used ?? 0);
+    const providerBilledUnits = Number(aggregate?.provider_units_billed ?? aggregate?.provider_billed_units ?? 0);
     return { period_start: periodStart.toISOString(), period_end: periodEnd.toISOString(), timezone: 'UTC',
       channel_enabled: entitlement.rows[0]?.channel_enabled === true, base_quota: baseQuota, adjustments,
-      monthly_quota: monthlyQuota, actual_units_used: actualUnitsUsed,
-      remaining_units: Math.max(0, monthlyQuota - actualUnitsUsed),
-      preview_count: Number(aggregate?.preview_count ?? 0), blocked_count: Number(aggregate?.blocked_count ?? 0),
-      preview_sms_units: Number(aggregate?.preview_sms_units ?? 0), delivery_mode: 'dry_run', provider_delivery_available: false };
+      monthly_quota: monthlyQuota, simulated_units_used: simulatedUnitsUsed,
+      provider_billed_units: providerBilledUnits,
+      remaining_units: Math.max(0, monthlyQuota - simulatedUnitsUsed),
+      simulated_count: Number(aggregate?.simulated_count ?? 0),
+      pending_count: Number(aggregate?.pending_count ?? 0), blocked_count: Number(aggregate?.blocked_count ?? 0),
+      delivery_mode: 'simulation', provider_delivery_available: false };
   });
 
-  // Per-event customer SMS preferences. Defaults preserve current behavior.
+  // Compatibility API for the seller SMS panel. The channel-neutral preference
+  // table is the source of truth; this endpoint projects only SMS-selected events.
   app.get('/sms/settings', async (req) => withTenant(req.tenantId, async (db) => {
-    await db.query("INSERT INTO customer_sms_settings (tenant_id) VALUES (app.current_tenant_id()) ON CONFLICT (tenant_id) DO NOTHING");
-    const settings = (await db.query(
-      `SELECT appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled
-         FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()`,
-    )).rows[0];
-    return { settings, channel: 'sms', delivery_mode: 'dry_run' };
+    const rows = (await db.query(
+      `SELECT event_type, channel, enabled
+         FROM customer_communication_preferences
+        WHERE tenant_id = app.current_tenant_id()`,
+    )).rows as Array<{ event_type: string; channel: 'sms' | 'whatsapp'; enabled: boolean }>;
+    const preferences = new Map(rows.map((row) => [row.event_type, row]));
+    const settings = {
+      appointment_confirmation: preferences.get('appointment_confirmation')?.channel === 'sms' && preferences.get('appointment_confirmation')?.enabled === true,
+      appointment_reminder: preferences.get('appointment_reminder')?.channel === 'sms' && preferences.get('appointment_reminder')?.enabled === true,
+      appointment_updated: preferences.get('appointment_updated')?.channel === 'sms' && preferences.get('appointment_updated')?.enabled === true,
+      appointment_cancelled: preferences.get('appointment_cancelled')?.channel === 'sms' && preferences.get('appointment_cancelled')?.enabled === true,
+      waitlist_rejected: preferences.get('waitlist_rejected')?.channel === 'sms' && preferences.get('waitlist_rejected')?.enabled === true,
+    };
+    return { settings, channel: 'sms', delivery_mode: 'simulation' };
   }));
 
   app.patch('/sms/settings', async (req) => {
@@ -83,25 +104,49 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       appointment_reminder: z.boolean().optional(),
       appointment_updated: z.boolean().optional(),
       appointment_cancelled: z.boolean().optional(),
+      waitlist_rejected: z.boolean().optional(),
     }).strict().refine((value) => Object.values(value).some((item) => item !== undefined)).parse(req.body);
     return withTenant(req.tenantId, async (db) => {
-      await db.query("INSERT INTO customer_sms_settings (tenant_id) VALUES (app.current_tenant_id()) ON CONFLICT (tenant_id) DO NOTHING");
-      const current = (await db.query(
-        `SELECT appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled
-           FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id() FOR UPDATE`,
-      )).rows[0];
-      const saved = await db.query(
-        `UPDATE customer_sms_settings
-            SET appointment_confirmation = $1, appointment_reminder = $2,
-                appointment_updated = $3, appointment_cancelled = $4, updated_at = now()
-          WHERE tenant_id = app.current_tenant_id()
-          RETURNING appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled`,
-        [input.appointment_confirmation ?? current.appointment_confirmation,
-         input.appointment_reminder ?? current.appointment_reminder,
-         input.appointment_updated ?? current.appointment_updated,
-         input.appointment_cancelled ?? current.appointment_cancelled],
-      );
-      return { settings: saved.rows[0], delivery_mode: 'dry_run' };
+      const currentRows = (await db.query(
+        `SELECT event_type, channel, enabled
+           FROM customer_communication_preferences
+          WHERE tenant_id = app.current_tenant_id() FOR UPDATE`,
+      )).rows as Array<{ event_type: string; channel: 'sms' | 'whatsapp'; enabled: boolean }>;
+      const current = new Map(currentRows.map((row) => [row.event_type, row]));
+      const fields = [
+        'appointment_confirmation',
+        'appointment_reminder',
+        'appointment_updated',
+        'appointment_cancelled',
+        'waitlist_rejected',
+      ] as const;
+      const savedSettings: Record<(typeof fields)[number], boolean> = {
+        appointment_confirmation: false,
+        appointment_reminder: false,
+        appointment_updated: false,
+        appointment_cancelled: false,
+        waitlist_rejected: false,
+      };
+      for (const eventType of fields) {
+        const existing = current.get(eventType);
+        const requested = input[eventType];
+        const enabled = requested ?? (existing?.enabled === true && existing.channel === 'sms');
+        const channel = requested === true ? 'sms' : existing?.channel ?? 'sms';
+        if (requested !== undefined || !existing) {
+          await db.query(
+            `INSERT INTO customer_communication_preferences
+               (tenant_id, event_type, channel, enabled)
+             VALUES (app.current_tenant_id(), $1, $2, $3)
+             ON CONFLICT (tenant_id, event_type) DO UPDATE
+               SET channel = CASE WHEN $3 THEN 'sms' ELSE customer_communication_preferences.channel END,
+                   enabled = EXCLUDED.enabled,
+                   updated_at = now()`,
+            [eventType, channel, enabled],
+          );
+        }
+        savedSettings[eventType] = enabled && channel === 'sms';
+      }
+      return { settings: savedSettings, delivery_mode: 'simulation' };
     });
   });
 

@@ -6,10 +6,11 @@ import { normalizeILPhone } from './util';
 type DbClient = pg.PoolClient;
 export type CommunicationChannel = 'sms' | 'whatsapp';
 
-export interface DryRunCommunicationInput {
+export interface CommunicationInput {
   channel: CommunicationChannel;
   appointmentId: string | null;
-  eventType: 'appointment_confirmation' | 'appointment_reminder' | 'appointment_updated' | 'appointment_updated_by_business' | 'appointment_cancelled';
+  eventType: 'appointment_confirmation' | 'appointment_reminder' | 'appointment_updated' | 'appointment_updated_by_business' | 'appointment_cancelled' | 'waitlist_rejected';
+  idempotencyKey: string;
   language: 'he' | 'en' | 'ru';
   recipientPhone: string;
   messageText: string;
@@ -17,157 +18,168 @@ export interface DryRunCommunicationInput {
   smsLength?: SmsLength;
 }
 
-/**
- * SMS preview/dry-run is available only when the platform has granted the
- * business an effective SMS entitlement and enough remaining monthly quota.
- */
-export async function isSmsChannelEnabled(
-  tenantId: string,
-  db?: DbClient,
-  requestedUnits = 1,
-): Promise<boolean> {
+async function resolveMonthlyQuota(tenantId: string, channel: CommunicationChannel): Promise<number | null> {
   try {
-    // Load the registry pool lazily so pure outbox tests do not require runtime
-    // database environment variables merely to import this module.
     const { pool } = await import('./db');
     const result = await pool.query(
       `SELECT
          COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
-                    WHERE e.tenant_id = b.id AND e.channel = 'sms'), false) AS entitled,
+                    WHERE e.tenant_id = b.id AND e.channel = $2), false) AS entitled,
          (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END
                       FROM public.platform_communication_plan_limits l
-                     WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'), 0)
+                     WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = $2), 0)
           + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
-                       WHERE a.tenant_id = b.id AND a.channel = 'sms'
+                       WHERE a.tenant_id = b.id AND a.channel = $2
                          AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) AS effective_limit,
          app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
        FROM public.businesses b
        LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
       WHERE b.id = $1 AND b.status = 'active'`,
-      [tenantId],
+      [tenantId, channel],
     );
-    const entitlement = result.rows[0];
-    if (entitlement?.entitled !== true || entitlement.subscription_accessible !== true) return false;
-    const effectiveLimit = Math.max(0, Number(entitlement.effective_limit ?? 0));
-    if (effectiveLimit < Math.max(1, requestedUnits)) return false;
-    if (!db) return true;
-
-    // Dry-run previews do not consume quota. Only provider-accepted SMS units
-    // count against the monthly allowance. Check the remaining balance, not
-    // merely whether the plan has a positive configured limit.
-    const usage = await db.query(
-      `SELECT COALESCE(SUM(billable_units), 0)::int AS used_units
-         FROM communication_outbox
-        WHERE channel = 'sms' AND status IN ('sent', 'delivered')
-          AND created_at >= (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
-          AND created_at < ((date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC')`,
-    );
-    const usedUnits = Number(usage.rows[0]?.used_units ?? 0);
-    return effectiveLimit - usedUnits >= Math.max(1, requestedUnits);
+    const row = result.rows[0];
+    if (row?.entitled !== true || row.subscription_accessible !== true) return null;
+    return Math.max(0, Number(row.effective_limit ?? 0));
   } catch {
-    // Registry or usage lookup failures must never prevent appointment operations.
-    return false;
+    // Communication authorization is optional; registry failures never block bookings.
+    return null;
   }
 }
 
 /**
- * Persists a channel-neutral dry-run communication record inside the caller's
- * tenant transaction. It never calls a provider or performs network I/O.
- *
- * SMS records require segment metadata; WhatsApp records deliberately do not
- * reuse GSM/UCS-2 metrics. Real WhatsApp delivery still requires approved
- * Meta templates and a separately authorized provider adapter.
+ * Persists a provider-free simulation event and atomically consumes simulated
+ * quota. The outbox row and quota counter share the caller's tenant transaction.
+ * This function performs no network I/O.
  */
-export async function writeDryRunCommunication(
+export async function writeSimulationCommunication(
   db: DbClient,
   tenantId: string,
-  input: DryRunCommunicationInput,
-): Promise<void> {
+  input: CommunicationInput,
+  monthlyQuota: number,
+): Promise<boolean> {
+  if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 256) {
+    throw new Error('communication_idempotency_key_required');
+  }
   if (input.channel === 'sms' && !input.smsLength) {
     throw new Error('sms_length_metadata_required');
   }
+  // SMS may legitimately span multiple segments. Quota is measured in actual
+  // billable segments; block only when the tenant lacks enough remaining units.
   if (input.channel === 'whatsapp' && input.smsLength) {
     throw new Error('whatsapp_must_not_use_sms_length_metadata');
   }
 
-  // Enforce Israeli-only SMS recipients centrally, including legacy appointment and waitlist records.
-  const normalizedRecipientPhone = input.channel === 'sms'
+  const recipientPhone = input.channel === 'sms'
     ? normalizeILPhone(input.recipientPhone)
-    : input.recipientPhone;
-  if (input.channel === 'sms' && !normalizedRecipientPhone) return;
+    : input.recipientPhone.trim();
+  if (!recipientPhone) return false;
 
-  if (input.channel === 'sms') {
-    try {
-      const preference = await db.query(
-        `SELECT appointment_confirmation, appointment_reminder, appointment_updated, appointment_cancelled
-           FROM customer_sms_settings WHERE tenant_id = app.current_tenant_id()`,
-      );
-      const settings = preference.rows[0];
-      const preferenceEventType = input.eventType === 'appointment_updated_by_business'
-        ? 'appointment_updated'
-        : input.eventType;
-      if (settings && settings[preferenceEventType] === false) return;
-    } catch {
-      // Missing/outdated tenant migrations must not break appointment operations.
-      return;
-    }
-  }
+  const units = input.channel === 'sms' ? input.smsLength!.units : 1;
+  if (!Number.isInteger(units) || units < 1 || units > monthlyQuota) return false;
 
-  const smsLength = input.channel === 'sms' ? input.smsLength! : null;
-  // A message may use multiple segments; Dry Run records the exact estimate.
-  const status = 'dry_run';
-  await db.query(
+  const preferenceEventType = input.eventType === 'appointment_updated_by_business'
+    ? 'appointment_updated'
+    : input.eventType;
+  const preference = await db.query(
+    `SELECT channel, enabled
+       FROM customer_communication_preferences
+      WHERE tenant_id = app.current_tenant_id() AND event_type = $1`,
+    [preferenceEventType],
+  );
+  const selected = preference.rows[0];
+  if (!selected || selected.enabled !== true || selected.channel !== input.channel) return false;
+
+  const inserted = await db.query(
     `INSERT INTO communication_outbox
        (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
-        message_text, management_url, encoding, billable_units, fits_single_unit, status)
+        message_text, management_url, encoding, billable_units, fits_single_unit,
+        status, idempotency_key, delivery_mode, quota_units)
      VALUES
-       (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+       (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+        'pending_dispatch', $11, 'simulation', $12)
+     ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+     RETURNING id`,
     [
       input.appointmentId,
       input.channel,
       input.eventType,
       input.language,
-      encryptCustomerPii(tenantId, 'communication_outbox', 'recipient_phone', normalizedRecipientPhone),
+      encryptCustomerPii(tenantId, 'communication_outbox', 'recipient_phone', recipientPhone),
       encryptCustomerPii(tenantId, 'communication_outbox', 'message_text', input.messageText),
       encryptCustomerPii(tenantId, 'communication_outbox', 'management_url', input.managementUrl ?? null),
-      smsLength?.encoding ?? null,
-      smsLength?.units ?? null,
-      smsLength?.fitsSingleUnit ?? null,
-      status,
+      input.smsLength?.encoding ?? null,
+      input.smsLength?.units ?? null,
+      input.smsLength?.fitsSingleUnit ?? null,
+      input.idempotencyKey,
+      units,
     ],
   );
-}
+  const outboxId = inserted.rows[0]?.id as string | undefined;
+  // Duplicate API/browser retries must not consume another unit.
+  if (!outboxId) return false;
 
+  const reservation = await db.query(
+    `INSERT INTO communication_quota_counters
+       (tenant_id, channel, period_start, simulation_units_used)
+     VALUES (
+       app.current_tenant_id(), $1,
+       date_trunc('month', now() AT TIME ZONE 'UTC')::date,
+       $2
+     )
+     ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
+       SET simulation_units_used = communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used,
+           updated_at = now()
+     WHERE communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used <= $3
+     RETURNING simulation_units_used`,
+    [input.channel, units, monthlyQuota],
+  );
 
-/** Savepoint wrapper: optional preview persistence cannot abort the caller's tenant transaction. */
-/** Low-level savepoint wrapper. Route handlers should use the authorized wrapper below. */
-export async function writeDryRunCommunicationBestEffort(db: DbClient, tenantId: string, input: DryRunCommunicationInput): Promise<boolean> {
-  const savepoint = 'btime_communication_preview';
-  await db.query('SAVEPOINT ' + savepoint);
-  try {
-    await writeDryRunCommunication(db, tenantId, input);
-    await db.query('RELEASE SAVEPOINT ' + savepoint);
-    return true;
-  } catch (error) {
-    await db.query('ROLLBACK TO SAVEPOINT ' + savepoint);
-    await db.query('RELEASE SAVEPOINT ' + savepoint);
-    console.warn('Optional communication preview could not be persisted; the business operation was preserved.', error);
+  if (!reservation.rowCount) {
+    // The event row and counter are in the same savepoint; remove the row when
+    // another concurrent booking consumed the last available units first.
+    await db.query('DELETE FROM communication_outbox WHERE id = $1', [outboxId]);
     return false;
   }
+
+  await db.query(
+    `UPDATE communication_outbox
+        SET simulation_units_consumed = $1, updated_at = now()
+      WHERE id = $2`,
+    [units, outboxId],
+  );
+  return true;
 }
 
 /**
- * Mandatory route-level gate for SMS. A preview is recorded only when platform
- * entitlement, remaining monthly provider quota and the seller event preference
- * all permit it. The underlying appointment action never depends on this result.
+ * Route-level best-effort gate. Platform entitlement/plan/add-on data is read
+ * centrally; the tenant counter performs the concurrency-safe reservation.
  */
-export async function writeAuthorizedSmsCommunicationBestEffort(
+export async function writeAuthorizedCommunicationBestEffort(
   db: DbClient,
   tenantId: string,
-  input: DryRunCommunicationInput,
+  input: CommunicationInput,
 ): Promise<boolean> {
-  if (input.channel === 'sms' && !(await isSmsChannelEnabled(tenantId, db, input.smsLength?.units ?? 1))) {
+  const savepoint = 'btime_communication_simulation';
+  try {
+    await db.query('SAVEPOINT ' + savepoint);
+  } catch (error) {
+    console.warn('Optional communication simulation savepoint could not be created; the business operation was preserved.', error instanceof Error ? error.message : 'unknown error');
     return false;
   }
-  return writeDryRunCommunicationBestEffort(db, tenantId, input);
+  try {
+    const monthlyQuota = await resolveMonthlyQuota(tenantId, input.channel);
+    if (monthlyQuota === null) {
+      await db.query('RELEASE SAVEPOINT ' + savepoint);
+      return false;
+    }
+    const saved = await writeSimulationCommunication(db, tenantId, input, monthlyQuota);
+    await db.query('RELEASE SAVEPOINT ' + savepoint);
+    return saved;
+  } catch (error) {
+    await db.query('ROLLBACK TO SAVEPOINT ' + savepoint).catch(() => {});
+    await db.query('RELEASE SAVEPOINT ' + savepoint).catch(() => {});
+    console.warn('Optional communication simulation could not be persisted; the business operation was preserved.', error instanceof Error ? error.message : 'unknown error');
+    return false;
+  }
 }
+

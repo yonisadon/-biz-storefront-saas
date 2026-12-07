@@ -4,45 +4,53 @@ import { useCallback, useEffect, useState } from 'react';
 import { mcall } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
-type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; actual_units_used: number; remaining_units: number; preview_count: number; };
+type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; simulated_units_used: number; remaining_units: number; simulated_count: number; pending_count: number; blocked_count: number; };
 
 type SmsSettings = {
   appointment_confirmation: boolean;
   appointment_reminder: boolean;
   appointment_updated: boolean;
   appointment_cancelled: boolean;
+  waitlist_rejected: boolean;
 };
+
+// Reminders stay hidden until a real scheduling + delivery workflow exists.
+// Keep the API/schema field for compatibility, but do not expose an inactive control.
+const VISIBLE_SMS_EVENTS = ['appointment_confirmation', 'appointment_updated', 'appointment_cancelled', 'waitlist_rejected'] as const;
 
 const LABELS = {
   he: {
     title: 'הודעות SMS ללקוחות',
-    description: 'בחרו אילו הודעות תפעוליות יוכנו ללקוחות בעקבות פעילות ביומן. בשלב זה ההודעות נשמרות לתצוגה בלבד ולא נשלחות בפועל.',
+    description: 'בחרו אילו הודעות תפעוליות יוכנו ללקוחות בעקבות פעילות ביומן. כרגע כל הודעה עוברת סימולציה בלבד ואינה נשלחת ללקוח בפועל.',
     appointment_confirmation: 'אישור קביעת תור',
     appointment_reminder: 'תזכורת לתור',
-    appointment_updated: 'עדכון או שינוי תור',
+    appointment_updated: 'עדכון תור על ידי העסק',
     appointment_cancelled: 'ביטול תור',
+    waitlist_rejected: 'דחיית בקשה ברשימת המתנה',
     saved: 'ההגדרות נשמרו',
     failed: 'לא ניתן לשמור את ההגדרות',
     loadFailed: 'לא ניתן לטעון את הגדרות ה-SMS',
   },
   en: {
     title: 'Customer SMS messages',
-    description: 'Choose which operational appointment messages are prepared for customers. Messages are currently stored as previews only and are not sent.',
+    description: 'Choose which operational appointment messages are prepared for customers. Messages currently pass through simulation only and are not actually sent.',
     appointment_confirmation: 'Appointment confirmation',
     appointment_reminder: 'Appointment reminder',
-    appointment_updated: 'Appointment update or change',
+    appointment_updated: 'Business-initiated appointment update',
     appointment_cancelled: 'Appointment cancellation',
+    waitlist_rejected: 'Waitlist request rejection',
     saved: 'Settings saved',
     failed: 'Could not save settings',
     loadFailed: 'Could not load SMS settings',
   },
   ru: {
     title: 'SMS-сообщения клиентам',
-    description: 'Выберите, какие служебные сообщения о записи будут готовиться для клиентов. Сейчас сообщения сохраняются только как предварительный просмотр и не отправляются.',
+    description: 'Выберите, какие служебные сообщения о записи будут готовиться для клиентов. Сейчас сообщения проходят только симуляцию и фактически не отправляются.',
     appointment_confirmation: 'Подтверждение записи',
     appointment_reminder: 'Напоминание о записи',
-    appointment_updated: 'Изменение записи',
+    appointment_updated: 'Изменение записи со стороны бизнеса',
     appointment_cancelled: 'Отмена записи',
+    waitlist_rejected: 'Отклонение заявки из списка ожидания',
     saved: 'Настройки сохранены',
     failed: 'Не удалось сохранить настройки',
     loadFailed: 'Не удалось загрузить настройки SMS',
@@ -98,25 +106,26 @@ export default function SmsSettingsPanel({ token }: { token: string }) {
       </div>
       {usage && (
         <div className="rounded-xl border border-ink/10 bg-surface p-3">
-          <h3 className="text-sm font-bold">{language === 'he' ? 'שימוש ומכסת SMS החודשית' : language === 'ru' ? 'Месячный лимит и использование SMS' : 'Monthly SMS quota and usage'}</h3>
+          <h3 className="text-sm font-bold">{language === 'he' ? 'שימוש ומכסת יחידות SMS החודשית' : language === 'ru' ? 'Месячный лимит и использование SMS' : 'Monthly SMS quota and usage'}</h3>
           <p className="mt-1 text-xs text-ink/60">{usage.period_start.slice(0, 10)} – {usage.period_end.slice(0, 10)} (UTC)</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'מכסה חודשית' : language === 'ru' ? 'Месячный лимит' : 'Monthly quota'}</span><strong>{usage.monthly_quota.toLocaleString()}</strong></div>
-            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'נוצל בפועל' : language === 'ru' ? 'Использовано' : 'Actually used'}</span><strong>{usage.actual_units_used.toLocaleString()}</strong></div>
-            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יתרה' : language === 'ru' ? 'Остаток' : 'Remaining'}</span><strong>{usage.remaining_units.toLocaleString()}</strong></div>
-            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'תצוגות בלבד' : language === 'ru' ? 'Предпросмотры' : 'Previews only'}</span><strong>{usage.preview_count.toLocaleString()}</strong></div>
+            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יחידות במכסה החודשית' : language === 'ru' ? 'Месячный лимит' : 'Monthly quota'}</span><strong>{usage.monthly_quota.toLocaleString()}</strong></div>
+            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יחידות שנוצלו בסימולציה' : language === 'ru' ? 'В симуляции' : 'Simulated usage'}</span><strong>{usage.simulated_units_used.toLocaleString()}</strong></div>
+            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יתרת יחידות' : language === 'ru' ? 'Остаток' : 'Remaining'}</span><strong>{usage.remaining_units.toLocaleString()}</strong></div>
+            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'הודעות בסימולציה' : language === 'ru' ? 'Симулировано' : 'Simulated messages'}</span><strong>{usage.simulated_count.toLocaleString()}</strong></div>
+            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'נחסמו או נכשלו' : language === 'ru' ? 'Заблокировано или ошибка' : 'Blocked or failed'}</span><strong>{usage.blocked_count.toLocaleString()}</strong></div>
           </div>
           <p className="mt-2 text-xs leading-5 text-ink/60">
-            {language === 'he' ? 'תצוגות אינן נשלחות ואינן צורכות מהמכסה.' : language === 'ru' ? 'Предпросмотры не отправляются и не расходуют лимит.' : 'Previews are not sent and do not use the quota.'}
+            {language === 'he' ? 'יחידת סימולציה היא מקטע SMS מחושב לפי אורך וקידוד ההודעה. זו אינה הערכת מחיר של ספק. ההודעות אינן נשלחות ללקוח ואינן מחויבות.' : language === 'ru' ? 'Симуляции расходуют тестовый лимит, но не отправляются клиентам и не тарифицируются провайдером.' : 'Simulations consume the simulated quota, but are not sent to customers or billed by a provider.'}
           </p>
-          <p className="mt-1 text-xs text-ink/60">{language === 'he' ? 'ההודעות עדיין במצב Dry Run ואינן נשלחות לספק.' : language === 'ru' ? 'Сообщения пока находятся в режиме Dry Run и не отправляются провайдеру.' : 'Messages are still in Dry Run and are not sent to a provider.'}</p>
+          <p className="mt-1 text-xs text-ink/60">{language === 'he' ? (usage.pending_count ? 'הודעות שממתינות לעיבוד: ' + usage.pending_count : 'מצב סימולציה פעיל — אין חיבור לספק SMS.') : language === 'ru' ? (usage.pending_count ? 'Ожидают обработки: ' + usage.pending_count : 'Активен режим симуляции — SMS-провайдер не подключен.') : (usage.pending_count ? 'Messages waiting for processing: ' + usage.pending_count : 'Simulation mode is active — no SMS provider is connected.')}</p>
         </div>
       )}
       {!settings ? (
         <p role="status" className="text-sm text-ink/60">{message || '…'}</p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
-          {(Object.keys(t).filter((key) => key.startsWith('appointment_')) as (keyof SmsSettings)[]).map((field) => (
+          {VISIBLE_SMS_EVENTS.map((field) => (
             <label key={field} className="flex items-start gap-3 rounded-xl border border-ink/10 p-3">
               <input type="checkbox" checked={settings[field]} disabled={saving}
                 onChange={(event) => void update(field, event.target.checked)}

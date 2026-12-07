@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import pg from 'pg';
+import { claimCommunicationDispatchJobsWithClient } from '../src/communicationQueue';
+
+test('central communication queue claims fairly, leases jobs and recovers expired leases', async () => {
+  const connectionString = process.env.APP_DATABASE_URL;
+  if (!connectionString) throw new Error('APP_DATABASE_URL is required for communication queue integration tests');
+  const pool = new pg.Pool({ connectionString });
+  const tenantA = randomUUID();
+  const tenantB = randomUUID();
+  const tenantAJob1 = randomUUID();
+  const tenantAJob2 = randomUUID();
+  const tenantBJob1 = randomUUID();
+  const ids = [tenantA, tenantB];
+
+  try {
+    await pool.query(
+      `INSERT INTO public.businesses (id, slug, name)
+       VALUES ($1, $2, 'Communication Queue Integration A'),
+              ($3, $4, 'Communication Queue Integration B')`,
+      [tenantA, 'queue-a-' + tenantA.slice(0, 8), tenantB, 'queue-b-' + tenantB.slice(0, 8)],
+    );
+    await pool.query(
+      `UPDATE public.platform_communication_relay_state
+          SET last_tenant_id = NULL, last_dispatched_tenant_id = NULL
+        WHERE id = 1`,
+    );
+    await pool.query(
+      `INSERT INTO public.platform_communication_relay_wakeups (tenant_id, generation)
+       VALUES ($1, 1)`,
+      [tenantA],
+    );
+    await pool.query(
+      `INSERT INTO public.platform_communication_relay_wakeups (tenant_id, generation)
+       VALUES ($1, 1)
+       ON CONFLICT (tenant_id) DO UPDATE
+         SET generation = public.platform_communication_relay_wakeups.generation + 1`,
+      [tenantA],
+    );
+    const wakeupGeneration = await pool.query(
+      `SELECT generation FROM public.platform_communication_relay_wakeups WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    assert.equal(Number(wakeupGeneration.rows[0].generation), 2,
+      'a concurrent wakeup must increment the generation rather than disappear');
+    const staleWakeupDelete = await pool.query(
+      `DELETE FROM public.platform_communication_relay_wakeups
+        WHERE tenant_id = $1 AND generation = 1`,
+      [tenantA],
+    );
+    assert.equal(staleWakeupDelete.rowCount, 0,
+      'an older relay generation must not delete a newer wakeup');
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, priority)
+       VALUES
+         ($1, $3, 'sms', 'appointment_confirmation', 5),
+         ($1, $4, 'sms', 'appointment_updated', 10),
+         ($2, $5, 'whatsapp', 'appointment_cancelled', 20)`,
+      [tenantA, tenantB, tenantAJob1, tenantAJob2, tenantBJob1],
+    );
+
+    const client = await pool.connect();
+    try {
+      const firstBatch = await claimCommunicationDispatchJobsWithClient(client, 2, 'integration-worker-1', 30);
+      assert.equal(firstBatch.length, 2, 'a batch must claim one job from each eligible tenant');
+      assert.equal(new Set(firstBatch.map((job) => job.tenant_id)).size, 2,
+        'one busy tenant must not occupy the entire first batch');
+      assert.ok(firstBatch.every((job) => job.attempt_count === 1));
+      const firstIds = firstBatch.map((job) => job.communication_id);
+      assert.ok(firstIds.includes(tenantAJob1) || firstIds.includes(tenantAJob2));
+      assert.ok(firstIds.includes(tenantBJob1));
+
+      const secondBatch = await claimCommunicationDispatchJobsWithClient(client, 2, 'integration-worker-2', 30);
+      assert.equal(secondBatch.length, 0,
+        'a tenant with an unexpired processing lease must not receive another in-flight job');
+
+      const expiredId = firstBatch.find((job) => job.tenant_id === tenantA)!.id;
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET locked_until = now() - interval '1 second'
+          WHERE id = $1`,
+        [expiredId],
+      );
+      const recovered = await claimCommunicationDispatchJobsWithClient(client, 1, 'integration-worker-3', 30);
+      assert.equal(recovered.length, 1, 'expired processing lease must be reclaimable');
+      assert.equal(recovered[0].id, expiredId);
+      assert.equal(recovered[0].attempt_count, 2, 'lease recovery must increment the attempt counter');
+
+      const ownership = await pool.query(
+        `SELECT status, locked_by, attempt_count
+           FROM public.platform_communication_dispatch_queue
+          WHERE id = $1`,
+        [expiredId],
+      );
+      assert.equal(ownership.rows[0].status, 'processing');
+      assert.equal(ownership.rows[0].locked_by, 'integration-worker-3');
+      assert.equal(Number(ownership.rows[0].attempt_count), 2);
+
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'completed', locked_by = NULL, locked_until = NULL
+          WHERE id = $1`,
+        [expiredId],
+      );
+      const nextTenantABatch = await claimCommunicationDispatchJobsWithClient(client, 2, 'integration-worker-4', 30);
+      assert.equal(nextTenantABatch.length, 1,
+        'the next event for a tenant becomes claimable only after its active lease is completed');
+      assert.equal(nextTenantABatch[0].tenant_id, tenantA);
+      assert.equal(nextTenantABatch[0].communication_id, tenantAJob1 === firstBatch.find((job) => job.tenant_id === tenantA)!.communication_id ? tenantAJob2 : tenantAJob1);
+
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'failed', attempt_count = 5, last_error_code = 'ECONNRESET'
+          WHERE id = $1`,
+        [nextTenantABatch[0].id],
+      );
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'failed', attempt_count = 5, last_error_code = 'communication_blocked'
+          WHERE tenant_id = $1`,
+        [tenantB],
+      );
+      const adminRetry = await pool.query(
+        `WITH retryable AS (
+           SELECT id FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1 AND status = 'failed'
+              AND last_error_code = ANY($2::text[])
+            ORDER BY updated_at, created_at
+            LIMIT 100
+            FOR UPDATE SKIP LOCKED
+         )
+         UPDATE public.platform_communication_dispatch_queue q
+            SET status = 'pending', attempt_count = 0, available_at = now(),
+                locked_until = NULL, locked_by = NULL, last_error_code = NULL, updated_at = now()
+           FROM retryable r
+          WHERE q.id = r.id
+          RETURNING q.id`,
+        [tenantA, ['ECONNRESET', 'ETIMEDOUT', 'tenant_database_unavailable']],
+      );
+      assert.equal(adminRetry.rowCount, 1, 'admin retry may requeue known transient database failures');
+      const permanentFailure = await pool.query(
+        `SELECT status FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1`,
+        [tenantB],
+      );
+      assert.equal(permanentFailure.rows[0].status, 'failed',
+        'admin retry must not requeue permanent logical failures');
+    } finally {
+      client.release();
+    }
+  } finally {
+    await pool.query(
+      'DELETE FROM public.businesses WHERE id = ANY($1::uuid[])',
+      [ids],
+    );
+    const orphanWakeups = await pool.query(
+      'SELECT count(*)::int AS count FROM public.platform_communication_relay_wakeups WHERE tenant_id = ANY($1::uuid[])',
+      [ids],
+    );
+    assert.equal(Number(orphanWakeups.rows[0].count), 0,
+      'business deletion must cascade its targeted relay wakeup');
+    await pool.query(
+      `UPDATE public.platform_communication_relay_state
+          SET last_dispatched_tenant_id = NULL
+        WHERE id = 1`,
+    );
+    await pool.end();
+  }
+});
