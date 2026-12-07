@@ -14,6 +14,8 @@ const Env = z.object({
   BREVO_API_KEY: z.string().min(1).optional(),
   EMAIL_FROM: z.string().min(3).optional(),
   BREVO_WEBHOOK_TOKEN: z.string().min(32).optional(),
+  // Shared secret for the HTTP-only communication runner to trigger API-side work.
+  COMMUNICATION_RECOVERY_TOKEN: z.string().min(32).optional(),
   GOOGLE_OAUTH_CLIENT_ID: z.string().min(1).optional(),
   GOOGLE_OAUTH_CLIENT_SECRET: z.string().min(1).optional(),
   GOOGLE_OAUTH_REDIRECT_URI: z.string().url().optional(),

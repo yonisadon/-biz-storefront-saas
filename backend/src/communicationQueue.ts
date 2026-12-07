@@ -5,9 +5,6 @@ const RELAY_LOCK_NAMESPACE = 74123;
 const RELAY_LOCK_KEY = 93004;
 const TENANTS_PER_TICK = 50;
 const MESSAGES_PER_TENANT_PER_TICK = 25;
-// The relay is a recovery sweep, not the normal delivery path. Business routes
-// nudge it immediately after commit; a slower sweep recovers missed nudges.
-const RELAY_WAKEUP_INTERVAL_MS = 30 * 60_000;
 const RELAY_WAKEUP_BATCH_SIZE = 50;
 const RELAY_WAKEUP_LEASE_SECONDS = 180;
 const RELAY_WAKEUP_WORKER_ID = 'btime-relay-wakeup-' + process.pid + '-' + randomUUID();
@@ -244,20 +241,6 @@ export async function runCommunicationRelayWakeups(): Promise<CommunicationRelay
   } finally {
     communicationRelayWakeupsInFlight = false;
   }
-}
-
-export function startCommunicationRelayWakeupScheduler(): NodeJS.Timeout {
-  console.info('Communication targeted recovery scheduler enabled; central wakeup poll interval: 30 minutes;');
-  void runCommunicationRelayWakeups().catch((error) => {
-    console.error('Initial targeted communication recovery failed:', error instanceof Error ? error.message : 'unknown error');
-  });
-  const timer = setInterval(() => {
-    void runCommunicationRelayWakeups().catch((error) => {
-      console.error('Targeted communication recovery failed:', error instanceof Error ? error.message : 'unknown error');
-    });
-  }, RELAY_WAKEUP_INTERVAL_MS);
-  timer.unref();
-  return timer;
 }
 
 export type CommunicationDispatchJob = {
@@ -538,7 +521,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
 
 /**
  * Nudge the relay immediately after a business transaction commits. The
- * periodic scanner remains the recovery path if this best-effort nudge fails.
+ * targeted wakeup queue remains the recovery path if this best-effort nudge fails.
  */
 export async function dispatchCommunicationOutboxAfterCommit(tenantId: string): Promise<void> {
   try {
@@ -570,9 +553,6 @@ export async function dispatchCommunicationOutboxAfterCommit(tenantId: string): 
 
 const COMMUNICATION_WORKER_BATCH_SIZE = 10;
 const COMMUNICATION_WORKER_LEASE_SECONDS = 45;
-// Normal dispatch is nudged immediately after a successful relay. Poll slowly
-// while idle; the relay invokes the worker immediately when it recovers rows.
-const COMMUNICATION_WORKER_INTERVAL_MS = 2 * 60_000;
 const COMMUNICATION_WORKER_ID = 'btime-communication-' + process.pid + '-' + randomUUID();
 
 export function isRetryableCommunicationInfrastructureError(error: unknown): boolean {
@@ -763,16 +743,3 @@ export async function runCommunicationWorker(): Promise<CommunicationWorkerResul
   }
 }
 
-export function startCommunicationWorkerScheduler(): NodeJS.Timeout {
-  console.info('Communication simulation worker enabled; idle recovery poll interval: 2 minutes; max concurrent jobs per API process: 10.');
-  void runCommunicationWorker().catch((error) => {
-    console.error('Initial communication simulation worker run failed:', error instanceof Error ? error.message : 'unknown error');
-  });
-  const timer = setInterval(() => {
-    void runCommunicationWorker().catch((error) => {
-      console.error('Communication simulation worker run failed:', error instanceof Error ? error.message : 'unknown error');
-    });
-  }, COMMUNICATION_WORKER_INTERVAL_MS);
-  timer.unref();
-  return timer;
-}

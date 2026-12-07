@@ -15,8 +15,7 @@ import { googleCalendarCallbackRoutes } from './routes/googleCalendar';
 import { platformContentRoutes } from './routes/platformContent';
 import { brevoWebhookRoutes } from './routes/brevoWebhook';
 import { startMediaCleanupScheduler } from './mediaCleanup';
-import { startPushRecoveryScheduler } from './pushRecovery';
-import { startCommunicationRelayWakeupScheduler, startCommunicationWorkerScheduler } from './communicationQueue';
+import { communicationRecoveryRoutes } from './routes/communicationRecovery';
 
 // Management tokens are secrets: keep them out of logs
 const redactUrl = (url: string) => url
@@ -75,6 +74,7 @@ export async function buildServer() {
   });
   await app.register(cors, { origin: env.CORS_ORIGINS ? env.CORS_ORIGINS.split(',') : false });
   await app.register(rateLimit, { max: 120, timeWindow: '1 minute' });
+  await app.register(communicationRecoveryRoutes, { prefix: '/internal/communication' });
 
   // <-- הוספת 2 השורות האלו מיד אחרי rateLimit:
   await app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 5 } });
@@ -103,9 +103,8 @@ if (require.main === module) {
       await app.listen({ port: env.PORT, host: '0.0.0.0' });
       // Runs inside the API process so local media cleanup uses the API's mounted volume.
       startMediaCleanupScheduler();
-      startPushRecoveryScheduler();
-      startCommunicationRelayWakeupScheduler();
-      startCommunicationWorkerScheduler();
+      // Communication recovery is triggered by the separate HTTP-only runner.
+      // Push recovery remains event-driven; its 24-hour full-tenant scan is disabled.
     })
     .catch((err) => { console.error(err); process.exit(1); });
 }
