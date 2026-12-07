@@ -10,7 +10,7 @@ const MESSAGES_PER_TENANT_PER_TICK = 25;
 const RELAY_INTERVAL_MS = 30 * 60_000;
 const RELAY_WAKEUP_INTERVAL_MS = 60_000;
 const RELAY_WAKEUP_BATCH_SIZE = 50;
-const RELAY_WAKEUP_LEASE_SECONDS = 60;
+const RELAY_WAKEUP_LEASE_SECONDS = 180;
 const RELAY_WAKEUP_WORKER_ID = 'btime-relay-wakeup-' + process.pid + '-' + randomUUID();
 
 type PendingCommunication = {
