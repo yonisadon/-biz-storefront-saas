@@ -1,6 +1,6 @@
 @import url("https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@500;600;700;800&display=swap");
 
-.btime-marketing { --ink:#202b3d; --muted:#667386; --blue:#3159c9; color:var(--ink); background:#fff; font-family:"Heebo",Arial,sans-serif; overflow:hidden; }
+.btime-marketing { --ink:#202b3d; --muted:#667386; --blue:#3456d1; color:var(--ink); background:#fff; font-family:"Heebo",Arial,sans-serif; overflow:hidden; }
 .btime-marketing * { box-sizing:border-box; }
 .btime-marketing a:focus-visible,.btime-marketing button:focus-visible { outline:3px solid #d28a23; outline-offset:3px; }
 .bm-header { border-bottom:1px solid #f0f1f4; background:#fff; }
