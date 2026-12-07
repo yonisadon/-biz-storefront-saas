@@ -5,7 +5,9 @@ const RELAY_LOCK_NAMESPACE = 74123;
 const RELAY_LOCK_KEY = 93004;
 const TENANTS_PER_TICK = 50;
 const MESSAGES_PER_TENANT_PER_TICK = 25;
-const RELAY_INTERVAL_MS = 15_000;
+// The relay is a recovery sweep, not the normal delivery path. Business routes
+// nudge it immediately after commit; a slower sweep recovers missed nudges.
+const RELAY_INTERVAL_MS = 5 * 60_000;
 
 type PendingCommunication = {
   id: string;
@@ -335,6 +337,12 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       }
     }
 
+    if (messagesRelayed > 0) {
+      void runCommunicationWorker().catch((error) => {
+        console.warn('Communication worker nudge after recovery relay failed; scheduled worker will recover.', error instanceof Error ? error.message : 'unknown error');
+      });
+    }
+
     if (tenantsChecked) {
       console.info(
         'Communication outbox relay checked ' + tenantsChecked +
@@ -372,7 +380,9 @@ export async function dispatchCommunicationOutboxAfterCommit(tenantId: string): 
 
 const COMMUNICATION_WORKER_BATCH_SIZE = 10;
 const COMMUNICATION_WORKER_LEASE_SECONDS = 45;
-const COMMUNICATION_WORKER_INTERVAL_MS = 5_000;
+// Normal dispatch is nudged immediately after a successful relay. Poll slowly
+// while idle; the relay invokes the worker immediately when it recovers rows.
+const COMMUNICATION_WORKER_INTERVAL_MS = 60_000;
 const COMMUNICATION_WORKER_ID = 'btime-communication-' + process.pid + '-' + randomUUID();
 
 export function isRetryableCommunicationInfrastructureError(error: unknown): boolean {
@@ -564,7 +574,7 @@ export async function runCommunicationWorker(): Promise<CommunicationWorkerResul
 }
 
 export function startCommunicationWorkerScheduler(): NodeJS.Timeout {
-  console.info('Communication simulation worker enabled; interval: 5 seconds; max concurrent jobs per API process: 10.');
+  console.info('Communication simulation worker enabled; idle recovery poll interval: 60 seconds; max concurrent jobs per API process: 10.');
   void runCommunicationWorker().catch((error) => {
     console.error('Initial communication simulation worker run failed:', error instanceof Error ? error.message : 'unknown error');
   });
@@ -578,7 +588,7 @@ export function startCommunicationWorkerScheduler(): NodeJS.Timeout {
 }
 
 export function startCommunicationRelayScheduler(): NodeJS.Timeout {
-  console.info('Communication outbox relay scheduler enabled; interval: 15 seconds.');
+  console.info('Communication outbox relay recovery sweep enabled; interval: 5 minutes. Immediate post-commit relay nudges remain enabled.');
   void runCommunicationRelay().catch((error) => {
     console.error('Initial communication outbox relay run failed:', error instanceof Error ? error.message : 'unknown error');
   });
