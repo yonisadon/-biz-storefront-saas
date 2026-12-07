@@ -32,7 +32,7 @@ This work is simulation-only until separately approved:
 | SMS content | Hebrew / English / Russian templates and GSM-7 / UCS-2 segment calculation in `smsTemplates.ts` | Exists |
 | WhatsApp content | `buildAppointmentWhatsApp` reuses localized event copy without SMS segment metrics | Preview helper only; no production call sites found |
 | Customer appointment link | Separate hashed customer access token; cancellation/revocation lifecycle exists | Exists; independent of SMS |
-| Seller channel preferences | `customer_communication_preferences` with one selected channel per event and enabled flag | Active, RLS/FORCE RLS; old `customer_sms_settings` table was migrated and dropped in tenant migration 035 |
+| Seller channel preferences | `customer_communication_preferences` with one selected channel per event and enabled flag | Active, RLS/FORCE RLS; this is the sole active event-preference table |
 | Platform channel entitlement | Central `platform_channel_entitlements` supports push / SMS / WhatsApp | Exists |
 | Plan quotas | Central `platform_communication_plan_limits` supports standard/plus × SMS/WhatsApp | Exists |
 | Per-business allowance ledger | Central append-only `platform_business_communication_allowances`; admin can add/subtract units | Exists |
@@ -55,28 +55,26 @@ Customer self-cancellation and customer self-rescheduling do not send SMS: the c
 
 The route-level writer is called inside the Tenant DB transaction. It reserves simulated quota atomically inside a savepoint, so a communication-record/quota failure does not fail the appointment action. After commit, the route nudges the relay immediately; the periodic relay remains the recovery path. This business-operation independence must remain.
 
-### 2.3 Historical Dry Run vs current simulation
+### 2.3 Current provider-free processing path
 
-Before this implementation branch, `writeDryRunCommunication` wrote preview rows with status `dry_run`; those rows did not consume quota and did not enter a delivery queue.
-
-That legacy writer has been removed. The current flow is:
+The current system has one active communication path. It is not a direct-send or preview path:
 - Check central business entitlement, subscription accessibility, plan limit and add-on adjustments.
 - Check the seller's selected channel preference in the tenant DB.
-- Validate the Israeli recipient number and measure GSM-7/UCS-2 segment usage. Multi-segment messages are allowed when sufficient quota exists; measured segments are simulation units, not a provider price quote.
+- Validate the Israeli recipient number and measure GSM-7/UCS-2 segment usage. Multi-segment messages are allowed when sufficient quota exists; measured segments are internal processing units, not a provider price quote.
 - Insert a tenant outbox row with `status='pending_dispatch'`, `delivery_mode='simulation'` and a deterministic event idempotency key.
-- Atomically reserve simulated quota in `communication_quota_counters`; if the reservation loses a concurrency race, the tentative outbox row is removed.
+- Atomically reserve internal processing quota in `communication_quota_counters`; if the reservation loses a concurrency race, the tentative outbox row is removed.
 - Relay only tenant/message references to the central Registry queue.
-- A provider-free worker marks success as `simulated_sent`. It never decrypts phone/body and never calls a provider.
-- If entitlement or seller preference changes before simulation, the message is blocked and its reserved simulated units are refunded atomically.
-- Provider billed/reserved counters remain separate and zero.
+- The provider-free Worker processes the event and records `simulated_sent`. It does not call an SMS/WhatsApp provider.
+- If entitlement or seller preference changes before processing, the message is blocked and reserved internal units are refunded atomically.
+- Provider-reserved and provider-billed counters remain separate from internal processing usage.
 
-Legacy `dry_run` preview rows remain readable and are shown separately; new writes no longer create them.
+This is the only active path before provider integration. No synchronous provider send is performed by business Routes.
 
-## 2.8 Legacy direct-send audit
+## 2.8 Delivery-path boundary
 
-The current branch contains no SMS provider client, provider credentials, direct SMS API call, or Route-level synchronous send. Appointment, waitlist-scheduling and waitlist-rejection routes write an authorized event to the tenant Outbox inside the business transaction. After commit they may issue an immediate Relay nudge; this only registers the tenant/message reference in the central queue and wakes the simulation Worker. The Worker records `simulated_sent`; it does not contact an SMS/WhatsApp provider. The periodic Relay/Worker schedules are recovery. Keep this distinction explicit: immediate queue dispatch is allowed; direct provider delivery from a business Route is prohibited.
+The current branch contains no SMS provider client, provider credentials or direct SMS API call. Appointment, waitlist-scheduling and waitlist-rejection Routes create an authorized event in the tenant Outbox inside the business transaction. After commit, Relay registers the tenant/message reference in the central queue and wakes the provider-free Worker. The Worker processes the event internally; it does not contact an SMS/WhatsApp provider. Periodic Relay/Worker schedules provide recovery.
 
-The obsolete SMS-only `writeDryRunCommunication` writer and compatibility delivery wrapper have been removed from new writes. The legacy `sms_preview` response field has also been removed from customer booking responses; the customer receives only the appointment management link, while SMS content stays in the communication ledger. Historical `dry_run` records may remain readable for audit, but must never be newly created, queued, or mistaken for sent messages.
+Business Routes must never call a provider synchronously. Immediate post-commit queue dispatch is allowed; direct provider delivery from a business Route is not. Customer booking responses expose the independent appointment management link, not internal message content.
 
 ### 2.4 WhatsApp status
 
@@ -340,7 +338,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 
 ### 6.4 Status and quota semantics
 
-- Legacy `dry_run` / `preview`: historical content previews only; no quota consumption.
+- Current event processing uses the provider-free Worker path and internal processing quota; it does not represent provider delivery or provider billing.
 - `pending_dispatch`: authorized simulation event waiting for central processing.
 - `simulated_sent`: provider-free simulation completed; this is not a real customer delivery.
 - `blocked`: event was no longer eligible before simulation; its reserved simulated units are refunded.
@@ -371,7 +369,7 @@ Implemented: `writeAuthorizedCommunicationBestEffort` is the channel-neutral aut
 - Phase 1 hides the inactive reminder switch; Web lint/build passed.
 - Phase 2 includes tenant migration `tenant-034`, channel-neutral preferences, event constraint correction, RLS postflight and integration tests.
 - Phase 3 includes Registry migration `016`, bounded round-robin relay, central fair claims, leases, active simulation worker and recovery primitives.
-- Phase 4 adds tenant migration `tenant-035`, atomic simulation quota, cross-channel event idempotency, simulation success and no-provider worker handling. The legacy `customer_sms_settings` table and its provisioning/API sync code were removed after preferences migrated to the generic table.
+- Phase 4 adds tenant migration `tenant-035`, atomic processing quota, cross-channel event idempotency and provider-free Worker handling. The generic communication preferences table is the sole active event-preference store.
 - Phase 5 updates Seller and Super Admin usage reporting, central queue health, normalized failure codes and audited retry of transient DB failures.
 - PostgreSQL integration verifies central queue fairness/lease recovery, one active job per tenant, transient-only admin requeue, cross-channel idempotency, atomic quota concurrency, full authorization → tenant outbox → central relay → simulation worker flow, and quota refund when a queued event is blocked.
 - Appointment routes now nudge the relay immediately after commit; the periodic relay remains the recovery path.
