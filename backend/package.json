@@ -4,9 +4,9 @@
   "scripts": {
     "dev": "tsx watch --env-file=.env src/server.ts",
     "build": "tsc",
-    "start": "node dist/server.js",
-    "start:communication-runner": "node dist/communicationRunner.js",
-    "start:crm-communication-runner": "node dist/crmCommunicationRunner.js",
+    "start": "node dist/src/server.js",
+    "start:communication-runner": "node dist/src/communicationRunner.js",
+    "start:crm-communication-runner": "node dist/src/crmCommunicationRunner.js",
     "issue-token": "tsx --env-file=.env scripts/issue-token.ts",
     "migrate-tenants": "tsx --env-file=.env scripts/migrate-tenants-to-databases.ts",
     "grant-lead-delete": "tsx --env-file=.env scripts/grant-lead-delete.ts",
