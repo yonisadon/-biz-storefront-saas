@@ -16,7 +16,7 @@ import { platformContentRoutes } from './routes/platformContent';
 import { brevoWebhookRoutes } from './routes/brevoWebhook';
 import { startMediaCleanupScheduler } from './mediaCleanup';
 import { startPushRecoveryScheduler } from './pushRecovery';
-import { startCommunicationRelayScheduler, startCommunicationRelayWakeupScheduler, startCommunicationWorkerScheduler } from './communicationQueue';
+import { startCommunicationRelayWakeupScheduler, startCommunicationWorkerScheduler } from './communicationQueue';
 
 // Management tokens are secrets: keep them out of logs
 const redactUrl = (url: string) => url
@@ -104,7 +104,6 @@ if (require.main === module) {
       // Runs inside the API process so local media cleanup uses the API's mounted volume.
       startMediaCleanupScheduler();
       startPushRecoveryScheduler();
-      startCommunicationRelayScheduler();
       startCommunicationRelayWakeupScheduler();
       startCommunicationWorkerScheduler();
     })
