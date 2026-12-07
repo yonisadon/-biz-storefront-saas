@@ -28,6 +28,31 @@ test('central communication queue claims fairly, leases jobs and recovers expire
         WHERE id = 1`,
     );
     await pool.query(
+      `INSERT INTO public.platform_communication_relay_wakeups (tenant_id, generation)
+       VALUES ($1, 1)`,
+      [tenantA],
+    );
+    await pool.query(
+      `INSERT INTO public.platform_communication_relay_wakeups (tenant_id, generation)
+       VALUES ($1, 1)
+       ON CONFLICT (tenant_id) DO UPDATE
+         SET generation = public.platform_communication_relay_wakeups.generation + 1`,
+      [tenantA],
+    );
+    const wakeupGeneration = await pool.query(
+      `SELECT generation FROM public.platform_communication_relay_wakeups WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    assert.equal(Number(wakeupGeneration.rows[0].generation), 2,
+      'a concurrent wakeup must increment the generation rather than disappear');
+    const staleWakeupDelete = await pool.query(
+      `DELETE FROM public.platform_communication_relay_wakeups
+        WHERE tenant_id = $1 AND generation = 1`,
+      [tenantA],
+    );
+    assert.equal(staleWakeupDelete.rowCount, 0,
+      'an older relay generation must not delete a newer wakeup');
+    await pool.query(
       `INSERT INTO public.platform_communication_dispatch_queue
          (tenant_id, communication_id, channel, event_type, priority)
        VALUES
@@ -131,6 +156,12 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       'DELETE FROM public.businesses WHERE id = ANY($1::uuid[])',
       [ids],
     );
+    const orphanWakeups = await pool.query(
+      'SELECT count(*)::int AS count FROM public.platform_communication_relay_wakeups WHERE tenant_id = ANY($1::uuid[])',
+      [ids],
+    );
+    assert.equal(Number(orphanWakeups.rows[0].count), 0,
+      'business deletion must cascade its targeted relay wakeup');
     await pool.query(
       `UPDATE public.platform_communication_relay_state
           SET last_dispatched_tenant_id = NULL
