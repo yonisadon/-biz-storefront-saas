@@ -426,8 +426,8 @@ test('platform account lifecycle and independent marketing consents', async () =
 
         const businessUpdateEvent = await tenantDb.query(
           `INSERT INTO public.communication_outbox
-             (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status)
-           VALUES ($1, 'appointment_updated_by_business', 'sms', 'he', 'seller changed appointment', 'GSM-7', 1, true, 'dry_run')
+             (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status, delivery_mode, quota_units)
+           VALUES ($1, 'appointment_updated_by_business', 'sms', 'he', 'seller changed appointment', 'GSM-7', 1, true, 'expired', 'simulation', 1)
            RETURNING event_type`,
           [provisioned.id],
         );
@@ -711,16 +711,16 @@ test('platform account lifecycle and independent marketing consents', async () =
           "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
         );
         assert.equal(channelColumns.rowCount, 1, 'the common outbox must distinguish SMS and WhatsApp channels');
-        const dryRunChannels = await tenantDb.query(
+        const historicalChannelRows = await tenantDb.query(
           `INSERT INTO public.communication_outbox
-             (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status)
+             (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status, delivery_mode, quota_units)
            VALUES
-             ($1, 'appointment_confirmation', 'sms', 'he', 'encrypted-sms-preview', 'UCS-2', 1, true, 'dry_run'),
-             ($1, 'appointment_confirmation', 'whatsapp', 'he', 'encrypted-whatsapp-preview', NULL, NULL, NULL, 'dry_run')
+             ($1, 'appointment_confirmation', 'sms', 'he', 'historical-sms-row', 'UCS-2', 1, true, 'expired', 'simulation', 1),
+             ($1, 'appointment_confirmation', 'whatsapp', 'he', 'historical-whatsapp-row', NULL, NULL, NULL, 'expired', 'simulation', 1)
            RETURNING channel`,
           [provisioned.id],
         );
-        assert.deepEqual(dryRunChannels.rows.map((row) => row.channel).sort(), ['sms', 'whatsapp'],
+        assert.deepEqual(historicalChannelRows.rows.map((row) => row.channel).sort(), ['sms', 'whatsapp'],
           'SMS and WhatsApp must share one ledger while keeping channel-specific length metadata');
         const customerCancelledLead = await tenantDb.query(
           `INSERT INTO public.leads (tenant_id, submission_channel, status)
