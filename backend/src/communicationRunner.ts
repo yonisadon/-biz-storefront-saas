@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 const RunnerEnvironment = z.object({
-  COMMUNICATION_API_URL: z.string().url(),
+  COMMUNICATION_API_URL: z.string().url().refine((value) => new URL(value).protocol === 'https:', 'COMMUNICATION_API_URL must use HTTPS'),
   COMMUNICATION_RECOVERY_TOKEN: z.string().min(32),
   COMMUNICATION_WORKER_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(120_000),
   COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(1_800_000),
@@ -42,7 +42,7 @@ type TaskRequestResult = {
 };
 
 const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
-const RETRY_DELAYS_MS = [1_000, 3_000];
+const RETRY_DELAYS_MS = [1_000, 3_000, 7_000, 15_000];
 
 export async function requestCommunicationTask(
   task: CommunicationRunnerTask,
@@ -50,6 +50,7 @@ export async function requestCommunicationTask(
   dependencies: {
     fetcher?: Fetcher;
     sleep?: (ms: number) => Promise<void>;
+    logger?: RunnerLogger;
   } = {},
 ): Promise<TaskRequestResult> {
   const fetcher = dependencies.fetcher ?? fetch;
@@ -60,7 +61,8 @@ export async function requestCommunicationTask(
   let lastPayload: unknown;
   let lastError = 'request_failed';
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    dependencies.logger?.info('Communication runner ' + task + ' HTTP attempt ' + attempt + '/5.');
     try {
       const response = await fetcher(url, {
         method: 'POST',
@@ -81,18 +83,20 @@ export async function requestCommunicationTask(
       }
 
       lastError = 'api_task_failed';
+      dependencies.logger?.warn('Communication runner ' + task + ' received HTTP ' + response.status + ' on attempt ' + attempt + '.');
       if (!RETRYABLE_HTTP_STATUSES.has(response.status) && !response.ok) {
         return { ok: false, attempts: attempt, status: response.status, payload: lastPayload, error: lastError };
       }
     } catch (error) {
       lastError = error instanceof Error ? error.name : 'network_error';
       lastStatus = null;
+      dependencies.logger?.warn('Communication runner ' + task + ' request attempt ' + attempt + ' failed: ' + lastError + '.');
     }
 
-    if (attempt < 3) await sleep(RETRY_DELAYS_MS[attempt - 1]);
+    if (attempt < 5) await sleep(RETRY_DELAYS_MS[attempt - 1]);
   }
 
-  return { ok: false, attempts: 3, status: lastStatus, payload: lastPayload, error: lastError };
+  return { ok: false, attempts: 5, status: lastStatus, payload: lastPayload, error: lastError };
 }
 
 export function startCommunicationRunner(
@@ -125,6 +129,7 @@ export function startCommunicationRunner(
       const result = await requestCommunicationTask(task, config, {
         fetcher: dependencies.fetcher,
         sleep: dependencies.sleep,
+        logger,
       });
       if (result.ok) {
         logger.info('Communication runner ' + task + ' completed after ' + result.attempts +

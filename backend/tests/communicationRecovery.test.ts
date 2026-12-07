@@ -166,9 +166,26 @@ test('runner configures the two independent intervals without an immediate wakeu
 
   assert.deepEqual(scheduled.map((entry) => entry.interval), [120_000, 1_800_000]);
   assert.equal(calls.length, 0, 'the runner must wait for the first interval before waking the API');
-  const workerResult = await runner.trigger('worker');
-  assert.equal(workerResult?.ok, true);
-  assert.equal(calls.length, 1);
+  scheduled[0].callback();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 1, 'the worker interval callback must send an API request');
+  assert.equal(calls[0], 'https://btime-api.example/internal/communication/worker');
   runner.stop();
   assert.equal(cleared.length, 2);
+});
+
+test('runner retries transient gateway failures for up to five HTTP attempts', async () => {
+  let calls = 0;
+  const slept: number[] = [];
+  const result = await requestCommunicationTask('worker', config, {
+    fetcher: async () => {
+      calls++;
+      return new Response('gateway unavailable', { status: 502 });
+    },
+    sleep: async (ms) => { slept.push(ms); },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.attempts, 5);
+  assert.equal(calls, 5);
+  assert.deepEqual(slept, [1_000, 3_000, 7_000, 15_000]);
 });
