@@ -14,8 +14,9 @@ The Runner does **not** connect to PostgreSQL, Registry, or tenant databases. It
 4. The API authenticates the shared secret and awaits the existing function:
    - `POST /internal/communication/worker` calls `runCommunicationWorker()`.
    - `POST /internal/communication/relay-wakeups` calls `runCommunicationRelayWakeups()`.
-5. The API returns the actual function result and start/finish timestamps.
-6. The Runner logs the response. It retries transient network/gateway/server failures and never treats a failed request as successful.
+5. If Relay moved messages into the central queue, it awaits the shared Worker promise before returning. Concurrent calls to the same in-process task share the active promise rather than returning early while work is still running.
+6. The API returns the actual function result and start/finish timestamps.
+7. The Runner logs the response. It retries transient network/gateway/server failures and never treats a failed request as successful.
 
 The HTTP response is sent only after the function has returned or thrown. A health-check request alone is not used as a substitute for task execution.
 
@@ -60,7 +61,7 @@ Do not put database credentials, tenant database URLs, or provider SMS credentia
 - Other non-success HTTP responses (for example 401/404) are not retried; they indicate configuration or authorization problems.
 - The request timeout defaults to 60 seconds.
 - The Runner prevents overlapping requests for the same task within its process. Worker and Relay can run independently.
-- API-side in-flight guards prevent overlapping calls within one API process. Existing database claims, `FOR UPDATE SKIP LOCKED`, leases, generation checks, and idempotent inserts provide the cross-process protections.
+- API-side in-flight promise coalescing makes concurrent calls to the same task await the same execution. Existing database claims, `FOR UPDATE SKIP LOCKED`, leases, generation checks, and idempotent inserts provide the cross-process protections.
 - A task response with `ok: true` means the API function completed. Its returned counters must still be inspected: a completed run can report blocked/failed work or tenant-level failures.
 
 ## Logging and verification
