@@ -2,9 +2,13 @@
 
 ## Purpose
 
-This service is a lightweight, always-running scheduler whose only responsibility is to wake the BTime API and ask it to execute the existing communication recovery functions.
+The communication wake-up scheduler runs inside the **existing Railway service `crm-retention-cleanup`**. No additional Railway service is created.
 
-The Runner does **not** connect to PostgreSQL, Registry, or tenant databases. It does not read or modify Outbox rows, claim jobs, send SMS, or implement Relay/Worker logic. All business processing remains in the API and the shared modules under `src/communicationQueue.ts`.
+That existing service becomes a continuously running process with two responsibilities:
+- its communication scheduler sends authenticated HTTPS requests to wake the API and ask it to execute the existing communication recovery functions;
+- it launches the existing `cleanup-expired-crm` script at the same two UTC schedule points used by the current Railway Cron job. The cleanup script retains its existing local-hour guard, Registry/Tenant DB connection retries, preflight, advisory lock, and deletion logic.
+
+The communication scheduler itself does **not** connect to PostgreSQL, Registry, or tenant databases. It does not read or modify Outbox rows, claim jobs, send SMS, or implement Relay/Worker logic. Communication processing remains in the API and the shared modules under `src/communicationQueue.ts`. CRM cleanup continues to use its existing database access in its child process.
 
 ## Runtime flow
 
@@ -88,22 +92,24 @@ Controlled wake-up verification should be performed in a non-production or expli
 
 The current Worker is still in simulation mode. These checks do not send real SMS and do not replace provider integration tests.
 
-## Railway service configuration
+## Railway service configuration — reuse the existing CRM service
 
-Create a separate Railway service from the same repository:
+Do **not** create `btime-communication-runner` or any other additional service.
 
-- Service role/name: `btime-communication-runner`.
-- Repository: `yonisadon/-biz-storefront-saas`.
-- Root directory: `/backend`.
-- Build command: `npm run build`.
-- Start command: `npm run start:communication-runner`.
-- Run as an always-on service; do not configure a Cron schedule.
-- Keep service sleeping disabled / continuous execution enabled.
-- No volume is required.
-- No database reference or database environment variable is required.
-- Set the Runner environment variables above, and set the matching `COMMUNICATION_RECOVERY_TOKEN` on the API service.
+Update the existing Railway service `crm-retention-cleanup`:
+- Keep repository `yonisadon/-biz-storefront-saas` and root directory `/backend`.
+- Build command remains `npm run build`.
+- Start command becomes `npm run start:crm-communication-runner`.
+- Change restart policy to `ALWAYS`.
+- Disable Railway sleep for this service.
+- Remove its Railway Cron schedule because the combined process now owns the same cleanup schedule internally.
+- Keep its existing `APP_DATABASE_URL` and other CRM cleanup configuration unchanged.
+- Add the communication Runner environment variables above to this same service.
+- Set the matching `COMMUNICATION_RECOVERY_TOKEN` on the API service.
 
-The service must remain running for its in-process timers to fire. Railway configuration, secrets, and deployments are separate operational steps and are not changed by this code alone.
+The combined process schedules CRM cleanup at 22:00 and 23:00 UTC, matching the existing Railway Cron expression `0 22,23 * * *`. The cleanup script's existing local-hour guard remains authoritative across Israel daylight-saving changes.
+
+The service must remain running for its communication timers and CRM cleanup schedule to fire. Railway configuration, secrets, and deployments are separate operational steps and are not changed by this code alone.
 
 ## Related behavior intentionally unchanged
 
@@ -118,4 +124,5 @@ The service must remain running for its in-process timers to fire. Railway confi
 - Implemented on branch `feat/sms-provider-ready-simulation`.
 - Backend build and automated test workflow passed on commit `1d32c7692d6829f6615205b36674d5a66026d5f6`. The Registry/provisioning and communication queue lease integration workflow passed on code commit `aa069c936f716d42880088c334e90091402ee219`.
 - A separate Railway wake-from-sleep test has not yet been performed.
-- No Railway variables, services, deployments, database migrations, or production data were changed as part of this implementation.
+- The communication wake-up scheduler is now hosted in the existing `crm-retention-cleanup` service; its original CRM cleanup task and UTC schedule are preserved by `src/crmCommunicationRunner.ts`.
+- No additional Railway service is required. The combined service configuration has not yet been applied or deployed; no production database migration or data change is part of this runner change.
