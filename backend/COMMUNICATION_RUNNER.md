@@ -1,0 +1,120 @@
+# BTime Communication Runner
+
+## Purpose
+
+This service is a lightweight, always-running scheduler whose only responsibility is to wake the BTime API and ask it to execute the existing communication recovery functions.
+
+The Runner does **not** connect to PostgreSQL, Registry, or tenant databases. It does not read or modify Outbox rows, claim jobs, send SMS, or implement Relay/Worker logic. All business processing remains in the API and the shared modules under `src/communicationQueue.ts`.
+
+## Runtime flow
+
+1. A Runner timer becomes due.
+2. The Runner sends an authenticated HTTPS `POST` request to the API.
+3. Railway can wake the sleeping API to handle the incoming request.
+4. The API authenticates the shared secret and awaits the existing function:
+   - `POST /internal/communication/worker` calls `runCommunicationWorker()`.
+   - `POST /internal/communication/relay-wakeups` calls `runCommunicationRelayWakeups()`.
+5. The API returns the actual function result and start/finish timestamps.
+6. The Runner logs the response. It retries transient network/gateway/server failures and never treats a failed request as successful.
+
+The HTTP response is sent only after the function has returned or thrown. A health-check request alone is not used as a substitute for task execution.
+
+## Schedules
+
+| Task | Default interval | API function |
+|---|---:|---|
+| Communication Worker | 120,000 ms (2 minutes) | `runCommunicationWorker()` |
+| Targeted Relay Wakeups | 1,800,000 ms (30 minutes) | `runCommunicationRelayWakeups()` |
+
+The first execution is delayed until the first configured interval; startup does not immediately wake the API. Worker and Relay have independent timers and independent overlap guards.
+
+The intervals can be overridden for controlled testing. Use a longer interval than the observed Railway idle/sleep window when the test must prove that the API was asleep before the request arrived. A 5-minute Relay test interval is useful for faster repetition only if the API has had enough time to sleep first.
+
+**Cost/availability trade-off:** a 2-minute Worker interval will send frequent requests to the API and may keep it awake between runs, depending on Railway's sleep behavior. Increasing the interval reduces wakeups but also increases the maximum wait for scheduled recovery. The agreed production default remains 2 minutes / 30 minutes until explicitly changed.
+
+## Environment variables
+
+### Runner service
+
+| Variable | Required | Default | Description |
+|---|---|---:|---|
+| `COMMUNICATION_API_URL` | Yes | — | Public HTTPS base URL of the BTime API service, without an endpoint path. HTTPS is enforced. |
+| `COMMUNICATION_RECOVERY_TOKEN` | Yes | — | Random secret of at least 32 characters. Must match the API service value exactly. |
+| `COMMUNICATION_WORKER_INTERVAL_MS` | No | `120000` | Worker interval in milliseconds. Minimum 60,000; maximum 86,400,000. |
+| `COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS` | No | `1800000` | Targeted Relay Wakeup interval in milliseconds. Minimum 60,000; maximum 86,400,000. |
+| `COMMUNICATION_RUNNER_REQUEST_TIMEOUT_MS` | No | `60000` | Per-request timeout in milliseconds. Allowed range: 5,000–120,000. |
+
+### API service
+
+| Variable | Required | Description |
+|---|---|---|
+| `COMMUNICATION_RECOVERY_TOKEN` | For Runner activation | The same random secret configured on the Runner. If absent, the internal routes return 404 and cannot be triggered. |
+
+Do not put database credentials, tenant database URLs, or provider SMS credentials in the Runner. It needs only the API URL and the shared recovery token.
+
+## Retry and overlap behavior
+
+- Each task request allows up to 5 HTTP attempts.
+- Retry delays between attempts are 1, 3, 7, and 15 seconds.
+- Network errors, timeouts, and HTTP 408/425/429/500/502/503/504 are retried.
+- Other non-success HTTP responses (for example 401/404) are not retried; they indicate configuration or authorization problems.
+- The request timeout defaults to 60 seconds.
+- The Runner prevents overlapping requests for the same task within its process. Worker and Relay can run independently.
+- API-side in-flight guards prevent overlapping calls within one API process. Existing database claims, `FOR UPDATE SKIP LOCKED`, leases, generation checks, and idempotent inserts provide the cross-process protections.
+- A task response with `ok: true` means the API function completed. Its returned counters must still be inspected: a completed run can report blocked/failed work or tenant-level failures.
+
+## Logging and verification
+
+Runner logs include:
+- service startup and both configured intervals;
+- task name and each HTTP attempt;
+- response status or network failure;
+- final API result, including Worker/Relay counters;
+- skipped overlapping triggers and final failures.
+
+API logs include an internal-task start and finish record, timestamps, task name, and result counters. The shared token is never logged.
+
+Controlled wake-up verification should be performed in a non-production or explicitly approved environment:
+
+1. Configure a temporary interval long enough for the API to become asleep.
+2. Confirm the API deployment is sleeping in Railway.
+3. Wait for the Runner timer to fire.
+4. Confirm the API wakes and receives the authenticated internal POST.
+5. Confirm the API log records task start and finish, and the Runner log records the returned result.
+6. Repeat independently for Worker and Relay Wakeups.
+7. Test immediate post-commit execution at the same time as a scheduled trigger, and verify multiple-tenant queue fairness and lease behavior.
+8. Restore the agreed 2-minute / 30-minute intervals after testing.
+
+The current Worker is still in simulation mode. These checks do not send real SMS and do not replace provider integration tests.
+
+## Railway service configuration
+
+Create a separate Railway service from the same repository:
+
+- Service role/name: `btime-communication-runner`.
+- Repository: `yonisadon/-biz-storefront-saas`.
+- Root directory: `/backend`.
+- Build command: `npm run build`.
+- Start command: `npm run start:communication-runner`.
+- Run as an always-on service; do not configure a Cron schedule.
+- Keep service sleeping disabled / continuous execution enabled.
+- No volume is required.
+- No database reference or database environment variable is required.
+- Set the Runner environment variables above, and set the matching `COMMUNICATION_RECOVERY_TOKEN` on the API service.
+
+The service must remain running for its in-process timers to fire. Railway configuration, secrets, and deployments are separate operational steps and are not changed by this code alone.
+
+## Related behavior intentionally unchanged
+
+- Immediate post-commit Relay and Worker nudges remain in the API business-action path.
+- The manual full Relay safety-sweep script remains available for deliberate operations, but it is not scheduled by the Runner.
+- The 24-hour Push Recovery scheduler is disabled. Event-triggered Push processing remains; CRM retention cleanup of Push history is a separate process.
+- Media cleanup remains in the API process because it uses the API's mounted volume.
+- No real SMS provider is configured in this phase.
+
+## Current implementation status
+
+- Implemented on branch `feat/sms-provider-ready-simulation`.
+- Backend build and automated test workflow passed on commit `580e5bcb14e4d470a643c8ad1f43bead70357cc9`.
+- A separate Railway wake-from-sleep test has not yet been performed.
+- No Railway variables, services, deployments, database migrations, or production data were changed as part of this implementation.
