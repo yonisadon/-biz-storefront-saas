@@ -72,7 +72,7 @@ Do not put tenant database URLs or provider SMS credentials in the Runner. In ad
 ## Retry and overlap behavior
 
 - Each task request allows up to 5 HTTP attempts.
-- Retry delays between attempts are 1, 3, 7, and 15 seconds.
+- Retry delays between HTTP attempts are 1, 3, 7, and 15 seconds. These are Runner-to-API request retries and are separate from the central dispatch Job retry, which currently starts at 5 minutes.
 - Network errors, timeouts, and HTTP 408/425/429/500/502/503/504 are retried.
 - Other non-success HTTP responses (for example 401/404) are not retried; they indicate configuration or authorization problems.
 - The request timeout defaults to 60 seconds.
