@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
 import { decryptCommunicationPii } from '../src/customerPiiCrypto';
-import { writeSimulationCommunication, type CommunicationInput } from '../src/communicationOutbox';
+import { supersedePendingAppointmentCommunicationsBestEffort, writeSimulationCommunication, type CommunicationInput } from '../src/communicationOutbox';
 
 const encryptionKey = '44'.repeat(32);
 
@@ -149,4 +149,42 @@ test('simulation requires a deterministic event idempotency key', async () => {
     () => writeSimulationCommunication(db, 'tenant-a', smsInput({ idempotencyKey: '' }), 10),
     /communication_idempotency_key_required/,
   );
+});
+
+
+function fakeSupersessionDb(options: { failOnUpdate?: boolean } = {}) {
+  const calls: Array<{ sql: string; values: unknown[] }> = [];
+  const db = {
+    query: async (sql: string, values: unknown[] = []) => {
+      calls.push({ sql, values });
+      if (options.failOnUpdate && sql.includes('WITH pending AS')) throw new Error('temporary db error');
+      if (sql.includes('WITH pending AS')) return { rows: [{ id: 'message-old-1' }, { id: 'message-old-2' }], rowCount: 2 };
+      return { rows: [], rowCount: 1 };
+    },
+  };
+  return { db: db as unknown as pg.PoolClient, calls };
+}
+
+test('appointment supersession cancels only pending messages and releases their reserved units transactionally', async () => {
+  const { db, calls } = fakeSupersessionDb();
+  const ids = await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a');
+  assert.deepEqual(ids, ['message-old-1', 'message-old-2']);
+  assert.equal(calls[0].sql, 'SAVEPOINT btime_supersede_appointment_messages');
+  assert.match(calls[1].sql, /status = 'pending_dispatch'/);
+  assert.match(calls[1].sql, /FOR UPDATE/);
+  assert.match(calls[1].sql, /SET status = 'cancelled'/);
+  assert.match(calls[1].sql, /simulation_units_consumed = 0/);
+  assert.match(calls[1].sql, /simulation_units_used = GREATEST\(0, c\.simulation_units_used - totals\.units\)/);
+  assert.match(calls[1].sql, /appointment_id = \$1/);
+  assert.deepEqual(calls[1].values, ['appointment-a']);
+  assert.equal(calls[2].sql, 'RELEASE SAVEPOINT btime_supersede_appointment_messages');
+});
+
+test('appointment supersession failure rolls back its savepoint and returns without blocking the appointment action', async () => {
+  const { db, calls } = fakeSupersessionDb({ failOnUpdate: true });
+  const ids = await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a');
+  assert.deepEqual(ids, []);
+  assert.equal(calls[0].sql, 'SAVEPOINT btime_supersede_appointment_messages');
+  assert.equal(calls.at(-2)?.sql, 'ROLLBACK TO SAVEPOINT btime_supersede_appointment_messages');
+  assert.equal(calls.at(-1)?.sql, 'RELEASE SAVEPOINT btime_supersede_appointment_messages');
 });
