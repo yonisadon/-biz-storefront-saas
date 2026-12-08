@@ -264,6 +264,19 @@ async function main() {
         ]) {
           if (!present.has(required)) throw new Error(`Postflight failed for ${tenant.database_name}: missing ${required}.`);
         }
+
+        const communicationOutboxStatusConstraint = await db.query(
+          `SELECT pg_get_constraintdef(oid) AS definition
+             FROM pg_constraint
+            WHERE conrelid = 'public.communication_outbox'::regclass
+              AND conname = 'communication_outbox_status_check'`,
+        );
+        const communicationOutboxStatusDefinition = String(communicationOutboxStatusConstraint.rows[0]?.definition ?? '');
+        if (!communicationOutboxStatusDefinition.includes('pending_dispatch') ||
+            !communicationOutboxStatusDefinition.includes('delivered') ||
+            !communicationOutboxStatusDefinition.includes('failed')) {
+          throw new Error(`Postflight failed for ${tenant.database_name}: communication Outbox lifecycle status constraint is missing or incomplete.`);
+        }
         const retiredBookingColumns = await db.query(
           `SELECT column_name FROM information_schema.columns
             WHERE table_schema = 'public' AND table_name = 'products'
