@@ -921,7 +921,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         // A customer cancelling their own appointment does not need a follow-up SMS.
         return { ok: true, superseded_communication_ids: supersededCommunicationIds };
       });
-      await cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
+      void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer cancellation failed'));
       return { ok: true };
     });
@@ -1009,7 +1009,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         const updated = (await db.query('SELECT to_char(start_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS start_at, to_char(end_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS end_at FROM appointments WHERE id = $1', [current.id, current.timezone])).rows[0];
         return { ok: true, language: current.language, start_at: updated.start_at, end_at: updated.end_at, superseded_communication_ids: supersededCommunicationIds };
       });
-      await cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
+      void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer appointment update failed'));
       const { superseded_communication_ids: _supersededCommunicationIds, ...safeResult } = result;
       return safeResult;
