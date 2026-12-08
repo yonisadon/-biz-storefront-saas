@@ -16,6 +16,7 @@ ALTER TABLE public.communication_outbox
   CHECK (status IN (
     'dry_run',
     'blocked_length',
+    'expired',
     'pending_dispatch',
     'queued',
     'processing',
