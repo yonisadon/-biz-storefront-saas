@@ -57,7 +57,7 @@ The intervals can be overridden for controlled testing. Use a longer interval th
 |---|---|---|
 | `COMMUNICATION_RECOVERY_TOKEN` | For Runner activation | The same random secret configured on the Runner. If absent, the internal routes return 404 and cannot be triggered. |
 
-Do not put database credentials, tenant database URLs, or provider SMS credentials in the Runner. It needs only the API URL and the shared recovery token.
+Do not put tenant database URLs or provider SMS credentials in the Runner. In addition to the API URL and shared recovery token, it uses the existing central `APP_DATABASE_URL` strictly for read-only preflight checks.
 
 ## Registry preflight behavior
 
