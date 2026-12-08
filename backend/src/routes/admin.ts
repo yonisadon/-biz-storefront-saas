@@ -68,8 +68,9 @@ const DomainInput = z.object({
 const ManagementLinkAssociationInput = z.object({ management_url: z.string().url().max(2000) }).strict();
 
 const RETRYABLE_COMMUNICATION_QUEUE_ERRORS = [
-  'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH',
-  '57P03', '08001', '08006', 'tenant_database_unavailable', '40001', '40P01', '55P03',
+  'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN',
+  '57P01', '57P02', '57P03', '08000', '08001', '08003', '08006',
+  'tenant_database_unavailable', '40001', '40P01', '55P03',
 ] as const;
 
 
