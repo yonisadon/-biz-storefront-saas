@@ -354,5 +354,5 @@ BTime משתמש במנוע תקשורת אחד, שאינו תלוי בערוץ,
 - בכל עדכון/ביטול/מחיקה של appointment, וכן בעדכון/ביטול עצמי של לקוח דרך קישור ניהול, מסמנים `cancelled` רק הודעות תור שעדיין `pending_dispatch` באותו Tenant Outbox ובאותו appointment.
 - ההודעות שנכללות: confirmation, reminder, update, update_by_business, cancellation. אירוע חדש יותר מחליף הודעות קודמות שטרם עובדו; אין לנסות לבטל הודעה שכבר סומנה `simulated_sent` או נמסרה בעתיד אצל ספק.
 - `simulation_units_consumed` של הרשומות שבוטלו מתאפס, והמונה `communication_quota_counters.simulation_units_used` מופחת לפי ערוץ וחודש UTC באותה טרנזקציה. תנאי ה-`status='pending_dispatch'` מבטיח שחרור יחידות פעם אחת בלבד.
-- אחרי Commit מבטלים best-effort את ההפניות המתאימות בתור המרכזי. Worker ממשיך לאמת את סטטוס Tenant Outbox לפני עיבוד; לכן גם כשל בעדכון התור המרכזי אינו מאפשר סימולציה של הודעה שבוטלה.
+- אחרי Commit מבטלים best-effort את ההפניות המתאימות בתור המרכזי. אם Worker כבר תבע רשומה במקביל, הוא בודק שוב את סטטוס Tenant Outbox ומסמן גם את הרשומה המרכזית `cancelled` במקום לסווג אותה ככשל רגיל. לכן גם כשל בעדכון התור המרכזי אינו מאפשר סימולציה של הודעה שבוטלה.
 - מיגרציית `tenant-038-appointment-outbox-supersession-index.sql` מוסיפה אינדקס חלקי `(appointment_id, created_at)` רק לרשומות `pending_dispatch`, כדי שהפעולה תהיה ממוקדת ולא תסרוק את כל ה-Outbox.
