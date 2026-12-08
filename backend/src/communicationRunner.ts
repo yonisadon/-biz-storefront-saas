@@ -125,9 +125,19 @@ export async function hasDueCommunicationWork(
 
   const sql = task === 'worker'
     ? `SELECT EXISTS (
-         SELECT 1 FROM public.platform_communication_dispatch_queue
-          WHERE (status = 'pending' AND available_at <= now())
-             OR (status = 'processing' AND (locked_until IS NULL OR locked_until <= now()))
+         SELECT 1
+           FROM public.platform_communication_dispatch_queue q
+          WHERE (
+                  (q.status = 'pending' AND q.available_at <= now())
+               OR (q.status = 'processing' AND (q.locked_until IS NULL OR q.locked_until <= now()))
+                )
+            AND NOT EXISTS (
+              SELECT 1
+                FROM public.platform_communication_dispatch_queue active
+               WHERE active.tenant_id = q.tenant_id
+                 AND active.status = 'processing'
+                 AND active.locked_until > now()
+            )
        ) AS has_work`
     : `SELECT EXISTS (
          SELECT 1 FROM public.platform_communication_relay_wakeups
