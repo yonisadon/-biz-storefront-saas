@@ -269,7 +269,7 @@ export default function PlatformAdminPage() {
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(data?.message ?? 'לא ניתן לעדכן את המנוי.');
       setBusinesses(current => current.map(item => item.id === id ? { ...item, subscription_status: data.status, plan_code: data.plan_code, trial_ends_at: data.trial_ends_at, current_period_ends_at: data.current_period_ends_at } : item));
-      setAdminMessage('סטטוס המנוי עודכן.');
+      setAdminMessage('פרטי המנוי עודכנו.');
       await loadAdminData();
     } catch (err) { setAdminMessage(err instanceof Error ? err.message : 'עדכון נכשל.'); }
     finally { setAdminLoading(false); }
