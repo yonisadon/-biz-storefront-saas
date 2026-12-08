@@ -3143,7 +3143,7 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 
 - אין להקים שירות Railway נפרד עבור Communication Runner.
 - שירות Railway הקיים `crm-retention-cleanup` הוא Cron שרץ בשעות 22:00 ו-23:00 UTC ומסתיים; הוא אינו תהליך רציף. יש לשמר את אותה משימת CRM באותו שירות ולהפוך את השירות לתהליך רציף משולב.
-- התהליך המשולב מפעיל את רכיב Communication Runner, ששולח בקשות HTTPS מאומתות ל-API כדי להפעיל את Worker ואת Relay Wakeups הקיימים ב-API. רכיב התקשורת אינו מתחבר ל-Registry או למסדי Tenant ואינו מממש Worker/Relay בעצמו.
+- התהליך המשולב מפעיל את רכיב Communication Runner. לפני קריאות Worker ו-Relay Wakeups הוא מבצע בדיקות `EXISTS` קריאות בלבד מול תור ה-Registry המרכזי, כדי לא להעיר את ה-API כשאין עבודה. הוא אינו מתחבר למסדי Tenant, אינו קורא תוכן הודעות או מספרי טלפון, אינו תובע עבודות ואינו מממש Worker/Relay. אם בדיקת Registry נכשלת, הוא מעיר את ה-API כ-fail-open כדי לא להשאיר הודעות תקועות.
 - אותו תהליך מפעיל את סקריפט `cleanup-expired-crm` כ-child process בשעות 22:00 ו-23:00 UTC. הסקריפט המקורי נשאר ללא שינוי ושומר על ה-local-hour guard, retries, preflight, advisory lock ומדיניות המחיקה הקיימים.
 - תצורת Railway המתוכננת לשירות הקיים: Start Command `npm run start:crm-communication-runner`, Restart Policy `ALWAYS`, Sleep כבוי, ללא Cron Schedule. משתני CRM הקיימים נשמרים; משתני Runner נוספים מוגדרים על אותו שירות. אותו `COMMUNICATION_RECOVERY_TOKEN` מוגדר גם ב-API.
 - אין להפעיל את התצורה ב-Production עד שקוד ה-API התואם נבדק בסביבת בדיקה מבודדת. ענף העבודה כולל שינויים נוספים רבים מעבר ל-Runner ולכן אין לפרוס אותו ל-Production רק כדי לבדוק את מנגנון ההתעוררות.
@@ -3158,3 +3158,14 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - שינוי מסלול אינו שינוי סטטוס מנוי, אינו מחדש תקופת ניסיון ואינו משנה את תאריך סיום התקופה. עדכון סטטוס מנוי חייב לשמר את `plan_code` הקיים אם לא נשלח מסלול חדש.
 - מכסות SMS/WhatsApp הן שכבה נפרדת: `platform_communication_plan_limits` מספקת מכסת בסיס למסלול ולערוץ, ו-`platform_business_communication_allowances` מאפשרת לאדמין להוסיף או להפחית מכסה לעסק לפי ההסכם. התאמת מכסה לעסק אינה מחייבת שינוי מסלול.
 - אין בשלב זה סליקה, בחירת מסלול מצד לקוח או אכיפת מחיר. המסלול הוא תשתית הרשאות/מכסות הניתנת להרחבה בעתיד.
+
+
+## 2026-12-08 — בדיקת תור לפני התעוררות API
+
+- ה-Runner מבצע בדיקות `EXISTS` קריאות בלבד מול Registry לפני הפעלת Worker ולפני הפעלת Targeted Relay Wakeups.
+- Worker מופעל רק אם קיימת רשומת תור מרכזי `pending` שהגיעה זמנה או רשומת `processing` עם Lease חסר/פג.
+- Relay Wakeups מופעל רק אם קיימת בקשת Wakeup שהגיעה זמנה וה-Lease שלה חסר/פג.
+- אם לא נמצאה עבודה, לא נשלחת בקשת HTTP ולכן ה-API אינו מתעורר.
+- אם בדיקת Registry נכשלת, ה-Runner פועל fail-open ושולח את בקשת ה-API כרגיל כדי לא לסכן התאוששות.
+- הבדיקה אינה סורקת מסדי Tenant ואינה קוראת תוכן הודעות או פרטי נמענים.
+- סריקת Full Relay של Outbox-ים שלא הגיעו כלל לתור המרכזי היא מנגנון שונה. בקוד ובתצורת Railway שנבדקו היא זמינה כסקריפט ידני בלבד, ללא תזמון מחזורי פעיל. אין להניח שקיים לה Timer שלישי פעיל; יש לקבוע את המרווח הרצוי לפני הוספתו.
