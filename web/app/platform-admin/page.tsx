@@ -19,7 +19,7 @@ type CreatedBusiness = {
   status: string;
 };
 
-type BusinessOption = { id: string; name: string; slug: string; status: string; email?: string | null; phone?: string | null; owner_email?: string | null; owner_phone?: string | null; owner_email_verified?: boolean; created_at?: string; subscription_status?: string | null; trial_ends_at?: string | null; current_period_ends_at?: string | null; deletion_request_status?: string | null; domains: { domain: string; is_verified: boolean; is_primary: boolean }[] };
+type BusinessOption = { id: string; name: string; slug: string; status: string; email?: string | null; phone?: string | null; owner_email?: string | null; owner_phone?: string | null; owner_email_verified?: boolean; created_at?: string; subscription_status?: string | null; plan_code?: 'standard' | 'plus' | null; trial_ends_at?: string | null; current_period_ends_at?: string | null; deletion_request_status?: string | null; domains: { domain: string; is_verified: boolean; is_primary: boolean }[] };
 type AdminOverview = { total_businesses: number; active_businesses: number; suspended_businesses: number; trialing_subscriptions: number; paid_subscriptions: number; pending_deletion_requests: number };
 type DeletionRequest = { id: string; tenant_id: string | null; reason: string | null; status: string; requested_at: string; business_name: string; business_slug: string; owner_email?: string | null; owner_phone?: string | null; database_name?: string | null };
 
@@ -254,19 +254,21 @@ export default function PlatformAdminPage() {
     finally { setAdminLoading(false); }
   }
 
-  async function updateSubscription(id: string, status: string) {
+  async function updateSubscription(id: string, status: string, planCode?: 'standard' | 'plus') {
     setAdminLoading(true); setAdminMessage('');
     try {
-      const body = status === 'trialing'
-        ? { status, trial_ends_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString() }
-        : { status };
+      const body = {
+        status,
+        ...(status === 'trialing' ? { trial_ends_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString() } : {}),
+        ...(planCode ? { plan_code: planCode } : {}),
+      };
       const response = await fetch(`/api/admin/businesses/${id}/subscription`, {
         method: 'PATCH', headers: { 'content-type': 'application/json', },
         body: JSON.stringify(body), cache: 'no-store',
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(data?.message ?? 'לא ניתן לעדכן את המנוי.');
-      setBusinesses(current => current.map(item => item.id === id ? { ...item, subscription_status: data.status, trial_ends_at: data.trial_ends_at, current_period_ends_at: data.current_period_ends_at } : item));
+      setBusinesses(current => current.map(item => item.id === id ? { ...item, subscription_status: data.status, plan_code: data.plan_code, trial_ends_at: data.trial_ends_at, current_period_ends_at: data.current_period_ends_at } : item));
       setAdminMessage('סטטוס המנוי עודכן.');
       await loadAdminData();
     } catch (err) { setAdminMessage(err instanceof Error ? err.message : 'עדכון נכשל.'); }
@@ -470,7 +472,7 @@ export default function PlatformAdminPage() {
                 <p className="mt-1 text-xs">{business.owner_email ? <>אימות מייל בעלים: <span className={business.owner_email_verified?'text-emerald-700':'text-amber-700'}>{business.owner_email_verified?'מאומת':'לא אומת'}</span></> : <span className="text-slate-500">לעסק אין חשבון בעלים משויך</span>}</p></div>
               <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold">{business.status === 'active' ? 'פעיל' : business.status === 'suspended' ? 'חסום' : business.status}</span>
             </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
               <label className="text-xs font-semibold text-slate-600">סטטוס גישה
                 <select value={business.status} disabled={adminLoading} onChange={e=>updateBusinessStatus(business.id,e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-sm text-slate-900">
                   <option value="active">פעיל</option><option value="suspended">חסום</option><option value="archived">בארכיון</option>
@@ -480,6 +482,12 @@ export default function PlatformAdminPage() {
                 <span className="mt-1 block font-normal text-slate-500">אפשר לאשר מנוי גם כשהמייל עדיין לא אומת.</span>
                 <select value={business.subscription_status ?? 'none'} disabled={adminLoading} onChange={e=>updateSubscription(business.id,e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-sm text-slate-900">
                   <option value="none" disabled>ללא מנוי קיים</option><option value="trialing">ניסיון ל-30 יום</option><option value="active">פעיל</option><option value="past_due">תשלום באיחור</option><option value="canceled">בוטל</option><option value="suspended">מושהה</option>
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-600">מסלול עסק
+                <span className="mt-1 block font-normal text-slate-500">המסלול נקבע על ידי האדמין, בנפרד מסטטוס המנוי.</span>
+                <select value={business.plan_code ?? 'standard'} disabled={adminLoading || !business.subscription_status} onChange={e=>updateSubscription(business.id,business.subscription_status ?? 'trialing',e.target.value as 'standard' | 'plus')} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-sm text-slate-900">
+                  <option value="standard">Basic</option><option value="plus">Plus</option>
                 </select>
               </label>
             </div>
