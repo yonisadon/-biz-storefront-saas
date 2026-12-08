@@ -80,6 +80,16 @@ test('Worker preflight checks only due central dispatch jobs and expired leases'
   assert.doesNotMatch(calls[1].sql, /tenant_database|communication_outbox|recipient_phone|message_text/);
 });
 
+test('Runner preflight treats a missing Registry schema as an error for fail-open recovery', async () => {
+  const registry = {
+    query: async () => ({ rows: [{ queue_ready: false, state_ready: false }] }),
+  };
+  await assert.rejects(
+    hasDueCommunicationWork('worker', registry as unknown as import('pg').Pool),
+    /Registry queue schema is not ready/,
+  );
+});
+
 test('Relay preflight checks only due targeted wakeups in the central Registry', async () => {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const registry = {
