@@ -8,7 +8,7 @@ That existing service becomes a continuously running process with two responsibi
 - its communication scheduler sends authenticated HTTPS requests to wake the API and ask it to execute the existing communication recovery functions;
 - it launches the existing `cleanup-expired-crm` script at the same two UTC schedule points used by the current Railway Cron job. The cleanup script retains its existing local-hour guard, Registry/Tenant DB connection retries, preflight, advisory lock, and deletion logic.
 
-The communication scheduler itself is an imported module, not a standalone service entry point. The deployed process is `start:crm-communication-runner`, which combines it with the existing CRM cleanup schedule. The communication scheduler does **not** connect to PostgreSQL, Registry, or tenant databases. It does not read or modify Outbox rows, claim jobs, send SMS, or implement Relay/Worker logic. Communication processing remains in the API and the shared modules under `src/communicationQueue.ts`. CRM cleanup continues to use its existing database access in its child process.
+The communication scheduler itself is an imported module, not a standalone service entry point. The deployed process is `start:crm-communication-runner`, which combines it with the existing CRM cleanup schedule. Before the 2-minute Worker and 30-minute targeted Relay Wakeup requests, the Runner performs a small, read-only, indexed `EXISTS` check against the central Registry queue using its existing `APP_DATABASE_URL`. It does not connect to tenant databases, read message content or recipient data, claim jobs, send SMS, or implement Relay/Worker logic. If the Registry preflight fails, it fails open and wakes the API so work is not stranded. Communication processing remains in the API and the shared modules under `src/communicationQueue.ts`. CRM cleanup continues to use its existing database access in its child process.
 
 ## Runtime flow
 
@@ -45,6 +45,8 @@ The intervals can be overridden for controlled testing. Use a longer interval th
 |---|---|---:|---|
 | `COMMUNICATION_API_URL` | Yes | — | Public HTTPS base URL of the BTime API service, without an endpoint path. HTTPS is enforced. |
 | `COMMUNICATION_RECOVERY_TOKEN` | Yes | — | Random secret of at least 32 characters. Must match the API service value exactly. |
+| `APP_DATABASE_URL` | Yes | — | Existing central Registry connection URL, used only for read-only due-work preflight checks. This is already required by the CRM cleanup process. |
+| `DATABASE_SSL` | No | `false` | Whether the Runner's Registry preflight connection uses SSL; keep consistent with the existing CRM cleanup configuration. |
 | `COMMUNICATION_WORKER_INTERVAL_MS` | No | `120000` | Worker interval in milliseconds. Minimum 60,000; maximum 86,400,000. |
 | `COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS` | No | `1800000` | Targeted Relay Wakeup interval in milliseconds. Minimum 60,000; maximum 86,400,000. |
 | `COMMUNICATION_RUNNER_REQUEST_TIMEOUT_MS` | No | `60000` | Per-request timeout in milliseconds. Allowed range: 5,000–120,000. |
@@ -56,6 +58,15 @@ The intervals can be overridden for controlled testing. Use a longer interval th
 | `COMMUNICATION_RECOVERY_TOKEN` | For Runner activation | The same random secret configured on the Runner. If absent, the internal routes return 404 and cannot be triggered. |
 
 Do not put database credentials, tenant database URLs, or provider SMS credentials in the Runner. It needs only the API URL and the shared recovery token.
+
+## Registry preflight behavior
+
+- Before Worker, the Runner checks for due `pending` jobs and `processing` jobs with expired/missing leases in `platform_communication_dispatch_queue`.
+- Before targeted Relay Wakeups, it checks for due rows with an expired/missing lease in `platform_communication_relay_wakeups`.
+- These are read-only `EXISTS` checks; they do not claim, update, or delete records and do not inspect Tenant Outbox data.
+- If no due work exists, the Runner skips the API request and does not wake the API.
+- If the Registry query fails, the Runner fails open and makes the API request as a safety fallback.
+- The full Relay safety sweep is different: it must inspect tenant-local Outboxes to find work that has no central wakeup marker. It cannot be safely skipped using the current central tables and is currently manual-only.
 
 ## Retry and overlap behavior
 
