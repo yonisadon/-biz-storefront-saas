@@ -1328,10 +1328,16 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
          ON CONFLICT (tenant_id) DO UPDATE SET
            status = EXCLUDED.status,
            plan_code = COALESCE($5, public.platform_subscriptions.plan_code),
-           trial_started_at = EXCLUDED.trial_started_at,
-           trial_ends_at = EXCLUDED.trial_ends_at,
-           current_period_ends_at = EXCLUDED.current_period_ends_at,
-           canceled_at = EXCLUDED.canceled_at,
+           trial_started_at = CASE WHEN EXCLUDED.status = 'trialing' THEN
+             CASE WHEN public.platform_subscriptions.status = 'trialing' THEN public.platform_subscriptions.trial_started_at ELSE EXCLUDED.trial_started_at END
+             ELSE NULL END,
+           trial_ends_at = CASE WHEN EXCLUDED.status = 'trialing' THEN
+             CASE WHEN public.platform_subscriptions.status = 'trialing' THEN public.platform_subscriptions.trial_ends_at ELSE EXCLUDED.trial_ends_at END
+             ELSE NULL END,
+           current_period_ends_at = CASE WHEN public.platform_subscriptions.status = EXCLUDED.status
+             THEN public.platform_subscriptions.current_period_ends_at ELSE EXCLUDED.current_period_ends_at END,
+           canceled_at = CASE WHEN EXCLUDED.status = 'canceled'
+             THEN COALESCE(public.platform_subscriptions.canceled_at, now()) ELSE NULL END,
            updated_at = now()
          RETURNING tenant_id, status, plan_code, trial_started_at, trial_ends_at, current_period_ends_at, canceled_at`,
         [tenantId, input.status, input.trial_ends_at ?? null, input.current_period_ends_at ?? null, input.plan_code ?? null],
