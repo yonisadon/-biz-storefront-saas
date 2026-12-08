@@ -163,18 +163,3 @@ export function startCommunicationRunner(
   };
 }
 
-if (require.main === module) {
-  try {
-    const config = parseCommunicationRunnerConfig();
-    const runner = startCommunicationRunner(config);
-    const stop = (signal: NodeJS.Signals) => {
-      runner.stop();
-      console.info('BTime communication runner received ' + signal + '.');
-    };
-    process.once('SIGTERM', () => stop('SIGTERM'));
-    process.once('SIGINT', () => stop('SIGINT'));
-  } catch (error) {
-    console.error('BTime communication runner configuration/startup failed:', error);
-    process.exit(1);
-  }
-}
