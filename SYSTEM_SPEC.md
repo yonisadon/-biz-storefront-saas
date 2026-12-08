@@ -3148,3 +3148,13 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - תצורת Railway המתוכננת לשירות הקיים: Start Command `npm run start:crm-communication-runner`, Restart Policy `ALWAYS`, Sleep כבוי, ללא Cron Schedule. משתני CRM הקיימים נשמרים; משתני Runner נוספים מוגדרים על אותו שירות. אותו `COMMUNICATION_RECOVERY_TOKEN` מוגדר גם ב-API.
 - אין להפעיל את התצורה ב-Production עד שקוד ה-API התואם נבדק בסביבת בדיקה מבודדת. ענף העבודה כולל שינויים נוספים רבים מעבר ל-Runner ולכן אין לפרוס אותו ל-Production רק כדי לבדוק את מנגנון ההתעוררות.
 - קוד התהליך המשולב: `backend/src/crmCommunicationRunner.ts`. בדיקות תזמון: `backend/tests/crmCommunicationRunner.test.ts`.
+
+
+## 2026-12-08 — מסלולי מנוי Basic ו-Plus
+
+- קוד המסלול נשמר ב-`platform_subscriptions.plan_code`. הערכים הנתמכים כרגע הם `standard` (מוצג בממשק כ-Basic) ו-`plus`.
+- `standard` נשאר ברירת המחדל לעסקים חדשים ולעסקים ותיקים ללא רשומת מנוי; אין שינוי התנהגות או חסימת גישה לעסקים ותיקים עקב הוספת בחירת המסלול.
+- בשלב הנוכחי רק Super Admin רשאי לשנות את המסלול. אין להציג בחירת Plus בהרשמה העצמית או באזור בעל העסק.
+- שינוי מסלול אינו שינוי סטטוס מנוי, אינו מחדש תקופת ניסיון ואינו משנה את תאריך סיום התקופה. עדכון סטטוס מנוי חייב לשמר את `plan_code` הקיים אם לא נשלח מסלול חדש.
+- מכסות SMS/WhatsApp הן שכבה נפרדת: `platform_communication_plan_limits` מספקת מכסת בסיס למסלול ולערוץ, ו-`platform_business_communication_allowances` מאפשרת לאדמין להוסיף או להפחית מכסה לעסק לפי ההסכם. התאמת מכסה לעסק אינה מחייבת שינוי מסלול.
+- אין בשלב זה סליקה, בחירת מסלול מצד לקוח או אכיפת מחיר. המסלול הוא תשתית הרשאות/מכסות הניתנת להרחבה בעתיד.
