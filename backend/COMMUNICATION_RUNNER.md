@@ -62,6 +62,7 @@ Do not put tenant database URLs or provider SMS credentials in the Runner. In ad
 ## Registry preflight behavior
 
 - Before Worker, the Runner checks for due `pending` jobs and `processing` jobs with expired/missing leases in `platform_communication_dispatch_queue`.
+- The Worker preflight also applies the same per-tenant active-Lease exclusion as the claim query. A due pending row for a tenant that already has another unexpired `processing` job does not wake the API, because the Worker cannot claim it yet.
 - Before targeted Relay Wakeups, it checks for due rows with an expired/missing lease in `platform_communication_relay_wakeups`.
 - These are read-only `EXISTS` checks; they do not claim, update, or delete records and do not inspect Tenant Outbox data.
 - If no due work exists, the Runner skips the API request and does not wake the API.
