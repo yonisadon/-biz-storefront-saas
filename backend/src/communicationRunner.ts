@@ -107,9 +107,9 @@ export async function requestCommunicationTask(
   return { ok: false, attempts: 5, status: lastStatus, payload: lastPayload, error: lastError };
 }
 
-async function hasDueCommunicationWork(
+export async function hasDueCommunicationWork(
   task: CommunicationRunnerTask,
-  registry: pg.Pool,
+  registry: Pick<pg.Pool, 'query'>,
 ): Promise<boolean> {
   const requiredTable = task === 'worker'
     ? 'public.platform_communication_dispatch_queue'
