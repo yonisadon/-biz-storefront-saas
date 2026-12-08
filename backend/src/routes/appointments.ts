@@ -10,8 +10,8 @@ import { cleanupDeletedAppointmentPushTargets, dispatchPushEventAfterCommit, enq
 import { decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
-import { dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
+import { supersedePendingAppointmentCommunicationsBestEffort, writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
+import { cancelCommunicationDispatchJobsBestEffort, dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -217,6 +217,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             }
           }
           const cancelledAppointment = cancelled.rows[0] ?? current;
+          const supersededCommunicationIds = cancelled.rows[0]
+            ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
+            : [];
           if (cancelled.rows[0]) {
             const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
             if (phone) {
@@ -244,6 +247,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, cancelledAppointment.customer_phone),
             },
             push_event_id: pushEventId,
+            superseded_communication_ids: supersededCommunicationIds,
           };
         }
         const isMultiServiceAppointment = !service && current.service_id === null && !patch.service_id;
@@ -311,6 +315,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         );
         let pushEventId: string | null = null;
         const shouldNotifyCustomer = customerRelevantChange && (current.status !== 'cancelled' || status !== 'cancelled');
+        const supersededCommunicationIds = shouldNotifyCustomer
+          ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
+          : [];
         if (shouldNotifyCustomer) {
           const waitlistOrigin = await db.query(
             "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) OR " +
@@ -364,11 +371,13 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, updatedAppointment.customer_phone),
           },
           push_event_id: pushEventId,
+          superseded_communication_ids: supersededCommunicationIds,
         };
       });
+      await cancelCommunicationDispatchJobsBestEffort(req.tenantId, updateResult.superseded_communication_ids ?? []);
       void dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment update failed'));
-      const response = updateResult as { appointment: Record<string, unknown>; push_event_id: string | null };
+      const response = updateResult as { appointment: Record<string, unknown>; push_event_id: string | null; superseded_communication_ids?: string[] };
       if (response.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, response.push_event_id, req.log);
       return response.appointment;
     } catch (error) { slotConflict(error); throw error; }
@@ -386,6 +395,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         [id],
       );
       const eligible = current.source === 'website' || waitlistOrigin.rows[0]?.found === true;
+      const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, id);
       let pushEventId: string | null = null;
       if (current.status === 'reserved') {
         const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
@@ -426,8 +436,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       );
       const deleted = await db.query('DELETE FROM appointments WHERE id = $1 RETURNING id', [id]);
       if (!deleted.rowCount) throw new HttpError(404, 'not_found');
-      return { ...deleted.rows[0], push_event_id: pushEventId };
+      return { ...deleted.rows[0], push_event_id: pushEventId, superseded_communication_ids: supersededCommunicationIds };
     });
+    await cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids ?? []);
     void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment delete failed'));
     void dispatchCommunicationOutboxAfterCommit(req.tenantId);
     if (result.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, result.push_event_id, req.log);
