@@ -119,7 +119,9 @@ export async function hasDueCommunicationWork(
             CASE WHEN $2::text IS NULL THEN true ELSE to_regclass($2) IS NOT NULL END AS state_ready`,
     [requiredTable, task === 'worker' ? 'public.platform_communication_relay_state' : null],
   );
-  if (!readiness.rows[0]?.queue_ready || !readiness.rows[0]?.state_ready) return false;
+  if (!readiness.rows[0]?.queue_ready || !readiness.rows[0]?.state_ready) {
+    throw new Error('Communication Registry queue schema is not ready.');
+  }
 
   const sql = task === 'worker'
     ? `SELECT EXISTS (
