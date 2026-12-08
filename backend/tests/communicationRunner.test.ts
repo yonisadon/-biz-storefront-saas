@@ -75,8 +75,8 @@ test('Worker preflight checks only due central dispatch jobs and expired leases'
   assert.equal(hasWork, false);
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[0].values, ['public.platform_communication_dispatch_queue', 'public.platform_communication_relay_state']);
-  assert.match(calls[1].sql, /status = 'pending' AND available_at <= now\(\)/);
-  assert.match(calls[1].sql, /status = 'processing' AND \(locked_until IS NULL OR locked_until <= now\(\)\)/);
+  assert.match(calls[1].sql, /q\.status = 'pending' AND q\.available_at <= now\(\)/);
+  assert.match(calls[1].sql, /q\.status = 'processing' AND \(q\.locked_until IS NULL OR q\.locked_until <= now\(\)\)/);
   assert.match(calls[1].sql, /NOT EXISTS/);
   assert.match(calls[1].sql, /active\.tenant_id = q\.tenant_id/);
   assert.match(calls[1].sql, /active\.locked_until > now\(\)/);
