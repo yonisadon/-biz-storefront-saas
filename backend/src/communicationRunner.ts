@@ -1,8 +1,11 @@
+import pg from 'pg';
 import { z } from 'zod';
 
 const RunnerEnvironment = z.object({
   COMMUNICATION_API_URL: z.string().url().refine((value) => new URL(value).protocol === 'https:', 'COMMUNICATION_API_URL must use HTTPS'),
   COMMUNICATION_RECOVERY_TOKEN: z.string().min(32),
+  APP_DATABASE_URL: z.string().url(),
+  DATABASE_SSL: z.enum(['true', 'false']).default('false'),
   COMMUNICATION_WORKER_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(120_000),
   COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(1_800_000),
   COMMUNICATION_RUNNER_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(120_000).default(60_000),
@@ -11,6 +14,8 @@ const RunnerEnvironment = z.object({
 export type CommunicationRunnerConfig = {
   apiUrl: string;
   token: string;
+  registryDatabaseUrl: string;
+  databaseSsl: boolean;
   workerIntervalMs: number;
   relayWakeupIntervalMs: number;
   requestTimeoutMs: number;
@@ -23,6 +28,8 @@ export function parseCommunicationRunnerConfig(
   return {
     apiUrl: parsed.COMMUNICATION_API_URL.replace(/\/+$/, ''),
     token: parsed.COMMUNICATION_RECOVERY_TOKEN,
+    registryDatabaseUrl: parsed.APP_DATABASE_URL,
+    databaseSsl: parsed.DATABASE_SSL === 'true',
     workerIntervalMs: parsed.COMMUNICATION_WORKER_INTERVAL_MS,
     relayWakeupIntervalMs: parsed.COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS,
     requestTimeoutMs: parsed.COMMUNICATION_RUNNER_REQUEST_TIMEOUT_MS,
@@ -39,6 +46,7 @@ type TaskRequestResult = {
   status: number | null;
   payload?: unknown;
   error?: string;
+  skipped?: boolean;
 };
 
 const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
@@ -99,6 +107,35 @@ export async function requestCommunicationTask(
   return { ok: false, attempts: 5, status: lastStatus, payload: lastPayload, error: lastError };
 }
 
+async function hasDueCommunicationWork(
+  task: CommunicationRunnerTask,
+  registry: pg.Pool,
+): Promise<boolean> {
+  const requiredTable = task === 'worker'
+    ? 'public.platform_communication_dispatch_queue'
+    : 'public.platform_communication_relay_wakeups';
+  const readiness = await registry.query(
+    `SELECT to_regclass($1) IS NOT NULL AS queue_ready,
+            CASE WHEN $2::text IS NULL THEN true ELSE to_regclass($2) IS NOT NULL END AS state_ready`,
+    [requiredTable, task === 'worker' ? 'public.platform_communication_relay_state' : null],
+  );
+  if (!readiness.rows[0]?.queue_ready || !readiness.rows[0]?.state_ready) return false;
+
+  const sql = task === 'worker'
+    ? `SELECT EXISTS (
+         SELECT 1 FROM public.platform_communication_dispatch_queue
+          WHERE (status = 'pending' AND available_at <= now())
+             OR (status = 'processing' AND (locked_until IS NULL OR locked_until <= now()))
+       ) AS has_work`
+    : `SELECT EXISTS (
+         SELECT 1 FROM public.platform_communication_relay_wakeups
+          WHERE available_at <= now()
+            AND (locked_until IS NULL OR locked_until <= now())
+       ) AS has_work`;
+  const result = await registry.query(sql);
+  return result.rows[0]?.has_work === true;
+}
+
 export function startCommunicationRunner(
   config: CommunicationRunnerConfig,
   dependencies: {
@@ -107,12 +144,23 @@ export function startCommunicationRunner(
     logger?: RunnerLogger;
     setIntervalFn?: typeof setInterval;
     clearIntervalFn?: typeof clearInterval;
+    hasDueWork?: (task: CommunicationRunnerTask) => Promise<boolean>;
   } = {},
 ): {
   stop: () => void;
   trigger: (task: CommunicationRunnerTask) => Promise<TaskRequestResult | null>;
 } {
   const logger = dependencies.logger ?? console;
+  // The Runner performs only indexed, read-only checks in the central Registry.
+  // It never opens tenant databases or reads message content/recipient data.
+  const registry = dependencies.hasDueWork ? null : new pg.Pool({
+    connectionString: config.registryDatabaseUrl,
+    max: 1,
+    connectionTimeoutMillis: 5_000,
+    idleTimeoutMillis: 10_000,
+    ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
+  });
+  const checkForWork = dependencies.hasDueWork ?? ((task: CommunicationRunnerTask) => hasDueCommunicationWork(task, registry!));
   const inFlight: Record<CommunicationRunnerTask, boolean> = {
     worker: false,
     'relay-wakeups': false,
@@ -124,8 +172,19 @@ export function startCommunicationRunner(
       return null;
     }
     inFlight[task] = true;
-    logger.info('Communication runner triggering ' + task + '.');
     try {
+      let hasWork = true;
+      try {
+        hasWork = await checkForWork(task);
+      } catch (error) {
+        // Fail open: a Registry probe failure must not strand communication work.
+        logger.warn('Communication runner ' + task + ' preflight failed; waking the API as a safety fallback: ' + (error instanceof Error ? error.message : 'unknown error') + '.');
+      }
+      if (!hasWork) {
+        logger.info('Communication runner skipped ' + task + ': no due work in the central Registry.');
+        return { ok: true, attempts: 0, status: null, skipped: true };
+      }
+      logger.info('Communication runner triggering ' + task + '.');
       const result = await requestCommunicationTask(task, config, {
         fetcher: dependencies.fetcher,
         sleep: dependencies.sleep,
@@ -151,12 +210,13 @@ export function startCommunicationRunner(
 
   logger.info('BTime communication runner started. Worker interval: ' + config.workerIntervalMs +
     'ms; targeted Relay Wakeup interval: ' + config.relayWakeupIntervalMs +
-    'ms. First triggers will run after their respective intervals.');
+    'ms. Both tasks perform an indexed Registry preflight and wake the API only when due work exists (or when preflight fails).');
 
   return {
     stop: () => {
       clear(workerTimer);
       clear(relayTimer);
+      if (registry) void registry.end().catch((error) => logger.warn('Communication runner Registry pool close failed: ' + (error instanceof Error ? error.message : 'unknown error') + '.'));
       logger.info('BTime communication runner stopped.');
     },
     trigger,
