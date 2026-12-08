@@ -8,7 +8,7 @@ That existing service becomes a continuously running process with two responsibi
 - its communication scheduler sends authenticated HTTPS requests to wake the API and ask it to execute the existing communication recovery functions;
 - it launches the existing `cleanup-expired-crm` script at the same two UTC schedule points used by the current Railway Cron job. The cleanup script retains its existing local-hour guard, Registry/Tenant DB connection retries, preflight, advisory lock, and deletion logic.
 
-The communication scheduler itself is an imported module, not a standalone service entry point. The deployed process is `start:crm-communication-runner`, which combines it with the existing CRM cleanup schedule. Before the 2-minute Worker and 30-minute targeted Relay Wakeup requests, the Runner performs a small, read-only, indexed `EXISTS` check against the central Registry queue using its existing `APP_DATABASE_URL`. It does not connect to tenant databases, read message content or recipient data, claim jobs, send SMS, or implement Relay/Worker logic. If the Registry preflight fails, it fails open and wakes the API so work is not stranded. Communication processing remains in the API and the shared modules under `src/communicationQueue.ts`. CRM cleanup continues to use its existing database access in its child process.
+The communication scheduler itself is an imported module, not a standalone service entry point. The deployed process is `start:crm-communication-runner`, which combines it with the existing CRM cleanup schedule. Before the 10-minute Worker and 30-minute targeted Relay Wakeup requests, the Runner performs a small, read-only, indexed `EXISTS` check against the central Registry queue using its existing `APP_DATABASE_URL`. It does not connect to tenant databases, read message content or recipient data, claim jobs, send SMS, or implement Relay/Worker logic. If the Registry preflight fails, it fails open and wakes the API so work is not stranded. Communication processing remains in the API and the shared modules under `src/communicationQueue.ts`. CRM cleanup continues to use its existing database access in its child process.
 
 ## Runtime flow
 
@@ -28,14 +28,14 @@ The HTTP response is sent only after the function has returned or thrown. A heal
 
 | Task | Default interval | API function |
 |---|---:|---|
-| Communication Worker | 120,000 ms (2 minutes) | `runCommunicationWorker()` |
+| Communication Worker | 600,000 ms (10 minutes) | `runCommunicationWorker()` |
 | Targeted Relay Wakeups | 1,800,000 ms (30 minutes) | `runCommunicationRelayWakeups()` |
 
 The first execution is delayed until the first configured interval; startup does not immediately wake the API. Worker and Relay have independent timers and independent overlap guards.
 
 The intervals can be overridden for controlled testing. Use a longer interval than the observed Railway idle/sleep window when the test must prove that the API was asleep before the request arrived. A 5-minute Relay test interval is useful for faster repetition only if the API has had enough time to sleep first.
 
-**Cost/availability trade-off:** a 2-minute Worker interval will send frequent requests to the API and may keep it awake between runs, depending on Railway's sleep behavior. Increasing the interval reduces wakeups but also increases the maximum wait for scheduled recovery. The agreed production default remains 2 minutes / 30 minutes until explicitly changed.
+**Cost/availability trade-off:** a 10-minute Worker interval will send fewer scheduled requests to the API and may keep it awake between runs, depending on Railway's sleep behavior. Increasing the interval reduces wakeups but also increases the maximum wait for scheduled recovery. The agreed initial default is now 10 minutes / 30 minutes. The Worker interval is configurable and can be shortened later if delivery latency requires it.
 
 ## Environment variables
 
@@ -47,7 +47,7 @@ The intervals can be overridden for controlled testing. Use a longer interval th
 | `COMMUNICATION_RECOVERY_TOKEN` | Yes | — | Random secret of at least 32 characters. Must match the API service value exactly. |
 | `APP_DATABASE_URL` | Yes | — | Existing central Registry connection URL, used only for read-only due-work preflight checks. This is already required by the CRM cleanup process. |
 | `DATABASE_SSL` | No | `false` | Whether the Runner's Registry preflight connection uses SSL; keep consistent with the existing CRM cleanup configuration. |
-| `COMMUNICATION_WORKER_INTERVAL_MS` | No | `120000` | Worker interval in milliseconds. Minimum 60,000; maximum 86,400,000. |
+| `COMMUNICATION_WORKER_INTERVAL_MS` | No | `600000` | Worker interval in milliseconds. Minimum 60,000; maximum 86,400,000. |
 | `COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS` | No | `1800000` | Targeted Relay Wakeup interval in milliseconds. Minimum 60,000; maximum 86,400,000. |
 | `COMMUNICATION_RUNNER_REQUEST_TIMEOUT_MS` | No | `60000` | Per-request timeout in milliseconds. Allowed range: 5,000–120,000. |
 
@@ -99,7 +99,7 @@ Controlled wake-up verification should be performed in a non-production or expli
 5. Confirm the API log records task start and finish, and the Runner log records the returned result.
 6. Repeat independently for Worker and Relay Wakeups.
 7. Test immediate post-commit execution at the same time as a scheduled trigger, and verify multiple-tenant queue fairness and lease behavior.
-8. Restore the agreed 2-minute / 30-minute intervals after testing.
+8. Restore the agreed 10-minute / 30-minute intervals after testing.
 
 The current Worker is still in simulation mode. These checks do not send real SMS and do not replace provider integration tests.
 
@@ -145,7 +145,7 @@ The service must remain running for its communication timers and CRM cleanup sch
 The full Tenant Outbox safety sweep is approved as a configurable recovery task, with **disabled as the default**.
 
 - When disabled, the current behavior remains: the full sweep is manual-only.
-- When enabled, a configurable interval will trigger the existing bounded, cursor-based full Relay scan. It must not replace or alter the 2-minute Worker or 30-minute targeted Relay Wakeup schedules.
+- When enabled, a configurable interval will trigger the existing bounded, cursor-based full Relay scan. It must not replace or alter the 10-minute Worker or 30-minute targeted Relay Wakeup schedules.
 - The sweep must remain bounded and fair across active tenants, and must not copy tenant message content or recipient data into the Runner or central Registry.
 - The exact environment variable name, accepted interval range, validation, and scheduling implementation must be added together with code and tests. Do not configure a production interval before those changes are reviewed and the scan's DB load is measured.
 - This is an approved design decision, **not an implemented schedule**. No third periodic timer is active at present.
