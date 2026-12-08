@@ -3128,7 +3128,7 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 
 ## 2026-12-07 — תקשורת: Runner חיצוני שמפעיל את ה-API
 
-- ה-Runner הוא שירות רציף ונפרד. הוא אינו מתחבר למסד נתונים, אינו קורא Outbox ואינו מממש Worker/Relay. תפקידו לשלוח בקשות HTTPS מאומתות ל-API.
+- ה-Runner פועל בתוך שירות CRM הקיים. הוא משתמש בחיבור קריאה בלבד ל-Registry המרכזי לבדיקת תור יעילה, אינו קורא Tenant Outbox או תוכן הודעות, ואינו מממש Worker/Relay. כאשר יש עבודה (או שבדיקת Registry נכשלת), הוא שולח בקשת HTTPS מאומתת ל-API.
 - `POST /internal/communication/worker` מפעיל ב-API את `runCommunicationWorker()`; ברירת המחדל של Runner היא כל 2 דקות.
 - `POST /internal/communication/relay-wakeups` מפעיל ב-API את `runCommunicationRelayWakeups()`; ברירת המחדל היא כל 30 דקות. זהו מנגנון ממוקד לפי Wakeups קיימים, לא סריקת כלל העסקים.
 - ה-API ממתין לסיום הפונקציה לפני תשובת HTTP. Relay ממוקד ממתין גם ל-Worker המשותף לאחר העברת הודעות, כדי שהבקשה לא תסתיים בזמן שעבודת ההמשך עדיין רצה.
