@@ -114,7 +114,7 @@ The service must remain running for its communication timers and CRM cleanup sch
 ## Related behavior intentionally unchanged
 
 - Immediate post-commit Relay and Worker nudges remain in the API business-action path.
-- The manual full Relay safety-sweep script remains available for deliberate operations, but it is not scheduled by the Runner.
+- The full Relay safety-sweep script (`process-communication-relay`) scans active tenants in bounded batches and advances a central cursor. It is currently manual-only: it is not scheduled by the Runner or by the live Railway service. Do not assume a third periodic recovery schedule is active. Its intended fixed interval must be agreed before adding a timer.
 - The 24-hour Push Recovery scheduler is disabled. Event-triggered Push processing remains; CRM retention cleanup of Push history is a separate process.
 - Media cleanup remains in the API process because it uses the API's mounted volume.
 - No real SMS provider is configured in this phase.
