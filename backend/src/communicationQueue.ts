@@ -532,6 +532,34 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
 }
 
 /**
+ * Best-effort cancellation of central dispatch references whose tenant Outbox
+ * rows were superseded in the same business transaction. The Worker also checks
+ * the tenant row before simulation, so this is an optimization plus queue hygiene.
+ */
+export async function cancelCommunicationDispatchJobsBestEffort(
+  tenantId: string,
+  communicationIds: string[],
+): Promise<void> {
+  if (!communicationIds.length) return;
+  try {
+    const { queryRegistryWithRetry } = await import('./db');
+    await queryRegistryWithRetry(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET status = 'cancelled', locked_until = NULL, locked_by = NULL,
+              last_error_code = 'superseded_by_newer_appointment_event', updated_at = now()
+        WHERE tenant_id = $1
+          AND communication_id = ANY($2::uuid[])
+          AND status IN ('pending', 'processing')`,
+      [tenantId, communicationIds],
+    );
+  } catch (error) {
+    // Tenant Outbox state is authoritative; a later Worker pass will still skip
+    // the cancelled tenant rows if the central reference could not be updated.
+    console.warn('Central communication job cancellation failed; tenant Outbox state remains authoritative.', error instanceof Error ? error.message : 'unknown error');
+  }
+}
+
+/**
  * Nudge the relay immediately after a business transaction commits. The
  * targeted wakeup queue remains the recovery path if this best-effort nudge fails.
  */
