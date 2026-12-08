@@ -367,6 +367,22 @@ export async function claimCommunicationDispatchJobs(
   }
 }
 
+export async function cancelClaimedCommunicationDispatchJob(
+  jobId: string,
+  workerId: string,
+): Promise<boolean> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const result = await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET status = 'cancelled', locked_until = NULL, locked_by = NULL,
+            last_error_code = 'tenant_outbox_message_cancelled', updated_at = now()
+      WHERE id = $1 AND status = 'processing' AND locked_by = $2
+      RETURNING id`,
+    [jobId, workerId],
+  );
+  return result.rowCount === 1;
+}
+
 export async function completeCommunicationDispatchJob(
   jobId: string,
   workerId: string,
@@ -638,7 +654,7 @@ async function blockPendingSimulationMessage(
 
 async function simulateCommunicationDispatch(
   job: CommunicationDispatchJob,
-): Promise<'completed' | 'blocked' | 'missing'> {
+): Promise<'completed' | 'blocked' | 'missing' | 'cancelled'> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   return withTenant<'completed' | 'blocked' | 'missing'>(job.tenant_id, async (db) => {
     const message = (await db.query(
@@ -652,6 +668,7 @@ async function simulateCommunicationDispatch(
     } | undefined;
     if (!message) return 'missing';
     if (message.status === 'simulated_sent') return 'completed';
+    if (message.status === 'cancelled') return 'cancelled';
     const entitlement = await queryRegistryWithRetry(
       `SELECT COALESCE(e.enabled, false) AS entitled,
               app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
@@ -752,6 +769,10 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
       const outcome = await simulateCommunicationDispatch(job);
       if (outcome === 'completed') {
         if (await completeCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID)) result.simulated++;
+      } else if (outcome === 'cancelled') {
+        // Keep central queue diagnostics aligned when a concurrent appointment
+        // update/cancel superseded this claimed Tenant Outbox row.
+        await cancelClaimedCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
       } else {
         await failCommunicationDispatchJob(
           job.id,
