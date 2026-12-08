@@ -2254,6 +2254,31 @@ test('platform account lifecycle and independent marketing consents', async () =
       );
       manualBusinessId = manualCreated.rows[0].id as string;
       await pool.query('UPDATE public.businesses SET email = $2 WHERE id = $1', [manualBusinessId, claimEmail]);
+      const originalTrialStartedAt = new Date('2026-01-10T12:00:00.000Z');
+      const originalTrialEndsAt = new Date('2027-01-10T12:00:00.000Z');
+      await pool.query(
+        `INSERT INTO public.platform_subscriptions (tenant_id, status, plan_code, trial_started_at, trial_ends_at)
+         VALUES ($1, 'trialing', 'standard', $2, $3)
+         ON CONFLICT (tenant_id) DO UPDATE SET status = 'trialing', plan_code = 'standard',
+           trial_started_at = EXCLUDED.trial_started_at, trial_ends_at = EXCLUDED.trial_ends_at`,
+        [manualBusinessId, originalTrialStartedAt, originalTrialEndsAt],
+      );
+      const adminPlanUpdate = await app.inject({
+        method: 'PATCH', url: `/api/admin/businesses/${manualBusinessId}/subscription`,
+        headers: { ...adminHeaders, 'content-type': 'application/json' },
+        payload: { status: 'trialing', plan_code: 'plus', trial_ends_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString() },
+      });
+      assert.equal(adminPlanUpdate.statusCode, 200, 'Super Admin can assign Plus without changing subscription status');
+      const assignedPlan = await pool.query(
+        'SELECT status, plan_code, trial_started_at, trial_ends_at FROM public.platform_subscriptions WHERE tenant_id = $1',
+        [manualBusinessId],
+      );
+      assert.equal(assignedPlan.rows[0].status, 'trialing');
+      assert.equal(assignedPlan.rows[0].plan_code, 'plus');
+      assert.equal(new Date(assignedPlan.rows[0].trial_started_at).toISOString(), originalTrialStartedAt.toISOString(),
+        'changing only the plan must not restart the trial');
+      assert.equal(new Date(assignedPlan.rows[0].trial_ends_at).toISOString(), originalTrialEndsAt.toISOString(),
+        'changing only the plan must preserve the existing trial end date');
       const legacyManagementToken = randomBytes(32).toString('base64url');
       const legacyManagementHash = createHash('sha256').update(legacyManagementToken, 'utf8').digest();
       await pool.query(
