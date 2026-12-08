@@ -46,6 +46,7 @@ const BusinessStatusInput = z.object({
 
 const SubscriptionInput = z.object({
   status: z.enum(['trialing', 'active', 'past_due', 'canceled', 'suspended']),
+  plan_code: z.enum(['standard', 'plus']).optional(),
   trial_ends_at: z.string().datetime().optional().nullable(),
   current_period_ends_at: z.string().datetime().optional().nullable(),
 }).strict();
@@ -1063,7 +1064,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
       const result = await registry.query(
         `SELECT b.id, b.name, b.slug, b.status, b.email, b.phone, b.created_at,
-                s.status AS subscription_status, s.trial_ends_at, s.current_period_ends_at,
+                s.status AS subscription_status, s.plan_code, s.trial_ends_at, s.current_period_ends_at,
                 u.email AS owner_email, u.phone AS owner_phone,
                 (u.email_verified_at IS NOT NULL) AS owner_email_verified,
                 (SELECT dr.status FROM public.business_deletion_requests dr
@@ -1095,7 +1096,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               LIMIT 1
            ) candidate_owner ON bo.user_id IS NULL
            LEFT JOIN public.platform_users u ON u.id = COALESCE(bo.user_id, candidate_owner.id)
-          GROUP BY b.id, s.status, s.trial_ends_at, s.current_period_ends_at, u.email, u.phone, u.email_verified_at
+          GROUP BY b.id, s.status, s.plan_code, s.trial_ends_at, s.current_period_ends_at, u.email, u.phone, u.email_verified_at
           ORDER BY b.created_at DESC`,
       );
       return { businesses: result.rows };
@@ -1318,7 +1319,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         `INSERT INTO public.platform_subscriptions
            (tenant_id, status, plan_code, trial_started_at, trial_ends_at, current_period_ends_at, canceled_at)
          VALUES (
-           $1, $2, 'standard',
+           $1, $2, COALESCE($5, 'standard'),
            CASE WHEN $2 = 'trialing' THEN now() ELSE NULL END,
            CASE WHEN $2 = 'trialing' THEN COALESCE($3::timestamptz, now() + interval '30 days') ELSE NULL END,
            $4::timestamptz,
@@ -1326,17 +1327,18 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
          )
          ON CONFLICT (tenant_id) DO UPDATE SET
            status = EXCLUDED.status,
+           plan_code = COALESCE($5, public.platform_subscriptions.plan_code),
            trial_started_at = EXCLUDED.trial_started_at,
            trial_ends_at = EXCLUDED.trial_ends_at,
            current_period_ends_at = EXCLUDED.current_period_ends_at,
            canceled_at = EXCLUDED.canceled_at,
            updated_at = now()
-         RETURNING tenant_id, status, trial_started_at, trial_ends_at, current_period_ends_at, canceled_at`,
-        [tenantId, input.status, input.trial_ends_at ?? null, input.current_period_ends_at ?? null],
+         RETURNING tenant_id, status, plan_code, trial_started_at, trial_ends_at, current_period_ends_at, canceled_at`,
+        [tenantId, input.status, input.trial_ends_at ?? null, input.current_period_ends_at ?? null, input.plan_code ?? null],
       );
       await registry.query(
         "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, tenant_id, metadata) VALUES ('super_admin', $2, 'subscription_status_changed', $1, $3::jsonb)",
-        [tenantId, 'super_admin', JSON.stringify({ status: input.status })],
+        [tenantId, 'super_admin', JSON.stringify({ status: input.status, plan_code: input.plan_code ?? null })],
       );
       return result.rows[0];
     } finally {
