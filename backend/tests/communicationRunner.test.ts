@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { startCommunicationRunner, type CommunicationRunnerConfig } from '../src/communicationRunner';
+import { hasDueCommunicationWork, startCommunicationRunner, type CommunicationRunnerConfig } from '../src/communicationRunner';
 
 const config: CommunicationRunnerConfig = {
   apiUrl: 'https://btime.example',
@@ -58,4 +58,42 @@ test('Runner fails open and wakes the API when the Registry preflight fails', as
   } finally {
     runner.stop();
   }
+});
+
+
+test('Worker preflight checks only due central dispatch jobs and expired leases', async () => {
+  const calls: Array<{ sql: string; values: unknown[] }> = [];
+  const registry = {
+    query: async (sql: string, values: unknown[] = []) => {
+      calls.push({ sql, values });
+      return sql.includes('to_regclass')
+        ? { rows: [{ queue_ready: true, state_ready: true }] }
+        : { rows: [{ has_work: false }] };
+    },
+  };
+  const hasWork = await hasDueCommunicationWork('worker', registry as unknown as import('pg').Pool);
+  assert.equal(hasWork, false);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].values, ['public.platform_communication_dispatch_queue', 'public.platform_communication_relay_state']);
+  assert.match(calls[1].sql, /status = 'pending' AND available_at <= now\(\)/);
+  assert.match(calls[1].sql, /status = 'processing' AND \(locked_until IS NULL OR locked_until <= now\(\)\)/);
+  assert.doesNotMatch(calls[1].sql, /tenant_database|communication_outbox|recipient_phone|message_text/);
+});
+
+test('Relay preflight checks only due targeted wakeups in the central Registry', async () => {
+  const calls: Array<{ sql: string; values: unknown[] }> = [];
+  const registry = {
+    query: async (sql: string, values: unknown[] = []) => {
+      calls.push({ sql, values });
+      return sql.includes('to_regclass')
+        ? { rows: [{ queue_ready: true, state_ready: true }] }
+        : { rows: [{ has_work: true }] };
+    },
+  };
+  const hasWork = await hasDueCommunicationWork('relay-wakeups', registry as unknown as import('pg').Pool);
+  assert.equal(hasWork, true);
+  assert.deepEqual(calls[0].values, ['public.platform_communication_relay_wakeups', null]);
+  assert.match(calls[1].sql, /available_at <= now\(\)/);
+  assert.match(calls[1].sql, /locked_until IS NULL OR locked_until <= now\(\)/);
+  assert.doesNotMatch(calls[1].sql, /tenant_database|communication_outbox|recipient_phone|message_text/);
 });
