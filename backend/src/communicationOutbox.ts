@@ -183,3 +183,64 @@ export async function writeAuthorizedCommunicationBestEffort(
   }
 }
 
+
+
+/**
+ * Cancels still-pending notifications for an appointment when a newer appointment
+ * state replaces them. Quota release is transactional and happens only for rows
+ * that were still pending_dispatch; already simulated rows cannot be retracted.
+ */
+export async function supersedePendingAppointmentCommunicationsBestEffort(
+  db: DbClient,
+  appointmentId: string,
+): Promise<string[]> {
+  const savepoint = 'btime_supersede_appointment_messages';
+  try {
+    await db.query('SAVEPOINT ' + savepoint);
+    const cancelled = await db.query(
+      `WITH pending AS (
+         SELECT id, channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
+                simulation_units_consumed
+           FROM communication_outbox
+          WHERE appointment_id = $1
+            AND status = 'pending_dispatch'
+            AND event_type IN (
+              'appointment_confirmation', 'appointment_reminder',
+              'appointment_updated', 'appointment_updated_by_business', 'appointment_cancelled'
+            )
+          FOR UPDATE
+       ), cancelled AS (
+         UPDATE communication_outbox o
+            SET status = 'cancelled',
+                last_error_code = 'superseded_by_newer_appointment_event',
+                simulation_units_consumed = 0,
+                updated_at = now()
+           FROM pending p
+          WHERE o.id = p.id AND o.status = 'pending_dispatch'
+          RETURNING o.id, p.channel, p.period_start, p.simulation_units_consumed
+       ), totals AS (
+         SELECT channel, period_start, sum(simulation_units_consumed)::int AS units
+           FROM cancelled
+          GROUP BY channel, period_start
+       ), adjusted AS (
+         UPDATE communication_quota_counters c
+            SET simulation_units_used = GREATEST(0, c.simulation_units_used - totals.units),
+                updated_at = now()
+           FROM totals
+          WHERE c.tenant_id = app.current_tenant_id()
+            AND c.channel = totals.channel
+            AND c.period_start = totals.period_start
+          RETURNING c.channel
+       )
+       SELECT cancelled.id FROM cancelled`,
+      [appointmentId],
+    );
+    await db.query('RELEASE SAVEPOINT ' + savepoint);
+    return cancelled.rows.map((row: { id: string }) => String(row.id));
+  } catch (error) {
+    await db.query('ROLLBACK TO SAVEPOINT ' + savepoint).catch(() => {});
+    await db.query('RELEASE SAVEPOINT ' + savepoint).catch(() => {});
+    console.warn('Optional appointment communication supersession failed; appointment action was preserved.', error instanceof Error ? error.message : 'unknown error');
+    return [];
+  }
+}
