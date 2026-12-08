@@ -131,10 +131,8 @@ test('communication retries only transient infrastructure errors with capped exp
   assert.equal(isRetryableCommunicationInfrastructureError({ code: 'invalid_phone' }), false);
   assert.equal(isRetryableCommunicationInfrastructureError({ code: 'channel_not_entitled' }), false);
   assert.equal(isRetryableCommunicationInfrastructureError(new Error('unknown')), false);
-  assert.equal(communicationRetryDelaySeconds(1), 30);
-  assert.equal(communicationRetryDelaySeconds(2), 60);
-  assert.equal(communicationRetryDelaySeconds(3), 120);
-  assert.equal(communicationRetryDelaySeconds(4), 240);
-  assert.equal(communicationRetryDelaySeconds(5), 480);
-  assert.equal(communicationRetryDelaySeconds(6), 900, 'retry delay is capped at 15 minutes');
+  assert.equal(communicationRetryDelaySeconds(1), 300, 'the first central dispatch retry waits five minutes');
+  assert.equal(communicationRetryDelaySeconds(2), 600);
+  assert.equal(communicationRetryDelaySeconds(3), 900);
+  assert.equal(communicationRetryDelaySeconds(4), 900, 'retry delay remains capped at 15 minutes');
 });
