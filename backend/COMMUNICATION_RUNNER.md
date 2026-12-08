@@ -138,3 +138,14 @@ The service must remain running for its communication timers and CRM cleanup sch
 - CI for the new combined-runner commits has not yet been verified; no successful build/test claim is made for these latest changes.
 - A live Railway wake-from-sleep test has not yet been performed.
 - The staged extra `btime-communication-runner` service was removed. No additional Railway service is required. The existing CRM service configuration has not yet been changed or deployed; no production database migration or data change is part of this runner change.
+
+
+## Configurable full Relay safety sweep — approved target behavior
+
+The full Tenant Outbox safety sweep is approved as a configurable recovery task, with **disabled as the default**.
+
+- When disabled, the current behavior remains: the full sweep is manual-only.
+- When enabled, a configurable interval will trigger the existing bounded, cursor-based full Relay scan. It must not replace or alter the 2-minute Worker or 30-minute targeted Relay Wakeup schedules.
+- The sweep must remain bounded and fair across active tenants, and must not copy tenant message content or recipient data into the Runner or central Registry.
+- The exact environment variable name, accepted interval range, validation, and scheduling implementation must be added together with code and tests. Do not configure a production interval before those changes are reviewed and the scan's DB load is measured.
+- This is an approved design decision, **not an implemented schedule**. No third periodic timer is active at present.
