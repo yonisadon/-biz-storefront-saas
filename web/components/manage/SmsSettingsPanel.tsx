@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { mcall } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
-type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; simulated_units_used: number; remaining_units: number; simulated_count: number; pending_count: number; blocked_count: number; };
+type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; simulated_units_used: number; remaining_units: number; };
 
 type SmsSettings = {
   appointment_confirmation: boolean;
@@ -112,13 +112,11 @@ export default function SmsSettingsPanel({ token }: { token: string }) {
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יחידות במכסה החודשית' : language === 'ru' ? 'Месячный лимит' : 'Monthly quota'}</span><strong>{usage.monthly_quota.toLocaleString()}</strong></div>
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יחידות שנוצלו בסימולציה' : language === 'ru' ? 'В симуляции' : 'Simulated usage'}</span><strong>{usage.simulated_units_used.toLocaleString()}</strong></div>
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יתרת יחידות' : language === 'ru' ? 'Остаток' : 'Remaining'}</span><strong>{usage.remaining_units.toLocaleString()}</strong></div>
-            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'הודעות בסימולציה' : language === 'ru' ? 'Симулировано' : 'Simulated messages'}</span><strong>{usage.simulated_count.toLocaleString()}</strong></div>
-            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'נחסמו או נכשלו' : language === 'ru' ? 'Заблокировано или ошибка' : 'Blocked or failed'}</span><strong>{usage.blocked_count.toLocaleString()}</strong></div>
           </div>
           <p className="mt-2 text-xs leading-5 text-ink/60">
             {language === 'he' ? 'יחידת סימולציה היא מקטע SMS מחושב לפי אורך וקידוד ההודעה. זו אינה הערכת מחיר של ספק. ההודעות אינן נשלחות ללקוח ואינן מחויבות.' : language === 'ru' ? 'Симуляции расходуют тестовый лимит, но не отправляются клиентам и не тарифицируются провайдером.' : 'Simulations consume the simulated quota, but are not sent to customers or billed by a provider.'}
           </p>
-          <p className="mt-1 text-xs text-ink/60">{language === 'he' ? (usage.pending_count ? 'הודעות שממתינות לעיבוד: ' + usage.pending_count : 'מצב סימולציה פעיל — אין חיבור לספק SMS.') : language === 'ru' ? (usage.pending_count ? 'Ожидают обработки: ' + usage.pending_count : 'Активен режим симуляции — SMS-провайдер не подключен.') : (usage.pending_count ? 'Messages waiting for processing: ' + usage.pending_count : 'Simulation mode is active — no SMS provider is connected.')}</p>
+          <p className="mt-1 text-xs text-ink/60">{language === 'he' ? 'מצב סימולציה פעיל — אין חיבור לספק SMS.' : language === 'ru' ? 'Активен режим симуляции — SMS-провайдер не подключен.' : 'Simulation mode is active — no SMS provider is connected.'}</p>
         </div>
       )}
       {!settings ? (
