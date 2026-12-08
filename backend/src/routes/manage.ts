@@ -46,36 +46,21 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       [req.tenantId, periodStart],
     );
     const aggregate = await withTenant(req.tenantId, async (db) => {
-      const messages = (await db.query(
-        `SELECT COUNT(*) FILTER (WHERE status = 'simulated_sent')::int AS simulated_count,
-                COUNT(*) FILTER (WHERE status IN ('pending_dispatch', 'queued', 'processing'))::int AS pending_count,
-                COUNT(*) FILTER (WHERE status IN ('blocked', 'failed', 'unknown'))::int AS blocked_count,
-                COALESCE(SUM(provider_billed_units), 0)::int AS provider_billed_units
-           FROM communication_outbox
-          WHERE tenant_id = app.current_tenant_id() AND channel = 'sms'
-            AND created_at >= $1 AND created_at < $2`,
-        [periodStart, periodEnd],
-      )).rows[0];
-      const quota = (await db.query(
-        `SELECT simulation_units_used, provider_units_reserved, provider_units_billed
+      return (await db.query(
+        `SELECT simulation_units_used
            FROM communication_quota_counters
           WHERE tenant_id = app.current_tenant_id() AND channel = 'sms' AND period_start = $1`,
         [periodStart],
       )).rows[0];
-      return { ...messages, ...quota };
     });
     const baseQuota = Number(entitlement.rows[0]?.base_quota ?? 0);
     const adjustments = Number(entitlement.rows[0]?.adjustments ?? 0);
     const monthlyQuota = Math.max(0, baseQuota + adjustments);
     const simulatedUnitsUsed = Number(aggregate?.simulation_units_used ?? 0);
-    const providerBilledUnits = Number(aggregate?.provider_units_billed ?? aggregate?.provider_billed_units ?? 0);
     return { period_start: periodStart.toISOString(), period_end: periodEnd.toISOString(), timezone: 'UTC',
       channel_enabled: entitlement.rows[0]?.channel_enabled === true, base_quota: baseQuota, adjustments,
       monthly_quota: monthlyQuota, simulated_units_used: simulatedUnitsUsed,
-      provider_billed_units: providerBilledUnits,
       remaining_units: Math.max(0, monthlyQuota - simulatedUnitsUsed),
-      simulated_count: Number(aggregate?.simulated_count ?? 0),
-      pending_count: Number(aggregate?.pending_count ?? 0), blocked_count: Number(aggregate?.blocked_count ?? 0),
       delivery_mode: 'simulation', provider_delivery_available: false };
   });
 
