@@ -2279,6 +2279,19 @@ test('platform account lifecycle and independent marketing consents', async () =
         'changing only the plan must not restart the trial');
       assert.equal(new Date(assignedPlan.rows[0].trial_ends_at).toISOString(), originalTrialEndsAt.toISOString(),
         'changing only the plan must preserve the existing trial end date');
+      const adminStatusUpdate = await app.inject({
+        method: 'PATCH', url: `/api/admin/businesses/${manualBusinessId}/subscription`,
+        headers: { ...adminHeaders, 'content-type': 'application/json' },
+        payload: { status: 'active' },
+      });
+      assert.equal(adminStatusUpdate.statusCode, 200);
+      const statusAfterPlanAssignment = await pool.query(
+        'SELECT status, plan_code FROM public.platform_subscriptions WHERE tenant_id = $1',
+        [manualBusinessId],
+      );
+      assert.equal(statusAfterPlanAssignment.rows[0].status, 'active');
+      assert.equal(statusAfterPlanAssignment.rows[0].plan_code, 'plus',
+        'changing subscription status without a plan must preserve the assigned Plus plan');
       const legacyManagementToken = randomBytes(32).toString('base64url');
       const legacyManagementHash = createHash('sha256').update(legacyManagementToken, 'utf8').digest();
       await pool.query(
