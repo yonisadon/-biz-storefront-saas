@@ -621,7 +621,7 @@ export function isRetryableCommunicationInfrastructureError(error: unknown): boo
 }
 
 export function communicationRetryDelaySeconds(attemptCount: number): number {
-  return Math.min(30 * (2 ** Math.max(0, attemptCount - 1)), 900);
+  return Math.min(300 * (2 ** Math.max(0, attemptCount - 1)), 900);
 }
 
 async function blockPendingSimulationMessage(
