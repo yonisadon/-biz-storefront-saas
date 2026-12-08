@@ -8,12 +8,12 @@ That existing service becomes a continuously running process with two responsibi
 - its communication scheduler sends authenticated HTTPS requests to wake the API and ask it to execute the existing communication recovery functions;
 - it launches the existing `cleanup-expired-crm` script at the same two UTC schedule points used by the current Railway Cron job. The cleanup script retains its existing local-hour guard, Registry/Tenant DB connection retries, preflight, advisory lock, and deletion logic.
 
-The communication scheduler itself does **not** connect to PostgreSQL, Registry, or tenant databases. It does not read or modify Outbox rows, claim jobs, send SMS, or implement Relay/Worker logic. Communication processing remains in the API and the shared modules under `src/communicationQueue.ts`. CRM cleanup continues to use its existing database access in its child process.
+The communication scheduler itself is an imported module, not a standalone service entry point. The deployed process is `start:crm-communication-runner`, which combines it with the existing CRM cleanup schedule. The communication scheduler does **not** connect to PostgreSQL, Registry, or tenant databases. It does not read or modify Outbox rows, claim jobs, send SMS, or implement Relay/Worker logic. Communication processing remains in the API and the shared modules under `src/communicationQueue.ts`. CRM cleanup continues to use its existing database access in its child process.
 
 ## Runtime flow
 
 1. A Runner timer becomes due.
-2. The Runner sends an authenticated HTTPS `POST` request to the API.
+2. The imported communication scheduler sends an authenticated HTTPS `POST` request to the API.
 3. Railway can wake the sleeping API to handle the incoming request.
 4. The API authenticates the shared secret and awaits the existing function:
    - `POST /internal/communication/worker` calls `runCommunicationWorker()`.
