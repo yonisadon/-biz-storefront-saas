@@ -690,6 +690,7 @@ export type CommunicationRelayResult = {
   failures: number;
   skipped: boolean;
   hasMore: boolean;
+  sweepComplete?: boolean;
 };
 
 async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: string): Promise<number> {
