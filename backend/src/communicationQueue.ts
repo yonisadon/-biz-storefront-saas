@@ -816,8 +816,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       `SELECT td.tenant_id
          FROM app.tenant_databases td
          JOIN public.businesses b ON b.id = td.tenant_id
-        WHERE b.status = 'active'
-          AND ($1::uuid IS NULL OR td.tenant_id > $1::uuid)
+        WHERE ($1::uuid IS NULL OR td.tenant_id > $1::uuid)
         ORDER BY td.tenant_id
         LIMIT $2`,
       [lastTenantId, TENANTS_PER_TICK],
@@ -829,7 +828,6 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
         `SELECT td.tenant_id
            FROM app.tenant_databases td
            JOIN public.businesses b ON b.id = td.tenant_id
-          WHERE b.status = 'active'
           ORDER BY td.tenant_id
           LIMIT $1`,
         [TENANTS_PER_TICK],
@@ -885,8 +883,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       `SELECT EXISTS (
          SELECT 1 FROM app.tenant_databases td
          JOIN public.businesses b ON b.id = td.tenant_id
-        WHERE b.status = 'active'
-          AND ($1::uuid IS NULL OR td.tenant_id > $1::uuid)
+        WHERE ($1::uuid IS NULL OR td.tenant_id > $1::uuid)
        ) AS has_more`,
       [lastProcessedTenantId],
     );
