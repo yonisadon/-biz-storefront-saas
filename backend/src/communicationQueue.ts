@@ -740,7 +740,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
                 q.queue_status, q.last_error_code
            FROM public.communication_outbox o
            JOIN queue_state q ON q.communication_id = o.id
-          WHERE o.status IN ('pending_dispatch', 'queued', 'processing', 'unknown')
+          WHERE o.status IN ('pending_dispatch', 'queued', 'processing')
             AND (q.queue_status <> 'completed' OR o.delivery_mode = 'simulation')
           FOR UPDATE OF o
        ), changed AS (
@@ -1462,9 +1462,9 @@ async function markTenantCommunicationFailedBestEffort(
 
 async function simulateCommunicationDispatch(
   job: CommunicationDispatchJob,
-): Promise<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled'> {
+): Promise<'completed' | 'blocked' | 'failed' | 'unknown' | 'missing' | 'cancelled'> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
-  return withTenant<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled'>(job.tenant_id, async (db) => {
+  return withTenant<'completed' | 'blocked' | 'failed' | 'unknown' | 'missing' | 'cancelled'>(job.tenant_id, async (db) => {
     const message = (await db.query(
       `SELECT id, status, delivery_mode, channel, event_type
          FROM public.communication_outbox
@@ -1477,7 +1477,8 @@ async function simulateCommunicationDispatch(
     if (!message) return 'missing';
     if (message.status === 'simulated_sent') return 'completed';
     if (message.status === 'cancelled') return 'cancelled';
-    if (message.status === 'failed' || message.status === 'expired' || message.status === 'unknown') return 'failed';
+    if (message.status === 'unknown') return 'unknown';
+    if (message.status === 'failed' || message.status === 'expired') return 'failed';
     if (message.status === 'blocked') return 'blocked';
     if (message.status !== 'processing') {
       await db.query(
@@ -1629,6 +1630,14 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
           );
         }
         result.blocked++;
+      } else if (outcome === 'unknown') {
+        // Provider outcome is ambiguous. Stop this dispatch job without
+        // changing the Tenant Outbox to failed or releasing its reservation.
+        await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'provider_outcome_unknown');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, {
+          attemptCount: job.attempt_count, errorCode: 'provider_outcome_unknown',
+        });
+        result.failed++;
       } else if (outcome === 'failed') {
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'tenant_outbox_message_already_failed');
         await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
