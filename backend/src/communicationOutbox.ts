@@ -431,6 +431,7 @@ export async function recordCommunicationProviderResponse(input: {
       const acceptedStatuses = new Set<CommunicationProviderStatus>(['accepted', 'sent', 'delivered']);
       const wasAccepted = acceptedStatuses.has(row.provider_status ?? 'submitted')
         || ['provider_accepted', 'sent', 'delivered'].includes(row.status);
+      const wasUnknown = row.status === 'unknown' || row.provider_status === 'unknown';
       const isAccepted = acceptedStatuses.has(providerStatus);
       const isDelivered = providerStatus === 'delivered';
       const isProviderFailure = providerStatus === 'failed' || providerStatus === 'rejected';
@@ -502,6 +503,9 @@ export async function recordCommunicationProviderResponse(input: {
       || (eventApplied && ['accepted', 'sent', 'delivered'].includes(eventStatus));
     const deliveredEver = Boolean(row.delivered_at)
       || (eventApplied && eventStatus === 'delivered');
+    const wasUnknown = row.status === 'unknown' || row.provider_status === 'unknown';
+    const providerUnknown = eventApplied && !wasUnknown && eventStatus === 'unknown';
+    const providerUnknownResolved = eventApplied && wasUnknown && eventStatus !== 'unknown';
     const providerFailed = effectiveProviderStatus === 'failed' || effectiveProviderStatus === 'rejected';
     const quotaUnits = Math.max(1, Number(row.provider_quota_units_consumed || row.provider_quota_units_reserved || row.quota_units) || 1);
     return {
@@ -512,6 +516,8 @@ export async function recordCommunicationProviderResponse(input: {
       acceptedEver,
       deliveredEver,
       providerFailed,
+      providerUnknown,
+      providerUnknownResolved,
       quotaReservedRelease,
       providerReservedRelease,
       providerEventKey,
@@ -558,6 +564,24 @@ export async function recordCommunicationProviderResponse(input: {
       channel: result.channel,
       eventType: 'provider_released',
       units: result.providerReservedRelease,
+    });
+  }
+  if (result.providerUnknown) {
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: input.tenantId,
+      eventKey: 'communication:' + input.communicationId + ':provider-unknown:' + result.providerEventKey,
+      periodStart: result.periodStart,
+      channel: result.channel,
+      eventType: 'provider_unknown',
+    });
+  }
+  if (result.providerUnknownResolved) {
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: input.tenantId,
+      eventKey: 'communication:' + input.communicationId + ':provider-unknown-resolved:' + result.providerEventKey,
+      periodStart: result.periodStart,
+      channel: result.channel,
+      eventType: 'provider_unknown_resolved',
     });
   }
   if (result.providerFailed) {
