@@ -179,6 +179,42 @@ test('runner configures the independent worker, targeted relay and safety sweep 
   assert.equal(cleared.length, 3);
 });
 
+test('scheduled safety sweep drains bounded tenant batches until the cursor completes', async () => {
+  const scheduled: Array<{ callback: () => void; interval: number }> = [];
+  const urls: string[] = [];
+  let batch = 0;
+  const runner = startCommunicationRunner(config, {
+    fetcher: async (input) => {
+      urls.push(String(input));
+      batch++;
+      const hasMore = batch === 1;
+      return new Response(JSON.stringify({
+        ok: true,
+        task: 'relay-sweep',
+        result: { tenantsChecked: 50, messagesRelayed: 0, failures: 0, skipped: false, hasMore },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+    sleep: async () => {},
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    hasDueWork: async () => true,
+    setIntervalFn: ((callback: () => void, interval: number) => {
+      scheduled.push({ callback, interval });
+      return { interval } as unknown as NodeJS.Timeout;
+    }) as typeof setInterval,
+    clearIntervalFn: (() => {}) as typeof clearInterval,
+  });
+
+  scheduled[2].callback();
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(batch, 2);
+  assert.deepEqual(urls, [
+    'https://btime-api.example/internal/communication/relay-sweep',
+    'https://btime-api.example/internal/communication/relay-sweep',
+  ]);
+  runner.stop();
+});
+
 test('runner retries transient gateway failures for up to five HTTP attempts', async () => {
   let calls = 0;
   const slept: number[] = [];
