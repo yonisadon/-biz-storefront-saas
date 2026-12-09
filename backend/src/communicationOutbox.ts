@@ -223,7 +223,6 @@ export async function reserveCommunicationProviderQuotaForDispatch(input: {
     const saved = await reserveCommunicationProviderQuota(
       db, input.communicationId, input.monthlyQuota, input.providerUnitsToReserve,
     );
-    if (!saved) return null;
     const row = (await db.query(
       `SELECT channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
               provider_quota_units_reserved, provider_units_reserved
@@ -233,7 +232,9 @@ export async function reserveCommunicationProviderQuotaForDispatch(input: {
       channel: CommunicationChannel; period_start: Date;
       provider_quota_units_reserved: number; provider_units_reserved: number;
     } | undefined;
-    return row ?? null;
+    if (!row) return null;
+    if (!saved && Number(row.provider_quota_units_reserved) <= 0) return null;
+    return row;
   });
   if (!reservation) return false;
 
@@ -276,8 +277,8 @@ export async function recordCommunicationProviderResponse(input: {
   if (!input.providerName.trim() || input.providerName.length > 64) throw new Error('communication_provider_name_invalid');
   const responseAt = new Date(input.responseAt);
   if (Number.isNaN(responseAt.getTime())) throw new Error('communication_provider_response_time_invalid');
-  const billedUnits = input.providerBilledUnits ?? 0;
-  if (!Number.isInteger(billedUnits) || billedUnits < 0) throw new Error('communication_provider_billed_units_invalid');
+  const requestedBilledUnits = input.providerBilledUnits;
+  if (requestedBilledUnits !== undefined && (!Number.isInteger(requestedBilledUnits) || requestedBilledUnits < 0)) throw new Error('communication_provider_billed_units_invalid');
 
   const allowedMetadata = new Set([
     'provider_status', 'provider_error_code', 'provider_message_type',
@@ -344,7 +345,8 @@ export async function recordCommunicationProviderResponse(input: {
     const reservedQuota = Number(row.provider_quota_units_reserved ?? 0);
     const reservedProvider = Number(row.provider_units_reserved ?? 0);
     const previousBilled = Number(row.provider_billed_units ?? 0);
-    const billedDelta = billedUnits - previousBilled;
+    const billedUnits = requestedBilledUnits ?? previousBilled;
+    const billedDelta = requestedBilledUnits === undefined ? 0 : billedUnits - previousBilled;
 
     if (billedDelta < 0) throw new Error('communication_provider_billed_units_cannot_decrease');
 
@@ -423,14 +425,15 @@ export async function recordCommunicationProviderResponse(input: {
 
   const { recordPlatformCommunicationSummaryEvent } = await import('./communicationQueue');
   const effectiveProviderStatus = result.providerStatus ?? input.providerStatus;
-  if (result.reservedQuota > 0 && !result.ignoredOlderResponse) {
+  if (!result.ignoredOlderResponse &&
+      (['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(effectiveProviderStatus))) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_quota_released',
       periodStart: result.periodStart,
       channel: result.channel,
       eventType: 'quota_released',
-      units: result.reservedQuota,
+      units: result.quotaUnits,
     });
   }
   if (result.reservedProvider > 0 && !result.ignoredOlderResponse &&
