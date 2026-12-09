@@ -11,6 +11,9 @@ INSERT INTO public.platform_communication_relay_state (id)
 VALUES (1)
 ON CONFLICT (id) DO NOTHING;
 
+ALTER TABLE public.platform_communication_relay_state
+  ADD COLUMN IF NOT EXISTS last_full_sweep_at timestamptz;
+
 GRANT SELECT, INSERT, UPDATE ON public.platform_communication_relay_state TO app_runtime;
 
 -- Add an explicit blocked state and durable central monthly summaries.
