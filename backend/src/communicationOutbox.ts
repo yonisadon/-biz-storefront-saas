@@ -624,6 +624,7 @@ export async function recordCommunicationProviderResponse(input: {
       periodStart: result.periodStart,
       channel: result.channel,
       eventType: 'provider_failed',
+      errorCode: input.responseCode ?? null,
     });
   }
   if (result.eventBilledUnits > 0) {
