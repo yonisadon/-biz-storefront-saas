@@ -15,6 +15,11 @@ CREATE INDEX idx_communication_outbox_pending_appointment
   WHERE appointment_id IS NOT NULL
     AND status IN ('pending_dispatch', 'queued', 'processing');
 
+CREATE INDEX IF NOT EXISTS idx_communication_outbox_terminal_reconcile
+  ON public.communication_outbox (updated_at, id)
+  WHERE status IN ('simulated_sent', 'provider_accepted', 'sent', 'delivered', 'failed', 'blocked', 'cancelled');
+
+
 COMMENT ON INDEX public.idx_communication_outbox_relay_pending IS
   'Bounded Relay scan for messages that have not yet been inserted into the central Registry queue.';
 COMMENT ON INDEX public.idx_communication_outbox_pending_appointment IS
