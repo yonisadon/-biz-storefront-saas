@@ -356,7 +356,8 @@ export async function recordCommunicationProviderResponse(input: {
     const row = (await db.query(
       `SELECT id, channel, created_at, status, delivery_mode, provider_status, provider_response_at,
               quota_units, provider_quota_units_reserved, provider_quota_units_consumed,
-              provider_units_reserved, provider_units_reserved_total, provider_billed_units
+              provider_units_reserved, provider_units_reserved_total, provider_billed_units,
+              accepted_at, delivered_at
          FROM public.communication_outbox
         WHERE id = $1
         FOR UPDATE`,
@@ -366,6 +367,7 @@ export async function recordCommunicationProviderResponse(input: {
       provider_status: CommunicationProviderStatus | null; provider_response_at: Date | null;
       quota_units: number; provider_quota_units_reserved: number; provider_quota_units_consumed: number;
       provider_units_reserved: number; provider_units_reserved_total: number; provider_billed_units: number;
+      accepted_at: Date | null; delivered_at: Date | null;
     } | undefined;
     if (!row || row.delivery_mode !== 'provider') return null;
 
@@ -459,11 +461,11 @@ export async function recordCommunicationProviderResponse(input: {
                 provider_status_source = CASE WHEN $16 THEN $7 ELSE provider_status_source END,
                 provider_response_metadata = CASE WHEN $16 THEN $8::jsonb ELSE provider_response_metadata END,
                 status = $9,
-                accepted_at = CASE WHEN $10 THEN COALESCE(accepted_at, $6) ELSE accepted_at END,
-                delivered_at = CASE WHEN $11 THEN COALESCE(delivered_at, $6) ELSE delivered_at END,
-                failed_at = CASE WHEN $12 THEN COALESCE(failed_at, $6) ELSE failed_at END,
+                accepted_at = CASE WHEN $16 AND $10 THEN COALESCE(accepted_at, $6) ELSE accepted_at END,
+                delivered_at = CASE WHEN $16 AND $11 THEN COALESCE(delivered_at, $6) ELSE delivered_at END,
+                failed_at = CASE WHEN $16 AND $12 THEN COALESCE(failed_at, $6) ELSE failed_at END,
                 provider_quota_units_reserved = CASE WHEN $13 THEN 0 ELSE provider_quota_units_reserved END,
-                provider_quota_units_consumed = CASE WHEN $10 AND NOT $14 THEN $15 ELSE provider_quota_units_consumed END,
+                provider_quota_units_consumed = CASE WHEN $16 AND $10 AND NOT $14 THEN $15 ELSE provider_quota_units_consumed END,
                 provider_units_reserved = CASE WHEN $13 THEN 0 ELSE provider_units_reserved END,
                 provider_billed_units = provider_billed_units + $17,
                 updated_at = now()
@@ -479,21 +481,31 @@ export async function recordCommunicationProviderResponse(input: {
       eventResponseAt = responseAt;
     }
 
-    const acceptedEver = ['provider_accepted', 'sent', 'delivered'].includes(row.status)
-      || ['accepted', 'sent', 'delivered'].includes(row.provider_status ?? '')
-      || ['accepted', 'sent', 'delivered'].includes(eventStatus);
-    const deliveredEver = row.status === 'delivered' || row.provider_status === 'delivered' || eventStatus === 'delivered';
+    const effectiveProviderStatus = ledgerInsert.rowCount
+      ? (row.provider_response_at && responseAt < new Date(row.provider_response_at)
+          ? row.provider_status ?? 'unknown'
+          : eventStatus)
+      : row.provider_status ?? 'unknown';
+    const acceptedEver = Boolean(row.accepted_at)
+      || (ledgerInsert.rowCount > 0 && !row.provider_response_at ||
+          ledgerInsert.rowCount > 0 && responseAt >= new Date(row.provider_response_at ?? 0))
+        && ['accepted', 'sent', 'delivered'].includes(eventStatus);
+    const deliveredEver = Boolean(row.delivered_at)
+      || (ledgerInsert.rowCount > 0 && (!row.provider_response_at || responseAt >= new Date(row.provider_response_at)))
+        && eventStatus === 'delivered';
+    const terminalResponse = ['provider_accepted', 'delivered', 'failed'].includes(row.status)
+      || ['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(row.provider_status ?? '');
     const quotaUnits = Math.max(1, Number(row.provider_quota_units_consumed || row.provider_quota_units_reserved || row.quota_units) || 1);
     return {
       periodStart,
       channel: row.channel,
       quotaUnits,
       reservedProviderTotal: Number(row.provider_units_reserved_total),
-      providerStatus: eventStatus,
+      providerStatus: effectiveProviderStatus,
       acceptedEver,
       deliveredEver,
+      terminalResponse,
       eventBilledUnits,
-      eventResponseAt,
     };
   });
   if (!result) return false;
@@ -518,7 +530,7 @@ export async function recordCommunicationProviderResponse(input: {
       eventType: 'delivered',
     });
   }
-  if (['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(result.providerStatus)) {
+  if (result.terminalResponse) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_quota_released',
@@ -528,8 +540,7 @@ export async function recordCommunicationProviderResponse(input: {
       units: result.quotaUnits,
     });
   }
-  if (result.reservedProviderTotal > 0 &&
-      ['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(result.providerStatus)) {
+  if (result.reservedProviderTotal > 0 && result.terminalResponse) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':supplier_units_released',
@@ -539,7 +550,8 @@ export async function recordCommunicationProviderResponse(input: {
       units: result.reservedProviderTotal,
     });
   }
-  if (result.providerStatus === 'failed' || result.providerStatus === 'rejected') {
+  if (result.providerStatus === 'failed' || result.providerStatus === 'rejected' ||
+      (result.terminalResponse && !result.acceptedEver && !result.deliveredEver && row.status === 'failed')) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_failed',
