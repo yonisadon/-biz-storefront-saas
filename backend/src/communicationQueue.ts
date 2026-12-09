@@ -296,6 +296,7 @@ export type CommunicationDispatchJob = {
   priority: number;
   attempt_count: number;
   created_at: Date;
+  previous_status: 'pending' | 'processing';
 };
 
 /**
@@ -339,7 +340,7 @@ export async function claimCommunicationDispatchJobsWithClient(
             )
        ),
        picked AS (
-         SELECT q.id, q.tenant_id,
+         SELECT q.id, q.tenant_id, q.status AS previous_status,
                 CASE WHEN $2::uuid IS NULL OR q.tenant_id > $2::uuid THEN 0 ELSE 1 END AS wrap_order
            FROM public.platform_communication_dispatch_queue q
            JOIN ranked r ON r.id = q.id
@@ -358,7 +359,7 @@ export async function claimCommunicationDispatchJobsWithClient(
            FROM picked p
           WHERE q.id = p.id
           RETURNING q.id, q.tenant_id, q.communication_id, q.channel,
-                    q.event_type, q.priority, q.attempt_count, q.created_at
+                    q.event_type, q.priority, q.attempt_count, q.created_at, p.previous_status
        ),
        cursor_update AS (
          UPDATE public.platform_communication_relay_state
@@ -1097,12 +1098,17 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
 
   await Promise.all(jobs.map(async (job) => {
     try {
-      await recordCommunicationJobSummaryBestEffort(job, 'queue_processing', 'processing');
+      if (job.previous_status === 'pending') {
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_processing', 'processing');
+      }
       const outcome = await simulateCommunicationDispatch(job);
       if (outcome === 'completed') {
-        if (await completeCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID)) result.simulated++;
+        const completed = await completeCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
+        if (completed) {
+          result.simulated++;
+          await recordCommunicationJobSummaryBestEffort(job, 'queue_completed', 'completed');
+        }
         await recordCommunicationJobSummaryBestEffort(job, 'simulated', 'simulated');
-        await recordCommunicationJobSummaryBestEffort(job, 'queue_completed', 'completed');
       } else if (outcome === 'cancelled') {
         // Keep central queue diagnostics aligned when a concurrent appointment
         // update/cancel superseded this claimed Tenant Outbox row.
@@ -1123,6 +1129,7 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
           COMMUNICATION_WORKER_ID,
           'tenant_outbox_message_missing',
         );
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed');
         result.failed++;
       }
     } catch (error) {
