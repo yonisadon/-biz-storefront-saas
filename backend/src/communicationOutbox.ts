@@ -277,6 +277,19 @@ export async function reopenFailedSimulationCommunication(
       [communicationId, units],
     );
     if (!reopened.rowCount) throw new Error('communication_manual_retry_outbox_update_failed');
+    await db.query(
+      `INSERT INTO public.communication_monthly_summaries
+         (tenant_id, period_start, channel, quota_units_consumed)
+       VALUES (
+         app.current_tenant_id(),
+         date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date,
+         $1, $3
+       )
+       ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
+         SET quota_units_consumed = public.communication_monthly_summaries.quota_units_consumed + EXCLUDED.quota_units_consumed,
+             updated_at = now()`,
+      [row.channel, row.created_at, units],
+    );
     return true;
   });
 }
