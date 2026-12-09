@@ -132,6 +132,10 @@ CREATE INDEX IF NOT EXISTS idx_platform_communication_queue_tenant_failed_update
   ON public.platform_communication_dispatch_queue (tenant_id, updated_at, created_at)
   WHERE status = 'failed';
 
+CREATE INDEX IF NOT EXISTS idx_platform_communication_queue_tenant_terminal_updated
+  ON public.platform_communication_dispatch_queue (tenant_id, updated_at, communication_id)
+  WHERE status IN ('completed', 'failed', 'blocked', 'cancelled');
+
 GRANT SELECT, INSERT, UPDATE, DELETE
   ON public.platform_communication_monthly_summaries TO app_runtime;
 GRANT SELECT, INSERT
