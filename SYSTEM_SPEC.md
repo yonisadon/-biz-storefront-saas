@@ -3195,9 +3195,9 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - בעת שינוי, ביטול או מחיקה של תור, וגם בעת שינוי/ביטול עצמי דרך קישור הלקוח, מבטלים ברשומת Tenant Outbox רק הודעות תור שעדיין בסטטוס `pending_dispatch` עבור אותו appointment.
 - הודעת אישור/עדכון/תזכורת קודמת אינה נשלחת לאחר שהוחלפה באירוע חדש יותר. הודעת הביטול/עדכון האחרונה נשארת ההודעה היחידה בתור.
 - אם Worker כבר סיים לעבד הודעה (למשל `simulated_sent`), לא ניתן לבטל אותה בדיעבד; האירוע החדש מטופל כהודעה חדשה.
-- בעת ביטול רשומת Outbox ממתינה, משחררים את יחידות הסימולציה השמורות ממונה המכסה החודשי בדיוק פעם אחת, בתוך אותה טרנזקציית Tenant. פעולות תור אינן נחסמות אם פעולת התקשורת האופציונלית נכשלת.
+- בעת ביטול רשומת Outbox ממתינה, משחררים את יחידות הסימולציה, מכסת BTime ששוריינה לספק ויחידות הספק ששוריינו בדיוק פעם אחת, בתוך אותה טרנזקציית Tenant. פעולות תור אינן נחסמות אם פעולת התקשורת האופציונלית נכשלת.
 - לאחר Commit מעדכנים best-effort גם את רשומת התור המרכזי ל-`cancelled`. גם אם עדכון Registry נכשל, ה-Worker בודק שוב את סטטוס Tenant Outbox לפני סימולציה ולכן אינו מעבד הודעה שבוטלה.
-- מיגרציית `tenant-038-appointment-outbox-supersession-index.sql` מוסיפה אינדקס חלקי ממוקד על הודעות תור ממתינות לפי `appointment_id`; אין סריקה מלאה של Outbox בכל שינוי.
+- מיגרציית `tenant-045-communication-outbox-access-paths.sql` מוסיפה אינדקס חלקי ממוקד על הודעות תור לפי `appointment_id` עבור `pending_dispatch`, `queued` ו-`processing`, לצד אינדקסים ל-Relay ול-Reconciliation; אין סריקה מלאה של Outbox בכל שינוי.
 
 
 ## Communication lifecycle audit — 2026-12-09
@@ -3205,7 +3205,7 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - Tenant monthly summaries use PostgreSQL Outbox triggers as their single writer; application code must not update the same counters directly.
 - Registry monthly summaries use the idempotent platform event ledger and are reconciled by the 20-hour Safety Sweep.
 - The Safety Sweep reconciles terminal status mismatches in both directions between Tenant Outbox and the Registry queue, releases stranded quota reservations, and recalculates only live Queue gauges (`pending`, `processing`, and currently retained `failed` rows); cumulative `completed` counts and failure diagnostics remain event-ledger-backed. Its tenant cursor and `sweep_has_failures` flag persist across batches.
-- `channel` is stored on each Outbox row, central queue row, provider event, and monthly summary; SMS and WhatsApp are independently countable. The current seller usage panel is SMS-specific; the admin view separates channels.
+- `channel` is stored on each Outbox row, central queue row, provider event, and monthly summary; SMS and WhatsApp are independently countable. The current seller usage panel is SMS-specific; the admin view separates channels. `unknown_count` is shown separately and decreases when a provider outcome is reconciled.
 - Outbox `idempotency_key` is unique per tenant across channels (not per channel). Current event preferences select one channel; if a future event intentionally sends on both SMS and WhatsApp, it must use distinct channel-specific idempotency keys.
 - Tenant `tenant-045` adds the Outbox relay/supersession/reconciliation indexes, removes a redundant idempotency index, and makes provider event rows cascade with their Outbox message. Tenant `tenant-043` preserves both original BTime provider-quota reservations and supplier-unit reservations for release/audit.
 - Quota rejection rolls back the tentative Outbox insert and its PostgreSQL summary-trigger effects using a nested savepoint; it does not delete a row after the summary already counted it.
