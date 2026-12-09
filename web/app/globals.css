@@ -2263,3 +2263,80 @@ html[dir="rtl"] { direction: rtl; }
   .seller-onboarding-card ol li button { transition: none; }
   .seller-onboarding-card ol li button:hover { transform: none; }
 }
+
+
+/* Customer appointment management: clear status, calm calendar and unmistakable actions. */
+.brand-root [data-customer-appointment-manager="true"] { max-width: 54rem; }
+.brand-root [data-appointment-card="true"] {
+  border-color: color-mix(in srgb, var(--brand-text) 10%, transparent);
+  border-radius: 1.55rem;
+  padding: clamp(1.1rem, 3vw, 2rem);
+  box-shadow: 0 18px 48px rgb(15 23 42 / 7%);
+}
+.brand-root [data-appointment-card="true"] > p:first-child {
+  display: inline-flex; align-items: center; min-height: 1.8rem;
+  padding: .25rem .65rem; border-radius: 999px;
+  background: color-mix(in srgb, var(--brand-primary) 9%, #fff);
+  font-size: .78rem; font-weight: 800; letter-spacing: .025em;
+}
+.brand-root [data-appointment-card="true"] > h1 {
+  margin-block-start: .8rem; font-size: clamp(1.75rem, 4vw, 2.35rem);
+  line-height: 1.12; letter-spacing: -.04em; text-wrap: balance;
+}
+.brand-root [data-appointment-summary="true"] {
+  border: 1px solid color-mix(in srgb, var(--brand-primary) 13%, transparent);
+  border-radius: 1.15rem;
+  background: color-mix(in srgb, var(--brand-secondary) 17%, var(--brand-background));
+  padding: 1.1rem;
+}
+.brand-root [data-appointment-summary="true"] > p:first-child { font-size: 1.05rem; font-weight: 800; }
+.brand-root [data-appointment-summary="true"] > p:last-child { line-height: 1.7; }
+.brand-root [data-appointment-calendar="true"] {
+  border-color: color-mix(in srgb, var(--brand-text) 10%, transparent);
+  border-radius: 1.15rem; padding: clamp(.75rem, 2vw, 1.15rem);
+  background: #fff;
+}
+.brand-root [data-appointment-calendar="true"] > div:first-child button {
+  min-width: 2.75rem; min-height: 2.75rem; border-color: color-mix(in srgb, var(--brand-text) 12%, transparent);
+}
+.brand-root [data-appointment-calendar="true"] > div.mt-1 button {
+  min-height: 2.85rem; border: 1px solid transparent; font-weight: 600;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.brand-root [data-appointment-calendar="true"] > div.mt-1 button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--brand-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--brand-primary) 10%, #fff);
+  color: var(--brand-primary);
+}
+.brand-root [data-appointment-calendar="true"] > div.mt-1 button:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--brand-primary) 25%, transparent);
+}
+.brand-root [data-appointment-calendar="true"] button[aria-pressed="true"] { font-weight: 800; }
+.brand-root [data-appointment-save="true"],
+.brand-root [data-appointment-card="true"] a[href^="/biz/"] {
+  min-height: 3.15rem; border-radius: .9rem;
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--brand-primary) 17%, transparent);
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+.brand-root [data-appointment-save="true"]:not(:disabled):hover,
+.brand-root [data-appointment-card="true"] a[href^="/biz/"]:hover {
+  transform: translateY(-1px); box-shadow: 0 11px 24px color-mix(in srgb, var(--brand-primary) 20%, transparent);
+}
+.brand-root [data-appointment-cancel="true"] {
+  min-height: 3rem; border-radius: .9rem; background: #fff;
+}
+.brand-root [data-appointment-cancel-confirm="true"] {
+  border-radius: 1rem; border-color: #fecaca; padding: 1rem;
+}
+@media (max-width: 639px) {
+  .brand-root [data-appointment-card="true"] { border-radius: 1.25rem; padding: 1rem; }
+  .brand-root [data-appointment-summary="true"] { padding: .9rem; }
+  .brand-root [data-appointment-calendar="true"] { padding: .7rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-root [data-appointment-calendar="true"] button,
+  .brand-root [data-appointment-save="true"],
+  .brand-root [data-appointment-card="true"] a[href^="/biz/"] { transition: none; }
+  .brand-root [data-appointment-save="true"]:hover,
+  .brand-root [data-appointment-card="true"] a[href^="/biz/"]:hover { transform: none; }
+}

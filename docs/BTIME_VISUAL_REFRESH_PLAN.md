@@ -42,3 +42,8 @@ Status: in progress on `feature/btime-full-site-redesign`.
 - Added scoped storefront styling that uses the active tenant palette and respects the four existing storefront themes.
 - Refined the public BTime landing page's typography, spacing, CTA and content surfaces without changing copy, data loading or navigation behavior.
 - Added scoped seller-workspace shell styling for the header, customer-site link card, onboarding guide and tab navigation; individual panel actions and API calls remain untouched.
+- Refined the customer appointment-management presentation (appointment summary, date/time calendar, save/cancel actions and cancellation confirmation) without changing the appointment lifecycle or request endpoints.
+
+## Preview environment note
+
+The Vercel Preview deployment currently has no `API_URL` configured. The BTime public landing page loads, but tenant storefront routes return `API_URL_NOT_CONFIGURED`. Do not point Preview at the Production API without explicit approval; customer-flow review requires an isolated test API or a user-approved safe test arrangement.
