@@ -740,6 +740,30 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
           summary.provider_quota_units_consumed, summary.provider_units_reserved, summary.provider_units_billed],
       );
     }
+    await registry.query(
+      `UPDATE public.platform_communication_monthly_summaries s
+          SET queue_pending_count = q.pending_count,
+              queue_processing_count = q.processing_count,
+              queue_failed_count = q.failed_count,
+              updated_at = now()
+         FROM (
+           SELECT s2.tenant_id, s2.period_start, s2.channel,
+                  count(q.id) FILTER (WHERE q.status = 'pending')::int AS pending_count,
+                  count(q.id) FILTER (WHERE q.status = 'processing')::int AS processing_count,
+                  count(q.id) FILTER (WHERE q.status = 'failed')::int AS failed_count
+             FROM public.platform_communication_monthly_summaries s2
+             LEFT JOIN public.platform_communication_dispatch_queue q
+               ON q.tenant_id = s2.tenant_id
+              AND q.channel = s2.channel
+              AND date_trunc('month', q.created_at AT TIME ZONE 'UTC')::date = s2.period_start
+            WHERE s2.tenant_id = $1
+            GROUP BY s2.tenant_id, s2.period_start, s2.channel
+         ) q
+        WHERE s.tenant_id = q.tenant_id
+          AND s.period_start = q.period_start
+          AND s.channel = q.channel`,
+      [tenantId],
+    );
     await registry.query('COMMIT');
     return summaries.length;
   } catch (error) {
