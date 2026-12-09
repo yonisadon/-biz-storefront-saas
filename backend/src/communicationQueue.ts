@@ -1065,20 +1065,6 @@ async function blockPendingSimulationMessage(
       [row.channel, row.created_at, units],
     );
   }
-  await db.query(
-    `INSERT INTO public.communication_monthly_summaries
-       (tenant_id, period_start, channel, blocked_count)
-     VALUES (
-       app.current_tenant_id(),
-       date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date,
-       $1, 1
-     )
-     ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
-       SET blocked_count = public.communication_monthly_summaries.blocked_count + 1,
-           quota_units_consumed = GREATEST(0, public.communication_monthly_summaries.quota_units_consumed - $3),
-           updated_at = now()`,
-    [row.channel, row.created_at, units],
-  );
   return units;
 }
 
@@ -1104,25 +1090,6 @@ async function markTenantCommunicationFailedBestEffort(
              FROM pending p
             WHERE o.id = p.id
             RETURNING p.channel, p.created_at, p.simulation_units_consumed AS released_units
-         ), summary_totals AS (
-           SELECT channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
-                  count(*)::int AS failed_count, sum(released_units)::int AS released_units
-             FROM failed
-            GROUP BY channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date
-         ), summary_updated AS (
-           INSERT INTO public.communication_monthly_summaries
-             (tenant_id, period_start, channel, failed_count)
-           SELECT app.current_tenant_id(), period_start, channel, failed_count
-             FROM summary_totals
-           ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
-             SET failed_count = public.communication_monthly_summaries.failed_count + EXCLUDED.failed_count,
-                 quota_units_consumed = GREATEST(
-                   0, public.communication_monthly_summaries.quota_units_consumed -
-                   (SELECT st.released_units FROM summary_totals st
-                     WHERE st.channel = EXCLUDED.channel AND st.period_start = EXCLUDED.period_start)
-                 ),
-                 updated_at = now()
-           RETURNING channel
          ), quota_updated AS (
            UPDATE public.communication_quota_counters c
               SET simulation_units_used = GREATEST(0, c.simulation_units_used - failed.released_units),
@@ -1224,20 +1191,7 @@ async function simulateCommunicationDispatch(
       [job.communication_id],
     );
     if (simulated.rowCount) {
-      const row = simulated.rows[0] as { channel: 'sms' | 'whatsapp'; created_at: Date };
-      await db.query(
-        `INSERT INTO public.communication_monthly_summaries
-           (tenant_id, period_start, channel, simulated_count)
-         VALUES (
-           app.current_tenant_id(),
-           date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date,
-           $1, 1
-         )
-         ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
-           SET simulated_count = public.communication_monthly_summaries.simulated_count + 1,
-               updated_at = now()`,
-        [row.channel, row.created_at],
-      );
+      // The Outbox trigger records the simulated transition atomically.
     }
     return 'completed';
   });
