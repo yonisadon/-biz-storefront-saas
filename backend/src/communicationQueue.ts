@@ -791,6 +791,77 @@ async function reconcileTenantOutboxFromRegistryQueue(
   });
 }
 
+async function reconcileRegistryQueueFromTenantOutbox(
+  tenantId: string,
+  since: Date | null,
+): Promise<number> {
+  const { queryRegistryWithRetry, withTenant } = await import('./db');
+  const terminalOutbox = await withTenant(tenantId, async (db) => db.query(
+    `SELECT id, status, last_error_code
+       FROM public.communication_outbox
+      WHERE status IN ('simulated_sent', 'provider_accepted', 'sent', 'delivered', 'failed', 'blocked', 'cancelled')
+        AND updated_at >= COALESCE($1::timestamptz, now() - INTERVAL '20 hours')
+      ORDER BY updated_at, id`,
+    [since],
+  ));
+  if (!terminalOutbox.rowCount) return 0;
+
+  const rows = terminalOutbox.rows as Array<{
+    id: string;
+    status: 'simulated_sent' | 'provider_accepted' | 'sent' | 'delivered' | 'failed' | 'blocked' | 'cancelled';
+    last_error_code: string | null;
+  }>;
+  const desiredStatus = (status: string): 'completed' | 'failed' | 'blocked' | 'cancelled' =>
+    ['simulated_sent', 'provider_accepted', 'sent', 'delivered'].includes(status)
+      ? 'completed'
+      : status as 'failed' | 'blocked' | 'cancelled';
+
+  const queueRows = await queryRegistryWithRetry(
+    `SELECT communication_id, status
+       FROM public.platform_communication_dispatch_queue
+      WHERE tenant_id = $1
+        AND communication_id = ANY($2::uuid[])
+        AND status IN ('completed', 'failed', 'blocked', 'cancelled')`,
+    [tenantId, rows.map((row) => row.id)],
+  );
+  const queueStatusById = new Map(
+    (queueRows.rows as Array<{ communication_id: string; status: string }>)
+      .map((row) => [row.communication_id, row.status]),
+  );
+  const mismatches = rows
+    .map((row) => ({
+      communicationId: row.id,
+      desiredStatus: desiredStatus(row.status),
+      lastErrorCode: row.last_error_code,
+    }))
+    .filter((row) => {
+      const currentStatus = queueStatusById.get(row.communicationId);
+      return currentStatus !== undefined && currentStatus !== row.desiredStatus;
+    });
+  if (!mismatches.length) return 0;
+
+  const updated = await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue q
+        SET status = s.desired_status,
+            last_error_code = COALESCE(q.last_error_code, s.last_error_code),
+            updated_at = now()
+       FROM unnest($2::uuid[], $3::text[], $4::text[])
+         AS s(communication_id, desired_status, last_error_code)
+      WHERE q.tenant_id = $1
+        AND q.communication_id = s.communication_id
+        AND q.status IN ('completed', 'failed', 'blocked', 'cancelled')
+        AND q.status <> s.desired_status
+      RETURNING q.id`,
+    [
+      tenantId,
+      mismatches.map((row) => row.communicationId),
+      mismatches.map((row) => row.desiredStatus),
+      mismatches.map((row) => row.lastErrorCode),
+    ],
+  );
+  return updated.rowCount ?? 0;
+}
+
 async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: string): Promise<number> {
   const { withTenant, connectRegistryReadyWithRetry } = await import('./db');
   const summaries = await withTenant(tenantId, async (db) => {
@@ -950,9 +1021,13 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
         const tenantId = String(row.tenant_id);
         tenantsChecked++;
         try {
-          const reconciled = await reconcileTenantOutboxFromRegistryQueue(tenantId, sweepSince);
-          if (reconciled > 0) {
-            console.info('Communication Outbox status reconciliation updated ' + reconciled + ' row(s) for tenant ' + tenantId + '.');
+          const reconciledOutbox = await reconcileTenantOutboxFromRegistryQueue(tenantId, sweepSince);
+          const reconciledQueue = await reconcileRegistryQueueFromTenantOutbox(tenantId, sweepSince);
+          if (reconciledOutbox > 0 || reconciledQueue > 0) {
+            console.info(
+              'Communication status reconciliation for tenant ' + tenantId +
+              ': Outbox=' + reconciledOutbox + ', Registry queue=' + reconciledQueue + '.',
+            );
           }
         } catch (error) {
           failures++;
