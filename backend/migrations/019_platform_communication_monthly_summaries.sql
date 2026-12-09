@@ -76,6 +76,8 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_summary_events (
     'queue_blocked', 'queue_cancelled'
   )),
   units integer NOT NULL DEFAULT 0 CHECK (units >= 0),
+  attempt_count integer NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+  error_code text,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, event_key)
 );
