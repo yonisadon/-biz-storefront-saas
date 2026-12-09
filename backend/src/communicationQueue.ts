@@ -307,6 +307,7 @@ export type CommunicationDispatchJob = {
   attempt_count: number;
   created_at: Date;
   previous_status: 'pending' | 'processing';
+  released_simulation_units?: number;
 };
 
 /**
@@ -926,7 +927,7 @@ async function blockPendingSimulationMessage(
   db: pg.PoolClient,
   communicationId: string,
   errorCode: string,
-): Promise<void> {
+): Promise<number> {
   const blocked = await db.query(
     `WITH pending AS (
        SELECT id, channel, created_at, simulation_units_consumed
@@ -945,7 +946,7 @@ async function blockPendingSimulationMessage(
     [communicationId, errorCode],
   );
   const row = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; released_units: number; created_at: Date } | undefined;
-  if (!row) return;
+  if (!row) return 0;
   const units = Math.max(0, Number(row.released_units ?? 0));
   if (units > 0) {
     await db.query(
@@ -972,17 +973,18 @@ async function blockPendingSimulationMessage(
            updated_at = now()`,
     [row.channel, row.created_at, units],
   );
+  return units;
 }
 
 async function markTenantCommunicationFailedBestEffort(
   tenantId: string,
   communicationId: string,
   errorCode: string,
-): Promise<void> {
+): Promise<number> {
   const { withTenant } = await import('./db');
   try {
-    await withTenant(tenantId, async (db) => {
-      await db.query(
+    return await withTenant(tenantId, async (db) => {
+      const result = await db.query(
         `WITH pending AS (
            SELECT id, channel, created_at, simulation_units_consumed
              FROM public.communication_outbox
@@ -1015,17 +1017,21 @@ async function markTenantCommunicationFailedBestEffort(
                  ),
                  updated_at = now()
            RETURNING channel
+         ), quota_updated AS (
+           UPDATE public.communication_quota_counters c
+              SET simulation_units_used = GREATEST(0, c.simulation_units_used - failed.released_units),
+                  updated_at = now()
+             FROM failed
+            WHERE c.tenant_id = app.current_tenant_id()
+              AND c.channel = failed.channel
+              AND c.period_start = date_trunc('month', failed.created_at AT TIME ZONE 'UTC')::date
+              AND failed.released_units > 0
+            RETURNING c.channel
          )
-         UPDATE public.communication_quota_counters c
-            SET simulation_units_used = GREATEST(0, c.simulation_units_used - failed.released_units),
-                updated_at = now()
-           FROM failed
-          WHERE c.tenant_id = app.current_tenant_id()
-            AND c.channel = failed.channel
-            AND c.period_start = date_trunc('month', failed.created_at AT TIME ZONE 'UTC')::date
-            AND failed.released_units > 0`,
+         SELECT COALESCE(sum(released_units), 0)::int AS released_units FROM failed`,
         [communicationId, errorCode.slice(0, 128)],
       );
+      return Number(result.rows[0]?.released_units ?? 0);
     });
   } catch (error) {
     // Keep the central failure visible; a later reconciliation can repair the
@@ -1075,13 +1081,13 @@ async function simulateCommunicationDispatch(
       [job.tenant_id, job.channel],
     );
     if (entitlement.rows[0]?.entitled !== true || entitlement.rows[0]?.subscription_accessible !== true) {
-      await blockPendingSimulationMessage(db, job.communication_id, 'channel_not_entitled');
+      job.released_simulation_units = await blockPendingSimulationMessage(db, job.communication_id, 'channel_not_entitled');
       return 'blocked';
     }
 
     if (!['pending_dispatch', 'queued', 'processing'].includes(message.status) || message.delivery_mode !== 'simulation' ||
         message.channel !== job.channel || message.event_type !== job.event_type) {
-      await blockPendingSimulationMessage(db, job.communication_id, 'unsupported_dispatch_state');
+      job.released_simulation_units = await blockPendingSimulationMessage(db, job.communication_id, 'unsupported_dispatch_state');
       return 'blocked';
     }
 
@@ -1096,7 +1102,7 @@ async function simulateCommunicationDispatch(
     );
     const selected = preference.rows[0];
     if (!selected || selected.enabled !== true || selected.channel !== message.channel) {
-      await blockPendingSimulationMessage(db, job.communication_id, 'seller_channel_preference_changed');
+      job.released_simulation_units = await blockPendingSimulationMessage(db, job.communication_id, 'seller_channel_preference_changed');
       return 'blocked';
     }
 
@@ -1198,6 +1204,11 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
       } else if (outcome === 'blocked') {
         await blockCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'communication_blocked');
         await recordCommunicationJobSummaryBestEffort(job, 'queue_blocked', 'blocked');
+        if (Number(job.released_simulation_units) > 0) {
+          await recordCommunicationJobSummaryBestEffort(
+            job, 'simulation_quota_released', 'simulation-quota-released', Number(job.released_simulation_units),
+          );
+        }
         result.blocked++;
       } else if (outcome === 'failed') {
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'tenant_outbox_message_already_failed');
@@ -1229,8 +1240,11 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         }
       } else {
         const errorCode = String((error as { code?: string })?.code ?? 'communication_worker_error').slice(0, 128);
-        await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
+        const releasedUnits = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
+        if (releasedUnits > 0) {
+          await recordCommunicationJobSummaryBestEffort(job, 'simulation_quota_released', 'simulation-quota-released', releasedUnits);
+        }
         await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
         await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, { attemptCount: job.attempt_count, errorCode });
         result.failed++;
