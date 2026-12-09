@@ -198,6 +198,7 @@ export async function reserveCommunicationProviderQuota(
     `UPDATE public.communication_outbox
         SET provider_quota_units_reserved = $2,
             provider_units_reserved = $3,
+            provider_units_reserved_total = $3,
             updated_at = now()
       WHERE id = $1 AND status = 'pending_dispatch'
         AND delivery_mode = 'provider'
@@ -280,12 +281,12 @@ export async function reserveCommunicationProviderQuotaForDispatch(input: {
     );
     const row = (await db.query(
       `SELECT channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
-              provider_quota_units_reserved, provider_units_reserved
+              provider_quota_units_reserved, provider_units_reserved, provider_units_reserved_total
          FROM public.communication_outbox WHERE id = $1`,
       [input.communicationId],
     )).rows[0] as {
       channel: CommunicationChannel; period_start: Date;
-      provider_quota_units_reserved: number; provider_units_reserved: number;
+      provider_quota_units_reserved: number; provider_units_reserved: number; provider_units_reserved_total: number;
     } | undefined;
     if (!row) return null;
     if (!saved && Number(row.provider_quota_units_reserved) <= 0) return null;
@@ -309,7 +310,7 @@ export async function reserveCommunicationProviderQuotaForDispatch(input: {
       periodStart: new Date(reservation.period_start).toISOString().slice(0, 10),
       channel: reservation.channel,
       eventType: 'provider_reserved',
-      units: Number(reservation.provider_units_reserved),
+      units: Number(reservation.provider_units_reserved_total),
     });
   }
   return true;
@@ -355,7 +356,7 @@ export async function recordCommunicationProviderResponse(input: {
     const row = (await db.query(
       `SELECT id, channel, created_at, status, delivery_mode, provider_status, provider_response_at,
               quota_units, provider_quota_units_reserved, provider_quota_units_consumed,
-              provider_units_reserved, provider_billed_units
+              provider_units_reserved, provider_units_reserved_total, provider_billed_units
          FROM public.communication_outbox
         WHERE id = $1
         FOR UPDATE`,
@@ -364,7 +365,7 @@ export async function recordCommunicationProviderResponse(input: {
       id: string; channel: CommunicationChannel; created_at: Date; status: string; delivery_mode: string;
       provider_status: CommunicationProviderStatus | null; provider_response_at: Date | null;
       quota_units: number; provider_quota_units_reserved: number; provider_quota_units_consumed: number;
-      provider_units_reserved: number; provider_billed_units: number;
+      provider_units_reserved: number; provider_units_reserved_total: number; provider_billed_units: number;
     } | undefined;
     if (!row || row.delivery_mode !== 'provider') return null;
     if (row.provider_response_at && responseAt < new Date(row.provider_response_at)) {
@@ -376,6 +377,7 @@ export async function recordCommunicationProviderResponse(input: {
         billedDelta: 0,
         reservedQuota: Number(row.provider_quota_units_reserved),
         reservedProvider: Number(row.provider_units_reserved),
+        reservedProviderTotal: Number(row.provider_units_reserved_total),
         providerStatus: row.provider_status,
         ignoredOlderResponse: true,
       };
@@ -471,6 +473,7 @@ export async function recordCommunicationProviderResponse(input: {
       billedDelta,
       reservedQuota,
       reservedProvider,
+      reservedProviderTotal: Number(row.provider_units_reserved_total),
       ignoredOlderResponse: false,
       providerStatus,
       eventId: input.eventId,
@@ -491,15 +494,15 @@ export async function recordCommunicationProviderResponse(input: {
       units: result.quotaUnits,
     });
   }
-  if (result.reservedProvider > 0 && !result.ignoredOlderResponse &&
-      (['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(input.providerStatus))) {
+  if (result.reservedProviderTotal > 0 && !result.ignoredOlderResponse &&
+      (['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(effectiveProviderStatus))) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':supplier_units_released',
       periodStart: result.periodStart,
       channel: result.channel,
       eventType: 'provider_released',
-      units: result.reservedProvider,
+      units: result.reservedProviderTotal,
     });
   }
   if (['accepted', 'sent', 'delivered'].includes(effectiveProviderStatus)) {
