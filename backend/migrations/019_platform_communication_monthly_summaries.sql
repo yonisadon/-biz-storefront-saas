@@ -1,3 +1,6 @@
+ALTER TABLE public.platform_communication_relay_state
+  ADD COLUMN IF NOT EXISTS last_full_sweep_at timestamptz;
+
 -- Add an explicit blocked state and durable central monthly summaries.
 -- The central queue remains routing metadata only; no customer PII is stored here.
 
