@@ -47,8 +47,8 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     );
     const aggregate = await withTenant(req.tenantId, async (db) => {
       return (await db.query(
-        `SELECT simulation_units_used
-           FROM communication_quota_counters
+        `SELECT quota_units_consumed
+           FROM communication_monthly_summaries
           WHERE tenant_id = app.current_tenant_id() AND channel = 'sms' AND period_start = $1`,
         [periodStart],
       )).rows[0];
@@ -56,7 +56,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     const baseQuota = Number(entitlement.rows[0]?.base_quota ?? 0);
     const adjustments = Number(entitlement.rows[0]?.adjustments ?? 0);
     const monthlyQuota = Math.max(0, baseQuota + adjustments);
-    const simulatedUnitsUsed = Number(aggregate?.simulation_units_used ?? 0);
+    const simulatedUnitsUsed = Number(aggregate?.quota_units_consumed ?? 0);
     return { period_start: periodStart.toISOString(), period_end: periodEnd.toISOString(), timezone: 'UTC',
       channel_enabled: entitlement.rows[0]?.channel_enabled === true, base_quota: baseQuota, adjustments,
       monthly_quota: monthlyQuota, simulated_units_used: simulatedUnitsUsed,
