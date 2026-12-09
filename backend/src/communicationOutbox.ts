@@ -481,20 +481,17 @@ export async function recordCommunicationProviderResponse(input: {
       eventResponseAt = responseAt;
     }
 
-    const effectiveProviderStatus = ledgerInsert.rowCount
-      ? (row.provider_response_at && responseAt < new Date(row.provider_response_at)
-          ? row.provider_status ?? 'unknown'
-          : eventStatus)
-      : row.provider_status ?? 'unknown';
+    const responseIsNewer = !row.provider_response_at || responseAt >= new Date(row.provider_response_at);
+    const eventApplied = Boolean(ledgerInsert.rowCount) && responseIsNewer;
+    const effectiveProviderStatus = eventApplied ? eventStatus : row.provider_status ?? 'unknown';
     const acceptedEver = Boolean(row.accepted_at)
-      || (ledgerInsert.rowCount > 0 && !row.provider_response_at ||
-          ledgerInsert.rowCount > 0 && responseAt >= new Date(row.provider_response_at ?? 0))
-        && ['accepted', 'sent', 'delivered'].includes(eventStatus);
+      || (eventApplied && ['accepted', 'sent', 'delivered'].includes(eventStatus));
     const deliveredEver = Boolean(row.delivered_at)
-      || (ledgerInsert.rowCount > 0 && (!row.provider_response_at || responseAt >= new Date(row.provider_response_at)))
-        && eventStatus === 'delivered';
+      || (eventApplied && eventStatus === 'delivered');
     const terminalResponse = ['provider_accepted', 'delivered', 'failed'].includes(row.status)
-      || ['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(row.provider_status ?? '');
+      || ['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(row.provider_status ?? '')
+      || (eventApplied && ['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(eventStatus));
+    const providerFailed = effectiveProviderStatus === 'failed' || effectiveProviderStatus === 'rejected';
     const quotaUnits = Math.max(1, Number(row.provider_quota_units_consumed || row.provider_quota_units_reserved || row.quota_units) || 1);
     return {
       periodStart,
@@ -505,6 +502,7 @@ export async function recordCommunicationProviderResponse(input: {
       acceptedEver,
       deliveredEver,
       terminalResponse,
+      providerFailed,
       eventBilledUnits,
     };
   });
@@ -550,8 +548,7 @@ export async function recordCommunicationProviderResponse(input: {
       units: result.reservedProviderTotal,
     });
   }
-  if (result.providerStatus === 'failed' || result.providerStatus === 'rejected' ||
-      (result.terminalResponse && !result.acceptedEver && !result.deliveredEver && row.status === 'failed')) {
+  if (result.providerFailed) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_failed',
