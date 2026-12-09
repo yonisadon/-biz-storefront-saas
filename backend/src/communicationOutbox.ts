@@ -218,18 +218,19 @@ export async function reopenFailedSimulationCommunication(
   const { withTenant } = await import('./db');
   return withTenant(tenantId, async (db) => {
     const row = (await db.query(
-      `SELECT channel, quota_units, created_at
+      `SELECT channel, quota_units, created_at, status, simulation_units_consumed
          FROM public.communication_outbox
-        WHERE id = $1 AND status = 'failed' AND delivery_mode = 'simulation'
+        WHERE id = $1 AND status IN ('failed', 'queued') AND delivery_mode = 'simulation'
         FOR UPDATE`,
       [communicationId],
-    )).rows[0] as { channel: CommunicationChannel; quota_units: number; created_at: Date } | undefined;
+    )).rows[0] as { channel: CommunicationChannel; quota_units: number; created_at: Date; status: string; simulation_units_consumed: number } | undefined;
     if (!row) return false;
 
     const createdAt = new Date(row.created_at);
     const currentPeriod = new Date();
     if (createdAt.getUTCFullYear() !== currentPeriod.getUTCFullYear() ||
         createdAt.getUTCMonth() !== currentPeriod.getUTCMonth()) return false;
+    if (row.status === 'queued' && Number(row.simulation_units_consumed) > 0) return true;
 
     const units = Math.max(1, Number(row.quota_units) || 1);
     const reservation = await db.query(
