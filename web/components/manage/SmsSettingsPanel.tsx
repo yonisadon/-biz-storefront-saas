@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { mcall } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
-type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; simulated_units_used: number; provider_quota_units_reserved?: number; provider_quota_units_used?: number; provider_units_reserved?: number; provider_units_billed?: number; total_quota_units_used?: number; remaining_units: number; };
+type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; simulated_units_used: number; created_count?: number; simulated_count?: number; pending_count?: number; blocked_count?: number; failed_count?: number; provider_failed_count?: number; provider_accepted_count?: number; delivered_count?: number; cancelled_count?: number; provider_quota_units_reserved?: number; provider_quota_units_used?: number; provider_units_reserved?: number; provider_units_billed?: number; total_quota_units_used?: number; remaining_units: number; };
 
 type SmsSettings = {
   appointment_confirmation: boolean;
@@ -110,14 +110,28 @@ export default function SmsSettingsPanel({ token }: { token: string }) {
           <p className="mt-1 text-xs text-ink/60">{usage.period_start.slice(0, 10)} – {usage.period_end.slice(0, 10)} (UTC)</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יחידות במכסה החודשית' : language === 'ru' ? 'Месячный лимит' : 'Monthly quota'}</span><strong>{usage.monthly_quota.toLocaleString()}</strong></div>
-            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יחידות שנוצלו בסימולציה' : language === 'ru' ? 'В симуляции' : 'Simulated usage'}</span><strong>{usage.simulated_units_used.toLocaleString()}</strong></div>
+            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יחידות מכסה בסימולציה (כולל ממתינות)' : language === 'ru' ? 'Резерв симуляции, включая ожидающие' : 'Simulation quota held, including pending'}</span><strong>{usage.simulated_units_used.toLocaleString()}</strong></div>
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יתרת יחידות' : language === 'ru' ? 'Остаток' : 'Remaining'}</span><strong>{usage.remaining_units.toLocaleString()}</strong></div>
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'מכסת BTime ששוריינה לספק' : language === 'ru' ? 'Резерв квоты BTime' : 'BTime quota reserved'}</span><strong>{(usage.provider_quota_units_reserved ?? 0).toLocaleString()}</strong></div>
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'מכסת BTime שנצרכה מול ספק' : language === 'ru' ? 'Квота BTime использована' : 'BTime quota consumed'}</span><strong>{(usage.provider_quota_units_used ?? 0).toLocaleString()}</strong></div>
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יחידות ספק שחויבו' : language === 'ru' ? 'Единицы тарификации провайдера' : 'Provider billed units'}</span><strong>{(usage.provider_units_billed ?? 0).toLocaleString()}</strong></div>
+            <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יחידות ספק ששוריינו' : language === 'ru' ? 'Зарезервированные единицы провайдера' : 'Provider units reserved'}</span><strong>{(usage.provider_units_reserved ?? 0).toLocaleString()}</strong></div>
+          </div>
+          <div className="mt-3 border-t border-ink/10 pt-3">
+            <h4 className="text-xs font-bold text-ink/70">{language === 'he' ? 'מצב ההודעות החודש' : language === 'ru' ? 'Статус сообщений за месяц' : 'Message status this month'}</h4>
+            <div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+              <div><span className="block text-ink/55">{language === 'he' ? 'נוצרו' : language === 'ru' ? 'Создано' : 'Created'}</span><strong>{(usage.created_count ?? 0).toLocaleString()}</strong></div>
+              <div><span className="block text-ink/55">{language === 'he' ? 'ממתינות לעיבוד' : language === 'ru' ? 'Ожидают обработки' : 'Pending'}</span><strong>{(usage.pending_count ?? 0).toLocaleString()}</strong></div>
+              <div><span className="block text-ink/55">{language === 'he' ? 'הושלמו בסימולציה' : language === 'ru' ? 'Симуляция завершена' : 'Simulated'}</span><strong>{(usage.simulated_count ?? 0).toLocaleString()}</strong></div>
+              <div><span className="block text-ink/55">{language === 'he' ? 'נחסמו' : language === 'ru' ? 'Заблокировано' : 'Blocked'}</span><strong>{(usage.blocked_count ?? 0).toLocaleString()}</strong></div>
+              <div><span className="block text-ink/55">{language === 'he' ? 'נכשלו' : language === 'ru' ? 'Ошибки' : 'Failed'}</span><strong>{(usage.failed_count ?? 0).toLocaleString()}</strong></div>
+              <div><span className="block text-ink/55">{language === 'he' ? 'בוטלו/הוחלפו' : language === 'ru' ? 'Отменено/заменено' : 'Cancelled/superseded'}</span><strong>{(usage.cancelled_count ?? 0).toLocaleString()}</strong></div>
+              <div><span className="block text-ink/55">{language === 'he' ? 'התקבלו אצל ספק' : language === 'ru' ? 'Принято провайдером' : 'Provider accepted'}</span><strong>{(usage.provider_accepted_count ?? 0).toLocaleString()}</strong></div>
+              <div><span className="block text-ink/55">{language === 'he' ? 'אושרו כנמסרות' : language === 'ru' ? 'Подтверждена доставка' : 'Delivered'}</span><strong>{(usage.delivered_count ?? 0).toLocaleString()}</strong></div>
+            </div>
           </div>
           <p className="mt-2 text-xs leading-5 text-ink/60">
-            {language === 'he' ? 'יחידת סימולציה היא מקטע SMS מחושב לפי אורך וקידוד ההודעה. זו אינה הערכת מחיר של ספק. ההודעות אינן נשלחות ללקוח ואינן מחויבות.' : language === 'ru' ? 'Симуляции расходуют тестовый лимит, но не отправляются клиентам и не тарифицируются провайдером.' : 'Simulations consume the simulated quota, but are not sent to customers or billed by a provider.'}
+            {language === 'he' ? 'יחידות הסימולציה משוריינות בעת יצירת ההודעה ונספרות במכסה כל עוד היא ממתינה; אם ההודעה נחסמת או נכשלת, היחידות משתחררות. לאחר השלמת הסימולציה הן נשארות בשימוש המדומה. אין כאן שליחה בפועל או חיוב ספק.' : language === 'ru' ? 'Симуляции расходуют тестовый лимит, но не отправляются клиентам и не тарифицируются провайдером.' : 'Simulations consume the simulated quota, but are not sent to customers or billed by a provider.'}
           </p>
           <p className="mt-1 text-xs text-ink/60">{language === 'he' ? 'מצב סימולציה פעיל — אין חיבור לספק SMS.' : language === 'ru' ? 'Активен режим симуляции — SMS-провайдер не подключен.' : 'Simulation mode is active — no SMS provider is connected.'}</p>
         </div>
