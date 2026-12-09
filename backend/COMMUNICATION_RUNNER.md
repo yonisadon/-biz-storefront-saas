@@ -145,9 +145,9 @@ The service must remain running for its communication timers and CRM cleanup sch
 ## Current implementation status
 
 - Implemented on branch `feat/sms-provider-ready-simulation`.
-- Backend build and automated test workflow passed on commit `1d32c7692d6829f6615205b36674d5a66026d5f6`. The Registry/provisioning and communication queue lease integration workflow passed on code commit `aa069c936f716d42880088c334e90091402ee219`.
+- The latest implementation commit `583f88856796543cd8eb2c294fdc60a9871dfc4b` passed all eight PR CI workflows: Backend build, Web build/lint, Validate, Tenant communication migration smoke, Platform Registry migration smoke, Business provisioning/deletion integration, CRM PostgreSQL integration, and Platform account accessibility smoke.
 - Added `src/crmCommunicationRunner.ts`, which combines the existing CRM cleanup schedule with the communication wake-up timers in the same process, plus tests for the preserved 22:00/23:00 UTC schedule.
-- CI for the new combined-runner commits has not yet been verified; no successful build/test claim is made for these latest changes.
+- Documentation-only commits follow that implementation commit; no application code changed after the CI-verified commit.
 - A live Railway wake-from-sleep test has not yet been performed.
 - The staged extra `btime-communication-runner` service was removed. No additional Railway service is required. The existing CRM service configuration has not yet been changed or deployed; no production database migration or data change is part of this runner change.
 
