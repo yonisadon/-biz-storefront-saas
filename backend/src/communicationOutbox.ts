@@ -209,6 +209,60 @@ export async function reserveCommunicationProviderQuota(
   return true;
 }
 
+export async function reopenFailedSimulationCommunication(
+  tenantId: string,
+  communicationId: string,
+  monthlyQuota: number,
+): Promise<boolean> {
+  if (!Number.isInteger(monthlyQuota) || monthlyQuota < 0) return false;
+  const { withTenant } = await import('./db');
+  return withTenant(tenantId, async (db) => {
+    const row = (await db.query(
+      `SELECT channel, quota_units, created_at
+         FROM public.communication_outbox
+        WHERE id = $1 AND status = 'failed' AND delivery_mode = 'simulation'
+        FOR UPDATE`,
+      [communicationId],
+    )).rows[0] as { channel: CommunicationChannel; quota_units: number; created_at: Date } | undefined;
+    if (!row) return false;
+
+    const createdAt = new Date(row.created_at);
+    const currentPeriod = new Date();
+    if (createdAt.getUTCFullYear() !== currentPeriod.getUTCFullYear() ||
+        createdAt.getUTCMonth() !== currentPeriod.getUTCMonth()) return false;
+
+    const units = Math.max(1, Number(row.quota_units) || 1);
+    const reservation = await db.query(
+      `INSERT INTO public.communication_quota_counters
+         (tenant_id, channel, period_start, simulation_units_used)
+       VALUES (
+         app.current_tenant_id(), $1,
+         date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date,
+         $3
+       )
+       ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
+         SET simulation_units_used = communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used,
+             updated_at = now()
+       WHERE communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used <= $4
+       RETURNING simulation_units_used`,
+      [row.channel, row.created_at, units, monthlyQuota],
+    );
+    if (!reservation.rowCount) return false;
+
+    const reopened = await db.query(
+      `UPDATE public.communication_outbox
+          SET status = 'pending_dispatch', dispatch_enqueued_at = NULL,
+              simulation_units_consumed = $2, failed_at = NULL,
+              last_error_code = NULL, updated_at = now()
+        WHERE id = $1 AND status = 'failed' AND delivery_mode = 'simulation'
+        RETURNING id`,
+      [communicationId, units],
+    );
+    if (!reopened.rowCount) throw new Error('communication_manual_retry_outbox_update_failed');
+    return true;
+  });
+}
+
 export type CommunicationProviderStatus =
   | 'submitted' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'unknown';
 
