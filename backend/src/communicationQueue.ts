@@ -576,7 +576,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       [RELAY_LOCK_NAMESPACE, RELAY_LOCK_KEY],
     );
     if (!lock.rows[0]?.locked) {
-      return { tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: true };
+      return { tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: true, hasMore: false };
     }
     lockAcquired = true;
     console.info('Communication safety sweep batch started; scanning the next bounded tenant batch.');
