@@ -296,7 +296,7 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות ישנות</span><strong>{previews}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו או נכשלו</span><strong>{blocked}</strong></div>
         {failedCodes.length > 0 && <p className="text-rose-700 sm:col-span-2">קודי שגיאה בתור: {failedCodes.join(', ')} · ניסיונות מקסימליים: {item?.max_failed_attempts ?? 0}</p>}
-        {failedCodes.some((code) => retryableQueueErrors.has(code)) && (
+        {queueFailed > 0 && failedCodes.some((code) => retryableQueueErrors.has(code)) && (
           <div className="sm:col-span-2">
             <button type="button" onClick={() => void retryFailedQueue(business)} disabled={queueRetryingId === business.id}
               className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">
