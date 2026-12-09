@@ -383,6 +383,23 @@ export async function cancelClaimedCommunicationDispatchJob(
   return result.rowCount === 1;
 }
 
+export async function blockCommunicationDispatchJob(
+  jobId: string,
+  workerId: string,
+  errorCode: string,
+): Promise<boolean> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const result = await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET status = 'blocked', locked_until = NULL, locked_by = NULL,
+            last_error_code = $3, updated_at = now()
+      WHERE id = $1 AND status = 'processing' AND locked_by = $2
+      RETURNING id`,
+    [jobId, workerId, errorCode.slice(0, 128)],
+  );
+  return result.rowCount === 1;
+}
+
 export async function completeCommunicationDispatchJob(
   jobId: string,
   workerId: string,
@@ -652,6 +669,33 @@ async function blockPendingSimulationMessage(
   );
 }
 
+async function markTenantCommunicationFailedBestEffort(
+  tenantId: string,
+  communicationId: string,
+  errorCode: string,
+): Promise<void> {
+  const { withTenant } = await import('./db');
+  try {
+    await withTenant(tenantId, async (db) => {
+      await db.query(
+        `UPDATE public.communication_outbox
+            SET status = 'failed', failed_at = COALESCE(failed_at, now()),
+                last_error_code = $2, updated_at = now()
+          WHERE id = $1
+            AND status IN ('pending_dispatch', 'queued', 'processing', 'unknown')`,
+        [communicationId, errorCode.slice(0, 128)],
+      );
+    });
+  } catch (error) {
+    // Keep the central failure visible; a later reconciliation can repair the
+    // tenant row if its database was unavailable during the terminal failure.
+    console.error('Could not persist terminal communication failure in tenant Outbox.', {
+      tenantId, communicationId,
+      error: error instanceof Error ? error.message : 'unknown error',
+    });
+  }
+}
+
 async function simulateCommunicationDispatch(
   job: CommunicationDispatchJob,
 ): Promise<'completed' | 'blocked' | 'missing' | 'cancelled'> {
@@ -773,14 +817,16 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         // Keep central queue diagnostics aligned when a concurrent appointment
         // update/cancel superseded this claimed Tenant Outbox row.
         await cancelClaimedCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
+      } else if (outcome === 'blocked') {
+        await blockCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'communication_blocked');
+        result.blocked++;
       } else {
         await failCommunicationDispatchJob(
           job.id,
           COMMUNICATION_WORKER_ID,
-          outcome === 'missing' ? 'tenant_outbox_message_missing' : 'communication_blocked',
+          'tenant_outbox_message_missing',
         );
-        if (outcome === 'blocked') result.blocked++;
-        else result.failed++;
+        result.failed++;
       }
     } catch (error) {
       if (isRetryableCommunicationInfrastructureError(error) && job.attempt_count < 2) {
@@ -793,11 +839,9 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         );
         if (rescheduled) result.retried++;
       } else {
-        await failCommunicationDispatchJob(
-          job.id,
-          COMMUNICATION_WORKER_ID,
-          String((error as { code?: string })?.code ?? 'communication_worker_error'),
-        );
+        const errorCode = String((error as { code?: string })?.code ?? 'communication_worker_error').slice(0, 128);
+        await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
+        await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
         result.failed++;
       }
     }
