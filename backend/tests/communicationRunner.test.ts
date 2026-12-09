@@ -9,6 +9,7 @@ const config: CommunicationRunnerConfig = {
   databaseSsl: false,
   workerIntervalMs: 600_000,
   relayWakeupIntervalMs: 1_800_000,
+  relaySweepIntervalMs: 72_000_000,
   requestTimeoutMs: 5_000,
 };
 
@@ -80,6 +81,24 @@ test('Worker preflight checks only due central dispatch jobs and expired leases'
   assert.match(calls[1].sql, /NOT EXISTS/);
   assert.match(calls[1].sql, /active\.tenant_id = q\.tenant_id/);
   assert.match(calls[1].sql, /active\.locked_until > now\(\)/);
+  assert.doesNotMatch(calls[1].sql, /tenant_database|communication_outbox|recipient_phone|message_text/);
+});
+
+test('Safety sweep preflight reads only the central 20-hour schedule marker', async () => {
+  const calls: Array<{ sql: string; values: unknown[] }> = [];
+  const registry = {
+    query: async (sql: string, values: unknown[] = []) => {
+      calls.push({ sql, values });
+      return sql.includes('to_regclass')
+        ? { rows: [{ queue_ready: true, state_ready: true }] }
+        : { rows: [{ has_work: true }] };
+    },
+  };
+  const hasWork = await hasDueCommunicationWork('relay-sweep', registry as unknown as import('pg').Pool);
+  assert.equal(hasWork, true);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].values, ['public.platform_communication_relay_state', null]);
+  assert.match(calls[1].sql, /last_full_sweep_at <= now\(\) - interval '20 hours'/);
   assert.doesNotMatch(calls[1].sql, /tenant_database|communication_outbox|recipient_phone|message_text/);
 });
 
