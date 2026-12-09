@@ -890,37 +890,60 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
   const registry = await connectRegistryReadyWithRetry();
   try {
     await registry.query('BEGIN');
-    for (const summary of summaries) {
-      await registry.query(
-        `INSERT INTO public.platform_communication_monthly_summaries
-           (tenant_id, period_start, channel, created_count, simulated_count,
-            provider_accepted_count, delivered_count, failed_count, provider_failed_count,
-            blocked_count, cancelled_count, quota_units_consumed,
-            provider_quota_units_reserved, provider_quota_units_consumed,
-            provider_units_reserved, provider_units_billed)
-         VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-         ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
-           SET created_count = EXCLUDED.created_count,
-               simulated_count = EXCLUDED.simulated_count,
-               provider_accepted_count = EXCLUDED.provider_accepted_count,
-               delivered_count = EXCLUDED.delivered_count,
-               failed_count = EXCLUDED.failed_count,
-               provider_failed_count = EXCLUDED.provider_failed_count,
-               blocked_count = EXCLUDED.blocked_count,
-               cancelled_count = EXCLUDED.cancelled_count,
-               quota_units_consumed = EXCLUDED.quota_units_consumed,
-               provider_quota_units_reserved = EXCLUDED.provider_quota_units_reserved,
-               provider_quota_units_consumed = EXCLUDED.provider_quota_units_consumed,
-               provider_units_reserved = EXCLUDED.provider_units_reserved,
-               provider_units_billed = EXCLUDED.provider_units_billed,
-               updated_at = now()`,
-        [tenantId, summary.period_start, summary.channel, summary.created_count, summary.simulated_count,
-          summary.provider_accepted_count, summary.delivered_count, summary.failed_count,
-          summary.provider_failed_count, summary.blocked_count, summary.cancelled_count,
-          summary.quota_units_consumed, summary.provider_quota_units_reserved,
-          summary.provider_quota_units_consumed, summary.provider_units_reserved, summary.provider_units_billed],
-      );
-    }
+    await registry.query(
+      `INSERT INTO public.platform_communication_monthly_summaries
+         (tenant_id, period_start, channel, created_count, simulated_count,
+          provider_accepted_count, delivered_count, failed_count, provider_failed_count,
+          blocked_count, cancelled_count, quota_units_consumed,
+          provider_quota_units_reserved, provider_quota_units_consumed,
+          provider_units_reserved, provider_units_billed)
+       SELECT $1, s.period_start, s.channel, s.created_count, s.simulated_count,
+              s.provider_accepted_count, s.delivered_count, s.failed_count, s.provider_failed_count,
+              s.blocked_count, s.cancelled_count, s.quota_units_consumed,
+              s.provider_quota_units_reserved, s.provider_quota_units_consumed,
+              s.provider_units_reserved, s.provider_units_billed
+         FROM unnest(
+           $2::date[], $3::text[], $4::integer[], $5::integer[],
+           $6::integer[], $7::integer[], $8::integer[], $9::integer[],
+           $10::integer[], $11::integer[], $12::integer[], $13::integer[],
+           $14::integer[], $15::integer[], $16::integer[]
+         ) AS s(period_start, channel, created_count, simulated_count,
+                provider_accepted_count, delivered_count, failed_count, provider_failed_count,
+                blocked_count, cancelled_count, quota_units_consumed,
+                provider_quota_units_reserved, provider_quota_units_consumed,
+                provider_units_reserved, provider_units_billed)
+       ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
+         SET created_count = EXCLUDED.created_count,
+             simulated_count = EXCLUDED.simulated_count,
+             provider_accepted_count = EXCLUDED.provider_accepted_count,
+             delivered_count = EXCLUDED.delivered_count,
+             failed_count = EXCLUDED.failed_count,
+             provider_failed_count = EXCLUDED.provider_failed_count,
+             blocked_count = EXCLUDED.blocked_count,
+             cancelled_count = EXCLUDED.cancelled_count,
+             quota_units_consumed = EXCLUDED.quota_units_consumed,
+             provider_quota_units_reserved = EXCLUDED.provider_quota_units_reserved,
+             provider_quota_units_consumed = EXCLUDED.provider_quota_units_consumed,
+             provider_units_reserved = EXCLUDED.provider_units_reserved,
+             provider_units_billed = EXCLUDED.provider_units_billed,
+             updated_at = now()`,
+      [tenantId,
+        summaries.map((summary) => summary.period_start),
+        summaries.map((summary) => summary.channel),
+        summaries.map((summary) => summary.created_count),
+        summaries.map((summary) => summary.simulated_count),
+        summaries.map((summary) => summary.provider_accepted_count),
+        summaries.map((summary) => summary.delivered_count),
+        summaries.map((summary) => summary.failed_count),
+        summaries.map((summary) => summary.provider_failed_count),
+        summaries.map((summary) => summary.blocked_count),
+        summaries.map((summary) => summary.cancelled_count),
+        summaries.map((summary) => summary.quota_units_consumed),
+        summaries.map((summary) => summary.provider_quota_units_reserved),
+        summaries.map((summary) => summary.provider_quota_units_consumed),
+        summaries.map((summary) => summary.provider_units_reserved),
+        summaries.map((summary) => summary.provider_units_billed)],
+    );
     await registry.query(
       `UPDATE public.platform_communication_monthly_summaries s
           SET queue_pending_count = q.pending_count,
