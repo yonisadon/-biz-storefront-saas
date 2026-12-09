@@ -681,6 +681,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         simulated_count: Number(row.simulated_count ?? 0),
         provider_accepted_count: Number(row.provider_accepted_count ?? 0),
         provider_delivered_count: Number(row.delivered_count ?? 0),
+        retry_attempt_count: Number(row.retry_attempt_count ?? 0),
         pending_count: Number(row.queue_pending_count ?? 0) + Number(row.queue_processing_count ?? 0),
         blocked_count: Number(row.blocked_count ?? 0),
         provider_billed_units: Number(row.provider_units_billed ?? 0),
@@ -715,6 +716,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         provider_billed_units: channels.reduce((sum, row) => sum + row.provider_units_billed, 0),
         provider_quota_units_reserved: channels.reduce((sum, row) => sum + row.provider_quota_units_reserved, 0),
         provider_quota_units_consumed: channels.reduce((sum, row) => sum + row.provider_quota_units_consumed, 0),
+        retry_attempt_count: channels.reduce((sum, row) => sum + row.retry_attempt_count, 0),
         channels,
       };
     } catch (error) {
