@@ -233,6 +233,11 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
       const tenantId = String(wakeup.tenant_id);
       const generation = String(wakeup.generation);
       try {
+        // Repair recent terminal Outbox/queue mismatches before Relay. This
+        // prevents a stale failed central row from being reset by ordinary Relay.
+        const reconciliationSince = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        await reconcileTenantOutboxFromRegistryQueue(tenantId, reconciliationSince);
+        await reconcileRegistryQueueFromTenantOutbox(tenantId, reconciliationSince);
         const relayed = await relayTenantCommunicationOutbox(tenantId, 100);
         result.tenantsRelayed++;
         result.messagesRelayed += relayed;
