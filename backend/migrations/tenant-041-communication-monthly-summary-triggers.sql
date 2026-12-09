@@ -6,7 +6,8 @@ ALTER TABLE public.communication_outbox
     CHECK (provider_units_reserved >= 0);
 
 ALTER TABLE public.communication_monthly_summaries
-  ADD COLUMN IF NOT EXISTS pending_count integer NOT NULL DEFAULT 0 CHECK (pending_count >= 0);
+  ADD COLUMN IF NOT EXISTS pending_count integer NOT NULL DEFAULT 0 CHECK (pending_count >= 0),
+  ADD COLUMN IF NOT EXISTS unknown_count integer NOT NULL DEFAULT 0 CHECK (unknown_count >= 0);
 
 CREATE OR REPLACE FUNCTION app.refresh_communication_monthly_summary()
 RETURNS trigger
@@ -18,6 +19,7 @@ DECLARE
   v_period date;
   v_created integer := 0;
   v_pending integer := 0;
+  v_unknown integer := 0;
   v_simulated integer := 0;
   v_accepted integer := 0;
   v_delivered integer := 0;
@@ -41,6 +43,7 @@ BEGIN
     v_created := 1;
     v_new_pending := NEW.status IN ('pending_dispatch', 'queued', 'processing');
     v_pending := CASE WHEN v_new_pending THEN 1 ELSE 0 END;
+    v_unknown := CASE WHEN NEW.status = 'unknown' THEN 1 ELSE 0 END;
     v_new_accepted := NEW.status = 'provider_accepted'
       OR COALESCE(NEW.provider_status IN ('accepted', 'sent', 'delivered'), false);
     v_new_delivered := NEW.status = 'delivered'
@@ -69,6 +72,8 @@ BEGIN
 
     v_pending := CASE WHEN v_new_pending THEN 1 ELSE 0 END
                - CASE WHEN v_old_pending THEN 1 ELSE 0 END;
+    v_unknown := CASE WHEN NEW.status = 'unknown' AND OLD.status <> 'unknown' THEN 1
+                      WHEN OLD.status = 'unknown' AND NEW.status <> 'unknown' THEN -1 ELSE 0 END;
     v_simulated := CASE WHEN NEW.status = 'simulated_sent' AND OLD.status <> 'simulated_sent' THEN 1 ELSE 0 END;
     v_accepted := CASE WHEN v_new_accepted AND NOT v_old_accepted THEN 1 ELSE 0 END;
     v_delivered := CASE WHEN v_new_delivered AND NOT v_old_delivered THEN 1 ELSE 0 END;
@@ -83,12 +88,12 @@ BEGIN
   END IF;
 
   INSERT INTO public.communication_monthly_summaries (
-    tenant_id, period_start, channel, created_count, pending_count,
+    tenant_id, period_start, channel, created_count, pending_count, unknown_count,
     simulated_count, provider_accepted_count, delivered_count,
     failed_count, provider_failed_count, blocked_count, cancelled_count, retry_attempt_count,
     quota_units_consumed, provider_units_reserved, provider_units_billed, updated_at
   ) VALUES (
-    NEW.tenant_id, v_period, NEW.channel, v_created, GREATEST(0, v_pending),
+    NEW.tenant_id, v_period, NEW.channel, v_created, GREATEST(0, v_pending), GREATEST(0, v_unknown),
     v_simulated, v_accepted, v_delivered, v_failed, v_provider_failed, v_blocked, v_cancelled,
     0, GREATEST(0, v_quota_delta), GREATEST(0, v_reserved_delta),
     GREATEST(0, v_billed_delta), now()
@@ -96,6 +101,7 @@ BEGIN
   ON CONFLICT (tenant_id, period_start, channel) DO UPDATE SET
     created_count = GREATEST(0, communication_monthly_summaries.created_count + EXCLUDED.created_count),
     pending_count = GREATEST(0, communication_monthly_summaries.pending_count + v_pending),
+    unknown_count = GREATEST(0, communication_monthly_summaries.unknown_count + v_unknown),
     simulated_count = GREATEST(0, communication_monthly_summaries.simulated_count + EXCLUDED.simulated_count),
     provider_accepted_count = GREATEST(0, communication_monthly_summaries.provider_accepted_count + EXCLUDED.provider_accepted_count),
     delivered_count = GREATEST(0, communication_monthly_summaries.delivered_count + EXCLUDED.delivered_count),
@@ -127,6 +133,7 @@ WITH messages AS (
          o.channel,
          count(*)::int AS created_count,
          count(*) FILTER (WHERE o.status IN ('pending_dispatch', 'queued', 'processing'))::int AS pending_count,
+         count(*) FILTER (WHERE o.status = 'unknown')::int AS unknown_count,
          count(*) FILTER (WHERE o.status = 'simulated_sent')::int AS simulated_count,
          count(*) FILTER (WHERE o.status = 'provider_accepted' OR o.provider_status IN ('accepted', 'sent', 'delivered'))::int AS provider_accepted_count,
          count(*) FILTER (WHERE o.status = 'delivered' OR o.provider_status = 'delivered')::int AS delivered_count,
@@ -146,7 +153,7 @@ WITH messages AS (
     FROM public.communication_quota_counters
 )
 INSERT INTO public.communication_monthly_summaries (
-  tenant_id, period_start, channel, created_count, pending_count,
+  tenant_id, period_start, channel, created_count, pending_count, unknown_count,
   simulated_count, provider_accepted_count, delivered_count, failed_count,
   provider_failed_count, blocked_count, cancelled_count, retry_attempt_count, quota_units_consumed,
   provider_units_reserved, provider_units_billed, updated_at
@@ -154,7 +161,7 @@ INSERT INTO public.communication_monthly_summaries (
 SELECT COALESCE(m.tenant_id, q.tenant_id),
        COALESCE(m.period_start, q.period_start),
        COALESCE(m.channel, q.channel),
-       COALESCE(m.created_count, 0), COALESCE(m.pending_count, 0),
+       COALESCE(m.created_count, 0), COALESCE(m.pending_count, 0), COALESCE(m.unknown_count, 0),
        COALESCE(m.simulated_count, 0), COALESCE(m.provider_accepted_count, 0),
        COALESCE(m.delivered_count, 0), COALESCE(m.failed_count, 0),
        COALESCE(m.provider_failed_count, 0), COALESCE(m.blocked_count, 0), COALESCE(m.cancelled_count, 0),
@@ -166,6 +173,7 @@ SELECT COALESCE(m.tenant_id, q.tenant_id),
     ON q.tenant_id = m.tenant_id AND q.period_start = m.period_start AND q.channel = m.channel
 ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
   SET pending_count = EXCLUDED.pending_count,
+      unknown_count = EXCLUDED.unknown_count,
       updated_at = now();
 
 REVOKE ALL ON FUNCTION app.refresh_communication_monthly_summary() FROM PUBLIC;
