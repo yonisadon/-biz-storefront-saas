@@ -2,6 +2,38 @@
 -- Provider metadata is intentionally separate from the customer-facing lifecycle
 -- status. Do not store phone numbers, message bodies, tokens, or raw webhook bodies here.
 
+-- Provider quota accounting fields are kept separate from the supplier's own billable units.
+ALTER TABLE public.communication_outbox
+  ADD COLUMN IF NOT EXISTS provider_quota_units_reserved integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS provider_quota_units_consumed integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS provider_units_reserved integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS provider_units_reserved_total integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS provider_message_id text;
+
+ALTER TABLE public.communication_outbox
+  DROP CONSTRAINT IF EXISTS communication_outbox_provider_quota_reserved_check,
+  DROP CONSTRAINT IF EXISTS communication_outbox_provider_quota_consumed_check,
+  DROP CONSTRAINT IF EXISTS communication_outbox_provider_units_reserved_check,
+  DROP CONSTRAINT IF EXISTS communication_outbox_provider_units_reserved_total_check;
+
+ALTER TABLE public.communication_outbox
+  ADD CONSTRAINT communication_outbox_provider_quota_reserved_check CHECK (provider_quota_units_reserved >= 0),
+  ADD CONSTRAINT communication_outbox_provider_quota_consumed_check CHECK (provider_quota_units_consumed >= 0),
+  ADD CONSTRAINT communication_outbox_provider_units_reserved_check CHECK (provider_units_reserved >= 0),
+  ADD CONSTRAINT communication_outbox_provider_units_reserved_total_check CHECK (provider_units_reserved_total >= 0);
+
+ALTER TABLE public.communication_quota_counters
+  ADD COLUMN IF NOT EXISTS provider_quota_units_reserved integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS provider_quota_units_used integer NOT NULL DEFAULT 0;
+
+ALTER TABLE public.communication_quota_counters
+  DROP CONSTRAINT IF EXISTS communication_quota_provider_reserved_check,
+  DROP CONSTRAINT IF EXISTS communication_quota_provider_used_check;
+
+ALTER TABLE public.communication_quota_counters
+  ADD CONSTRAINT communication_quota_provider_reserved_check CHECK (provider_quota_units_reserved >= 0),
+  ADD CONSTRAINT communication_quota_provider_used_check CHECK (provider_quota_units_used >= 0);
+
 ALTER TABLE public.communication_outbox
   ADD COLUMN IF NOT EXISTS provider_status text,
   ADD COLUMN IF NOT EXISTS provider_response_code text,
@@ -26,6 +58,36 @@ ALTER TABLE public.communication_outbox
 CREATE INDEX IF NOT EXISTS idx_communication_outbox_provider_status
   ON public.communication_outbox (provider_status, provider_response_at)
   WHERE provider_status IS NOT NULL;
+
+-- Durable provider event deduplication. This table contains identifiers and
+-- normalized status only; it deliberately has no phone/body or raw webhook payload.
+CREATE TABLE IF NOT EXISTS public.communication_provider_event_ledger (
+  tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+  provider_name text NOT NULL CHECK (length(provider_name) BETWEEN 1 AND 64),
+  provider_event_id text NOT NULL CHECK (length(provider_event_id) BETWEEN 1 AND 256),
+  communication_id uuid NOT NULL,
+  channel text NOT NULL CHECK (channel IN ('sms', 'whatsapp')),
+  period_start date NOT NULL CHECK (extract(day FROM period_start) = 1),
+  provider_status text NOT NULL CHECK (provider_status IN (
+    'submitted', 'accepted', 'sent', 'delivered', 'failed', 'rejected', 'unknown'
+  )),
+  response_at timestamptz NOT NULL,
+  provider_billed_units integer NOT NULL DEFAULT 0 CHECK (provider_billed_units >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, provider_name, provider_event_id)
+);
+
+ALTER TABLE public.communication_provider_event_ledger ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.communication_provider_event_ledger FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON public.communication_provider_event_ledger;
+CREATE POLICY tenant_isolation ON public.communication_provider_event_ledger
+  FOR ALL TO app_runtime
+  USING (tenant_id = app.current_tenant_id())
+  WITH CHECK (tenant_id = app.current_tenant_id());
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.communication_provider_event_ledger TO app_runtime;
+
+CREATE INDEX IF NOT EXISTS idx_communication_provider_event_communication
+  ON public.communication_provider_event_ledger (communication_id, response_at DESC);
 
 -- A compact business-facing monthly projection. The existing quota counter
 -- remains authoritative for quota arithmetic; this table is for fast status
