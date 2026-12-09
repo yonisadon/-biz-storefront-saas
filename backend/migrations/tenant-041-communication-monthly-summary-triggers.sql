@@ -24,7 +24,6 @@ DECLARE
   v_failed integer := 0;
   v_blocked integer := 0;
   v_cancelled integer := 0;
-  v_retries integer := 0;
   v_quota_delta integer := 0;
   v_reserved_delta integer := 0;
   v_billed_delta integer := 0;
@@ -69,7 +68,6 @@ BEGIN
     v_failed := CASE WHEN NEW.status = 'failed' AND OLD.status <> 'failed' THEN 1 ELSE 0 END;
     v_blocked := CASE WHEN NEW.status = 'blocked' AND OLD.status <> 'blocked' THEN 1 ELSE 0 END;
     v_cancelled := CASE WHEN NEW.status = 'cancelled' AND OLD.status <> 'cancelled' THEN 1 ELSE 0 END;
-    v_retries := GREATEST(0, NEW.attempt_count - GREATEST(OLD.attempt_count, 1));
     v_quota_delta := NEW.simulation_units_consumed - OLD.simulation_units_consumed;
     v_reserved_delta := NEW.provider_units_reserved - OLD.provider_units_reserved;
     v_billed_delta := NEW.provider_billed_units - OLD.provider_billed_units;
@@ -83,7 +81,7 @@ BEGIN
   ) VALUES (
     NEW.tenant_id, v_period, NEW.channel, v_created, GREATEST(0, v_pending),
     v_simulated, v_accepted, v_delivered, v_failed, v_blocked, v_cancelled,
-    v_retries, GREATEST(0, v_quota_delta), GREATEST(0, v_reserved_delta),
+    0, GREATEST(0, v_quota_delta), GREATEST(0, v_reserved_delta),
     GREATEST(0, v_billed_delta), now()
   )
   ON CONFLICT (tenant_id, period_start, channel) DO UPDATE SET
@@ -108,7 +106,7 @@ $function$;
 DROP TRIGGER IF EXISTS trg_communication_outbox_monthly_summary ON public.communication_outbox;
 CREATE TRIGGER trg_communication_outbox_monthly_summary
 AFTER INSERT OR UPDATE OF status, provider_status, simulation_units_consumed,
-  provider_units_reserved, provider_billed_units, attempt_count
+  provider_units_reserved, provider_billed_units
 ON public.communication_outbox
 FOR EACH ROW EXECUTE FUNCTION app.refresh_communication_monthly_summary();
 
@@ -125,7 +123,7 @@ WITH messages AS (
          count(*) FILTER (WHERE o.status = 'failed')::int AS failed_count,
          count(*) FILTER (WHERE o.status = 'blocked')::int AS blocked_count,
          count(*) FILTER (WHERE o.status = 'cancelled')::int AS cancelled_count,
-         COALESCE(sum(GREATEST(0, o.attempt_count - 1)), 0)::int AS retry_attempt_count,
+         0::int AS retry_attempt_count,
          COALESCE(sum(o.provider_units_reserved), 0)::int AS provider_units_reserved,
          COALESCE(sum(o.provider_billed_units), 0)::int AS provider_units_billed
     FROM public.communication_outbox o
