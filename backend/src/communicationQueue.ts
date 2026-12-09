@@ -53,7 +53,7 @@ export async function relayPendingCommunicationRows(
   const ids = rows.map((row) => row.id);
   await db.query(
     `UPDATE public.communication_outbox
-        SET dispatch_enqueued_at = now(), updated_at = now()
+        SET status = 'queued', dispatch_enqueued_at = now(), updated_at = now()
       WHERE id = ANY($1::uuid[])
         AND status = 'pending_dispatch'
         AND dispatch_enqueued_at IS NULL`,
@@ -764,7 +764,7 @@ async function blockPendingSimulationMessage(
     `UPDATE public.communication_outbox
         SET status = 'blocked', last_error_code = $2,
             simulation_units_consumed = 0, updated_at = now()
-      WHERE id = $1 AND status = 'pending_dispatch'
+      WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing')
       RETURNING channel, quota_units, created_at`,
     [communicationId, errorCode],
   );
@@ -844,6 +844,15 @@ async function simulateCommunicationDispatch(
     if (!message) return 'missing';
     if (message.status === 'simulated_sent') return 'completed';
     if (message.status === 'cancelled') return 'cancelled';
+    if (message.status !== 'processing') {
+      await db.query(
+        `UPDATE public.communication_outbox
+            SET status = 'processing', updated_at = now()
+          WHERE id = $1 AND status IN ('pending_dispatch', 'queued')`,
+        [job.communication_id],
+      );
+    }
+
     const entitlement = await queryRegistryWithRetry(
       `SELECT COALESCE(e.enabled, false) AS entitled,
               app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
@@ -858,7 +867,7 @@ async function simulateCommunicationDispatch(
       return 'blocked';
     }
 
-    if (message.status !== 'pending_dispatch' || message.delivery_mode !== 'simulation' ||
+    if (!['pending_dispatch', 'queued', 'processing'].includes(message.status) || message.delivery_mode !== 'simulation' ||
         message.channel !== job.channel || message.event_type !== job.event_type) {
       await blockPendingSimulationMessage(db, job.communication_id, 'unsupported_dispatch_state');
       return 'blocked';
@@ -885,7 +894,7 @@ async function simulateCommunicationDispatch(
       `UPDATE public.communication_outbox
           SET status = 'simulated_sent', simulated_at = now(), updated_at = now(),
               last_error_code = NULL
-        WHERE id = $1 AND status = 'pending_dispatch'`,
+        WHERE id = $1 AND status = 'processing'`,
       [job.communication_id],
     );
     return 'completed';
