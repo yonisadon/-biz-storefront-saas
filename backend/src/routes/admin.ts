@@ -572,7 +572,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           try {
             await tenant.connect();
             const used = await tenant.query(
-              `SELECT COALESCE(SUM(simulation_units_used + provider_units_reserved + provider_units_billed), 0)::int AS units
+              `SELECT COALESCE(SUM(simulation_units_used + provider_quota_units_reserved + provider_quota_units_used), 0)::int AS units
                  FROM public.communication_quota_counters
                 WHERE tenant_id = $1 AND channel = $2 AND period_start = $3`,
               [id, input.channel, periodStart],
