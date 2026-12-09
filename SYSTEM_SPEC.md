@@ -3202,7 +3202,7 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 
 ## Communication lifecycle audit — 2026-12-09
 
-- Tenant monthly summaries use PostgreSQL Outbox triggers as their single writer; application code must not update the same counters directly.
+- Tenant monthly summaries use PostgreSQL Outbox triggers as their single writer; application code must not update the same counters directly. `unknown_count` records unresolved provider outcomes and is decremented only when a later provider response resolves the outcome.
 - Registry monthly summaries use the idempotent platform event ledger and are reconciled by the 20-hour Safety Sweep.
 - The Safety Sweep reconciles terminal status mismatches in both directions between Tenant Outbox and the Registry queue, releases stranded quota reservations, and recalculates only live Queue gauges (`pending`, `processing`, and currently retained `failed` rows); cumulative `completed` counts and failure diagnostics remain event-ledger-backed. Its tenant cursor and `sweep_has_failures` flag persist across batches.
 - `channel` is stored on each Outbox row, central queue row, provider event, and monthly summary; SMS and WhatsApp are independently countable. The current seller usage panel is SMS-specific; the admin view separates channels. `unknown_count` is shown separately and decreases when a provider outcome is reconciled.
