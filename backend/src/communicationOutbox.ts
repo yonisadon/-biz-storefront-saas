@@ -121,16 +121,16 @@ export async function writeSimulationCommunication(
   const reservation = await db.query(
     `INSERT INTO communication_quota_counters
        (tenant_id, channel, period_start, simulation_units_used)
-     SELECT app.current_tenant_id(), $1,
-            date_trunc('month', now() AT TIME ZONE 'UTC')::date, $2
-      WHERE $3 >= $2
+     SELECT app.current_tenant_id(), $1::text,
+            date_trunc('month', now() AT TIME ZONE 'UTC')::date, $2::integer
+      WHERE $3::integer >= $2::integer
      ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
        SET simulation_units_used = communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used,
            updated_at = now()
      WHERE communication_quota_counters.simulation_units_used
          + communication_quota_counters.provider_quota_units_reserved
          + communication_quota_counters.provider_quota_units_used
-         + EXCLUDED.simulation_units_used <= $3
+         + EXCLUDED.simulation_units_used <= $3::integer
      RETURNING simulation_units_used`,
     [input.channel, units, monthlyQuota],
   );
@@ -203,7 +203,7 @@ export async function reserveCommunicationProviderQuota(
      WHERE communication_quota_counters.simulation_units_used
          + communication_quota_counters.provider_quota_units_reserved
          + communication_quota_counters.provider_quota_units_used
-         + EXCLUDED.provider_quota_units_reserved <= $5
+         + EXCLUDED.provider_quota_units_reserved <= $5::integer
      RETURNING provider_quota_units_reserved`,
     [message.channel, message.created_at, quotaUnits, providerUnits, Math.max(0, monthlyQuota)],
   );
@@ -261,7 +261,7 @@ export async function reopenFailedSimulationCommunication(
        WHERE communication_quota_counters.simulation_units_used
            + communication_quota_counters.provider_quota_units_reserved
            + communication_quota_counters.provider_quota_units_used
-           + EXCLUDED.simulation_units_used <= $4
+           + EXCLUDED.simulation_units_used <= $4::integer
        RETURNING simulation_units_used`,
       [row.channel, row.created_at, units, monthlyQuota],
     );
