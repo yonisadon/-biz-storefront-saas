@@ -10,10 +10,12 @@
 - Outbox מכיל שדות לתשובת ספק, קוד תשובה, מקור וזמן תשובה, מזהה ספק ו-metadata allowlist. Ledger אירועי ספק מונע עיבוד כפול של אותו Webhook/תגובה. אין לשמור גוף Webhook גולמי, PII או credentials.
 - יחידות מכסת BTime, יחידות ספק ששוריינו ויחידות ספק שחויבו נשמרות בנפרד. יחידות ספק מחויבות לפי תשובת הספק/כללי הספק ולא רק משום שנוצרה רשומת Outbox.
 - העסק קורא שימוש מ-`communication_monthly_summaries`; האדמין קורא מ-`platform_communication_monthly_summaries`. המסכים אינם מבצעים אגרגציה חיה של Outbox או Registry Queue. סיכומי האדמין אינם נמחקים בעת מחיקת העסק.
-- עדכון סיכומים נעשה בקוד היישום עם Ledger אידמפוטנטי לאירועי Registry; אין להוסיף שאילתות צבירה למסכי השימוש.
+- סיכום העסק מתעדכן ב-PostgreSQL Triggers באותה טרנזקציית Outbox, ללא כתיבות סיכום מקבילות בקוד. סיכום האדמין מתעדכן דרך Ledger אירועים מרכזי אידמפוטנטי; Safety Sweep מבצע Reconciliation תקופתי. מסכי השימוש קוראים רק מטבלאות הסיכום.
+- מיגרציות פעילות בענף: Registry `019_platform_communication_monthly_summaries.sql`; Tenant `tenant-040` עד `tenant-043` ו-`tenant-045`. מיגרציות Registry 020/021 הוסרו משום שהיו כפולות והיו עלולות להכפיל את אירועי הסיכום.
+- מדיניות TTL ומחיקת Outbox/תור מרכזי/אירועי ספק עדיין לא הוגדרה או מומשה. אין למחוק הודעות פעילות או היסטוריית סיכומים; יש לאשר חלונות שמירה לפני הוספת ניקוי אוטומטי.
 - Worker כל 10 דקות; Targeted Relay Wakeups כל 30 דקות; Safety Sweep מלא כל 20 שעות עם preflight, אצוות מוגבלות ו-cursor. ה-Sweep הוא גיבוי בלבד ואינו מחליף את המסלול המיידי או את ה-Wakeups הממוקדים.
 - Retry אוטומטי מוגבל לניסיון חוזר אחד בלבד לתקלה טכנית זמנית ומסווגת, לאחר Backoff של 5 דקות. בפועל Worker כל 10 דקות יאסוף במחזור הראשון אחרי מועד ה-Retry. אין Retry לחסימה או לנתון שגוי, ואין שליחה חוזרת עיוורת לתוצאה לא ידועה מול ספק.
-- מיגרציות: Registry `019_platform_communication_monthly_summaries.sql`; Tenant `tenant-040-provider-response-and-monthly-summary.sql`.
+- מיגרציות: Registry `019_platform_communication_monthly_summaries.sql`; Tenant `tenant-040`–`tenant-043` ו-`tenant-045` (כולל Triggers לסיכומי העסק, הפרדת מכסות ואינדקסי Outbox).
 - אין ספק SMS/WhatsApp אמיתי מחובר, אין Endpoint Webhook ציבורי פעיל, אין מיגרציה בייצור, אין שינוי Railway, אין פריסה ואין merge ל-`main` במסגרת PR זה. PR #138 נשאר Draft עד השלמת CI ובדיקות קצה-לקצה.
 
 
