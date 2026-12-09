@@ -1212,6 +1212,60 @@ export async function cancelCommunicationDispatchJobsBestEffort(
       [tenantId, communicationIds],
     );
     const messageById = new Map(messages.map((message) => [message.id, message]));
+    const queueCancelledIds = new Set(
+      (cancelled.rows as Array<{ communication_id: string }>).map((job) => job.communication_id),
+    );
+    // Count Outbox creation/cancellation even when the immediate Relay had not
+    // yet created a central queue row. Relay uses the same idempotency key.
+    for (const message of messages) {
+      const periodStart = new Date(message.period_start).toISOString().slice(0, 10);
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId,
+        eventKey: 'communication:' + message.id + ':created',
+        periodStart,
+        channel: message.channel,
+        eventType: 'created',
+      });
+      if (!queueCancelledIds.has(message.id)) {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':cancelled',
+          periodStart,
+          channel: message.channel,
+          eventType: 'cancelled',
+        });
+      }
+      if (message.delivery_mode === 'simulation') {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':simulation-quota-released',
+          periodStart,
+          channel: message.channel,
+          eventType: 'simulation_quota_released',
+          units: Number(message.quota_units),
+        });
+      }
+      if (message.delivery_mode === 'provider' && Number(message.provider_quota_units_reserved_total) > 0) {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':provider-quota-released:' + new Date(message.updated_at).getTime(),
+          periodStart,
+          channel: message.channel,
+          eventType: 'quota_released',
+          units: Number(message.provider_quota_units_reserved_total),
+        });
+      }
+      if (message.delivery_mode === 'provider' && Number(message.provider_units_reserved_total) > 0) {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':supplier-units-released:' + new Date(message.updated_at).getTime(),
+          periodStart,
+          channel: message.channel,
+          eventType: 'provider_released',
+          units: Number(message.provider_units_reserved_total),
+        });
+      }
+    }
     for (const job of cancelled.rows as Array<{
       id: string; communication_id: string; channel: 'sms' | 'whatsapp';
       previous_status: 'pending' | 'processing'; created_at: Date;
@@ -1224,37 +1278,6 @@ export async function cancelCommunicationDispatchJobsBestEffort(
         channel: job.channel,
         eventType: job.previous_status === 'pending' ? 'queue_cancelled_pending' : 'queue_cancelled',
       });
-      const message = messageById.get(job.communication_id);
-      if (message?.delivery_mode === 'simulation') {
-        await recordPlatformCommunicationSummaryEvent({
-          tenantId,
-          eventKey: 'communication:' + message.id + ':simulation-quota-released',
-          periodStart: new Date(message.period_start).toISOString().slice(0, 10),
-          channel: message.channel,
-          eventType: 'simulation_quota_released',
-          units: Number(message.quota_units),
-        });
-      }
-      if (message?.delivery_mode === 'provider' && Number(message.provider_quota_units_reserved_total) > 0) {
-        await recordPlatformCommunicationSummaryEvent({
-          tenantId,
-          eventKey: 'communication:' + message.id + ':provider-quota-released:' + new Date(message.updated_at).getTime(),
-          periodStart: new Date(message.period_start).toISOString().slice(0, 10),
-          channel: message.channel,
-          eventType: 'quota_released',
-          units: Number(message.provider_quota_units_reserved_total),
-        });
-      }
-      if (message?.delivery_mode === 'provider' && Number(message.provider_units_reserved_total) > 0) {
-        await recordPlatformCommunicationSummaryEvent({
-          tenantId,
-          eventKey: 'communication:' + message.id + ':supplier-units-released:' + new Date(message.updated_at).getTime(),
-          periodStart: new Date(message.period_start).toISOString().slice(0, 10),
-          channel: message.channel,
-          eventType: 'provider_released',
-          units: Number(message.provider_units_reserved_total),
-        });
-      }
     }
   } catch (error) {
     // Tenant Outbox state is authoritative; a later Worker pass will still skip
