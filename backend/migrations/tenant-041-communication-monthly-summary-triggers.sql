@@ -42,8 +42,11 @@ BEGIN
     v_new_pending := NEW.status IN ('pending_dispatch', 'queued', 'processing');
     v_pending := CASE WHEN v_new_pending THEN 1 ELSE 0 END;
     v_new_accepted := NEW.status = 'provider_accepted'
-      OR NEW.provider_status IN ('accepted', 'sent', 'delivered');
-    v_new_delivered := NEW.status = 'delivered' OR NEW.provider_status = 'delivered';
+      OR COALESCE(NEW.provider_status IN ('accepted', 'sent', 'delivered'), false);
+    v_new_delivered := NEW.status = 'delivered'
+      OR COALESCE(NEW.provider_status = 'delivered', false);
+    v_accepted := CASE WHEN v_new_accepted THEN 1 ELSE 0 END;
+    v_delivered := CASE WHEN v_new_delivered THEN 1 ELSE 0 END;
     v_simulated := CASE WHEN NEW.status = 'simulated_sent' THEN 1 ELSE 0 END;
     v_failed := CASE WHEN NEW.status = 'failed' THEN 1 ELSE 0 END;
     v_provider_failed := CASE WHEN NEW.provider_status IN ('failed', 'rejected') THEN 1 ELSE 0 END;
@@ -56,11 +59,13 @@ BEGIN
     v_old_pending := OLD.status IN ('pending_dispatch', 'queued', 'processing');
     v_new_pending := NEW.status IN ('pending_dispatch', 'queued', 'processing');
     v_old_accepted := OLD.status = 'provider_accepted'
-      OR OLD.provider_status IN ('accepted', 'sent', 'delivered');
+      OR COALESCE(OLD.provider_status IN ('accepted', 'sent', 'delivered'), false);
     v_new_accepted := NEW.status = 'provider_accepted'
-      OR NEW.provider_status IN ('accepted', 'sent', 'delivered');
-    v_old_delivered := OLD.status = 'delivered' OR OLD.provider_status = 'delivered';
-    v_new_delivered := NEW.status = 'delivered' OR NEW.provider_status = 'delivered';
+      OR COALESCE(NEW.provider_status IN ('accepted', 'sent', 'delivered'), false);
+    v_old_delivered := OLD.status = 'delivered'
+      OR COALESCE(OLD.provider_status = 'delivered', false);
+    v_new_delivered := NEW.status = 'delivered'
+      OR COALESCE(NEW.provider_status = 'delivered', false);
 
     v_pending := CASE WHEN v_new_pending THEN 1 ELSE 0 END
                - CASE WHEN v_old_pending THEN 1 ELSE 0 END;
