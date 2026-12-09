@@ -222,7 +222,7 @@ export async function reopenFailedSimulationCommunication(
     const row = (await db.query(
       `SELECT channel, quota_units, created_at, status, simulation_units_consumed
          FROM public.communication_outbox
-        WHERE id = $1 AND status IN ('failed', 'queued') AND delivery_mode = 'simulation'
+        WHERE id = $1 AND status IN ('failed', 'queued', 'pending_dispatch') AND delivery_mode = 'simulation'
         FOR UPDATE`,
       [communicationId],
     )).rows[0] as { channel: CommunicationChannel; quota_units: number; created_at: Date; status: string; simulation_units_consumed: number } | undefined;
@@ -232,7 +232,7 @@ export async function reopenFailedSimulationCommunication(
     const currentPeriod = new Date();
     if (createdAt.getUTCFullYear() !== currentPeriod.getUTCFullYear() ||
         createdAt.getUTCMonth() !== currentPeriod.getUTCMonth()) return false;
-    if (row.status === 'queued' && Number(row.simulation_units_consumed) > 0) return true;
+    if (['queued', 'pending_dispatch'].includes(row.status) && Number(row.simulation_units_consumed) > 0) return true;
 
     const units = Math.max(1, Number(row.quota_units) || 1);
     const reservation = await db.query(
@@ -258,7 +258,7 @@ export async function reopenFailedSimulationCommunication(
           SET status = 'pending_dispatch', dispatch_enqueued_at = NULL,
               simulation_units_consumed = $2, failed_at = NULL,
               last_error_code = NULL, updated_at = now()
-        WHERE id = $1 AND status = 'failed' AND delivery_mode = 'simulation'
+        WHERE id = $1 AND status IN ('failed', 'pending_dispatch') AND delivery_mode = 'simulation'
         RETURNING id`,
       [communicationId, units],
     );
