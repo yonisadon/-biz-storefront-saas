@@ -683,27 +683,31 @@ async function markTenantCommunicationFailedBestEffort(
   const { withTenant } = await import('./db');
   try {
     await withTenant(tenantId, async (db) => {
-      const failed = await db.query(
-        `UPDATE public.communication_outbox
-            SET status = 'failed', failed_at = COALESCE(failed_at, now()),
-                last_error_code = $2, simulation_units_consumed = 0, updated_at = now()
-          WHERE id = $1
-            AND status IN ('pending_dispatch', 'queued', 'processing', 'unknown')
-          RETURNING channel, created_at, simulation_units_consumed AS released_units`,
+      await db.query(
+        `WITH pending AS (
+           SELECT id, channel, created_at, simulation_units_consumed
+             FROM public.communication_outbox
+            WHERE id = $1
+              AND status IN ('pending_dispatch', 'queued', 'processing', 'unknown')
+            FOR UPDATE
+         ), failed AS (
+           UPDATE public.communication_outbox o
+              SET status = 'failed', failed_at = COALESCE(o.failed_at, now()),
+                  last_error_code = $2, simulation_units_consumed = 0, updated_at = now()
+             FROM pending p
+            WHERE o.id = p.id
+            RETURNING p.channel, p.created_at, p.simulation_units_consumed AS released_units
+         )
+         UPDATE public.communication_quota_counters c
+            SET simulation_units_used = GREATEST(0, c.simulation_units_used - failed.released_units),
+                updated_at = now()
+           FROM failed
+          WHERE c.tenant_id = app.current_tenant_id()
+            AND c.channel = failed.channel
+            AND c.period_start = date_trunc('month', failed.created_at AT TIME ZONE 'UTC')::date
+            AND failed.released_units > 0`,
         [communicationId, errorCode.slice(0, 128)],
       );
-      const row = failed.rows[0] as { channel: 'sms' | 'whatsapp'; created_at: Date; released_units: number } | undefined;
-      if (row && Number(row.released_units) > 0) {
-        await db.query(
-          `UPDATE public.communication_quota_counters
-              SET simulation_units_used = GREATEST(0, simulation_units_used - $3),
-                  updated_at = now()
-            WHERE tenant_id = app.current_tenant_id()
-              AND channel = $1
-              AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
-          [row.channel, row.created_at, Number(row.released_units)],
-        );
-      }
     });
   } catch (error) {
     // Keep the central failure visible; a later reconciliation can repair the
