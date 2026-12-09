@@ -306,6 +306,7 @@ export type CommunicationDispatchJob = {
   priority: number;
   attempt_count: number;
   created_at: Date;
+  updated_at: Date;
   previous_status: 'pending' | 'processing';
   released_simulation_units?: number;
 };
@@ -370,7 +371,7 @@ export async function claimCommunicationDispatchJobsWithClient(
            FROM picked p
           WHERE q.id = p.id
           RETURNING q.id, q.tenant_id, q.communication_id, q.channel,
-                    q.event_type, q.priority, q.attempt_count, q.created_at, p.previous_status
+                    q.event_type, q.priority, q.attempt_count, q.created_at, q.updated_at, p.previous_status
        ),
        cursor_update AS (
          UPDATE public.platform_communication_relay_state
@@ -657,7 +658,7 @@ async function recordCommunicationJobSummaryBestEffort(
     if (!periodStart) return;
     await recordPlatformCommunicationSummaryEvent({
       tenantId: job.tenant_id,
-      eventKey: 'dispatch:' + job.id + ':attempt:' + job.attempt_count + ':' + eventSuffix,
+      eventKey: 'dispatch:' + job.id + ':attempt:' + job.attempt_count + ':lease:' + new Date(job.updated_at).getTime() + ':' + eventSuffix,
       periodStart,
       channel: job.channel,
       eventType,
