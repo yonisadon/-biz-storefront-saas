@@ -177,11 +177,10 @@ export async function reserveCommunicationProviderQuota(
   const reserved = await db.query(
     `INSERT INTO public.communication_quota_counters
        (tenant_id, channel, period_start, provider_quota_units_reserved, provider_units_reserved)
-     VALUES (
-       app.current_tenant_id(), $1,
-       date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date,
-       $3, $4
-     )
+     SELECT app.current_tenant_id(), $1,
+            date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date,
+            $3, $4
+      WHERE $5 >= $3
      ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
        SET provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
            provider_units_reserved = communication_quota_counters.provider_units_reserved + EXCLUDED.provider_units_reserved,
@@ -297,7 +296,7 @@ export async function recordCommunicationProviderResponse(input: {
   const { withTenant } = await import('./db');
   const result = await withTenant(input.tenantId, async (db) => {
     const row = (await db.query(
-      `SELECT id, channel, created_at, status, provider_status, provider_response_at,
+      `SELECT id, channel, created_at, status, delivery_mode, provider_status, provider_response_at,
               quota_units, provider_quota_units_reserved, provider_quota_units_consumed,
               provider_units_reserved, provider_billed_units
          FROM public.communication_outbox
@@ -305,18 +304,19 @@ export async function recordCommunicationProviderResponse(input: {
         FOR UPDATE`,
       [input.communicationId],
     )).rows[0] as {
-      id: string; channel: CommunicationChannel; created_at: Date; status: string;
+      id: string; channel: CommunicationChannel; created_at: Date; status: string; delivery_mode: string;
       provider_status: CommunicationProviderStatus | null; provider_response_at: Date | null;
       quota_units: number; provider_quota_units_reserved: number; provider_quota_units_consumed: number;
       provider_units_reserved: number; provider_billed_units: number;
     } | undefined;
-    if (!row) return null;
+    if (!row || row.delivery_mode !== 'provider') return null;
     if (row.provider_response_at && responseAt < new Date(row.provider_response_at)) {
       return {
         periodStart: new Date(row.created_at).toISOString().slice(0, 7) + '-01',
         channel: row.channel,
         quotaUnits: Number(row.provider_quota_units_consumed || row.provider_quota_units_reserved || row.quota_units),
         billedUnits: Number(row.provider_billed_units),
+        billedDelta: 0,
         reservedQuota: Number(row.provider_quota_units_reserved),
         reservedProvider: Number(row.provider_units_reserved),
         providerStatus: row.provider_status,
@@ -401,6 +401,7 @@ export async function recordCommunicationProviderResponse(input: {
       channel: row.channel,
       quotaUnits,
       billedUnits,
+      billedDelta,
       reservedQuota,
       reservedProvider,
       ignoredOlderResponse: false,
@@ -461,14 +462,14 @@ export async function recordCommunicationProviderResponse(input: {
       eventType: 'failed',
     });
   }
-  if (!result.ignoredOlderResponse && billedUnits > 0) {
+  if (!result.ignoredOlderResponse && result.billedDelta > 0) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_billed:' + input.eventId,
       periodStart: result.periodStart,
       channel: result.channel,
       eventType: 'provider_billed',
-      units: billedUnits,
+      units: result.billedDelta,
     });
   }
   return true;
