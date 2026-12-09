@@ -810,7 +810,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
     console.info('Communication safety sweep batch started; scanning the next bounded tenant batch.');
 
     const cursor = await lockClient.query(
-      'SELECT last_tenant_id FROM public.platform_communication_relay_state WHERE id = 1',
+      'SELECT last_tenant_id, sweep_has_failures FROM public.platform_communication_relay_state WHERE id = 1',
     );
     const lastTenantId = cursor.rows[0]?.last_tenant_id ?? null;
     let tenants = await queryRegistryWithRetry(
@@ -836,6 +836,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
     }
 
     for (let offset = 0; offset < tenants.rows.length; offset += RELAY_SWEEP_TENANT_CONCURRENCY) {
+      const failuresBeforeBatch = failures;
       const batch = tenants.rows.slice(offset, offset + RELAY_SWEEP_TENANT_CONCURRENCY);
       await Promise.all(batch.map(async (row) => {
         const tenantId = String(row.tenant_id);
@@ -870,9 +871,11 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       const lastTenantIdInBatch = String(batch[batch.length - 1].tenant_id);
       await lockClient.query(
         `UPDATE public.platform_communication_relay_state
-            SET last_tenant_id = $1, updated_at = now()
+            SET last_tenant_id = $1,
+                sweep_has_failures = sweep_has_failures OR $2,
+                updated_at = now()
           WHERE id = 1`,
-        [lastTenantIdInBatch],
+        [lastTenantIdInBatch, failures > failuresBeforeBatch],
       );
       console.info(
         'Communication safety sweep processed tenant batch of ' + batch.length +
@@ -899,18 +902,37 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       [lastProcessedTenantId],
     );
     const hasMore = remaining.rows[0]?.has_more === true;
-    if (!hasMore && failures === 0) {
-      await lockClient.query(
-        `UPDATE public.platform_communication_relay_state
-            SET last_full_sweep_at = now(), updated_at = now()
-          WHERE id = 1`,
-      );
+    const sweepState = await lockClient.query(
+      'SELECT sweep_has_failures FROM public.platform_communication_relay_state WHERE id = 1',
+    );
+    const cycleHadFailures = sweepState.rows[0]?.sweep_has_failures === true;
+    let sweepComplete = false;
+    if (!hasMore) {
+      if (failures === 0 && !cycleHadFailures) {
+        await lockClient.query(
+          `UPDATE public.platform_communication_relay_state
+              SET last_full_sweep_at = now(), last_tenant_id = NULL,
+                  sweep_has_failures = false, updated_at = now()
+            WHERE id = 1`,
+        );
+        sweepComplete = true;
+      } else {
+        // The next scheduled cycle must restart at the beginning and retry
+        // tenants that failed in any earlier batch, including a prior run.
+        await lockClient.query(
+          `UPDATE public.platform_communication_relay_state
+              SET last_tenant_id = NULL, sweep_has_failures = false, updated_at = now()
+            WHERE id = 1`,
+        );
+      }
     }
 
     console.info(
       'Communication safety sweep attempt finished: checked ' + tenantsChecked +
-      ' tenant(s), relayed ' + messagesRelayed + ' message reference(s), failures: ' + failures + ', more batches: ' + hasMore + '.');
-    return { tenantsChecked, messagesRelayed, failures, skipped: false, hasMore };
+      ' tenant(s), relayed ' + messagesRelayed + ' message reference(s), failures: ' +
+      failures + ', prior-cycle failures: ' + cycleHadFailures + ', more batches: ' +
+      hasMore + ', full sweep complete: ' + sweepComplete + '.');
+    return { tenantsChecked, messagesRelayed, failures, skipped: false, hasMore, sweepComplete };
   } finally {
     if (lockAcquired) {
       await lockClient.query(
