@@ -84,7 +84,7 @@ test('Worker preflight checks only due central dispatch jobs and expired leases'
   assert.doesNotMatch(calls[1].sql, /tenant_database|communication_outbox|recipient_phone|message_text/);
 });
 
-test('Safety sweep preflight reads only the central 20-hour schedule marker', async () => {
+test('Safety sweep preflight uses the configured interval and reads only central state', async () => {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const registry = {
     query: async (sql: string, values: unknown[] = []) => {
@@ -94,11 +94,12 @@ test('Safety sweep preflight reads only the central 20-hour schedule marker', as
         : { rows: [{ has_work: true }] };
     },
   };
-  const hasWork = await hasDueCommunicationWork('relay-sweep', registry as unknown as import('pg').Pool);
+  const hasWork = await hasDueCommunicationWork('relay-sweep', registry as unknown as import('pg').Pool, 72_000_000);
   assert.equal(hasWork, true);
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[0].values, ['public.platform_communication_relay_state', null]);
-  assert.match(calls[1].sql, /last_full_sweep_at <= now\(\) - interval '20 hours'/);
+  assert.match(calls[1].sql, /last_full_sweep_at <= now\(\) - \(\$1::bigint \* interval '1 millisecond'\)/);
+  assert.deepEqual(calls[1].values, [72_000_000]);
   assert.doesNotMatch(calls[1].sql, /tenant_database|communication_outbox|recipient_phone|message_text/);
 });
 
