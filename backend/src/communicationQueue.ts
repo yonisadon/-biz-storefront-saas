@@ -1372,13 +1372,14 @@ async function markTenantCommunicationFailedBestEffort(
   tenantId: string,
   communicationId: string,
   errorCode: string,
-): Promise<number> {
+): Promise<{ simulationUnits: number; providerQuotaUnits: number; providerUnits: number }> {
   const { withTenant } = await import('./db');
   try {
     return await withTenant(tenantId, async (db) => {
       const result = await db.query(
         `WITH pending AS (
-           SELECT id, channel, created_at, simulation_units_consumed
+           SELECT id, channel, created_at, simulation_units_consumed,
+                  provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox
             WHERE id = $1
               AND status IN ('pending_dispatch', 'queued', 'processing', 'unknown')
@@ -1386,25 +1387,41 @@ async function markTenantCommunicationFailedBestEffort(
          ), failed AS (
            UPDATE public.communication_outbox o
               SET status = 'failed', failed_at = COALESCE(o.failed_at, now()),
-                  last_error_code = $2, simulation_units_consumed = 0, updated_at = now()
+                  last_error_code = $2, simulation_units_consumed = 0,
+                  provider_quota_units_reserved = 0, provider_units_reserved = 0,
+                  updated_at = now()
              FROM pending p
             WHERE o.id = p.id
-            RETURNING p.channel, p.created_at, p.simulation_units_consumed AS released_units
+            RETURNING p.channel, p.created_at,
+                      p.simulation_units_consumed AS released_simulation_units,
+                      p.provider_quota_units_reserved AS released_provider_quota_units,
+                      p.provider_units_reserved AS released_provider_units
          ), quota_updated AS (
            UPDATE public.communication_quota_counters c
-              SET simulation_units_used = GREATEST(0, c.simulation_units_used - failed.released_units),
+              SET simulation_units_used = GREATEST(0, c.simulation_units_used - failed.released_simulation_units),
+                  provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - failed.released_provider_quota_units),
+                  provider_units_reserved = GREATEST(0, c.provider_units_reserved - failed.released_provider_units),
                   updated_at = now()
              FROM failed
             WHERE c.tenant_id = app.current_tenant_id()
               AND c.channel = failed.channel
               AND c.period_start = date_trunc('month', failed.created_at AT TIME ZONE 'UTC')::date
-              AND failed.released_units > 0
+              AND (failed.released_simulation_units > 0
+                OR failed.released_provider_quota_units > 0
+                OR failed.released_provider_units > 0)
             RETURNING c.channel
          )
-         SELECT COALESCE(sum(released_units), 0)::int AS released_units FROM failed`,
+         SELECT COALESCE(sum(released_simulation_units), 0)::int AS simulation_units,
+                COALESCE(sum(released_provider_quota_units), 0)::int AS provider_quota_units,
+                COALESCE(sum(released_provider_units), 0)::int AS provider_units
+           FROM failed`,
         [communicationId, errorCode.slice(0, 128)],
       );
-      return Number(result.rows[0]?.released_units ?? 0);
+      return {
+        simulationUnits: Number(result.rows[0]?.simulation_units ?? 0),
+        providerQuotaUnits: Number(result.rows[0]?.provider_quota_units ?? 0),
+        providerUnits: Number(result.rows[0]?.provider_units ?? 0),
+      };
     });
   } catch (error) {
     // Keep the central failure visible; a later reconciliation can repair the
@@ -1413,7 +1430,7 @@ async function markTenantCommunicationFailedBestEffort(
       tenantId, communicationId,
       error: error instanceof Error ? error.message : 'unknown error',
     });
-    return 0;
+    return { simulationUnits: 0, providerQuotaUnits: 0, providerUnits: 0 };
   }
 }
 
@@ -1616,10 +1633,16 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         }
       } else {
         const errorCode = String((error as { code?: string })?.code ?? 'communication_worker_error').slice(0, 128);
-        const releasedUnits = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
+        const released = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
-        if (releasedUnits > 0) {
-          await recordCommunicationJobSummaryBestEffort(job, 'simulation_quota_released', 'simulation-quota-released', releasedUnits);
+        if (released.simulationUnits > 0) {
+          await recordCommunicationJobSummaryBestEffort(job, 'simulation_quota_released', 'simulation-quota-released', released.simulationUnits);
+        }
+        if (released.providerQuotaUnits > 0) {
+          await recordCommunicationJobSummaryBestEffort(job, 'quota_released', 'provider-quota-released', released.providerQuotaUnits);
+        }
+        if (released.providerUnits > 0) {
+          await recordCommunicationJobSummaryBestEffort(job, 'provider_released', 'supplier-units-released', released.providerUnits);
         }
         await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
         await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, { attemptCount: job.attempt_count, errorCode });
