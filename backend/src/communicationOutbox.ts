@@ -385,7 +385,6 @@ export async function recordCommunicationProviderResponse(input: {
 
     let eventBilledUnits = billedUnitsInput;
     let eventStatus = input.providerStatus;
-    let eventResponseAt = responseAt;
     if (!ledgerInsert.rowCount) {
       const existingEvent = (await db.query(
         `SELECT communication_id, provider_status, response_at, provider_billed_units
@@ -402,7 +401,6 @@ export async function recordCommunicationProviderResponse(input: {
       }
       eventBilledUnits = Number(existingEvent.provider_billed_units);
       eventStatus = existingEvent.provider_status;
-      eventResponseAt = existingEvent.response_at;
     } else {
       const statusRank: Record<CommunicationProviderStatus, number> = {
         submitted: 1, unknown: 1, accepted: 2, sent: 3, delivered: 4, failed: 4, rejected: 4,
@@ -478,7 +476,6 @@ export async function recordCommunicationProviderResponse(input: {
         ],
       );
       eventStatus = providerStatus;
-      eventResponseAt = responseAt;
     }
 
     const responseIsNewer = !row.provider_response_at || responseAt >= new Date(row.provider_response_at);
