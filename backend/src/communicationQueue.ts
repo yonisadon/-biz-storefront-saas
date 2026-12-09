@@ -78,12 +78,8 @@ export async function relayTenantCommunicationOutbox(
         `INSERT INTO public.platform_communication_dispatch_queue
            (tenant_id, communication_id, channel, event_type, priority, delivery_mode, quota_units)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (tenant_id, communication_id) DO UPDATE
-           SET status = 'pending', attempt_count = 0, available_at = now(),
-               locked_until = NULL, locked_by = NULL, last_error_code = NULL,
-               updated_at = now()
-         WHERE public.platform_communication_dispatch_queue.status = 'failed'
-         RETURNING id, updated_at`,
+         ON CONFLICT (tenant_id, communication_id) DO NOTHING
+         RETURNING id, updated_at, status`,
         [
           businessId,
           message.id,
@@ -97,12 +93,17 @@ export async function relayTenantCommunicationOutbox(
         ],
       );
       const existing = inserted.rows[0] ?? (await queryRegistryWithRetry(
-        `SELECT id, updated_at
+        `SELECT id, updated_at, status
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND communication_id = $2`,
         [businessId, message.id],
       )).rows[0];
       if (!existing) throw new Error('communication_central_queue_row_missing_after_relay');
+      if (!['pending', 'processing'].includes(existing.status)) {
+        // A terminal central row must be reconciled against the Tenant Outbox
+        // before any retry. Relay is not an automatic retry mechanism.
+        throw new Error('communication_central_queue_terminal_before_relay');
+      }
       const periodStart = new Date(message.created_at).toISOString().slice(0, 7) + '-01';
       await recordPlatformCommunicationSummaryEvent({
         tenantId: businessId,
@@ -111,13 +112,15 @@ export async function relayTenantCommunicationOutbox(
         channel: message.channel,
         eventType: 'created',
       });
-      await recordPlatformCommunicationSummaryEvent({
-        tenantId: businessId,
-        eventKey: 'dispatch:' + existing.id + ':pending:' + new Date(existing.updated_at).getTime(),
-        periodStart,
-        channel: message.channel,
-        eventType: 'queue_pending',
-      });
+      if (existing.status === 'pending') {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId: businessId,
+          eventKey: 'dispatch:' + existing.id + ':pending:' + new Date(existing.updated_at).getTime(),
+          periodStart,
+          channel: message.channel,
+          eventType: 'queue_pending',
+        });
+      }
       if (message.delivery_mode === 'simulation') {
         await recordPlatformCommunicationSummaryEvent({
           tenantId: businessId,
