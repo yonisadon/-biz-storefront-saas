@@ -76,7 +76,7 @@ Do not put tenant database URLs or provider SMS credentials in the Runner. In ad
 - If no due work exists, the Runner skips the API request and does not wake the API.
 - If the Registry query fails, the Runner fails open and makes the API request as a safety fallback.
 - Once triggered, the API sweep scans registered tenants with an existing business row (including suspended/blocked businesses) in batches of at most 50. Each tenant scan relays at most 100 pending Outbox rows, and the Runner requests subsequent batches while `hasMore=true`, with a hard limit of 100 batches (up to 5,000 tenants) per scheduled run.
-- The sweep advances the tenant UUID cursor after each tenant. If a tenant fails, it logs the failure and continues so one unavailable tenant cannot block the rest; a later full rotation retries it. The completion marker advances only after the full tenant rotation finishes with no failures.
+- The sweep processes at most 10 tenant databases concurrently. It checkpoints the tenant UUID cursor after each completed chunk of up to 10 tenants; if the process stops mid-chunk, that chunk is safely re-scanned on the next run. A tenant failure is logged and does not block the rest of its chunk; a later full rotation retries it. The completion marker advances only after the full tenant rotation finishes with no failures.
 
 ## Retry and overlap behavior
 
@@ -86,7 +86,7 @@ Do not put tenant database URLs or provider SMS credentials in the Runner. In ad
 - Other non-success HTTP responses (for example 401/404) are not retried; they indicate configuration or authorization problems.
 - The request timeout defaults to 60 seconds.
 - The Runner prevents overlapping requests for the same task within its process. Worker, targeted Relay, and Safety Sweep have independent timers and overlap guards.
-- Targeted Relay Wakeups claim up to 50 due tenant wakeups but process at most 10 tenants concurrently to bound the peak number of tenant DB connections. The Worker processes up to 10 dispatch jobs concurrently; the full Safety Sweep processes its tenant batch sequentially.
+- Targeted Relay Wakeups claim up to 50 due tenant wakeups but process at most 10 tenants concurrently to bound the peak number of tenant DB connections. The Worker processes up to 10 dispatch jobs concurrently; the full Safety Sweep processes up to 10 tenant databases concurrently within each selected batch of 50.
 - API-side in-flight promise coalescing makes concurrent calls to the same task await the same execution. Existing database claims, `FOR UPDATE SKIP LOCKED`, leases, generation checks, and idempotent inserts provide the cross-process protections.
 - A task response with `ok: true` means the API function completed. Its returned counters must still be inspected: a completed run can report blocked/failed work or tenant-level failures.
 
