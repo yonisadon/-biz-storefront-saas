@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS public.communication_monthly_summaries (
   cancelled_count integer NOT NULL DEFAULT 0 CHECK (cancelled_count >= 0),
   retry_attempt_count integer NOT NULL DEFAULT 0 CHECK (retry_attempt_count >= 0),
   quota_units_consumed integer NOT NULL DEFAULT 0 CHECK (quota_units_consumed >= 0),
+  provider_quota_units_reserved integer NOT NULL DEFAULT 0 CHECK (provider_quota_units_reserved >= 0),
+  provider_quota_units_consumed integer NOT NULL DEFAULT 0 CHECK (provider_quota_units_consumed >= 0),
   provider_units_reserved integer NOT NULL DEFAULT 0 CHECK (provider_units_reserved >= 0),
   provider_units_billed integer NOT NULL DEFAULT 0 CHECK (provider_units_billed >= 0),
   updated_at timestamptz NOT NULL DEFAULT now(),
