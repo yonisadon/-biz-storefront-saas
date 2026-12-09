@@ -149,20 +149,6 @@ export async function writeSimulationCommunication(
       WHERE id = $2`,
     [units, outboxId],
   );
-  await db.query(
-    `INSERT INTO public.communication_monthly_summaries
-       (tenant_id, period_start, channel, created_count, quota_units_consumed)
-     VALUES (
-       app.current_tenant_id(),
-       date_trunc('month', now() AT TIME ZONE 'UTC')::date,
-       $1, 1, $2
-     )
-     ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
-       SET created_count = public.communication_monthly_summaries.created_count + 1,
-           quota_units_consumed = public.communication_monthly_summaries.quota_units_consumed + EXCLUDED.quota_units_consumed,
-           updated_at = now()`,
-    [input.channel, units],
-  );
   return true;
 }
 
@@ -278,19 +264,6 @@ export async function reopenFailedSimulationCommunication(
       [communicationId, units],
     );
     if (!reopened.rowCount) throw new Error('communication_manual_retry_outbox_update_failed');
-    await db.query(
-      `INSERT INTO public.communication_monthly_summaries
-         (tenant_id, period_start, channel, quota_units_consumed)
-       VALUES (
-         app.current_tenant_id(),
-         date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date,
-         $1, $3
-       )
-       ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
-         SET quota_units_consumed = public.communication_monthly_summaries.quota_units_consumed + EXCLUDED.quota_units_consumed,
-             updated_at = now()`,
-      [row.channel, row.created_at, units],
-    );
     return true;
   });
 }
@@ -320,18 +293,6 @@ export async function reserveCommunicationProviderQuotaForDispatch(input: {
     } | undefined;
     if (!row) return null;
     if (!saved && Number(row.provider_quota_units_reserved) <= 0) return null;
-    if (saved) {
-      await db.query(
-        `INSERT INTO public.communication_monthly_summaries
-           (tenant_id, period_start, channel, provider_quota_units_reserved, provider_units_reserved)
-         VALUES (app.current_tenant_id(), $1::date, $2, $3, $4)
-         ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
-           SET provider_quota_units_reserved = public.communication_monthly_summaries.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
-               provider_units_reserved = public.communication_monthly_summaries.provider_units_reserved + EXCLUDED.provider_units_reserved,
-               updated_at = now()`,
-        [row.period_start, row.channel, Number(row.provider_quota_units_reserved), Number(row.provider_units_reserved)],
-      );
-    }
     return row;
   });
   if (!reservation) return false;
@@ -519,35 +480,6 @@ export async function recordCommunicationProviderResponse(input: {
       );
       eventStatus = providerStatus;
 
-      if (responseIsNewer && ledgerInsert.rowCount) {
-        const acceptedDelta = !wasAccepted && isAccepted ? 1 : 0;
-        const deliveredDelta = !row.delivered_at && isDelivered ? 1 : 0;
-        const providerFailedDelta = isProviderFailure &&
-          !['failed', 'rejected'].includes(row.provider_status ?? '') ? 1 : 0;
-        await db.query(
-          `INSERT INTO public.communication_monthly_summaries
-             (tenant_id, period_start, channel, provider_accepted_count, delivered_count,
-              provider_failed_count, provider_quota_units_reserved, provider_quota_units_consumed,
-              provider_units_reserved, provider_units_billed)
-           VALUES (
-             app.current_tenant_id(), $1::date, $2, $3, $4, $5,
-             $6, $7, $8, $9
-           )
-           ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
-             SET provider_accepted_count = public.communication_monthly_summaries.provider_accepted_count + EXCLUDED.provider_accepted_count,
-                 delivered_count = public.communication_monthly_summaries.delivered_count + EXCLUDED.delivered_count,
-                 provider_failed_count = public.communication_monthly_summaries.provider_failed_count + EXCLUDED.provider_failed_count,
-                 provider_quota_units_reserved = GREATEST(0, public.communication_monthly_summaries.provider_quota_units_reserved + $10),
-                 provider_quota_units_consumed = public.communication_monthly_summaries.provider_quota_units_consumed + EXCLUDED.provider_quota_units_consumed,
-                 provider_units_reserved = GREATEST(0, public.communication_monthly_summaries.provider_units_reserved + $11),
-                 provider_units_billed = public.communication_monthly_summaries.provider_units_billed + EXCLUDED.provider_units_billed,
-                 updated_at = now()`,
-          [periodStart, row.channel, acceptedDelta, deliveredDelta, providerFailedDelta,
-            reservedQuota - quotaReservedRelease, quotaConsumedDelta,
-            reservedProvider - providerReservedRelease, eventBilledUnits,
-            -quotaReservedRelease, -providerReservedRelease],
-        );
-      }
     }
 
     const responseIsNewer = !row.provider_response_at || responseAt >= new Date(row.provider_response_at);
