@@ -466,7 +466,9 @@ export type PlatformCommunicationSummaryEventType =
   | 'created' | 'simulated' | 'provider_accepted' | 'delivered'
   | 'failed' | 'provider_failed' | 'blocked' | 'cancelled' | 'retry'
   | 'quota_reserved' | 'quota_released'
-  | 'provider_reserved' | 'provider_released' | 'provider_billed';
+  | 'provider_reserved' | 'provider_released' | 'provider_billed'
+  | 'queue_pending' | 'queue_processing' | 'queue_completed'
+  | 'queue_failed' | 'queue_blocked' | 'queue_cancelled';
 
 export async function recordPlatformCommunicationSummaryEvent(input: {
   tenantId: string;
@@ -509,6 +511,8 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
       counter: string;
       unitsCounter?: string;
       direction?: 1 | -1;
+      secondaryCounter?: string;
+      secondaryDirection?: 1 | -1;
     }> = {
       created: { counter: 'created_count' },
       simulated: { counter: 'simulated_count' },
@@ -524,6 +528,12 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
       provider_reserved: { counter: 'provider_units_reserved' },
       provider_released: { counter: 'provider_units_reserved', direction: -1 },
       provider_billed: { counter: 'provider_units_billed' },
+      queue_pending: { counter: 'queue_pending_count' },
+      queue_processing: { counter: 'queue_processing_count', secondaryCounter: 'queue_pending_count', secondaryDirection: -1 },
+      queue_completed: { counter: 'queue_completed_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
+      queue_failed: { counter: 'queue_failed_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
+      queue_blocked: { counter: 'blocked_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
+      queue_cancelled: { counter: 'cancelled_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
     };
     const delta = deltas[input.eventType];
     const direction = delta.direction ?? 1;
@@ -543,6 +553,15 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
                 updated_at = now()
           WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
         [input.tenantId, input.periodStart, input.channel, unitDelta],
+      );
+    }
+    if (delta.secondaryCounter) {
+      await client.query(
+        `UPDATE public.platform_communication_monthly_summaries
+            SET ${delta.secondaryCounter} = GREATEST(0, ${delta.secondaryCounter} + $4),
+                updated_at = now()
+          WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
+        [input.tenantId, input.periodStart, input.channel, (delta.secondaryDirection ?? 1) * units],
       );
     }
     await client.query('COMMIT');
