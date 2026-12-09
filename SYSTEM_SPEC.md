@@ -3206,5 +3206,6 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - Registry monthly summaries use the idempotent platform event ledger and are reconciled by the 20-hour Safety Sweep.
 - The Safety Sweep reconciles terminal status mismatches in both directions between Tenant Outbox and the Registry queue, releases stranded quota reservations, and recalculates monthly queue gauges. Its tenant cursor and `sweep_has_failures` flag persist across batches.
 - `channel` is stored on each Outbox row, central queue row, provider event, and monthly summary; SMS and WhatsApp are independently countable. The current seller usage panel is SMS-specific; the admin view separates channels.
+- Outbox `idempotency_key` is unique per tenant across channels (not per channel). Current event preferences select one channel; if a future event intentionally sends on both SMS and WhatsApp, it must use distinct channel-specific idempotency keys.
 - Tenant `tenant-045` adds the Outbox relay/supersession/reconciliation indexes, removes a redundant idempotency index, and makes provider event rows cascade with their Outbox message.
 - Outbox/queue/event-ledger retention windows remain unapproved and no automatic communication-row deletion is enabled.
