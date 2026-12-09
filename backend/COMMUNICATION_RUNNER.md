@@ -15,10 +15,11 @@ The communication scheduler itself is an imported module, not a standalone servi
 1. A Runner timer becomes due.
 2. The imported communication scheduler sends an authenticated HTTPS `POST` request to the API.
 3. Railway can wake the sleeping API to handle the incoming request.
-4. The API authenticates the shared secret and awaits the existing function:
+4. The API authenticates the shared secret and awaits the requested function:
    - `POST /internal/communication/worker` calls `runCommunicationWorker()`.
    - `POST /internal/communication/relay-wakeups` calls `runCommunicationRelayWakeups()`.
-5. If Relay moved messages into the central queue, it awaits the shared Worker promise before returning. Concurrent calls to the same in-process task share the active promise rather than returning early while work is still running.
+   - `POST /internal/communication/relay-sweep` calls `runCommunicationRelay()` for one bounded tenant batch.
+5. If Relay moved messages into the central queue, it nudges the shared Worker. The Runner continues the full sweep while the API reports `hasMore=true`, up to 100 batches per scheduled run.
 6. The API returns the actual function result and start/finish timestamps.
 7. The Runner logs the response. It retries transient network/gateway/server failures and never treats a failed request as successful.
 
@@ -30,6 +31,7 @@ The HTTP response is sent only after the function has returned or thrown. A heal
 |---|---:|---|
 | Communication Worker | 600,000 ms (10 minutes) | `runCommunicationWorker()` |
 | Targeted Relay Wakeups | 1,800,000 ms (30 minutes) | `runCommunicationRelayWakeups()` |
+| Full Relay Safety Sweep | 72,000,000 ms (20 hours) | `runCommunicationRelay()`, bounded batches continued by Runner |
 
 The first execution is delayed until the first configured interval; startup does not immediately wake the API. Worker and Relay have independent timers and independent overlap guards.
 
@@ -49,6 +51,7 @@ The intervals can be overridden for controlled testing. Use a longer interval th
 | `DATABASE_SSL` | No | `false` | Whether the Runner's Registry preflight connection uses SSL; keep consistent with the existing CRM cleanup configuration. |
 | `COMMUNICATION_WORKER_INTERVAL_MS` | No | `600000` | Worker interval in milliseconds. Minimum 60,000; maximum 86,400,000. |
 | `COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS` | No | `1800000` | Targeted Relay Wakeup interval in milliseconds. Minimum 60,000; maximum 86,400,000. |
+| `COMMUNICATION_RELAY_SWEEP_INTERVAL_MS` | No | `72000000` | Full Relay Safety Sweep interval in milliseconds. Default 20 hours; minimum 60,000; maximum 172,800,000. |
 | `COMMUNICATION_RUNNER_REQUEST_TIMEOUT_MS` | No | `60000` | Per-request timeout in milliseconds. Allowed range: 5,000–120,000. |
 
 ### API service
@@ -64,10 +67,12 @@ Do not put tenant database URLs or provider SMS credentials in the Runner. In ad
 - Before Worker, the Runner checks for due `pending` jobs and `processing` jobs with expired/missing leases in `platform_communication_dispatch_queue`.
 - The Worker preflight also applies the same per-tenant active-Lease exclusion as the claim query. A due pending row for a tenant that already has another unexpired `processing` job does not wake the API, because the Worker cannot claim it yet.
 - Before targeted Relay Wakeups, it checks for due rows with an expired/missing lease in `platform_communication_relay_wakeups`.
-- These are read-only `EXISTS` checks; they do not claim, update, or delete records and do not inspect Tenant Outbox data.
+- Before the full sweep, it checks whether `last_full_sweep_at` is missing or older than the configured sweep interval in `platform_communication_relay_state`. The Runner does not inspect tenant Outboxes during preflight.
+- These are read-only Registry checks; they do not claim, update, or delete records and do not inspect message content or recipient data.
 - If no due work exists, the Runner skips the API request and does not wake the API.
 - If the Registry query fails, the Runner fails open and makes the API request as a safety fallback.
-- The full Relay safety sweep is different: it must inspect tenant-local Outboxes to find work that has no central wakeup marker. It cannot be safely skipped using the current central tables and is currently manual-only.
+- Once triggered, the API sweep scans active registered tenants in batches of at most 50. Each tenant scan relays at most 100 pending Outbox rows, and the Runner requests subsequent batches while `hasMore=true`, with a hard limit of 100 batches (up to 5,000 tenants) per scheduled run.
+- The sweep advances the tenant UUID cursor after each tenant. If a tenant fails, it logs the failure and continues so one unavailable tenant cannot block the rest; a later full rotation retries it. The completion marker advances only after the full tenant rotation finishes with no failures.
 
 ## Retry and overlap behavior
 
@@ -83,11 +88,12 @@ Do not put tenant database URLs or provider SMS credentials in the Runner. In ad
 ## Logging and verification
 
 Runner logs include:
-- service startup and both configured intervals;
+- service startup and all three configured intervals;
 - task name and each HTTP attempt;
 - response status or network failure;
-- final API result, including Worker/Relay counters;
+- final API result, including Worker/Relay counters and sweep batch counts;
 - skipped overlapping triggers and final failures.
+- The API logs each sweep batch start and its checked-tenant, relayed-message, failure, and `hasMore` results.
 
 API logs include an internal-task start and finish record, timestamps, task name, and result counters. The shared token is never logged.
 
@@ -126,7 +132,7 @@ The service must remain running for its communication timers and CRM cleanup sch
 ## Related behavior intentionally unchanged
 
 - Immediate post-commit Relay and Worker nudges remain in the API business-action path.
-- The full Relay safety-sweep script (`process-communication-relay`) scans active tenants in bounded batches and advances a central cursor. It is currently manual-only: it is not scheduled by the Runner or by the live Railway service. Do not assume a third periodic recovery schedule is active. Its intended fixed interval must be agreed before adding a timer.
+- The full Relay safety sweep is scheduled in code by the combined Runner at a default interval of 20 hours. It is a low-frequency fallback for Tenant Outbox rows that never reached the central queue or did not create a targeted wakeup. It does not replace immediate Relay, the 10-minute Worker, or 30-minute targeted Wakeups. Its intended fixed interval must be agreed before adding a timer.
 - The 24-hour Push Recovery scheduler is disabled. Event-triggered Push processing remains; CRM retention cleanup of Push history is a separate process.
 - Media cleanup remains in the API process because it uses the API's mounted volume.
 - No real SMS provider is configured in this phase.
@@ -141,12 +147,11 @@ The service must remain running for its communication timers and CRM cleanup sch
 - The staged extra `btime-communication-runner` service was removed. No additional Railway service is required. The existing CRM service configuration has not yet been changed or deployed; no production database migration or data change is part of this runner change.
 
 
-## Configurable full Relay safety sweep — approved target behavior
+## Full Relay Safety Sweep — implemented code behavior
 
-The full Tenant Outbox safety sweep is approved as a configurable recovery task, with **disabled as the default**.
-
-- When disabled, the current behavior remains: the full sweep is manual-only.
-- When enabled, a configurable interval will trigger the existing bounded, cursor-based full Relay scan. It must not replace or alter the 10-minute Worker or 30-minute targeted Relay Wakeup schedules.
-- The sweep must remain bounded and fair across active tenants, and must not copy tenant message content or recipient data into the Runner or central Registry.
-- The exact environment variable name, accepted interval range, validation, and scheduling implementation must be added together with code and tests. Do not configure a production interval before those changes are reviewed and the scan's DB load is measured.
-- This is an approved design decision, **not an implemented schedule**. No third periodic timer is active at present.
+- Default interval: 20 hours (`COMMUNICATION_RELAY_SWEEP_INTERVAL_MS=72000000`); configurable within the validated range documented above.
+- The Runner performs a cheap Registry preflight against the singleton sweep marker. It does not query tenant databases or Outbox content.
+- The API scans active registered tenant databases in bounded batches of 50 tenants. Each tenant scan relays at most 100 pending Outbox rows and reconciles that tenant's monthly summary into the central admin read model.
+- The Runner continues while `hasMore=true`, up to 100 batches per scheduled run. The cursor is durable in `platform_communication_relay_state.last_tenant_id`; it is advanced tenant-by-tenant, so a restart resumes from the last saved tenant.
+- A tenant-level failure is logged and does not starve other tenants. The full-sweep completion timestamp is updated only after the full rotation completes without failures.
+- The schedule is implemented in code, but it is **not active in Production** until the branch is merged/deployed and the existing `crm-retention-cleanup` Railway service is configured to run the combined Runner. No Railway configuration or Production deployment is included in this PR.
