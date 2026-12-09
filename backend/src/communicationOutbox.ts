@@ -517,7 +517,8 @@ export async function recordCommunicationProviderResponse(input: {
                  provider_units_billed = public.communication_monthly_summaries.provider_units_billed + EXCLUDED.provider_units_billed,
                  updated_at = now()`,
           [periodStart, row.channel, acceptedDelta, deliveredDelta, providerFailedDelta,
-            reservedQuota, quotaConsumedDelta, reservedProvider, eventBilledUnits,
+            reservedQuota - quotaReservedRelease, quotaConsumedDelta,
+            reservedProvider - providerReservedRelease, eventBilledUnits,
             -quotaReservedRelease, -providerReservedRelease],
         );
       }
