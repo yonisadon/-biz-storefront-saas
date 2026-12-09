@@ -743,10 +743,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     });
     let requeuedCount = 0;
     const channelCounts: Record<string, number> = {};
+    const requeuedSummaryEvents: Array<{ queueId: string; channel: 'sms' | 'whatsapp'; periodStart: string; updatedAt: Date }> = [];
     try {
       await registry.query('BEGIN');
       const candidates = await registry.query(
-        `SELECT id, communication_id, channel
+        `SELECT id, communication_id, channel, created_at
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND status = 'failed'
             AND last_error_code = ANY($2::text[])
@@ -806,7 +807,18 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       );
       await registry.query('COMMIT');
       if (requeuedCount > 0) {
-        const { dispatchCommunicationOutboxAfterCommit, runCommunicationWorker } = await import('../communicationQueue');
+        const { dispatchCommunicationOutboxAfterCommit, recordPlatformCommunicationSummaryEvent, runCommunicationWorker } = await import('../communicationQueue');
+        for (const event of requeuedSummaryEvents) {
+          await recordPlatformCommunicationSummaryEvent({
+            tenantId: id,
+            eventKey: 'dispatch:' + event.queueId + ':manual-retry:' + event.updatedAt.getTime(),
+            periodStart: event.periodStart,
+            channel: event.channel,
+            eventType: 'queue_requeued',
+          }).catch((error) => {
+            console.warn('Admin communication retry summary update failed.', error instanceof Error ? error.message : 'unknown error');
+          });
+        }
         await dispatchCommunicationOutboxAfterCommit(id);
         void runCommunicationWorker().catch((error) => {
           console.warn('Manual communication retry Worker nudge failed; scheduled Worker will recover.', error instanceof Error ? error.message : 'unknown error');
