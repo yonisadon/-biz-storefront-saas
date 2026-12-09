@@ -90,6 +90,11 @@ export async function writeSimulationCommunication(
   const selected = preference.rows[0];
   if (!selected || selected.enabled !== true || selected.channel !== input.channel) return false;
 
+  // A nested savepoint also rolls back the summary-trigger effects if the
+  // concurrent quota check loses the race. Deleting the row would leave a
+  // false created_count in the monthly read model.
+  const reservationSavepoint = 'btime_communication_insert_reservation';
+  await db.query('SAVEPOINT ' + reservationSavepoint);
   const inserted = await db.query(
     `INSERT INTO communication_outbox
        (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
@@ -117,7 +122,10 @@ export async function writeSimulationCommunication(
   );
   const outboxId = inserted.rows[0]?.id as string | undefined;
   // Duplicate API/browser retries must not consume another unit.
-  if (!outboxId) return false;
+  if (!outboxId) {
+    await db.query('RELEASE SAVEPOINT ' + reservationSavepoint);
+    return false;
+  }
 
   const reservation = await db.query(
     `INSERT INTO communication_quota_counters
@@ -137,9 +145,9 @@ export async function writeSimulationCommunication(
   );
 
   if (!reservation.rowCount) {
-    // The event row and counter are in the same savepoint; remove the row when
-    // another concurrent booking consumed the last available units first.
-    await db.query('DELETE FROM communication_outbox WHERE id = $1', [outboxId]);
+    // Roll back the Outbox INSERT and its monthly-summary trigger together.
+    await db.query('ROLLBACK TO SAVEPOINT ' + reservationSavepoint);
+    await db.query('RELEASE SAVEPOINT ' + reservationSavepoint);
     return false;
   }
 
@@ -149,6 +157,7 @@ export async function writeSimulationCommunication(
       WHERE id = $2`,
     [units, outboxId],
   );
+  await db.query('RELEASE SAVEPOINT ' + reservationSavepoint);
   return true;
 }
 
