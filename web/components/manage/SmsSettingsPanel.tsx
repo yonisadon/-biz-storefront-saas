@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { mcall } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
-type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; simulated_units_used: number; created_count?: number; simulated_count?: number; pending_count?: number; blocked_count?: number; failed_count?: number; provider_failed_count?: number; provider_accepted_count?: number; delivered_count?: number; cancelled_count?: number; provider_quota_units_reserved?: number; provider_quota_units_used?: number; provider_units_reserved?: number; provider_units_billed?: number; total_quota_units_used?: number; remaining_units: number; };
+type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; simulated_units_used: number; created_count?: number; unknown_count?: number; simulated_count?: number; pending_count?: number; blocked_count?: number; failed_count?: number; provider_failed_count?: number; provider_accepted_count?: number; delivered_count?: number; cancelled_count?: number; provider_quota_units_reserved?: number; provider_quota_units_used?: number; provider_units_reserved?: number; provider_units_billed?: number; total_quota_units_used?: number; remaining_units: number; };
 
 type SmsSettings = {
   appointment_confirmation: boolean;
@@ -122,6 +122,7 @@ export default function SmsSettingsPanel({ token }: { token: string }) {
             <div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
               <div><span className="block text-ink/55">{language === 'he' ? 'נוצרו' : language === 'ru' ? 'Создано' : 'Created'}</span><strong>{(usage.created_count ?? 0).toLocaleString()}</strong></div>
               <div><span className="block text-ink/55">{language === 'he' ? 'ממתינות לעיבוד' : language === 'ru' ? 'Ожидают обработки' : 'Pending'}</span><strong>{(usage.pending_count ?? 0).toLocaleString()}</strong></div>
+              <div><span className="block text-ink/55">{language === 'he' ? 'תוצאה לא ידועה — דורשת בירור' : language === 'ru' ? 'Неизвестный результат — требуется проверка' : 'Unknown outcome — requires review'}</span><strong>{(usage.unknown_count ?? 0).toLocaleString()}</strong></div>
               <div><span className="block text-ink/55">{language === 'he' ? 'הושלמו בסימולציה' : language === 'ru' ? 'Симуляция завершена' : 'Simulated'}</span><strong>{(usage.simulated_count ?? 0).toLocaleString()}</strong></div>
               <div><span className="block text-ink/55">{language === 'he' ? 'נחסמו' : language === 'ru' ? 'Заблокировано' : 'Blocked'}</span><strong>{(usage.blocked_count ?? 0).toLocaleString()}</strong></div>
               <div><span className="block text-ink/55">{language === 'he' ? 'נכשלו' : language === 'ru' ? 'Ошибки' : 'Failed'}</span><strong>{(usage.failed_count ?? 0).toLocaleString()}</strong></div>
