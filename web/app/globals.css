@@ -2111,3 +2111,95 @@ html.a11y-reduce-motion .brand-root .storefront-gallery-wrap * {
 /* Platform language direction; storefront pages keep their own scoped direction. */
 html[dir="ltr"] { direction: ltr; }
 html[dir="rtl"] { direction: rtl; }
+
+
+/* BTime storefront refinement: preserve tenant theme, content and booking controls. */
+.brand-root .storefront-universal-hero {
+  display: grid;
+  grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
+  align-items: center;
+  gap: clamp(1.25rem, 3.5vw, 3.25rem);
+  margin-block: .5rem 1.75rem;
+  padding: clamp(1rem, 2.8vw, 2.25rem);
+  border: 1px solid color-mix(in srgb, var(--brand-text) 9%, transparent);
+  border-radius: 1.75rem;
+  background: color-mix(in srgb, #fff 94%, var(--brand-background));
+  box-shadow: 0 14px 40px rgb(15 23 42 / 5%);
+}
+.brand-root .storefront-universal-hero[data-has-gallery="false"] { grid-template-columns: minmax(0, 1fr); }
+.brand-root .storefront-universal-hero-copy,
+.brand-root .storefront-universal-hero-media { min-width: 0; }
+.brand-root .storefront-universal-hero-copy .storefront-hero {
+  width: 100%; max-width: none; margin: 0; padding: 0; text-align: start;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero > div[aria-hidden="true"] {
+  margin-inline: 0; margin-block: 0 1.1rem;
+}
+.brand-root .storefront-universal-hero-copy .business-title {
+  max-width: 15ch; font-size: clamp(2.2rem, 4.4vw, 4.1rem);
+  line-height: 1.06; letter-spacing: -.045em; text-wrap: balance;
+}
+.brand-root .storefront-universal-hero-copy .storefront-description {
+  max-width: 38rem; margin-inline: 0; line-height: 1.8;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero-actions { display: flex; justify-content: flex-start; }
+.brand-root .storefront-universal-hero-copy .storefront-hero-action {
+  display: inline-flex; min-height: 2.85rem; align-items: center; justify-content: center;
+  padding: .65rem 1.2rem; border: 1px solid color-mix(in srgb, var(--brand-primary) 28%, transparent);
+  border-radius: 999px; background: var(--brand-primary); color: var(--brand-primary-fg);
+  text-decoration: none; transition: transform 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero-action:hover {
+  transform: translateY(-1px); box-shadow: 0 8px 20px color-mix(in srgb, var(--brand-primary) 18%, transparent);
+}
+.brand-root .storefront-universal-hero-media { overflow: hidden; border-radius: 1.25rem; isolation: isolate; }
+.brand-root .storefront-universal-hero-media .storefront-gallery-wrap { margin: 0; }
+.brand-root .storefront-universal-content { display: grid; gap: 1.1rem; }
+.brand-root .storefront-universal-content > section { margin-block-start: 0; }
+.brand-root #contact-section { margin-block-start: 1.5rem; }
+.brand-root .storefront-universal-content > section,
+.brand-root #contact-section { scroll-margin-top: 1.5rem; }
+.brand-root .storefront-items-list > li,
+.brand-root .storefront-card { transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease; }
+
+.brand-root[data-storefront-theme="flat"] .storefront-universal-hero {
+  padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.brand-root[data-storefront-theme="flat"] .storefront-universal-hero-media { border-radius: .35rem; }
+.brand-root[data-storefront-theme="editorial"] .storefront-universal-hero {
+  padding: clamp(1.25rem, 3vw, 2.25rem) 0; border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--brand-text) 32%, transparent);
+  border-radius: 0; background: transparent; box-shadow: none;
+}
+.brand-root[data-storefront-theme="editorial"] .storefront-universal-hero-copy .business-title {
+  font-family: "Frank Ruhl Libre", "Assistant", serif; font-weight: 600; letter-spacing: -.025em;
+}
+.brand-root[data-storefront-theme="editorial"] .storefront-universal-hero-media { border-radius: 0; }
+.brand-root[data-storefront-theme="creative"] .storefront-universal-hero {
+  border-color: color-mix(in srgb, var(--brand-primary) 18%, transparent);
+  border-radius: 1.2rem; background: color-mix(in srgb, var(--brand-secondary) 20%, var(--brand-background));
+  box-shadow: none;
+}
+.brand-root[data-storefront-theme="creative"] .storefront-universal-hero-media { border-radius: .4rem 1.6rem .4rem 1.6rem; }
+
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-hero {
+    grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-block: .25rem 1.25rem;
+    padding: 1.1rem; border-radius: 1.35rem;
+  }
+  .brand-root .storefront-universal-hero-copy .business-title {
+    max-width: 18ch; font-size: clamp(2rem, 9vw, 2.8rem); line-height: 1.08;
+  }
+  .brand-root .storefront-universal-hero-copy .storefront-description { font-size: 1rem; }
+  .brand-root .storefront-universal-hero-media { border-radius: .95rem; }
+  .brand-root[data-storefront-theme="flat"] .storefront-universal-hero,
+  .brand-root[data-storefront-theme="editorial"] .storefront-universal-hero { padding: 1rem 0; }
+  .brand-root[data-storefront-theme="creative"] .storefront-universal-hero { padding: 1rem; }
+  .brand-root .storefront-universal-content { gap: .85rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-root .storefront-universal-hero-copy .storefront-hero-action,
+  .brand-root .storefront-items-list > li,
+  .brand-root .storefront-card { transition: none; }
+  .brand-root .storefront-universal-hero-copy .storefront-hero-action:hover { transform: none; }
+}

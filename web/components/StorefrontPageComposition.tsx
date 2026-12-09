@@ -21,8 +21,8 @@ export default function StorefrontPageComposition({ hasGallery, identity, galler
     <StorefrontPushManagementProvider>
     <main id="storefront-main" tabIndex={-1} className="mx-auto max-w-6xl px-3 pb-28 pt-2 sm:px-6 sm:pb-10 sm:pt-4">
       <section className="storefront-universal-hero" data-has-gallery={hasGallery ? "true" : "false"} aria-label={t('pushFooterAria')}>
-        {hasGallery && <div className="storefront-universal-hero-media">{gallery}</div>}
         <div className="storefront-universal-hero-copy">{identity}</div>
+        {hasGallery && <div className="storefront-universal-hero-media">{gallery}</div>}
       </section>
       <div className="storefront-universal-content">
         {services}
