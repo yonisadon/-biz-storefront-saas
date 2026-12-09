@@ -22,6 +22,7 @@ DECLARE
   v_accepted integer := 0;
   v_delivered integer := 0;
   v_failed integer := 0;
+  v_provider_failed integer := 0;
   v_blocked integer := 0;
   v_cancelled integer := 0;
   v_quota_delta integer := 0;
@@ -45,6 +46,7 @@ BEGIN
     v_new_delivered := NEW.status = 'delivered' OR NEW.provider_status = 'delivered';
     v_simulated := CASE WHEN NEW.status = 'simulated_sent' THEN 1 ELSE 0 END;
     v_failed := CASE WHEN NEW.status = 'failed' THEN 1 ELSE 0 END;
+    v_provider_failed := CASE WHEN NEW.provider_status IN ('failed', 'rejected') THEN 1 ELSE 0 END;
     v_blocked := CASE WHEN NEW.status = 'blocked' THEN 1 ELSE 0 END;
     v_cancelled := CASE WHEN NEW.status = 'cancelled' THEN 1 ELSE 0 END;
     v_quota_delta := NEW.simulation_units_consumed;
@@ -66,6 +68,8 @@ BEGIN
     v_accepted := CASE WHEN v_new_accepted AND NOT v_old_accepted THEN 1 ELSE 0 END;
     v_delivered := CASE WHEN v_new_delivered AND NOT v_old_delivered THEN 1 ELSE 0 END;
     v_failed := CASE WHEN NEW.status = 'failed' AND OLD.status <> 'failed' THEN 1 ELSE 0 END;
+    v_provider_failed := CASE WHEN NEW.provider_status IN ('failed', 'rejected')
+      AND COALESCE(OLD.provider_status, '') NOT IN ('failed', 'rejected') THEN 1 ELSE 0 END;
     v_blocked := CASE WHEN NEW.status = 'blocked' AND OLD.status <> 'blocked' THEN 1 ELSE 0 END;
     v_cancelled := CASE WHEN NEW.status = 'cancelled' AND OLD.status <> 'cancelled' THEN 1 ELSE 0 END;
     v_quota_delta := NEW.simulation_units_consumed - OLD.simulation_units_consumed;
@@ -76,11 +80,11 @@ BEGIN
   INSERT INTO public.communication_monthly_summaries (
     tenant_id, period_start, channel, created_count, pending_count,
     simulated_count, provider_accepted_count, delivered_count,
-    failed_count, blocked_count, cancelled_count, retry_attempt_count,
+    failed_count, provider_failed_count, blocked_count, cancelled_count, retry_attempt_count,
     quota_units_consumed, provider_units_reserved, provider_units_billed, updated_at
   ) VALUES (
     NEW.tenant_id, v_period, NEW.channel, v_created, GREATEST(0, v_pending),
-    v_simulated, v_accepted, v_delivered, v_failed, v_blocked, v_cancelled,
+    v_simulated, v_accepted, v_delivered, v_failed, v_provider_failed, v_blocked, v_cancelled,
     0, GREATEST(0, v_quota_delta), GREATEST(0, v_reserved_delta),
     GREATEST(0, v_billed_delta), now()
   )
@@ -91,6 +95,7 @@ BEGIN
     provider_accepted_count = GREATEST(0, communication_monthly_summaries.provider_accepted_count + EXCLUDED.provider_accepted_count),
     delivered_count = GREATEST(0, communication_monthly_summaries.delivered_count + EXCLUDED.delivered_count),
     failed_count = GREATEST(0, communication_monthly_summaries.failed_count + EXCLUDED.failed_count),
+    provider_failed_count = GREATEST(0, communication_monthly_summaries.provider_failed_count + EXCLUDED.provider_failed_count),
     blocked_count = GREATEST(0, communication_monthly_summaries.blocked_count + EXCLUDED.blocked_count),
     cancelled_count = GREATEST(0, communication_monthly_summaries.cancelled_count + EXCLUDED.cancelled_count),
     retry_attempt_count = GREATEST(0, communication_monthly_summaries.retry_attempt_count + EXCLUDED.retry_attempt_count),
@@ -121,6 +126,7 @@ WITH messages AS (
          count(*) FILTER (WHERE o.status = 'provider_accepted' OR o.provider_status IN ('accepted', 'sent', 'delivered'))::int AS provider_accepted_count,
          count(*) FILTER (WHERE o.status = 'delivered' OR o.provider_status = 'delivered')::int AS delivered_count,
          count(*) FILTER (WHERE o.status = 'failed')::int AS failed_count,
+         count(*) FILTER (WHERE o.provider_status IN ('failed', 'rejected'))::int AS provider_failed_count,
          count(*) FILTER (WHERE o.status = 'blocked')::int AS blocked_count,
          count(*) FILTER (WHERE o.status = 'cancelled')::int AS cancelled_count,
          0::int AS retry_attempt_count,
@@ -137,7 +143,7 @@ WITH messages AS (
 INSERT INTO public.communication_monthly_summaries (
   tenant_id, period_start, channel, created_count, pending_count,
   simulated_count, provider_accepted_count, delivered_count, failed_count,
-  blocked_count, cancelled_count, retry_attempt_count, quota_units_consumed,
+  provider_failed_count, blocked_count, cancelled_count, retry_attempt_count, quota_units_consumed,
   provider_units_reserved, provider_units_billed, updated_at
 )
 SELECT COALESCE(m.tenant_id, q.tenant_id),
@@ -146,7 +152,7 @@ SELECT COALESCE(m.tenant_id, q.tenant_id),
        COALESCE(m.created_count, 0), COALESCE(m.pending_count, 0),
        COALESCE(m.simulated_count, 0), COALESCE(m.provider_accepted_count, 0),
        COALESCE(m.delivered_count, 0), COALESCE(m.failed_count, 0),
-       COALESCE(m.blocked_count, 0), COALESCE(m.cancelled_count, 0),
+       COALESCE(m.provider_failed_count, 0), COALESCE(m.blocked_count, 0), COALESCE(m.cancelled_count, 0),
        COALESCE(m.retry_attempt_count, 0), COALESCE(q.quota_units_consumed, 0),
        COALESCE(q.provider_units_reserved, m.provider_units_reserved, 0),
        COALESCE(q.provider_units_billed, m.provider_units_billed, 0), now()
