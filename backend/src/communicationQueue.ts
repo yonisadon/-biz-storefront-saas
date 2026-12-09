@@ -455,6 +455,98 @@ export async function failCommunicationDispatchJob(
   return result.rowCount === 1;
 }
 
+export type PlatformCommunicationSummaryEventType =
+  | 'created' | 'simulated' | 'provider_accepted' | 'delivered'
+  | 'failed' | 'blocked' | 'cancelled' | 'retry'
+  | 'quota_reserved' | 'quota_released'
+  | 'provider_reserved' | 'provider_released' | 'provider_billed';
+
+export async function recordPlatformCommunicationSummaryEvent(input: {
+  tenantId: string;
+  eventKey: string;
+  periodStart: string;
+  channel: 'sms' | 'whatsapp';
+  eventType: PlatformCommunicationSummaryEventType;
+  units?: number;
+}): Promise<boolean> {
+  if (!input.eventKey.trim() || input.eventKey.length > 256) throw new Error('communication_summary_event_key_invalid');
+  const units = input.units ?? 0;
+  if (!Number.isInteger(units) || units < 0) throw new Error('communication_summary_event_units_invalid');
+
+  const { connectRegistryReadyWithRetry } = await import('./db');
+  const client = await connectRegistryReadyWithRetry();
+  try {
+    await client.query('BEGIN');
+    const inserted = await client.query(
+      `INSERT INTO public.platform_communication_summary_events
+         (tenant_id, event_key, period_start, channel, event_type, units)
+       VALUES ($1, $2, $3::date, $4, $5, $6)
+       ON CONFLICT (tenant_id, event_key) DO NOTHING
+       RETURNING event_key`,
+      [input.tenantId, input.eventKey, input.periodStart, input.channel, input.eventType, units],
+    );
+    if (!inserted.rowCount) {
+      await client.query('COMMIT');
+      return false;
+    }
+
+    await client.query(
+      `INSERT INTO public.platform_communication_monthly_summaries
+         (tenant_id, period_start, channel)
+       VALUES ($1, $2::date, $3)
+       ON CONFLICT (tenant_id, period_start, channel) DO NOTHING`,
+      [input.tenantId, input.periodStart, input.channel],
+    );
+
+    const deltas: Record<PlatformCommunicationSummaryEventType, {
+      counter: string;
+      unitsCounter?: string;
+      direction?: 1 | -1;
+    }> = {
+      created: { counter: 'created_count' },
+      simulated: { counter: 'simulated_count' },
+      provider_accepted: { counter: 'provider_accepted_count', unitsCounter: 'provider_quota_units_consumed' },
+      delivered: { counter: 'delivered_count' },
+      failed: { counter: 'failed_count' },
+      blocked: { counter: 'blocked_count' },
+      cancelled: { counter: 'cancelled_count' },
+      retry: { counter: 'retry_attempt_count' },
+      quota_reserved: { counter: 'provider_quota_units_reserved' },
+      quota_released: { counter: 'provider_quota_units_reserved', direction: -1 },
+      provider_reserved: { counter: 'provider_units_reserved' },
+      provider_released: { counter: 'provider_units_reserved', direction: -1 },
+      provider_billed: { counter: 'provider_units_billed' },
+    };
+    const delta = deltas[input.eventType];
+    const direction = delta.direction ?? 1;
+    const counterDelta = delta.unitsCounter ? 1 : units;
+    const unitDelta = delta.unitsCounter ? units : 0;
+    await client.query(
+      `UPDATE public.platform_communication_monthly_summaries
+          SET ${delta.counter} = GREATEST(0, ${delta.counter} + $4),
+              updated_at = now()
+        WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
+      [input.tenantId, input.periodStart, input.channel, direction * counterDelta],
+    );
+    if (delta.unitsCounter && unitDelta > 0) {
+      await client.query(
+        `UPDATE public.platform_communication_monthly_summaries
+            SET ${delta.unitsCounter} = GREATEST(0, ${delta.unitsCounter} + $4),
+                updated_at = now()
+          WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
+        [input.tenantId, input.periodStart, input.channel, unitDelta],
+      );
+    }
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export type CommunicationRelayResult = {
   tenantsChecked: number;
   messagesRelayed: number;
