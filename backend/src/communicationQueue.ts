@@ -871,7 +871,7 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
   const { withTenant, connectRegistryReadyWithRetry } = await import('./db');
   const summaries = await withTenant(tenantId, async (db) => {
     const result = await db.query(
-      `SELECT period_start, channel, created_count, simulated_count, provider_accepted_count,
+      `SELECT period_start, channel, created_count, unknown_count, simulated_count, provider_accepted_count,
               delivered_count, failed_count, provider_failed_count, blocked_count, cancelled_count,
               quota_units_consumed, provider_quota_units_reserved, provider_quota_units_consumed,
               provider_units_reserved, provider_units_billed
@@ -880,7 +880,7 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
     );
     return result.rows as Array<{
       period_start: Date; channel: 'sms' | 'whatsapp';
-      created_count: number; simulated_count: number; provider_accepted_count: number;
+      created_count: number; unknown_count: number; simulated_count: number; provider_accepted_count: number;
       delivered_count: number; failed_count: number; provider_failed_count: number;
       blocked_count: number; cancelled_count: number; quota_units_consumed: number;
       provider_quota_units_reserved: number; provider_quota_units_consumed: number;
@@ -894,28 +894,29 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
     await registry.query('BEGIN');
     await registry.query(
       `INSERT INTO public.platform_communication_monthly_summaries
-         (tenant_id, period_start, channel, created_count, simulated_count,
+         (tenant_id, period_start, channel, created_count, unknown_count, simulated_count,
           provider_accepted_count, delivered_count, failed_count, provider_failed_count,
           blocked_count, cancelled_count, quota_units_consumed,
           provider_quota_units_reserved, provider_quota_units_consumed,
           provider_units_reserved, provider_units_billed)
-       SELECT $1, s.period_start, s.channel, s.created_count, s.simulated_count,
+       SELECT $1, s.period_start, s.channel, s.created_count, s.unknown_count, s.simulated_count,
               s.provider_accepted_count, s.delivered_count, s.failed_count, s.provider_failed_count,
               s.blocked_count, s.cancelled_count, s.quota_units_consumed,
               s.provider_quota_units_reserved, s.provider_quota_units_consumed,
               s.provider_units_reserved, s.provider_units_billed
          FROM unnest(
-           $2::date[], $3::text[], $4::integer[], $5::integer[],
-           $6::integer[], $7::integer[], $8::integer[], $9::integer[],
-           $10::integer[], $11::integer[], $12::integer[], $13::integer[],
-           $14::integer[], $15::integer[], $16::integer[]
-         ) AS s(period_start, channel, created_count, simulated_count,
+           $2::date[], $3::text[], $4::integer[], $5::integer[], $6::integer[],
+           $7::integer[], $8::integer[], $9::integer[], $10::integer[],
+           $11::integer[], $12::integer[], $13::integer[], $14::integer[],
+           $15::integer[], $16::integer[], $17::integer[]
+         ) AS s(period_start, channel, created_count, unknown_count, simulated_count,
                 provider_accepted_count, delivered_count, failed_count, provider_failed_count,
                 blocked_count, cancelled_count, quota_units_consumed,
                 provider_quota_units_reserved, provider_quota_units_consumed,
                 provider_units_reserved, provider_units_billed)
        ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
          SET created_count = EXCLUDED.created_count,
+             unknown_count = EXCLUDED.unknown_count,
              simulated_count = EXCLUDED.simulated_count,
              provider_accepted_count = EXCLUDED.provider_accepted_count,
              delivered_count = EXCLUDED.delivered_count,
@@ -933,6 +934,7 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
         summaries.map((summary) => summary.period_start),
         summaries.map((summary) => summary.channel),
         summaries.map((summary) => summary.created_count),
+        summaries.map((summary) => summary.unknown_count),
         summaries.map((summary) => summary.simulated_count),
         summaries.map((summary) => summary.provider_accepted_count),
         summaries.map((summary) => summary.delivered_count),
