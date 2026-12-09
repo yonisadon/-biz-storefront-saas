@@ -759,7 +759,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       );
 
       const { reopenFailedSimulationCommunication } = await import('../communicationOutbox');
-      for (const job of candidates.rows as Array<{ id: string; communication_id: string; channel: 'sms' | 'whatsapp' }>) {
+      for (const job of candidates.rows as Array<{ id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date }>) {
         const allowance = await registry.query(
           `SELECT
              COALESCE(CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END, 0)
@@ -791,12 +791,18 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               SET status = 'pending', attempt_count = 0, available_at = now(),
                   locked_until = NULL, locked_by = NULL, last_error_code = NULL, updated_at = now()
             WHERE id = $1 AND tenant_id = $2 AND status = 'failed'
-            RETURNING id`,
+            RETURNING id, updated_at`,
           [job.id, id],
         );
         if (!queued.rowCount) continue;
         requeuedCount++;
         channelCounts[job.channel] = (channelCounts[job.channel] ?? 0) + 1;
+        requeuedSummaryEvents.push({
+          queueId: job.id,
+          channel: job.channel,
+          periodStart: new Date(job.created_at).toISOString().slice(0, 7) + '-01',
+          updatedAt: queued.rows[0].updated_at as Date,
+        });
       }
 
       await registry.query(
