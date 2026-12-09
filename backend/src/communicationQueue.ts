@@ -75,7 +75,11 @@ export async function relayTenantCommunicationOutbox(
         `INSERT INTO public.platform_communication_dispatch_queue
            (tenant_id, communication_id, channel, event_type, priority, delivery_mode, quota_units)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (tenant_id, communication_id) DO NOTHING`,
+         ON CONFLICT (tenant_id, communication_id) DO UPDATE
+           SET status = 'pending', attempt_count = 0, available_at = now(),
+               locked_until = NULL, locked_by = NULL, last_error_code = NULL,
+               updated_at = now()
+         WHERE public.platform_communication_dispatch_queue.status = 'failed'`,
         [
           businessId,
           message.id,
