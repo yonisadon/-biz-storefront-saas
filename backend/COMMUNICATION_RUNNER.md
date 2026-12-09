@@ -75,7 +75,7 @@ Do not put tenant database URLs or provider SMS credentials in the Runner. In ad
 - These are read-only Registry checks; they do not claim, update, or delete records and do not inspect message content or recipient data.
 - If no due work exists, the Runner skips the API request and does not wake the API.
 - If the Registry query fails, the Runner fails open and makes the API request as a safety fallback.
-- Once triggered, the API sweep scans active registered tenants in batches of at most 50. Each tenant scan relays at most 100 pending Outbox rows, and the Runner requests subsequent batches while `hasMore=true`, with a hard limit of 100 batches (up to 5,000 tenants) per scheduled run.
+- Once triggered, the API sweep scans registered tenants with an existing business row (including suspended/blocked businesses) in batches of at most 50. Each tenant scan relays at most 100 pending Outbox rows, and the Runner requests subsequent batches while `hasMore=true`, with a hard limit of 100 batches (up to 5,000 tenants) per scheduled run.
 - The sweep advances the tenant UUID cursor after each tenant. If a tenant fails, it logs the failure and continues so one unavailable tenant cannot block the rest; a later full rotation retries it. The completion marker advances only after the full tenant rotation finishes with no failures.
 
 ## Retry and overlap behavior
@@ -156,7 +156,7 @@ The service must remain running for its communication timers and CRM cleanup sch
 
 - Default interval: 20 hours (`COMMUNICATION_RELAY_SWEEP_INTERVAL_MS=72000000`); configurable within the validated range documented above.
 - The Runner performs a cheap Registry preflight against the singleton sweep marker. It does not query tenant databases or Outbox content.
-- The API scans active registered tenant databases in bounded batches of 50 tenants. Each tenant scan relays at most 100 pending Outbox rows and reconciles that tenant's monthly summary into the central admin read model.
+- The API scans registered tenant databases with an existing business row (including suspended/blocked businesses) in bounded batches of 50 tenants. Each tenant scan relays at most 100 pending Outbox rows and reconciles that tenant's monthly summary into the central admin read model.
 - The Runner continues while `hasMore=true`, up to 100 batches per scheduled run. The cursor is durable in `platform_communication_relay_state.last_tenant_id`; it is advanced tenant-by-tenant, so a restart resumes from the last saved tenant.
 - A tenant-level failure is logged and does not starve other tenants. The full-sweep completion timestamp is updated only after the full rotation completes without failures.
 - The schedule is implemented in code, but it is **not active in Production** until the branch is merged/deployed and the existing `crm-retention-cleanup` Railway service is configured to run the combined Runner. No Railway configuration or Production deployment is included in this PR.
