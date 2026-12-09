@@ -114,6 +114,36 @@ CREATE TABLE IF NOT EXISTS public.communication_monthly_summaries (
   PRIMARY KEY (tenant_id, period_start, channel)
 );
 
+-- One-time backfill so existing businesses see their historical month totals
+-- immediately after the migration. The summary table is the read model going forward.
+INSERT INTO public.communication_monthly_summaries (
+  tenant_id, period_start, channel, created_count, simulated_count,
+  provider_accepted_count, delivered_count, failed_count, provider_failed_count,
+  blocked_count, cancelled_count, quota_units_consumed,
+  provider_quota_units_reserved, provider_quota_units_consumed,
+  provider_units_reserved, provider_units_billed
+)
+SELECT
+  app.current_tenant_id(),
+  date_trunc('month', created_at AT TIME ZONE 'UTC')::date,
+  channel,
+  count(*)::int,
+  count(*) FILTER (WHERE status = 'simulated_sent')::int,
+  count(*) FILTER (WHERE status = 'provider_accepted' OR provider_status IN ('accepted', 'sent', 'delivered'))::int,
+  count(*) FILTER (WHERE status = 'delivered' OR provider_status = 'delivered')::int,
+  count(*) FILTER (WHERE status = 'failed')::int,
+  count(*) FILTER (WHERE provider_status IN ('failed', 'rejected'))::int,
+  count(*) FILTER (WHERE status = 'blocked')::int,
+  count(*) FILTER (WHERE status = 'cancelled')::int,
+  COALESCE(sum(simulation_units_consumed), 0)::int,
+  COALESCE(sum(provider_quota_units_reserved), 0)::int,
+  COALESCE(sum(provider_quota_units_consumed), 0)::int,
+  COALESCE(sum(provider_units_reserved), 0)::int,
+  COALESCE(sum(provider_billed_units), 0)::int
+FROM public.communication_outbox
+GROUP BY date_trunc('month', created_at AT TIME ZONE 'UTC')::date, channel
+ON CONFLICT (tenant_id, period_start, channel) DO NOTHING;
+
 ALTER TABLE public.communication_monthly_summaries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.communication_monthly_summaries FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON public.communication_monthly_summaries;
