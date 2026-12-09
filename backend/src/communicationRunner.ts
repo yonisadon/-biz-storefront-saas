@@ -208,11 +208,35 @@ export function startCommunicationRunner(
         return { ok: true, attempts: 0, status: null, skipped: true };
       }
       logger.info('Communication runner triggering ' + task + '.');
-      const result = await requestCommunicationTask(task, config, {
+      let result = await requestCommunicationTask(task, config, {
         fetcher: dependencies.fetcher,
         sleep: dependencies.sleep,
         logger,
       });
+      if (task === 'relay-sweep' && result.ok) {
+        let batches = 1;
+        const hasMore = (payload: unknown): boolean => Boolean(
+          payload && typeof payload === 'object' &&
+          (payload as { result?: unknown }).result &&
+          typeof (payload as { result: unknown }).result === 'object' &&
+          ((payload as { result: { hasMore?: unknown } }).result.hasMore === true),
+        );
+        while (hasMore(result.payload) && batches < 100) {
+          batches++;
+          logger.info('Communication safety sweep continuing with bounded batch ' + batches + '.');
+          result = await requestCommunicationTask(task, config, {
+            fetcher: dependencies.fetcher,
+            sleep: dependencies.sleep,
+            logger,
+          });
+          if (!result.ok) break;
+        }
+        if (hasMore(result.payload)) {
+          logger.warn('Communication safety sweep reached its 100-batch guard; the remaining tenants will be picked up on the next scheduled run.');
+        } else {
+          logger.info('Communication safety sweep finished after ' + batches + ' bounded batch(es).');
+        }
+      }
       if (result.ok) {
         logger.info('Communication runner ' + task + ' completed after ' + result.attempts +
           ' request attempt(s): ' + JSON.stringify(result.payload));
