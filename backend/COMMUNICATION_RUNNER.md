@@ -71,6 +71,7 @@ Do not put tenant database URLs or provider SMS credentials in the Runner. In ad
 - Before Worker, the Runner checks for due `pending` jobs and `processing` jobs with expired/missing leases in `platform_communication_dispatch_queue`.
 - The Worker preflight also applies the same per-tenant active-Lease exclusion as the claim query. A due pending row for a tenant that already has another unexpired `processing` job does not wake the API, because the Worker cannot claim it yet.
 - Before targeted Relay Wakeups, it checks for due rows with an expired/missing lease in `platform_communication_relay_wakeups`.
+- When a targeted Wakeup is executed, the API first reconciles recent terminal mismatches in both directions between the central queue and Tenant Outbox, then relays. This prevents a stale failed queue row from being silently reset by ordinary Relay.
 - When a targeted Wakeup is executed, the API first reconciles recent terminal mismatches in both directions between central queue and Tenant Outbox, then relays. This avoids resetting a terminal failed queue row through an ordinary Relay attempt.
 - Before the full sweep, it checks whether `last_full_sweep_at` is missing or older than the configured sweep interval in `platform_communication_relay_state`. The Runner does not inspect tenant Outboxes during preflight.
 - These are read-only Registry checks; they do not claim, update, or delete records and do not inspect message content or recipient data.
@@ -83,6 +84,7 @@ Do not put tenant database URLs or provider SMS credentials in the Runner. In ad
 
 - Each task request allows up to 5 HTTP attempts.
 - Retry delays between HTTP attempts are 1, 3, 7, and 15 seconds. These are Runner-to-API request retries and are separate from the central dispatch Job retry, which currently starts at 5 minutes.
+- Relay never resets a terminal failed central queue row. Only the explicit admin retry path can reopen it, after rechecking entitlement/quota and resetting the central queue first. A provider `unknown` outcome is not retryable; its Outbox reservation remains held until a later provider response resolves it.
 - Relay never resets a terminal failed central queue row. Only the explicit admin retry path can reopen it, after rechecking entitlement and quota and resetting the central queue first. A provider `unknown` outcome is not retryable; its Outbox reservation remains held until a later provider response resolves it.
 - Network errors, timeouts, and HTTP 408/425/429/500/502/503/504 are retried.
 - Other non-success HTTP responses (for example 401/404) are not retried; they indicate configuration or authorization problems.
