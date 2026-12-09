@@ -150,6 +150,256 @@ export async function writeSimulationCommunication(
   return true;
 }
 
+export async function reserveCommunicationProviderQuota(
+  db: DbClient,
+  communicationId: string,
+  monthlyQuota: number,
+  providerUnitsToReserve?: number,
+): Promise<boolean> {
+  const message = (await db.query(
+    `SELECT tenant_id, channel, quota_units, created_at
+       FROM public.communication_outbox
+      WHERE id = $1 AND delivery_mode = 'provider'
+        AND status = 'pending_dispatch'
+        AND provider_quota_units_reserved = 0
+        AND provider_quota_units_consumed = 0
+      FOR UPDATE`,
+    [communicationId],
+  )).rows[0] as { tenant_id: string; channel: CommunicationChannel; quota_units: number; created_at: Date } | undefined;
+  if (!message) return false;
+
+  const quotaUnits = Math.max(1, Number(message.quota_units) || 1);
+  const providerUnits = providerUnitsToReserve ?? quotaUnits;
+  if (!Number.isInteger(providerUnits) || providerUnits < 0) {
+    throw new Error('communication_provider_reservation_invalid');
+  }
+
+  const reserved = await db.query(
+    `INSERT INTO public.communication_quota_counters
+       (tenant_id, channel, period_start, provider_quota_units_reserved, provider_units_reserved)
+     VALUES (
+       app.current_tenant_id(), $1,
+       date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date,
+       $3, $4
+     )
+     ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
+       SET provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
+           provider_units_reserved = communication_quota_counters.provider_units_reserved + EXCLUDED.provider_units_reserved,
+           updated_at = now()
+     WHERE communication_quota_counters.simulation_units_used
+         + communication_quota_counters.provider_quota_units_reserved
+         + communication_quota_counters.provider_quota_units_used
+         + EXCLUDED.provider_quota_units_reserved <= $5
+     RETURNING provider_quota_units_reserved`,
+    [message.channel, message.created_at, quotaUnits, providerUnits, Math.max(0, monthlyQuota)],
+  );
+  if (!reserved.rowCount) return false;
+
+  const updated = await db.query(
+    `UPDATE public.communication_outbox
+        SET provider_quota_units_reserved = $2,
+            provider_units_reserved = $3,
+            updated_at = now()
+      WHERE id = $1 AND status = 'pending_dispatch'
+        AND delivery_mode = 'provider'
+        AND provider_quota_units_reserved = 0
+      RETURNING id`,
+    [communicationId, quotaUnits, providerUnits],
+  );
+  if (!updated.rowCount) throw new Error('communication_provider_reservation_outbox_update_failed');
+  return true;
+}
+
+export type CommunicationProviderStatus =
+  | 'submitted' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'unknown';
+
+export async function recordCommunicationProviderResponse(input: {
+  tenantId: string;
+  communicationId: string;
+  providerName: string;
+  providerMessageId?: string | null;
+  providerStatus: CommunicationProviderStatus;
+  responseCode?: string | null;
+  responseAt: Date | string;
+  source: 'api_response' | 'webhook' | 'reconciliation';
+  eventId: string;
+  providerBilledUnits?: number;
+  metadata?: Record<string, string | number | boolean | null>;
+}): Promise<boolean> {
+  if (!input.eventId.trim() || input.eventId.length > 256) throw new Error('communication_provider_event_id_invalid');
+  const responseAt = new Date(input.responseAt);
+  if (Number.isNaN(responseAt.getTime())) throw new Error('communication_provider_response_time_invalid');
+  const billedUnits = input.providerBilledUnits ?? 0;
+  if (!Number.isInteger(billedUnits) || billedUnits < 0) throw new Error('communication_provider_billed_units_invalid');
+
+  const allowedMetadata = new Set([
+    'provider_status', 'provider_error_code', 'provider_message_type',
+    'segments', 'currency', 'price', 'network_code', 'delivery_attempt',
+  ]);
+  const safeMetadata: Record<string, string | number | boolean | null> = {};
+  for (const [key, value] of Object.entries(input.metadata ?? {})) {
+    if (!allowedMetadata.has(key)) continue;
+    if (typeof value === 'string' && value.length > 128) continue;
+    if (typeof value === 'number' && !Number.isFinite(value)) continue;
+    if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) safeMetadata[key] = value;
+  }
+  if (Buffer.byteLength(JSON.stringify(safeMetadata), 'utf8') > 4096) {
+    throw new Error('communication_provider_metadata_too_large');
+  }
+
+  const { withTenant } = await import('./db');
+  const result = await withTenant(input.tenantId, async (db) => {
+    const row = (await db.query(
+      `SELECT id, channel, created_at, status, provider_status, provider_response_at,
+              quota_units, provider_quota_units_reserved, provider_quota_units_consumed,
+              provider_units_reserved, provider_billed_units
+         FROM public.communication_outbox
+        WHERE id = $1
+        FOR UPDATE`,
+      [input.communicationId],
+    )).rows[0] as {
+      id: string; channel: CommunicationChannel; created_at: Date; status: string;
+      provider_status: CommunicationProviderStatus | null; provider_response_at: Date | null;
+      quota_units: number; provider_quota_units_reserved: number; provider_quota_units_consumed: number;
+      provider_units_reserved: number; provider_billed_units: number;
+    } | undefined;
+    if (!row) return null;
+    if (row.provider_response_at && responseAt < new Date(row.provider_response_at)) {
+      return {
+        periodStart: new Date(row.created_at).toISOString().slice(0, 7) + '-01',
+        channel: row.channel,
+        quotaUnits: Number(row.provider_quota_units_consumed || row.provider_quota_units_reserved || row.quota_units),
+        billedUnits: Number(row.provider_billed_units),
+        ignoredOlderResponse: true,
+      };
+    }
+
+    const acceptedStatuses = new Set<CommunicationProviderStatus>(['accepted', 'sent', 'delivered']);
+    const wasAccepted = acceptedStatuses.has(row.provider_status ?? 'submitted')
+      || ['provider_accepted', 'sent', 'delivered'].includes(row.status);
+    const isAccepted = acceptedStatuses.has(input.providerStatus);
+    const isDelivered = input.providerStatus === 'delivered';
+    const isProviderFailure = input.providerStatus === 'failed' || input.providerStatus === 'rejected';
+    const quotaUnits = Math.max(1, Number(row.provider_quota_units_reserved || row.provider_quota_units_consumed || row.quota_units) || 1);
+    const reservedQuota = Number(row.provider_quota_units_reserved ?? 0);
+    const reservedProvider = Number(row.provider_units_reserved ?? 0);
+    const previousBilled = Number(row.provider_billed_units ?? 0);
+    const billedDelta = billedUnits - previousBilled;
+
+    if (billedDelta < 0) throw new Error('communication_provider_billed_units_cannot_decrease');
+
+    if ((isAccepted || isProviderFailure) && !wasAccepted && reservedQuota > 0) {
+      await db.query(
+        `UPDATE public.communication_quota_counters
+            SET provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $4),
+                provider_quota_units_used = provider_quota_units_used + $5,
+                provider_units_reserved = GREATEST(0, provider_units_reserved - $6),
+                provider_units_billed = provider_units_billed + $7,
+                updated_at = now()
+          WHERE tenant_id = app.current_tenant_id()
+            AND channel = $1
+            AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
+        [row.channel, row.created_at, input.communicationId, reservedQuota,
+          isAccepted ? quotaUnits : 0, reservedProvider, billedDelta],
+      );
+    } else if (billedDelta > 0) {
+      await db.query(
+        `UPDATE public.communication_quota_counters
+            SET provider_units_billed = provider_units_billed + $4, updated_at = now()
+          WHERE tenant_id = app.current_tenant_id()
+            AND channel = $1
+            AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
+        [row.channel, row.created_at, input.communicationId, billedDelta],
+      );
+    }
+
+    const nextStatus = isDelivered ? 'delivered'
+      : isAccepted ? 'provider_accepted'
+        : isProviderFailure ? 'failed'
+          : input.providerStatus === 'unknown' ? (wasAccepted ? row.status : 'unknown')
+            : wasAccepted ? row.status : 'processing';
+
+    await db.query(
+      `UPDATE public.communication_outbox
+          SET provider_name = $2,
+              provider_message_id = COALESCE($3, provider_message_id),
+              provider_status = $4,
+              provider_response_code = $5,
+              provider_response_at = $6,
+              provider_status_source = $7,
+              provider_response_metadata = $8::jsonb,
+              status = $9,
+              accepted_at = CASE WHEN $10 THEN COALESCE(accepted_at, $6) ELSE accepted_at END,
+              delivered_at = CASE WHEN $11 THEN COALESCE(delivered_at, $6) ELSE delivered_at END,
+              failed_at = CASE WHEN $12 THEN COALESCE(failed_at, $6) ELSE failed_at END,
+              provider_quota_units_reserved = CASE WHEN $10 OR ($12 AND NOT $13) THEN 0 ELSE provider_quota_units_reserved END,
+              provider_quota_units_consumed = CASE WHEN $10 AND NOT $13 THEN $14 ELSE provider_quota_units_consumed END,
+              provider_units_reserved = CASE WHEN $10 OR ($12 AND NOT $13) THEN 0 ELSE provider_units_reserved END,
+              provider_billed_units = GREATEST(provider_billed_units, $15),
+              updated_at = now()
+        WHERE id = $1`,
+      [
+        input.communicationId, input.providerName.slice(0, 64), input.providerMessageId?.slice(0, 255) ?? null,
+        input.providerStatus, input.responseCode?.slice(0, 128) ?? null, responseAt, input.source,
+        JSON.stringify(safeMetadata), nextStatus, isAccepted, isDelivered, isProviderFailure,
+        wasAccepted, quotaUnits, billedUnits,
+      ],
+    );
+
+    return {
+      periodStart: new Date(row.created_at).toISOString().slice(0, 7) + '-01',
+      channel: row.channel,
+      quotaUnits,
+      billedUnits,
+      ignoredOlderResponse: false,
+      providerStatus: input.providerStatus,
+      eventId: input.eventId,
+    };
+  });
+  if (!result) return false;
+
+  const { recordPlatformCommunicationSummaryEvent } = await import('./communicationQueue');
+  if (['accepted', 'sent', 'delivered'].includes(input.providerStatus)) {
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: input.tenantId,
+      eventKey: 'communication:' + input.communicationId + ':provider_accepted',
+      periodStart: result.periodStart,
+      channel: result.channel,
+      eventType: 'provider_accepted',
+      units: result.quotaUnits,
+    });
+  }
+  if (input.providerStatus === 'delivered') {
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: input.tenantId,
+      eventKey: 'communication:' + input.communicationId + ':delivered',
+      periodStart: result.periodStart,
+      channel: result.channel,
+      eventType: 'delivered',
+    });
+  }
+  if (input.providerStatus === 'failed' || input.providerStatus === 'rejected') {
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: input.tenantId,
+      eventKey: 'communication:' + input.communicationId + ':provider_failed:' + input.eventId,
+      periodStart: result.periodStart,
+      channel: result.channel,
+      eventType: 'failed',
+    });
+  }
+  if (billedUnits > 0) {
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: input.tenantId,
+      eventKey: 'communication:' + input.communicationId + ':provider_billed:' + input.eventId,
+      periodStart: result.periodStart,
+      channel: result.channel,
+      eventType: 'provider_billed',
+      units: billedUnits,
+    });
+  }
+  return true;
+}
+
 /**
  * Route-level best-effort gate. Platform entitlement/plan/add-on data is read
  * centrally; the tenant counter performs the concurrency-safe reservation.
