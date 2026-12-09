@@ -8,6 +8,9 @@ DROP TRIGGER IF EXISTS appointments_revoke_customer_access ON public.appointment
 DROP FUNCTION IF EXISTS app.revoke_customer_appointment_access_on_change();
 
 DROP TABLE IF EXISTS public.customer_appointment_access;
+-- tenant-040/045 adds provider response deduplication with an FK to the Outbox.
+-- Remove that dependent ledger before rolling the legacy Outbox table back.
+DROP TABLE IF EXISTS public.communication_provider_event_ledger;
 DROP TABLE IF EXISTS public.sms_outbox;
 
 ALTER TABLE public.appointments
