@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_monthly_summaries (
   provider_accepted_count integer NOT NULL DEFAULT 0 CHECK (provider_accepted_count >= 0),
   delivered_count integer NOT NULL DEFAULT 0 CHECK (delivered_count >= 0),
   failed_count integer NOT NULL DEFAULT 0 CHECK (failed_count >= 0),
+  provider_failed_count integer NOT NULL DEFAULT 0 CHECK (provider_failed_count >= 0),
   blocked_count integer NOT NULL DEFAULT 0 CHECK (blocked_count >= 0),
   cancelled_count integer NOT NULL DEFAULT 0 CHECK (cancelled_count >= 0),
   retry_attempt_count integer NOT NULL DEFAULT 0 CHECK (retry_attempt_count >= 0),
