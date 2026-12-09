@@ -666,7 +666,6 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
     console.info(
       'Communication safety sweep attempt finished: checked ' + tenantsChecked +
       ' tenant(s), relayed ' + messagesRelayed + ' message reference(s), failures: ' + failures + ', more batches: ' + hasMore + '.');
-    );
     return { tenantsChecked, messagesRelayed, failures, skipped: false, hasMore };
   } finally {
     if (lockAcquired) {
