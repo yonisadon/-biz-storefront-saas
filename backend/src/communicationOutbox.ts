@@ -294,12 +294,12 @@ export async function reserveCommunicationProviderQuotaForDispatch(input: {
     );
     const row = (await db.query(
       `SELECT channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
-              provider_quota_units_reserved, provider_units_reserved, provider_units_reserved_total
+              provider_quota_units_reserved, provider_units_reserved, provider_units_reserved_total, updated_at
          FROM public.communication_outbox WHERE id = $1`,
       [input.communicationId],
     )).rows[0] as {
       channel: CommunicationChannel; period_start: Date;
-      provider_quota_units_reserved: number; provider_units_reserved: number; provider_units_reserved_total: number;
+      provider_quota_units_reserved: number; provider_units_reserved: number; provider_units_reserved_total: number; updated_at: Date;
     } | undefined;
     if (!row) return null;
     if (!saved && Number(row.provider_quota_units_reserved) <= 0) return null;
@@ -310,7 +310,7 @@ export async function reserveCommunicationProviderQuotaForDispatch(input: {
   const { recordPlatformCommunicationSummaryEvent } = await import('./communicationQueue');
   await recordPlatformCommunicationSummaryEvent({
     tenantId: input.tenantId,
-    eventKey: 'communication:' + input.communicationId + ':provider_quota_reserved',
+    eventKey: 'communication:' + input.communicationId + ':provider_quota_reserved:' + new Date(reservation.updated_at).getTime(),
     periodStart: new Date(reservation.period_start).toISOString().slice(0, 10),
     channel: reservation.channel,
     eventType: 'quota_reserved',
@@ -319,7 +319,7 @@ export async function reserveCommunicationProviderQuotaForDispatch(input: {
   if (Number(reservation.provider_units_reserved) > 0) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
-      eventKey: 'communication:' + input.communicationId + ':supplier_units_reserved',
+      eventKey: 'communication:' + input.communicationId + ':supplier_units_reserved:' + new Date(reservation.updated_at).getTime(),
       periodStart: new Date(reservation.period_start).toISOString().slice(0, 10),
       channel: reservation.channel,
       eventType: 'provider_reserved',
