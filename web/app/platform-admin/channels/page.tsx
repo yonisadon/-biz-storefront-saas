@@ -259,6 +259,8 @@ export default function ChannelEntitlementsPage() {
     const providerDelivered = item?.provider_delivered_count ?? 0;
     const providerQuotaReserved = item?.provider_quota_units_reserved ?? 0;
     const providerQuotaUsed = item?.provider_quota_units_consumed ?? 0;
+    const providerUnitsReserved = item?.provider_units_reserved ?? 0;
+    const providerUnitsBilled = item?.provider_units_billed ?? 0;
     const simulatedUnits = item?.simulation_units_used ?? 0;
     const pending = item?.pending_count ?? 0;
     const queuePending = item?.queue_pending_count ?? 0;
@@ -269,7 +271,7 @@ export default function ChannelEntitlementsPage() {
     const blocked = item?.blocked_count ?? 0;
     const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
     const planEnabled = channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled;
-    const remaining = limit == null ? null : Math.max(0, limit - simulatedUnits);
+    const remaining = limit == null ? null : Math.max(0, limit - simulatedUnits - providerQuotaReserved - providerQuotaUsed);
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות במכסה החודשית</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
@@ -280,6 +282,8 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">אושרו כנמסרות</span><strong>{providerDelivered}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות מכסת BTime ששוריינו לספק</span><strong>{providerQuotaReserved}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות מכסת BTime שנצרכו מול ספק</span><strong>{providerQuotaUsed}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק ששוריינו</span><strong>{providerUnitsReserved}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק שחויבו</span><strong>{providerUnitsBilled}</strong></div>
         <p className="text-slate-500 sm:col-span-2">יחידת SMS בסימולציה היא מקטע מחושב לפי אורך וקידוד. היא אינה משקפת מחיר או חיוב של ספק SMS.</p>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות במסד העסק</span><strong>{pending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
