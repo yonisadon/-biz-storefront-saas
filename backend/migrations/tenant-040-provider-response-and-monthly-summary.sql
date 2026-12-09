@@ -124,7 +124,7 @@ INSERT INTO public.communication_monthly_summaries (
   provider_units_reserved, provider_units_billed
 )
 SELECT
-  app.current_tenant_id(),
+  (SELECT id FROM public.businesses ORDER BY id LIMIT 1),
   date_trunc('month', created_at AT TIME ZONE 'UTC')::date,
   channel,
   count(*)::int,
