@@ -116,6 +116,16 @@ export async function relayTenantCommunicationOutbox(
         channel: message.channel,
         eventType: 'queue_pending',
       });
+      if (message.delivery_mode === 'simulation') {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId: businessId,
+          eventKey: 'dispatch:' + existing.id + ':simulation-quota:' + new Date(existing.updated_at).getTime(),
+          periodStart,
+          channel: message.channel,
+          eventType: 'simulation_quota_consumed',
+          units: message.quota_units,
+        });
+      }
     },
     limit,
   ));
