@@ -502,6 +502,8 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
   channel: 'sms' | 'whatsapp';
   eventType: PlatformCommunicationSummaryEventType;
   units?: number;
+  attemptCount?: number;
+  errorCode?: string | null;
 }): Promise<boolean> {
   if (!input.eventKey.trim() || input.eventKey.length > 256) throw new Error('communication_summary_event_key_invalid');
   const units = input.units ?? 0;
@@ -513,11 +515,12 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
     await client.query('BEGIN');
     const inserted = await client.query(
       `INSERT INTO public.platform_communication_summary_events
-         (tenant_id, event_key, period_start, channel, event_type, units)
-       VALUES ($1, $2, $3::date, $4, $5, $6)
+         (tenant_id, event_key, period_start, channel, event_type, units, attempt_count, error_code)
+       VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)
        ON CONFLICT (tenant_id, event_key) DO NOTHING
        RETURNING event_key`,
-      [input.tenantId, input.eventKey, input.periodStart, input.channel, input.eventType, units],
+      [input.tenantId, input.eventKey, input.periodStart, input.channel, input.eventType, units,
+        Math.max(0, Math.trunc(input.attemptCount ?? 0)), input.errorCode?.slice(0, 128) ?? null],
     );
     if (!inserted.rowCount) {
       await client.query('COMMIT');
@@ -589,6 +592,20 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
         [input.tenantId, input.periodStart, input.channel, (delta.secondaryDirection ?? 1) * units],
       );
     }
+    if (input.eventType === 'queue_failed') {
+      await client.query(
+        `UPDATE public.platform_communication_monthly_summaries
+            SET max_failed_attempts = GREATEST(max_failed_attempts, $4),
+                failed_error_codes = CASE
+                  WHEN $5::text IS NULL OR $5 = ANY(failed_error_codes) THEN failed_error_codes
+                  ELSE array_append(failed_error_codes, $5::text)
+                END,
+                updated_at = now()
+          WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
+        [input.tenantId, input.periodStart, input.channel,
+          Math.max(0, Math.trunc(input.attemptCount ?? 0)), input.errorCode?.slice(0, 128) ?? null],
+      );
+    }
     await client.query('COMMIT');
     return true;
   } catch (error) {
@@ -604,6 +621,7 @@ async function recordCommunicationJobSummaryBestEffort(
   eventType: PlatformCommunicationSummaryEventType,
   eventSuffix: string,
   units = 1,
+  failureDetails?: { attemptCount?: number; errorCode?: string },
 ): Promise<void> {
   try {
     const { withTenant } = await import('./db');
@@ -623,6 +641,8 @@ async function recordCommunicationJobSummaryBestEffort(
       channel: job.channel,
       eventType,
       units,
+      attemptCount: failureDetails?.attemptCount,
+      errorCode: failureDetails?.errorCode,
     });
   } catch (error) {
     console.warn('Communication monthly summary update failed; lifecycle processing remains authoritative.', {
@@ -1121,7 +1141,7 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
       } else if (outcome === 'failed') {
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'tenant_outbox_message_already_failed');
         await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
-        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, { attemptCount: job.attempt_count, errorCode: 'tenant_outbox_message_already_failed' });
         result.failed++;
       } else {
         await failCommunicationDispatchJob(
@@ -1129,7 +1149,7 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
           COMMUNICATION_WORKER_ID,
           'tenant_outbox_message_missing',
         );
-        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, { attemptCount: job.attempt_count, errorCode: 'tenant_outbox_message_missing' });
         result.failed++;
       }
     } catch (error) {
@@ -1151,7 +1171,7 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
         await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
-        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, { attemptCount: job.attempt_count, errorCode });
         result.failed++;
       }
     }
