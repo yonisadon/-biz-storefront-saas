@@ -769,12 +769,12 @@ async function blockPendingSimulationMessage(
         SET status = 'blocked', last_error_code = $2,
             simulation_units_consumed = 0, updated_at = now()
       WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing')
-      RETURNING channel, quota_units, created_at`,
+      RETURNING channel, simulation_units_consumed AS released_units, created_at`,
     [communicationId, errorCode],
   );
-  const row = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; quota_units: number; created_at: Date } | undefined;
+  const row = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; released_units: number; created_at: Date } | undefined;
   if (!row) return;
-  const units = Math.max(0, Number(row.quota_units ?? 0));
+  const units = Math.max(0, Number(row.released_units ?? 0));
   if (!units) return;
   await db.query(
     `UPDATE public.communication_quota_counters
