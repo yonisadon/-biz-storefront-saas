@@ -98,7 +98,7 @@ Runner logs include:
 - response status or network failure;
 - final API result, including Worker/Relay counters and sweep batch counts;
 - skipped overlapping triggers and final failures.
-- The API logs each sweep batch start and its checked-tenant, relayed-message, failure, and `hasMore` results.
+- The API logs each sweep batch start and its checked-tenant, relayed-message, Outbox-state reconciliation, failure, and `hasMore` results.
 
 API logs include an internal-task start and finish record, timestamps, task name, and result counters. The shared token is never logged.
 
@@ -156,7 +156,7 @@ The service must remain running for its communication timers and CRM cleanup sch
 
 - Default interval: 20 hours (`COMMUNICATION_RELAY_SWEEP_INTERVAL_MS=72000000`); configurable within the validated range documented above.
 - The Runner performs a cheap Registry preflight against the singleton sweep marker. It does not query tenant databases or Outbox content.
-- The API scans registered tenant databases with an existing business row (including suspended/blocked businesses) in bounded batches of 50 tenants. Each tenant scan relays at most 100 pending Outbox rows and reconciles that tenant's monthly summary into the central admin read model.
+- The API scans registered tenant databases with an existing business row (including suspended/blocked businesses) in bounded batches of 50 tenants. For each tenant, the sweep first reconciles terminal central queue states back into any still-active Outbox rows, then relays at most 100 pending Outbox rows, and reconciles that tenant's monthly summary into the central admin read model.
 - The Runner continues while `hasMore=true`, up to 100 batches per scheduled run. The cursor is durable in `platform_communication_relay_state.last_tenant_id`; it is advanced tenant-by-tenant, so a restart resumes from the last saved tenant.
 - A tenant-level failure is logged and does not starve other tenants. The full-sweep completion timestamp is updated only after the full rotation completes without failures.
 - The schedule is implemented in code, but it is **not active in Production** until the branch is merged/deployed and the existing `crm-retention-cleanup` Railway service is configured to run the combined Runner. No Railway configuration or Production deployment is included in this PR.
