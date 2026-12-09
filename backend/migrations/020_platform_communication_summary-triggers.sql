@@ -99,7 +99,7 @@ BEGIN
     max_failed_attempts = CASE WHEN v_failed > 0 THEN GREATEST(platform_communication_monthly_summaries.max_failed_attempts, NEW.attempt_count)
                                ELSE platform_communication_monthly_summaries.max_failed_attempts END,
     failed_error_codes = CASE WHEN v_failed_code IS NOT NULL
-      THEN ARRAY(SELECT DISTINCT code FROM unnest(platform_communication_monthly_summaries.failed_error_codes || ARRAY[v_failed_code]) AS code)
+      THEN ARRAY(SELECT DISTINCT codes.code FROM unnest(platform_communication_monthly_summaries.failed_error_codes || ARRAY[v_failed_code]) AS codes(code))
       ELSE platform_communication_monthly_summaries.failed_error_codes END,
     updated_at = now();
 
@@ -112,6 +112,35 @@ CREATE TRIGGER trg_platform_communication_monthly_summary
 AFTER INSERT OR UPDATE OF status, attempt_count, last_error_code
 ON public.platform_communication_dispatch_queue
 FOR EACH ROW EXECUTE FUNCTION public.refresh_platform_communication_monthly_summary();
+
+-- One-time backfill preserves current queue visibility before old rows are cleaned up.
+INSERT INTO public.platform_communication_monthly_summaries (
+  tenant_id, period_start, channel, created_count, simulated_count,
+  failed_count, blocked_count, cancelled_count, quota_units_consumed,
+  queue_pending_count, queue_processing_count, queue_failed_count,
+  queue_completed_count, max_failed_attempts, failed_error_codes, updated_at
+)
+SELECT q.tenant_id,
+       date_trunc('month', q.created_at AT TIME ZONE 'UTC')::date,
+       q.channel,
+       count(*)::int,
+       count(*) FILTER (WHERE q.status = 'completed' AND q.delivery_mode = 'simulation')::int,
+       count(*) FILTER (WHERE q.status = 'failed')::int,
+       count(*) FILTER (WHERE q.status = 'blocked')::int,
+       count(*) FILTER (WHERE q.status = 'cancelled')::int,
+       COALESCE(sum(CASE WHEN q.delivery_mode = 'simulation'
+                          AND q.status NOT IN ('failed', 'blocked', 'cancelled')
+                         THEN q.quota_units ELSE 0 END), 0)::int,
+       count(*) FILTER (WHERE q.status = 'pending')::int,
+       count(*) FILTER (WHERE q.status = 'processing')::int,
+       count(*) FILTER (WHERE q.status = 'failed')::int,
+       count(*) FILTER (WHERE q.status = 'completed')::int,
+       COALESCE(max(q.attempt_count) FILTER (WHERE q.status = 'failed'), 0)::int,
+       COALESCE(array_agg(DISTINCT q.last_error_code) FILTER (WHERE q.status = 'failed' AND q.last_error_code IS NOT NULL), ARRAY[]::text[]),
+       now()
+  FROM public.platform_communication_dispatch_queue q
+ GROUP BY q.tenant_id, date_trunc('month', q.created_at AT TIME ZONE 'UTC')::date, q.channel
+ON CONFLICT (tenant_id, period_start, channel) DO NOTHING;
 
 REVOKE ALL ON FUNCTION public.refresh_platform_communication_monthly_summary() FROM PUBLIC;
 
