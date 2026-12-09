@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { createHash } from 'node:crypto';
 import { encryptCustomerPii } from './customerPiiCrypto';
 import type { SmsLength } from './smsTemplates';
 import { normalizeILPhone } from './util';
@@ -628,7 +629,8 @@ export async function recordCommunicationProviderResponse(input: {
   if (result.eventBilledUnits > 0) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
-      eventKey: 'communication:' + input.communicationId + ':provider_billed:' + input.providerName + ':' + input.eventId,
+      eventKey: 'communication:' + input.communicationId + ':provider_billed:' +
+        createHash('sha256').update(input.providerName).update('\0').update(input.eventId).digest('hex'),
       periodStart: result.periodStart,
       channel: result.channel,
       eventType: 'provider_billed',
