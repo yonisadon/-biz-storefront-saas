@@ -47,7 +47,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     );
     const aggregate = await withTenant(req.tenantId, async (db) => {
       return (await db.query(
-        `SELECT quota_units_consumed
+        `SELECT quota_units_consumed, provider_quota_units_reserved, provider_quota_units_consumed
            FROM communication_monthly_summaries
           WHERE tenant_id = app.current_tenant_id() AND channel = 'sms' AND period_start = $1`,
         [periodStart],
