@@ -667,8 +667,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const result = await registry.query(
         `SELECT channel, created_count, simulated_count, provider_accepted_count,
                 delivered_count, failed_count, blocked_count, cancelled_count,
-                retry_attempt_count, quota_units_consumed, provider_units_reserved,
-                provider_units_billed, queue_pending_count, queue_processing_count,
+                retry_attempt_count, quota_units_consumed, provider_units_reserved, provider_units_billed,
+                provider_quota_units_reserved, provider_quota_units_consumed, queue_pending_count, queue_processing_count,
                 queue_failed_count, queue_completed_count, max_failed_attempts,
                 failed_error_codes
            FROM public.platform_communication_monthly_summaries
@@ -686,6 +686,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         provider_billed_units: Number(row.provider_units_billed ?? 0),
         simulation_units_used: Number(row.quota_units_consumed ?? 0),
         provider_units_reserved: Number(row.provider_units_reserved ?? 0),
+        provider_quota_units_reserved: Number(row.provider_quota_units_reserved ?? 0),
+        provider_quota_units_consumed: Number(row.provider_quota_units_consumed ?? 0),
         provider_units_billed: Number(row.provider_units_billed ?? 0),
         queue_pending_count: Number(row.queue_pending_count ?? 0),
         queue_processing_count: Number(row.queue_processing_count ?? 0),
@@ -711,6 +713,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         provider_accepted_count: channels.reduce((sum, row) => sum + row.provider_accepted_count, 0),
         provider_delivered_count: channels.reduce((sum, row) => sum + row.provider_delivered_count, 0),
         provider_billed_units: channels.reduce((sum, row) => sum + row.provider_units_billed, 0),
+        provider_quota_units_reserved: channels.reduce((sum, row) => sum + row.provider_quota_units_reserved, 0),
+        provider_quota_units_consumed: channels.reduce((sum, row) => sum + row.provider_quota_units_consumed, 0),
         channels,
       };
     } catch (error) {
