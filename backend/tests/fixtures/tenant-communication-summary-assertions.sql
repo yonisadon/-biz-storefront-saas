@@ -9,6 +9,7 @@ DECLARE
   v_blocked_id uuid;
   v_accepted_id uuid;
   v_rejected_id uuid;
+  v_cancelled_id uuid;
   v_summary record;
 BEGIN
   INSERT INTO public.communication_outbox
@@ -60,12 +61,27 @@ BEGIN
          provider_units_reserved = 0
    WHERE id = v_rejected_id;
 
+  INSERT INTO public.communication_outbox
+    (tenant_id, channel, event_type, language, status, delivery_mode,
+     quota_units, provider_quota_units_reserved, provider_quota_units_reserved_total,
+     provider_units_reserved, provider_units_reserved_total)
+  VALUES
+    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'pending_dispatch', 'provider',
+     2, 2, 2, 4, 4)
+  RETURNING id INTO v_cancelled_id;
+
+  UPDATE public.communication_outbox
+     SET status = 'cancelled',
+         provider_quota_units_reserved = 0,
+         provider_units_reserved = 0
+   WHERE id = v_cancelled_id;
+
   SELECT * INTO v_summary
     FROM public.communication_monthly_summaries
    WHERE tenant_id = v_tenant AND period_start = v_period AND channel = 'whatsapp';
 
   IF NOT FOUND
-     OR v_summary.created_count <> 4
+     OR v_summary.created_count <> 5
      OR v_summary.pending_count <> 0
      OR v_summary.simulated_count <> 1
      OR v_summary.blocked_count <> 1
