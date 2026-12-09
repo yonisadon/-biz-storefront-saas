@@ -159,7 +159,9 @@ SELECT COALESCE(m.tenant_id, q.tenant_id),
   FROM messages m
   FULL OUTER JOIN quota q
     ON q.tenant_id = m.tenant_id AND q.period_start = m.period_start AND q.channel = m.channel
-ON CONFLICT (tenant_id, period_start, channel) DO NOTHING;
+ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
+  SET pending_count = EXCLUDED.pending_count,
+      updated_at = now();
 
 REVOKE ALL ON FUNCTION app.refresh_communication_monthly_summary() FROM PUBLIC;
 
