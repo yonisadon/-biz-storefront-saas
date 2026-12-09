@@ -785,14 +785,29 @@ async function blockPendingSimulationMessage(
   const row = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; released_units: number; created_at: Date } | undefined;
   if (!row) return;
   const units = Math.max(0, Number(row.released_units ?? 0));
-  if (!units) return;
+  if (units > 0) {
+    await db.query(
+      `UPDATE public.communication_quota_counters
+          SET simulation_units_used = GREATEST(0, simulation_units_used - $3),
+              updated_at = now()
+        WHERE tenant_id = app.current_tenant_id()
+          AND channel = $1
+          AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
+      [row.channel, row.created_at, units],
+    );
+  }
   await db.query(
-    `UPDATE public.communication_quota_counters
-        SET simulation_units_used = GREATEST(0, simulation_units_used - $3),
-            updated_at = now()
-      WHERE tenant_id = app.current_tenant_id()
-        AND channel = $1
-        AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
+    `INSERT INTO public.communication_monthly_summaries
+       (tenant_id, period_start, channel, blocked_count)
+     VALUES (
+       app.current_tenant_id(),
+       date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date,
+       $1, 1
+     )
+     ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
+       SET blocked_count = public.communication_monthly_summaries.blocked_count + 1,
+           quota_units_consumed = GREATEST(0, public.communication_monthly_summaries.quota_units_consumed - $3),
+           updated_at = now()`,
     [row.channel, row.created_at, units],
   );
 }
@@ -906,13 +921,30 @@ async function simulateCommunicationDispatch(
 
     // Simulation is the only adapter enabled in this phase. No phone/body is
     // decrypted and no provider or network request is made by this worker.
-    await db.query(
+    const simulated = await db.query(
       `UPDATE public.communication_outbox
           SET status = 'simulated_sent', simulated_at = now(), updated_at = now(),
               last_error_code = NULL
-        WHERE id = $1 AND status = 'processing'`,
+        WHERE id = $1 AND status = 'processing'
+        RETURNING channel, created_at`,
       [job.communication_id],
     );
+    if (simulated.rowCount) {
+      const row = simulated.rows[0] as { channel: 'sms' | 'whatsapp'; created_at: Date };
+      await db.query(
+        `INSERT INTO public.communication_monthly_summaries
+           (tenant_id, period_start, channel, simulated_count)
+         VALUES (
+           app.current_tenant_id(),
+           date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date,
+           $1, 1
+         )
+         ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
+           SET simulated_count = public.communication_monthly_summaries.simulated_count + 1,
+               updated_at = now()`,
+        [row.channel, row.created_at],
+      );
+    }
     return 'completed';
   });
 }
