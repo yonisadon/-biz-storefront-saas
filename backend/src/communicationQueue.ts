@@ -762,7 +762,8 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
              LEFT JOIN public.platform_communication_dispatch_queue q
                ON q.tenant_id = s2.tenant_id
               AND q.channel = s2.channel
-              AND date_trunc('month', q.created_at AT TIME ZONE 'UTC')::date = s2.period_start
+              AND q.created_at >= (s2.period_start::timestamp AT TIME ZONE 'UTC')
+              AND q.created_at < ((s2.period_start + INTERVAL '1 month')::timestamp AT TIME ZONE 'UTC')
             WHERE s2.tenant_id = $1
             GROUP BY s2.tenant_id, s2.period_start, s2.channel
          ) q
