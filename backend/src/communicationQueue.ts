@@ -503,7 +503,7 @@ export type PlatformCommunicationSummaryEventType =
   | 'quota_reserved' | 'quota_released'
   | 'provider_reserved' | 'provider_released' | 'provider_billed'
   | 'queue_pending' | 'queue_processing' | 'queue_completed'
-  | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_requeued'
+  | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_cancelled_pending' | 'queue_requeued'
   | 'simulation_quota_consumed' | 'simulation_quota_released';
 
 export async function recordPlatformCommunicationSummaryEvent(input: {
@@ -573,6 +573,7 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
       queue_failed: { counter: 'queue_failed_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
       queue_blocked: { counter: 'blocked_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
       queue_cancelled: { counter: 'cancelled_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
+      queue_cancelled_pending: { counter: 'cancelled_count', secondaryCounter: 'queue_pending_count', secondaryDirection: -1 },
       queue_requeued: { counter: 'queue_pending_count', secondaryCounter: 'queue_failed_count', secondaryDirection: -1 },
       simulation_quota_consumed: { counter: 'quota_units_consumed' },
       simulation_quota_released: { counter: 'quota_units_consumed', direction: -1 },
@@ -809,16 +810,62 @@ export async function cancelCommunicationDispatchJobsBestEffort(
 ): Promise<void> {
   if (!communicationIds.length) return;
   try {
-    const { queryRegistryWithRetry } = await import('./db');
-    await queryRegistryWithRetry(
-      `UPDATE public.platform_communication_dispatch_queue
+    const { queryRegistryWithRetry, withTenant } = await import('./db');
+    const messages = await withTenant(tenantId, async (db) => {
+      const result = await db.query(
+        `SELECT id, channel, delivery_mode, quota_units,
+                date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start
+           FROM public.communication_outbox
+          WHERE id = ANY($1::uuid[]) AND status = 'cancelled'`,
+        [communicationIds],
+      );
+      return result.rows as Array<{
+        id: string; channel: 'sms' | 'whatsapp'; delivery_mode: 'preview' | 'simulation' | 'provider';
+        quota_units: number; period_start: Date;
+      }>;
+    });
+    const cancelled = await queryRegistryWithRetry(
+      `WITH picked AS (
+         SELECT id, communication_id, channel, status, created_at
+           FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1
+            AND communication_id = ANY($2::uuid[])
+            AND status IN ('pending', 'processing')
+          FOR UPDATE
+       )
+       UPDATE public.platform_communication_dispatch_queue q
           SET status = 'cancelled', locked_until = NULL, locked_by = NULL,
               last_error_code = 'superseded_by_newer_appointment_event', updated_at = now()
-        WHERE tenant_id = $1
-          AND communication_id = ANY($2::uuid[])
-          AND status IN ('pending', 'processing')`,
+         FROM picked p
+        WHERE q.id = p.id
+        RETURNING q.id, p.communication_id, p.channel, p.status AS previous_status, p.created_at`,
       [tenantId, communicationIds],
     );
+    const messageById = new Map(messages.map((message) => [message.id, message]));
+    for (const job of cancelled.rows as Array<{
+      id: string; communication_id: string; channel: 'sms' | 'whatsapp';
+      previous_status: 'pending' | 'processing'; created_at: Date;
+    }>) {
+      const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId,
+        eventKey: 'dispatch:' + job.id + ':superseded',
+        periodStart,
+        channel: job.channel,
+        eventType: job.previous_status === 'pending' ? 'queue_cancelled_pending' : 'queue_cancelled',
+      });
+      const message = messageById.get(job.communication_id);
+      if (message?.delivery_mode === 'simulation') {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':simulation-quota-released',
+          periodStart: new Date(message.period_start).toISOString().slice(0, 10),
+          channel: message.channel,
+          eventType: 'simulation_quota_released',
+          units: Number(message.quota_units),
+        });
+      }
+    }
   } catch (error) {
     // Tenant Outbox state is authoritative; a later Worker pass will still skip
     // the cancelled tenant rows if the central reference could not be updated.
