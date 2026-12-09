@@ -3198,3 +3198,10 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - בעת ביטול רשומת Outbox ממתינה, משחררים את יחידות הסימולציה השמורות ממונה המכסה החודשי בדיוק פעם אחת, בתוך אותה טרנזקציית Tenant. פעולות תור אינן נחסמות אם פעולת התקשורת האופציונלית נכשלת.
 - לאחר Commit מעדכנים best-effort גם את רשומת התור המרכזי ל-`cancelled`. גם אם עדכון Registry נכשל, ה-Worker בודק שוב את סטטוס Tenant Outbox לפני סימולציה ולכן אינו מעבד הודעה שבוטלה.
 - מיגרציית `tenant-038-appointment-outbox-supersession-index.sql` מוסיפה אינדקס חלקי ממוקד על הודעות תור ממתינות לפי `appointment_id`; אין סריקה מלאה של Outbox בכל שינוי.
+
+
+## Communication lifecycle audit — 2026-12-09
+
+- Tenant monthly summaries use PostgreSQL Outbox triggers as their single writer; application code must not update the same counters directly.
+- Registry monthly summaries use the idempotent platform event ledger and are reconciled by the 20-hour Safety Sweep.
+- Outbox/queue/event-ledger retention windows remain unapproved and no automatic communication-row deletion is enabled.
