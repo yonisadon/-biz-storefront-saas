@@ -68,6 +68,9 @@ BEGIN
     IF OLD.status IN ('pending', 'processing') AND NEW.status IN ('failed', 'blocked', 'cancelled')
        AND NEW.delivery_mode = 'simulation' THEN
       v_quota_delta := -OLD.quota_units;
+    ELSIF OLD.status = 'failed' AND NEW.status = 'pending'
+       AND NEW.delivery_mode = 'simulation' THEN
+      v_quota_delta := NEW.quota_units;
     END IF;
   END IF;
 
