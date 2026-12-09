@@ -8,6 +8,7 @@ const RunnerEnvironment = z.object({
   DATABASE_SSL: z.enum(['true', 'false']).default('false'),
   COMMUNICATION_WORKER_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(600_000),
   COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(1_800_000),
+  COMMUNICATION_RELAY_SWEEP_INTERVAL_MS: z.coerce.number().int().min(60_000).max(172_800_000).default(72_000_000),
   COMMUNICATION_RUNNER_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(120_000).default(60_000),
 });
 
@@ -18,6 +19,7 @@ export type CommunicationRunnerConfig = {
   databaseSsl: boolean;
   workerIntervalMs: number;
   relayWakeupIntervalMs: number;
+  relaySweepIntervalMs: number;
   requestTimeoutMs: number;
 };
 
@@ -32,11 +34,12 @@ export function parseCommunicationRunnerConfig(
     databaseSsl: parsed.DATABASE_SSL === 'true',
     workerIntervalMs: parsed.COMMUNICATION_WORKER_INTERVAL_MS,
     relayWakeupIntervalMs: parsed.COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS,
+    relaySweepIntervalMs: parsed.COMMUNICATION_RELAY_SWEEP_INTERVAL_MS,
     requestTimeoutMs: parsed.COMMUNICATION_RUNNER_REQUEST_TIMEOUT_MS,
   };
 }
 
-export type CommunicationRunnerTask = 'worker' | 'relay-wakeups';
+export type CommunicationRunnerTask = 'worker' | 'relay-wakeups' | 'relay-sweep';
 type Fetcher = typeof fetch;
 type RunnerLogger = Pick<Console, 'info' | 'warn' | 'error'>;
 
@@ -63,7 +66,9 @@ export async function requestCommunicationTask(
 ): Promise<TaskRequestResult> {
   const fetcher = dependencies.fetcher ?? fetch;
   const sleep = dependencies.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-  const path = task === 'worker' ? '/internal/communication/worker' : '/internal/communication/relay-wakeups';
+  const path = task === 'worker' ? '/internal/communication/worker'
+    : task === 'relay-wakeups' ? '/internal/communication/relay-wakeups'
+      : '/internal/communication/relay-sweep';
   const url = new URL(path, config.apiUrl).toString();
   let lastStatus: number | null = null;
   let lastPayload: unknown;
@@ -139,11 +144,14 @@ export async function hasDueCommunicationWork(
                  AND active.locked_until > now()
             )
        ) AS has_work`
-    : `SELECT EXISTS (
-         SELECT 1 FROM public.platform_communication_relay_wakeups
-          WHERE available_at <= now()
-            AND (locked_until IS NULL OR locked_until <= now())
-       ) AS has_work`;
+    : task === 'relay-wakeups'
+      ? `SELECT EXISTS (
+           SELECT 1 FROM public.platform_communication_relay_wakeups
+            WHERE available_at <= now()
+              AND (locked_until IS NULL OR locked_until <= now())
+         ) AS has_work`
+      : `SELECT COALESCE(last_full_sweep_at <= now() - interval '20 hours', true) AS has_work
+           FROM public.platform_communication_relay_state WHERE id = 1`;
   const result = await registry.query(sql);
   return result.rows[0]?.has_work === true;
 }
@@ -176,6 +184,7 @@ export function startCommunicationRunner(
   const inFlight: Record<CommunicationRunnerTask, boolean> = {
     worker: false,
     'relay-wakeups': false,
+    'relay-sweep': false,
   };
 
   const trigger = async (task: CommunicationRunnerTask): Promise<TaskRequestResult | null> => {
@@ -219,6 +228,8 @@ export function startCommunicationRunner(
   const clear = dependencies.clearIntervalFn ?? clearInterval;
   const workerTimer = schedule(() => { void trigger('worker'); }, config.workerIntervalMs);
   const relayTimer = schedule(() => { void trigger('relay-wakeups'); }, config.relayWakeupIntervalMs);
+  const sweepTimer = schedule(() => { void trigger('relay-sweep'); }, config.relaySweepIntervalMs);
+  logger.info('Communication safety sweep scheduled every ' + config.relaySweepIntervalMs + 'ms.');
 
   logger.info('BTime communication runner started. Worker interval: ' + config.workerIntervalMs +
     'ms; targeted Relay Wakeup interval: ' + config.relayWakeupIntervalMs +
@@ -228,6 +239,7 @@ export function startCommunicationRunner(
     stop: () => {
       clear(workerTimer);
       clear(relayTimer);
+      clear(sweepTimer);
       if (registry) void registry.end().catch((error) => logger.warn('Communication runner Registry pool close failed: ' + (error instanceof Error ? error.message : 'unknown error') + '.'));
       logger.info('BTime communication runner stopped.');
     },
