@@ -461,7 +461,7 @@ export async function failCommunicationDispatchJob(
 
 export type PlatformCommunicationSummaryEventType =
   | 'created' | 'simulated' | 'provider_accepted' | 'delivered'
-  | 'failed' | 'blocked' | 'cancelled' | 'retry'
+  | 'failed' | 'provider_failed' | 'blocked' | 'cancelled' | 'retry'
   | 'quota_reserved' | 'quota_released'
   | 'provider_reserved' | 'provider_released' | 'provider_billed';
 
@@ -512,6 +512,7 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
       provider_accepted: { counter: 'provider_accepted_count', unitsCounter: 'provider_quota_units_consumed' },
       delivered: { counter: 'delivered_count' },
       failed: { counter: 'failed_count' },
+      provider_failed: { counter: 'provider_failed_count' },
       blocked: { counter: 'blocked_count' },
       cancelled: { counter: 'cancelled_count' },
       retry: { counter: 'retry_attempt_count' },
