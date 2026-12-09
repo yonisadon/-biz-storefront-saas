@@ -8,7 +8,7 @@ That existing service becomes a continuously running process with two responsibi
 - its communication scheduler sends authenticated HTTPS requests to wake the API and ask it to execute the existing communication recovery functions;
 - it launches the existing `cleanup-expired-crm` script at the same two UTC schedule points used by the current Railway Cron job. The cleanup script retains its existing local-hour guard, Registry/Tenant DB connection retries, preflight, advisory lock, and deletion logic.
 
-The communication scheduler itself is an imported module, not a standalone service entry point. The deployed process is `start:crm-communication-runner`, which combines it with the existing CRM cleanup schedule. Before the 10-minute Worker and 30-minute targeted Relay Wakeup requests, the Runner performs a small, read-only, indexed `EXISTS` check against the central Registry queue using its existing `APP_DATABASE_URL`. It does not connect to tenant databases, read message content or recipient data, claim jobs, send SMS, or implement Relay/Worker logic. If the Registry preflight fails, it fails open and wakes the API so work is not stranded. Communication processing remains in the API and the shared modules under `src/communicationQueue.ts`. CRM cleanup continues to use its existing database access in its child process.
+The communication scheduler itself is an imported module, not a standalone service entry point. The deployed process is `start:crm-communication-runner`, which combines it with the existing CRM cleanup schedule. Before each of the 10-minute Worker, 30-minute targeted Relay Wakeup, and 20-hour Safety Sweep requests, the Runner performs read-only preflight checks against the central Registry using its existing `APP_DATABASE_URL`. It does not connect to tenant databases, read message content or recipient data, claim jobs, send SMS, or implement Relay/Worker logic. If the Registry preflight fails, it fails open and wakes the API so work is not stranded. Communication processing remains in the API and the shared modules under `src/communicationQueue.ts`. CRM cleanup continues to use its existing database access in its child process.
 
 ## Runtime flow
 
@@ -37,7 +37,11 @@ The first execution is delayed until the first configured interval; startup does
 
 The intervals can be overridden for controlled testing. Use a longer interval than the observed Railway idle/sleep window when the test must prove that the API was asleep before the request arrived. A 5-minute Relay test interval is useful for faster repetition only if the API has had enough time to sleep first.
 
-**Cost/availability trade-off:** a 10-minute Worker interval will send fewer scheduled requests to the API and may keep it awake between runs, depending on Railway's sleep behavior. Increasing the interval reduces wakeups but also increases the maximum wait for scheduled recovery. The agreed initial default is now 10 minutes / 30 minutes. The Worker interval is configurable and can be shortened later if delivery latency requires it.
+**Cost/availability trade-off:** a 10-minute Worker interval will send fewer scheduled requests to the API and may keep it awake between runs, depending on Railway's sleep behavior. Increasing the interval reduces wakeups but also increases the maximum wait for scheduled recovery. The agreed initial defaults are 10 minutes / 30 minutes / 20 hours. The Worker interval is configurable and can be shortened later if delivery latency requires it.
+
+**Registry and service cost:** the Runner currently performs two small Registry queries per preflight (schema readiness, then due-work check). At the defaults this is about 8 preflight cycles and roughly 16 lightweight Registry queries per hour when no work is due. The Runner pool is limited to one connection and has a 10-second idle timeout, so it may reconnect on the next timer; if Railway sleeps the Registry database, these checks can wake the Registry even though they skip the API. The API is not woken when no work is due.
+
+The existing `crm-retention-cleanup` service must run continuously (`ALWAYS`) for these timers to fire. This avoids creating a new Railway service, but it does keep that existing small instance running 24/7. The Runner itself does no tenant scans during preflight. When work is due, targeted Wakeups process at most 10 tenant databases concurrently, the Worker claims at most 10 jobs, and the full Safety Sweep processes tenants sequentially in batches of 50. These are bounded code limits, not a measured Railway cost estimate. Measure CPU/RAM, Registry wakeups, Tenant DB connections, and runtime before treating the cost as known.
 
 ## Environment variables
 
@@ -81,7 +85,8 @@ Do not put tenant database URLs or provider SMS credentials in the Runner. In ad
 - Network errors, timeouts, and HTTP 408/425/429/500/502/503/504 are retried.
 - Other non-success HTTP responses (for example 401/404) are not retried; they indicate configuration or authorization problems.
 - The request timeout defaults to 60 seconds.
-- The Runner prevents overlapping requests for the same task within its process. Worker and Relay can run independently.
+- The Runner prevents overlapping requests for the same task within its process. Worker, targeted Relay, and Safety Sweep have independent timers and overlap guards.
+- Targeted Relay Wakeups claim up to 50 due tenant wakeups but process at most 10 tenants concurrently to bound the peak number of tenant DB connections. The Worker processes up to 10 dispatch jobs concurrently; the full Safety Sweep processes its tenant batch sequentially.
 - API-side in-flight promise coalescing makes concurrent calls to the same task await the same execution. Existing database claims, `FOR UPDATE SKIP LOCKED`, leases, generation checks, and idempotent inserts provide the cross-process protections.
 - A task response with `ok: true` means the API function completed. Its returned counters must still be inspected: a completed run can report blocked/failed work or tenant-level failures.
 
