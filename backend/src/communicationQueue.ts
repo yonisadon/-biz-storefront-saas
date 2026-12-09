@@ -552,6 +552,7 @@ export type CommunicationRelayResult = {
   messagesRelayed: number;
   failures: number;
   skipped: boolean;
+  hasMore: boolean;
 };
 
 export async function runCommunicationRelay(): Promise<CommunicationRelayResult> {
@@ -567,7 +568,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
               to_regclass('public.platform_communication_relay_state') AS relay_state`,
     );
     if (!schema.rows[0]?.queue_table || !schema.rows[0]?.relay_state) {
-      return { tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: true };
+      return { tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: true, hasMore: false };
     }
 
     const lock = await lockClient.query(
@@ -578,12 +579,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       return { tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: true };
     }
     lockAcquired = true;
-    await lockClient.query(
-      `UPDATE public.platform_communication_relay_state
-          SET last_full_sweep_at = now(), updated_at = now()
-        WHERE id = 1`,
-    );
-    console.info('Communication safety sweep attempt started; scanning the next bounded tenant batch.');
+    console.info('Communication safety sweep batch started; scanning the next bounded tenant batch.');
 
     const cursor = await lockClient.query(
       'SELECT last_tenant_id FROM public.platform_communication_relay_state WHERE id = 1',
@@ -646,11 +642,32 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       });
     }
 
+    const lastProcessedTenantId = tenants.rows.length
+      ? String(tenants.rows[tenants.rows.length - 1].tenant_id)
+      : lastTenantId;
+    const remaining = await queryRegistryWithRetry(
+      `SELECT EXISTS (
+         SELECT 1 FROM app.tenant_databases td
+         JOIN public.businesses b ON b.id = td.tenant_id
+        WHERE b.status = 'active'
+          AND ($1::uuid IS NULL OR td.tenant_id > $1::uuid)
+       ) AS has_more`,
+      [lastProcessedTenantId],
+    );
+    const hasMore = remaining.rows[0]?.has_more === true;
+    if (!hasMore) {
+      await lockClient.query(
+        `UPDATE public.platform_communication_relay_state
+            SET last_full_sweep_at = now(), updated_at = now()
+          WHERE id = 1`,
+      );
+    }
+
     console.info(
       'Communication safety sweep attempt finished: checked ' + tenantsChecked +
-      ' tenant(s), relayed ' + messagesRelayed + ' message reference(s), failures: ' + failures + '.',
+      ' tenant(s), relayed ' + messagesRelayed + ' message reference(s), failures: ' + failures + ', more batches: ' + hasMore + '.');
     );
-    return { tenantsChecked, messagesRelayed, failures, skipped: false };
+    return { tenantsChecked, messagesRelayed, failures, skipped: false, hasMore };
   } finally {
     if (lockAcquired) {
       await lockClient.query(
