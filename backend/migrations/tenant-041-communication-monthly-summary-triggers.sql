@@ -40,6 +40,7 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     v_created := 1;
     v_new_pending := NEW.status IN ('pending_dispatch', 'queued', 'processing');
+    v_pending := CASE WHEN v_new_pending THEN 1 ELSE 0 END;
     v_new_accepted := NEW.status = 'provider_accepted'
       OR NEW.provider_status IN ('accepted', 'sent', 'delivered');
     v_new_delivered := NEW.status = 'delivered' OR NEW.provider_status = 'delivered';
