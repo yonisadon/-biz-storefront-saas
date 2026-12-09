@@ -574,6 +574,40 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
   }
 }
 
+async function recordCommunicationJobSummaryBestEffort(
+  job: CommunicationDispatchJob,
+  eventType: PlatformCommunicationSummaryEventType,
+  eventSuffix: string,
+  units = 1,
+): Promise<void> {
+  try {
+    const { withTenant } = await import('./db');
+    const periodStart = await withTenant(job.tenant_id, async (db) => {
+      const row = (await db.query(
+        `SELECT date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start
+           FROM public.communication_outbox WHERE id = $1`,
+        [job.communication_id],
+      )).rows[0] as { period_start: Date } | undefined;
+      return row?.period_start ? new Date(row.period_start).toISOString().slice(0, 10) : null;
+    });
+    if (!periodStart) return;
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: job.tenant_id,
+      eventKey: 'dispatch:' + job.id + ':attempt:' + job.attempt_count + ':' + eventSuffix,
+      periodStart,
+      channel: job.channel,
+      eventType,
+      units,
+    });
+  } catch (error) {
+    console.warn('Communication monthly summary update failed; lifecycle processing remains authoritative.', {
+      communicationId: job.communication_id,
+      eventType,
+      error: error instanceof Error ? error.message : 'unknown error',
+    });
+  }
+}
+
 export type CommunicationRelayResult = {
   tenantsChecked: number;
   messagesRelayed: number;
@@ -1039,18 +1073,25 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
 
   await Promise.all(jobs.map(async (job) => {
     try {
+      await recordCommunicationJobSummaryBestEffort(job, 'queue_processing', 'processing');
       const outcome = await simulateCommunicationDispatch(job);
       if (outcome === 'completed') {
         if (await completeCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID)) result.simulated++;
+        await recordCommunicationJobSummaryBestEffort(job, 'simulated', 'simulated');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_completed', 'completed');
       } else if (outcome === 'cancelled') {
         // Keep central queue diagnostics aligned when a concurrent appointment
         // update/cancel superseded this claimed Tenant Outbox row.
         await cancelClaimedCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_cancelled', 'cancelled');
       } else if (outcome === 'blocked') {
         await blockCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'communication_blocked');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_blocked', 'blocked');
         result.blocked++;
       } else if (outcome === 'failed') {
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'tenant_outbox_message_already_failed');
+        await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed');
         result.failed++;
       } else {
         await failCommunicationDispatchJob(
@@ -1069,11 +1110,17 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
           delaySeconds,
           String((error as { code?: string })?.code ?? 'temporary_database_error'),
         );
-        if (rescheduled) result.retried++;
+        if (rescheduled) {
+          await recordCommunicationJobSummaryBestEffort(job, 'retry', 'retry');
+          await recordCommunicationJobSummaryBestEffort(job, 'queue_pending', 'retry-pending');
+          result.retried++;
+        }
       } else {
         const errorCode = String((error as { code?: string })?.code ?? 'communication_worker_error').slice(0, 128);
         await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
+        await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed');
         result.failed++;
       }
     }
