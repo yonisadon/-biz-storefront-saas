@@ -47,7 +47,9 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     );
     const aggregate = await withTenant(req.tenantId, async (db) => {
       return (await db.query(
-        `SELECT quota_units_consumed, provider_quota_units_reserved, provider_quota_units_consumed,
+        `SELECT created_count, simulated_count, pending_count, blocked_count, failed_count,
+                provider_failed_count, provider_accepted_count, delivered_count, cancelled_count,
+                quota_units_consumed, provider_quota_units_reserved, provider_quota_units_consumed,
                 provider_units_reserved, provider_units_billed
            FROM communication_monthly_summaries
           WHERE tenant_id = app.current_tenant_id() AND channel = 'sms' AND period_start = $1`,
@@ -66,6 +68,15 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     return { period_start: periodStart.toISOString(), period_end: periodEnd.toISOString(), timezone: 'UTC',
       channel_enabled: entitlement.rows[0]?.channel_enabled === true, base_quota: baseQuota, adjustments,
       monthly_quota: monthlyQuota, simulated_units_used: simulatedUnitsUsed,
+      created_count: Number(aggregate?.created_count ?? 0),
+      simulated_count: Number(aggregate?.simulated_count ?? 0),
+      pending_count: Number(aggregate?.pending_count ?? 0),
+      blocked_count: Number(aggregate?.blocked_count ?? 0),
+      failed_count: Number(aggregate?.failed_count ?? 0),
+      provider_failed_count: Number(aggregate?.provider_failed_count ?? 0),
+      provider_accepted_count: Number(aggregate?.provider_accepted_count ?? 0),
+      delivered_count: Number(aggregate?.delivered_count ?? 0),
+      cancelled_count: Number(aggregate?.cancelled_count ?? 0),
       provider_quota_units_reserved: providerQuotaReserved, provider_quota_units_used: providerQuotaUsed,
       provider_units_reserved: providerUnitsReserved, provider_units_billed: providerUnitsBilled,
       total_quota_units_used: totalQuotaUnitsUsed,
