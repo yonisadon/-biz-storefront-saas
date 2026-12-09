@@ -1408,7 +1408,7 @@ async function markTenantCommunicationFailedBestEffort(
                   provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox
             WHERE id = $1
-              AND status IN ('pending_dispatch', 'queued', 'processing', 'unknown')
+              AND status IN ('pending_dispatch', 'queued', 'processing')
             FOR UPDATE
          ), failed AS (
            UPDATE public.communication_outbox o
