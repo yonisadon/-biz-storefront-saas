@@ -575,7 +575,7 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
       queue_blocked: { counter: 'blocked_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
       queue_cancelled: { counter: 'cancelled_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
       queue_cancelled_pending: { counter: 'cancelled_count', secondaryCounter: 'queue_pending_count', secondaryDirection: -1 },
-      queue_requeued: { counter: 'queue_pending_count', secondaryCounter: 'queue_failed_count', secondaryDirection: -1 },
+      queue_requeued: { counter: 'queue_failed_count', direction: -1 },
       simulation_quota_consumed: { counter: 'quota_units_consumed' },
       simulation_quota_released: { counter: 'quota_units_consumed', direction: -1 },
     };
