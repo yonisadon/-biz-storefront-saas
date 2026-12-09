@@ -522,7 +522,7 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
   const countEvents = new Set<PlatformCommunicationSummaryEventType>([
     'created', 'simulated', 'delivered', 'failed', 'provider_failed', 'blocked', 'cancelled',
     'retry', 'queue_pending', 'queue_processing', 'queue_completed', 'queue_failed',
-    'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending', 'queue_requeued',
+    'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending', 'queue_requeued', 'queue_retry_pending',
   ]);
   const units = input.units ?? (countEvents.has(input.eventType) ? 1 : 0);
   if (!Number.isInteger(units) || units < 0) throw new Error('communication_summary_event_units_invalid');
