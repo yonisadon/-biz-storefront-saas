@@ -29,6 +29,7 @@ test('internal worker route authenticates and invokes the existing worker', asyn
     token,
     runWorker: async () => { workerCalls++; return { claimed: 2, simulated: 2 }; },
     runRelayWakeups: async () => { relayCalls++; return { claimed: 0 }; },
+    runRelaySweep: async () => ({ tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: false, hasMore: false }),
   }), { prefix: '/internal/communication' });
 
   const response = await app.inject({
@@ -53,6 +54,7 @@ test('internal relay route invokes only targeted Relay Wakeups', async () => {
     token,
     runWorker: async () => { workerCalls++; return {}; },
     runRelayWakeups: async () => { relayCalls++; return { claimed: 1, tenantsRelayed: 1 }; },
+    runRelaySweep: async () => ({ tenantsChecked: 1, messagesRelayed: 0, failures: 0, skipped: false, hasMore: false }),
   }), { prefix: '/internal/communication' });
 
   const response = await app.inject({
@@ -76,6 +78,7 @@ test('internal recovery routes hide themselves when authorization is missing or 
     token,
     runWorker: async () => { calls++; return {}; },
     runRelayWakeups: async () => { calls++; return {}; },
+    runRelaySweep: async () => { calls++; return {}; },
   }), { prefix: '/internal/communication' });
 
   const missing = await app.inject({ method: 'POST', url: '/internal/communication/worker' });
@@ -96,6 +99,7 @@ test('internal recovery route returns a retryable failure when task execution th
     token,
     runWorker: async () => { throw Object.assign(new Error('database detail must not leak'), { code: 'ECONNRESET' }); },
     runRelayWakeups: async () => ({}),
+    runRelaySweep: async () => ({}),
   }), { prefix: '/internal/communication' });
 
   const response = await app.inject({
