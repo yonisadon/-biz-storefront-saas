@@ -553,7 +553,7 @@ export async function recordCommunicationProviderResponse(input: {
       eventKey: 'communication:' + input.communicationId + ':provider_failed',
       periodStart: result.periodStart,
       channel: result.channel,
-      eventType: 'failed',
+      eventType: 'provider_failed',
     });
   }
   if (result.eventBilledUnits > 0) {
