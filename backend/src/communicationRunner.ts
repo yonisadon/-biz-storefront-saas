@@ -262,7 +262,8 @@ export function startCommunicationRunner(
 
   logger.info('BTime communication runner started. Worker interval: ' + config.workerIntervalMs +
     'ms; targeted Relay Wakeup interval: ' + config.relayWakeupIntervalMs +
-    'ms. Both tasks perform an indexed Registry preflight and wake the API only when due work exists (or when preflight fails).');
+    'ms; full safety sweep interval: ' + config.relaySweepIntervalMs +
+    'ms. All tasks perform an indexed Registry preflight and wake the API only when due work exists (or when preflight fails).');
 
   return {
     stop: () => {
