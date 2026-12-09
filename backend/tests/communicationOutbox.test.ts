@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
 import { decryptCommunicationPii } from '../src/customerPiiCrypto';
-import { supersedePendingAppointmentCommunicationsBestEffort, writeSimulationCommunication, type CommunicationInput } from '../src/communicationOutbox';
+import { reserveCommunicationProviderQuota, supersedePendingAppointmentCommunicationsBestEffort, writeSimulationCommunication, type CommunicationInput } from '../src/communicationOutbox';
 
 const encryptionKey = '44'.repeat(32);
 
@@ -187,4 +187,50 @@ test('appointment supersession failure rolls back its savepoint and returns with
   assert.equal(calls[0].sql, 'SAVEPOINT btime_supersede_appointment_messages');
   assert.equal(calls.at(-2)?.sql, 'ROLLBACK TO SAVEPOINT btime_supersede_appointment_messages');
   assert.equal(calls.at(-1)?.sql, 'RELEASE SAVEPOINT btime_supersede_appointment_messages');
+});
+
+
+test('provider quota is reserved atomically before dispatch and kept separate from supplier units', async () => {
+  const calls: Array<{ sql: string; values: unknown[] }> = [];
+  const db = {
+    query: async (sql: string, values: unknown[] = []) => {
+      calls.push({ sql, values });
+      if (sql.includes('SELECT tenant_id, channel, quota_units')) {
+        return { rows: [{ tenant_id: 'tenant-a', channel: 'sms', quota_units: 3, created_at: new Date('2026-12-01T10:00:00Z') }], rowCount: 1 };
+      }
+      if (sql.includes('INSERT INTO public.communication_quota_counters')) {
+        return { rows: [{ provider_quota_units_reserved: 3 }], rowCount: 1 };
+      }
+      if (sql.includes('UPDATE public.communication_outbox')) return { rows: [{ id: 'outbox-message-1' }], rowCount: 1 };
+      return { rows: [], rowCount: 1 };
+    },
+  };
+  const reserved = await reserveCommunicationProviderQuota(db as unknown as pg.PoolClient, 'outbox-message-1', 10, 4);
+  assert.equal(reserved, true);
+  assert.equal(calls.length, 3);
+  assert.match(calls[0].sql, /delivery_mode = 'provider'/);
+  assert.match(calls[1].sql, /provider_quota_units_reserved/);
+  assert.match(calls[1].sql, /provider_units_reserved/);
+  assert.match(calls[1].sql, /simulation_units_used/);
+  assert.match(calls[1].sql, /provider_quota_units_used/);
+  assert.deepEqual(calls[1].values.slice(2), [3, 4, 10]);
+  assert.match(calls[2].sql, /SET provider_quota_units_reserved = \$2/);
+  assert.deepEqual(calls[2].values, ['outbox-message-1', 3, 4]);
+});
+
+test('provider quota reservation refuses to overbook the monthly BTime allowance', async () => {
+  const calls: string[] = [];
+  const db = {
+    query: async (sql: string) => {
+      calls.push(sql);
+      if (sql.includes('SELECT tenant_id, channel, quota_units')) {
+        return { rows: [{ tenant_id: 'tenant-a', channel: 'sms', quota_units: 3, created_at: new Date('2026-12-01T10:00:00Z') }], rowCount: 1 };
+      }
+      if (sql.includes('INSERT INTO public.communication_quota_counters')) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const reserved = await reserveCommunicationProviderQuota(db as unknown as pg.PoolClient, 'outbox-message-1', 2, 4);
+  assert.equal(reserved, false);
+  assert.equal(calls.some((sql) => sql.includes('UPDATE public.communication_outbox')), false);
 });
