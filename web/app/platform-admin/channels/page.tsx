@@ -39,6 +39,8 @@ type UsageChannel = {
   simulation_units_used?: number;
   provider_units_reserved?: number;
   provider_units_billed?: number;
+  provider_quota_units_reserved?: number;
+  provider_quota_units_consumed?: number;
   queue_pending_count?: number;
   queue_processing_count?: number;
   queue_failed_count?: number;
@@ -64,6 +66,8 @@ type CommunicationUsage = {
   provider_accepted_count?: number;
   provider_delivered_count?: number;
   provider_billed_units?: number;
+  provider_quota_units_reserved?: number;
+  provider_quota_units_consumed?: number;
   channels?: UsageChannel[];
 };
 
@@ -253,6 +257,8 @@ export default function ChannelEntitlementsPage() {
     const simulatedCount = item?.simulated_count ?? 0;
     const providerAccepted = item?.provider_accepted_count ?? 0;
     const providerDelivered = item?.provider_delivered_count ?? 0;
+    const providerQuotaReserved = item?.provider_quota_units_reserved ?? 0;
+    const providerQuotaUsed = item?.provider_quota_units_consumed ?? 0;
     const simulatedUnits = item?.simulation_units_used ?? 0;
     const pending = item?.pending_count ?? 0;
     const queuePending = item?.queue_pending_count ?? 0;
@@ -272,6 +278,8 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מספר הודעות שעברו סימולציה</span><strong>{simulatedCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">התקבלו אצל הספק</span><strong>{providerAccepted}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">אושרו כנמסרות</span><strong>{providerDelivered}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות מכסת BTime ששוריינו לספק</span><strong>{providerQuotaReserved}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות מכסת BTime שנצרכו מול ספק</span><strong>{providerQuotaUsed}</strong></div>
         <p className="text-slate-500 sm:col-span-2">יחידת SMS בסימולציה היא מקטע מחושב לפי אורך וקידוד. היא אינה משקפת מחיר או חיוב של ספק SMS.</p>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות במסד העסק</span><strong>{pending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
