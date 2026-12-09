@@ -364,6 +364,7 @@ export async function recordCommunicationProviderResponse(input: {
     throw new Error('communication_provider_metadata_too_large');
   }
 
+  const providerEventKey = createHash('sha256').update(input.providerName).update('\0').update(input.eventId).digest('hex');
   const { withTenant } = await import('./db');
   const result = await withTenant(input.tenantId, async (db) => {
     const row = (await db.query(
@@ -398,6 +399,8 @@ export async function recordCommunicationProviderResponse(input: {
 
     let eventBilledUnits = billedUnitsInput;
     let eventStatus = input.providerStatus;
+    let quotaReservedRelease = 0;
+    let providerReservedRelease = 0;
     if (!ledgerInsert.rowCount) {
       const existingEvent = (await db.query(
         `SELECT communication_id, provider_status, response_at, provider_billed_units
@@ -436,8 +439,8 @@ export async function recordCommunicationProviderResponse(input: {
       const reservedProvider = Number(row.provider_units_reserved ?? 0);
       const releaseReservation = responseIsNewer && !wasAccepted && (isAccepted || isProviderFailure);
       const quotaConsumedDelta = releaseReservation && isAccepted ? quotaUnits : 0;
-      const quotaReservedRelease = releaseReservation ? reservedQuota : 0;
-      const providerReservedRelease = releaseReservation ? reservedProvider : 0;
+      quotaReservedRelease = releaseReservation ? reservedQuota : 0;
+      providerReservedRelease = releaseReservation ? reservedProvider : 0;
       const nextStatus = !responseIsNewer ? row.status
         : isDelivered ? 'delivered'
           : isAccepted ? 'provider_accepted'
@@ -499,21 +502,19 @@ export async function recordCommunicationProviderResponse(input: {
       || (eventApplied && ['accepted', 'sent', 'delivered'].includes(eventStatus));
     const deliveredEver = Boolean(row.delivered_at)
       || (eventApplied && eventStatus === 'delivered');
-    const terminalResponse = ['provider_accepted', 'delivered', 'failed'].includes(row.status)
-      || ['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(row.provider_status ?? '')
-      || (eventApplied && ['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(eventStatus));
     const providerFailed = effectiveProviderStatus === 'failed' || effectiveProviderStatus === 'rejected';
     const quotaUnits = Math.max(1, Number(row.provider_quota_units_consumed || row.provider_quota_units_reserved || row.quota_units) || 1);
     return {
       periodStart,
       channel: row.channel,
       quotaUnits,
-      reservedProviderTotal: Number(row.provider_units_reserved_total),
       providerStatus: effectiveProviderStatus,
       acceptedEver,
       deliveredEver,
-      terminalResponse,
       providerFailed,
+      quotaReservedRelease,
+      providerReservedRelease,
+      providerEventKey,
       eventBilledUnits,
     };
   });
@@ -539,24 +540,24 @@ export async function recordCommunicationProviderResponse(input: {
       eventType: 'delivered',
     });
   }
-  if (result.terminalResponse) {
+  if (result.quotaReservedRelease > 0) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
-      eventKey: 'communication:' + input.communicationId + ':provider_quota_released',
+      eventKey: 'communication:' + input.communicationId + ':provider_quota_released:' + result.providerEventKey,
       periodStart: result.periodStart,
       channel: result.channel,
       eventType: 'quota_released',
-      units: result.quotaUnits,
+      units: result.quotaReservedRelease,
     });
   }
-  if (result.reservedProviderTotal > 0 && result.terminalResponse) {
+  if (result.providerReservedRelease > 0) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
-      eventKey: 'communication:' + input.communicationId + ':supplier_units_released',
+      eventKey: 'communication:' + input.communicationId + ':supplier_units_released:' + result.providerEventKey,
       periodStart: result.periodStart,
       channel: result.channel,
       eventType: 'provider_released',
-      units: result.reservedProviderTotal,
+      units: result.providerReservedRelease,
     });
   }
   if (result.providerFailed) {
@@ -572,8 +573,7 @@ export async function recordCommunicationProviderResponse(input: {
   if (result.eventBilledUnits > 0) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
-      eventKey: 'communication:' + input.communicationId + ':provider_billed:' +
-        createHash('sha256').update(input.providerName).update('\0').update(input.eventId).digest('hex'),
+      eventKey: 'communication:' + input.communicationId + ':provider_billed:' + result.providerEventKey,
       periodStart: result.periodStart,
       channel: result.channel,
       eventType: 'provider_billed',
