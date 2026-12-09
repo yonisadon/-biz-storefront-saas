@@ -116,6 +116,9 @@ jobs:
           # Targeted recovery registry; run twice to verify idempotence.
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/018_platform_communication_relay_wakeups.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/018_platform_communication_relay_wakeups.sql
+          # Monthly admin projections and delivery metadata extend the central dispatch registry.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/019_platform_communication_monthly_summaries.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/019_platform_communication_monthly_summaries.sql
       - name: Test fair central communication queue claims and lease recovery
         working-directory: backend
         env:
