@@ -118,7 +118,9 @@ export async function hasDueCommunicationWork(
 ): Promise<boolean> {
   const requiredTable = task === 'worker'
     ? 'public.platform_communication_dispatch_queue'
-    : 'public.platform_communication_relay_wakeups';
+    : task === 'relay-wakeups'
+      ? 'public.platform_communication_relay_wakeups'
+      : 'public.platform_communication_relay_state';
   const readiness = await registry.query(
     `SELECT to_regclass($1) IS NOT NULL AS queue_ready,
             CASE WHEN $2::text IS NULL THEN true ELSE to_regclass($2) IS NOT NULL END AS state_ready`,
