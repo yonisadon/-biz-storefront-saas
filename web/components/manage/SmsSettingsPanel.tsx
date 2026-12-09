@@ -128,6 +128,7 @@ export default function SmsSettingsPanel({ token }: { token: string }) {
               <div><span className="block text-ink/55">{language === 'he' ? 'בוטלו/הוחלפו' : language === 'ru' ? 'Отменено/заменено' : 'Cancelled/superseded'}</span><strong>{(usage.cancelled_count ?? 0).toLocaleString()}</strong></div>
               <div><span className="block text-ink/55">{language === 'he' ? 'התקבלו אצל ספק' : language === 'ru' ? 'Принято провайдером' : 'Provider accepted'}</span><strong>{(usage.provider_accepted_count ?? 0).toLocaleString()}</strong></div>
               <div><span className="block text-ink/55">{language === 'he' ? 'אושרו כנמסרות' : language === 'ru' ? 'Подтверждена доставка' : 'Delivered'}</span><strong>{(usage.delivered_count ?? 0).toLocaleString()}</strong></div>
+              <div><span className="block text-ink/55">{language === 'he' ? 'נדחו/נכשלו אצל ספק' : language === 'ru' ? 'Отклонено провайдером' : 'Provider failed/rejected'}</span><strong>{(usage.provider_failed_count ?? 0).toLocaleString()}</strong></div>
             </div>
           </div>
           <p className="mt-2 text-xs leading-5 text-ink/60">
