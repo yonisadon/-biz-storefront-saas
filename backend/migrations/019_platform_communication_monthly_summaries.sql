@@ -1,5 +1,17 @@
-ALTER TABLE public.platform_communication_relay_state
-  ADD COLUMN IF NOT EXISTS last_full_sweep_at timestamptz;
+-- Shared singleton cursor for fair dispatch claims and the low-frequency Relay safety sweep.
+CREATE TABLE IF NOT EXISTS public.platform_communication_relay_state (
+  id smallint PRIMARY KEY CHECK (id = 1),
+  last_dispatched_tenant_id uuid,
+  last_tenant_id uuid,
+  last_full_sweep_at timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO public.platform_communication_relay_state (id)
+VALUES (1)
+ON CONFLICT (id) DO NOTHING;
+
+GRANT SELECT, INSERT, UPDATE ON public.platform_communication_relay_state TO app_runtime;
 
 -- Add an explicit blocked state and durable central monthly summaries.
 -- The central queue remains routing metadata only; no customer PII is stored here.
