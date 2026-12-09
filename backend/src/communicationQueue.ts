@@ -615,7 +615,7 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
         [input.tenantId, input.periodStart, input.channel, (delta.secondaryDirection ?? 1) * units],
       );
     }
-    if (input.eventType === 'queue_failed') {
+    if (input.eventType === 'queue_failed' || input.eventType === 'provider_failed') {
       await client.query(
         `UPDATE public.platform_communication_monthly_summaries
             SET max_failed_attempts = GREATEST(max_failed_attempts, $4),
