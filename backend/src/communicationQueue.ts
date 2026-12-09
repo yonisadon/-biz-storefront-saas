@@ -72,7 +72,7 @@ export async function relayTenantCommunicationOutbox(
     db,
     tenantId,
     async (businessId, message) => {
-      await queryRegistryWithRetry(
+      const inserted = await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
            (tenant_id, communication_id, channel, event_type, priority, delivery_mode, quota_units)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -80,7 +80,8 @@ export async function relayTenantCommunicationOutbox(
            SET status = 'pending', attempt_count = 0, available_at = now(),
                locked_until = NULL, locked_by = NULL, last_error_code = NULL,
                updated_at = now()
-         WHERE public.platform_communication_dispatch_queue.status = 'failed'`,
+         WHERE public.platform_communication_dispatch_queue.status = 'failed'
+         RETURNING id, updated_at`,
         [
           businessId,
           message.id,
@@ -93,6 +94,28 @@ export async function relayTenantCommunicationOutbox(
           message.quota_units,
         ],
       );
+      const existing = inserted.rows[0] ?? (await queryRegistryWithRetry(
+        `SELECT id, updated_at
+           FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1 AND communication_id = $2`,
+        [businessId, message.id],
+      )).rows[0];
+      if (!existing) throw new Error('communication_central_queue_row_missing_after_relay');
+      const periodStart = new Date(message.created_at).toISOString().slice(0, 7) + '-01';
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId: businessId,
+        eventKey: 'communication:' + message.id + ':created',
+        periodStart,
+        channel: message.channel,
+        eventType: 'created',
+      });
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId: businessId,
+        eventKey: 'dispatch:' + existing.id + ':pending:' + new Date(existing.updated_at).getTime(),
+        periodStart,
+        channel: message.channel,
+        eventType: 'queue_pending',
+      });
     },
     limit,
   ));
@@ -334,7 +357,7 @@ export async function claimCommunicationDispatchJobsWithClient(
            FROM picked p
           WHERE q.id = p.id
           RETURNING q.id, q.tenant_id, q.communication_id, q.channel,
-                    q.event_type, q.priority, q.attempt_count
+                    q.event_type, q.priority, q.attempt_count, q.created_at
        ),
        cursor_update AS (
          UPDATE public.platform_communication_relay_state
@@ -589,7 +612,7 @@ async function recordCommunicationJobSummaryBestEffort(
         [job.communication_id],
       )).rows[0] as { period_start: Date } | undefined;
       return row?.period_start ? new Date(row.period_start).toISOString().slice(0, 10) : null;
-    });
+    }) ?? (job.created_at ? new Date(job.created_at).toISOString().slice(0, 7) + '-01' : null);
     if (!periodStart) return;
     await recordPlatformCommunicationSummaryEvent({
       tenantId: job.tenant_id,
