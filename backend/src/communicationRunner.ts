@@ -185,7 +185,7 @@ export function startCommunicationRunner(
     idleTimeoutMillis: 10_000,
     ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
   });
-  const checkForWork = dependencies.hasDueWork ?? ((task: CommunicationRunnerTask) => hasDueCommunicationWork(task, registry!));
+  const checkForWork = dependencies.hasDueWork ?? ((task: CommunicationRunnerTask) => hasDueCommunicationWork(task, registry!, config.relaySweepIntervalMs));
   const inFlight: Record<CommunicationRunnerTask, boolean> = {
     worker: false,
     'relay-wakeups': false,
