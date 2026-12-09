@@ -678,6 +678,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       );
       const channels = result.rows.map((row) => ({
         channel: row.channel,
+        created_count: Number(row.created_count ?? 0),
+        failed_count: Number(row.failed_count ?? 0),
+        cancelled_count: Number(row.cancelled_count ?? 0),
         simulated_count: Number(row.simulated_count ?? 0),
         provider_accepted_count: Number(row.provider_accepted_count ?? 0),
         provider_delivered_count: Number(row.delivered_count ?? 0),
