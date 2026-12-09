@@ -213,6 +213,53 @@ export async function reserveCommunicationProviderQuota(
 export type CommunicationProviderStatus =
   | 'submitted' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'unknown';
 
+export async function reserveCommunicationProviderQuotaForDispatch(input: {
+  tenantId: string;
+  communicationId: string;
+  monthlyQuota: number;
+  providerUnitsToReserve?: number;
+}): Promise<boolean> {
+  const { withTenant } = await import('./db');
+  const reservation = await withTenant(input.tenantId, async (db) => {
+    const saved = await reserveCommunicationProviderQuota(
+      db, input.communicationId, input.monthlyQuota, input.providerUnitsToReserve,
+    );
+    if (!saved) return null;
+    const row = (await db.query(
+      `SELECT channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
+              provider_quota_units_reserved, provider_units_reserved
+         FROM public.communication_outbox WHERE id = $1`,
+      [input.communicationId],
+    )).rows[0] as {
+      channel: CommunicationChannel; period_start: Date;
+      provider_quota_units_reserved: number; provider_units_reserved: number;
+    } | undefined;
+    return row ?? null;
+  });
+  if (!reservation) return false;
+
+  const { recordPlatformCommunicationSummaryEvent } = await import('./communicationQueue');
+  await recordPlatformCommunicationSummaryEvent({
+    tenantId: input.tenantId,
+    eventKey: 'communication:' + input.communicationId + ':provider_quota_reserved',
+    periodStart: new Date(reservation.period_start).toISOString().slice(0, 10),
+    channel: reservation.channel,
+    eventType: 'quota_reserved',
+    units: Number(reservation.provider_quota_units_reserved),
+  });
+  if (Number(reservation.provider_units_reserved) > 0) {
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: input.tenantId,
+      eventKey: 'communication:' + input.communicationId + ':supplier_units_reserved',
+      periodStart: new Date(reservation.period_start).toISOString().slice(0, 10),
+      channel: reservation.channel,
+      eventType: 'provider_reserved',
+      units: Number(reservation.provider_units_reserved),
+    });
+  }
+  return true;
+}
+
 export async function recordCommunicationProviderResponse(input: {
   tenantId: string;
   communicationId: string;
@@ -270,6 +317,8 @@ export async function recordCommunicationProviderResponse(input: {
         channel: row.channel,
         quotaUnits: Number(row.provider_quota_units_consumed || row.provider_quota_units_reserved || row.quota_units),
         billedUnits: Number(row.provider_billed_units),
+        reservedQuota: Number(row.provider_quota_units_reserved),
+        reservedProvider: Number(row.provider_units_reserved),
         providerStatus: row.provider_status,
         ignoredOlderResponse: true,
       };
@@ -352,6 +401,8 @@ export async function recordCommunicationProviderResponse(input: {
       channel: row.channel,
       quotaUnits,
       billedUnits,
+      reservedQuota,
+      reservedProvider,
       ignoredOlderResponse: false,
       providerStatus: input.providerStatus,
       eventId: input.eventId,
@@ -361,6 +412,27 @@ export async function recordCommunicationProviderResponse(input: {
 
   const { recordPlatformCommunicationSummaryEvent } = await import('./communicationQueue');
   const effectiveProviderStatus = result.providerStatus ?? input.providerStatus;
+  if (result.reservedQuota > 0 && !result.ignoredOlderResponse) {
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: input.tenantId,
+      eventKey: 'communication:' + input.communicationId + ':provider_quota_released',
+      periodStart: result.periodStart,
+      channel: result.channel,
+      eventType: 'quota_released',
+      units: result.reservedQuota,
+    });
+  }
+  if (result.reservedProvider > 0 && !result.ignoredOlderResponse &&
+      (['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(input.providerStatus))) {
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: input.tenantId,
+      eventKey: 'communication:' + input.communicationId + ':supplier_units_released',
+      periodStart: result.periodStart,
+      channel: result.channel,
+      eventType: 'provider_released',
+      units: result.reservedProvider,
+    });
+  }
   if (['accepted', 'sent', 'delivered'].includes(effectiveProviderStatus)) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
