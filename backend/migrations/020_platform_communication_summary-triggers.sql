@@ -28,6 +28,7 @@ DECLARE
   v_pending integer := 0;
   v_processing integer := 0;
   v_failed integer := 0;
+  v_queue_failed integer := 0;
   v_completed integer := 0;
   v_simulated integer := 0;
   v_blocked integer := 0;
@@ -43,6 +44,7 @@ BEGIN
     v_pending := CASE WHEN NEW.status = 'pending' THEN 1 ELSE 0 END;
     v_processing := CASE WHEN NEW.status = 'processing' THEN 1 ELSE 0 END;
     v_failed := CASE WHEN NEW.status = 'failed' THEN 1 ELSE 0 END;
+    v_queue_failed := v_failed;
     v_completed := CASE WHEN NEW.status = 'completed' THEN 1 ELSE 0 END;
     v_simulated := CASE WHEN NEW.status = 'completed' AND NEW.delivery_mode = 'simulation' THEN 1 ELSE 0 END;
     v_blocked := CASE WHEN NEW.status = 'blocked' THEN 1 ELSE 0 END;
@@ -53,8 +55,9 @@ BEGIN
                - CASE WHEN OLD.status = 'pending' THEN 1 ELSE 0 END;
     v_processing := CASE WHEN NEW.status = 'processing' THEN 1 ELSE 0 END
                   - CASE WHEN OLD.status = 'processing' THEN 1 ELSE 0 END;
-    v_failed := CASE WHEN NEW.status = 'failed' THEN 1 ELSE 0 END
-              - CASE WHEN OLD.status = 'failed' THEN 1 ELSE 0 END;
+    v_failed := CASE WHEN NEW.status = 'failed' AND OLD.status <> 'failed' THEN 1 ELSE 0 END;
+    v_queue_failed := CASE WHEN NEW.status = 'failed' THEN 1 ELSE 0 END
+                    - CASE WHEN OLD.status = 'failed' THEN 1 ELSE 0 END;
     v_completed := CASE WHEN NEW.status = 'completed' THEN 1 ELSE 0 END
                   - CASE WHEN OLD.status = 'completed' THEN 1 ELSE 0 END;
     v_simulated := CASE WHEN NEW.status = 'completed' AND NEW.delivery_mode = 'simulation'
@@ -82,7 +85,7 @@ BEGIN
     CASE WHEN v_failed > 0 THEN v_failed ELSE 0 END,
     v_blocked, v_cancelled, v_retries, GREATEST(0, v_quota_delta),
     GREATEST(0, v_pending), GREATEST(0, v_processing),
-    GREATEST(0, v_failed), GREATEST(0, v_completed), now()
+    GREATEST(0, v_queue_failed), GREATEST(0, v_completed), now()
   )
   ON CONFLICT (tenant_id, period_start, channel) DO UPDATE SET
     created_count = GREATEST(0, platform_communication_monthly_summaries.created_count + EXCLUDED.created_count),
@@ -94,7 +97,7 @@ BEGIN
     quota_units_consumed = GREATEST(0, platform_communication_monthly_summaries.quota_units_consumed + v_quota_delta),
     queue_pending_count = GREATEST(0, platform_communication_monthly_summaries.queue_pending_count + v_pending),
     queue_processing_count = GREATEST(0, platform_communication_monthly_summaries.queue_processing_count + v_processing),
-    queue_failed_count = GREATEST(0, platform_communication_monthly_summaries.queue_failed_count + v_failed),
+    queue_failed_count = GREATEST(0, platform_communication_monthly_summaries.queue_failed_count + v_queue_failed),
     queue_completed_count = GREATEST(0, platform_communication_monthly_summaries.queue_completed_count + v_completed),
     max_failed_attempts = CASE WHEN v_failed > 0 THEN GREATEST(platform_communication_monthly_summaries.max_failed_attempts, NEW.attempt_count)
                                ELSE platform_communication_monthly_summaries.max_failed_attempts END,
