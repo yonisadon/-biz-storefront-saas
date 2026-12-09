@@ -647,20 +647,6 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
                 count(*)::int AS cancelled_count
            FROM cancelled
           GROUP BY channel, period_start
-       ), summary_adjusted AS (
-         INSERT INTO communication_monthly_summaries
-           (tenant_id, period_start, channel, cancelled_count)
-         SELECT app.current_tenant_id(), period_start, channel, cancelled_count
-           FROM totals
-         ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
-           SET cancelled_count = communication_monthly_summaries.cancelled_count + EXCLUDED.cancelled_count,
-               quota_units_consumed = GREATEST(
-                 0, communication_monthly_summaries.quota_units_consumed -
-                 (SELECT t.units FROM totals t
-                   WHERE t.channel = EXCLUDED.channel AND t.period_start = EXCLUDED.period_start)
-               ),
-               updated_at = now()
-         RETURNING channel
        ), adjusted AS (
          UPDATE communication_quota_counters c
             SET simulation_units_used = GREATEST(0, c.simulation_units_used - totals.units),
