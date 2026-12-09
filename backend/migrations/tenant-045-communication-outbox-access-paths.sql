@@ -2,6 +2,7 @@
 -- 1) relay only messages not yet represented in the central Registry queue;
 -- 2) supersede all still-in-flight appointment messages without scanning history.
 
+DROP INDEX IF EXISTS public.idx_communication_outbox_dispatch_pending;
 CREATE INDEX IF NOT EXISTS idx_communication_outbox_relay_pending
   ON public.communication_outbox (created_at, id)
   WHERE status = 'pending_dispatch' AND dispatch_enqueued_at IS NULL;
