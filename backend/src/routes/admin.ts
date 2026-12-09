@@ -797,8 +797,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       );
       await registry.query('COMMIT');
       if (requeuedCount > 0) {
-        const { dispatchCommunicationOutboxAfterCommit } = await import('../communicationQueue');
+        const { dispatchCommunicationOutboxAfterCommit, runCommunicationWorker } = await import('../communicationQueue');
         await dispatchCommunicationOutboxAfterCommit(id);
+        void runCommunicationWorker().catch((error) => {
+          console.warn('Manual communication retry Worker nudge failed; scheduled Worker will recover.', error instanceof Error ? error.message : 'unknown error');
+        });
       }
       return { requeued_count: requeuedCount, channel_counts: channelCounts, max_batch_size: 100 };
     } catch (error) {
