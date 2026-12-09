@@ -492,6 +492,35 @@ export async function recordCommunicationProviderResponse(input: {
         ],
       );
       eventStatus = providerStatus;
+
+      if (responseIsNewer && ledgerInsert.rowCount) {
+        const acceptedDelta = !wasAccepted && isAccepted ? 1 : 0;
+        const deliveredDelta = !row.delivered_at && isDelivered ? 1 : 0;
+        const providerFailedDelta = isProviderFailure &&
+          !['failed', 'rejected'].includes(row.provider_status ?? '') ? 1 : 0;
+        await db.query(
+          `INSERT INTO public.communication_monthly_summaries
+             (tenant_id, period_start, channel, provider_accepted_count, delivered_count,
+              provider_failed_count, provider_quota_units_reserved, provider_quota_units_consumed,
+              provider_units_reserved, provider_units_billed)
+           VALUES (
+             app.current_tenant_id(), $1::date, $2, $3, $4, $5,
+             $6, $7, $8, $9
+           )
+           ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
+             SET provider_accepted_count = public.communication_monthly_summaries.provider_accepted_count + EXCLUDED.provider_accepted_count,
+                 delivered_count = public.communication_monthly_summaries.delivered_count + EXCLUDED.delivered_count,
+                 provider_failed_count = public.communication_monthly_summaries.provider_failed_count + EXCLUDED.provider_failed_count,
+                 provider_quota_units_reserved = GREATEST(0, public.communication_monthly_summaries.provider_quota_units_reserved + $10),
+                 provider_quota_units_consumed = public.communication_monthly_summaries.provider_quota_units_consumed + EXCLUDED.provider_quota_units_consumed,
+                 provider_units_reserved = GREATEST(0, public.communication_monthly_summaries.provider_units_reserved + $11),
+                 provider_units_billed = public.communication_monthly_summaries.provider_units_billed + EXCLUDED.provider_units_billed,
+                 updated_at = now()`,
+          [periodStart, row.channel, acceptedDelta, deliveredDelta, providerFailedDelta,
+            reservedQuota, quotaConsumedDelta, reservedProvider, eventBilledUnits,
+            -quotaReservedRelease, -providerReservedRelease],
+        );
+      }
     }
 
     const responseIsNewer = !row.provider_response_at || responseAt >= new Date(row.provider_response_at);
