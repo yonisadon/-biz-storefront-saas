@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { mcall } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
-type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; simulated_units_used: number; remaining_units: number; };
+type SmsUsage = { period_start: string; period_end: string; monthly_quota: number; simulated_units_used: number; provider_quota_units_reserved?: number; provider_quota_units_used?: number; provider_units_reserved?: number; provider_units_billed?: number; total_quota_units_used?: number; remaining_units: number; };
 
 type SmsSettings = {
   appointment_confirmation: boolean;
