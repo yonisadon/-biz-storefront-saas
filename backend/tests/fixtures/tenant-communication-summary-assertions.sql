@@ -10,6 +10,8 @@ DECLARE
   v_accepted_id uuid;
   v_rejected_id uuid;
   v_cancelled_id uuid;
+  v_unknown_id uuid;
+  v_unknown_count integer;
   v_summary record;
 BEGIN
   INSERT INTO public.communication_outbox
@@ -76,22 +78,48 @@ BEGIN
          provider_units_reserved = 0
    WHERE id = v_cancelled_id;
 
+  INSERT INTO public.communication_outbox
+    (tenant_id, channel, event_type, language, status, delivery_mode,
+     quota_units, provider_quota_units_reserved)
+  VALUES
+    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'pending_dispatch', 'provider', 1, 1)
+  RETURNING id INTO v_unknown_id;
+
+  UPDATE public.communication_outbox
+     SET status = 'unknown', provider_status = 'unknown'
+   WHERE id = v_unknown_id;
+
+  SELECT unknown_count INTO v_unknown_count
+    FROM public.communication_monthly_summaries
+   WHERE tenant_id = v_tenant AND period_start = v_period AND channel = 'whatsapp';
+  IF v_unknown_count <> 1 THEN
+    RAISE EXCEPTION 'Unknown provider outcome was not counted: %', v_unknown_count;
+  END IF;
+
+  UPDATE public.communication_outbox
+     SET status = 'provider_accepted',
+         provider_status = 'accepted',
+         provider_quota_units_reserved = 0,
+         provider_quota_units_consumed = 1
+   WHERE id = v_unknown_id;
+
   SELECT * INTO v_summary
     FROM public.communication_monthly_summaries
    WHERE tenant_id = v_tenant AND period_start = v_period AND channel = 'whatsapp';
 
   IF NOT FOUND
-     OR v_summary.created_count <> 5
+     OR v_summary.created_count <> 6
      OR v_summary.pending_count <> 0
      OR v_summary.simulated_count <> 1
      OR v_summary.blocked_count <> 1
      OR v_summary.failed_count <> 1
      OR v_summary.provider_failed_count <> 1
-     OR v_summary.provider_accepted_count <> 1
+     OR v_summary.provider_accepted_count <> 2
      OR v_summary.cancelled_count <> 1
      OR v_summary.quota_units_consumed <> 2
      OR v_summary.provider_quota_units_reserved <> 0
-     OR v_summary.provider_quota_units_consumed <> 2
+     OR v_summary.unknown_count <> 0
+     OR v_summary.provider_quota_units_consumed <> 3
      OR v_summary.provider_units_reserved <> 0 THEN
     RAISE EXCEPTION 'Tenant communication summary trigger mismatch: %', row_to_json(v_summary);
   END IF;
