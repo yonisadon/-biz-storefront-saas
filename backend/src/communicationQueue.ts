@@ -693,6 +693,104 @@ export type CommunicationRelayResult = {
   sweepComplete?: boolean;
 };
 
+async function reconcileTenantOutboxFromRegistryQueue(
+  tenantId: string,
+  since: Date | null,
+): Promise<number> {
+  const { queryRegistryWithRetry, withTenant } = await import('./db');
+  const terminalQueueRows = await queryRegistryWithRetry(
+    `SELECT communication_id, status, last_error_code, delivery_mode
+       FROM public.platform_communication_dispatch_queue
+      WHERE tenant_id = $1
+        AND status IN ('completed', 'failed', 'blocked', 'cancelled')
+        AND ($2::timestamptz IS NULL OR updated_at >= $2::timestamptz)
+      ORDER BY updated_at, communication_id`,
+    [tenantId, since],
+  );
+  if (!terminalQueueRows.rowCount) return 0;
+
+  const rows = terminalQueueRows.rows as Array<{
+    communication_id: string;
+    status: 'completed' | 'failed' | 'blocked' | 'cancelled';
+    last_error_code: string | null;
+    delivery_mode: 'simulation' | 'provider';
+  }>;
+
+  return withTenant(tenantId, async (db) => {
+    const result = await db.query(
+      `WITH queue_state AS (
+         SELECT *
+           FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[])
+             AS q(communication_id, queue_status, last_error_code, delivery_mode)
+       ), pending AS (
+         SELECT o.id, o.channel, o.created_at, o.simulation_units_consumed,
+                o.provider_quota_units_reserved, o.provider_units_reserved,
+                q.queue_status, q.last_error_code
+           FROM public.communication_outbox o
+           JOIN queue_state q ON q.communication_id = o.id
+          WHERE o.status IN ('pending_dispatch', 'queued', 'processing', 'unknown')
+            AND (q.queue_status <> 'completed' OR o.delivery_mode = 'simulation')
+          FOR UPDATE OF o
+       ), changed AS (
+         UPDATE public.communication_outbox o
+            SET status = CASE WHEN p.queue_status = 'completed'
+                              THEN 'simulated_sent' ELSE p.queue_status END,
+                simulation_units_consumed = CASE
+                  WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
+                  ELSE o.simulation_units_consumed END,
+                provider_quota_units_reserved = CASE
+                  WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
+                  ELSE o.provider_quota_units_reserved END,
+                provider_units_reserved = CASE
+                  WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
+                  ELSE o.provider_units_reserved END,
+                simulated_at = CASE WHEN p.queue_status = 'completed'
+                                     THEN COALESCE(o.simulated_at, now()) ELSE o.simulated_at END,
+                last_error_code = COALESCE(o.last_error_code, p.last_error_code),
+                updated_at = now()
+           FROM pending p
+          WHERE o.id = p.id
+          RETURNING p.channel, p.created_at, p.queue_status,
+                    p.simulation_units_consumed, p.provider_quota_units_reserved,
+                    p.provider_units_reserved
+       ), released AS (
+         SELECT channel,
+                date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
+                COALESCE(sum(simulation_units_consumed) FILTER (
+                  WHERE queue_status IN ('failed', 'blocked', 'cancelled')
+                ), 0)::int AS simulation_units,
+                COALESCE(sum(provider_quota_units_reserved) FILTER (
+                  WHERE queue_status IN ('failed', 'blocked', 'cancelled')
+                ), 0)::int AS provider_quota_units,
+                COALESCE(sum(provider_units_reserved) FILTER (
+                  WHERE queue_status IN ('failed', 'blocked', 'cancelled')
+                ), 0)::int AS provider_units
+           FROM changed
+          GROUP BY channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date
+       ), quota_updated AS (
+         UPDATE public.communication_quota_counters c
+            SET simulation_units_used = GREATEST(0, c.simulation_units_used - r.simulation_units),
+                provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - r.provider_quota_units),
+                provider_units_reserved = GREATEST(0, c.provider_units_reserved - r.provider_units),
+                updated_at = now()
+           FROM released r
+          WHERE c.tenant_id = app.current_tenant_id()
+            AND c.channel = r.channel
+            AND c.period_start = r.period_start
+          RETURNING c.channel
+       )
+       SELECT count(*)::int AS reconciled_count FROM changed`,
+      [
+        rows.map((row) => row.communication_id),
+        rows.map((row) => row.status),
+        rows.map((row) => row.last_error_code),
+        rows.map((row) => row.delivery_mode),
+      ],
+    );
+    return Number(result.rows[0]?.reconciled_count ?? 0);
+  });
+}
+
 async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: string): Promise<number> {
   const { withTenant, connectRegistryReadyWithRetry } = await import('./db');
   const summaries = await withTenant(tenantId, async (db) => {
@@ -819,9 +917,10 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
     console.info('Communication safety sweep batch started; scanning the next bounded tenant batch.');
 
     const cursor = await lockClient.query(
-      'SELECT last_tenant_id, sweep_has_failures FROM public.platform_communication_relay_state WHERE id = 1',
+      'SELECT last_tenant_id, last_full_sweep_at, sweep_has_failures FROM public.platform_communication_relay_state WHERE id = 1',
     );
     const lastTenantId = cursor.rows[0]?.last_tenant_id ?? null;
+    const sweepSince = cursor.rows[0]?.last_full_sweep_at ? new Date(cursor.rows[0].last_full_sweep_at) : null;
     let tenants = await queryRegistryWithRetry(
       `SELECT td.tenant_id
          FROM app.tenant_databases td
@@ -850,6 +949,18 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       await Promise.all(batch.map(async (row) => {
         const tenantId = String(row.tenant_id);
         tenantsChecked++;
+        try {
+          const reconciled = await reconcileTenantOutboxFromRegistryQueue(tenantId, sweepSince);
+          if (reconciled > 0) {
+            console.info('Communication Outbox status reconciliation updated ' + reconciled + ' row(s) for tenant ' + tenantId + '.');
+          }
+        } catch (error) {
+          failures++;
+          console.error(
+            'Communication Outbox status reconciliation failed for tenant ' + tenantId + ':',
+            error instanceof Error ? error.message : 'unknown error',
+          );
+        }
         try {
           const relayed = await relayTenantCommunicationOutbox(tenantId, 100);
           messagesRelayed += relayed;
