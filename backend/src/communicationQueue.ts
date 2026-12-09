@@ -1190,17 +1190,13 @@ async function simulateCommunicationDispatch(
 
     // Simulation is the only adapter enabled in this phase. No phone/body is
     // decrypted and no provider or network request is made by this worker.
-    const simulated = await db.query(
+    await db.query(
       `UPDATE public.communication_outbox
           SET status = 'simulated_sent', simulated_at = now(), updated_at = now(),
               last_error_code = NULL
-        WHERE id = $1 AND status = 'processing'
-        RETURNING channel, created_at`,
+        WHERE id = $1 AND status = 'processing'`,
       [job.communication_id],
     );
-    if (simulated.rowCount) {
-      // The Outbox trigger records the simulated transition atomically.
-    }
     return 'completed';
   });
 }
