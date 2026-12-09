@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_relay_state (
   last_dispatched_tenant_id uuid,
   last_tenant_id uuid,
   last_full_sweep_at timestamptz,
+  sweep_has_failures boolean NOT NULL DEFAULT false,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -12,7 +13,8 @@ VALUES (1)
 ON CONFLICT (id) DO NOTHING;
 
 ALTER TABLE public.platform_communication_relay_state
-  ADD COLUMN IF NOT EXISTS last_full_sweep_at timestamptz;
+  ADD COLUMN IF NOT EXISTS last_full_sweep_at timestamptz,
+  ADD COLUMN IF NOT EXISTS sweep_has_failures boolean NOT NULL DEFAULT false;
 
 GRANT SELECT, INSERT, UPDATE ON public.platform_communication_relay_state TO app_runtime;
 
