@@ -541,7 +541,7 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
                 simulation_units_consumed
            FROM communication_outbox
           WHERE appointment_id = $1
-            AND status = 'pending_dispatch'
+            AND status IN ('pending_dispatch', 'queued', 'processing')
             AND event_type IN (
               'appointment_confirmation', 'appointment_reminder',
               'appointment_updated', 'appointment_updated_by_business', 'appointment_cancelled'
@@ -554,7 +554,7 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
                 simulation_units_consumed = 0,
                 updated_at = now()
            FROM pending p
-          WHERE o.id = p.id AND o.status = 'pending_dispatch'
+          WHERE o.id = p.id AND o.status IN ('pending_dispatch', 'queued', 'processing')
           RETURNING o.id, p.channel, p.period_start, p.simulation_units_consumed
        ), totals AS (
          SELECT channel, period_start, sum(simulation_units_consumed)::int AS units
