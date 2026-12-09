@@ -684,6 +684,72 @@ export type CommunicationRelayResult = {
   hasMore: boolean;
 };
 
+async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: string): Promise<number> {
+  const { withTenant, connectRegistryReadyWithRetry } = await import('./db');
+  const summaries = await withTenant(tenantId, async (db) => {
+    const result = await db.query(
+      `SELECT period_start, channel, created_count, simulated_count, provider_accepted_count,
+              delivered_count, failed_count, provider_failed_count, blocked_count, cancelled_count,
+              quota_units_consumed, provider_quota_units_reserved, provider_quota_units_consumed,
+              provider_units_reserved, provider_units_billed
+         FROM public.communication_monthly_summaries
+        ORDER BY period_start, channel`,
+    );
+    return result.rows as Array<{
+      period_start: Date; channel: 'sms' | 'whatsapp';
+      created_count: number; simulated_count: number; provider_accepted_count: number;
+      delivered_count: number; failed_count: number; provider_failed_count: number;
+      blocked_count: number; cancelled_count: number; quota_units_consumed: number;
+      provider_quota_units_reserved: number; provider_quota_units_consumed: number;
+      provider_units_reserved: number; provider_units_billed: number;
+    }>;
+  });
+  if (!summaries.length) return 0;
+
+  const registry = await connectRegistryReadyWithRetry();
+  try {
+    await registry.query('BEGIN');
+    for (const summary of summaries) {
+      await registry.query(
+        `INSERT INTO public.platform_communication_monthly_summaries
+           (tenant_id, period_start, channel, created_count, simulated_count,
+            provider_accepted_count, delivered_count, failed_count, provider_failed_count,
+            blocked_count, cancelled_count, quota_units_consumed,
+            provider_quota_units_reserved, provider_quota_units_consumed,
+            provider_units_reserved, provider_units_billed)
+         VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+         ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
+           SET created_count = EXCLUDED.created_count,
+               simulated_count = EXCLUDED.simulated_count,
+               provider_accepted_count = EXCLUDED.provider_accepted_count,
+               delivered_count = EXCLUDED.delivered_count,
+               failed_count = EXCLUDED.failed_count,
+               provider_failed_count = EXCLUDED.provider_failed_count,
+               blocked_count = EXCLUDED.blocked_count,
+               cancelled_count = EXCLUDED.cancelled_count,
+               quota_units_consumed = EXCLUDED.quota_units_consumed,
+               provider_quota_units_reserved = EXCLUDED.provider_quota_units_reserved,
+               provider_quota_units_consumed = EXCLUDED.provider_quota_units_consumed,
+               provider_units_reserved = EXCLUDED.provider_units_reserved,
+               provider_units_billed = EXCLUDED.provider_units_billed,
+               updated_at = now()`,
+        [tenantId, summary.period_start, summary.channel, summary.created_count, summary.simulated_count,
+          summary.provider_accepted_count, summary.delivered_count, summary.failed_count,
+          summary.provider_failed_count, summary.blocked_count, summary.cancelled_count,
+          summary.quota_units_consumed, summary.provider_quota_units_reserved,
+          summary.provider_quota_units_consumed, summary.provider_units_reserved, summary.provider_units_billed],
+      );
+    }
+    await registry.query('COMMIT');
+    return summaries.length;
+  } catch (error) {
+    await registry.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    registry.release();
+  }
+}
+
 export async function runCommunicationRelay(): Promise<CommunicationRelayResult> {
   const { connectRegistryReadyWithRetry, queryRegistryWithRetry } = await import('./db');
   const lockClient = await connectRegistryReadyWithRetry();
@@ -751,6 +817,15 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
         failures++;
         console.error(
           'Communication outbox relay failed for tenant ' + tenantId + ':',
+          error instanceof Error ? error.message : 'unknown error',
+        );
+      }
+      try {
+        await syncTenantCommunicationMonthlySummariesBestEffort(tenantId);
+      } catch (error) {
+        failures++;
+        console.error(
+          'Communication monthly summary reconciliation failed for tenant ' + tenantId + ':',
           error instanceof Error ? error.message : 'unknown error',
         );
       } finally {
