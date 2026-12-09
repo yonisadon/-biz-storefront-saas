@@ -493,7 +493,8 @@ export type PlatformCommunicationSummaryEventType =
   | 'quota_reserved' | 'quota_released'
   | 'provider_reserved' | 'provider_released' | 'provider_billed'
   | 'queue_pending' | 'queue_processing' | 'queue_completed'
-  | 'queue_failed' | 'queue_blocked' | 'queue_cancelled';
+  | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_requeued'
+  | 'simulation_quota_consumed' | 'simulation_quota_released';
 
 export async function recordPlatformCommunicationSummaryEvent(input: {
   tenantId: string;
@@ -562,6 +563,9 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
       queue_failed: { counter: 'queue_failed_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
       queue_blocked: { counter: 'blocked_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
       queue_cancelled: { counter: 'cancelled_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
+      queue_requeued: { counter: 'queue_pending_count', secondaryCounter: 'queue_failed_count', secondaryDirection: -1 },
+      simulation_quota_consumed: { counter: 'quota_units_consumed' },
+      simulation_quota_released: { counter: 'quota_units_consumed', direction: -1 },
     };
     const delta = deltas[input.eventType];
     const direction = delta.direction ?? 1;
