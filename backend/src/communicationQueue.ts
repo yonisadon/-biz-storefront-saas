@@ -829,9 +829,9 @@ async function markTenantCommunicationFailedBestEffort(
 
 async function simulateCommunicationDispatch(
   job: CommunicationDispatchJob,
-): Promise<'completed' | 'blocked' | 'missing' | 'cancelled'> {
+): Promise<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled'> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
-  return withTenant<'completed' | 'blocked' | 'missing' | 'cancelled'>(job.tenant_id, async (db) => {
+  return withTenant<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled'>(job.tenant_id, async (db) => {
     const message = (await db.query(
       `SELECT id, status, delivery_mode, channel, event_type
          FROM public.communication_outbox
@@ -844,6 +844,8 @@ async function simulateCommunicationDispatch(
     if (!message) return 'missing';
     if (message.status === 'simulated_sent') return 'completed';
     if (message.status === 'cancelled') return 'cancelled';
+    if (message.status === 'failed' || message.status === 'expired' || message.status === 'unknown') return 'failed';
+    if (message.status === 'blocked') return 'blocked';
     if (message.status !== 'processing') {
       await db.query(
         `UPDATE public.communication_outbox
@@ -960,6 +962,9 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
       } else if (outcome === 'blocked') {
         await blockCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'communication_blocked');
         result.blocked++;
+      } else if (outcome === 'failed') {
+        await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'tenant_outbox_message_already_failed');
+        result.failed++;
       } else {
         await failCommunicationDispatchJob(
           job.id,
