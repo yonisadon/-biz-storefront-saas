@@ -665,7 +665,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
       const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
       const result = await registry.query(
-        `SELECT channel, created_count, simulated_count, provider_accepted_count,
+        `SELECT channel, created_count, unknown_count, simulated_count, provider_accepted_count,
                 delivered_count, failed_count, provider_failed_count, blocked_count, cancelled_count,
                 retry_attempt_count, quota_units_consumed, provider_units_reserved, provider_units_billed,
                 provider_quota_units_reserved, provider_quota_units_consumed, queue_pending_count, queue_processing_count,
@@ -679,6 +679,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const channels = result.rows.map((row) => ({
         channel: row.channel,
         created_count: Number(row.created_count ?? 0),
+        unknown_count: Number(row.unknown_count ?? 0),
         failed_count: Number(row.failed_count ?? 0),
         cancelled_count: Number(row.cancelled_count ?? 0),
         simulated_count: Number(row.simulated_count ?? 0),
