@@ -224,6 +224,18 @@ export function startCommunicationRunner(
           typeof (payload as { result: unknown }).result === 'object' &&
           ((payload as { result: { hasMore?: unknown } }).result.hasMore === true),
         );
+        const sweepComplete = (payload: unknown): boolean => Boolean(
+          payload && typeof payload === 'object' &&
+          (payload as { result?: unknown }).result &&
+          typeof (payload as { result: unknown }).result === 'object' &&
+          ((payload as { result: { sweepComplete?: unknown } }).result.sweepComplete === true),
+        );
+        const sweepSkipped = (payload: unknown): boolean => Boolean(
+          payload && typeof payload === 'object' &&
+          (payload as { result?: unknown }).result &&
+          typeof (payload as { result: unknown }).result === 'object' &&
+          ((payload as { result: { skipped?: unknown } }).result.skipped === true),
+        );
         while (hasMore(result.payload) && batches < 100) {
           batches++;
           logger.info('Communication safety sweep continuing with bounded batch ' + batches + '.');
@@ -236,8 +248,12 @@ export function startCommunicationRunner(
         }
         if (hasMore(result.payload)) {
           logger.warn('Communication safety sweep reached its 100-batch guard; the remaining tenants will be picked up on the next scheduled run.');
+        } else if (sweepComplete(result.payload)) {
+          logger.info('Communication safety sweep completed a full tenant rotation after ' + batches + ' bounded batch(es).');
+        } else if (sweepSkipped(result.payload)) {
+          logger.info('Communication safety sweep was skipped because another process holds the Registry sweep lock.');
         } else {
-          logger.info('Communication safety sweep finished after ' + batches + ' bounded batch(es).');
+          logger.warn('Communication safety sweep reached the end of this rotation with tenant failures; cursor reset and the next scheduled run will retry the full tenant list.');
         }
       }
       if (result.ok) {
