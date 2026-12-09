@@ -47,7 +47,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     );
     const aggregate = await withTenant(req.tenantId, async (db) => {
       return (await db.query(
-        `SELECT created_count, simulated_count, pending_count, blocked_count, failed_count,
+        `SELECT created_count, unknown_count, simulated_count, pending_count, blocked_count, failed_count,
                 provider_failed_count, provider_accepted_count, delivered_count, cancelled_count,
                 quota_units_consumed, provider_quota_units_reserved, provider_quota_units_consumed,
                 provider_units_reserved, provider_units_billed
@@ -71,6 +71,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       created_count: Number(aggregate?.created_count ?? 0),
       simulated_count: Number(aggregate?.simulated_count ?? 0),
       pending_count: Number(aggregate?.pending_count ?? 0),
+      unknown_count: Number(aggregate?.unknown_count ?? 0),
       blocked_count: Number(aggregate?.blocked_count ?? 0),
       failed_count: Number(aggregate?.failed_count ?? 0),
       provider_failed_count: Number(aggregate?.provider_failed_count ?? 0),
