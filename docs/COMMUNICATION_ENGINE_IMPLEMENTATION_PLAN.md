@@ -351,9 +351,9 @@ BTime משתמש במנוע תקשורת אחד, שאינו תלוי בערוץ,
 
 ## 13. Supersession של הודעות תור — 2026-12-08
 
-- בכל עדכון/ביטול/מחיקה של appointment, וכן בעדכון/ביטול עצמי של לקוח דרך קישור ניהול, מסמנים `cancelled` רק הודעות תור שעדיין `pending_dispatch` באותו Tenant Outbox ובאותו appointment.
+- בכל עדכון/ביטול/מחיקה של appointment, וכן בעדכון/ביטול עצמי של לקוח דרך קישור ניהול, מסמנים `cancelled` הודעות תור באותו Tenant Outbox ובאותו appointment כל עוד הן עדיין `pending_dispatch`, `queued` או `processing`.
 - ההודעות שנכללות: confirmation, reminder, update, update_by_business, cancellation. אירוע חדש יותר מחליף הודעות קודמות שטרם עובדו; אין לנסות לבטל הודעה שכבר סומנה `simulated_sent` או נמסרה בעתיד אצל ספק.
-- `simulation_units_consumed` של הרשומות שבוטלו מתאפס, והמונה `communication_quota_counters.simulation_units_used` מופחת לפי ערוץ וחודש UTC באותה טרנזקציה. תנאי ה-`status='pending_dispatch'` מבטיח שחרור יחידות פעם אחת בלבד.
+- `simulation_units_consumed` של הרשומות שבוטלו מתאפס, והמונה `communication_quota_counters.simulation_units_used` מופחת לפי ערוץ וחודש UTC באותה טרנזקציה. תנאי הסטטוס והרשומה הנעולה מבטיחים שחרור יחידות פעם אחת בלבד.
 - אחרי Commit מבטלים best-effort את ההפניות המתאימות בתור המרכזי. אם Worker כבר תבע רשומה במקביל, הוא בודק שוב את סטטוס Tenant Outbox ומסמן גם את הרשומה המרכזית `cancelled` במקום לסווג אותה ככשל רגיל. לכן גם כשל בעדכון התור המרכזי אינו מאפשר סימולציה של הודעה שבוטלה.
 - מיגרציית `tenant-038-appointment-outbox-supersession-index.sql` מוסיפה אינדקס חלקי `(appointment_id, created_at)` רק לרשומות `pending_dispatch`, כדי שהפעולה תהיה ממוקדת ולא תסרוק את כל ה-Outbox.
 
@@ -459,3 +459,19 @@ BTime משתמש במנוע תקשורת אחד, שאינו תלוי בערוץ,
 - GET /businesses/:id/communication-usage ו-GET /sms/usage קוראים מטבלאות סיכום. מקור המכסה/הרשאות עדיין נבדק בנפרד.
 - נוספה פונקציית רישום תשובת ספק עם סטטוס מנורמל, קוד תשובה, מזהה ספק, מקור/זמן תשובה, מטא-דאטה allowlist ועדכון מכסות. אין עדיין ספק מחובר או endpoint webhook פעיל; אין לטעון שהודעות אמיתיות נשלחות.
 - כל השינויים נמצאים בענף העבודה בלבד. אין מיגרציה שהופעלה בייצור, אין שינוי Railway ואין פריסה.
+### 16.1 מעברי סטטוס מסונכרנים
+
+| אירוע | Tenant Outbox | Registry Dispatch Queue |
+|---|---|---|
+| יצירת הודעה | pending_dispatch | עדיין לא קיימת |
+| Relay הצליח | queued | pending |
+| Worker תבע עבודה | processing | processing |
+| סימולציה הצליחה | simulated_sent | completed |
+| חסימה עסקית/ערוץ | blocked | blocked |
+| כשל טכני סופי | failed | failed |
+| ביטול/החלפה לפני שליחה | cancelled | cancelled |
+| תקלה זמנית שניתנת ל-Retry אוטומטי | queued | pending עם available_at עתידי |
+
+- Outbox הוא מקור האמת לפרטי ההודעה ולמצבה העסקי. התור המרכזי הוא מקור האמת לניתוב, Lease וניסיונות עיבוד; שני הצדדים נשמרים באותו מצב סופי ככל שניתן.
+- בעת כשל טכני סופי, שחרור יחידות הסימולציה ועדכון Outbox ל-failed נעשים באותה טרנזקציית Tenant. אם מסד Tenant אינו זמין, נשמרת שגיאה מרכזית ונדרשת התאמה חוזרת.
+- אירוע חדש לאותו תור מבטל הודעות קודמות שעדיין pending_dispatch/queued/processing. הודעה שכבר simulated_sent או התקבלה אצל ספק אינה ניתנת לביטול בדיעבד.
