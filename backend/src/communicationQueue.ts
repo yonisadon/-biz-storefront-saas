@@ -526,7 +526,7 @@ export type PlatformCommunicationSummaryEventType =
   | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_cancelled_pending' | 'queue_requeued' | 'queue_retry_pending'
   | 'simulation_quota_consumed' | 'simulation_quota_released';
 
-export async function recordPlatformCommunicationSummaryEvent(input: {
+export type PlatformCommunicationSummaryEventInput = {
   tenantId: string;
   eventKey: string;
   periodStart: string;
@@ -535,7 +535,12 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
   units?: number;
   attemptCount?: number;
   errorCode?: string | null;
-}): Promise<boolean> {
+};
+
+export async function recordPlatformCommunicationSummaryEventWithClient(
+  client: pg.PoolClient,
+  input: PlatformCommunicationSummaryEventInput,
+): Promise<boolean> {
   if (!input.eventKey.trim() || input.eventKey.length > 256) throw new Error('communication_summary_event_key_invalid');
   const countEvents = new Set<PlatformCommunicationSummaryEventType>([
     'created', 'simulated', 'delivered', 'failed', 'provider_failed', 'provider_unknown', 'provider_unknown_resolved', 'blocked', 'cancelled',
@@ -545,8 +550,6 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
   const units = input.units ?? (countEvents.has(input.eventType) ? 1 : 0);
   if (!Number.isInteger(units) || units < 0) throw new Error('communication_summary_event_units_invalid');
 
-  const { connectRegistryReadyWithRetry } = await import('./db');
-  const client = await connectRegistryReadyWithRetry();
   try {
     await client.query('BEGIN');
     const inserted = await client.query(
@@ -654,6 +657,16 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
+  }
+}
+
+export async function recordPlatformCommunicationSummaryEvent(
+  input: PlatformCommunicationSummaryEventInput,
+): Promise<boolean> {
+  const { connectRegistryReadyWithRetry } = await import('./db');
+  const client = await connectRegistryReadyWithRetry();
+  try {
+    return await recordPlatformCommunicationSummaryEventWithClient(client, input);
   } finally {
     client.release();
   }
