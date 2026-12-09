@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_monthly_summaries (
   period_start date NOT NULL CHECK (extract(day FROM period_start) = 1),
   channel text NOT NULL CHECK (channel IN ('sms', 'whatsapp')),
   created_count integer NOT NULL DEFAULT 0 CHECK (created_count >= 0),
+  unknown_count integer NOT NULL DEFAULT 0 CHECK (unknown_count >= 0),
   simulated_count integer NOT NULL DEFAULT 0 CHECK (simulated_count >= 0),
   provider_accepted_count integer NOT NULL DEFAULT 0 CHECK (provider_accepted_count >= 0),
   delivered_count integer NOT NULL DEFAULT 0 CHECK (delivered_count >= 0),
@@ -61,6 +62,9 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_monthly_summaries (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, period_start, channel)
 );
+
+ALTER TABLE public.platform_communication_monthly_summaries
+  ADD COLUMN IF NOT EXISTS unknown_count integer NOT NULL DEFAULT 0 CHECK (unknown_count >= 0);
 
 -- Backfill central dispatch history into the durable admin read model.
 -- Rows without a central dispatch reference are intentionally not fabricated here.
