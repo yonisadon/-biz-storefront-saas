@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 const RELAY_LOCK_NAMESPACE = 74123;
 const RELAY_LOCK_KEY = 93004;
 const TENANTS_PER_TICK = 50;
+const RELAY_SWEEP_TENANT_CONCURRENCY = 10;
 const MESSAGES_PER_TENANT_PER_TICK = 25;
 const RELAY_WAKEUP_BATCH_SIZE = 50;
 const RELAY_WAKEUP_CONCURRENCY = 10;
@@ -834,40 +835,50 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       );
     }
 
-    for (const row of tenants.rows) {
-      const tenantId = String(row.tenant_id);
-      tenantsChecked++;
-      try {
-        const relayed = await relayTenantCommunicationOutbox(tenantId, 100);
-        messagesRelayed += relayed;
-        if (relayed >= 100) {
-          await enqueueCommunicationRelayWakeup(tenantId);
+    for (let offset = 0; offset < tenants.rows.length; offset += RELAY_SWEEP_TENANT_CONCURRENCY) {
+      const batch = tenants.rows.slice(offset, offset + RELAY_SWEEP_TENANT_CONCURRENCY);
+      await Promise.all(batch.map(async (row) => {
+        const tenantId = String(row.tenant_id);
+        tenantsChecked++;
+        try {
+          const relayed = await relayTenantCommunicationOutbox(tenantId, 100);
+          messagesRelayed += relayed;
+          if (relayed >= 100) {
+            await enqueueCommunicationRelayWakeup(tenantId);
+          }
+        } catch (error) {
+          failures++;
+          console.error(
+            'Communication outbox relay failed for tenant ' + tenantId + ':',
+            error instanceof Error ? error.message : 'unknown error',
+          );
         }
-      } catch (error) {
-        failures++;
-        console.error(
-          'Communication outbox relay failed for tenant ' + tenantId + ':',
-          error instanceof Error ? error.message : 'unknown error',
-        );
-      }
-      try {
-        await syncTenantCommunicationMonthlySummariesBestEffort(tenantId);
-      } catch (error) {
-        failures++;
-        console.error(
-          'Communication monthly summary reconciliation failed for tenant ' + tenantId + ':',
-          error instanceof Error ? error.message : 'unknown error',
-        );
-      } finally {
-        // Advance even when one tenant is unavailable so it cannot starve all
-        // other tenants. The next full rotation will retry it.
-        await lockClient.query(
-          `UPDATE public.platform_communication_relay_state
-              SET last_tenant_id = $1, updated_at = now()
-            WHERE id = 1`,
-          [tenantId],
-        );
-      }
+        try {
+          await syncTenantCommunicationMonthlySummariesBestEffort(tenantId);
+        } catch (error) {
+          failures++;
+          console.error(
+            'Communication monthly summary reconciliation failed for tenant ' + tenantId + ':',
+            error instanceof Error ? error.message : 'unknown error',
+          );
+        }
+      }));
+
+      // Save the cursor only after the whole chunk was attempted. If the
+      // process stops mid-chunk, the previous cursor causes a safe idempotent
+      // re-scan of this chunk on the next run.
+      const lastTenantIdInBatch = String(batch[batch.length - 1].tenant_id);
+      await lockClient.query(
+        `UPDATE public.platform_communication_relay_state
+            SET last_tenant_id = $1, updated_at = now()
+          WHERE id = 1`,
+        [lastTenantIdInBatch],
+      );
+      console.info(
+        'Communication safety sweep processed tenant batch of ' + batch.length +
+        '; checked=' + tenantsChecked + '; relayed=' + messagesRelayed +
+        '; failures=' + failures + '.',
+      );
     }
 
     if (messagesRelayed > 0) {
