@@ -193,7 +193,7 @@ test('central summary event ledger does not apply a duplicate event twice', asyn
     tenantId: 'tenant-a', eventKey: 'message-a:created', periodStart: '2026-12-01',
     channel: 'sms', eventType: 'created',
   }), false);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.equal(calls[0].sql, 'BEGIN');
   assert.match(calls[1].sql, /INSERT INTO public.platform_communication_summary_events/);
   assert.equal(calls.at(-1)?.sql, 'COMMIT');
