@@ -47,3 +47,9 @@ Status: in progress on `feature/btime-full-site-redesign`.
 ## Preview environment note
 
 The Vercel Preview deployment currently has no `API_URL` configured. The BTime public landing page loads, but tenant storefront routes return `API_URL_NOT_CONFIGURED`. Do not point Preview at the Production API without explicit approval; customer-flow review requires an isolated test API or a user-approved safe test arrangement.
+
+## Public homepage brand-color adjustment
+
+- Replaced the overly bright royal-blue accent with a deeper navy-blue identity (`#17365d`) across the BTime marketing header, primary actions, links and hero accents.
+- Added a more visible cool-blue hero background gradient so the refreshed color system is immediately apparent on desktop and mobile.
+- This is a presentation-only adjustment; copy, navigation destinations and CTA behavior are unchanged.

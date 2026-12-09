@@ -175,3 +175,51 @@
   .bm-button, .bm-gallery-grid img { transition: none; }
   .bm-button:hover, .bm-gallery-grid figure:hover img { transform: none; }
 }
+
+
+/* Stronger BTime identity: deep navy instead of the previous bright royal blue. */
+.btime-marketing {
+  --blue: #17365d;
+  --ink: #14243a;
+  --muted: #596b82;
+}
+.btime-marketing .bm-brand-mark,
+.btime-marketing .bm-button {
+  background: #17365d;
+}
+.btime-marketing .bm-button:hover {
+  background: #102947;
+}
+.btime-marketing .bm-nav a:hover,
+.btime-marketing .bm-login:hover,
+.btime-marketing .bm-contact-legal:hover,
+.btime-marketing .bm-text-link,
+.btime-marketing .bm-contact-link {
+  color: #17365d;
+}
+.btime-marketing .bm-announcement {
+  color: #263d5a;
+  background: #edf3fa;
+}
+.btime-marketing .bm-announcement-controls button {
+  color: #17365d;
+  border-color: #d1deec;
+}
+.btime-marketing .bm-hero {
+  background:
+    radial-gradient(ellipse at 78% 48%, rgb(208 222 239 / 72%), transparent 38%),
+    linear-gradient(120deg, #f5f8fc 0%, #edf3f9 54%, #f8fafc 100%);
+}
+.btime-marketing .bm-eyebrow { color: #244d78; }
+.btime-marketing .bm-quick-points i { background: #7894b4; }
+.btime-marketing .bm-hero-placeholder span { color: #244d78; }
+.btime-marketing .bm-demo .bm-eyebrow { color: #c5d8ec; }
+.btime-marketing .bm-contact-link:hover,
+.btime-marketing .bm-login:hover { border-color: #aabed4; }
+@media (max-width: 760px) {
+  .btime-marketing .bm-hero {
+    background:
+      radial-gradient(ellipse at 50% 20%, rgb(208 222 239 / 72%), transparent 48%),
+      linear-gradient(180deg, #f2f6fb, #f9fbfd);
+  }
+}
