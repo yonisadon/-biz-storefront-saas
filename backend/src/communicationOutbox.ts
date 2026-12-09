@@ -270,6 +270,7 @@ export async function recordCommunicationProviderResponse(input: {
         channel: row.channel,
         quotaUnits: Number(row.provider_quota_units_consumed || row.provider_quota_units_reserved || row.quota_units),
         billedUnits: Number(row.provider_billed_units),
+        providerStatus: row.provider_status,
         ignoredOlderResponse: true,
       };
     }
@@ -288,28 +289,28 @@ export async function recordCommunicationProviderResponse(input: {
 
     if (billedDelta < 0) throw new Error('communication_provider_billed_units_cannot_decrease');
 
-    if ((isAccepted || isProviderFailure) && !wasAccepted && reservedQuota > 0) {
+    if ((isAccepted || isProviderFailure) && !wasAccepted) {
       await db.query(
         `UPDATE public.communication_quota_counters
             SET provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $4),
                 provider_quota_units_used = provider_quota_units_used + $5,
                 provider_units_reserved = GREATEST(0, provider_units_reserved - $6),
-                provider_units_billed = provider_units_billed + $7,
+                provider_units_billed = provider_units_billed + $6,
                 updated_at = now()
           WHERE tenant_id = app.current_tenant_id()
             AND channel = $1
             AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
-        [row.channel, row.created_at, input.communicationId, reservedQuota,
+        [row.channel, row.created_at, reservedQuota,
           isAccepted ? quotaUnits : 0, reservedProvider, billedDelta],
       );
     } else if (billedDelta > 0) {
       await db.query(
         `UPDATE public.communication_quota_counters
-            SET provider_units_billed = provider_units_billed + $4, updated_at = now()
+            SET provider_units_billed = provider_units_billed + $3, updated_at = now()
           WHERE tenant_id = app.current_tenant_id()
             AND channel = $1
             AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
-        [row.channel, row.created_at, input.communicationId, billedDelta],
+        [row.channel, row.created_at, billedDelta],
       );
     }
 
@@ -359,7 +360,8 @@ export async function recordCommunicationProviderResponse(input: {
   if (!result) return false;
 
   const { recordPlatformCommunicationSummaryEvent } = await import('./communicationQueue');
-  if (['accepted', 'sent', 'delivered'].includes(input.providerStatus)) {
+  const effectiveProviderStatus = result.providerStatus ?? input.providerStatus;
+  if (['accepted', 'sent', 'delivered'].includes(effectiveProviderStatus)) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_accepted',
@@ -369,7 +371,7 @@ export async function recordCommunicationProviderResponse(input: {
       units: result.quotaUnits,
     });
   }
-  if (input.providerStatus === 'delivered') {
+  if (effectiveProviderStatus === 'delivered') {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':delivered',
@@ -378,7 +380,7 @@ export async function recordCommunicationProviderResponse(input: {
       eventType: 'delivered',
     });
   }
-  if (input.providerStatus === 'failed' || input.providerStatus === 'rejected') {
+  if (!result.ignoredOlderResponse && (input.providerStatus === 'failed' || input.providerStatus === 'rejected')) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_failed:' + input.eventId,
@@ -387,7 +389,7 @@ export async function recordCommunicationProviderResponse(input: {
       eventType: 'failed',
     });
   }
-  if (billedUnits > 0) {
+  if (!result.ignoredOlderResponse && billedUnits > 0) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_billed:' + input.eventId,
