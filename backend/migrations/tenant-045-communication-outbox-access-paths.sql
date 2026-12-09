@@ -16,3 +16,22 @@ COMMENT ON INDEX public.idx_communication_outbox_relay_pending IS
   'Bounded Relay scan for messages that have not yet been inserted into the central Registry queue.';
 COMMENT ON INDEX public.idx_communication_outbox_pending_appointment IS
   'Appointment-scoped supersession lookup for all in-flight Outbox states; excludes terminal message history.';
+
+-- Provider event deduplication rows are subordinate to their Outbox message.
+-- Retiring a terminal message must not leave orphaned provider event metadata.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+      FROM pg_constraint
+     WHERE conname = 'communication_provider_event_ledger_communication_fk'
+       AND conrelid = 'public.communication_provider_event_ledger'::regclass
+  ) THEN
+    ALTER TABLE public.communication_provider_event_ledger
+      ADD CONSTRAINT communication_provider_event_ledger_communication_fk
+      FOREIGN KEY (communication_id)
+      REFERENCES public.communication_outbox(id)
+      ON DELETE CASCADE;
+  END IF;
+END
+$$;
