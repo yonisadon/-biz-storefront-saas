@@ -182,6 +182,10 @@ test('appointment supersession cancels only pending messages and releases their 
   assert.match(calls[1].sql, /SET status = 'cancelled'/);
   assert.match(calls[1].sql, /simulation_units_consumed = 0/);
   assert.match(calls[1].sql, /simulation_units_used = GREATEST\(0, c\.simulation_units_used - totals\.units\)/);
+  assert.match(calls[1].sql, /provider_quota_units_reserved = GREATEST\(0, c\.provider_quota_units_reserved - totals\.provider_quota_units\)/);
+  assert.match(calls[1].sql, /provider_units_reserved = GREATEST\(0, c\.provider_units_reserved - totals\.provider_units\)/);
+  assert.match(calls[1].sql, /provider_quota_units_reserved = 0/);
+  assert.match(calls[1].sql, /provider_units_reserved = 0/);
   assert.match(calls[1].sql, /appointment_id = \$1/);
   assert.deepEqual(calls[1].values, ['appointment-a']);
   assert.equal(calls[2].sql, 'RELEASE SAVEPOINT btime_supersede_appointment_messages');
