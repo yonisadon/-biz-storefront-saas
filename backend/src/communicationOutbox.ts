@@ -148,6 +148,20 @@ export async function writeSimulationCommunication(
       WHERE id = $2`,
     [units, outboxId],
   );
+  await db.query(
+    `INSERT INTO public.communication_monthly_summaries
+       (tenant_id, period_start, channel, created_count, quota_units_consumed)
+     VALUES (
+       app.current_tenant_id(),
+       date_trunc('month', now() AT TIME ZONE 'UTC')::date,
+       $1, 1, $2
+     )
+     ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
+       SET created_count = public.communication_monthly_summaries.created_count + 1,
+           quota_units_consumed = public.communication_monthly_summaries.quota_units_consumed + EXCLUDED.quota_units_consumed,
+           updated_at = now()`,
+    [input.channel, units],
+  );
   return true;
 }
 
