@@ -951,20 +951,12 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
           SET queue_pending_count = q.pending_count,
               queue_processing_count = q.processing_count,
               queue_failed_count = q.failed_count,
-              queue_completed_count = q.completed_count,
-              max_failed_attempts = q.max_failed_attempts,
-              failed_error_codes = q.failed_error_codes,
               updated_at = now()
          FROM (
            SELECT s2.tenant_id, s2.period_start, s2.channel,
                   count(q.id) FILTER (WHERE q.status = 'pending')::int AS pending_count,
                   count(q.id) FILTER (WHERE q.status = 'processing')::int AS processing_count,
-                  count(q.id) FILTER (WHERE q.status = 'failed')::int AS failed_count,
-                  count(q.id) FILTER (WHERE q.status = 'completed')::int AS completed_count,
-                  COALESCE(max(q.attempt_count) FILTER (WHERE q.status = 'failed'), 0)::int AS max_failed_attempts,
-                  COALESCE(array_agg(DISTINCT q.last_error_code) FILTER (
-                    WHERE q.status = 'failed' AND q.last_error_code IS NOT NULL
-                  ), '{}'::text[]) AS failed_error_codes
+                  count(q.id) FILTER (WHERE q.status = 'failed')::int AS failed_count
              FROM public.platform_communication_monthly_summaries s2
              LEFT JOIN public.platform_communication_dispatch_queue q
                ON q.tenant_id = s2.tenant_id
