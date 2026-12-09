@@ -208,6 +208,7 @@ export async function reserveCommunicationProviderQuota(
   const updated = await db.query(
     `UPDATE public.communication_outbox
         SET provider_quota_units_reserved = $2,
+            provider_quota_units_reserved_total = $2,
             provider_units_reserved = $3,
             provider_units_reserved_total = $3,
             updated_at = now()
@@ -633,7 +634,7 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
     const cancelled = await db.query(
       `WITH pending AS (
          SELECT id, channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
-                simulation_units_consumed
+                simulation_units_consumed, provider_quota_units_reserved, provider_units_reserved
            FROM communication_outbox
           WHERE appointment_id = $1
             AND status IN ('pending_dispatch', 'queued', 'processing')
@@ -647,18 +648,25 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
             SET status = 'cancelled',
                 last_error_code = 'superseded_by_newer_appointment_event',
                 simulation_units_consumed = 0,
+                provider_quota_units_reserved = 0,
+                provider_units_reserved = 0,
                 updated_at = now()
            FROM pending p
           WHERE o.id = p.id AND o.status IN ('pending_dispatch', 'queued', 'processing')
-          RETURNING o.id, p.channel, p.period_start, p.simulation_units_consumed
+          RETURNING o.id, p.channel, p.period_start, p.simulation_units_consumed,
+                    p.provider_quota_units_reserved, p.provider_units_reserved
        ), totals AS (
          SELECT channel, period_start, sum(simulation_units_consumed)::int AS units,
+                sum(provider_quota_units_reserved)::int AS provider_quota_units,
+                sum(provider_units_reserved)::int AS provider_units,
                 count(*)::int AS cancelled_count
            FROM cancelled
           GROUP BY channel, period_start
        ), adjusted AS (
          UPDATE communication_quota_counters c
             SET simulation_units_used = GREATEST(0, c.simulation_units_used - totals.units),
+                provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - totals.provider_quota_units),
+                provider_units_reserved = GREATEST(0, c.provider_units_reserved - totals.provider_units),
                 updated_at = now()
            FROM totals
           WHERE c.tenant_id = app.current_tenant_id()
