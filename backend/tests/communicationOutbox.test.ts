@@ -51,7 +51,7 @@ test('simulation encrypts SMS data, records pending dispatch and reserves exact 
   const { db, calls } = fakeDb();
   const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput(), 10);
   assert.equal(saved, true);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
   assert.match(calls[0].sql, /customer_communication_preferences/);
   assert.match(calls[1].sql, /'pending_dispatch'/);
   assert.match(calls[1].sql, /'simulation'/);
@@ -66,6 +66,9 @@ test('simulation encrypts SMS data, records pending dispatch and reserves exact 
   assert.deepEqual(calls[2].values, ['sms', 1, 10]);
   assert.match(calls[3].sql, /SET simulation_units_consumed = \$1/);
   assert.equal(calls[3].values[0], 1);
+  assert.match(calls[4].sql, /communication_monthly_summaries/);
+  assert.match(calls[4].sql, /created_count/);
+  assert.deepEqual(calls[4].values, ['sms', 1]);
   assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', calls[1].values[4] as string), '+972501234567');
   assert.equal(decryptCommunicationPii('tenant-a', 'message_text', calls[1].values[5] as string), 'תור 02/12 16:00');
   assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[1].values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
