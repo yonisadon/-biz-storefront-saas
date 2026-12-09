@@ -317,6 +317,8 @@ export type CommunicationDispatchJob = {
   updated_at: Date;
   previous_status: 'pending' | 'processing';
   released_simulation_units?: number;
+  released_provider_quota_units?: number;
+  released_provider_units?: number;
 };
 
 /**
@@ -1310,43 +1312,60 @@ export function communicationRetryDelaySeconds(attemptCount: number): number {
   return Math.min(300 * (2 ** Math.max(0, attemptCount - 1)), 900);
 }
 
-async function blockPendingSimulationMessage(
+async function blockPendingCommunicationMessage(
   db: pg.PoolClient,
   communicationId: string,
   errorCode: string,
-): Promise<number> {
+): Promise<{ simulationUnits: number; providerQuotaUnits: number; providerUnits: number }> {
   const blocked = await db.query(
     `WITH pending AS (
-       SELECT id, channel, created_at, simulation_units_consumed
+       SELECT id, channel, created_at, simulation_units_consumed,
+              provider_quota_units_reserved, provider_units_reserved
          FROM public.communication_outbox
         WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing')
         FOR UPDATE
      ), updated AS (
        UPDATE public.communication_outbox o
           SET status = 'blocked', last_error_code = $2,
-              simulation_units_consumed = 0, updated_at = now()
+              simulation_units_consumed = 0,
+              provider_quota_units_reserved = 0,
+              provider_units_reserved = 0,
+              updated_at = now()
          FROM pending p
         WHERE o.id = p.id
-        RETURNING p.channel, p.created_at, p.simulation_units_consumed AS released_units
+        RETURNING p.channel, p.created_at,
+                  p.simulation_units_consumed AS released_simulation_units,
+                  p.provider_quota_units_reserved AS released_provider_quota_units,
+                  p.provider_units_reserved AS released_provider_units
      )
-     SELECT channel, created_at, released_units FROM updated`,
+     SELECT channel, created_at, released_simulation_units,
+            released_provider_quota_units, released_provider_units
+       FROM updated`,
     [communicationId, errorCode],
   );
-  const row = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; released_units: number; created_at: Date } | undefined;
-  if (!row) return 0;
-  const units = Math.max(0, Number(row.released_units ?? 0));
-  if (units > 0) {
+  const row = blocked.rows[0] as {
+    channel: 'sms' | 'whatsapp'; created_at: Date;
+    released_simulation_units: number; released_provider_quota_units: number;
+    released_provider_units: number;
+  } | undefined;
+  if (!row) return { simulationUnits: 0, providerQuotaUnits: 0, providerUnits: 0 };
+  const simulationUnits = Math.max(0, Number(row.released_simulation_units ?? 0));
+  const providerQuotaUnits = Math.max(0, Number(row.released_provider_quota_units ?? 0));
+  const providerUnits = Math.max(0, Number(row.released_provider_units ?? 0));
+  if (simulationUnits > 0 || providerQuotaUnits > 0 || providerUnits > 0) {
     await db.query(
       `UPDATE public.communication_quota_counters
           SET simulation_units_used = GREATEST(0, simulation_units_used - $3),
+              provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $4),
+              provider_units_reserved = GREATEST(0, provider_units_reserved - $5),
               updated_at = now()
         WHERE tenant_id = app.current_tenant_id()
           AND channel = $1
           AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
-      [row.channel, row.created_at, units],
+      [row.channel, row.created_at, simulationUnits, providerQuotaUnits, providerUnits],
     );
   }
-  return units;
+  return { simulationUnits, providerQuotaUnits, providerUnits };
 }
 
 async function markTenantCommunicationFailedBestEffort(
@@ -1436,13 +1455,19 @@ async function simulateCommunicationDispatch(
       [job.tenant_id, job.channel],
     );
     if (entitlement.rows[0]?.entitled !== true || entitlement.rows[0]?.subscription_accessible !== true) {
-      job.released_simulation_units = await blockPendingSimulationMessage(db, job.communication_id, 'channel_not_entitled');
+      const released = await blockPendingCommunicationMessage(db, job.communication_id, 'channel_not_entitled');
+      job.released_simulation_units = released.simulationUnits;
+      job.released_provider_quota_units = released.providerQuotaUnits;
+      job.released_provider_units = released.providerUnits;
       return 'blocked';
     }
 
     if (!['pending_dispatch', 'queued', 'processing'].includes(message.status) || message.delivery_mode !== 'simulation' ||
         message.channel !== job.channel || message.event_type !== job.event_type) {
-      job.released_simulation_units = await blockPendingSimulationMessage(db, job.communication_id, 'unsupported_dispatch_state');
+      const released = await blockPendingCommunicationMessage(db, job.communication_id, 'unsupported_dispatch_state');
+      job.released_simulation_units = released.simulationUnits;
+      job.released_provider_quota_units = released.providerQuotaUnits;
+      job.released_provider_units = released.providerUnits;
       return 'blocked';
     }
 
@@ -1457,7 +1482,10 @@ async function simulateCommunicationDispatch(
     );
     const selected = preference.rows[0];
     if (!selected || selected.enabled !== true || selected.channel !== message.channel) {
-      job.released_simulation_units = await blockPendingSimulationMessage(db, job.communication_id, 'seller_channel_preference_changed');
+      const released = await blockPendingCommunicationMessage(db, job.communication_id, 'seller_channel_preference_changed');
+      job.released_simulation_units = released.simulationUnits;
+      job.released_provider_quota_units = released.providerQuotaUnits;
+      job.released_provider_units = released.providerUnits;
       return 'blocked';
     }
 
@@ -1545,6 +1573,16 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         if (Number(job.released_simulation_units) > 0) {
           await recordCommunicationJobSummaryBestEffort(
             job, 'simulation_quota_released', 'simulation-quota-released', Number(job.released_simulation_units),
+          );
+        }
+        if (Number(job.released_provider_quota_units) > 0) {
+          await recordCommunicationJobSummaryBestEffort(
+            job, 'quota_released', 'provider-quota-released', Number(job.released_provider_quota_units),
+          );
+        }
+        if (Number(job.released_provider_units) > 0) {
+          await recordCommunicationJobSummaryBestEffort(
+            job, 'provider_released', 'supplier-units-released', Number(job.released_provider_units),
           );
         }
         result.blocked++;
