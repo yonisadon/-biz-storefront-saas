@@ -1040,6 +1040,7 @@ async function markTenantCommunicationFailedBestEffort(
       tenantId, communicationId,
       error: error instanceof Error ? error.message : 'unknown error',
     });
+    return 0;
   }
 }
 
