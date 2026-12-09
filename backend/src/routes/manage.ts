@@ -47,7 +47,8 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     );
     const aggregate = await withTenant(req.tenantId, async (db) => {
       return (await db.query(
-        `SELECT quota_units_consumed, provider_quota_units_reserved, provider_quota_units_consumed
+        `SELECT quota_units_consumed, provider_quota_units_reserved, provider_quota_units_consumed,
+                provider_units_reserved, provider_units_billed
            FROM communication_monthly_summaries
           WHERE tenant_id = app.current_tenant_id() AND channel = 'sms' AND period_start = $1`,
         [periodStart],
@@ -57,10 +58,18 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     const adjustments = Number(entitlement.rows[0]?.adjustments ?? 0);
     const monthlyQuota = Math.max(0, baseQuota + adjustments);
     const simulatedUnitsUsed = Number(aggregate?.quota_units_consumed ?? 0);
+    const providerQuotaReserved = Number(aggregate?.provider_quota_units_reserved ?? 0);
+    const providerQuotaUsed = Number(aggregate?.provider_quota_units_consumed ?? 0);
+    const providerUnitsReserved = Number(aggregate?.provider_units_reserved ?? 0);
+    const providerUnitsBilled = Number(aggregate?.provider_units_billed ?? 0);
+    const totalQuotaUnitsUsed = simulatedUnitsUsed + providerQuotaReserved + providerQuotaUsed;
     return { period_start: periodStart.toISOString(), period_end: periodEnd.toISOString(), timezone: 'UTC',
       channel_enabled: entitlement.rows[0]?.channel_enabled === true, base_quota: baseQuota, adjustments,
       monthly_quota: monthlyQuota, simulated_units_used: simulatedUnitsUsed,
-      remaining_units: Math.max(0, monthlyQuota - simulatedUnitsUsed),
+      provider_quota_units_reserved: providerQuotaReserved, provider_quota_units_used: providerQuotaUsed,
+      provider_units_reserved: providerUnitsReserved, provider_units_billed: providerUnitsBilled,
+      total_quota_units_used: totalQuotaUnitsUsed,
+      remaining_units: Math.max(0, monthlyQuota - totalQuotaUnitsUsed),
       delivery_mode: 'simulation', provider_delivery_available: false };
   });
 
