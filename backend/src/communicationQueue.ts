@@ -505,7 +505,7 @@ export type PlatformCommunicationSummaryEventType =
   | 'quota_reserved' | 'quota_released'
   | 'provider_reserved' | 'provider_released' | 'provider_billed'
   | 'queue_pending' | 'queue_processing' | 'queue_completed'
-  | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_cancelled_pending' | 'queue_requeued'
+  | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_cancelled_pending' | 'queue_requeued' | 'queue_retry_pending'
   | 'simulation_quota_consumed' | 'simulation_quota_released';
 
 export async function recordPlatformCommunicationSummaryEvent(input: {
@@ -582,6 +582,7 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
       queue_cancelled: { counter: 'cancelled_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
       queue_cancelled_pending: { counter: 'cancelled_count', secondaryCounter: 'queue_pending_count', secondaryDirection: -1 },
       queue_requeued: { counter: 'queue_failed_count', direction: -1 },
+      queue_retry_pending: { counter: 'queue_pending_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
       simulation_quota_consumed: { counter: 'quota_units_consumed' },
       simulation_quota_released: { counter: 'quota_units_consumed', direction: -1 },
     };
@@ -1242,7 +1243,7 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         );
         if (rescheduled) {
           await recordCommunicationJobSummaryBestEffort(job, 'retry', 'retry');
-          await recordCommunicationJobSummaryBestEffort(job, 'queue_pending', 'retry-pending');
+          await recordCommunicationJobSummaryBestEffort(job, 'queue_retry_pending', 'retry-pending');
           result.retried++;
         }
       } else {
