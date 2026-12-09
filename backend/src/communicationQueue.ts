@@ -518,7 +518,12 @@ export async function recordPlatformCommunicationSummaryEvent(input: {
   errorCode?: string | null;
 }): Promise<boolean> {
   if (!input.eventKey.trim() || input.eventKey.length > 256) throw new Error('communication_summary_event_key_invalid');
-  const units = input.units ?? 0;
+  const countEvents = new Set<PlatformCommunicationSummaryEventType>([
+    'created', 'simulated', 'delivered', 'failed', 'provider_failed', 'blocked', 'cancelled',
+    'retry', 'queue_pending', 'queue_processing', 'queue_completed', 'queue_failed',
+    'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending', 'queue_requeued',
+  ]);
+  const units = input.units ?? (countEvents.has(input.eventType) ? 1 : 0);
   if (!Number.isInteger(units) || units < 0) throw new Error('communication_summary_event_units_invalid');
 
   const { connectRegistryReadyWithRetry } = await import('./db');
