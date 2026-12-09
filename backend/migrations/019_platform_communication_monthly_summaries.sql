@@ -20,6 +20,12 @@ GRANT SELECT, INSERT, UPDATE ON public.platform_communication_relay_state TO app
 -- The central queue remains routing metadata only; no customer PII is stored here.
 
 ALTER TABLE public.platform_communication_dispatch_queue
+  ADD COLUMN IF NOT EXISTS delivery_mode text NOT NULL DEFAULT 'simulation'
+    CHECK (delivery_mode IN ('preview', 'simulation', 'provider')),
+  ADD COLUMN IF NOT EXISTS quota_units integer NOT NULL DEFAULT 1
+    CHECK (quota_units >= 1);
+
+ALTER TABLE public.platform_communication_dispatch_queue
   DROP CONSTRAINT IF EXISTS platform_communication_dispatch_queue_status_check;
 
 ALTER TABLE public.platform_communication_dispatch_queue
@@ -65,7 +71,9 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_summary_events (
   event_type text NOT NULL CHECK (event_type IN (
     'created', 'simulated', 'provider_accepted', 'delivered',
     'failed', 'provider_failed', 'blocked', 'cancelled', 'retry', 'quota_reserved',
-    'quota_released', 'provider_reserved', 'provider_released', 'provider_billed'
+    'quota_released', 'provider_reserved', 'provider_released', 'provider_billed',
+    'queue_pending', 'queue_processing', 'queue_completed', 'queue_failed',
+    'queue_blocked', 'queue_cancelled'
   )),
   units integer NOT NULL DEFAULT 0 CHECK (units >= 0),
   created_at timestamptz NOT NULL DEFAULT now(),
