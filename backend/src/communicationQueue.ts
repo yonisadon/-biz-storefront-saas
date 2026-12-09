@@ -15,6 +15,7 @@ type PendingCommunication = {
   event_type: string;
   delivery_mode: 'preview' | 'simulation' | 'provider';
   quota_units: number;
+  created_at: Date;
 };
 
 type RelayInsert = (tenantId: string, message: PendingCommunication) => Promise<void>;
@@ -34,7 +35,7 @@ export async function relayPendingCommunicationRows(
   limit = MESSAGES_PER_TENANT_PER_TICK,
 ): Promise<number> {
   const pending = await db.query(
-    `SELECT id, channel, event_type, delivery_mode, quota_units
+    `SELECT id, channel, event_type, delivery_mode, quota_units, created_at
        FROM public.communication_outbox
       WHERE status = 'pending_dispatch'
         AND dispatch_enqueued_at IS NULL
@@ -88,6 +89,8 @@ export async function relayTenantCommunicationOutbox(
           message.event_type === 'appointment_cancelled' ? 20
             : message.event_type === 'appointment_updated' || message.event_type === 'appointment_updated_by_business' ? 10
               : message.event_type === 'appointment_confirmation' ? 5 : 1,
+          message.delivery_mode,
+          message.quota_units,
         ],
       );
     },
