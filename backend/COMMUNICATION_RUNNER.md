@@ -76,7 +76,7 @@ Do not put tenant database URLs or provider SMS credentials in the Runner. In ad
 - If no due work exists, the Runner skips the API request and does not wake the API.
 - If the Registry query fails, the Runner fails open and makes the API request as a safety fallback.
 - Once triggered, the API sweep scans registered tenants with an existing business row (including suspended/blocked businesses) in batches of at most 50. Each tenant scan relays at most 100 pending Outbox rows, and the Runner requests subsequent batches while `hasMore=true`, with a hard limit of 100 batches (up to 5,000 tenants) per scheduled run.
-- The sweep processes at most 10 tenant databases concurrently. It checkpoints the tenant UUID cursor after each completed chunk of up to 10 tenants; if the process stops mid-chunk, that chunk is safely re-scanned on the next run. A tenant failure is logged and does not block the rest of its chunk; a later full rotation retries it. The completion marker advances only after the full tenant rotation finishes with no failures.
+- The sweep processes at most 10 tenant databases concurrently. It checkpoints the tenant UUID cursor after each completed chunk of up to 10 tenants; if the process stops mid-chunk, that chunk is safely re-scanned on the next run. A tenant failure is logged and does not block the rest of its chunk. The durable `sweep_has_failures` flag survives across 100-batch run boundaries; once the cursor reaches the end, a failed cycle resets the cursor to the beginning without advancing `last_full_sweep_at`, so the next scheduled run retries the entire tenant list. The completion marker advances only after a full rotation with no failures.
 
 ## Retry and overlap behavior
 
