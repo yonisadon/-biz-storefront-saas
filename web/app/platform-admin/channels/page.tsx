@@ -285,7 +285,7 @@ export default function ChannelEntitlementsPage() {
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות במכסה החודשית</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
-        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות שנוצלו בסימולציה</span><strong className="text-base">{simulatedUnits.toLocaleString('he-IL')}</strong></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות מכסה בסימולציה (כולל ממתינות)</span><strong className="text-base">{simulatedUnits.toLocaleString('he-IL')}</strong></div>
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרת יחידות מדומה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נוצרו ב-Outbox</span><strong>{createdCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מספר הודעות שעברו סימולציה</span><strong>{simulatedCount}</strong></div>
@@ -296,7 +296,7 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק ששוריינו</span><strong>{providerUnitsReserved}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק שחויבו</span><strong>{providerUnitsBilled}</strong></div>
         <p className="text-slate-500 sm:col-span-2">יחידת SMS בסימולציה היא מקטע מחושב לפי אורך וקידוד. היא אינה משקפת מחיר או חיוב של ספק SMS.</p>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות במסד העסק</span><strong>{pending}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות או בטיפול בתור המרכזי</span><strong>{pending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בטיפול Worker</span><strong>{queueProcessing}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נכשלו בתור המרכזי</span><strong>{queueFailed}</strong></div>
