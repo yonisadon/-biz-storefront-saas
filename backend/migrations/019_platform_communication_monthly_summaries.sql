@@ -40,8 +40,16 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_monthly_summaries (
   cancelled_count integer NOT NULL DEFAULT 0 CHECK (cancelled_count >= 0),
   retry_attempt_count integer NOT NULL DEFAULT 0 CHECK (retry_attempt_count >= 0),
   quota_units_consumed integer NOT NULL DEFAULT 0 CHECK (quota_units_consumed >= 0),
+  provider_quota_units_reserved integer NOT NULL DEFAULT 0 CHECK (provider_quota_units_reserved >= 0),
+  provider_quota_units_consumed integer NOT NULL DEFAULT 0 CHECK (provider_quota_units_consumed >= 0),
   provider_units_reserved integer NOT NULL DEFAULT 0 CHECK (provider_units_reserved >= 0),
   provider_units_billed integer NOT NULL DEFAULT 0 CHECK (provider_units_billed >= 0),
+  queue_pending_count integer NOT NULL DEFAULT 0 CHECK (queue_pending_count >= 0),
+  queue_processing_count integer NOT NULL DEFAULT 0 CHECK (queue_processing_count >= 0),
+  queue_failed_count integer NOT NULL DEFAULT 0 CHECK (queue_failed_count >= 0),
+  queue_completed_count integer NOT NULL DEFAULT 0 CHECK (queue_completed_count >= 0),
+  max_failed_attempts integer NOT NULL DEFAULT 0 CHECK (max_failed_attempts >= 0),
+  failed_error_codes text[] NOT NULL DEFAULT '{}',
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, period_start, channel)
 );
@@ -56,8 +64,8 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_summary_events (
   channel text NOT NULL CHECK (channel IN ('sms', 'whatsapp')),
   event_type text NOT NULL CHECK (event_type IN (
     'created', 'simulated', 'provider_accepted', 'delivered',
-    'failed', 'blocked', 'cancelled', 'retry', 'quota_reserved',
-    'quota_released', 'provider_billed'
+    'failed', 'provider_failed', 'blocked', 'cancelled', 'retry', 'quota_reserved',
+    'quota_released', 'provider_reserved', 'provider_released', 'provider_billed'
   )),
   units integer NOT NULL DEFAULT 0 CHECK (units >= 0),
   created_at timestamptz NOT NULL DEFAULT now(),
