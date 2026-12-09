@@ -60,6 +60,39 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_monthly_summaries (
   PRIMARY KEY (tenant_id, period_start, channel)
 );
 
+-- Backfill central dispatch history into the durable admin read model.
+-- Rows without a central dispatch reference are intentionally not fabricated here.
+INSERT INTO public.platform_communication_monthly_summaries (
+  tenant_id, period_start, channel, created_count, simulated_count,
+  failed_count, blocked_count, cancelled_count, retry_attempt_count,
+  quota_units_consumed, queue_pending_count, queue_processing_count,
+  queue_failed_count, queue_completed_count, max_failed_attempts, failed_error_codes
+)
+SELECT
+  tenant_id,
+  date_trunc('month', created_at AT TIME ZONE 'UTC')::date,
+  channel,
+  count(*)::int,
+  count(*) FILTER (WHERE status = 'completed' AND delivery_mode = 'simulation')::int,
+  count(*) FILTER (WHERE status = 'failed')::int,
+  count(*) FILTER (WHERE status = 'blocked')::int,
+  count(*) FILTER (WHERE status = 'cancelled')::int,
+  COALESCE(sum(GREATEST(attempt_count - 1, 0)), 0)::int,
+  COALESCE(sum(quota_units) FILTER (
+    WHERE delivery_mode = 'simulation' AND status IN ('pending', 'processing', 'completed')
+  ), 0)::int,
+  count(*) FILTER (WHERE status = 'pending')::int,
+  count(*) FILTER (WHERE status = 'processing')::int,
+  count(*) FILTER (WHERE status = 'failed')::int,
+  count(*) FILTER (WHERE status = 'completed')::int,
+  COALESCE(max(attempt_count) FILTER (WHERE status = 'failed'), 0)::int,
+  COALESCE(array_agg(DISTINCT last_error_code) FILTER (
+    WHERE status = 'failed' AND last_error_code IS NOT NULL
+  ), '{}'::text[])
+FROM public.platform_communication_dispatch_queue
+GROUP BY tenant_id, date_trunc('month', created_at AT TIME ZONE 'UTC')::date, channel
+ON CONFLICT (tenant_id, period_start, channel) DO NOTHING;
+
 -- Deduplication ledger makes central summary updates safe under retries,
 -- repeated webhook delivery, and reconciliation. event_key is a stable event
 -- identity, not the provider's untrusted raw payload.
