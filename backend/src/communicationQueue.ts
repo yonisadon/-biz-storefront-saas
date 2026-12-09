@@ -843,7 +843,10 @@ async function reconcileRegistryQueueFromTenantOutbox(
   const updated = await queryRegistryWithRetry(
     `UPDATE public.platform_communication_dispatch_queue q
         SET status = s.desired_status,
-            last_error_code = COALESCE(q.last_error_code, s.last_error_code),
+            last_error_code = CASE
+              WHEN s.desired_status IN ('completed', 'cancelled') THEN NULL
+              ELSE COALESCE(s.last_error_code, q.last_error_code)
+            END,
             updated_at = now()
        FROM unnest($2::uuid[], $3::text[], $4::text[])
          AS s(communication_id, desired_status, last_error_code)
