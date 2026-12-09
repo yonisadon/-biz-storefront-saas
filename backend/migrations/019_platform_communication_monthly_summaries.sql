@@ -1,0 +1,62 @@
+-- Add an explicit blocked state and durable central monthly summaries.
+-- The central queue remains routing metadata only; no customer PII is stored here.
+
+ALTER TABLE public.platform_communication_dispatch_queue
+  DROP CONSTRAINT IF EXISTS platform_communication_dispatch_queue_status_check;
+
+ALTER TABLE public.platform_communication_dispatch_queue
+  ADD CONSTRAINT platform_communication_dispatch_queue_status_check
+  CHECK (status IN ('pending', 'processing', 'completed', 'failed', 'blocked', 'cancelled'));
+
+CREATE TABLE IF NOT EXISTS public.platform_communication_monthly_summaries (
+  tenant_id uuid NOT NULL,
+  period_start date NOT NULL CHECK (extract(day FROM period_start) = 1),
+  channel text NOT NULL CHECK (channel IN ('sms', 'whatsapp')),
+  created_count integer NOT NULL DEFAULT 0 CHECK (created_count >= 0),
+  simulated_count integer NOT NULL DEFAULT 0 CHECK (simulated_count >= 0),
+  provider_accepted_count integer NOT NULL DEFAULT 0 CHECK (provider_accepted_count >= 0),
+  delivered_count integer NOT NULL DEFAULT 0 CHECK (delivered_count >= 0),
+  failed_count integer NOT NULL DEFAULT 0 CHECK (failed_count >= 0),
+  blocked_count integer NOT NULL DEFAULT 0 CHECK (blocked_count >= 0),
+  cancelled_count integer NOT NULL DEFAULT 0 CHECK (cancelled_count >= 0),
+  retry_attempt_count integer NOT NULL DEFAULT 0 CHECK (retry_attempt_count >= 0),
+  quota_units_consumed integer NOT NULL DEFAULT 0 CHECK (quota_units_consumed >= 0),
+  provider_units_reserved integer NOT NULL DEFAULT 0 CHECK (provider_units_reserved >= 0),
+  provider_units_billed integer NOT NULL DEFAULT 0 CHECK (provider_units_billed >= 0),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, period_start, channel)
+);
+
+-- Deduplication ledger makes central summary updates safe under retries,
+-- repeated webhook delivery, and reconciliation. event_key is a stable event
+-- identity, not the provider's untrusted raw payload.
+CREATE TABLE IF NOT EXISTS public.platform_communication_summary_events (
+  tenant_id uuid NOT NULL,
+  event_key text NOT NULL,
+  period_start date NOT NULL CHECK (extract(day FROM period_start) = 1),
+  channel text NOT NULL CHECK (channel IN ('sms', 'whatsapp')),
+  event_type text NOT NULL CHECK (event_type IN (
+    'created', 'simulated', 'provider_accepted', 'delivered',
+    'failed', 'blocked', 'cancelled', 'retry', 'quota_reserved',
+    'quota_released', 'provider_billed'
+  )),
+  units integer NOT NULL DEFAULT 0 CHECK (units >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, event_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_platform_communication_monthly_period
+  ON public.platform_communication_monthly_summaries (period_start DESC, tenant_id, channel);
+
+CREATE INDEX IF NOT EXISTS idx_platform_communication_summary_events_created
+  ON public.platform_communication_summary_events (created_at);
+
+GRANT SELECT, INSERT, UPDATE, DELETE
+  ON public.platform_communication_monthly_summaries TO app_runtime;
+GRANT SELECT, INSERT
+  ON public.platform_communication_summary_events TO app_runtime;
+
+COMMENT ON TABLE public.platform_communication_monthly_summaries IS
+  'Durable monthly admin projection per business and channel; remains after individual Outbox and dispatch rows are cleaned up.';
+COMMENT ON TABLE public.platform_communication_summary_events IS
+  'Idempotency ledger for central monthly summary deltas; contains event metadata only, never message content or recipient PII.';
