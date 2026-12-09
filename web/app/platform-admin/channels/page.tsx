@@ -32,6 +32,10 @@ type UsageChannel = {
   preview_count: number;
   blocked_count: number;
   preview_sms_units: number;
+  created_count?: number;
+  failed_count?: number;
+  cancelled_count?: number;
+  provider_failed_count?: number;
   simulated_count?: number;
   provider_accepted_count?: number;
   provider_delivered_count?: number;
@@ -255,6 +259,10 @@ export default function ChannelEntitlementsPage() {
     if (!current?.available && current?.reason) return <p className="mt-2 text-xs text-amber-800">סכימת התקשורת עדיין לא הוחלה בעסק הזה.</p>;
     const item = current?.channels?.find((row) => row.channel === channel);
     const previews = item?.preview_count ?? 0;
+    const createdCount = item?.created_count ?? 0;
+    const outboxFailed = item?.failed_count ?? 0;
+    const cancelledCount = item?.cancelled_count ?? 0;
+    const providerFailed = item?.provider_failed_count ?? 0;
     const simulatedCount = item?.simulated_count ?? 0;
     const providerAccepted = item?.provider_accepted_count ?? 0;
     const providerDelivered = item?.provider_delivered_count ?? 0;
@@ -279,6 +287,7 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות במכסה החודשית</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות שנוצלו בסימולציה</span><strong className="text-base">{simulatedUnits.toLocaleString('he-IL')}</strong></div>
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרת יחידות מדומה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נוצרו ב-Outbox</span><strong>{createdCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מספר הודעות שעברו סימולציה</span><strong>{simulatedCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">התקבלו אצל הספק</span><strong>{providerAccepted}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">אושרו כנמסרות</span><strong>{providerDelivered}</strong></div>
@@ -294,7 +303,10 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ניסיונות Retry אוטומטיים</span><strong>{retryAttempts}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">הושלמו בתור המרכזי</span><strong>{queueCompleted}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות ישנות</span><strong>{previews}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו או נכשלו</span><strong>{blocked}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו</span><strong>{blocked}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">כשלי Outbox</span><strong>{outboxFailed}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">כשלי ספק</span><strong>{providerFailed}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בוטלו או הוחלפו</span><strong>{cancelledCount}</strong></div>
         {failedCodes.length > 0 && <p className="text-rose-700 sm:col-span-2">קודי שגיאה בתור: {failedCodes.join(', ')} · ניסיונות מקסימליים: {item?.max_failed_attempts ?? 0}</p>}
         {queueFailed > 0 && failedCodes.some((code) => retryableQueueErrors.has(code)) && (
           <div className="sm:col-span-2">
