@@ -97,3 +97,39 @@ BEGIN
   END IF;
 END
 $$;
+
+
+-- A quota-race savepoint must roll back both the tentative Outbox row and
+-- the AFTER INSERT summary-trigger write. This is the database behavior used
+-- by writeSimulationCommunication when the final concurrent quota check loses.
+DO $$
+DECLARE
+  v_tenant uuid := '00000000-0000-0000-0000-000000000001';
+  v_period date := date_trunc('month', now() AT TIME ZONE 'UTC')::date;
+  v_before integer;
+  v_after integer;
+BEGIN
+  SELECT created_count INTO v_before
+    FROM public.communication_monthly_summaries
+   WHERE tenant_id = v_tenant AND period_start = v_period AND channel = 'whatsapp';
+
+  BEGIN
+    INSERT INTO public.communication_outbox
+      (tenant_id, channel, event_type, language, status, delivery_mode, quota_units)
+    VALUES
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'pending_dispatch', 'simulation', 1);
+    RAISE EXCEPTION 'simulate quota reservation race rollback';
+  EXCEPTION WHEN raise_exception THEN
+    NULL;
+  END;
+
+  SELECT created_count INTO v_after
+    FROM public.communication_monthly_summaries
+   WHERE tenant_id = v_tenant AND period_start = v_period AND channel = 'whatsapp';
+
+  IF v_after IS DISTINCT FROM v_before THEN
+    RAISE EXCEPTION 'Outbox insert rollback left a stale monthly created_count: before %, after %',
+      v_before, v_after;
+  END IF;
+END
+$$;
