@@ -273,6 +273,7 @@ export async function recordCommunicationProviderResponse(input: {
   metadata?: Record<string, string | number | boolean | null>;
 }): Promise<boolean> {
   if (!input.eventId.trim() || input.eventId.length > 256) throw new Error('communication_provider_event_id_invalid');
+  if (!input.providerName.trim() || input.providerName.length > 64) throw new Error('communication_provider_name_invalid');
   const responseAt = new Date(input.responseAt);
   if (Number.isNaN(responseAt.getTime())) throw new Error('communication_provider_response_time_invalid');
   const billedUnits = input.providerBilledUnits ?? 0;
@@ -324,12 +325,21 @@ export async function recordCommunicationProviderResponse(input: {
       };
     }
 
+    const statusRank: Record<CommunicationProviderStatus, number> = {
+      submitted: 1, unknown: 1, accepted: 2, sent: 3, delivered: 4, failed: 4, rejected: 4,
+    };
+    const providerStatus = row.provider_status === 'delivered'
+      ? 'delivered'
+      : row.provider_status && input.providerStatus !== 'delivered' &&
+          statusRank[input.providerStatus] < statusRank[row.provider_status]
+        ? row.provider_status
+        : input.providerStatus;
     const acceptedStatuses = new Set<CommunicationProviderStatus>(['accepted', 'sent', 'delivered']);
     const wasAccepted = acceptedStatuses.has(row.provider_status ?? 'submitted')
       || ['provider_accepted', 'sent', 'delivered'].includes(row.status);
-    const isAccepted = acceptedStatuses.has(input.providerStatus);
-    const isDelivered = input.providerStatus === 'delivered';
-    const isProviderFailure = input.providerStatus === 'failed' || input.providerStatus === 'rejected';
+    const isAccepted = acceptedStatuses.has(providerStatus);
+    const isDelivered = providerStatus === 'delivered';
+    const isProviderFailure = providerStatus === 'failed' || providerStatus === 'rejected';
     const quotaUnits = Math.max(1, Number(row.provider_quota_units_reserved || row.provider_quota_units_consumed || row.quota_units) || 1);
     const reservedQuota = Number(row.provider_quota_units_reserved ?? 0);
     const reservedProvider = Number(row.provider_units_reserved ?? 0);
@@ -366,7 +376,7 @@ export async function recordCommunicationProviderResponse(input: {
     const nextStatus = isDelivered ? 'delivered'
       : isAccepted ? 'provider_accepted'
         : isProviderFailure ? 'failed'
-          : input.providerStatus === 'unknown' ? (wasAccepted ? row.status : 'unknown')
+          : providerStatus === 'unknown' ? (wasAccepted ? row.status : 'unknown')
             : wasAccepted ? row.status : 'processing';
 
     await db.query(
@@ -390,7 +400,7 @@ export async function recordCommunicationProviderResponse(input: {
         WHERE id = $1`,
       [
         input.communicationId, input.providerName.slice(0, 64), input.providerMessageId?.slice(0, 255) ?? null,
-        input.providerStatus, input.responseCode?.slice(0, 128) ?? null, responseAt, input.source,
+        providerStatus, input.responseCode?.slice(0, 128) ?? null, responseAt, input.source,
         JSON.stringify(safeMetadata), nextStatus, isAccepted, isDelivered, isProviderFailure,
         wasAccepted, quotaUnits, billedUnits,
       ],
@@ -405,7 +415,7 @@ export async function recordCommunicationProviderResponse(input: {
       reservedQuota,
       reservedProvider,
       ignoredOlderResponse: false,
-      providerStatus: input.providerStatus,
+      providerStatus,
       eventId: input.eventId,
     };
   });
@@ -453,7 +463,7 @@ export async function recordCommunicationProviderResponse(input: {
       eventType: 'delivered',
     });
   }
-  if (!result.ignoredOlderResponse && (input.providerStatus === 'failed' || input.providerStatus === 'rejected')) {
+  if (!result.ignoredOlderResponse && (effectiveProviderStatus === 'failed' || effectiveProviderStatus === 'rejected')) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_failed:' + input.eventId,
