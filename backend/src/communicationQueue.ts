@@ -6,6 +6,7 @@ const RELAY_LOCK_KEY = 93004;
 const TENANTS_PER_TICK = 50;
 const MESSAGES_PER_TENANT_PER_TICK = 25;
 const RELAY_WAKEUP_BATCH_SIZE = 50;
+const RELAY_WAKEUP_CONCURRENCY = 10;
 const RELAY_WAKEUP_LEASE_SECONDS = 180;
 const RELAY_WAKEUP_WORKER_ID = 'btime-relay-wakeup-' + process.pid + '-' + randomUUID();
 
@@ -224,7 +225,7 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
       claimed: wakeups.length, tenantsRelayed: 0, messagesRelayed: 0, failures: 0, skipped: false,
     };
 
-    await Promise.all(wakeups.map(async (wakeup) => {
+    const processWakeup = async (wakeup: CommunicationRelayWakeup) => {
       const tenantId = String(wakeup.tenant_id);
       const generation = String(wakeup.generation);
       try {
@@ -284,7 +285,13 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
         });
         console.warn('Targeted communication relay failed for tenant ' + tenantId + ':', error instanceof Error ? error.message : 'unknown error');
       }
-    }));
+    };
+    // Bound simultaneous tenant DB wakeups; the pool cache allows up to two
+    // connections per tenant, so processing all 50 at once could spike to 50 DBs.
+    for (let offset = 0; offset < wakeups.length; offset += RELAY_WAKEUP_CONCURRENCY) {
+      const batch = wakeups.slice(offset, offset + RELAY_WAKEUP_CONCURRENCY);
+      await Promise.all(batch.map(processWakeup));
+    }
 
     if (wakeups.length) {
       console.info('Communication targeted relay claimed ' + result.claimed +
