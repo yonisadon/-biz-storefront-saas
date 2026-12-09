@@ -333,8 +333,8 @@ export async function recordCommunicationProviderResponse(input: {
   if (!input.providerName.trim() || input.providerName.length > 64) throw new Error('communication_provider_name_invalid');
   const responseAt = new Date(input.responseAt);
   if (Number.isNaN(responseAt.getTime())) throw new Error('communication_provider_response_time_invalid');
-  const requestedBilledUnits = input.providerBilledUnits;
-  if (requestedBilledUnits !== undefined && (!Number.isInteger(requestedBilledUnits) || requestedBilledUnits < 0)) throw new Error('communication_provider_billed_units_invalid');
+  const billedUnitsInput = input.providerBilledUnits ?? 0;
+  if (!Number.isInteger(billedUnitsInput) || billedUnitsInput < 0) throw new Error('communication_provider_billed_units_invalid');
 
   const allowedMetadata = new Set([
     'provider_status', 'provider_error_code', 'provider_message_type',
@@ -368,144 +368,138 @@ export async function recordCommunicationProviderResponse(input: {
       provider_units_reserved: number; provider_units_reserved_total: number; provider_billed_units: number;
     } | undefined;
     if (!row || row.delivery_mode !== 'provider') return null;
-    if (row.provider_response_at && responseAt < new Date(row.provider_response_at)) {
-      return {
-        periodStart: new Date(row.created_at).toISOString().slice(0, 7) + '-01',
-        channel: row.channel,
-        quotaUnits: Number(row.provider_quota_units_consumed || row.provider_quota_units_reserved || row.quota_units),
-        billedUnits: Number(row.provider_billed_units),
-        billedDelta: 0,
-        reservedQuota: Number(row.provider_quota_units_reserved),
-        reservedProvider: Number(row.provider_units_reserved),
-        reservedProviderTotal: Number(row.provider_units_reserved_total),
-        providerStatus: row.provider_status,
-        ignoredOlderResponse: true,
-      };
-    }
 
-    const statusRank: Record<CommunicationProviderStatus, number> = {
-      submitted: 1, unknown: 1, accepted: 2, sent: 3, delivered: 4, failed: 4, rejected: 4,
-    };
-    const providerStatus = row.provider_status === 'delivered'
-      ? 'delivered'
-      : row.provider_status && input.providerStatus !== 'delivered' &&
-          statusRank[input.providerStatus] < statusRank[row.provider_status]
-        ? row.provider_status
-        : input.providerStatus;
-    const acceptedStatuses = new Set<CommunicationProviderStatus>(['accepted', 'sent', 'delivered']);
-    const wasAccepted = acceptedStatuses.has(row.provider_status ?? 'submitted')
-      || ['provider_accepted', 'sent', 'delivered'].includes(row.status);
-    const isAccepted = acceptedStatuses.has(providerStatus);
-    const isDelivered = providerStatus === 'delivered';
-    const isProviderFailure = providerStatus === 'failed' || providerStatus === 'rejected';
-    const quotaUnits = Math.max(1, Number(row.provider_quota_units_reserved || row.provider_quota_units_consumed || row.quota_units) || 1);
-    const reservedQuota = Number(row.provider_quota_units_reserved ?? 0);
-    const reservedProvider = Number(row.provider_units_reserved ?? 0);
-    const previousBilled = Number(row.provider_billed_units ?? 0);
-    const billedUnits = requestedBilledUnits ?? previousBilled;
-    const billedDelta = requestedBilledUnits === undefined ? 0 : billedUnits - previousBilled;
-
-    if (billedDelta < 0) throw new Error('communication_provider_billed_units_cannot_decrease');
-
-    if ((isAccepted || isProviderFailure) && !wasAccepted) {
-      await db.query(
-        `UPDATE public.communication_quota_counters
-            SET provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $3),
-                provider_quota_units_used = provider_quota_units_used + $4,
-                provider_units_reserved = GREATEST(0, provider_units_reserved - $5),
-                provider_units_billed = provider_units_billed + $6,
-                updated_at = now()
-          WHERE tenant_id = app.current_tenant_id()
-            AND channel = $1
-            AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
-        [row.channel, row.created_at, reservedQuota,
-          isAccepted ? quotaUnits : 0, reservedProvider, billedDelta],
-      );
-    } else if (billedDelta > 0) {
-      await db.query(
-        `UPDATE public.communication_quota_counters
-            SET provider_units_billed = provider_units_billed + $3, updated_at = now()
-          WHERE tenant_id = app.current_tenant_id()
-            AND channel = $1
-            AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
-        [row.channel, row.created_at, billedDelta],
-      );
-    }
-
-    const nextStatus = isDelivered ? 'delivered'
-      : isAccepted ? 'provider_accepted'
-        : isProviderFailure ? 'failed'
-          : providerStatus === 'unknown' ? (wasAccepted ? row.status : 'unknown')
-            : wasAccepted ? row.status : 'processing';
-
-    await db.query(
-      `UPDATE public.communication_outbox
-          SET provider_name = $2,
-              provider_message_id = COALESCE($3, provider_message_id),
-              provider_status = $4,
-              provider_response_code = $5,
-              provider_response_at = $6,
-              provider_status_source = $7,
-              provider_response_metadata = $8::jsonb,
-              status = $9,
-              accepted_at = CASE WHEN $10 THEN COALESCE(accepted_at, $6) ELSE accepted_at END,
-              delivered_at = CASE WHEN $11 THEN COALESCE(delivered_at, $6) ELSE delivered_at END,
-              failed_at = CASE WHEN $12 THEN COALESCE(failed_at, $6) ELSE failed_at END,
-              provider_quota_units_reserved = CASE WHEN $10 OR ($12 AND NOT $13) THEN 0 ELSE provider_quota_units_reserved END,
-              provider_quota_units_consumed = CASE WHEN $10 AND NOT $13 THEN $14 ELSE provider_quota_units_consumed END,
-              provider_units_reserved = CASE WHEN $10 OR ($12 AND NOT $13) THEN 0 ELSE provider_units_reserved END,
-              provider_billed_units = GREATEST(provider_billed_units, $15),
-              updated_at = now()
-        WHERE id = $1`,
-      [
-        input.communicationId, input.providerName.slice(0, 64), input.providerMessageId?.slice(0, 255) ?? null,
-        providerStatus, input.responseCode?.slice(0, 128) ?? null, responseAt, input.source,
-        JSON.stringify(safeMetadata), nextStatus, isAccepted, isDelivered, isProviderFailure,
-        wasAccepted, quotaUnits, billedUnits,
-      ],
+    const periodStart = new Date(row.created_at).toISOString().slice(0, 7) + '-01';
+    const ledgerInsert = await db.query(
+      `INSERT INTO public.communication_provider_event_ledger
+         (tenant_id, provider_name, provider_event_id, communication_id, channel,
+          period_start, provider_status, response_at, provider_billed_units)
+       VALUES (app.current_tenant_id(), $1, $2, $3, $4, $5::date, $6, $7, $8)
+       ON CONFLICT (tenant_id, provider_name, provider_event_id) DO NOTHING
+       RETURNING provider_event_id`,
+      [input.providerName, input.eventId, input.communicationId, row.channel,
+        periodStart, input.providerStatus, responseAt, billedUnitsInput],
     );
 
+    let eventBilledUnits = billedUnitsInput;
+    let eventStatus = input.providerStatus;
+    let eventResponseAt = responseAt;
+    if (!ledgerInsert.rowCount) {
+      const existingEvent = (await db.query(
+        `SELECT communication_id, provider_status, response_at, provider_billed_units
+           FROM public.communication_provider_event_ledger
+          WHERE tenant_id = app.current_tenant_id()
+            AND provider_name = $1 AND provider_event_id = $2`,
+        [input.providerName, input.eventId],
+      )).rows[0] as {
+        communication_id: string; provider_status: CommunicationProviderStatus;
+        response_at: Date; provider_billed_units: number;
+      } | undefined;
+      if (!existingEvent || existingEvent.communication_id !== input.communicationId) {
+        throw new Error('communication_provider_event_id_conflict');
+      }
+      eventBilledUnits = Number(existingEvent.provider_billed_units);
+      eventStatus = existingEvent.provider_status;
+      eventResponseAt = existingEvent.response_at;
+    } else {
+      const statusRank: Record<CommunicationProviderStatus, number> = {
+        submitted: 1, unknown: 1, accepted: 2, sent: 3, delivered: 4, failed: 4, rejected: 4,
+      };
+      const providerStatus = row.provider_status === 'delivered'
+        ? 'delivered'
+        : row.provider_status && input.providerStatus !== 'delivered' &&
+            statusRank[input.providerStatus] < statusRank[row.provider_status]
+          ? row.provider_status
+          : input.providerStatus;
+      const responseIsNewer = !row.provider_response_at || responseAt >= new Date(row.provider_response_at);
+      const acceptedStatuses = new Set<CommunicationProviderStatus>(['accepted', 'sent', 'delivered']);
+      const wasAccepted = acceptedStatuses.has(row.provider_status ?? 'submitted')
+        || ['provider_accepted', 'sent', 'delivered'].includes(row.status);
+      const isAccepted = acceptedStatuses.has(providerStatus);
+      const isDelivered = providerStatus === 'delivered';
+      const isProviderFailure = providerStatus === 'failed' || providerStatus === 'rejected';
+      const quotaUnits = Math.max(1, Number(row.provider_quota_units_reserved || row.provider_quota_units_consumed || row.quota_units) || 1);
+      const reservedQuota = Number(row.provider_quota_units_reserved ?? 0);
+      const reservedProvider = Number(row.provider_units_reserved ?? 0);
+      const releaseReservation = responseIsNewer && !wasAccepted && (isAccepted || isProviderFailure);
+      const quotaConsumedDelta = releaseReservation && isAccepted ? quotaUnits : 0;
+      const quotaReservedRelease = releaseReservation ? reservedQuota : 0;
+      const providerReservedRelease = releaseReservation ? reservedProvider : 0;
+      const nextStatus = !responseIsNewer ? row.status
+        : isDelivered ? 'delivered'
+          : isAccepted ? 'provider_accepted'
+            : isProviderFailure ? 'failed'
+              : providerStatus === 'unknown' ? (wasAccepted ? row.status : 'unknown')
+                : wasAccepted ? row.status : 'processing';
+
+      if (quotaConsumedDelta > 0 || quotaReservedRelease > 0 ||
+          providerReservedRelease > 0 || eventBilledUnits > 0) {
+        await db.query(
+          `INSERT INTO public.communication_quota_counters
+             (tenant_id, channel, period_start, provider_quota_units_used, provider_units_billed)
+           VALUES (app.current_tenant_id(), $1, $2::date, $3, $4)
+           ON CONFLICT (tenant_id, channel, period_start) DO UPDATE SET
+             provider_quota_units_reserved = GREATEST(0, communication_quota_counters.provider_quota_units_reserved - $5),
+             provider_quota_units_used = communication_quota_counters.provider_quota_units_used + $3,
+             provider_units_reserved = GREATEST(0, communication_quota_counters.provider_units_reserved - $6),
+             provider_units_billed = communication_quota_counters.provider_units_billed + $4,
+             updated_at = now()`,
+          [row.channel, periodStart, quotaConsumedDelta, eventBilledUnits,
+            quotaReservedRelease, providerReservedRelease],
+        );
+      }
+
+      await db.query(
+        `UPDATE public.communication_outbox
+            SET provider_name = $2,
+                provider_message_id = COALESCE($3, provider_message_id),
+                provider_status = CASE WHEN $16 THEN $4 ELSE provider_status END,
+                provider_response_code = CASE WHEN $16 THEN $5 ELSE provider_response_code END,
+                provider_response_at = CASE WHEN $16 THEN $6 ELSE provider_response_at END,
+                provider_status_source = CASE WHEN $16 THEN $7 ELSE provider_status_source END,
+                provider_response_metadata = CASE WHEN $16 THEN $8::jsonb ELSE provider_response_metadata END,
+                status = $9,
+                accepted_at = CASE WHEN $10 THEN COALESCE(accepted_at, $6) ELSE accepted_at END,
+                delivered_at = CASE WHEN $11 THEN COALESCE(delivered_at, $6) ELSE delivered_at END,
+                failed_at = CASE WHEN $12 THEN COALESCE(failed_at, $6) ELSE failed_at END,
+                provider_quota_units_reserved = CASE WHEN $13 THEN 0 ELSE provider_quota_units_reserved END,
+                provider_quota_units_consumed = CASE WHEN $10 AND NOT $14 THEN $15 ELSE provider_quota_units_consumed END,
+                provider_units_reserved = CASE WHEN $13 THEN 0 ELSE provider_units_reserved END,
+                provider_billed_units = provider_billed_units + $17,
+                updated_at = now()
+          WHERE id = $1`,
+        [
+          input.communicationId, input.providerName.slice(0, 64), input.providerMessageId?.slice(0, 255) ?? null,
+          providerStatus, input.responseCode?.slice(0, 128) ?? null, responseAt, input.source,
+          JSON.stringify(safeMetadata), nextStatus, isAccepted, isDelivered, isProviderFailure,
+          releaseReservation, wasAccepted, quotaUnits, responseIsNewer, eventBilledUnits,
+        ],
+      );
+      eventStatus = providerStatus;
+      eventResponseAt = responseAt;
+    }
+
+    const acceptedEver = ['provider_accepted', 'sent', 'delivered'].includes(row.status)
+      || ['accepted', 'sent', 'delivered'].includes(row.provider_status ?? '')
+      || ['accepted', 'sent', 'delivered'].includes(eventStatus);
+    const deliveredEver = row.status === 'delivered' || row.provider_status === 'delivered' || eventStatus === 'delivered';
+    const quotaUnits = Math.max(1, Number(row.provider_quota_units_consumed || row.provider_quota_units_reserved || row.quota_units) || 1);
     return {
-      periodStart: new Date(row.created_at).toISOString().slice(0, 7) + '-01',
+      periodStart,
       channel: row.channel,
       quotaUnits,
-      billedUnits,
-      billedDelta,
-      reservedQuota,
-      reservedProvider,
       reservedProviderTotal: Number(row.provider_units_reserved_total),
-      ignoredOlderResponse: false,
-      providerStatus,
-      eventId: input.eventId,
+      providerStatus: eventStatus,
+      acceptedEver,
+      deliveredEver,
+      eventBilledUnits,
+      eventResponseAt,
     };
   });
   if (!result) return false;
 
   const { recordPlatformCommunicationSummaryEvent } = await import('./communicationQueue');
-  const effectiveProviderStatus = result.providerStatus ?? input.providerStatus;
-  if (!result.ignoredOlderResponse &&
-      (['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(effectiveProviderStatus))) {
-    await recordPlatformCommunicationSummaryEvent({
-      tenantId: input.tenantId,
-      eventKey: 'communication:' + input.communicationId + ':provider_quota_released',
-      periodStart: result.periodStart,
-      channel: result.channel,
-      eventType: 'quota_released',
-      units: result.quotaUnits,
-    });
-  }
-  if (result.reservedProviderTotal > 0 && !result.ignoredOlderResponse &&
-      (['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(effectiveProviderStatus))) {
-    await recordPlatformCommunicationSummaryEvent({
-      tenantId: input.tenantId,
-      eventKey: 'communication:' + input.communicationId + ':supplier_units_released',
-      periodStart: result.periodStart,
-      channel: result.channel,
-      eventType: 'provider_released',
-      units: result.reservedProviderTotal,
-    });
-  }
-  if (['accepted', 'sent', 'delivered'].includes(effectiveProviderStatus)) {
+  if (result.acceptedEver) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_accepted',
@@ -515,7 +509,7 @@ export async function recordCommunicationProviderResponse(input: {
       units: result.quotaUnits,
     });
   }
-  if (effectiveProviderStatus === 'delivered') {
+  if (result.deliveredEver) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':delivered',
@@ -524,27 +518,49 @@ export async function recordCommunicationProviderResponse(input: {
       eventType: 'delivered',
     });
   }
-  if (!result.ignoredOlderResponse && (effectiveProviderStatus === 'failed' || effectiveProviderStatus === 'rejected')) {
+  if (['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(result.providerStatus)) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
-      eventKey: 'communication:' + input.communicationId + ':provider_failed:' + input.eventId,
+      eventKey: 'communication:' + input.communicationId + ':provider_quota_released',
+      periodStart: result.periodStart,
+      channel: result.channel,
+      eventType: 'quota_released',
+      units: result.quotaUnits,
+    });
+  }
+  if (result.reservedProviderTotal > 0 &&
+      ['accepted', 'sent', 'delivered', 'failed', 'rejected'].includes(result.providerStatus)) {
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: input.tenantId,
+      eventKey: 'communication:' + input.communicationId + ':supplier_units_released',
+      periodStart: result.periodStart,
+      channel: result.channel,
+      eventType: 'provider_released',
+      units: result.reservedProviderTotal,
+    });
+  }
+  if (result.providerStatus === 'failed' || result.providerStatus === 'rejected') {
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: input.tenantId,
+      eventKey: 'communication:' + input.communicationId + ':provider_failed',
       periodStart: result.periodStart,
       channel: result.channel,
       eventType: 'failed',
     });
   }
-  if (!result.ignoredOlderResponse && result.billedDelta > 0) {
+  if (result.eventBilledUnits > 0) {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
-      eventKey: 'communication:' + input.communicationId + ':provider_billed:' + input.eventId,
+      eventKey: 'communication:' + input.communicationId + ':provider_billed:' + input.providerName + ':' + input.eventId,
       periodStart: result.periodStart,
       channel: result.channel,
       eventType: 'provider_billed',
-      units: result.billedDelta,
+      units: result.eventBilledUnits,
     });
   }
   return true;
 }
+
 
 /**
  * Route-level best-effort gate. Platform entitlement/plan/add-on data is read
