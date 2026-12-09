@@ -775,7 +775,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       [lastProcessedTenantId],
     );
     const hasMore = remaining.rows[0]?.has_more === true;
-    if (!hasMore) {
+    if (!hasMore && failures === 0) {
       await lockClient.query(
         `UPDATE public.platform_communication_relay_state
             SET last_full_sweep_at = now(), updated_at = now()
