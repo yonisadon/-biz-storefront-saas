@@ -112,6 +112,33 @@ AFTER INSERT OR UPDATE OF status, provider_status, simulation_units_consumed,
 ON public.communication_outbox
 FOR EACH ROW EXECUTE FUNCTION app.refresh_communication_monthly_summary();
 
+-- One-time migration backfill so existing monthly usage remains visible immediately.
+INSERT INTO public.communication_monthly_summaries (
+  tenant_id, period_start, channel, created_count, pending_count,
+  simulated_count, provider_accepted_count, delivered_count, failed_count,
+  blocked_count, cancelled_count, retry_attempt_count, quota_units_consumed,
+  provider_units_reserved, provider_units_billed, updated_at
+)
+SELECT o.tenant_id,
+       date_trunc('month', o.created_at AT TIME ZONE 'UTC')::date,
+       o.channel,
+       count(*)::int,
+       count(*) FILTER (WHERE o.status IN ('pending_dispatch', 'queued', 'processing'))::int,
+       count(*) FILTER (WHERE o.status = 'simulated_sent')::int,
+       count(*) FILTER (WHERE o.status = 'provider_accepted' OR o.provider_status IN ('accepted', 'sent', 'delivered'))::int,
+       count(*) FILTER (WHERE o.status = 'delivered' OR o.provider_status = 'delivered')::int,
+       count(*) FILTER (WHERE o.status = 'failed')::int,
+       count(*) FILTER (WHERE o.status = 'blocked')::int,
+       count(*) FILTER (WHERE o.status = 'cancelled')::int,
+       COALESCE(sum(GREATEST(0, o.attempt_count - 1)), 0)::int,
+       COALESCE(sum(o.simulation_units_consumed), 0)::int,
+       COALESCE(sum(o.provider_units_reserved), 0)::int,
+       COALESCE(sum(o.provider_billed_units), 0)::int,
+       now()
+  FROM public.communication_outbox o
+ GROUP BY o.tenant_id, date_trunc('month', o.created_at AT TIME ZONE 'UTC')::date, o.channel
+ON CONFLICT (tenant_id, period_start, channel) DO NOTHING;
+
 REVOKE ALL ON FUNCTION app.refresh_communication_monthly_summary() FROM PUBLIC;
 
 COMMENT ON FUNCTION app.refresh_communication_monthly_summary() IS
