@@ -13,6 +13,8 @@ type PendingCommunication = {
   id: string;
   channel: 'sms' | 'whatsapp';
   event_type: string;
+  delivery_mode: 'preview' | 'simulation' | 'provider';
+  quota_units: number;
 };
 
 type RelayInsert = (tenantId: string, message: PendingCommunication) => Promise<void>;
@@ -32,7 +34,7 @@ export async function relayPendingCommunicationRows(
   limit = MESSAGES_PER_TENANT_PER_TICK,
 ): Promise<number> {
   const pending = await db.query(
-    `SELECT id, channel, event_type
+    `SELECT id, channel, event_type, delivery_mode, quota_units
        FROM public.communication_outbox
       WHERE status = 'pending_dispatch'
         AND dispatch_enqueued_at IS NULL
@@ -71,8 +73,8 @@ export async function relayTenantCommunicationOutbox(
     async (businessId, message) => {
       await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
-           (tenant_id, communication_id, channel, event_type, priority)
-         VALUES ($1, $2, $3, $4, $5)
+           (tenant_id, communication_id, channel, event_type, priority, delivery_mode, quota_units)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (tenant_id, communication_id) DO NOTHING`,
         [
           businessId,
