@@ -3,12 +3,12 @@ import test from 'node:test';
 import type pg from 'pg';
 import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, isRetryableCommunicationInfrastructureError, relayPendingCommunicationRows } from '../src/communicationQueue';
 
-function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string }>) {
+function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; delivery_mode: 'preview' | 'simulation' | 'provider'; quota_units: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const db = {
     query: async (sql: string, values: unknown[] = []) => {
       calls.push({ sql, values });
-      if (sql.includes('SELECT id, channel, event_type')) return { rows, rowCount: rows.length };
+      if (sql.includes('SELECT id, channel, event_type, delivery_mode, quota_units')) return { rows, rowCount: rows.length };
       return { rows: [], rowCount: rows.length };
     },
   };
@@ -71,30 +71,30 @@ test('failed central claim rolls back its transaction', async () => {
 
 test('relay inserts central references before marking tenant outbox rows', async () => {
   const rows = [
-    { id: '00000000-0000-0000-0000-000000000001', channel: 'sms' as const, event_type: 'appointment_confirmation' },
-    { id: '00000000-0000-0000-0000-000000000002', channel: 'whatsapp' as const, event_type: 'appointment_cancelled' },
+    { id: '00000000-0000-0000-0000-000000000001', channel: 'sms' as const, event_type: 'appointment_confirmation', delivery_mode: 'simulation' as const, quota_units: 2 },
+    { id: '00000000-0000-0000-0000-000000000002', channel: 'whatsapp' as const, event_type: 'appointment_cancelled', delivery_mode: 'simulation' as const, quota_units: 1 },
   ];
   const { db, calls } = fakeTenantDb(rows);
-  const inserted: Array<{ tenantId: string; messageId: string; channel: string }> = [];
+  const inserted: Array<{ tenantId: string; messageId: string; channel: string; deliveryMode: string; quotaUnits: number }> = [];
 
   const count = await relayPendingCommunicationRows(db, 'tenant-a', async (tenantId, message) => {
-    inserted.push({ tenantId, messageId: message.id, channel: message.channel });
+    inserted.push({ tenantId, messageId: message.id, channel: message.channel, deliveryMode: message.delivery_mode, quotaUnits: message.quota_units });
   });
 
   assert.equal(count, 2);
   assert.deepEqual(inserted, [
-    { tenantId: 'tenant-a', messageId: rows[0].id, channel: 'sms' },
-    { tenantId: 'tenant-a', messageId: rows[1].id, channel: 'whatsapp' },
+    { tenantId: 'tenant-a', messageId: rows[0].id, channel: 'sms', deliveryMode: 'simulation', quotaUnits: 2 },
+    { tenantId: 'tenant-a', messageId: rows[1].id, channel: 'whatsapp', deliveryMode: 'simulation', quotaUnits: 1 },
   ]);
   assert.match(calls[0].sql, /status = 'pending_dispatch'/);
   assert.match(calls[0].sql, /FOR UPDATE SKIP LOCKED/);
-  assert.match(calls[1].sql, /SET dispatch_enqueued_at = now()/);
+  assert.match(calls[1].sql, /SET status = 'queued', dispatch_enqueued_at = now()/);
   assert.deepEqual(calls[1].values, [rows.map((row) => row.id)]);
 });
 
 test('relay leaves tenant rows eligible when the central insert fails', async () => {
   const rows = [
-    { id: '00000000-0000-0000-0000-000000000003', channel: 'sms' as const, event_type: 'appointment_updated' },
+    { id: '00000000-0000-0000-0000-000000000003', channel: 'sms' as const, event_type: 'appointment_updated', delivery_mode: 'simulation' as const, quota_units: 1 },
   ];
   const { db, calls } = fakeTenantDb(rows);
   await assert.rejects(
