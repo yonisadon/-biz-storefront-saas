@@ -295,6 +295,7 @@ export type CommunicationDispatchJob = {
   event_type: string;
   priority: number;
   attempt_count: number;
+  created_at: Date;
 };
 
 /**
