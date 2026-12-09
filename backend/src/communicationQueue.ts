@@ -683,14 +683,27 @@ async function markTenantCommunicationFailedBestEffort(
   const { withTenant } = await import('./db');
   try {
     await withTenant(tenantId, async (db) => {
-      await db.query(
+      const failed = await db.query(
         `UPDATE public.communication_outbox
             SET status = 'failed', failed_at = COALESCE(failed_at, now()),
-                last_error_code = $2, updated_at = now()
+                last_error_code = $2, simulation_units_consumed = 0, updated_at = now()
           WHERE id = $1
-            AND status IN ('pending_dispatch', 'queued', 'processing', 'unknown')`,
+            AND status IN ('pending_dispatch', 'queued', 'processing', 'unknown')
+          RETURNING channel, created_at, simulation_units_consumed AS released_units`,
         [communicationId, errorCode.slice(0, 128)],
       );
+      const row = failed.rows[0] as { channel: 'sms' | 'whatsapp'; created_at: Date; released_units: number } | undefined;
+      if (row && Number(row.released_units) > 0) {
+        await db.query(
+          `UPDATE public.communication_quota_counters
+              SET simulation_units_used = GREATEST(0, simulation_units_used - $3),
+                  updated_at = now()
+            WHERE tenant_id = app.current_tenant_id()
+              AND channel = $1
+              AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
+          [row.channel, row.created_at, Number(row.released_units)],
+        );
+      }
     });
   } catch (error) {
     // Keep the central failure visible; a later reconciliation can repair the
