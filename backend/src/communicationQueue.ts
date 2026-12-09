@@ -1180,6 +1180,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     const messages = await withTenant(tenantId, async (db) => {
       const result = await db.query(
         `SELECT id, channel, delivery_mode, quota_units,
+                provider_quota_units_reserved_total, provider_units_reserved_total, updated_at,
                 date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start
            FROM public.communication_outbox
           WHERE id = ANY($1::uuid[]) AND status = 'cancelled'`,
@@ -1187,7 +1188,8 @@ export async function cancelCommunicationDispatchJobsBestEffort(
       );
       return result.rows as Array<{
         id: string; channel: 'sms' | 'whatsapp'; delivery_mode: 'preview' | 'simulation' | 'provider';
-        quota_units: number; period_start: Date;
+        quota_units: number; provider_quota_units_reserved_total: number;
+        provider_units_reserved_total: number; updated_at: Date; period_start: Date;
       }>;
     });
     const cancelled = await queryRegistryWithRetry(
@@ -1229,6 +1231,26 @@ export async function cancelCommunicationDispatchJobsBestEffort(
           channel: message.channel,
           eventType: 'simulation_quota_released',
           units: Number(message.quota_units),
+        });
+      }
+      if (message?.delivery_mode === 'provider' && Number(message.provider_quota_units_reserved_total) > 0) {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':provider-quota-released:' + new Date(message.updated_at).getTime(),
+          periodStart: new Date(message.period_start).toISOString().slice(0, 10),
+          channel: message.channel,
+          eventType: 'quota_released',
+          units: Number(message.provider_quota_units_reserved_total),
+        });
+      }
+      if (message?.delivery_mode === 'provider' && Number(message.provider_units_reserved_total) > 0) {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':supplier-units-released:' + new Date(message.updated_at).getTime(),
+          periodStart: new Date(message.period_start).toISOString().slice(0, 10),
+          channel: message.channel,
+          eventType: 'provider_released',
+          units: Number(message.provider_units_reserved_total),
         });
       }
     }
