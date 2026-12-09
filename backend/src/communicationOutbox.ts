@@ -306,6 +306,18 @@ export async function reserveCommunicationProviderQuotaForDispatch(input: {
     } | undefined;
     if (!row) return null;
     if (!saved && Number(row.provider_quota_units_reserved) <= 0) return null;
+    if (saved) {
+      await db.query(
+        `INSERT INTO public.communication_monthly_summaries
+           (tenant_id, period_start, channel, provider_quota_units_reserved, provider_units_reserved)
+         VALUES (app.current_tenant_id(), $1::date, $2, $3, $4)
+         ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
+           SET provider_quota_units_reserved = public.communication_monthly_summaries.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
+               provider_units_reserved = public.communication_monthly_summaries.provider_units_reserved + EXCLUDED.provider_units_reserved,
+               updated_at = now()`,
+        [row.period_start, row.channel, Number(row.provider_quota_units_reserved), Number(row.provider_units_reserved)],
+      );
+    }
     return row;
   });
   if (!reservation) return false;
