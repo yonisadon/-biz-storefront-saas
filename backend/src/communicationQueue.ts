@@ -484,6 +484,12 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       return { tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: true };
     }
     lockAcquired = true;
+    await lockClient.query(
+      `UPDATE public.platform_communication_relay_state
+          SET last_full_sweep_at = now(), updated_at = now()
+        WHERE id = 1`,
+    );
+    console.info('Communication safety sweep attempt started; scanning the next bounded tenant batch.');
 
     const cursor = await lockClient.query(
       'SELECT last_tenant_id FROM public.platform_communication_relay_state WHERE id = 1',
@@ -546,12 +552,10 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       });
     }
 
-    if (tenantsChecked) {
-      console.info(
-        'Communication outbox relay checked ' + tenantsChecked +
-        ' tenant(s), relayed ' + messagesRelayed + ' message reference(s), failures: ' + failures + '.',
-      );
-    }
+    console.info(
+      'Communication safety sweep attempt finished: checked ' + tenantsChecked +
+      ' tenant(s), relayed ' + messagesRelayed + ' message reference(s), failures: ' + failures + '.',
+    );
     return { tenantsChecked, messagesRelayed, failures, skipped: false };
   } finally {
     if (lockAcquired) {
