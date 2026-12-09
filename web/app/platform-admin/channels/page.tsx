@@ -33,6 +33,7 @@ type UsageChannel = {
   blocked_count: number;
   preview_sms_units: number;
   created_count?: number;
+  unknown_count?: number;
   failed_count?: number;
   cancelled_count?: number;
   provider_failed_count?: number;
@@ -260,6 +261,7 @@ export default function ChannelEntitlementsPage() {
     const item = current?.channels?.find((row) => row.channel === channel);
     const previews = item?.preview_count ?? 0;
     const createdCount = item?.created_count ?? 0;
+    const unknownCount = item?.unknown_count ?? 0;
     const outboxFailed = item?.failed_count ?? 0;
     const cancelledCount = item?.cancelled_count ?? 0;
     const providerFailed = item?.provider_failed_count ?? 0;
@@ -288,6 +290,7 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות מכסה בסימולציה (כולל ממתינות)</span><strong className="text-base">{simulatedUnits.toLocaleString('he-IL')}</strong></div>
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרת יחידות מדומה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נוצרו ב-Outbox</span><strong>{createdCount}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תוצאה לא ידועה — דורשת בירור</span><strong>{unknownCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מספר הודעות שעברו סימולציה</span><strong>{simulatedCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">התקבלו אצל הספק</span><strong>{providerAccepted}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">אושרו כנמסרות</span><strong>{providerDelivered}</strong></div>
