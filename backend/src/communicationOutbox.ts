@@ -292,9 +292,9 @@ export async function recordCommunicationProviderResponse(input: {
     if ((isAccepted || isProviderFailure) && !wasAccepted) {
       await db.query(
         `UPDATE public.communication_quota_counters
-            SET provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $4),
-                provider_quota_units_used = provider_quota_units_used + $5,
-                provider_units_reserved = GREATEST(0, provider_units_reserved - $6),
+            SET provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $3),
+                provider_quota_units_used = provider_quota_units_used + $4,
+                provider_units_reserved = GREATEST(0, provider_units_reserved - $5),
                 provider_units_billed = provider_units_billed + $6,
                 updated_at = now()
           WHERE tenant_id = app.current_tenant_id()
