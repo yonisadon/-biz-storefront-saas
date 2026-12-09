@@ -657,109 +657,71 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/businesses/:id/communication-usage', async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
-    let tenant: pg.Client | undefined;
     try {
-      const databaseName = await getTenantDatabase(registry, id);
       const now = new Date();
       const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
       const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-      tenant = new pg.Client({
-        connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
-        connectionTimeoutMillis: 5000,
-        ssl: options.ssl,
-      });
-      await tenant.connect();
-      const result = await tenant.query(
-        `SELECT channel,
-                COUNT(*) FILTER (WHERE status = 'simulated_sent')::int AS simulated_count,
-                COUNT(*) FILTER (WHERE status IN ('pending_dispatch', 'queued', 'processing'))::int AS pending_count,
-                COUNT(*) FILTER (WHERE status IN ('blocked', 'failed', 'unknown'))::int AS blocked_count,
-                COUNT(*) FILTER (WHERE status IN ('sent', 'delivered'))::int AS provider_delivered_count,
-                COALESCE(SUM(provider_billed_units), 0)::int AS provider_billed_units
-           FROM public.communication_outbox
-          WHERE tenant_id = $1 AND created_at >= $2 AND created_at < $3
-          GROUP BY channel
-          ORDER BY channel`,
-        [id, periodStart, periodEnd],
-      );
-      const quota = await tenant.query(
-        `SELECT channel, simulation_units_used, provider_units_reserved, provider_units_billed
-           FROM public.communication_quota_counters
+      const result = await registry.query(
+        `SELECT channel, created_count, simulated_count, provider_accepted_count,
+                delivered_count, failed_count, blocked_count, cancelled_count,
+                retry_attempt_count, quota_units_consumed, provider_units_reserved,
+                provider_units_billed, queue_pending_count, queue_processing_count,
+                queue_failed_count, queue_completed_count, max_failed_attempts,
+                failed_error_codes
+           FROM public.platform_communication_monthly_summaries
           WHERE tenant_id = $1 AND period_start = $2
           ORDER BY channel`,
         [id, periodStart],
       );
-      const dispatch = await registry.query(
-        `SELECT channel,
-                COUNT(*) FILTER (WHERE status = 'pending')::int AS queue_pending_count,
-                COUNT(*) FILTER (WHERE status = 'processing')::int AS queue_processing_count,
-                COUNT(*) FILTER (WHERE status = 'failed')::int AS queue_failed_count,
-                COUNT(*) FILTER (WHERE status = 'completed')::int AS queue_completed_count,
-                COALESCE(MAX(attempt_count) FILTER (WHERE status = 'failed'), 0)::int AS max_failed_attempts,
-                COALESCE(array_agg(DISTINCT last_error_code) FILTER (WHERE status = 'failed' AND last_error_code IS NOT NULL), ARRAY[]::text[]) AS failed_error_codes
-           FROM public.platform_communication_dispatch_queue
-          WHERE tenant_id = $1 AND created_at >= $2 AND created_at < $3
-          GROUP BY channel
-          ORDER BY channel`,
-        [id, periodStart, periodEnd],
-      );
-      const quotaByChannel = new Map(quota.rows.map((row) => [row.channel, row]));
-      const messageByChannel = new Map(result.rows.map((row) => [row.channel, row]));
-      const dispatchByChannel = new Map(dispatch.rows.map((row) => [row.channel, row]));
-      const channelNames = new Set([
-        ...result.rows.map((row) => row.channel),
-        ...quota.rows.map((row) => row.channel),
-        ...dispatch.rows.map((row) => row.channel),
-      ]);
-      const channels = [...channelNames].sort().map((channel) => {
-        const row = messageByChannel.get(channel) ?? { channel };
-        const queue = dispatchByChannel.get(channel) ?? {};
-        return {
-          ...row,
-          queue_pending_count: Number(queue.queue_pending_count ?? 0),
-          queue_processing_count: Number(queue.queue_processing_count ?? 0),
-          queue_failed_count: Number(queue.queue_failed_count ?? 0),
-          queue_completed_count: Number(queue.queue_completed_count ?? 0),
-          max_failed_attempts: Number(queue.max_failed_attempts ?? 0),
-          failed_error_codes: queue.failed_error_codes ?? [],
-          simulation_units_used: Number(quotaByChannel.get(channel)?.simulation_units_used ?? 0),
-          provider_units_reserved: Number(quotaByChannel.get(channel)?.provider_units_reserved ?? 0),
-          provider_units_billed: Number(quotaByChannel.get(channel)?.provider_units_billed ?? row.provider_billed_units ?? 0),
-        };
-      });
+      const channels = result.rows.map((row) => ({
+        channel: row.channel,
+        simulated_count: Number(row.simulated_count ?? 0),
+        pending_count: Number(row.queue_pending_count ?? 0) + Number(row.queue_processing_count ?? 0),
+        blocked_count: Number(row.blocked_count ?? 0),
+        provider_delivered_count: Number(row.delivered_count ?? 0),
+        provider_billed_units: Number(row.provider_units_billed ?? 0),
+        simulation_units_used: Number(row.quota_units_consumed ?? 0),
+        provider_units_reserved: Number(row.provider_units_reserved ?? 0),
+        provider_units_billed: Number(row.provider_units_billed ?? 0),
+        queue_pending_count: Number(row.queue_pending_count ?? 0),
+        queue_processing_count: Number(row.queue_processing_count ?? 0),
+        queue_failed_count: Number(row.queue_failed_count ?? 0),
+        queue_completed_count: Number(row.queue_completed_count ?? 0),
+        max_failed_attempts: Number(row.max_failed_attempts ?? 0),
+        failed_error_codes: row.failed_error_codes ?? [],
+      }));
       return {
         period_start: periodStart.toISOString(),
         period_end: periodEnd.toISOString(),
         timezone: 'UTC',
         mode: 'simulation',
         provider_delivery_available: false,
-        simulated_count: Number(channels.reduce((sum, row) => sum + Number(row.simulated_count ?? 0), 0)),
-        simulated_units_used: Number(channels.reduce((sum, row) => sum + Number(row.simulation_units_used ?? 0), 0)),
-        pending_count: Number(channels.reduce((sum, row) => sum + Number(row.pending_count ?? 0), 0)),
-        blocked_count: Number(channels.reduce((sum, row) => sum + Number(row.blocked_count ?? 0), 0)),
-        queue_pending_count: Number(channels.reduce((sum, row) => sum + Number(row.queue_pending_count ?? 0), 0)),
-        queue_processing_count: Number(channels.reduce((sum, row) => sum + Number(row.queue_processing_count ?? 0), 0)),
-        queue_failed_count: Number(channels.reduce((sum, row) => sum + Number(row.queue_failed_count ?? 0), 0)),
-        queue_completed_count: Number(channels.reduce((sum, row) => sum + Number(row.queue_completed_count ?? 0), 0)),
-        provider_delivered_count: Number(channels.reduce((sum, row) => sum + Number(row.provider_delivered_count ?? 0), 0)),
-        provider_billed_units: Number(channels.reduce((sum, row) => sum + Number(row.provider_units_billed ?? 0), 0)),
+        simulated_count: channels.reduce((sum, row) => sum + row.simulated_count, 0),
+        simulated_units_used: channels.reduce((sum, row) => sum + row.simulation_units_used, 0),
+        pending_count: channels.reduce((sum, row) => sum + row.pending_count, 0),
+        blocked_count: channels.reduce((sum, row) => sum + row.blocked_count, 0),
+        queue_pending_count: channels.reduce((sum, row) => sum + row.queue_pending_count, 0),
+        queue_processing_count: channels.reduce((sum, row) => sum + row.queue_processing_count, 0),
+        queue_failed_count: channels.reduce((sum, row) => sum + row.queue_failed_count, 0),
+        queue_completed_count: channels.reduce((sum, row) => sum + row.queue_completed_count, 0),
+        provider_delivered_count: channels.reduce((sum, row) => sum + row.provider_delivered_count, 0),
+        provider_billed_units: channels.reduce((sum, row) => sum + row.provider_units_billed, 0),
         channels,
       };
     } catch (error) {
       if ((error as { code?: string }).code === '42P01') {
         return {
           available: false,
-          reason: 'tenant_schema_not_migrated',
+          reason: 'central_summary_schema_not_migrated',
           mode: 'simulation',
           provider_delivery_available: false,
         };
       }
       throw error;
     } finally {
-      if (tenant) await tenant.end().catch(() => {});
       await registry.end().catch(() => {});
     }
   });
