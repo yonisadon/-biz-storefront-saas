@@ -41,3 +41,4 @@ Status: in progress on `feature/btime-full-site-redesign`.
 - Refined the shared storefront hero composition so business identity is presented before the gallery in the document order, with responsive desktop/mobile presentation.
 - Added scoped storefront styling that uses the active tenant palette and respects the four existing storefront themes.
 - Refined the public BTime landing page's typography, spacing, CTA and content surfaces without changing copy, data loading or navigation behavior.
+- Added scoped seller-workspace shell styling for the header, customer-site link card, onboarding guide and tab navigation; individual panel actions and API calls remain untouched.
