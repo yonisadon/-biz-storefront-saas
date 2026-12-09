@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_summary_events (
     'failed', 'provider_failed', 'blocked', 'cancelled', 'retry', 'quota_reserved',
     'quota_released', 'provider_reserved', 'provider_released', 'provider_billed',
     'queue_pending', 'queue_processing', 'queue_completed', 'queue_failed',
-    'queue_blocked', 'queue_cancelled', 'queue_requeued',
+    'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending', 'queue_requeued',
     'simulation_quota_consumed', 'simulation_quota_released'
   )),
   units integer NOT NULL DEFAULT 0 CHECK (units >= 0),
