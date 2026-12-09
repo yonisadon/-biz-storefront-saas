@@ -679,6 +679,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const channels = result.rows.map((row) => ({
         channel: row.channel,
         simulated_count: Number(row.simulated_count ?? 0),
+        provider_accepted_count: Number(row.provider_accepted_count ?? 0),
+        provider_delivered_count: Number(row.delivered_count ?? 0),
         pending_count: Number(row.queue_pending_count ?? 0) + Number(row.queue_processing_count ?? 0),
         blocked_count: Number(row.blocked_count ?? 0),
         provider_delivered_count: Number(row.delivered_count ?? 0),
@@ -707,6 +709,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         queue_processing_count: channels.reduce((sum, row) => sum + row.queue_processing_count, 0),
         queue_failed_count: channels.reduce((sum, row) => sum + row.queue_failed_count, 0),
         queue_completed_count: channels.reduce((sum, row) => sum + row.queue_completed_count, 0),
+        provider_accepted_count: channels.reduce((sum, row) => sum + row.provider_accepted_count, 0),
         provider_delivered_count: channels.reduce((sum, row) => sum + row.provider_delivered_count, 0),
         provider_billed_units: channels.reduce((sum, row) => sum + row.provider_units_billed, 0),
         channels,
