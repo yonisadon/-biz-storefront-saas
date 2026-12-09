@@ -35,6 +35,7 @@ type UsageChannel = {
   simulated_count?: number;
   provider_accepted_count?: number;
   provider_delivered_count?: number;
+  retry_attempt_count?: number;
   pending_count?: number;
   simulation_units_used?: number;
   provider_units_reserved?: number;
@@ -259,6 +260,7 @@ export default function ChannelEntitlementsPage() {
     const providerDelivered = item?.provider_delivered_count ?? 0;
     const providerQuotaReserved = item?.provider_quota_units_reserved ?? 0;
     const providerQuotaUsed = item?.provider_quota_units_consumed ?? 0;
+    const retryAttempts = item?.retry_attempt_count ?? 0;
     const providerUnitsReserved = item?.provider_units_reserved ?? 0;
     const providerUnitsBilled = item?.provider_units_billed ?? 0;
     const simulatedUnits = item?.simulation_units_used ?? 0;
@@ -289,6 +291,7 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בטיפול Worker</span><strong>{queueProcessing}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נכשלו בתור המרכזי</span><strong>{queueFailed}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ניסיונות Retry אוטומטיים</span><strong>{retryAttempts}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">הושלמו בתור המרכזי</span><strong>{queueCompleted}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות ישנות</span><strong>{previews}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו או נכשלו</span><strong>{blocked}</strong></div>
