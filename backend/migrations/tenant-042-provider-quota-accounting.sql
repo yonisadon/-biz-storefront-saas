@@ -19,6 +19,17 @@ ALTER TABLE public.communication_monthly_summaries
   ADD COLUMN IF NOT EXISTS provider_quota_units_consumed integer NOT NULL DEFAULT 0
     CHECK (provider_quota_units_consumed >= 0);
 
+ALTER TABLE public.communication_outbox
+  DROP CONSTRAINT IF EXISTS communication_outbox_provider_response_code_length_check,
+  DROP CONSTRAINT IF EXISTS communication_outbox_provider_response_metadata_check;
+
+ALTER TABLE public.communication_outbox
+  ADD CONSTRAINT communication_outbox_provider_response_code_length_check
+    CHECK (provider_response_code IS NULL OR length(provider_response_code) <= 128),
+  ADD CONSTRAINT communication_outbox_provider_response_metadata_check
+    CHECK (provider_response_metadata IS NULL OR
+      (jsonb_typeof(provider_response_metadata) = 'object' AND pg_column_size(provider_response_metadata) <= 4096));
+
 CREATE OR REPLACE FUNCTION app.refresh_communication_provider_quota_summary()
 RETURNS trigger
 LANGUAGE plpgsql
