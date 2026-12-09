@@ -115,6 +115,7 @@ export async function requestCommunicationTask(
 export async function hasDueCommunicationWork(
   task: CommunicationRunnerTask,
   registry: Pick<pg.Pool, 'query'>,
+  relaySweepIntervalMs = 72_000_000,
 ): Promise<boolean> {
   const requiredTable = task === 'worker'
     ? 'public.platform_communication_dispatch_queue'
@@ -152,9 +153,11 @@ export async function hasDueCommunicationWork(
             WHERE available_at <= now()
               AND (locked_until IS NULL OR locked_until <= now())
          ) AS has_work`
-      : `SELECT COALESCE(last_full_sweep_at <= now() - interval '20 hours', true) AS has_work
+      : `SELECT COALESCE(last_full_sweep_at <= now() - ($1::bigint * interval '1 millisecond'), true) AS has_work
            FROM public.platform_communication_relay_state WHERE id = 1`;
-  const result = await registry.query(sql);
+  const result = task === 'relay-sweep'
+    ? await registry.query(sql, [Math.max(60_000, relaySweepIntervalMs)])
+    : await registry.query(sql);
   return result.rows[0]?.has_work === true;
 }
 
