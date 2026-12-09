@@ -170,7 +170,7 @@ test('appointment supersession cancels only pending messages and releases their 
   const ids = await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a');
   assert.deepEqual(ids, ['message-old-1', 'message-old-2']);
   assert.equal(calls[0].sql, 'SAVEPOINT btime_supersede_appointment_messages');
-  assert.match(calls[1].sql, /status = 'pending_dispatch'/);
+  assert.match(calls[1].sql, /status IN \('pending_dispatch', 'queued', 'processing'\)/);
   assert.match(calls[1].sql, /FOR UPDATE/);
   assert.match(calls[1].sql, /SET status = 'cancelled'/);
   assert.match(calls[1].sql, /simulation_units_consumed = 0/);
