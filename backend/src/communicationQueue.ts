@@ -765,11 +765,20 @@ async function blockPendingSimulationMessage(
   errorCode: string,
 ): Promise<void> {
   const blocked = await db.query(
-    `UPDATE public.communication_outbox
-        SET status = 'blocked', last_error_code = $2,
-            simulation_units_consumed = 0, updated_at = now()
-      WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing')
-      RETURNING channel, simulation_units_consumed AS released_units, created_at`,
+    `WITH pending AS (
+       SELECT id, channel, created_at, simulation_units_consumed
+         FROM public.communication_outbox
+        WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing')
+        FOR UPDATE
+     ), updated AS (
+       UPDATE public.communication_outbox o
+          SET status = 'blocked', last_error_code = $2,
+              simulation_units_consumed = 0, updated_at = now()
+         FROM pending p
+        WHERE o.id = p.id
+        RETURNING p.channel, p.created_at, p.simulation_units_consumed AS released_units
+     )
+     SELECT channel, created_at, released_units FROM updated`,
     [communicationId, errorCode],
   );
   const row = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; released_units: number; created_at: Date } | undefined;
