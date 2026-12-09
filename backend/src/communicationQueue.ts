@@ -1211,7 +1211,6 @@ export async function cancelCommunicationDispatchJobsBestEffort(
         RETURNING q.id, p.communication_id, p.channel, p.status AS previous_status, p.created_at`,
       [tenantId, communicationIds],
     );
-    const messageById = new Map(messages.map((message) => [message.id, message]));
     const queueCancelledIds = new Set(
       (cancelled.rows as Array<{ communication_id: string }>).map((job) => job.communication_id),
     );
