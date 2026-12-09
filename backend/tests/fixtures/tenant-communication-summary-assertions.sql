@@ -88,6 +88,7 @@ BEGIN
      OR v_summary.failed_count <> 1
      OR v_summary.provider_failed_count <> 1
      OR v_summary.provider_accepted_count <> 1
+     OR v_summary.cancelled_count <> 1
      OR v_summary.quota_units_consumed <> 2
      OR v_summary.provider_quota_units_reserved <> 0
      OR v_summary.provider_quota_units_consumed <> 2
