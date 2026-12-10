@@ -2438,6 +2438,16 @@ html[dir="rtl"] { direction: rtl; }
 }
 
 
+/* Customer storefront fallback is the existing natural tenant palette; inline saved tenant colors take precedence. */
+.brand-root:not([data-seller-dashboard="true"]) {
+  --brand-primary: #55745d;
+  --brand-secondary: #e5ede5;
+  --brand-accent: #b27a4b;
+  --brand-background: #fafbf8;
+  --brand-text: #27342a;
+  --brand-primary-fg: #ffffff;
+}
+
 /* Explicit button treatment: quiet, transparent actions are the default in the customer storefront. */
 .brand-root .storefront-universal-hero-copy .storefront-hero-action {
   border: 1px solid color-mix(in srgb, var(--brand-primary) 38%, transparent) !important;
