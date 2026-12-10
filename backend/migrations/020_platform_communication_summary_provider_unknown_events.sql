@@ -16,3 +16,8 @@ ALTER TABLE public.platform_communication_summary_events
     'queue_requeued', 'queue_retry_pending',
     'simulation_quota_consumed', 'simulation_quota_released'
   ));
+
+-- The existing retention runner removes terminal routing rows and old idempotency
+-- events after their retention windows; aggregate monthly summaries are retained.
+GRANT DELETE ON public.platform_communication_dispatch_queue TO app_runtime;
+GRANT DELETE ON public.platform_communication_summary_events TO app_runtime;
