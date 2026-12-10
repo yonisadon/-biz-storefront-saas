@@ -7,19 +7,19 @@ const config: CommunicationRunnerConfig = {
   token: 't'.repeat(40),
   registryDatabaseUrl: 'postgres://registry.example/registry',
   databaseSsl: false,
-  workerIntervalMs: 120_000,
+  workerIntervalMs: 600_000,
   relayWakeupIntervalMs: 1_800_000,
   relaySweepIntervalMs: 72_000_000,
   requestTimeoutMs: 5_000,
 };
 
-test('Runner defaults to the approved two-minute worker cadence', () => {
+test('Runner defaults to the approved ten-minute worker cadence', () => {
   const parsed = parseCommunicationRunnerConfig({
     COMMUNICATION_API_URL: 'https://btime.example',
     COMMUNICATION_RECOVERY_TOKEN: 't'.repeat(40),
     APP_DATABASE_URL: 'postgres://registry.example/registry',
   } as NodeJS.ProcessEnv);
-  assert.equal(parsed.workerIntervalMs, 120_000);
+  assert.equal(parsed.workerIntervalMs, 600_000);
   assert.equal(parsed.relayWakeupIntervalMs, 1_800_000);
   assert.equal(parsed.relaySweepIntervalMs, 72_000_000);
 });
