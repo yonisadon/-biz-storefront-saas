@@ -406,15 +406,16 @@ async function main() {
         );
         const deletedEvents = await registry.query(
           `WITH expired AS (
-             SELECT event_key
+             SELECT tenant_id, event_key
                FROM public.platform_communication_summary_events
               WHERE ${summaryEventRetentionWhere}
-              ORDER BY created_at, event_key
+              ORDER BY created_at, tenant_id, event_key
               LIMIT ${remainingBatch}
            )
            DELETE FROM public.platform_communication_summary_events e
             USING expired
-            WHERE e.event_key = expired.event_key
+            WHERE e.tenant_id = expired.tenant_id
+              AND e.event_key = expired.event_key
             RETURNING e.event_key`,
         );
         const deletedCount = deletedEvents.rowCount ?? 0;
