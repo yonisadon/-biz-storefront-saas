@@ -119,6 +119,9 @@ jobs:
           # Monthly admin projections and delivery metadata extend the central dispatch registry.
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/019_platform_communication_monthly_summaries.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/019_platform_communication_monthly_summaries.sql
+          # Provider unknown outcomes are valid idempotent summary events.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/020_platform_communication_summary_provider_unknown_events.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/020_platform_communication_summary_provider_unknown_events.sql
       - name: Test fair central communication queue claims and lease recovery
         working-directory: backend
         env:
