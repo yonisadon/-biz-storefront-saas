@@ -22,6 +22,10 @@ function databaseUrl(name: string): string {
   const url = new URL(registryUrl!); url.pathname = '/' + name; return url.toString();
 }
 function expectedDatabaseName(id: string): string { return 'biz_' + id.replace(/-/g, '').slice(0, 24); }
+const MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT = 2000;
+const COMMUNICATION_RETENTION_BATCH_SIZE = 500;
+const MAX_PLATFORM_SUMMARY_EVENTS_PER_RUN = 5000;
+
 const TRANSIENT_DB_CODES = new Set([
   'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN',
   '57P03', '08001', '08006',
@@ -125,14 +129,17 @@ async function deleteExpiredTenantCommunicationRows(
           )
           AND provider_status IS DISTINCT FROM 'unknown'
           AND provider_status IS DISTINCT FROM 'submitted'`;
+    const batchLimit = Math.min(COMMUNICATION_RETENTION_BATCH_SIZE, MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT - scanned);
     const candidates = cursorUpdatedAt === null
-      ? await db.query(retentionCandidateSql + ' ORDER BY updated_at, id LIMIT 500')
+      ? await db.query(retentionCandidateSql + ' ORDER BY updated_at, id LIMIT ' + batchLimit)
       : await db.query(
-          retentionCandidateSql + ' AND (updated_at, id) > ($1::timestamptz, $2::uuid) ORDER BY updated_at, id LIMIT 500',
+          retentionCandidateSql + ' AND (updated_at, id) > ($1::timestamptz, $2::uuid) ORDER BY updated_at, id LIMIT ' + batchLimit,
           [cursorUpdatedAt, cursorId],
         );
     if (!candidates.rows.length) break;
     found += candidates.rows.length;
+    scanned += candidates.rows.length;
+    scanned += candidates.rows.length;
     const last = candidates.rows[candidates.rows.length - 1] as { id: string; updated_at: Date };
     cursorUpdatedAt = new Date(last.updated_at);
     cursorId = last.id;
@@ -198,7 +205,8 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
   let cursorId: string | null = null;
   let found = 0;
   let deleted = 0;
-  while (true) {
+  let scanned = 0;
+  while (scanned < MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT) {
     const candidates = cursorUpdatedAt === null
       ? await registry.query(
           `SELECT id, communication_id, updated_at
@@ -211,7 +219,7 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
                     AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
               )
             ORDER BY q.updated_at, q.id
-            LIMIT 500`,
+            LIMIT ` + COMMUNICATION_RETENTION_BATCH_SIZE + ``,
           [tenantId],
         )
       : await registry.query(
@@ -226,7 +234,7 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
               )
               AND (q.updated_at, q.id) > ($2::timestamptz, $3::uuid)
             ORDER BY q.updated_at, q.id
-            LIMIT 500`,
+            LIMIT ` + COMMUNICATION_RETENTION_BATCH_SIZE + ``,
           [tenantId, cursorUpdatedAt, cursorId],
         );
     if (!candidates.rows.length) break;
@@ -387,10 +395,28 @@ async function main() {
     );
     let summaryEventsDeleted = 0;
     if (apply) {
-      const deletedEvents = await registry.query(
-        'DELETE FROM public.platform_communication_summary_events WHERE ' + summaryEventRetentionWhere + ' RETURNING event_key',
-      );
-      summaryEventsDeleted = deletedEvents.rowCount ?? 0;
+      while (summaryEventsDeleted < MAX_PLATFORM_SUMMARY_EVENTS_PER_RUN) {
+        const remainingBatch = Math.min(
+          COMMUNICATION_RETENTION_BATCH_SIZE,
+          MAX_PLATFORM_SUMMARY_EVENTS_PER_RUN - summaryEventsDeleted,
+        );
+        const deletedEvents = await registry.query(
+          `WITH expired AS (
+             SELECT event_key
+               FROM public.platform_communication_summary_events
+              WHERE ${summaryEventRetentionWhere}
+              ORDER BY created_at, event_key
+              LIMIT ${remainingBatch}
+           )
+           DELETE FROM public.platform_communication_summary_events e
+            USING expired
+            WHERE e.event_key = expired.event_key
+            RETURNING e.event_key`,
+        );
+        const deletedCount = deletedEvents.rowCount ?? 0;
+        summaryEventsDeleted += deletedCount;
+        if (deletedCount < remainingBatch) break;
+      }
     }
 
     let communicationOutboxFound = 0;
