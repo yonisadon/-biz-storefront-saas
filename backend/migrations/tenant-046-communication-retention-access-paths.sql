@@ -1,5 +1,3 @@
-BEGIN;
-
 -- Expand the existing terminal Outbox index to cover legacy terminal states
 -- retained by tenant-039 for backward compatibility. This supports the daily
 -- bounded retention query without a tenant-wide scan.
@@ -16,4 +14,3 @@ CREATE INDEX IF NOT EXISTS idx_communication_outbox_terminal_reconcile
 COMMENT ON INDEX public.idx_communication_outbox_terminal_reconcile IS
   'Indexed access path for terminal message reconciliation and scheduled retention, including legacy terminal SMS states.';
 
-COMMIT;
