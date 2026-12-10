@@ -33,13 +33,17 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
   const locale = useStorefrontLocale();
   const direction = useStorefrontDirection();
   const catalogAction = action.type === 'catalog' ? action : null;
-  const canSelect = catalogAction && catalogAction.canOrder;
+  const canSelect = Boolean(catalogAction?.canOrder);
   const hasImage = Boolean(product.image || product.additional_images?.length);
+  const hasDescription = Boolean(product.description?.trim());
+  const hasDetails = product.details?.some((detail) => detail.label?.trim() || detail.value?.trim()) ?? false;
   const serviceLabel = `${t('serviceDuration')} · ${product.appointment_duration_minutes} ${t('minutes')}`;
+  const price = product.price_agorot === null ? quoteLabel : ils(product.price_agorot, locale);
 
-  const selectFromCard = () => {
-    if (!catalogAction || !canSelect || catalogAction.quantity > 0) return;
-    catalogAction.onQuantityChange(1);
+  // Tapping the card toggles this item. The action controls themselves keep their own behavior.
+  const toggleCardSelection = () => {
+    if (!catalogAction || !catalogAction.canOrder) return;
+    catalogAction.onQuantityChange(catalogAction.quantity > 0 ? 0 : 1);
   };
 
   const selectionControl = catalogAction && canSelect ? (
@@ -47,7 +51,7 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
       <QuantityStepper quantity={catalogAction.quantity} label={`${t('itemQuantity')}: ${product.name}`} canRemove={catalogAction.canRemove} onChange={catalogAction.onQuantityChange} t={t} />
     ) : (
       <button type="button" onClick={() => catalogAction.onQuantityChange(1)}
-        className="storefront-card-action inline-flex h-11 min-h-11 shrink-0 items-center gap-2 rounded-full border border-ink/15 bg-transparent px-3 text-sm font-semibold text-ink/85 transition hover:border-primary/35 hover:bg-primary/5">
+        className="storefront-card-action inline-flex h-11 min-h-11 shrink-0 items-center gap-1.5 rounded-full border-0 bg-transparent px-2.5 text-sm font-semibold text-ink/85 transition hover:bg-primary/5">
         <span>{product.kind === 'service' ? t('selectService') : t('selectProduct')}</span>
         <span aria-hidden="true" className="text-base leading-none">{direction === 'rtl' ? '←' : '→'}</span>
       </button>
@@ -55,10 +59,38 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
   ) : null;
 
   const whatsappControl = action.type === 'whatsapp' && action.href ? (
-    <a href={action.href} target="_blank" rel="noopener noreferrer" className="storefront-card-action inline-flex h-11 min-h-11 shrink-0 items-center gap-2 rounded-full border border-ink/15 bg-transparent px-3 text-sm font-semibold text-ink/85 transition hover:border-primary/35 hover:bg-primary/5">
+    <a href={action.href} target="_blank" rel="noopener noreferrer" className="storefront-card-action inline-flex h-11 min-h-11 shrink-0 items-center gap-1.5 rounded-full border-0 bg-transparent px-2.5 text-sm font-semibold text-ink/85 transition hover:bg-primary/5">
       <span>{t('itemWhatsAppDetails')}</span><span aria-hidden="true" className="text-base leading-none">{direction === 'rtl' ? '←' : '→'}</span>
     </a>
   ) : null;
+
+  const detailAccordions = (
+    <>
+      {hasDescription && (
+        <details className="storefront-item-accordion text-sm">
+          <summary className="storefront-item-accordion-summary cursor-pointer py-1 font-semibold text-primary">
+            {t('generalDescription')}
+          </summary>
+          <p dir="auto" className="mt-1 whitespace-pre-line text-sm leading-6 text-ink/75">{product.description}</p>
+        </details>
+      )}
+      {hasDetails && (
+        <details className="storefront-item-accordion text-sm">
+          <summary className="storefront-item-accordion-summary cursor-pointer py-1 font-semibold text-primary">
+            {t('moreDetails')}
+          </summary>
+          <dl className="mt-1">
+            {product.details.filter((detail) => detail.label?.trim() || detail.value?.trim()).map((detail, index) => (
+              <div key={index} className="flex min-w-0 items-start gap-2 py-1.5">
+                <dt dir="auto" className="w-2/5 shrink-0 break-words text-ink/60">{detail.label}</dt>
+                <dd dir="auto" className="min-w-0 flex-1 break-words font-medium">{detail.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
+    </>
+  );
 
   return (
     <li
@@ -68,65 +100,39 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
       tabIndex={canSelect ? 0 : focusableTarget ? -1 : undefined}
       onClick={(event) => {
         if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea, summary, details, [role="button"], [contenteditable="true"]')) return;
-        selectFromCard();
+        toggleCardSelection();
       }}
       onKeyDown={(event) => {
         if (!canSelect || event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
         event.preventDefault();
-        selectFromCard();
+        toggleCardSelection();
       }}
       data-has-image={hasImage ? 'true' : 'false'}
       data-selected={catalogAction && catalogAction.quantity > 0 ? 'true' : 'false'}
       className={`storefront-card flex flex-col overflow-hidden rounded-2xl border bg-white ${canSelect ? 'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary' : ''} ${focusableTarget ? 'scroll-mt-24 target:ring-4 target:ring-primary/40' : ''}`}
     >
-      <StorefrontItemImage product={product} />
-      <div className={`flex min-w-0 flex-col ${hasImage ? 'gap-2.5 p-3 sm:p-4' : 'gap-2 p-3 sm:p-3.5'}`}>
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <h3 dir="auto" className="min-w-0 flex-1 break-words [writing-mode:horizontal-tb] text-[.98rem] font-semibold leading-6">{product.name}</h3>
-          {product.kind === 'service' && (
-            <span className="shrink-0 rounded-full bg-secondary/30 px-2 py-0.5 text-xs">{serviceLabel}</span>
-          )}
-          {!hasImage && (
-            <span dir="auto" className="storefront-card-price shrink-0 text-base font-extrabold">{product.price_agorot === null ? quoteLabel : ils(product.price_agorot, locale)}</span>
-          )}
-        </div>
-        {(hasImage || selectionControl || whatsappControl) && (
-          <div className="flex min-h-11 min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            {hasImage && <span dir="auto" className="storefront-card-price text-base font-extrabold">{product.price_agorot === null ? quoteLabel : ils(product.price_agorot, locale)}</span>}
+      {hasImage && <StorefrontItemImage product={product} />}
+      <div className={`flex min-w-0 flex-col ${hasImage ? 'gap-2 p-3 sm:p-4' : 'gap-2 p-3 sm:p-3.5'}`}>
+        {hasImage ? (
+          <>
+            <div className="flex min-w-0 items-center gap-2">
+              <h3 dir="auto" className="min-w-0 flex-1 break-words [writing-mode:horizontal-tb] text-[.98rem] font-semibold leading-6">{product.name}</h3>
+              {product.kind === 'service' && <span className="shrink-0 rounded-full bg-secondary/30 px-2 py-0.5 text-xs">{serviceLabel}</span>}
+            </div>
+            <div className="flex min-h-11 min-w-0 items-center justify-between gap-2">
+              <span dir="auto" className="storefront-card-price text-base font-extrabold">{price}</span>
+              <div className="ms-auto flex min-h-11 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
+            </div>
+          </>
+        ) : (
+          <div className="flex min-h-11 min-w-0 items-center gap-1.5">
+            <h3 dir="auto" className="min-w-0 flex-1 break-words [writing-mode:horizontal-tb] text-[.95rem] font-semibold leading-5">{product.name}</h3>
+            {product.kind === 'service' && <span className="hidden shrink-0 rounded-full bg-secondary/30 px-1.5 py-0.5 text-[.68rem] sm:inline">{serviceLabel}</span>}
+            <span dir="auto" className="storefront-card-price shrink-0 text-sm font-extrabold">{price}</span>
             <div className="ms-auto flex min-h-11 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
           </div>
         )}
-        {(product.description || product.details?.length > 0) && (
-          <div className="min-w-0">
-            {product.description && product.details?.length > 0 && (
-              <p dir="auto" className="line-clamp-2 whitespace-pre-line text-sm leading-5 text-ink/70">
-                {product.description}
-              </p>
-            )}
-            <details className="storefront-item-accordion mt-0.5 text-sm">
-              <summary className="storefront-item-accordion-summary cursor-pointer font-semibold text-primary underline underline-offset-2">
-                {product.description && product.details?.length > 0
-                  ? t('moreDetails')
-                  : product.details?.length > 0
-                    ? `${t('moreDetails')} (${product.details.length})`
-                    : product.kind === 'service' ? t('serviceDescription') : t('productDescription')}
-              </summary>
-              {product.description && (
-                <p dir="auto" className="mt-2 whitespace-pre-line text-sm leading-6 text-ink/75">
-                  {product.description}
-                </p>
-              )}
-              {product.details?.length > 0 && (
-                <dl className={product.description ? 'mt-3 border-t border-ink/10 pt-2' : 'mt-2'}>
-                  {product.details.map((detail, index) => <div key={index} className="flex min-w-0 items-start gap-2 py-1.5">
-                    <dt dir="auto" className="w-2/5 shrink-0 break-words text-ink/60">{detail.label}</dt>
-                    <dd dir="auto" className="min-w-0 flex-1 break-words font-medium">{detail.value}</dd>
-                  </div>)}
-                </dl>
-              )}
-            </details>
-          </div>
-        )}
+        {(hasDescription || hasDetails) && <div className="flex min-w-0 flex-col gap-0.5">{detailAccordions}</div>}
       </div>
     </li>
   );
