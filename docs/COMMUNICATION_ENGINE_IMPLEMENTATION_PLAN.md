@@ -358,7 +358,7 @@ Your waitlist request at [business] was not approved.
 | Relay הצליח | `queued` | `pending` |
 | Worker תבע עבודה | `processing` | `processing` |
 | סימולציה הצליחה | `simulated_sent` | `completed` |
-| ספק קיבל בקשה (עתידי) | `provider_accepted` | מצב תור סופי לפי חוזה ה-Adapter; אין להסיק מסירה |
+| ספק קיבל בקשה (עתידי) | `provider_accepted` | `completed` — עבודת ה-Dispatch הסתיימה; אין פירושו מסירה ללקוח |
 | חסימה | `blocked` | `blocked` |
 | כשל טכני סופי | `failed` | `failed` |
 | ביטול/החלפה | `cancelled` | `cancelled` |
