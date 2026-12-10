@@ -195,7 +195,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
 
   function customerSiteUrl() {
     if (!biz) return '';
-    return `${publicBaseUrl.replace(/\\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`;
+    return `${publicBaseUrl}/biz/${encodeURIComponent(biz.slug)}`;
   }
 
   async function copyPlatformLink() {
@@ -236,7 +236,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
     try {
       if (typeof navigator.share !== 'function') throw new Error('share_unavailable');
       await navigator.share({
-        title: biz.name,
+        title: biz?.name ?? 'BTime',
         text: t('shareCustomerLinkText'),
         url,
       });
