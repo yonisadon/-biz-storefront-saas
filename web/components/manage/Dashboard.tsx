@@ -19,7 +19,7 @@ import CommunicationSettingsPanel from './CommunicationSettingsPanel';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 import type { PlatformMessageKey } from '@/lib/platformI18n';
 
-type Tab = 'leads' | 'calendar' | 'waitlist' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push' | 'communications';
+type Tab = 'leads' | 'calendar' | 'waitlist' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push';
 
 // Keep the Google Calendar connection UI hidden until the feature is explicitly enabled.
 // This only controls the seller-facing panel; calendar booking and backend sync code remain untouched.
@@ -35,7 +35,7 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, tim
 }
 
 const TABS: [Tab, PlatformMessageKey][] = [
-['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'], ['communications', 'tabCommunications'],
+['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
 ];
 
 export default function Dashboard({ token, publicBaseUrl }: {
@@ -445,8 +445,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           {tab === 'business' && biz && <BusinessPanel token={token} biz={biz} onSaved={setBiz} />}
           {tab === 'design' && biz && <DesignPanel token={token} biz={biz} onSaved={setBiz} />}
           {tab === 'legal' && biz && <LegalPanel token={token} biz={biz} onSaved={setBiz} />}
-          {tab === 'push' && <PushSettingsPanel token={token} />}
-          {tab === 'communications' && <CommunicationSettingsPanel token={token} />}
+          {tab === 'push' && <><PushSettingsPanel token={token} /><div className="mt-5"><CommunicationSettingsPanel token={token} /></div></>}
         </div>
       </div>
     </div>
