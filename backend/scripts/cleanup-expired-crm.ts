@@ -404,8 +404,9 @@ async function main() {
                FROM public.communication_outbox
               WHERE tenant_id = app.current_tenant_id()
                 AND (
-                  (status = 'blocked' AND updated_at <= now() - interval '24 hours')
-                  OR (status IN ('simulated_sent', 'provider_accepted', 'sent', 'delivered', 'failed', 'cancelled')
+                  (status IN ('blocked', 'blocked_length') AND updated_at <= now() - interval '24 hours')
+                  OR (status IN ('dry_run', 'expired', 'accepted', 'simulated_sent', 'provider_accepted',
+                                 'sent', 'delivered', 'failed', 'cancelled')
                       AND updated_at <= now() - interval '7 days')
                 )
                 AND provider_status IS DISTINCT FROM 'unknown'
