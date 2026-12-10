@@ -105,7 +105,7 @@ export default function AccessibilityToolbar({ statementHref, translate }: { sta
   );
 
   return (
-    <div className="storefront-accessibility-toolbar fixed bottom-28 end-3 z-50 sm:bottom-auto sm:end-5 sm:top-24">
+    <div className="storefront-accessibility-toolbar fixed bottom-24 end-3 z-50 sm:bottom-auto sm:end-5 sm:top-24">
       <button
         ref={triggerRef}
         type="button"
@@ -114,13 +114,14 @@ export default function AccessibilityToolbar({ statementHref, translate }: { sta
         aria-haspopup="dialog"
         aria-controls="a11y-panel"
         onClick={() => setOpen((value) => !value)}
-        className="flex h-11 w-11 items-center justify-center rounded-full border border-ink/20 bg-surface text-ink shadow-lg ring-1 ring-black/5 transition hover:shadow-xl focus-visible:outline-2 focus-visible:outline-offset-2"
+        className="flex min-h-12 min-w-[7.25rem] items-center justify-center gap-2 rounded-full border border-ink/20 bg-surface px-4 py-2 text-sm font-bold text-ink shadow-lg ring-1 ring-black/5 transition hover:shadow-xl focus-visible:outline-2 focus-visible:outline-offset-2"
         style={{ color: 'var(--brand-primary)' }}
       >
         <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="h-6 w-6 shrink-0">
           <path d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1" />
           <path d="M8 3.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2M3 6a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-3l-.5 3.5 1.5 3a.5.5 0 0 1-.9.4L8 10.5l-1.6 2.9a.5.5 0 0 1-.9-.4l1.5-3L6.5 6.5h-3A.5.5 0 0 1 3 6" />
         </svg>
+        <span>{t('a11yTitle')}</span>
       </button>
       {open && (
         <section
@@ -128,31 +129,33 @@ export default function AccessibilityToolbar({ statementHref, translate }: { sta
           role="dialog"
           aria-modal="false"
           aria-labelledby="a11y-title"
-          className="absolute bottom-14 end-0 max-h-[min(75vh,36rem)] w-[min(19rem,calc(100vw-1.5rem))] space-y-3 overflow-y-auto rounded-xl border border-ink/20 bg-surface p-3 text-ink shadow-xl sm:bottom-auto sm:top-14"
+          className="absolute bottom-14 end-0 flex max-h-[min(78dvh,38rem)] w-[min(20rem,calc(100vw-1.5rem))] min-w-0 flex-col overflow-hidden rounded-xl border border-ink/20 bg-surface text-ink shadow-xl sm:bottom-auto sm:top-14"
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-ink/10 bg-surface px-3 py-3">
             <h2 id="a11y-title" className="text-base font-bold">{t('a11yTitle')}</h2>
-            <button ref={closeRef} type="button" onClick={() => { setOpen(false); triggerRef.current?.focus(); }} className="min-h-11 min-w-11 rounded-lg border border-ink/25 px-3 text-sm" aria-label={t('a11yCloseLabel')}>{t('a11yClose')}</button>
+            <button ref={closeRef} type="button" onClick={() => { setOpen(false); triggerRef.current?.focus(); }} className="min-h-11 min-w-11 rounded-lg border border-ink/25 bg-surface px-3 text-sm font-semibold" aria-label={t('a11yCloseLabel')}>{t('a11yClose')}</button>
           </div>
-          <div className="space-y-2">
-            <p className="text-sm font-semibold">{t('a11yTextSize')}</p>
-            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-              <button type="button" className="min-h-11 rounded-lg border border-ink/25 px-3 text-sm" onClick={() => update({ ...p, fontScale: Math.max(0, p.fontScale - 1) as Prefs['fontScale'] })} disabled={p.fontScale === 0} aria-label={t('a11yDecrease')}>{t('a11yFontMinus')}</button>
-              <span className="min-w-16 text-center text-sm" aria-live="polite">{[t('a11yNormal'), t('a11yLarge'), t('a11yLarger'), t('a11yLargest')][p.fontScale]}</span>
-              <button type="button" className="min-h-11 rounded-lg border border-ink/25 px-3 text-sm" onClick={() => update({ ...p, fontScale: Math.min(3, p.fontScale + 1) as Prefs['fontScale'] })} disabled={p.fontScale === 3} aria-label={t('a11yIncrease')}>{t('a11yFontPlus')}</button>
+          <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-3">
+            <div className="space-y-2">
+              <p className="text-sm font-semibold">{t('a11yTextSize')}</p>
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                <button type="button" className="min-h-11 rounded-lg border border-ink/25 px-3 text-sm" onClick={() => update({ ...p, fontScale: Math.max(0, p.fontScale - 1) as Prefs['fontScale'] })} disabled={p.fontScale === 0} aria-label={t('a11yDecrease')}>{t('a11yFontMinus')}</button>
+                <span className="min-w-16 text-center text-sm" aria-live="polite">{[t('a11yNormal'), t('a11yLarge'), t('a11yLarger'), t('a11yLargest')][p.fontScale]}</span>
+                <button type="button" className="min-h-11 rounded-lg border border-ink/25 px-3 text-sm" onClick={() => update({ ...p, fontScale: Math.min(3, p.fontScale + 1) as Prefs['fontScale'] })} disabled={p.fontScale === 3} aria-label={t('a11yIncrease')}>{t('a11yFontPlus')}</button>
+              </div>
             </div>
+            <div className="space-y-2">
+              {toggle('contrast', t('a11yContrast'))}
+              {toggle('links', t('a11yLinks'))}
+              {toggle('spacing', t('a11ySpacing'))}
+              {toggle('readableFont', t('a11yFont'))}
+              {toggle('focus', t('a11yFocus'))}
+              {toggle('reduceMotion', t('a11yMotion'))}
+            </div>
+            <button type="button" onClick={() => update(OFF)} className="min-h-11 w-full rounded-lg border border-ink/25 px-3 py-2 text-start text-sm font-semibold">{t('a11yReset')}</button>
+            {statementHref && <a href={statementHref} className="block min-h-11 px-1 pt-1 text-sm underline underline-offset-4">{t('a11yLegal')}</a>}
+            <p className="text-xs leading-5 text-ink/70">{t('a11yDisclaimer')}</p>
           </div>
-          <div className="space-y-2">
-            {toggle('contrast', t('a11yContrast'))}
-            {toggle('links', t('a11yLinks'))}
-            {toggle('spacing', t('a11ySpacing'))}
-            {toggle('readableFont', t('a11yFont'))}
-            {toggle('focus', t('a11yFocus'))}
-            {toggle('reduceMotion', t('a11yMotion'))}
-          </div>
-          <button type="button" onClick={() => update(OFF)} className="min-h-11 w-full rounded-lg border border-ink/25 px-3 py-2 text-start text-sm font-semibold">{t('a11yReset')}</button>
-          {statementHref && <a href={statementHref} className="block min-h-11 px-1 pt-1 text-sm underline underline-offset-4">{t('a11yLegal')}</a>}
-          <p className="text-xs leading-5 text-ink/70">{t('a11yDisclaimer')}</p>
         </section>
       )}
     </div>
