@@ -54,7 +54,8 @@ type TaskRequestResult = {
 
 const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const RETRY_DELAYS_MS = [1_000, 3_000, 7_000, 15_000];
-const REGISTRY_PREFLIGHT_RETRY_DELAYS_MS = [500, 1_500];
+// Allow a sleeping Railway PostgreSQL Registry time to wake before failing closed.
+const REGISTRY_PREFLIGHT_RETRY_DELAYS_MS = [1_000, 3_000, 7_000, 15_000];
 const TRANSIENT_REGISTRY_ERROR_CODES = new Set([
   'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN',
   '57P01', '57P02', '57P03', '08000', '08001', '08003', '08006', '40001', '40P01', '55P03',
