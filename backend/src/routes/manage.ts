@@ -202,7 +202,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       getCommunicationChannelAccess(req.tenantId, 'whatsapp'),
     ]);
     const tenantData = await withTenant(req.tenantId, async (db) => {
-      const [preferences, summaries] = await Promise.all([
+      const [preferences, summaryResult] = await Promise.all([
         db.query(
           `SELECT event_type, channel, enabled
              FROM customer_communication_preferences
@@ -215,9 +215,18 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
             WHERE tenant_id = app.current_tenant_id()
               AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date
               AND channel IN ('sms', 'whatsapp')`,
-        ),
+        ).catch((error) => {
+          // A missing usage-summary migration must not make the seller's
+          // communication preferences and assigned quota unavailable.
+          if ((error as { code?: string }).code === '42P01') return { rows: [], usageAvailable: false };
+          throw error;
+        }),
       ]);
-      return { preferences: preferences.rows, summaries: summaries.rows };
+      return {
+        preferences: preferences.rows,
+        summaries: summaryResult.rows,
+        usageAvailable: (summaryResult as { usageAvailable?: boolean }).usageAvailable !== false,
+      };
     });
     const preferenceMap = new Map(
       (tenantData.preferences as Array<{ event_type: string; channel: 'sms' | 'whatsapp'; enabled: boolean }>)
@@ -235,10 +244,10 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         entitled: access.entitled,
         available: access.available,
         subscription_accessible: access.subscription_accessible,
-        monthly_quota: access.available ? access.monthly_quota : 0,
+        monthly_quota: access.entitled ? access.monthly_quota : 0,
         provider_accepted_count: Number(summary?.provider_accepted_count ?? 0),
         provider_quota_units_used: consumed,
-        remaining_units: access.available ? Math.max(0, access.monthly_quota - consumed - reserved) : 0,
+        remaining_units: access.entitled ? Math.max(0, access.monthly_quota - consumed - reserved) : 0,
         period_start: access.period_start,
         period_end: access.period_end,
       };
@@ -254,6 +263,8 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         whatsapp: channelUsage('whatsapp', whatsappAccess),
       },
       preferences,
+      usage_available: tenantData.usageAvailable,
+      provider_delivery_available: false,
     };
   });
 
