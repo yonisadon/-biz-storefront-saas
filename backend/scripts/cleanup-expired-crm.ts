@@ -117,7 +117,8 @@ async function deleteExpiredTenantCommunicationRows(
   let deleted = 0;
   let retainedReferences = 0;
   let centralQueueFound = 0;
-  while (true) {
+  let scanned = 0;
+  while (scanned < MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT) {
     const retentionCandidateSql = `SELECT id, updated_at
          FROM public.communication_outbox
         WHERE tenant_id = app.current_tenant_id()
@@ -129,7 +130,10 @@ async function deleteExpiredTenantCommunicationRows(
           )
           AND provider_status IS DISTINCT FROM 'unknown'
           AND provider_status IS DISTINCT FROM 'submitted'`;
-    const batchLimit = Math.min(COMMUNICATION_RETENTION_BATCH_SIZE, MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT - scanned);
+    const batchLimit = Math.min(
+      COMMUNICATION_RETENTION_BATCH_SIZE,
+      MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT - scanned,
+    );
     const candidates = cursorUpdatedAt === null
       ? await db.query(retentionCandidateSql + ' ORDER BY updated_at, id LIMIT ' + batchLimit)
       : await db.query(
@@ -138,7 +142,6 @@ async function deleteExpiredTenantCommunicationRows(
         );
     if (!candidates.rows.length) break;
     found += candidates.rows.length;
-    scanned += candidates.rows.length;
     scanned += candidates.rows.length;
     const last = candidates.rows[candidates.rows.length - 1] as { id: string; updated_at: Date };
     cursorUpdatedAt = new Date(last.updated_at);
@@ -219,7 +222,7 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
                     AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
               )
             ORDER BY q.updated_at, q.id
-            LIMIT ` + COMMUNICATION_RETENTION_BATCH_SIZE + ``,
+            LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,
           [tenantId],
         )
       : await registry.query(
@@ -234,10 +237,11 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
               )
               AND (q.updated_at, q.id) > ($2::timestamptz, $3::uuid)
             ORDER BY q.updated_at, q.id
-            LIMIT ` + COMMUNICATION_RETENTION_BATCH_SIZE + ``,
+            LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,
           [tenantId, cursorUpdatedAt, cursorId],
         );
     if (!candidates.rows.length) break;
+    scanned += candidates.rows.length;
     const last = candidates.rows[candidates.rows.length - 1] as { id: string; updated_at: Date };
     cursorUpdatedAt = new Date(last.updated_at);
     cursorId = last.id;
