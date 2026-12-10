@@ -762,7 +762,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         [id, RETRYABLE_COMMUNICATION_QUEUE_ERRORS],
       );
 
-      const { reopenFailedSimulationCommunication } = await import('../communicationOutbox');
+      const { reopenFailedCommunication } = await import('../communicationOutbox');
       for (const job of candidates.rows as Array<{ id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date }>) {
         const allowance = await registry.query(
           `SELECT
@@ -787,7 +787,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         const allowanceRow = allowance.rows[0];
         if (!allowanceRow || allowanceRow.entitled !== true || allowanceRow.subscription_accessible !== true) continue;
         const monthlyQuota = Math.max(0, Number(allowanceRow.effective_limit ?? 0));
-        const reopened = await reopenFailedSimulationCommunication(id, job.communication_id, monthlyQuota);
+        const reopened = await reopenFailedCommunication(id, job.communication_id, monthlyQuota);
         if (!reopened) continue;
 
         const queued = await registry.query(
