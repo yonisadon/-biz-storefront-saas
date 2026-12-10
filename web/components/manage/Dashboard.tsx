@@ -194,7 +194,8 @@ export default function Dashboard({ token, publicBaseUrl }: {
   }
 
   function customerSiteUrl() {
-    return `${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`;
+    if (!biz) return '';
+    return `${publicBaseUrl.replace(/\\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`;
   }
 
   async function copyPlatformLink() {
@@ -330,7 +331,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
                 </button>}
               </div>}
             </div>
-            <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer" aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
+            {tab !== 'home' && biz && <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer" aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3h7v7" /><path d="M10 14 21 3" /><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" /></svg>
               <span>{t('openCustomerSite')}</span>
             </a>}
