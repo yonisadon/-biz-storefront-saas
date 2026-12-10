@@ -34,7 +34,7 @@ const AppointmentPatchInput = z.object({
   start_at: localDateTime.optional(),
   status: z.enum(['reserved', 'cancelled']).optional(),
   notify_customer: z.boolean().optional(),
-}).strict().refine((value) => Object.values(value).some((v) => v !== undefined), { message: 'empty_patch' });
+}).strict().refine((value) => value.service_id !== undefined || value.customer_phone !== undefined || value.start_at !== undefined || value.status !== undefined, { message: 'empty_patch' });
 const BlockInput = z.object({
   start_at: localDateTime,
   end_at: localDateTime,
