@@ -54,6 +54,11 @@ type TaskRequestResult = {
 
 const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const RETRY_DELAYS_MS = [1_000, 3_000, 7_000, 15_000];
+const REGISTRY_PREFLIGHT_RETRY_DELAYS_MS = [500, 1_500];
+const TRANSIENT_REGISTRY_ERROR_CODES = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'EAI_AGAIN',
+  '57P03', '08001', '08006',
+]);
 
 export async function requestCommunicationTask(
   task: CommunicationRunnerTask,
@@ -199,61 +204,51 @@ export function startCommunicationRunner(
     }
     inFlight[task] = true;
     try {
-      let hasWork = true;
-      try {
-        hasWork = await checkForWork(task);
-      } catch (error) {
-        // Fail open: a Registry probe failure must not strand communication work.
-        logger.warn('Communication runner ' + task + ' preflight failed; waking the API as a safety fallback: ' + (error instanceof Error ? error.message : 'unknown error') + '.');
+      let hasWork = false;
+      for (let attempt = 1; attempt <= REGISTRY_PREFLIGHT_RETRY_DELAYS_MS.length + 1; attempt++) {
+        try {
+          hasWork = await checkForWork(task);
+          break;
+        } catch (error) {
+          const code = error && typeof error === 'object' && 'code' in error
+            ? String((error as { code?: unknown }).code ?? '')
+            : '';
+          const transient = TRANSIENT_REGISTRY_ERROR_CODES.has(code);
+          logger.warn(
+            'Communication runner ' + task + ' Registry preflight failed on attempt ' +
+            attempt + '/' + (REGISTRY_PREFLIGHT_RETRY_DELAYS_MS.length + 1) +
+            ' (' + (code || 'non_transient') + ').',
+          );
+          if (!transient || attempt > REGISTRY_PREFLIGHT_RETRY_DELAYS_MS.length) {
+            break;
+          }
+          await (dependencies.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))))(
+            REGISTRY_PREFLIGHT_RETRY_DELAYS_MS[attempt - 1],
+          );
+        }
       }
       if (!hasWork) {
-        logger.info('Communication runner skipped ' + task + ': no due work in the central Registry.');
+        logger.info('Communication runner skipped ' + task + ': no confirmed due work in the central Registry (or Registry preflight was unavailable).');
         return { ok: true, attempts: 0, status: null, skipped: true };
       }
       logger.info('Communication runner triggering ' + task + '.');
-      let result = await requestCommunicationTask(task, config, {
+      const result = await requestCommunicationTask(task, config, {
         fetcher: dependencies.fetcher,
         sleep: dependencies.sleep,
         logger,
       });
       if (task === 'relay-sweep' && result.ok) {
-        let batches = 1;
-        const hasMore = (payload: unknown): boolean => Boolean(
-          payload && typeof payload === 'object' &&
-          (payload as { result?: unknown }).result &&
-          typeof (payload as { result: unknown }).result === 'object' &&
-          ((payload as { result: { hasMore?: unknown } }).result.hasMore === true),
-        );
-        const sweepComplete = (payload: unknown): boolean => Boolean(
-          payload && typeof payload === 'object' &&
-          (payload as { result?: unknown }).result &&
-          typeof (payload as { result: unknown }).result === 'object' &&
-          ((payload as { result: { sweepComplete?: unknown } }).result.sweepComplete === true),
-        );
-        const sweepSkipped = (payload: unknown): boolean => Boolean(
-          payload && typeof payload === 'object' &&
-          (payload as { result?: unknown }).result &&
-          typeof (payload as { result: unknown }).result === 'object' &&
-          ((payload as { result: { skipped?: unknown } }).result.skipped === true),
-        );
-        while (hasMore(result.payload) && batches < 100) {
-          batches++;
-          logger.info('Communication safety sweep continuing with bounded batch ' + batches + '.');
-          result = await requestCommunicationTask(task, config, {
-            fetcher: dependencies.fetcher,
-            sleep: dependencies.sleep,
-            logger,
-          });
-          if (!result.ok) break;
-        }
-        if (hasMore(result.payload)) {
-          logger.warn('Communication safety sweep reached its 100-batch guard; the remaining tenants will be picked up on the next scheduled run.');
-        } else if (sweepComplete(result.payload)) {
-          logger.info('Communication safety sweep completed a full tenant rotation after ' + batches + ' bounded batch(es).');
-        } else if (sweepSkipped(result.payload)) {
+        const sweepResult = result.payload && typeof result.payload === 'object'
+          ? (result.payload as { result?: { hasMore?: unknown; sweepComplete?: unknown; skipped?: unknown } }).result
+          : undefined;
+        if (sweepResult?.hasMore === true) {
+          logger.info('Communication safety sweep processed one batch only; remaining tenants will be picked up on the next scheduled run.');
+        } else if (sweepResult?.sweepComplete === true) {
+          logger.info('Communication safety sweep completed a full tenant rotation in this scheduled run.');
+        } else if (sweepResult?.skipped === true) {
           logger.info('Communication safety sweep was skipped because another process holds the Registry sweep lock.');
         } else {
-          logger.warn('Communication safety sweep reached the end of this rotation with tenant failures; cursor reset and the next scheduled run will retry the full tenant list.');
+          logger.warn('Communication safety sweep finished this single batch; the persisted cursor and failure state determine the next scheduled run.');
         }
       }
       if (result.ok) {
@@ -279,7 +274,7 @@ export function startCommunicationRunner(
   logger.info('BTime communication runner started. Worker interval: ' + config.workerIntervalMs +
     'ms; targeted Relay Wakeup interval: ' + config.relayWakeupIntervalMs +
     'ms; full safety sweep interval: ' + config.relaySweepIntervalMs +
-    'ms. All tasks perform an indexed Registry preflight and wake the API only when due work exists (or when preflight fails).');
+    'ms. All tasks perform an indexed Registry preflight and wake the API only when due work is confirmed; transient Registry connection failures receive bounded retries, then the task is deferred.');
 
   return {
     stop: () => {
