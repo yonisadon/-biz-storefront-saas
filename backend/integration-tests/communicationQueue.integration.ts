@@ -193,14 +193,26 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     );
     assert.equal(retainedEvent.rowCount, 1, 'the platform ledger accepts normalized provider unknown events');
 
+    await pool.query(
+      `UPDATE public.platform_communication_relay_state
+          SET last_full_sweep_at = now(), sweep_has_failures = false
+        WHERE id = 1`,
+    );
     const expiredQueueRows = await pool.query(
       `DELETE FROM public.platform_communication_dispatch_queue
         WHERE tenant_id = $1
           AND (
-            (status = 'blocked' AND updated_at <= now() - interval '24 hours')
-            OR (status IN ('completed', 'failed', 'cancelled')
-                AND updated_at <= now() - interval '7 days'
-                AND (status <> 'failed' OR last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+            (
+              (status = 'blocked' AND updated_at <= now() - interval '24 hours')
+              OR (status IN ('completed', 'failed', 'cancelled')
+                  AND updated_at <= now() - interval '7 days'
+                  AND (status <> 'failed' OR last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+            )
+            AND EXISTS (
+              SELECT 1 FROM public.platform_communication_relay_state sweep
+               WHERE sweep.id = 1 AND sweep.sweep_has_failures = false
+                 AND sweep.last_full_sweep_at >= now() - interval '48 hours'
+            )
           )
         RETURNING communication_id`,
       [tenantA],
