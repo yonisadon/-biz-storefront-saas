@@ -46,10 +46,20 @@ Status: in progress on `feature/btime-full-site-redesign`.
 
 ## Preview environment note
 
-The Vercel Preview deployment currently has no `API_URL` configured. The BTime public landing page loads, but tenant storefront routes return `API_URL_NOT_CONFIGURED`. Do not point Preview at the Production API without explicit approval; customer-flow review requires an isolated test API or a user-approved safe test arrangement.
+The redesign branch has branch-scoped Preview variables (`API_URL` and `NEXT_PUBLIC_API_URL`) connected to the existing Production API for read-only visual QA of designated demo businesses only. Do not submit bookings, change business settings, send messages, create accounts or perform other writes. Recheck the deployment and environment before each review; a Preview URL does not imply isolated test data.
 
 ## Public homepage brand-color adjustment
 
 - Replaced the overly bright royal-blue accent with a deeper navy-blue identity (`#17365d`) across the BTime marketing header, primary actions, links and hero accents.
 - Added a more visible cool-blue hero background gradient so the refreshed color system is immediately apparent on desktop and mobile.
 - This is a presentation-only adjustment; copy, navigation destinations and CTA behavior are unchanged.
+
+
+## Customer-facing refinement — December 10, 2026
+
+- Storefront introduction is vertically composed: business identity first, with the gallery as a separate full-width section beneath it. Existing tenant gallery and theme settings remain intact.
+- Catalog cards retain each business's chosen layout and visual theme. Selected cards expose a quiet tenant-colored state without scaling or changing selection behavior.
+- Booking dialog now includes a translated two-step visual cue for booking method and date/details. The existing booking states, availability checks, customer fields, API calls and appointment rules are unchanged.
+- Booking progress labels are available in Hebrew, English and Russian.
+- Applied UI/UX Pro Max's Minimalism & Swiss Style guidance to hierarchy and spacing, while retaining tenant-owned storefront colors and content.
+- Local lint/build and the branch build are the required gates before Preview review; no Production merge or deployment is part of this work.
