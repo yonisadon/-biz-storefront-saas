@@ -1422,6 +1422,35 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(waitlistSimulationStatus, 'simulated_sent',
           'waitlist conversion must enqueue and simulate its appointment confirmation');
 
+        // Waitlist scheduling with a per-action opt-out must still create and
+        // reserve the appointment and its management link, without an SMS row.
+        const silentScheduleDate = new Date(Date.now() + 74 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const silentScheduleRequest = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/waitlist`,
+          payload: {
+            customer_name: 'Silent Schedule Integration Customer',
+            customer_phone: '0501234567',
+            service_ids: [smsIndependenceService.rows[0].id],
+            preferred_date: silentScheduleDate,
+            language: 'he',
+          },
+        });
+        assert.equal(silentScheduleRequest.statusCode, 201, silentScheduleRequest.body);
+        const silentScheduleEntryId = silentScheduleRequest.json().id as string;
+        const silentSchedule = await app.inject({
+          method: 'POST',
+          url: `/api/manage/${permanentToken}/waitlist/${silentScheduleEntryId}/schedule`,
+          headers: manageHeaders,
+          payload: { start_at: silentScheduleDate + 'T14:00', notify_customer: false },
+        });
+        assert.equal(silentSchedule.statusCode, 201, silentSchedule.body);
+        const silentScheduleAppointmentId = silentSchedule.json().id as string;
+        assert.ok(silentSchedule.json().customer_management_url,
+          'waitlist scheduling opt-out must not suppress the appointment management link');
+        assert.equal(await smsOutboxCount(silentScheduleAppointmentId), 0,
+          'waitlist scheduling with notify_customer=false must not create a confirmation Outbox row');
+
         // Seller rejection of a request that was not scheduled sends one
         // dedicated event, without inventing an appointment or management link.
         const rejectedWaitlistDate = new Date(Date.now() + 66 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -1512,6 +1541,37 @@ test('platform account lifecycle and independent marketing consents', async () =
             WHERE tenant_id = $1 AND event_type = 'waitlist_rejected'`,
           [provisioned.id],
         );
+
+        // Even with global preference, entitlement and quota enabled, the
+        // one-action opt-out on a rejection must leave the status update intact.
+        const silentRejectedDate = new Date(Date.now() + 75 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const silentRejectedCreated = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/waitlist`,
+          payload: {
+            customer_name: 'Silent Rejection Integration Customer',
+            customer_phone: '0501234567',
+            service_ids: [smsIndependenceService.rows[0].id],
+            preferred_date: silentRejectedDate,
+            language: 'he',
+          },
+        });
+        assert.equal(silentRejectedCreated.statusCode, 201, silentRejectedCreated.body);
+        const silentRejectedId = silentRejectedCreated.json().id as string;
+        const silentRejectedResponse = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/waitlist/${silentRejectedId}`,
+          headers: manageHeaders,
+          payload: { status: 'rejected', notify_customer: false },
+        });
+        assert.equal(silentRejectedResponse.statusCode, 200, silentRejectedResponse.body);
+        assert.equal(silentRejectedResponse.json().status, 'rejected');
+        const silentRejectedOutbox = await tenantDb.query(
+          'SELECT count(*)::int AS n FROM public.communication_outbox WHERE idempotency_key = $1',
+          ['waitlist:' + silentRejectedId + ':waitlist_rejected'],
+        );
+        assert.equal(Number(silentRejectedOutbox.rows[0].n), 0,
+          'waitlist rejection with notify_customer=false must not create an Outbox row');
 
         // Seller-initiated changes still notify the customer, using a compact
         // business-attributed template; seller cancellation also stays queued.
