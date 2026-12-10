@@ -99,7 +99,6 @@ type CommunicationRetentionResult = {
   retainedReferences: number;
   centralQueueFound: number;
   centralQueueDeleted: number;
-  centralQueueIdsToDelete: string[];
 };
 
 async function deleteExpiredTenantCommunicationRows(
@@ -114,7 +113,6 @@ async function deleteExpiredTenantCommunicationRows(
   let deleted = 0;
   let retainedReferences = 0;
   let centralQueueFound = 0;
-  const centralQueueIdsToDelete: string[] = [];
   while (true) {
     const retentionCandidateSql = `SELECT id, updated_at
          FROM public.communication_outbox
@@ -168,7 +166,6 @@ async function deleteExpiredTenantCommunicationRows(
     );
     centralQueueFound += eligibleQueueIds.size;
     retainedReferences += remainingQueueIds.size;
-    centralQueueIdsToDelete.push(...eligibleQueueIds);
     const eligibleOutboxIds = candidateIds.filter((id: string) => !remainingQueueIds.has(id));
     if (apply && eligibleOutboxIds.length) {
       const result = await db.query(
@@ -185,7 +182,6 @@ async function deleteExpiredTenantCommunicationRows(
   return {
     found, deleted, retainedReferences, centralQueueFound,
     centralQueueDeleted: apply ? 0 : centralQueueFound,
-    centralQueueIdsToDelete,
   };
 }
 
@@ -499,7 +495,7 @@ async function main() {
         }
         let communicationRetention: CommunicationRetentionResult = {
           found: 0, deleted: 0, retainedReferences: 0, centralQueueFound: 0,
-          centralQueueDeleted: 0, centralQueueIdsToDelete: [],
+          centralQueueDeleted: 0,
         };
         await db.query('SAVEPOINT communication_retention');
         try {
@@ -517,18 +513,17 @@ async function main() {
             (error instanceof Error ? error.message : String(error)));
         }
         await db.query('COMMIT');
-        if (apply) {
-          try {
-            const queueRetention = await deleteExpiredOrphanedCommunicationQueueRows(
-              db, registry, tenant.tenant_id, apply,
-            );
-            communicationRetention.centralQueueDeleted = queueRetention.deleted;
-            centralQueueDeleted += queueRetention.deleted;
-          } catch (error) {
-            console.warn('Central communication queue cleanup deferred for ' + tenant.database_name +
-              '; the committed Tenant Outbox cleanup remains valid and the next run can retry. ' +
-              (error instanceof Error ? error.message : String(error)));
-          }
+        try {
+          const queueRetention = await deleteExpiredOrphanedCommunicationQueueRows(
+            db, registry, tenant.tenant_id, apply,
+          );
+          communicationRetention.centralQueueDeleted = queueRetention.deleted;
+          centralQueueFound += queueRetention.found;
+          centralQueueDeleted += queueRetention.deleted;
+        } catch (error) {
+          console.warn('Central communication queue cleanup deferred for ' + tenant.database_name +
+            '; the committed Tenant Outbox cleanup remains valid and the next run can retry. ' +
+            (error instanceof Error ? error.message : String(error)));
         }
 
         const foundLeads = Number(leadCount.rows[0]?.n ?? 0);
