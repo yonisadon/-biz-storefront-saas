@@ -3062,3 +3062,49 @@ html[dir="rtl"] { direction: rtl; }
     justify-content: flex-end;
   }
 }
+
+
+/* Image carousel cards: keep service duration attached to the title's text flow,
+   and let each card use its natural content height instead of stretching to its neighbors. */
+.brand-root .storefront-card-heading {
+  min-width: 0;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.brand-root .storefront-card-heading > h3 {
+  display: inline !important;
+  width: auto !important;
+  max-width: none !important;
+  flex: none !important;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.brand-root .storefront-card-service-duration {
+  display: inline-block;
+  max-width: none !important;
+  margin-inline-start: .35rem;
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+  word-break: keep-all !important;
+  vertical-align: baseline;
+}
+.brand-root .storefront-card-heading .storefront-card-price {
+  display: inline-block;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  vertical-align: baseline;
+}
+.brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] {
+  align-items: flex-start !important;
+}
+.brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] > li.storefront-card {
+  align-self: flex-start !important;
+  height: auto !important;
+}
+.brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] > li.storefront-card > div:last-child {
+  flex: 0 0 auto !important;
+}
+.brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] > li.storefront-card > div:last-child > div:last-child {
+  margin-top: 0 !important;
+}
