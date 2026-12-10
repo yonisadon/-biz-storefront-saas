@@ -126,7 +126,7 @@ export default async function StorefrontPage({ params, searchParams }: Props) {
   );
   const contactSlot = (
     <>
-          {hasBusinessInfo && <section id="contact-section" aria-labelledby="business-info-h" className="storefront-contact-zone mt-5 scroll-mt-5 rounded-2xl border border-ink/10 p-4 sm:mt-7 sm:p-6">
+          {hasBusinessInfo && <section id="contact-section" aria-labelledby="business-info-h" className="storefront-contact-zone mt-5 scroll-mt-5 px-4 py-7 sm:mt-7 sm:px-8 sm:py-9">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 id="business-info-h" className="text-xl font-extrabold tracking-tight sm:text-2xl"><StorefrontText message="businessDetails" /></h2>
               {oh?.open_now === true && <span className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" /><StorefrontText message="openNow" /></span>}
               {oh?.open_now === false && <span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-slate-400" /><StorefrontText message="closedNow" /></span>}
