@@ -32,7 +32,7 @@ main:has(> section > a[href="/"]) > section > a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: #3456d1 !important;
+  color: #17365d !important;
   font-family: "Rubik", "Heebo", sans-serif;
   font-size: 22px !important;
   font-weight: 800 !important;
@@ -54,18 +54,19 @@ main:has(> section > a[href="/"]) form input:not([type="checkbox"]) {
   background: #fbfcfe;
 }
 main:has(> section > a[href="/"]) form input:not([type="checkbox"]):focus {
-  border-color: #526bd0 !important;
-  box-shadow: 0 0 0 3px rgb(82 107 208 / 12%) !important;
+  border-color: #17365d !important;
+  box-shadow: 0 0 0 3px rgb(23 54 93 / 12%) !important;
 }
 main:has(> section > a[href="/"]) form button[type="submit"] {
   min-height: 50px;
-  border: 1px solid #3456d1 !important;
+  border: 1px solid #17365d !important;
   border-radius: 9px !important;
-  background: #3456d1 !important;
-  box-shadow: 0 8px 18px rgb(52 86 209 / 15%);
+  background: transparent !important;
+  color: #17365d !important;
+  box-shadow: none;
 }
-main:has(> section > a[href="/"]) form button[type="submit"]:hover { background: #2848bd !important; }
-main:has(> section > a[href="/"]) > section > div a { color: #3456d1 !important; }
+main:has(> section > a[href="/"]) form button[type="submit"]:hover { background: rgb(23 54 93 / 5%) !important; }
+main:has(> section > a[href="/"]) > section > div a { color: #17365d !important; }
 main:has(> section > a[href="/"]) > section > div:last-child { border-color: #e8ebf2 !important; }
 @media (max-width: 540px) {
   main:has(> section > a[href="/"]) { padding: 24px 14px !important; }
