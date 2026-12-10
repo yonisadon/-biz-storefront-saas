@@ -606,6 +606,7 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
     };
     const delta = deltas[input.eventType];
     const direction = delta.direction ?? 1;
+    const counterDelta = units;
     await client.query(
       `UPDATE public.platform_communication_monthly_summaries
           SET ${delta.counter} = GREATEST(0, ${delta.counter} + $4),
