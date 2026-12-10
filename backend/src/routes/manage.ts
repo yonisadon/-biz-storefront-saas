@@ -29,60 +29,57 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   await app.register(manageWaitlistRoutes);
   await app.register(googleCalendarManageRoutes);
 
-  // Read-only monthly SMS allowance and usage; no message bodies or recipient data are returned.
+  // Seller-facing usage is intentionally limited to provider-accepted messages and
+  // BTime quota actually consumed. Simulation, blocked, failed, and reservation
+  // diagnostics remain internal and are available only in the platform admin view.
   app.get('/sms/usage', async (req) => {
     const now = new Date();
     const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
     const entitlement = await pool.query(
       `SELECT COALESCE(CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END, 0)::int AS base_quota,
-              COALESCE(a.adjustments, 0)::int AS adjustments, COALESCE(e.enabled, false) AS channel_enabled
+              COALESCE(a.adjustments, 0)::int AS adjustments,
+              COALESCE(e.enabled, false) AS channel_enabled
          FROM public.businesses b
          LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
-         LEFT JOIN public.platform_communication_plan_limits l ON l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'
-         LEFT JOIN public.platform_channel_entitlements e ON e.tenant_id = b.id AND e.channel = 'sms'
-         LEFT JOIN (SELECT tenant_id, sum(quantity_delta)::int AS adjustments FROM public.platform_business_communication_allowances WHERE channel = 'sms' AND period_start = $2 GROUP BY tenant_id) a ON a.tenant_id = b.id
+         LEFT JOIN public.platform_communication_plan_limits l
+           ON l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'
+         LEFT JOIN public.platform_channel_entitlements e
+           ON e.tenant_id = b.id AND e.channel = 'sms'
+         LEFT JOIN (
+           SELECT tenant_id, sum(quantity_delta)::int AS adjustments
+             FROM public.platform_business_communication_allowances
+            WHERE channel = 'sms' AND period_start = $2
+            GROUP BY tenant_id
+         ) a ON a.tenant_id = b.id
         WHERE b.id = $1 AND b.status = 'active'`,
       [req.tenantId, periodStart],
     );
-    const aggregate = await withTenant(req.tenantId, async (db) => {
-      return (await db.query(
-        `SELECT created_count, unknown_count, simulated_count, pending_count, blocked_count, failed_count,
-                provider_failed_count, provider_accepted_count, delivered_count, cancelled_count,
-                quota_units_consumed, provider_quota_units_reserved, provider_quota_units_consumed,
-                provider_units_reserved, provider_units_billed
-           FROM communication_monthly_summaries
-          WHERE tenant_id = app.current_tenant_id() AND channel = 'sms' AND period_start = $1`,
+    const aggregate = await withTenant(req.tenantId, async (db) => (
+      (await db.query(
+        `SELECT provider_accepted_count, provider_quota_units_reserved,
+                provider_quota_units_consumed
+           FROM public.communication_monthly_summaries
+          WHERE tenant_id = app.current_tenant_id()
+            AND channel = 'sms' AND period_start = $1`,
         [periodStart],
-      )).rows[0];
-    });
+      )).rows[0]
+    ));
     const baseQuota = Number(entitlement.rows[0]?.base_quota ?? 0);
     const adjustments = Number(entitlement.rows[0]?.adjustments ?? 0);
     const monthlyQuota = Math.max(0, baseQuota + adjustments);
-    const simulatedUnitsUsed = Number(aggregate?.quota_units_consumed ?? 0);
     const providerQuotaReserved = Number(aggregate?.provider_quota_units_reserved ?? 0);
     const providerQuotaUsed = Number(aggregate?.provider_quota_units_consumed ?? 0);
-    const providerUnitsReserved = Number(aggregate?.provider_units_reserved ?? 0);
-    const providerUnitsBilled = Number(aggregate?.provider_units_billed ?? 0);
-    const totalQuotaUnitsUsed = simulatedUnitsUsed + providerQuotaReserved + providerQuotaUsed;
-    return { period_start: periodStart.toISOString(), period_end: periodEnd.toISOString(), timezone: 'UTC',
-      channel_enabled: entitlement.rows[0]?.channel_enabled === true, base_quota: baseQuota, adjustments,
-      monthly_quota: monthlyQuota, simulated_units_used: simulatedUnitsUsed,
-      created_count: Number(aggregate?.created_count ?? 0),
-      simulated_count: Number(aggregate?.simulated_count ?? 0),
-      pending_count: Number(aggregate?.pending_count ?? 0),
-      unknown_count: Number(aggregate?.unknown_count ?? 0),
-      blocked_count: Number(aggregate?.blocked_count ?? 0),
-      failed_count: Number(aggregate?.failed_count ?? 0),
-      provider_failed_count: Number(aggregate?.provider_failed_count ?? 0),
+    return {
+      period_start: periodStart.toISOString(),
+      period_end: periodEnd.toISOString(),
+      timezone: 'UTC',
+      channel_enabled: entitlement.rows[0]?.channel_enabled === true,
+      monthly_quota: monthlyQuota,
       provider_accepted_count: Number(aggregate?.provider_accepted_count ?? 0),
-      delivered_count: Number(aggregate?.delivered_count ?? 0),
-      cancelled_count: Number(aggregate?.cancelled_count ?? 0),
-      provider_quota_units_reserved: providerQuotaReserved, provider_quota_units_used: providerQuotaUsed,
-      provider_units_reserved: providerUnitsReserved, provider_units_billed: providerUnitsBilled,
-      total_quota_units_used: totalQuotaUnitsUsed,
-      remaining_units: Math.max(0, monthlyQuota - totalQuotaUnitsUsed),
-      delivery_mode: 'simulation', provider_delivery_available: false };
+      provider_quota_units_used: providerQuotaUsed,
+      remaining_units: Math.max(0, monthlyQuota - providerQuotaUsed - providerQuotaReserved),
+    };
   });
 
   // Compatibility API for the seller SMS panel. The channel-neutral preference
