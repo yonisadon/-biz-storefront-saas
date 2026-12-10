@@ -410,8 +410,7 @@ async function main() {
         let tenantDeleted = 0;
         let tenantQueueReferences = 0;
         while (true) {
-          const candidates = await db.query(
-            `SELECT id, updated_at
+          const retentionCandidateSql = `SELECT id, updated_at
                FROM public.communication_outbox
               WHERE tenant_id = app.current_tenant_id()
                 AND (
@@ -421,12 +420,13 @@ async function main() {
                       AND updated_at <= now() - interval '7 days')
                 )
                 AND provider_status IS DISTINCT FROM 'unknown'
-                AND provider_status IS DISTINCT FROM 'submitted'
-                AND ($1::timestamptz IS NULL OR (updated_at, id) > ($1::timestamptz, $2::uuid))
-              ORDER BY updated_at, id
-              LIMIT 500`,
-            [cursorUpdatedAt, cursorId],
-          );
+                AND provider_status IS DISTINCT FROM 'submitted'`;
+          const candidates = cursorUpdatedAt === null
+            ? await db.query(retentionCandidateSql + ' ORDER BY updated_at, id LIMIT 500')
+            : await db.query(
+                retentionCandidateSql + ' AND (updated_at, id) > ($1::timestamptz, $2::uuid) ORDER BY updated_at, id LIMIT 500',
+                [cursorUpdatedAt, cursorId],
+              );
           if (!candidates.rows.length) break;
           tenantFound += candidates.rows.length;
           const last = candidates.rows[candidates.rows.length - 1] as { id: string; updated_at: Date };
