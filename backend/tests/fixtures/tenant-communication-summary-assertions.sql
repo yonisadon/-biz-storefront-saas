@@ -140,6 +140,16 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Provider event ledger row was not cascaded with its Outbox message';
   END IF;
+
+  -- Message-level data is deleted, but the independent monthly read model must
+  -- remain unchanged and continue to report the accepted message and consumed quota.
+  SELECT * INTO v_summary
+    FROM public.communication_monthly_summaries
+   WHERE tenant_id = v_tenant AND period_start = v_period AND channel = 'whatsapp';
+  IF v_summary.provider_accepted_count <> 2
+     OR v_summary.provider_quota_units_consumed <> 3 THEN
+    RAISE EXCEPTION 'Deleting an Outbox row changed the independent monthly summary: %', row_to_json(v_summary);
+  END IF;
 END
 $$;
 
