@@ -1,4 +1,13 @@
-# החלטות ואפיון Web Push — 2026-11-23 (בפיתוח ב-PR #105)
+# החלטות ואפיון Web Push — תיעוד היסטורי (PR #105, 2026-11-23; חלק מההחלטות עודכנו מאז)
+
+# מנוע תקשורת SMS / WhatsApp — מקור אמת
+
+מפרט מחזור החיים המלא של התקשורת נמצא במסמך היחיד:
+[docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md](./docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md).
+
+המסמך המאוחד כולל את תנאי הזכאות, אירועי העסק, קישור הניהול וה-CRM, Outbox ו-Registry Queue, סימולציה, סטטוסים, Idempotency, Supersession, ניסיונות חוזרים, התאוששות, תזמוני Runner, מדיניות ניקוי ושמירה, סיכומים חודשיים לעסק ולאדמין, בדיקות והפערים שנותרו. אין לנהל מפרטים מקבילים בקבצי תקשורת אחרים. כל שינוי במימוש מחייב עדכון של המסמך המאוחד באותו PR.
+
+המשך הקובץ הוא יומן החלטות היסטורי של BTime, בעיקר סביב Web Push וזרימות WhatsApp באתר. אם הערה היסטורית מתייחסת ל-SMS/WhatsApp כהודעות אוטומטיות או למועדי Recovery, מסמך מחזור חיי התקשורת המקושר למעלה גובר עליה. Push נשאר ערוץ נפרד: מסירה event-driven; Recovery/Retry מחזורי של Push ל-24 שעות כבוי.
 
 ## 2026-12-03 — הבחנה בין עסק בהרשמה עצמית לעסק שהוקם על ידי סופר אדמין
 
@@ -85,13 +94,13 @@
 
 - אירוע outbox נרשם באותה טרנזקציה שבה נשמר שינוי התור/בקשת ההמתנה. אין לשלוח לפני COMMIT.
 - לאחר COMMIT מתבצע ניסיון שליחה מיידי ומוגבל בזמן, כחלק מנתיב הבקשה; כשל בשליחה אינו מבטל את הפעולה העסקית והאירוע נשאר זמין לניסיון חוזר.
-- משימת recovery מתוזמנת סורקת אירועים ממתינים/שנכשלו כל 30 דקות. אין Worker קבוע שרץ כל הזמן. משימת ה-Cron היא גיבוי בלבד ולא נתיב השליחה הרגיל.
+- **הערה היסטורית שאינה תצורה פעילה:** התכנון המקורי של Push הזכיר Recovery מחזורי. ההחלטה הפעילה היא Push event-driven בלבד; Recovery/Retry מחזורי של Push ל-24 שעות כבוי.
 - יש להשתמש בנעילות/lease, idempotency ומפתח מסירה ייחודי כדי למנוע כפילויות רגילות. מנגנון המסירה הוא at-least-once; קריסה לאחר קבלת ההודעה אצל הספק ולפני סימון sent ב-DB עלולה לגרום לניסיון חוזר, ולכן אין להבטיח exactly-once. יש לטפל בהרשמות שפג תוקפן או שהספק דחה (למשל 404/410).
 - אישור קבלה מספק Push אינו הוכחה שהמכשיר הציג את ההתראה.
 - אין להשתמש ב-fire-and-forget לא ממתין מתוך תהליך Serverless, משום שהתהליך עלול להסתיים לפני השליחה.
 - נתוני subscriptions, קשרי הזמנה/הסכמה, העדפות, outbox, ניסיונות מסירה ותבניות עתידיות נשמרים במסד ה-tenant המתאים. Registry מרכזי שומר רק הרשאות ערוץ ברמת עסק.
 - כל מסדי העסקים נפרדים. יש לעדכן גם מיגרציות tenant קיימות וגם את tenant-schema.sql להקמת עסקים חדשים; יש לוודא שכל מסלולי יצירת העסק מקבלים ברירות מחדל עקביות.
-- WhatsApp/SMS אינם חלק מהמימוש הנוכחי. יש לתכנן הפרדה בין אירוע, ערוץ ותבנית כדי לאפשר הרחבה עתידית; אין להשתמש בהסכמות שיווקיות קיימות כתחליף להסכמה תפעולית.
+- **עדכון מצב:** מנוע SMS קיים במצב סימולציה פנימי דרך Outbox/Queue, ללא חיבור ספק וללא שליחה אמיתית. WhatsApp עדיין אינו ערוץ שליחה פעיל. הארכיטקטורה, תנאי הזכאות והסטטוסים מפורטים במסמך מחזור חיי התקשורת; אין להשתמש בהסכמות שיווקיות כתחליף להסכמה תפעולית.
 
 ## גבולות מוצר
 
@@ -256,7 +265,7 @@
 - אין להציג חלון אישור או לחסום את השיבוץ בגלל שעות הפעילות; שעות הפעילות אינן מגבלה במסלול זה.
 - עדיין חובה לאמת תאריך ושעה תקינים ועתידיים, משך שירות תקין, ולמנוע חפיפה עם תור קיים או חסימת זמן. אין להזיז או לשנות תורים אחרים.
 - ההחרגה חלה רק על פעולת השיבוץ מתוך רשימת ההמתנה. ביומן הרגיל נשארת בדיקת שעות הפעילות כפי שהיא כיום; אפשרות לחריגה ביומן הרגיל היא רעיון עתידי בלבד ואינה מאושרת למימוש כעת.
-- אין שינוי למנגנון הודעות: הלקוח אינו מקבל הודעה אוטומטית על השיבוץ בשלב זה.
+- **הערה היסטורית שהוחלפה:** לאחר שיבוץ ידני של בקשת המתנה לתור אמיתי, ניתן ליצור הודעת אישור SMS אם תנאי הזכאות מתקיימים. פעולת השיבוץ עצמה נשארת ידנית של העסק; פרטי ההודעות נמצאים במסמך מחזור חיי התקשורת.
 - אין שינוי בסכמת מסד הנתונים ואין צורך במיגרציה.
 - יש לבדוק: שיבוץ מחוץ לשעות, ביום סגור, ובדקה שאינה רבע שעה; דחיית מועד עבר/לא תקין; דחיית חפיפה לתור ולחסימה; ושמירה על התנהגות היומן הרגיל.
 
@@ -284,7 +293,7 @@
 - כאשר אין ללקוח מועד מתאים, הוא יוכל להשאיר בקשת הצטרפות הכוללת שם, טלפון, שירות אחד או יותר, תאריך מועדף, טווח שעות אופציונלי והערה קצרה. מזהי השירותים ושמותיהם נשמרים יחד כדי שהמוכר יידע עבור אילו שירותים הלקוח ממתין.
 - הבקשה אינה תור, אינה מבטיחה מקום ואינה חוסמת או משנה זמינות ביומן.
 - בעל העסק מנהל את הרשומות ידנית באזור הניהול. סטטוסים: ממתין, נוצר קשר, נקבע תור, נסגר/בוטל.
-- בגרסה הראשונה אין שיבוץ אוטומטי, אין שליחת הודעות אוטומטית ואין המרה אוטומטית לתור. קביעת תור בפועל נעשית בנפרד ביומן.
+- בגרסה הראשונה אין שיבוץ אוטומטי: בעל העסק מבצע שיבוץ ידני שיוצר תור אמיתי ביומן. **החלק ההיסטורי שלפיו לא נשלחות הודעות אוטומטיות הוחלף** — לאחר שיבוץ ניתן ליצור הודעת אישור SMS בכפוף לתנאי הזכאות במסמך מחזור חיי התקשורת.
 - יש לכבד את תצורת העסק ואת ההבחנה הקיימת בין הזמנה משוריינת לבין בקשת מועד לתיאום; הצטרפות לרשימת ההמתנה אינה משנה את מסלול ההזמנה.
 - נדרשים מניעת כפילויות בסיסית, אימות קלט, הרשאות מוכר, הפרדת tenant מלאה, הגבלת קצב ומדיניות שמירה/מחיקה ייעודית. תקופת השמירה המדויקת ואופן המחיקה יוגדרו לפני הפעלת ניקוי אוטומטי; אין למחוק רשומות המתנה באמצעות מנגנון ניקוי CRM.
 - נדרשת מיגרציית tenant חדשה לטבלה ייעודית, עם RLS/הרשאות ו-postflight מתאים. מיגרציה 008 נכתבה בענף וכוללת מניעת כפילויות פעילות לפי עסק, טלפון, שירותים, תאריך וטווח שעות; היא טרם הורצה באף סביבת production. אין להריץ מיגרציה בסביבת production ללא אישור מפורש ותוכנית גיבוי/rollback.
@@ -3128,14 +3137,14 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 
 ## 2026-12-07 — תקשורת: Runner חיצוני שמפעיל את ה-API
 
-- ה-Runner הוא שירות רציף ונפרד. הוא אינו מתחבר למסד נתונים, אינו קורא Outbox ואינו מממש Worker/Relay. תפקידו לשלוח בקשות HTTPS מאומתות ל-API.
-- `POST /internal/communication/worker` מפעיל ב-API את `runCommunicationWorker()`; ברירת המחדל של Runner היא כל 2 דקות.
+- ה-Runner פועל בתוך שירות CRM הקיים. הוא משתמש בחיבור קריאה בלבד ל-Registry המרכזי לבדיקת תור יעילה, אינו קורא Tenant Outbox או תוכן הודעות, ואינו מממש Worker/Relay. כאשר יש עבודה (או שבדיקת Registry נכשלת), הוא שולח בקשת HTTPS מאומתת ל-API.
+- `POST /internal/communication/worker` מפעיל ב-API את `runCommunicationWorker()`; ברירת המחדל של Runner היא כל 10 דקות.
 - `POST /internal/communication/relay-wakeups` מפעיל ב-API את `runCommunicationRelayWakeups()`; ברירת המחדל היא כל 30 דקות. זהו מנגנון ממוקד לפי Wakeups קיימים, לא סריקת כלל העסקים.
 - ה-API ממתין לסיום הפונקציה לפני תשובת HTTP. Relay ממוקד ממתין גם ל-Worker המשותף לאחר העברת הודעות, כדי שהבקשה לא תסתיים בזמן שעבודת ההמשך עדיין רצה.
 - הפעלה מיידית לאחר COMMIT נשארת ללא שינוי. הפעלה מיידית והפעלה מחזורית משתמשות באותן פונקציות; הבטיחות נשענת על Promise coalescing בתוך התהליך, מנגנוני Lease/locks ו-Idempotency במסד.
 - ה-Runner ממתין למרווח הראשון לפני בקשתו הראשונה (אין wakeup מיידי בעת startup), מונע חפיפה של אותו task, משתמש ב-HTTPS וב-Bearer token משותף, ומבצע עד חמישה ניסיונות בבקשות רשת/שער/שרת זמניות.
 - Scheduler מחזורי של Push Recovery כל 24 שעות הוסר. Push נשאר event-driven בלבד; סקריפט ההתאוששות הידני נשאר זמין לתפעול יזום. ניקוי היסטוריית Push דרך מדיניות retention של CRM הוא תהליך נפרד.
-- תיעוד תפעול ופריסת Runner: `backend/COMMUNICATION_RUNNER.md`.
+- תיעוד תפעול ופריסת Runner: `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md`.
 - סטטוס: הקוד נמצא בענף `feat/sms-provider-ready-simulation`; טרם בוצעה בדיקת התעוררות חיה מול Railway, לא הוגדרו secrets או שירות Runner ב-Railway, ולא בוצעו merge/deploy/מיגרציות/שינויי Production.
 
 
@@ -3143,8 +3152,98 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 
 - אין להקים שירות Railway נפרד עבור Communication Runner.
 - שירות Railway הקיים `crm-retention-cleanup` הוא Cron שרץ בשעות 22:00 ו-23:00 UTC ומסתיים; הוא אינו תהליך רציף. יש לשמר את אותה משימת CRM באותו שירות ולהפוך את השירות לתהליך רציף משולב.
-- התהליך המשולב מפעיל את רכיב Communication Runner, ששולח בקשות HTTPS מאומתות ל-API כדי להפעיל את Worker ואת Relay Wakeups הקיימים ב-API. רכיב התקשורת אינו מתחבר ל-Registry או למסדי Tenant ואינו מממש Worker/Relay בעצמו.
+- התהליך המשולב מפעיל את רכיב Communication Runner. לפני קריאות Worker ו-Relay Wakeups הוא מבצע בדיקות `EXISTS` קריאות בלבד מול תור ה-Registry המרכזי, כדי לא להעיר את ה-API כשאין עבודה. הוא אינו מתחבר למסדי Tenant, אינו קורא תוכן הודעות או מספרי טלפון, אינו תובע עבודות ואינו מממש Worker/Relay. אם בדיקת Registry נכשלת, ה-Runner מבצע עד שלושה ניסיונות קצרים במקרה של שגיאת חיבור זמנית; אם אין תשובה, הוא מדלג על Wake של ה-API במחזור זה ומנסה שוב במחזור המתוזמן הבא.
 - אותו תהליך מפעיל את סקריפט `cleanup-expired-crm` כ-child process בשעות 22:00 ו-23:00 UTC. הסקריפט המקורי נשאר ללא שינוי ושומר על ה-local-hour guard, retries, preflight, advisory lock ומדיניות המחיקה הקיימים.
 - תצורת Railway המתוכננת לשירות הקיים: Start Command `npm run start:crm-communication-runner`, Restart Policy `ALWAYS`, Sleep כבוי, ללא Cron Schedule. משתני CRM הקיימים נשמרים; משתני Runner נוספים מוגדרים על אותו שירות. אותו `COMMUNICATION_RECOVERY_TOKEN` מוגדר גם ב-API.
 - אין להפעיל את התצורה ב-Production עד שקוד ה-API התואם נבדק בסביבת בדיקה מבודדת. ענף העבודה כולל שינויים נוספים רבים מעבר ל-Runner ולכן אין לפרוס אותו ל-Production רק כדי לבדוק את מנגנון ההתעוררות.
 - קוד התהליך המשולב: `backend/src/crmCommunicationRunner.ts`. בדיקות תזמון: `backend/tests/crmCommunicationRunner.test.ts`.
+
+
+## 2026-12-08 — מסלולי מנוי Basic ו-Plus
+
+- קוד המסלול נשמר ב-`platform_subscriptions.plan_code`. הערכים הנתמכים כרגע הם `standard` (מוצג בממשק כ-Basic) ו-`plus`.
+- `standard` נשאר ברירת המחדל לעסקים חדשים ולעסקים ותיקים ללא רשומת מנוי; אין שינוי התנהגות או חסימת גישה לעסקים ותיקים עקב הוספת בחירת המסלול.
+- בשלב הנוכחי רק Super Admin רשאי לשנות את המסלול. אין להציג בחירת Plus בהרשמה העצמית או באזור בעל העסק.
+- שינוי מסלול אינו שינוי סטטוס מנוי, אינו מחדש תקופת ניסיון ואינו משנה את תאריך סיום התקופה. עדכון סטטוס מנוי חייב לשמר את `plan_code` הקיים אם לא נשלח מסלול חדש.
+- מכסות SMS/WhatsApp הן שכבה נפרדת: `platform_communication_plan_limits` מספקת מכסת בסיס למסלול ולערוץ, ו-`platform_business_communication_allowances` מאפשרת לאדמין להוסיף או להפחית מכסה לעסק לפי ההסכם. התאמת מכסה לעסק אינה מחייבת שינוי מסלול.
+- אין בשלב זה סליקה, בחירת מסלול מצד לקוח או אכיפת מחיר. המסלול הוא תשתית הרשאות/מכסות הניתנת להרחבה בעתיד.
+
+
+## 2026-12-08 — בדיקת תור לפני התעוררות API
+
+- ה-Runner מבצע בדיקות `EXISTS` קריאות בלבד מול Registry לפני הפעלת Worker ולפני הפעלת Targeted Relay Wakeups.
+- Worker מופעל רק אם קיימת רשומת תור מרכזי `pending` שהגיעה זמנה או רשומת `processing` עם Lease חסר/פג.
+- Relay Wakeups מופעל רק אם קיימת בקשת Wakeup שהגיעה זמנה וה-Lease שלה חסר/פג.
+- אם לא נמצאה עבודה, לא נשלחת בקשת HTTP ולכן ה-API אינו מתעורר.
+- אם בדיקת Registry נכשלת, ה-Runner מבצע עד שלושה ניסיונות קצרים במקרה של שגיאת חיבור זמנית; אם Registry עדיין לא זמין, הוא אינו מעיר את ה-API ללא הוכחה שיש עבודה וינסה שוב במחזור הבא.
+- הבדיקה אינה סורקת מסדי Tenant ואינה קוראת תוכן הודעות או פרטי נמענים.
+- סריקת Full Relay של Outbox-ים שלא הגיעו כלל לתור המרכזי היא מנגנון שונה. בקוד ובתצורת Railway שנבדקו היא זמינה כסקריפט ידני בלבד, ללא תזמון מחזורי פעיל. אין להניח שקיים לה Timer שלישי פעיל; יש לקבוע את המרווח הרצוי לפני הוספתו.
+
+
+## 2026-12-08 — הודעת תור עדכנית בלבד
+
+- בעת שינוי, ביטול או מחיקה של תור, וגם בעת שינוי/ביטול עצמי דרך קישור הלקוח, מבטלים ברשומת Tenant Outbox הודעות תור באותו appointment שעדיין בסטטוסים `pending_dispatch`, `queued` או `processing`.
+- הודעת אישור/עדכון/תזכורת קודמת אינה נשלחת לאחר שהוחלפה באירוע חדש יותר. הודעת הביטול/עדכון האחרונה נשארת ההודעה היחידה בתור.
+- אם Worker כבר סיים לעבד הודעה (למשל `simulated_sent`), לא ניתן לבטל אותה בדיעבד; האירוע החדש מטופל כהודעה חדשה.
+- בעת ביטול רשומת Outbox ממתינה, משחררים את יחידות הסימולציה, מכסת BTime ששוריינה לספק ויחידות הספק ששוריינו בדיוק פעם אחת, בתוך אותה טרנזקציית Tenant. פעולות תור אינן נחסמות אם פעולת התקשורת האופציונלית נכשלת.
+- לאחר Commit מעדכנים best-effort גם את רשומת התור המרכזי ל-`cancelled`. גם אם עדכון Registry נכשל, ה-Worker בודק שוב את סטטוס Tenant Outbox לפני סימולציה ולכן אינו מעבד הודעה שבוטלה.
+- מיגרציית `tenant-045-communication-outbox-access-paths.sql` מוסיפה אינדקס חלקי ממוקד על הודעות תור לפי `appointment_id` עבור `pending_dispatch`, `queued` ו-`processing`, לצד אינדקסים ל-Relay ול-Reconciliation; אין סריקה מלאה של Outbox בכל שינוי.
+
+
+## Communication lifecycle audit — 2026-12-09
+
+- Tenant monthly summaries use PostgreSQL Outbox triggers as their single writer; application code must not update the same counters directly. `unknown_count` records unresolved provider outcomes and is decremented only when a later provider response resolves the outcome.
+- Registry monthly summaries use the idempotent platform event ledger and are reconciled by the 20-hour Safety Sweep.
+- The Safety Sweep reconciles terminal status mismatches in both directions between Tenant Outbox and the Registry queue, releases stranded quota reservations, and recalculates only live Queue gauges (`pending`, `processing`, and currently retained `failed` rows); cumulative `completed` counts and failure diagnostics remain event-ledger-backed. Its tenant cursor and `sweep_has_failures` flag persist across batches.
+- `channel` is stored on each Outbox row, central queue row, provider event, and monthly summary; SMS and WhatsApp are independently countable. The current seller usage panel is SMS-specific; the admin view separates channels. `unknown_count` is shown separately and decreases when a provider outcome is reconciled.
+- Outbox `idempotency_key` is unique per tenant across channels (not per channel). Current event preferences select one channel; if a future event intentionally sends on both SMS and WhatsApp, it must use distinct channel-specific idempotency keys.
+- Tenant `tenant-045` adds the Outbox relay/supersession/reconciliation indexes, removes a redundant idempotency index, and makes provider event rows cascade with their Outbox message. Tenant `tenant-043` preserves both original BTime provider-quota reservations and supplier-unit reservations for release/audit.
+- Quota rejection rolls back the tentative Outbox insert and its PostgreSQL summary-trigger effects using a nested savepoint; it does not delete a row after the summary already counted it.
+- Supersession, business blocking, and terminal worker failure release any live simulation, provider-quota, and supplier-unit reservations. Provider `unknown` is intentionally excluded from generic failure reconciliation: its reservation remains held and it is not automatically retried until a later provider response resolves the outcome. The original provider reservation totals remain for audit; central summary release events are idempotent and scoped to each reservation/response cycle.
+- Admin quota reduction validates against BTime quota reserved/consumed counters, not supplier billing units. Provider supplier units are kept separate.
+- Outbox/queue/event-ledger retention windows remain unapproved and no automatic communication-row deletion is enabled.
+
+## 2026-12-10 — עדכון מצב עדכני: Communication Runner, תזמון והודעות לפי בחירת העסק
+
+סעיף זה גובר על תיאורי תכנון מוקדמים יותר במסמך כאשר הם סותרים את המצב העדכני שלהלן.
+
+### מצב Runner ב-Railway
+- שירות Railway הקיים `crm-retention-cleanup` מוגדר כ-live, עם Start Command `npm run start:crm-communication-runner`, מדיניות Restart מסוג `ALWAYS`, מקור `yonisadon/-biz-storefront-saas` מענף `main`, וה-Deployment האחרון שנבדק הסתיים ב-`SUCCESS`.
+- שמות משתני Runner קיימים בשירות: `COMMUNICATION_API_URL`, `COMMUNICATION_RECOVERY_TOKEN`, `COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS`, `COMMUNICATION_WORKER_INTERVAL_MS`. ערכי המשתנים עצמם לא היו גלויים דרך החיבור, ולכן אין להעתיק או לנחש אותם.
+- ערך Railway של `COMMUNICATION_WORKER_INTERVAL_MS` לא היה גלוי בחיבור הקריאה ולכן אין לקבוע את התדירות הפעילה מתוך בדיקה זו. ההחלטה המאושרת ותיעוד המערכת קובעים 10 דקות; יש לוודא שהערך הפעיל הוא `600000` בעת בדיקת תצורת Railway.
+- קוד ה-Runner בענף העבודה מגדיר ברירת מחדל Worker של 10 דקות, Wakeups של 30 דקות ו-Safety Sweep של 20 שעות. ברירת המחדל תוקנה כדי להתאים להסכמה ולתיעוד.
+- אותו תהליך משולב ממשיך להפעיל את ניקוי ה-CRM הקיים בשעות 22:00 ו-23:00 UTC, כאשר ה-local-hour guard בסקריפט בוחר את הריצה הנכונה לפי אזור הזמן. אין להקים שירות נוסף.
+- לא בוצעה במסגרת עדכון זה פריסה ל-Railway, שינוי משתני Production או שינוי הגדרות שירות.
+
+### בחירה נקודתית של העסק בהודעות
+- בענף העבודה נוסף שדה `notify_customer` ותיבת סימון "שלח הודעה ללקוח", מסומנת כברירת מחדל, בקביעה ידנית, בפעולות עדכון/ביטול/מחיקת תור, בדחיית בקשת המתנה ובשיבוץ מרשימת המתנה.
+- הסרת הסימון מדלגת רק על יצירת הודעת Outbox של אותה פעולה. שמירת התור, שינוי הסטטוס, ביטול/מחיקה, שיבוץ, קישור הניהול ופעולות CRM ממשיכים לפי הכללים הרגילים.
+- הבחירה אינה משנה העדפות תקשורת קבועות, הרשאת ערוץ, מכסה או הגדרות עסק. קריאות API ישנות שלא שולחות את השדה ממשיכות בהתנהגות ברירת המחדל הקודמת (שליחת הודעה אם יתר תנאי הזכאות מתקיימים).
+- נוספו בדיקות אינטגרציה ליצירה, עדכון, ביטול, מחיקה, דחייה ושיבוץ עם `notify_customer=false`. ב-commit `d9a93a158fd9cee1f1af952737c4f05851982120` עברו בהצלחה Backend build, Web build/lint, Business provisioning/deletion integration, CRM PostgreSQL integration, Registry migration smoke test, Tenant communication migration smoke test, Validate ו-Platform account accessibility smoke test.
+
+### ממצאי בדיקת מיגרציות
+- נמצא שמיגרציית Registry `020_platform_communication_summary_provider_unknown_events.sql` הייתה קיימת ב-repository וב-workflow של בדיקת המיגרציות, אך הושמטה מרשימת המיגרציות ב-`backend/scripts/migrate-platform-registry.ts`.
+- בענף העבודה הרשימה תוקנה כך שמיגרציה 020 תופעל אחרי 019. מיגרציה זו מרחיבה את CHECK של יומן אירועי הסיכום למצבי `provider_unknown` ו-`provider_unknown_resolved`, ומעניקה הרשאות DELETE הנדרשות לניקוי המרכזי.
+- התיקון נמצא בענף העבודה בלבד עד merge/deploy מורשים. אין להסיק מכך שמיגרציה 020 כבר הורצה ב-Production.
+
+### מה עדיין לא אומת או לא קיים
+- בדיקת Wake-from-sleep מלאה עם הודעה אמיתית שממתינה ב-Outbox, כאשר Tenant DB/API רדומים, עדיין לא בוצעה. הלוגים מאמתים את פעולת ה-Runner ואת תגובת ה-API ללא הודעות לעיבוד, לא את כל מסלול ההתעוררות.
+- Full isolated Dry Run של ניקוי התקשורת מול Registry ו-Tenant DB מבודדים עדיין לא הושלם. אין ליצור נתוני בדיקה ב-Production.
+- אין ספק SMS חיצוני מחובר: מצב השליחה הוא Simulation בלבד, ללא בקשת רשת לספק וללא אישור מסירה אמיתי. WhatsApp אינו ערוץ תפעולי פעיל; קיימים רק חלקי מודל/מכסות ותוכן.
+- תבניות עדכון/ביטול אינן כוללות קישור ניהול חדש, בהתאם להחלטת המוצר. קישור שנוצר באישור נשאר פעיל אחרי עדכון ומציג את פרטי התור המעודכנים; ביטול/מחיקה מבטלים אותו.
+- דחיית בקשת המתנה היא סופית מבחינת הלקוח; אין צורך ב-Token או במסך ניהול עצמי לאחר דחייה.
+- תבנית תזכורת קיימת, אך Producer לתזכורות אינו פעיל.
+- אין לבצע merge, פריסה, מיגרציית Production או חיבור ספק עד לסיום בדיקות הענף ואישור מפורש.
+
+
+## 2026-12-10 — עדכון החלטות מנוע התקשורת
+
+העדכון הזה גובר על תיאורים קודמים במסמך בנוגע ל-Safety Sweep, Registry Preflight וסטטוס `sent`:
+
+- **Safety Sweep:** כל הפעלה מתוזמנת מפעילה בקשת API אחת בלבד. ה-API סורק אצווה אחת של עד 50 עסקים, עם עד 10 Tenant DB במקביל. אם קיימים עסקים נוספים (`hasMore=true`), ה-cursor נשמר והסריקה ממשיכה בהפעלה המתוזמנת הבאה, כל 20 שעות. אין לולאת המשך של עד 100 אצוות באותה הפעלה.
+- **Registry Preflight:** ה-Runner מעיר את ה-API רק כאשר Registry מאשר שיש עבודה. בכשל חיבור זמני מתבצעים עד שלושה ניסיונות קצרים (500ms ו-1.5s בין הניסיונות). אם Registry עדיין אינו זמין, או שהשגיאה אינה זמנית, ה-Runner מדלג על Wake באותו מחזור וינסה שוב במחזור הבא. ההחלטה נועדה למנוע התעוררות API ללא הוכחה שיש עבודה; כאשר העבודה מאומתת, ה-API מתעורר כרגיל.
+- **Provider / Outbox:** `provider_status='sent'` הוא דיווח ספק ונשמר בשדה הספק בלבד. הוא ממופה ל-Outbox `provider_accepted`; הוא אינו מעיד על מסירה. `sent` ב-Outbox נשאר ערך legacy בלבד לתאימות ול-Reconciliation של רשומות ישנות, וקוד חדש אינו כותב אותו. גם `accepted` ב-Outbox נשאר ערך legacy. Central Queue מתאר את עבודת ה-Dispatch בלבד: `completed` פירושו שהעבודה הסתיימה, לא שהלקוח קיבל את ההודעה.
+- **בדיקות:** נוספו בדיקות למניעת Wake כאשר Preflight נכשל לאחר Retry מוגבל, לאצווה אחת בלבד ב-Safety Sweep, ולמיפוי תשובת ספק `sent` ל-Outbox `provider_accepted`.
+- **גבולות פריסה:** השינויים בענף העבודה בלבד. אין בכך אישור ל-Merge, Deploy, מיגרציות Production או חיבור ספק.
+
+- **Worker Lease:** משך ה-Lease הוגדל ל-120 שניות כדי להיות גדול מחלון ניסיונות מוכנות Tenant DB (`withTenant`) ולצמצם סיכון לתביעה כפולה של אותה הודעה בזמן Cold Start. לא נוספו תדירויות polling או שירותים.

@@ -46,6 +46,7 @@ const BusinessStatusInput = z.object({
 
 const SubscriptionInput = z.object({
   status: z.enum(['trialing', 'active', 'past_due', 'canceled', 'suspended']),
+  plan_code: z.enum(['standard', 'plus']).optional(),
   trial_ends_at: z.string().datetime().optional().nullable(),
   current_period_ends_at: z.string().datetime().optional().nullable(),
 }).strict();
@@ -67,8 +68,9 @@ const DomainInput = z.object({
 const ManagementLinkAssociationInput = z.object({ management_url: z.string().url().max(2000) }).strict();
 
 const RETRYABLE_COMMUNICATION_QUEUE_ERRORS = [
-  'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH',
-  '57P03', '08001', '08006', 'tenant_database_unavailable', '40001', '40P01', '55P03',
+  'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN',
+  '57P01', '57P02', '57P03', '08000', '08001', '08003', '08006',
+  'tenant_database_unavailable', '40001', '40P01', '55P03',
 ] as const;
 
 
@@ -570,7 +572,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           try {
             await tenant.connect();
             const used = await tenant.query(
-              `SELECT COALESCE(SUM(simulation_units_used + provider_units_reserved + provider_units_billed), 0)::int AS units
+              `SELECT COALESCE(SUM(simulation_units_used + provider_quota_units_reserved + provider_quota_units_used), 0)::int AS units
                  FROM public.communication_quota_counters
                 WHERE tenant_id = $1 AND channel = $2 AND period_start = $3`,
               [id, input.channel, periodStart],
@@ -655,109 +657,84 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/businesses/:id/communication-usage', async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
-    let tenant: pg.Client | undefined;
     try {
-      const databaseName = await getTenantDatabase(registry, id);
       const now = new Date();
       const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
       const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-      tenant = new pg.Client({
-        connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
-        connectionTimeoutMillis: 5000,
-        ssl: options.ssl,
-      });
-      await tenant.connect();
-      const result = await tenant.query(
-        `SELECT channel,
-                COUNT(*) FILTER (WHERE status = 'simulated_sent')::int AS simulated_count,
-                COUNT(*) FILTER (WHERE status IN ('pending_dispatch', 'queued', 'processing'))::int AS pending_count,
-                COUNT(*) FILTER (WHERE status IN ('blocked', 'failed', 'unknown'))::int AS blocked_count,
-                COUNT(*) FILTER (WHERE status IN ('sent', 'delivered'))::int AS provider_delivered_count,
-                COALESCE(SUM(provider_billed_units), 0)::int AS provider_billed_units
-           FROM public.communication_outbox
-          WHERE tenant_id = $1 AND created_at >= $2 AND created_at < $3
-          GROUP BY channel
-          ORDER BY channel`,
-        [id, periodStart, periodEnd],
-      );
-      const quota = await tenant.query(
-        `SELECT channel, simulation_units_used, provider_units_reserved, provider_units_billed
-           FROM public.communication_quota_counters
+      const result = await registry.query(
+        `SELECT channel, created_count, unknown_count, simulated_count, provider_accepted_count,
+                delivered_count, failed_count, provider_failed_count, blocked_count, cancelled_count,
+                retry_attempt_count, quota_units_consumed, provider_units_reserved, provider_units_billed,
+                provider_quota_units_reserved, provider_quota_units_consumed, queue_pending_count, queue_processing_count,
+                queue_failed_count, queue_completed_count, max_failed_attempts,
+                failed_error_codes
+           FROM public.platform_communication_monthly_summaries
           WHERE tenant_id = $1 AND period_start = $2
           ORDER BY channel`,
         [id, periodStart],
       );
-      const dispatch = await registry.query(
-        `SELECT channel,
-                COUNT(*) FILTER (WHERE status = 'pending')::int AS queue_pending_count,
-                COUNT(*) FILTER (WHERE status = 'processing')::int AS queue_processing_count,
-                COUNT(*) FILTER (WHERE status = 'failed')::int AS queue_failed_count,
-                COUNT(*) FILTER (WHERE status = 'completed')::int AS queue_completed_count,
-                COALESCE(MAX(attempt_count) FILTER (WHERE status = 'failed'), 0)::int AS max_failed_attempts,
-                COALESCE(array_agg(DISTINCT last_error_code) FILTER (WHERE status = 'failed' AND last_error_code IS NOT NULL), ARRAY[]::text[]) AS failed_error_codes
-           FROM public.platform_communication_dispatch_queue
-          WHERE tenant_id = $1 AND created_at >= $2 AND created_at < $3
-          GROUP BY channel
-          ORDER BY channel`,
-        [id, periodStart, periodEnd],
-      );
-      const quotaByChannel = new Map(quota.rows.map((row) => [row.channel, row]));
-      const messageByChannel = new Map(result.rows.map((row) => [row.channel, row]));
-      const dispatchByChannel = new Map(dispatch.rows.map((row) => [row.channel, row]));
-      const channelNames = new Set([
-        ...result.rows.map((row) => row.channel),
-        ...quota.rows.map((row) => row.channel),
-        ...dispatch.rows.map((row) => row.channel),
-      ]);
-      const channels = [...channelNames].sort().map((channel) => {
-        const row = messageByChannel.get(channel) ?? { channel };
-        const queue = dispatchByChannel.get(channel) ?? {};
-        return {
-          ...row,
-          queue_pending_count: Number(queue.queue_pending_count ?? 0),
-          queue_processing_count: Number(queue.queue_processing_count ?? 0),
-          queue_failed_count: Number(queue.queue_failed_count ?? 0),
-          queue_completed_count: Number(queue.queue_completed_count ?? 0),
-          max_failed_attempts: Number(queue.max_failed_attempts ?? 0),
-          failed_error_codes: queue.failed_error_codes ?? [],
-          simulation_units_used: Number(quotaByChannel.get(channel)?.simulation_units_used ?? 0),
-          provider_units_reserved: Number(quotaByChannel.get(channel)?.provider_units_reserved ?? 0),
-          provider_units_billed: Number(quotaByChannel.get(channel)?.provider_units_billed ?? row.provider_billed_units ?? 0),
-        };
-      });
+      const channels = result.rows.map((row) => ({
+        channel: row.channel,
+        created_count: Number(row.created_count ?? 0),
+        unknown_count: Number(row.unknown_count ?? 0),
+        failed_count: Number(row.failed_count ?? 0),
+        cancelled_count: Number(row.cancelled_count ?? 0),
+        simulated_count: Number(row.simulated_count ?? 0),
+        provider_accepted_count: Number(row.provider_accepted_count ?? 0),
+        provider_delivered_count: Number(row.delivered_count ?? 0),
+        retry_attempt_count: Number(row.retry_attempt_count ?? 0),
+        pending_count: Number(row.queue_pending_count ?? 0) + Number(row.queue_processing_count ?? 0),
+        blocked_count: Number(row.blocked_count ?? 0),
+        provider_billed_units: Number(row.provider_units_billed ?? 0),
+        simulation_units_used: Number(row.quota_units_consumed ?? 0),
+        provider_units_reserved: Number(row.provider_units_reserved ?? 0),
+        provider_quota_units_reserved: Number(row.provider_quota_units_reserved ?? 0),
+        provider_quota_units_consumed: Number(row.provider_quota_units_consumed ?? 0),
+        provider_units_billed: Number(row.provider_units_billed ?? 0),
+        queue_pending_count: Number(row.queue_pending_count ?? 0),
+        queue_processing_count: Number(row.queue_processing_count ?? 0),
+        queue_failed_count: Number(row.queue_failed_count ?? 0),
+        queue_completed_count: Number(row.queue_completed_count ?? 0),
+        max_failed_attempts: Number(row.max_failed_attempts ?? 0),
+        failed_error_codes: row.failed_error_codes ?? [],
+        provider_failed_count: Number(row.provider_failed_count ?? 0),
+      }));
       return {
         period_start: periodStart.toISOString(),
         period_end: periodEnd.toISOString(),
         timezone: 'UTC',
         mode: 'simulation',
         provider_delivery_available: false,
-        simulated_count: Number(channels.reduce((sum, row) => sum + Number(row.simulated_count ?? 0), 0)),
-        simulated_units_used: Number(channels.reduce((sum, row) => sum + Number(row.simulation_units_used ?? 0), 0)),
-        pending_count: Number(channels.reduce((sum, row) => sum + Number(row.pending_count ?? 0), 0)),
-        blocked_count: Number(channels.reduce((sum, row) => sum + Number(row.blocked_count ?? 0), 0)),
-        queue_pending_count: Number(channels.reduce((sum, row) => sum + Number(row.queue_pending_count ?? 0), 0)),
-        queue_processing_count: Number(channels.reduce((sum, row) => sum + Number(row.queue_processing_count ?? 0), 0)),
-        queue_failed_count: Number(channels.reduce((sum, row) => sum + Number(row.queue_failed_count ?? 0), 0)),
-        queue_completed_count: Number(channels.reduce((sum, row) => sum + Number(row.queue_completed_count ?? 0), 0)),
-        provider_delivered_count: Number(channels.reduce((sum, row) => sum + Number(row.provider_delivered_count ?? 0), 0)),
-        provider_billed_units: Number(channels.reduce((sum, row) => sum + Number(row.provider_units_billed ?? 0), 0)),
+        simulated_count: channels.reduce((sum, row) => sum + row.simulated_count, 0),
+        simulated_units_used: channels.reduce((sum, row) => sum + row.simulation_units_used, 0),
+        pending_count: channels.reduce((sum, row) => sum + row.pending_count, 0),
+        blocked_count: channels.reduce((sum, row) => sum + row.blocked_count, 0),
+        queue_pending_count: channels.reduce((sum, row) => sum + row.queue_pending_count, 0),
+        queue_processing_count: channels.reduce((sum, row) => sum + row.queue_processing_count, 0),
+        queue_failed_count: channels.reduce((sum, row) => sum + row.queue_failed_count, 0),
+        queue_completed_count: channels.reduce((sum, row) => sum + row.queue_completed_count, 0),
+        provider_accepted_count: channels.reduce((sum, row) => sum + row.provider_accepted_count, 0),
+        provider_delivered_count: channels.reduce((sum, row) => sum + row.provider_delivered_count, 0),
+        provider_billed_units: channels.reduce((sum, row) => sum + row.provider_units_billed, 0),
+        provider_quota_units_reserved: channels.reduce((sum, row) => sum + row.provider_quota_units_reserved, 0),
+        provider_quota_units_consumed: channels.reduce((sum, row) => sum + row.provider_quota_units_consumed, 0),
+        retry_attempt_count: channels.reduce((sum, row) => sum + row.retry_attempt_count, 0),
         channels,
       };
     } catch (error) {
       if ((error as { code?: string }).code === '42P01') {
         return {
           available: false,
-          reason: 'tenant_schema_not_migrated',
+          reason: 'central_summary_schema_not_migrated',
           mode: 'simulation',
           provider_delivery_available: false,
         };
       }
       throw error;
     } finally {
-      if (tenant) await tenant.end().catch(() => {});
       await registry.end().catch(() => {});
     }
   });
@@ -768,38 +745,96 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
+    let requeuedCount = 0;
+    const channelCounts: Record<string, number> = {};
+    const requeuedSummaryEvents: Array<{ queueId: string; channel: 'sms' | 'whatsapp'; periodStart: string; updatedAt: Date }> = [];
     try {
       await registry.query('BEGIN');
-      const requeued = await registry.query(
-        `WITH retryable AS (
-           SELECT id
-             FROM public.platform_communication_dispatch_queue
-            WHERE tenant_id = $1 AND status = 'failed'
-              AND last_error_code = ANY($2::text[])
-            ORDER BY updated_at, created_at
-            LIMIT 100
-            FOR UPDATE SKIP LOCKED
-         )
-         UPDATE public.platform_communication_dispatch_queue q
-            SET status = 'pending', attempt_count = 0, available_at = now(),
-                locked_until = NULL, locked_by = NULL, last_error_code = NULL, updated_at = now()
-           FROM retryable r
-          WHERE q.id = r.id
-          RETURNING q.id, q.channel`,
+      const candidates = await registry.query(
+        `SELECT id, communication_id, channel, created_at
+           FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1 AND status = 'failed'
+            AND last_error_code = ANY($2::text[])
+            AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC')
+          ORDER BY updated_at, created_at
+          LIMIT 100
+          FOR UPDATE SKIP LOCKED`,
         [id, RETRYABLE_COMMUNICATION_QUEUE_ERRORS],
       );
-      const channelCounts = requeued.rows.reduce((counts: Record<string, number>, row) => {
-        counts[row.channel] = (counts[row.channel] ?? 0) + 1;
-        return counts;
-      }, {});
+
+      const { reopenFailedSimulationCommunication } = await import('../communicationOutbox');
+      for (const job of candidates.rows as Array<{ id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date }>) {
+        const allowance = await registry.query(
+          `SELECT
+             COALESCE(CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END, 0)
+               + COALESCE((
+                   SELECT sum(a.quantity_delta)
+                     FROM public.platform_business_communication_allowances a
+                    WHERE a.tenant_id = b.id AND a.channel = $2
+                      AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date
+                 ), 0) AS effective_limit,
+             COALESCE(e.enabled, false) AS entitled,
+             app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
+           FROM public.businesses b
+           LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
+           LEFT JOIN public.platform_communication_plan_limits l
+             ON l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = $2
+           LEFT JOIN public.platform_channel_entitlements e
+             ON e.tenant_id = b.id AND e.channel = $2
+          WHERE b.id = $1 AND b.status = 'active'`,
+          [id, job.channel],
+        );
+        const allowanceRow = allowance.rows[0];
+        if (!allowanceRow || allowanceRow.entitled !== true || allowanceRow.subscription_accessible !== true) continue;
+        const monthlyQuota = Math.max(0, Number(allowanceRow.effective_limit ?? 0));
+        const reopened = await reopenFailedSimulationCommunication(id, job.communication_id, monthlyQuota);
+        if (!reopened) continue;
+
+        const queued = await registry.query(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET status = 'pending', attempt_count = 0, available_at = now(),
+                  locked_until = NULL, locked_by = NULL, last_error_code = NULL, updated_at = now()
+            WHERE id = $1 AND tenant_id = $2 AND status = 'failed'
+            RETURNING id, updated_at`,
+          [job.id, id],
+        );
+        if (!queued.rowCount) continue;
+        requeuedCount++;
+        channelCounts[job.channel] = (channelCounts[job.channel] ?? 0) + 1;
+        requeuedSummaryEvents.push({
+          queueId: job.id,
+          channel: job.channel,
+          periodStart: new Date(job.created_at).toISOString().slice(0, 7) + '-01',
+          updatedAt: queued.rows[0].updated_at as Date,
+        });
+      }
+
       await registry.query(
         `INSERT INTO public.platform_audit_log
            (actor_type, actor_email, action, tenant_id, metadata)
          VALUES ('super_admin', 'super_admin', 'communication_queue_transient_retry', $1, $2::jsonb)`,
-        [id, JSON.stringify({ requeued_count: requeued.rowCount ?? 0, channel_counts: channelCounts })],
+        [id, JSON.stringify({ requeued_count: requeuedCount, channel_counts: channelCounts, max_batch_size: 100 })],
       );
       await registry.query('COMMIT');
-      return { requeued_count: requeued.rowCount ?? 0, channel_counts: channelCounts, max_batch_size: 100 };
+      if (requeuedCount > 0) {
+        const { dispatchCommunicationOutboxAfterCommit, recordPlatformCommunicationSummaryEvent, runCommunicationWorker } = await import('../communicationQueue');
+        for (const event of requeuedSummaryEvents) {
+          await recordPlatformCommunicationSummaryEvent({
+            tenantId: id,
+            eventKey: 'dispatch:' + event.queueId + ':manual-retry:' + event.updatedAt.getTime(),
+            periodStart: event.periodStart,
+            channel: event.channel,
+            eventType: 'queue_requeued',
+          }).catch((error) => {
+            console.warn('Admin communication retry summary update failed.', error instanceof Error ? error.message : 'unknown error');
+          });
+        }
+        await dispatchCommunicationOutboxAfterCommit(id);
+        void runCommunicationWorker().catch((error) => {
+          console.warn('Manual communication retry Worker nudge failed; scheduled Worker will recover.', error instanceof Error ? error.message : 'unknown error');
+        });
+      }
+      return { requeued_count: requeuedCount, channel_counts: channelCounts, max_batch_size: 100 };
     } catch (error) {
       await registry.query('ROLLBACK').catch(() => {});
       if ((error as { code?: string }).code === '42P01') {
@@ -1063,7 +1098,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
       const result = await registry.query(
         `SELECT b.id, b.name, b.slug, b.status, b.email, b.phone, b.created_at,
-                s.status AS subscription_status, s.trial_ends_at, s.current_period_ends_at,
+                s.status AS subscription_status, s.plan_code, s.trial_ends_at, s.current_period_ends_at,
                 u.email AS owner_email, u.phone AS owner_phone,
                 (u.email_verified_at IS NOT NULL) AS owner_email_verified,
                 (SELECT dr.status FROM public.business_deletion_requests dr
@@ -1095,7 +1130,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               LIMIT 1
            ) candidate_owner ON bo.user_id IS NULL
            LEFT JOIN public.platform_users u ON u.id = COALESCE(bo.user_id, candidate_owner.id)
-          GROUP BY b.id, s.status, s.trial_ends_at, s.current_period_ends_at, u.email, u.phone, u.email_verified_at
+          GROUP BY b.id, s.status, s.plan_code, s.trial_ends_at, s.current_period_ends_at, u.email, u.phone, u.email_verified_at
           ORDER BY b.created_at DESC`,
       );
       return { businesses: result.rows };
@@ -1318,7 +1353,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         `INSERT INTO public.platform_subscriptions
            (tenant_id, status, plan_code, trial_started_at, trial_ends_at, current_period_ends_at, canceled_at)
          VALUES (
-           $1, $2, 'standard',
+           $1, $2, COALESCE($5, 'standard'),
            CASE WHEN $2 = 'trialing' THEN now() ELSE NULL END,
            CASE WHEN $2 = 'trialing' THEN COALESCE($3::timestamptz, now() + interval '30 days') ELSE NULL END,
            $4::timestamptz,
@@ -1326,17 +1361,24 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
          )
          ON CONFLICT (tenant_id) DO UPDATE SET
            status = EXCLUDED.status,
-           trial_started_at = EXCLUDED.trial_started_at,
-           trial_ends_at = EXCLUDED.trial_ends_at,
-           current_period_ends_at = EXCLUDED.current_period_ends_at,
-           canceled_at = EXCLUDED.canceled_at,
+           plan_code = COALESCE($5, public.platform_subscriptions.plan_code),
+           trial_started_at = CASE WHEN EXCLUDED.status = 'trialing' THEN
+             CASE WHEN public.platform_subscriptions.status = 'trialing' THEN public.platform_subscriptions.trial_started_at ELSE EXCLUDED.trial_started_at END
+             ELSE NULL END,
+           trial_ends_at = CASE WHEN EXCLUDED.status = 'trialing' THEN
+             CASE WHEN public.platform_subscriptions.status = 'trialing' THEN public.platform_subscriptions.trial_ends_at ELSE EXCLUDED.trial_ends_at END
+             ELSE NULL END,
+           current_period_ends_at = CASE WHEN public.platform_subscriptions.status = EXCLUDED.status
+             THEN public.platform_subscriptions.current_period_ends_at ELSE EXCLUDED.current_period_ends_at END,
+           canceled_at = CASE WHEN EXCLUDED.status = 'canceled'
+             THEN COALESCE(public.platform_subscriptions.canceled_at, now()) ELSE NULL END,
            updated_at = now()
-         RETURNING tenant_id, status, trial_started_at, trial_ends_at, current_period_ends_at, canceled_at`,
-        [tenantId, input.status, input.trial_ends_at ?? null, input.current_period_ends_at ?? null],
+         RETURNING tenant_id, status, plan_code, trial_started_at, trial_ends_at, current_period_ends_at, canceled_at`,
+        [tenantId, input.status, input.trial_ends_at ?? null, input.current_period_ends_at ?? null, input.plan_code ?? null],
       );
       await registry.query(
         "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, tenant_id, metadata) VALUES ('super_admin', $2, 'subscription_status_changed', $1, $3::jsonb)",
-        [tenantId, 'super_admin', JSON.stringify({ status: input.status })],
+        [tenantId, 'super_admin', JSON.stringify({ status: input.status, plan_code: input.plan_code ?? null })],
       );
       return result.rows[0];
     } finally {

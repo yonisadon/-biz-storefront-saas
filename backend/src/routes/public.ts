@@ -13,12 +13,12 @@ import { ogKey as ogVariant } from '../storage'; // <-- 1. הוספת אימפו
 import { processGoogleCalendarJobs } from '../googleCalendarService';
 import { hashPushCapability, isSupportedPushEndpoint, type BrowserPushSubscription } from '../pushCrypto';
 import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability, savePushSubscription } from '../pushService';
-import { dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
+import { cancelCommunicationDispatchJobsBestEffort, dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 import { publicWaitlistRoutes } from './waitlist';
 import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
+import { supersedePendingAppointmentCommunicationsBestEffort, writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -904,6 +904,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         if (!current || current.status !== 'reserved' || new Date(current.end_at).getTime() <= Date.now()) {
           throw new HttpError(404, 'appointment_link_unavailable');
         }
+        const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, current.id);
         await db.query(
           "UPDATE appointments SET status = 'cancelled', cancelled_by = 'customer', status_changed_at = now() WHERE id = $1",
           [current.id],
@@ -918,10 +919,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         }
         await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
         // A customer cancelling their own appointment does not need a follow-up SMS.
-        return { ok: true };
+        return { ok: true, superseded_communication_ids: supersededCommunicationIds };
       });
+      void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer cancellation failed'));
-      return result;
+      return { ok: true };
     });
 
     app.post('/customer-appointments/:token/update', async (req) => {
@@ -988,6 +990,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           [current.id, input.start_at, current.timezone, duration],
         )).rows[0]?.conflict;
         if (conflict) throw new HttpError(409, 'slot_taken');
+        const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, current.id);
         const rescheduled = await db.query(
           `UPDATE appointments
               SET start_at = ($1::timestamp AT TIME ZONE $2),
@@ -1004,9 +1007,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         // Customer-initiated rescheduling is confirmed in the page itself;
         // do not spend the business SMS quota on notifying the customer about their own action.
         const updated = (await db.query('SELECT to_char(start_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS start_at, to_char(end_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS end_at FROM appointments WHERE id = $1', [current.id, current.timezone])).rows[0];
-        return { ok: true, language: current.language, start_at: updated.start_at, end_at: updated.end_at };
+        return { ok: true, language: current.language, start_at: updated.start_at, end_at: updated.end_at, superseded_communication_ids: supersededCommunicationIds };
       });
+      void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer appointment update failed'));
-      return result;
+      const { superseded_communication_ids: _supersededCommunicationIds, ...safeResult } = result;
+      return safeResult;
     });
   };

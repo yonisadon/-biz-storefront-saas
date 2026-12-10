@@ -1337,6 +1337,58 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(Number(routeSimulationOutbox.rows[0].provider_billed_units), 0);
 
+        // Per-action opt-out: manual creation still creates the appointment and
+        // personal link, but must not create an Outbox row when notify_customer=false.
+        const manualSilentAt = new Date(Date.now() + 72 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const manualSilent = await app.inject({
+          method: 'POST',
+          url: `/api/manage/${permanentToken}/appointments`,
+          headers: manageHeaders,
+          payload: { service_id: smsIndependenceService.rows[0].id, customer_phone: '0501234567', start_at: manualSilentAt, notify_customer: false },
+        });
+        assert.equal(manualSilent.statusCode, 201, manualSilent.body);
+        const manualSilentId = manualSilent.json().id as string;
+        assert.ok(manualSilent.json().customer_management_url, 'notification opt-out must not suppress the personal management link');
+        assert.equal(await smsOutboxCount(manualSilentId), 0, 'manual appointment creation with notify_customer=false must not create Outbox');
+
+        // The same one-action override must suppress a seller cancellation only,
+        // without changing the appointment state or the global SMS preference.
+        const silentCancel = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${manualSilentId}`,
+          headers: manageHeaders,
+          payload: { status: 'cancelled', notify_customer: false },
+        });
+        assert.equal(silentCancel.statusCode, 200, silentCancel.body);
+        const silentCancelState = await tenantDb.query('SELECT status FROM public.appointments WHERE id = $1', [manualSilentId]);
+        assert.equal(silentCancelState.rows[0]?.status, 'cancelled');
+        assert.equal(await smsOutboxCount(manualSilentId), 0, 'seller cancellation with notify_customer=false must not create Outbox');
+
+        // DELETE is also a seller cancellation path and must honor the same override.
+        const silentDeleteAt = new Date(Date.now() + 73 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const silentDeleteBooking = await app.inject({
+          method: 'POST',
+          url: `/api/manage/${permanentToken}/appointments`,
+          headers: manageHeaders,
+          payload: { service_id: smsIndependenceService.rows[0].id, customer_phone: '0501234567', start_at: silentDeleteAt, notify_customer: false },
+        });
+        assert.equal(silentDeleteBooking.statusCode, 201, silentDeleteBooking.body);
+        const silentDeleteId = silentDeleteBooking.json().id as string;
+        const silentDelete = await app.inject({
+          method: 'DELETE',
+          url: `/api/manage/${permanentToken}/appointments/${silentDeleteId}`,
+          headers: manageHeaders,
+          payload: { notify_customer: false },
+        });
+        assert.equal(silentDelete.statusCode, 204, silentDelete.body);
+        assert.equal(await smsOutboxCount(silentDeleteId), 0, 'appointment DELETE with notify_customer=false must not create cancellation Outbox');
+        const silentDeleteEvent = await tenantDb.query(
+          'SELECT count(*)::int AS n FROM public.communication_outbox WHERE idempotency_key = $1',
+          ['appointment:' + silentDeleteId + ':appointment_cancelled:deleted'],
+        );
+        assert.equal(Number(silentDeleteEvent.rows[0].n), 0,
+          'deleted appointment must not leave a cancellation Outbox row with its foreign key nulled');
+
         // Waitlist conversion must use the same central queue and simulation path.
         const waitlistDate = new Date(Date.now() + 67 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const waitlistCreated = await app.inject({
@@ -1375,6 +1427,35 @@ test('platform account lifecycle and independent marketing consents', async () =
         }
         assert.equal(waitlistSimulationStatus, 'simulated_sent',
           'waitlist conversion must enqueue and simulate its appointment confirmation');
+
+        // Waitlist scheduling with a per-action opt-out must still create and
+        // reserve the appointment and its management link, without an SMS row.
+        const silentScheduleDate = new Date(Date.now() + 74 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const silentScheduleRequest = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/waitlist`,
+          payload: {
+            customer_name: 'Silent Schedule Integration Customer',
+            customer_phone: '0501234567',
+            service_ids: [smsIndependenceService.rows[0].id],
+            preferred_date: silentScheduleDate,
+            language: 'he',
+          },
+        });
+        assert.equal(silentScheduleRequest.statusCode, 201, silentScheduleRequest.body);
+        const silentScheduleEntryId = silentScheduleRequest.json().id as string;
+        const silentSchedule = await app.inject({
+          method: 'POST',
+          url: `/api/manage/${permanentToken}/waitlist/${silentScheduleEntryId}/schedule`,
+          headers: manageHeaders,
+          payload: { start_at: silentScheduleDate + 'T14:00', notify_customer: false },
+        });
+        assert.equal(silentSchedule.statusCode, 201, silentSchedule.body);
+        const silentScheduleAppointmentId = silentSchedule.json().id as string;
+        assert.ok(silentSchedule.json().customer_management_url,
+          'waitlist scheduling opt-out must not suppress the appointment management link');
+        assert.equal(await smsOutboxCount(silentScheduleAppointmentId), 0,
+          'waitlist scheduling with notify_customer=false must not create a confirmation Outbox row');
 
         // Seller rejection of a request that was not scheduled sends one
         // dedicated event, without inventing an appointment or management link.
@@ -1467,6 +1548,37 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisioned.id],
         );
 
+        // Even with global preference, entitlement and quota enabled, the
+        // one-action opt-out on a rejection must leave the status update intact.
+        const silentRejectedDate = new Date(Date.now() + 75 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const silentRejectedCreated = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/waitlist`,
+          payload: {
+            customer_name: 'Silent Rejection Integration Customer',
+            customer_phone: '0501234567',
+            service_ids: [smsIndependenceService.rows[0].id],
+            preferred_date: silentRejectedDate,
+            language: 'he',
+          },
+        });
+        assert.equal(silentRejectedCreated.statusCode, 201, silentRejectedCreated.body);
+        const silentRejectedId = silentRejectedCreated.json().id as string;
+        const silentRejectedResponse = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/waitlist/${silentRejectedId}`,
+          headers: manageHeaders,
+          payload: { status: 'rejected', notify_customer: false },
+        });
+        assert.equal(silentRejectedResponse.statusCode, 200, silentRejectedResponse.body);
+        assert.equal(silentRejectedResponse.json().status, 'rejected');
+        const silentRejectedOutbox = await tenantDb.query(
+          'SELECT count(*)::int AS n FROM public.communication_outbox WHERE idempotency_key = $1',
+          ['waitlist:' + silentRejectedId + ':waitlist_rejected'],
+        );
+        assert.equal(Number(silentRejectedOutbox.rows[0].n), 0,
+          'waitlist rejection with notify_customer=false must not create an Outbox row');
+
         // Seller-initiated changes still notify the customer, using a compact
         // business-attributed template; seller cancellation also stays queued.
         const sellerUpdateAt = new Date(Date.now() + 69 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:00';
@@ -1502,6 +1614,29 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(sellerUpdateOutbox.rows[0].billable_units), 1,
           'compact seller update should fit one Hebrew SMS segment for this fixture');
         assert.equal(Number(sellerUpdateOutbox.rows[0].simulation_units_consumed), 1);
+
+        // A seller can suppress exactly one update even after the global preference
+        // and platform entitlement have allowed earlier messages for this appointment.
+        const updateCountBeforeOptOut = Number((await tenantDb.query(
+          `SELECT count(*)::int AS n FROM public.communication_outbox
+            WHERE appointment_id = $1 AND event_type = 'appointment_updated_by_business'`,
+          [routeSimulationAppointment.id],
+        )).rows[0].n);
+        const silentSellerUpdateAt = new Date(Date.now() + 69 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T14:00';
+        const silentSellerUpdate = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${routeSimulationAppointment.id}`,
+          headers: manageHeaders,
+          payload: { start_at: silentSellerUpdateAt, notify_customer: false },
+        });
+        assert.equal(silentSellerUpdate.statusCode, 200, silentSellerUpdate.body);
+        const updateCountAfterOptOut = Number((await tenantDb.query(
+          `SELECT count(*)::int AS n FROM public.communication_outbox
+            WHERE appointment_id = $1 AND event_type = 'appointment_updated_by_business'`,
+          [routeSimulationAppointment.id],
+        )).rows[0].n);
+        assert.equal(updateCountAfterOptOut, updateCountBeforeOptOut,
+          'seller update with notify_customer=false must preserve the update and not create a second Outbox row');
 
         const sellerCancelNotificationResponse = await app.inject({
           method: 'PATCH',
@@ -2254,6 +2389,44 @@ test('platform account lifecycle and independent marketing consents', async () =
       );
       manualBusinessId = manualCreated.rows[0].id as string;
       await pool.query('UPDATE public.businesses SET email = $2 WHERE id = $1', [manualBusinessId, claimEmail]);
+      const originalTrialStartedAt = new Date('2026-01-10T12:00:00.000Z');
+      const originalTrialEndsAt = new Date('2027-01-10T12:00:00.000Z');
+      await pool.query(
+        `INSERT INTO public.platform_subscriptions (tenant_id, status, plan_code, trial_started_at, trial_ends_at)
+         VALUES ($1, 'trialing', 'standard', $2, $3)
+         ON CONFLICT (tenant_id) DO UPDATE SET status = 'trialing', plan_code = 'standard',
+           trial_started_at = EXCLUDED.trial_started_at, trial_ends_at = EXCLUDED.trial_ends_at`,
+        [manualBusinessId, originalTrialStartedAt, originalTrialEndsAt],
+      );
+      const adminPlanUpdate = await app.inject({
+        method: 'PATCH', url: `/api/admin/businesses/${manualBusinessId}/subscription`,
+        headers: { ...adminHeaders, 'content-type': 'application/json' },
+        payload: { status: 'trialing', plan_code: 'plus', trial_ends_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString() },
+      });
+      assert.equal(adminPlanUpdate.statusCode, 200, 'Super Admin can assign Plus without changing subscription status');
+      const assignedPlan = await pool.query(
+        'SELECT status, plan_code, trial_started_at, trial_ends_at FROM public.platform_subscriptions WHERE tenant_id = $1',
+        [manualBusinessId],
+      );
+      assert.equal(assignedPlan.rows[0].status, 'trialing');
+      assert.equal(assignedPlan.rows[0].plan_code, 'plus');
+      assert.equal(new Date(assignedPlan.rows[0].trial_started_at).toISOString(), originalTrialStartedAt.toISOString(),
+        'changing only the plan must not restart the trial');
+      assert.equal(new Date(assignedPlan.rows[0].trial_ends_at).toISOString(), originalTrialEndsAt.toISOString(),
+        'changing only the plan must preserve the existing trial end date');
+      const adminStatusUpdate = await app.inject({
+        method: 'PATCH', url: `/api/admin/businesses/${manualBusinessId}/subscription`,
+        headers: { ...adminHeaders, 'content-type': 'application/json' },
+        payload: { status: 'active' },
+      });
+      assert.equal(adminStatusUpdate.statusCode, 200);
+      const statusAfterPlanAssignment = await pool.query(
+        'SELECT status, plan_code FROM public.platform_subscriptions WHERE tenant_id = $1',
+        [manualBusinessId],
+      );
+      assert.equal(statusAfterPlanAssignment.rows[0].status, 'active');
+      assert.equal(statusAfterPlanAssignment.rows[0].plan_code, 'plus',
+        'changing subscription status without a plan must preserve the assigned Plus plan');
       const legacyManagementToken = randomBytes(32).toString('base64url');
       const legacyManagementHash = createHash('sha256').update(legacyManagementToken, 'utf8').digest();
       await pool.query(

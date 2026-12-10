@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, isRetryableCommunicationInfrastructureError, relayPendingCommunicationRows } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows } from '../src/communicationQueue';
 
-function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string }>) {
+function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; delivery_mode: 'preview' | 'simulation' | 'provider'; quota_units: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const db = {
     query: async (sql: string, values: unknown[] = []) => {
       calls.push({ sql, values });
-      if (sql.includes('SELECT id, channel, event_type')) return { rows, rowCount: rows.length };
+      if (sql.includes('SELECT id, channel, event_type, delivery_mode, quota_units')) return { rows, rowCount: rows.length };
       return { rows: [], rowCount: rows.length };
     },
   };
@@ -71,30 +71,30 @@ test('failed central claim rolls back its transaction', async () => {
 
 test('relay inserts central references before marking tenant outbox rows', async () => {
   const rows = [
-    { id: '00000000-0000-0000-0000-000000000001', channel: 'sms' as const, event_type: 'appointment_confirmation' },
-    { id: '00000000-0000-0000-0000-000000000002', channel: 'whatsapp' as const, event_type: 'appointment_cancelled' },
+    { id: '00000000-0000-0000-0000-000000000001', channel: 'sms' as const, event_type: 'appointment_confirmation', delivery_mode: 'simulation' as const, quota_units: 2 },
+    { id: '00000000-0000-0000-0000-000000000002', channel: 'whatsapp' as const, event_type: 'appointment_cancelled', delivery_mode: 'simulation' as const, quota_units: 1 },
   ];
   const { db, calls } = fakeTenantDb(rows);
-  const inserted: Array<{ tenantId: string; messageId: string; channel: string }> = [];
+  const inserted: Array<{ tenantId: string; messageId: string; channel: string; deliveryMode: string; quotaUnits: number }> = [];
 
   const count = await relayPendingCommunicationRows(db, 'tenant-a', async (tenantId, message) => {
-    inserted.push({ tenantId, messageId: message.id, channel: message.channel });
+    inserted.push({ tenantId, messageId: message.id, channel: message.channel, deliveryMode: message.delivery_mode, quotaUnits: message.quota_units });
   });
 
   assert.equal(count, 2);
   assert.deepEqual(inserted, [
-    { tenantId: 'tenant-a', messageId: rows[0].id, channel: 'sms' },
-    { tenantId: 'tenant-a', messageId: rows[1].id, channel: 'whatsapp' },
+    { tenantId: 'tenant-a', messageId: rows[0].id, channel: 'sms', deliveryMode: 'simulation', quotaUnits: 2 },
+    { tenantId: 'tenant-a', messageId: rows[1].id, channel: 'whatsapp', deliveryMode: 'simulation', quotaUnits: 1 },
   ]);
   assert.match(calls[0].sql, /status = 'pending_dispatch'/);
   assert.match(calls[0].sql, /FOR UPDATE SKIP LOCKED/);
-  assert.match(calls[1].sql, /SET dispatch_enqueued_at = now()/);
+  assert.match(calls[1].sql, /SET status = 'queued', dispatch_enqueued_at = now()/);
   assert.deepEqual(calls[1].values, [rows.map((row) => row.id)]);
 });
 
 test('relay leaves tenant rows eligible when the central insert fails', async () => {
   const rows = [
-    { id: '00000000-0000-0000-0000-000000000003', channel: 'sms' as const, event_type: 'appointment_updated' },
+    { id: '00000000-0000-0000-0000-000000000003', channel: 'sms' as const, event_type: 'appointment_updated', delivery_mode: 'simulation' as const, quota_units: 1 },
   ];
   const { db, calls } = fakeTenantDb(rows);
   await assert.rejects(
@@ -117,6 +117,12 @@ test('relay does not issue central inserts or marker updates when no tenant mess
   assert.equal(calls.length, 1);
 });
 
+test('Worker lease exceeds the bounded Tenant DB cold-start readiness retry window', () => {
+  assert.equal(COMMUNICATION_WORKER_LEASE_SECONDS, 120);
+  assert.ok(COMMUNICATION_WORKER_LEASE_SECONDS > 45,
+    'a 45-second lease leaves too little room for six connection attempts plus transaction processing');
+});
+
 test('communication retries only transient infrastructure errors with capped exponential backoff', () => {
   assert.equal(isRetryableCommunicationInfrastructureError({ code: 'ECONNRESET' }), true);
   assert.equal(isRetryableCommunicationInfrastructureError({ code: 'ETIMEDOUT' }), true);
@@ -131,10 +137,84 @@ test('communication retries only transient infrastructure errors with capped exp
   assert.equal(isRetryableCommunicationInfrastructureError({ code: 'invalid_phone' }), false);
   assert.equal(isRetryableCommunicationInfrastructureError({ code: 'channel_not_entitled' }), false);
   assert.equal(isRetryableCommunicationInfrastructureError(new Error('unknown')), false);
-  assert.equal(communicationRetryDelaySeconds(1), 30);
-  assert.equal(communicationRetryDelaySeconds(2), 60);
-  assert.equal(communicationRetryDelaySeconds(3), 120);
-  assert.equal(communicationRetryDelaySeconds(4), 240);
-  assert.equal(communicationRetryDelaySeconds(5), 480);
-  assert.equal(communicationRetryDelaySeconds(6), 900, 'retry delay is capped at 15 minutes');
+  assert.equal(communicationRetryDelaySeconds(1), 300, 'the first central dispatch retry waits five minutes');
+  assert.equal(communicationRetryDelaySeconds(2), 600);
+  assert.equal(communicationRetryDelaySeconds(3), 900);
+  assert.equal(communicationRetryDelaySeconds(4), 900, 'retry delay remains capped at 15 minutes');
 });
+
+function fakeSummaryClient(inserted = true) {
+  const calls: Array<{ sql: string; values: unknown[] }> = [];
+  const client = {
+    query: async (sql: string, values: unknown[] = []) => {
+      calls.push({ sql, values });
+      if (sql.includes('INSERT INTO public.platform_communication_summary_events')) {
+        return { rows: inserted ? [{ event_key: values[1] }] : [], rowCount: inserted ? 1 : 0 };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+    release: () => {},
+  };
+  return { client: client as unknown as pg.PoolClient, calls };
+}
+
+test('central summary event ledger applies unknown and reservation deltas transactionally', async () => {
+  const unknown = fakeSummaryClient();
+  assert.equal(await recordPlatformCommunicationSummaryEventWithClient(unknown.client, {
+    tenantId: 'tenant-a', eventKey: 'message-a:unknown', periodStart: '2026-12-01',
+    channel: 'sms', eventType: 'provider_unknown',
+  }), true);
+  const unknownUpdate = unknown.calls.find((call) => call.sql.includes('SET unknown_count'));
+  assert.deepEqual(unknownUpdate?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
+  assert.equal(unknown.calls.at(-1)?.sql, 'COMMIT');
+
+  const resolved = fakeSummaryClient();
+  await recordPlatformCommunicationSummaryEventWithClient(resolved.client, {
+    tenantId: 'tenant-a', eventKey: 'message-a:unknown-resolved', periodStart: '2026-12-01',
+    channel: 'sms', eventType: 'provider_unknown_resolved',
+  });
+  const resolvedUpdate = resolved.calls.find((call) => call.sql.includes('SET unknown_count'));
+  assert.deepEqual(resolvedUpdate?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+
+  const quota = fakeSummaryClient();
+  await recordPlatformCommunicationSummaryEventWithClient(quota.client, {
+    tenantId: 'tenant-a', eventKey: 'message-b:quota-release', periodStart: '2026-12-01',
+    channel: 'whatsapp', eventType: 'quota_released', units: 3,
+  });
+  const quotaUpdate = quota.calls.find((call) => call.sql.includes('SET provider_quota_units_reserved'));
+  assert.deepEqual(quotaUpdate?.values, ['tenant-a', '2026-12-01', 'whatsapp', -3]);
+
+  const supplier = fakeSummaryClient();
+  await recordPlatformCommunicationSummaryEventWithClient(supplier.client, {
+    tenantId: 'tenant-a', eventKey: 'message-b:supplier-release', periodStart: '2026-12-01',
+    channel: 'whatsapp', eventType: 'provider_released', units: 4,
+  });
+  const supplierUpdate = supplier.calls.find((call) => call.sql.includes('SET provider_units_reserved'));
+  assert.deepEqual(supplierUpdate?.values, ['tenant-a', '2026-12-01', 'whatsapp', -4]);
+});
+
+test('central summary event ledger does not apply a duplicate event twice', async () => {
+  const { client, calls } = fakeSummaryClient(false);
+  assert.equal(await recordPlatformCommunicationSummaryEventWithClient(client, {
+    tenantId: 'tenant-a', eventKey: 'message-a:created', periodStart: '2026-12-01',
+    channel: 'sms', eventType: 'created',
+  }), false);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].sql, 'BEGIN');
+  assert.match(calls[1].sql, /INSERT INTO public.platform_communication_summary_events/);
+  assert.equal(calls.at(-1)?.sql, 'COMMIT');
+});
+
+test('central queue failure summary updates queue gauge and retains error diagnostics', async () => {
+  const { client, calls } = fakeSummaryClient();
+  await recordPlatformCommunicationSummaryEventWithClient(client, {
+    tenantId: 'tenant-a', eventKey: 'job-a:failed', periodStart: '2026-12-01',
+    channel: 'sms', eventType: 'queue_failed', attemptCount: 2, errorCode: 'ETIMEDOUT',
+  });
+  const failedUpdate = calls.find((call) => call.sql.includes('SET queue_failed_count'));
+  assert.deepEqual(failedUpdate?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
+  const processingUpdate = calls.find((call) => call.sql.includes('SET queue_processing_count'));
+  assert.deepEqual(processingUpdate?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+  assert.ok(calls.some((call) => call.sql.includes('max_failed_attempts')));
+});
+

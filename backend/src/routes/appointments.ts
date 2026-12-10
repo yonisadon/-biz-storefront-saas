@@ -10,8 +10,8 @@ import { cleanupDeletedAppointmentPushTargets, dispatchPushEventAfterCommit, enq
 import { decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
-import { writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
-import { dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
+import { supersedePendingAppointmentCommunicationsBestEffort, writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
+import { cancelCommunicationDispatchJobsBestEffort, dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,13 +26,15 @@ const ManualAppointmentInput = z.object({
   service_id: z.string().uuid(),
   customer_phone: phoneOptional,
   start_at: localDateTime,
+  notify_customer: z.boolean().default(true),
 }).strict();
 const AppointmentPatchInput = z.object({
   service_id: z.string().uuid().optional(),
   customer_phone: phoneInput.optional(),
   start_at: localDateTime.optional(),
   status: z.enum(['reserved', 'cancelled']).optional(),
-}).strict().refine((value) => Object.values(value).some((v) => v !== undefined), { message: 'empty_patch' });
+  notify_customer: z.boolean().optional(),
+}).strict().refine((value) => value.service_id !== undefined || value.customer_phone !== undefined || value.start_at !== undefined || value.status !== undefined, { message: 'empty_patch' });
 const BlockInput = z.object({
   start_at: localDateTime,
   end_at: localDateTime,
@@ -155,7 +157,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
            SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
           [appointment.id, access.tokenHash, customerLanguage],
         );
-        if (input.customer_phone) {
+        if (input.customer_phone && input.notify_customer) {
           const sms = buildAppointmentSms('appointment_confirmation', {
             language: customerLanguage, businessName: biz.name, serviceName: service.name,
             localDate: input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7),
@@ -217,7 +219,10 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             }
           }
           const cancelledAppointment = cancelled.rows[0] ?? current;
-          if (cancelled.rows[0]) {
+          const supersededCommunicationIds = cancelled.rows[0]
+            ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
+            : [];
+          if (cancelled.rows[0] && patch.notify_customer !== false) {
             const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
             if (phone) {
               const local = (await db.query(
@@ -244,6 +249,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, cancelledAppointment.customer_phone),
             },
             push_event_id: pushEventId,
+            superseded_communication_ids: supersededCommunicationIds,
           };
         }
         const isMultiServiceAppointment = !service && current.service_id === null && !patch.service_id;
@@ -311,6 +317,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         );
         let pushEventId: string | null = null;
         const shouldNotifyCustomer = customerRelevantChange && (current.status !== 'cancelled' || status !== 'cancelled');
+        const supersededCommunicationIds = shouldNotifyCustomer
+          ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
+          : [];
         if (shouldNotifyCustomer) {
           const waitlistOrigin = await db.query(
             "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) OR " +
@@ -340,7 +349,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           "WHERE tenant_id = app.current_tenant_id() AND appointment_id = $1 AND revoked_at IS NULL",
           [id],
         );
-        if (shouldNotifyCustomer) {
+        if (shouldNotifyCustomer && patch.notify_customer !== false) {
           const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', updatedAppointment.customer_phone_encrypted, updatedAppointment.customer_phone);
           if (phone) {
             const smsEvent = status === 'cancelled' && current.status !== 'cancelled' ? 'appointment_cancelled' : 'appointment_updated_by_business';
@@ -364,11 +373,13 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, updatedAppointment.customer_phone),
           },
           push_event_id: pushEventId,
+          superseded_communication_ids: supersededCommunicationIds,
         };
       });
+      void cancelCommunicationDispatchJobsBestEffort(req.tenantId, updateResult.superseded_communication_ids ?? []);
       void dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment update failed'));
-      const response = updateResult as { appointment: Record<string, unknown>; push_event_id: string | null };
+      const response = updateResult as { appointment: Record<string, unknown>; push_event_id: string | null; superseded_communication_ids?: string[] };
       if (response.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, response.push_event_id, req.log);
       return response.appointment;
     } catch (error) { slotConflict(error); throw error; }
@@ -376,6 +387,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete('/appointments/:id', async (req, reply) => {
     const id = idFrom(req);
+    const input = z.object({ notify_customer: z.boolean().optional() }).strict().parse(req.body ?? {});
     const result = await withTenant(req.tenantId, async (db) => {
       const current = (await db.query('SELECT id, source, status, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at FROM appointments WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!current) throw new HttpError(404, 'not_found');
@@ -386,8 +398,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         [id],
       );
       const eligible = current.source === 'website' || waitlistOrigin.rows[0]?.found === true;
+      const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, id);
       let pushEventId: string | null = null;
-      if (current.status === 'reserved') {
+      if (current.status === 'reserved' && input.notify_customer !== false) {
         const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
         if (phone) {
           const business = (await db.query('SELECT name, timezone FROM businesses WHERE id = app.current_tenant_id()')).rows[0];
@@ -426,8 +439,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       );
       const deleted = await db.query('DELETE FROM appointments WHERE id = $1 RETURNING id', [id]);
       if (!deleted.rowCount) throw new HttpError(404, 'not_found');
-      return { ...deleted.rows[0], push_event_id: pushEventId };
+      return { ...deleted.rows[0], push_event_id: pushEventId, superseded_communication_ids: supersededCommunicationIds };
     });
+    void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids ?? []);
     void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment delete failed'));
     void dispatchCommunicationOutboxAfterCommit(req.tenantId);
     if (result.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, result.push_event_id, req.log);

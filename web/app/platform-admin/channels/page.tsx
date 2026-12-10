@@ -32,11 +32,21 @@ type UsageChannel = {
   preview_count: number;
   blocked_count: number;
   preview_sms_units: number;
+  created_count?: number;
+  unknown_count?: number;
+  failed_count?: number;
+  cancelled_count?: number;
+  provider_failed_count?: number;
   simulated_count?: number;
+  provider_accepted_count?: number;
+  provider_delivered_count?: number;
+  retry_attempt_count?: number;
   pending_count?: number;
   simulation_units_used?: number;
   provider_units_reserved?: number;
   provider_units_billed?: number;
+  provider_quota_units_reserved?: number;
+  provider_quota_units_consumed?: number;
   queue_pending_count?: number;
   queue_processing_count?: number;
   queue_failed_count?: number;
@@ -59,8 +69,11 @@ type CommunicationUsage = {
   queue_failed_count?: number;
   queue_completed_count?: number;
   provider_delivery_available?: boolean;
+  provider_accepted_count?: number;
   provider_delivered_count?: number;
   provider_billed_units?: number;
+  provider_quota_units_reserved?: number;
+  provider_quota_units_consumed?: number;
   channels?: UsageChannel[];
 };
 
@@ -247,7 +260,19 @@ export default function ChannelEntitlementsPage() {
     if (!current?.available && current?.reason) return <p className="mt-2 text-xs text-amber-800">סכימת התקשורת עדיין לא הוחלה בעסק הזה.</p>;
     const item = current?.channels?.find((row) => row.channel === channel);
     const previews = item?.preview_count ?? 0;
+    const createdCount = item?.created_count ?? 0;
+    const unknownCount = item?.unknown_count ?? 0;
+    const outboxFailed = item?.failed_count ?? 0;
+    const cancelledCount = item?.cancelled_count ?? 0;
+    const providerFailed = item?.provider_failed_count ?? 0;
     const simulatedCount = item?.simulated_count ?? 0;
+    const providerAccepted = item?.provider_accepted_count ?? 0;
+    const providerDelivered = item?.provider_delivered_count ?? 0;
+    const providerQuotaReserved = item?.provider_quota_units_reserved ?? 0;
+    const providerQuotaUsed = item?.provider_quota_units_consumed ?? 0;
+    const retryAttempts = item?.retry_attempt_count ?? 0;
+    const providerUnitsReserved = item?.provider_units_reserved ?? 0;
+    const providerUnitsBilled = item?.provider_units_billed ?? 0;
     const simulatedUnits = item?.simulation_units_used ?? 0;
     const pending = item?.pending_count ?? 0;
     const queuePending = item?.queue_pending_count ?? 0;
@@ -258,23 +283,35 @@ export default function ChannelEntitlementsPage() {
     const blocked = item?.blocked_count ?? 0;
     const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
     const planEnabled = channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled;
-    const remaining = limit == null ? null : Math.max(0, limit - simulatedUnits);
+    const remaining = limit == null ? null : Math.max(0, limit - simulatedUnits - providerQuotaReserved - providerQuotaUsed);
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות במכסה החודשית</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
-        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות שנוצלו בסימולציה</span><strong className="text-base">{simulatedUnits.toLocaleString('he-IL')}</strong></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות מכסה בסימולציה (כולל ממתינות)</span><strong className="text-base">{simulatedUnits.toLocaleString('he-IL')}</strong></div>
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרת יחידות מדומה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נוצרו ב-Outbox</span><strong>{createdCount}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תוצאה לא ידועה — דורשת בירור</span><strong>{unknownCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מספר הודעות שעברו סימולציה</span><strong>{simulatedCount}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">התקבלו אצל הספק</span><strong>{providerAccepted}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">אושרו כנמסרות</span><strong>{providerDelivered}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות מכסת BTime ששוריינו לספק</span><strong>{providerQuotaReserved}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות מכסת BTime שנצרכו מול ספק</span><strong>{providerQuotaUsed}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק ששוריינו</span><strong>{providerUnitsReserved}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק שחויבו</span><strong>{providerUnitsBilled}</strong></div>
         <p className="text-slate-500 sm:col-span-2">יחידת SMS בסימולציה היא מקטע מחושב לפי אורך וקידוד. היא אינה משקפת מחיר או חיוב של ספק SMS.</p>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות במסד העסק</span><strong>{pending}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות או בטיפול בתור המרכזי</span><strong>{pending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בטיפול Worker</span><strong>{queueProcessing}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נכשלו בתור המרכזי</span><strong>{queueFailed}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ניסיונות Retry אוטומטיים</span><strong>{retryAttempts}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">הושלמו בתור המרכזי</span><strong>{queueCompleted}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות ישנות</span><strong>{previews}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו או נכשלו</span><strong>{blocked}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו</span><strong>{blocked}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">כשלי Outbox</span><strong>{outboxFailed}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">כשלי ספק</span><strong>{providerFailed}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בוטלו או הוחלפו</span><strong>{cancelledCount}</strong></div>
         {failedCodes.length > 0 && <p className="text-rose-700 sm:col-span-2">קודי שגיאה בתור: {failedCodes.join(', ')} · ניסיונות מקסימליים: {item?.max_failed_attempts ?? 0}</p>}
-        {failedCodes.some((code) => retryableQueueErrors.has(code)) && (
+        {queueFailed > 0 && failedCodes.some((code) => retryableQueueErrors.has(code)) && (
           <div className="sm:col-span-2">
             <button type="button" onClick={() => void retryFailedQueue(business)} disabled={queueRetryingId === business.id}
               className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">
@@ -414,7 +451,7 @@ export default function ChannelEntitlementsPage() {
                           <div><h3 className="text-sm font-semibold">SMS</h3>{usageSummary(business, 'sms')}</div>
                           <div><h3 className="text-sm font-semibold">WhatsApp</h3>{usageSummary(business, 'whatsapp')}</div>
                         </div>
-                        <p className="mt-3 text-xs text-slate-500">עברו סימולציה: {usage[business.id].simulated_count ?? 0} · יחידות סימולציה: {usage[business.id].simulated_units_used ?? 0} · נשלחו לספק: {usage[business.id].provider_delivered_count ?? 0}</p>
+                        <p className="mt-3 text-xs text-slate-500">עברו סימולציה: {usage[business.id].simulated_count ?? 0} · התקבלו אצל הספק: {usage[business.id].provider_accepted_count ?? 0} · אושרו כנמסרות: {usage[business.id].provider_delivered_count ?? 0}</p>
                       </>
                     )}
                   </div>

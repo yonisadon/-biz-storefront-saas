@@ -10,6 +10,7 @@ type PolicyRow = {
   record_status: string; delete_enabled: boolean; retention_days: number | null;
 };
 type Tenant = { tenant_id: string; database_name: string; plan_code: PlanCode };
+type CommunicationTenant = { tenant_id: string; database_name: string };
 type TenantPolicy = Record<string, number | null>;
 
 const statuses = [
@@ -21,6 +22,10 @@ function databaseUrl(name: string): string {
   const url = new URL(registryUrl!); url.pathname = '/' + name; return url.toString();
 }
 function expectedDatabaseName(id: string): string { return 'biz_' + id.replace(/-/g, '').slice(0, 24); }
+const MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT = 2000;
+const COMMUNICATION_RETENTION_BATCH_SIZE = 500;
+const MAX_PLATFORM_SUMMARY_EVENTS_PER_RUN = 5000;
+
 const TRANSIENT_DB_CODES = new Set([
   'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN',
   '57P03', '08001', '08006',
@@ -92,6 +97,180 @@ function policyFor(plan: PlanCode, rows: PolicyRow[]): TenantPolicy {
   };
 }
 
+type CommunicationRetentionResult = {
+  found: number;
+  deleted: number;
+  retainedReferences: number;
+  centralQueueFound: number;
+  centralQueueDeleted: number;
+};
+
+async function deleteExpiredTenantCommunicationRows(
+  db: pg.Client,
+  registry: pg.Client,
+  tenantId: string,
+  apply: boolean,
+): Promise<CommunicationRetentionResult> {
+  let cursorUpdatedAt: Date | null = null;
+  let cursorId: string | null = null;
+  let found = 0;
+  let deleted = 0;
+  let retainedReferences = 0;
+  let centralQueueFound = 0;
+  let scanned = 0;
+  while (scanned < MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT) {
+    const retentionCandidateSql = `SELECT id, updated_at
+         FROM public.communication_outbox
+        WHERE tenant_id = app.current_tenant_id()
+          AND (
+            (status IN ('blocked', 'blocked_length') AND updated_at <= now() - interval '24 hours')
+            OR (status IN ('dry_run', 'expired', 'accepted', 'simulated_sent', 'provider_accepted',
+                           'sent', 'delivered', 'failed', 'cancelled')
+                AND updated_at <= now() - interval '7 days')
+          )
+          AND provider_status IS DISTINCT FROM 'unknown'
+          AND provider_status IS DISTINCT FROM 'submitted'`;
+    const batchLimit = Math.min(
+      COMMUNICATION_RETENTION_BATCH_SIZE,
+      MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT - scanned,
+    );
+    const candidates = cursorUpdatedAt === null
+      ? await db.query(retentionCandidateSql + ' ORDER BY updated_at, id LIMIT ' + batchLimit)
+      : await db.query(
+          retentionCandidateSql + ' AND (updated_at, id) > ($1::timestamptz, $2::uuid) ORDER BY updated_at, id LIMIT ' + batchLimit,
+          [cursorUpdatedAt, cursorId],
+        );
+    if (!candidates.rows.length) break;
+    found += candidates.rows.length;
+    scanned += candidates.rows.length;
+    const last = candidates.rows[candidates.rows.length - 1] as { id: string; updated_at: Date };
+    cursorUpdatedAt = new Date(last.updated_at);
+    cursorId = last.id;
+    const candidateIds = candidates.rows.map((row: { id: string }) => row.id);
+    const eligibleQueue = await registry.query(
+      `SELECT communication_id
+         FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1
+          AND communication_id = ANY($2::uuid[])
+          AND (
+            (status = 'blocked' AND updated_at <= now() - interval '24 hours')
+            OR (status IN ('completed', 'failed', 'cancelled')
+                AND updated_at <= now() - interval '7 days'
+                AND (status <> 'failed' OR last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+          )`,
+      [tenantId, candidateIds],
+    );
+    const allQueue = await registry.query(
+      `SELECT communication_id
+         FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])`,
+      [tenantId, candidateIds],
+    );
+    const eligibleQueueIds = new Set(
+      eligibleQueue.rows.map((row: { communication_id: string }) => row.communication_id),
+    );
+    const remainingQueueIds = new Set(
+      allQueue.rows
+        .map((row: { communication_id: string }) => row.communication_id)
+        .filter((id: string) => !eligibleQueueIds.has(id)),
+    );
+    centralQueueFound += eligibleQueueIds.size;
+    retainedReferences += remainingQueueIds.size;
+    const eligibleOutboxIds = candidateIds.filter((id: string) => !remainingQueueIds.has(id));
+    if (apply && eligibleOutboxIds.length) {
+      const result = await db.query(
+        `DELETE FROM public.communication_outbox
+          WHERE tenant_id = app.current_tenant_id() AND id = ANY($1::uuid[])
+          RETURNING id`,
+        [eligibleOutboxIds],
+      );
+      deleted += result.rowCount ?? 0;
+    } else if (!apply) {
+      deleted += eligibleOutboxIds.length;
+    }
+  }
+  return {
+    found, deleted, retainedReferences, centralQueueFound,
+    centralQueueDeleted: apply ? 0 : centralQueueFound,
+  };
+}
+
+async function deleteExpiredOrphanedCommunicationQueueRows(
+  db: pg.Client,
+  registry: pg.Client,
+  tenantId: string,
+  apply: boolean,
+): Promise<{ found: number; deleted: number }> {
+  // The caller's transaction-local tenant setting was cleared by COMMIT.
+  // Restore a session-scoped setting on this dedicated connection before RLS reads.
+  await db.query("SELECT set_config('app.current_tenant', $1, false)", [tenantId]);
+  let cursorUpdatedAt: Date | null = null;
+  let cursorCommunicationId: string | null = null;
+  let found = 0;
+  let deleted = 0;
+  let scanned = 0;
+  while (scanned < MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT) {
+    const candidates = cursorUpdatedAt === null
+      ? await registry.query(
+          `SELECT id, communication_id, updated_at
+             FROM public.platform_communication_dispatch_queue q
+            WHERE q.tenant_id = $1
+              AND (
+                (q.status = 'blocked' AND q.updated_at <= now() - interval '24 hours')
+                OR (q.status IN ('completed', 'failed', 'cancelled')
+                    AND q.updated_at <= now() - interval '7 days'
+                    AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+              )
+            ORDER BY q.updated_at, q.communication_id
+            LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,
+          [tenantId],
+        )
+      : await registry.query(
+          `SELECT id, communication_id, updated_at
+             FROM public.platform_communication_dispatch_queue q
+            WHERE q.tenant_id = $1
+              AND (
+                (q.status = 'blocked' AND q.updated_at <= now() - interval '24 hours')
+                OR (q.status IN ('completed', 'failed', 'cancelled')
+                    AND q.updated_at <= now() - interval '7 days'
+                    AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+              )
+              AND (q.updated_at, q.communication_id) > ($2::timestamptz, $3::uuid)
+            ORDER BY q.updated_at, q.communication_id
+            LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,
+          [tenantId, cursorUpdatedAt, cursorCommunicationId],
+        );
+    if (!candidates.rows.length) break;
+    scanned += candidates.rows.length;
+    const last = candidates.rows[candidates.rows.length - 1] as { communication_id: string; updated_at: Date };
+    cursorUpdatedAt = new Date(last.updated_at);
+    cursorCommunicationId = last.communication_id;
+    const communicationIds = candidates.rows.map((row: { communication_id: string }) => row.communication_id);
+    const stillPresent = await db.query(
+      `SELECT id FROM public.communication_outbox
+        WHERE tenant_id = app.current_tenant_id() AND id = ANY($1::uuid[])`,
+      [communicationIds],
+    );
+    const presentIds = new Set(stillPresent.rows.map((row: { id: string }) => row.id));
+    const orphanQueueIds = candidates.rows
+      .filter((row: { communication_id: string }) => !presentIds.has(row.communication_id))
+      .map((row: { id: string }) => row.id);
+    found += orphanQueueIds.length;
+    if (!apply || !orphanQueueIds.length) {
+      if (!apply) deleted += orphanQueueIds.length;
+      continue;
+    }
+    const removed = await registry.query(
+      `DELETE FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+        RETURNING id`,
+      [tenantId, orphanQueueIds],
+    );
+    deleted += removed.rowCount ?? 0;
+  }
+  return { found, deleted };
+}
+
 async function main() {
   const expectedLocalHour = process.env.CRM_CLEANUP_LOCAL_HOUR;
   if (expectedLocalHour !== undefined && expectedLocalHour !== '') {
@@ -119,6 +298,39 @@ async function main() {
       return;
     }
     lockAcquired = true;
+
+    const communicationSchema = await registry.query(
+      `SELECT to_regclass('public.platform_communication_dispatch_queue') IS NOT NULL AS has_dispatch_queue,
+              to_regclass('public.platform_communication_summary_events') IS NOT NULL AS has_summary_events,
+              to_regclass('public.idx_platform_communication_queue_tenant_terminal_updated') IS NOT NULL AS has_queue_retention_index,
+              to_regclass('public.idx_platform_communication_summary_events_created') IS NOT NULL AS has_summary_event_retention_index,
+              has_table_privilege(current_user, to_regclass('public.platform_communication_dispatch_queue'), 'DELETE') AS can_delete_queue,
+              has_table_privilege(current_user, to_regclass('public.platform_communication_summary_events'), 'DELETE') AS can_delete_summary_events`,
+    );
+    if (!communicationSchema.rows[0]?.has_dispatch_queue ||
+        !communicationSchema.rows[0]?.has_summary_events ||
+        !communicationSchema.rows[0]?.has_queue_retention_index ||
+        !communicationSchema.rows[0]?.has_summary_event_retention_index ||
+        !communicationSchema.rows[0]?.can_delete_queue ||
+        !communicationSchema.rows[0]?.can_delete_summary_events) {
+      throw new Error('Communication Registry retention schema is incomplete; refusing cleanup.');
+    }
+
+    const communicationTenantResult = await registry.query(
+      `SELECT td.tenant_id, td.database_name
+         FROM app.tenant_databases td
+         JOIN public.businesses b ON b.id = td.tenant_id
+        ORDER BY td.tenant_id`,
+    );
+    const communicationTenants = communicationTenantResult.rows as CommunicationTenant[];
+    // Validate every tenant database mapping, including suspended/blocked businesses
+    // that are excluded from configurable CRM retention but still enter communication retention.
+    for (const tenant of communicationTenants) {
+      if (tenant.database_name !== expectedDatabaseName(tenant.tenant_id)) {
+        throw new Error('Unexpected tenant database mapping; refusing communication cleanup.');
+      }
+    }
+
     const tenantResult = await registry.query(
       'SELECT td.tenant_id, td.database_name, app.get_tenant_plan_code(td.tenant_id) AS plan_code FROM app.tenant_databases td JOIN public.businesses b ON b.id = td.tenant_id WHERE b.status = \'active\' ORDER BY td.tenant_id',
     );
@@ -157,12 +369,21 @@ async function main() {
             "to_regclass('public.push_target_link_capabilities') IS NOT NULL AS has_push_capabilities, " +
             "to_regclass('public.idx_push_outbox_processed_at') IS NOT NULL AS has_push_retention_index, " +
             "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='media_assets' AND column_name='deleted_at') AS has_media_deletion_tracking, " +
-            "to_regclass('public.idx_media_assets_pending_deletion') IS NOT NULL AS has_media_deletion_index"
+            "to_regclass('public.idx_media_assets_pending_deletion') IS NOT NULL AS has_media_deletion_index, " +
+            "to_regclass('public.communication_outbox') IS NOT NULL AS has_communication_outbox, " +
+            "to_regclass('public.communication_provider_event_ledger') IS NOT NULL AS has_provider_ledger, " +
+            "to_regclass('public.idx_communication_outbox_terminal_reconcile') IS NOT NULL AS has_communication_retention_index, " +
+            "has_table_privilege(current_user, to_regclass('public.communication_outbox'), 'DELETE') AS can_delete_outbox, " +
+            "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='communication_outbox' AND column_name='provider_status') AS has_provider_status, " +
+            "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='communication_outbox' AND column_name='updated_at') AS has_communication_updated_at, " +
+            "EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.communication_provider_event_ledger') AND confrelid=to_regclass('public.communication_outbox') AND contype='f' AND confdeltype='c') AS provider_events_cascade"
           );
           const c = check.rows[0];
           if (!c?.has_closed_at || !c?.has_opened_at || !c?.preserves_appointments || !c?.has_waitlist || !c?.has_waitlist_link ||
               !c?.has_preferred_time || !c?.has_status_changed_at || !c?.has_waitlist_fk || !c?.has_waitlist_lead_link || !c?.preserves_waitlist_leads ||
-              !c?.has_push_outbox || !c?.has_push_deliveries || !c?.has_push_targets || !c?.has_push_capabilities || !c?.has_push_retention_index || !c?.has_media_deletion_tracking || !c?.has_media_deletion_index) {
+              !c?.has_push_outbox || !c?.has_push_deliveries || !c?.has_push_targets || !c?.has_push_capabilities || !c?.has_push_retention_index || !c?.has_media_deletion_tracking || !c?.has_media_deletion_index ||
+              !c?.has_communication_outbox || !c?.has_provider_ledger || !c?.has_communication_retention_index || !c?.can_delete_outbox ||
+              !c?.has_provider_status || !c?.has_communication_updated_at || !c?.provider_events_cascade) {
             throw new Error('Required configurable-retention migrations are incomplete.');
           }
           preflightPassed = true;
@@ -181,8 +402,45 @@ async function main() {
       }
       if (!preflightPassed) throw new Error('CRM cleanup preflight did not complete for ' + tenant.database_name + '.');
     }
-    console.log('Retention cleanup preflight passed for ' + tenants.length + ' tenant database(s).');
+    console.log('Retention cleanup preflight passed for ' + tenants.length + ' active tenant database(s).');
 
+    const summaryEventRetentionWhere = `created_at <= now() - interval '90 days'`;
+    const summaryEventsFound = await registry.query(
+      'SELECT count(*)::int AS n FROM (SELECT 1 FROM public.platform_communication_summary_events WHERE ' +
+        summaryEventRetentionWhere + ' ORDER BY created_at, tenant_id, event_key LIMIT ' +
+        MAX_PLATFORM_SUMMARY_EVENTS_PER_RUN + ') AS eligible_summary_events',
+    );
+    let summaryEventsDeleted = 0;
+    if (apply) {
+      while (summaryEventsDeleted < MAX_PLATFORM_SUMMARY_EVENTS_PER_RUN) {
+        const remainingBatch = Math.min(
+          COMMUNICATION_RETENTION_BATCH_SIZE,
+          MAX_PLATFORM_SUMMARY_EVENTS_PER_RUN - summaryEventsDeleted,
+        );
+        const deletedEvents = await registry.query(
+          `WITH expired AS (
+             SELECT tenant_id, event_key
+               FROM public.platform_communication_summary_events
+              WHERE ${summaryEventRetentionWhere}
+              ORDER BY created_at, tenant_id, event_key
+              LIMIT ${remainingBatch}
+           )
+           DELETE FROM public.platform_communication_summary_events e
+            USING expired
+            WHERE e.tenant_id = expired.tenant_id
+              AND e.event_key = expired.event_key
+            RETURNING e.event_key`,
+        );
+        const deletedCount = deletedEvents.rowCount ?? 0;
+        summaryEventsDeleted += deletedCount;
+        if (deletedCount < remainingBatch) break;
+      }
+    }
+
+    let communicationOutboxFound = 0;
+    let communicationOutboxDeleted = 0;
+    let centralQueueFound = 0;
+    let centralQueueDeleted = 0;
     for (const tenant of tenants) {
       const p = policies.get(tenant.plan_code);
       if (!p) throw new Error('No retention policy for tenant plan; refusing cleanup.');
@@ -279,7 +537,40 @@ async function main() {
           const deletedLeads = await db.query('DELETE FROM public.leads WHERE ' + leadWhere + ' RETURNING id', leadParams);
           tenantLeadsDeleted = deletedLeads.rowCount ?? 0;
         }
+        let communicationRetention: CommunicationRetentionResult = {
+          found: 0, deleted: 0, retainedReferences: 0, centralQueueFound: 0,
+          centralQueueDeleted: 0,
+        };
+        await db.query('SAVEPOINT communication_retention');
+        try {
+          communicationRetention = await deleteExpiredTenantCommunicationRows(db, registry, tenant.tenant_id, apply);
+          await db.query('RELEASE SAVEPOINT communication_retention');
+          communicationOutboxFound += communicationRetention.found;
+          communicationOutboxDeleted += communicationRetention.deleted;
+          if (!apply) {
+            centralQueueFound += communicationRetention.centralQueueFound;
+            centralQueueDeleted += communicationRetention.centralQueueDeleted;
+          }
+        } catch (error) {
+          await db.query('ROLLBACK TO SAVEPOINT communication_retention');
+          await db.query('RELEASE SAVEPOINT communication_retention');
+          console.warn('Communication retention deferred for ' + tenant.database_name +
+            '; CRM retention can continue independently. ' +
+            (error instanceof Error ? error.message : String(error)));
+        }
         await db.query('COMMIT');
+        try {
+          const queueRetention = await deleteExpiredOrphanedCommunicationQueueRows(
+            db, registry, tenant.tenant_id, apply,
+          );
+          communicationRetention.centralQueueDeleted += queueRetention.deleted;
+          centralQueueFound += queueRetention.found;
+          centralQueueDeleted += queueRetention.deleted;
+        } catch (error) {
+          console.warn('Central communication queue cleanup deferred for ' + tenant.database_name +
+            '; the committed Tenant Outbox cleanup remains valid and the next run can retry. ' +
+            (error instanceof Error ? error.message : String(error)));
+        }
 
         const foundLeads = Number(leadCount.rows[0]?.n ?? 0);
         const foundAppointments = Number(appointmentCount.rows[0]?.n ?? 0);
@@ -297,7 +588,9 @@ async function main() {
           (apply ? 'deleted ' + tenantWaitlistDeleted : 'would delete ' + foundWaitlist) + ' waitlist request(s); ' +
           (apply ? 'deleted ' + tenantPushHistoryDeleted : 'would delete ' + foundPushHistory) + ' Push history event(s); ' +
           (apply ? 'pending for API cleanup ' + foundMediaObjects : 'pending ' + foundMediaObjects) + ' media asset(s); ' +
-          'Each record type is evaluated independently; foreign keys only detach links to deleted records.');
+          'communication queue ' + (apply ? 'deleted ' : 'would delete ') + communicationRetention.centralQueueDeleted + '; ' +
+          'communication Outbox ' + (apply ? 'deleted ' : 'would delete ') + communicationRetention.deleted + '/' + communicationRetention.found + '; ' +
+          'each record type is evaluated independently; monthly communication summaries are retained.');
       } catch (error) {
         await db.query('ROLLBACK').catch(() => {});
         throw new Error('CRM cleanup deletion failed for ' + tenant.database_name + ': ' + (error instanceof Error ? error.message : String(error)));
@@ -305,12 +598,93 @@ async function main() {
         await db.end().catch(() => {});
       }
     }
+    const activeTenantIds = new Set(tenants.map((tenant) => tenant.tenant_id));
+    for (const tenant of communicationTenants) {
+      if (activeTenantIds.has(tenant.tenant_id)) continue;
+      const db = await connectReadyWithRetry(databaseUrl(tenant.database_name), 'communication retention for ' + tenant.database_name);
+      try {
+        const schema = await db.query(
+          `SELECT to_regclass('public.communication_outbox') IS NOT NULL AS has_outbox,
+                  to_regclass('public.communication_provider_event_ledger') IS NOT NULL AS has_provider_ledger,
+                  to_regclass('public.idx_communication_outbox_terminal_reconcile') IS NOT NULL AS has_retention_index,
+                  has_table_privilege(current_user, to_regclass('public.communication_outbox'), 'DELETE') AS can_delete_outbox,
+                  EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                     WHERE table_schema = 'public' AND table_name = 'communication_outbox'
+                       AND column_name = 'provider_status'
+                  ) AS has_provider_status,
+                  EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                     WHERE table_schema = 'public' AND table_name = 'communication_outbox'
+                       AND column_name = 'updated_at'
+                  ) AS has_updated_at,
+                  EXISTS (
+                    SELECT 1 FROM pg_constraint
+                     WHERE conrelid = to_regclass('public.communication_provider_event_ledger')
+                       AND confrelid = to_regclass('public.communication_outbox')
+                       AND contype = 'f' AND confdeltype = 'c'
+                  ) AS provider_events_cascade`,
+        );
+        if (!schema.rows[0]?.has_outbox || !schema.rows[0]?.has_provider_ledger ||
+            !schema.rows[0]?.has_retention_index || !schema.rows[0]?.can_delete_outbox || !schema.rows[0]?.has_provider_status ||
+            !schema.rows[0]?.has_updated_at || !schema.rows[0]?.provider_events_cascade) {
+          throw new Error('Communication retention schema or provider-event cascade is incomplete.');
+        }
+        await db.query('BEGIN');
+        await db.query(
+          "SELECT set_config('app.current_tenant', $1, true), set_config('statement_timeout', '30000', true)",
+          [tenant.tenant_id],
+        );
+        const retention = await deleteExpiredTenantCommunicationRows(db, registry, tenant.tenant_id, apply);
+        await db.query('COMMIT');
+        try {
+          const queueRetention = await deleteExpiredOrphanedCommunicationQueueRows(
+            db, registry, tenant.tenant_id, apply,
+          );
+          retention.centralQueueDeleted += queueRetention.deleted;
+          centralQueueFound += queueRetention.found;
+          centralQueueDeleted += queueRetention.deleted;
+        } catch (error) {
+          console.warn('Central communication queue cleanup deferred for ' + tenant.database_name +
+            '; the next scheduled cleanup can retry. ' +
+            (error instanceof Error ? error.message : String(error)));
+        }
+        communicationOutboxFound += retention.found;
+        communicationOutboxDeleted += retention.deleted;
+        if (!apply) {
+          centralQueueFound += retention.centralQueueFound;
+          centralQueueDeleted += retention.centralQueueDeleted;
+        }
+        console.log(tenant.database_name + ': ' +
+          (apply ? 'deleted ' : 'would delete ') + retention.deleted +
+          ' expired communication Outbox row(s); ' +
+          (apply ? 'deleted ' : 'would delete ') + retention.centralQueueDeleted +
+          ' expired central queue row(s); ' + retention.retainedReferences +
+          ' candidate row(s) remain referenced by the central queue.');
+      } catch (error) {
+        await db.query('ROLLBACK').catch(() => {});
+        throw new Error('Communication retention failed for ' + tenant.database_name + ': ' +
+          (error instanceof Error ? error.message : String(error)));
+      } finally {
+        await db.end().catch(() => {});
+      }
+    }
+
+    console.log('Communication retention ' + (apply ? 'deleted' : 'would delete') +
+      ': central queue ' + centralQueueDeleted +
+      ', tenant Outbox ' + communicationOutboxDeleted +
+      ', platform event ledger ' + (apply ? summaryEventsDeleted : Number(summaryEventsFound.rows[0]?.n ?? 0)) +
+      '. Monthly tenant and platform summary tables were not modified.');
+    
     console.log('Retention cleanup complete. Mode: ' + (apply ? 'APPLY' : 'DRY_RUN') +
       '; tenants: ' + tenants.length + '; leads deleted/found: ' + leadsDeleted + '/' + leadsFound +
       '; appointments deleted/found: ' + appointmentsDeleted + '/' + appointmentsFound +
       '; waitlist deleted/found: ' + waitlistDeleted + '/' + waitlistFound +
       '; Push history deleted/found: ' + pushHistoryDeleted + '/' + pushHistoryFound +
-      '; media assets pending for API cleanup: ' + mediaObjectsFound + '.');
+      '; media assets pending for API cleanup: ' + mediaObjectsFound +
+      '; communication queue deleted/eligible: ' + centralQueueDeleted + '/' + centralQueueFound +
+      '; communication Outbox deleted/found: ' + communicationOutboxDeleted + '/' + communicationOutboxFound +
+      '; platform summary events deleted/found: ' + summaryEventsDeleted + '/' + Number(summaryEventsFound.rows[0]?.n ?? 0) + '.');
   } finally {
     if (lockAcquired) {
       await registry.query('SELECT pg_advisory_unlock($1, $2)', [74122, 93002]).catch(() => {});

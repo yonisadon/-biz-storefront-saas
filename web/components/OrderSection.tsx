@@ -113,6 +113,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const [done, setDone] = useState<Done | null>(null);
   const [managementLinkCopied, setManagementLinkCopied] = useState(false);
   const [managementLinkCopyError, setManagementLinkCopyError] = useState(false);
+  const [managementLinkShareStatus, setManagementLinkShareStatus] = useState<'shared' | 'copied' | null>(null);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [waitlistDone, setWaitlistDone] = useState(false);
   const [waitlistPushCapability, setWaitlistPushCapability] = useState<string | null>(null);
@@ -599,6 +600,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       } else {
         setManagementLinkCopied(false);
         setManagementLinkCopyError(false);
+        setManagementLinkShareStatus(null);
         setDone({ route, message: route === 'reserve' ? t('appointmentSavedWithManagement') : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, customerManagementUrl: route === 'reserve' ? data?.customer_management_url : undefined });
       }
     } catch {
@@ -940,6 +942,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             </p>
             {done.route === 'reserve' && done.customerManagementUrl && <div className="mx-auto flex max-w-md flex-wrap justify-center gap-2">
               <button type="button" onClick={async () => { setManagementLinkCopied(false); setManagementLinkCopyError(false); try { if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable'); await navigator.clipboard.writeText(done.customerManagementUrl!); setManagementLinkCopied(true); } catch { setManagementLinkCopyError(true); } }} className="inline-flex min-h-11 items-center justify-center rounded-xl border-2 border-primary/35 bg-primary/5 px-5 py-2 text-sm font-semibold text-primary shadow-sm transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50">{managementLinkCopied ? t('appointmentLinkCopied') : t('appointmentCopyLink')}</button>
+              <button type="button" onClick={async () => { setManagementLinkShareStatus(null); setManagementLinkCopyError(false); try { if (typeof navigator.share === 'function') { await navigator.share({ title: t('appointmentShareTitle'), text: t('appointmentShareText'), url: done.customerManagementUrl! }); setManagementLinkShareStatus('shared'); return; } if (!navigator.clipboard?.writeText) throw new Error('share_unavailable'); await navigator.clipboard.writeText(done.customerManagementUrl!); setManagementLinkShareStatus('copied'); } catch (shareError) { if (shareError instanceof Error && shareError.name === 'AbortError') return; try { if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable'); await navigator.clipboard.writeText(done.customerManagementUrl!); setManagementLinkShareStatus('copied'); } catch { setManagementLinkCopyError(true); } } }} className="inline-flex min-h-11 items-center justify-center rounded-xl border-2 border-primary/35 bg-primary/5 px-5 py-2 text-sm font-semibold text-primary shadow-sm transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50">{managementLinkShareStatus === 'shared' ? t('appointmentShareCompleted') : managementLinkShareStatus === 'copied' ? t('appointmentLinkCopied') : t('appointmentShareLink')}</button>
               <a href={done.customerManagementUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center rounded-xl border-2 border-primary/35 bg-primary/5 px-5 py-2 text-sm font-semibold text-primary shadow-sm transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50">{t('appointmentOpenManagement')}</a>
               {managementLinkCopyError && <p role="alert" className="w-full text-center text-xs text-red-700">{t('appointmentCopyFailed')}</p>}
             </div>}

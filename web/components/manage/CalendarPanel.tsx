@@ -64,6 +64,8 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   const [products, setProducts] = useState<MProduct[]>([]);
   const [serviceId, setServiceId] = useState('');
   const [phone, setPhone] = useState('');
+  const [notifyOnCreate, setNotifyOnCreate] = useState(true);
+  const [notifyByAppointment, setNotifyByAppointment] = useState<Record<string, boolean>>({});
   const [startTime, setStartTime] = useState('');
   const [blockStart, setBlockStart] = useState('12:00');
   const [blockEnd, setBlockEnd] = useState('13:00');
@@ -158,9 +160,9 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     try {
       await mcallWithTimeout(token, 'appointments', {
         method: 'POST',
-        body: JSON.stringify({ service_id: serviceId, customer_phone: phone, start_at: `${date}T${startTime}` }),
+        body: JSON.stringify({ service_id: serviceId, customer_phone: phone, start_at: `${date}T${startTime}`, notify_customer: notifyOnCreate }),
       });
-      setPhone(''); setStartTime('');
+      setPhone(''); setStartTime(''); setNotifyOnCreate(true);
       setMessage(t('appointmentSaved'));
       await load();
     } catch (err) {
@@ -175,7 +177,8 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   async function changeStatus(item: Appointment, status: 'reserved' | 'cancelled') {
     setBusy(true); setError(null); setMessage(null);
     try {
-      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status, notify_customer: notifyByAppointment[item.id] !== false }) });
+      setNotifyByAppointment((v) => ({ ...v, [item.id]: true }));
       setMessage(status === 'cancelled' ? t('appointmentCanceled') : t('appointmentRestored'));
       await load();
     } catch (err) {
@@ -196,7 +199,8 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     if (!start_at && !editingServices[item.id]) return;
     setBusy(true); setError(null); setMessage(null);
     try {
-      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ ...(start_at ? { start_at } : {}), ...(service_id ? { service_id } : {}) }) });
+      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ ...(start_at ? { start_at } : {}), ...(service_id ? { service_id } : {}), notify_customer: notifyByAppointment[item.id] !== false }) });
+      setNotifyByAppointment((v) => ({ ...v, [item.id]: true }));
       setMessage(t('appointmentUpdated'));
       setEditingTimes((v) => { const n = { ...v }; delete n[item.id]; return n; });
       setEditingServices((v) => { const n = { ...v }; delete n[item.id]; return n; });
@@ -208,7 +212,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   async function deleteAppointment(item: Appointment) {
     if (!confirm(`${t('appointmentDeleteConfirm')} ${item.customer_phone}?`)) return;
     setBusy(true); setError(null);
-    try { await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'DELETE' }); setMessage(t('appointmentDeleted')); await load(); }
+    try { await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'DELETE', body: JSON.stringify({ notify_customer: notifyByAppointment[item.id] !== false }) }); setMessage(t('appointmentDeleted')); await load(); }
     catch { setError(t('appointmentDeleteFailed')); }
     finally { setBusy(false); }
   }
@@ -284,6 +288,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">{t('serviceLabel')}<select className={`${field} mt-1 w-full`} value={serviceId} onChange={(e) => { setServiceId(e.target.value); setStartTime(''); }}><option value="">{t('chooseService')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.appointment_duration_minutes} {t('minutesAbbr')}</option>)}</select></label>
           <label className="text-sm">{t('customerPhone')}<input className={`${field} mt-1 w-full`} dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05X-XXXXXXX"/></label>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={notifyOnCreate} onChange={(e) => setNotifyOnCreate(e.target.checked)}/>{language === 'he' ? 'שלח הודעה ללקוח' : language === 'ru' ? 'Отправить сообщение клиенту' : 'Send message to customer'}</label>
         </div>
         <div className="mt-3"><p className="text-sm font-medium">{t('availableHours')}</p>
           {!service && <p className="mt-2 text-sm text-gray-500">{t('chooseServiceHint')}</p>}
@@ -309,7 +314,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
       {!selectedAppointments.length && <p className="mt-3 text-sm text-gray-500">{t('noAppointmentsForDate')}</p>}
       <div className="mt-3 space-y-3">{selectedAppointments.map((item) => <div id={'appointment-details-' + item.id} key={item.id} className={'rounded-xl border p-3 ' + (activeAppointmentId === item.id ? 'border-primary ring-2 ring-primary/20' : 'border-gray-200')}>
         <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{localLabel(item.start_at)}–{localLabel(item.end_at)} · {item.service_name}</p><p className="mt-1 text-sm text-gray-600" dir="ltr">{item.customer_phone} · {item.source === 'manual' ? t('manualAppointmentTag') : t('fromWebsite')}</p><p className="mt-1 text-xs text-gray-500">{item.status === 'reserved' ? t('reserved') : item.cancelled_by === 'customer' ? (language === 'he' ? 'בוטל על ידי הלקוח' : language === 'ru' ? 'Отменено клиентом' : 'Cancelled by customer') : item.cancelled_by === 'seller' ? (language === 'he' ? 'בוטל על ידי העסק' : language === 'ru' ? 'Отменено бизнесом' : 'Cancelled by business') : (language === 'he' ? 'ביטול ישן – לא תועד מי ביטל' : language === 'ru' ? 'Старая отмена — причина не записана' : 'Legacy cancellation — actor not recorded')}</p></div>
-          <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => void changeStatus(item, item.status === 'reserved' ? 'cancelled' : 'reserved')} className="rounded-full border border-gray-300 px-3 py-1.5 text-xs">{item.status === 'reserved' ? t('cancelRelease') : t('restoreToCalendar')}</button><button type="button" disabled={busy} onClick={() => void deleteAppointment(item)} className="rounded-full border border-red-200 px-3 py-1.5 text-xs text-red-700">{t('delete')}</button></div>
+          <div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-1 text-xs text-gray-600"><input type="checkbox" checked={notifyByAppointment[item.id] !== false} onChange={(e) => setNotifyByAppointment((v) => ({ ...v, [item.id]: e.target.checked }))}/>{language === 'he' ? 'שלח הודעה ללקוח' : language === 'ru' ? 'Отправить сообщение клиенту' : 'Send message to customer'}</label><button type="button" disabled={busy} onClick={() => void changeStatus(item, item.status === 'reserved' ? 'cancelled' : 'reserved')} className="rounded-full border border-gray-300 px-3 py-1.5 text-xs">{item.status === 'reserved' ? t('cancelRelease') : t('restoreToCalendar')}</button><button type="button" disabled={busy} onClick={() => void deleteAppointment(item)} className="rounded-full border border-red-200 px-3 py-1.5 text-xs text-red-700">{t('delete')}</button></div>
         </div>
         {item.status === 'reserved' && <div className="mt-3 flex flex-wrap gap-2">
           <label className="text-xs text-gray-600">{t('serviceLabel')}<select aria-label={t('newService')} className={field} value={editingServices[item.id] ?? item.service_id ?? ''} onChange={(e) => setEditingServices((v) => ({ ...v, [item.id]: e.target.value }))}><option value="">{t('serviceUnavailable')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.appointment_duration_minutes} {t('minutesAbbr')}</option>)}</select></label>

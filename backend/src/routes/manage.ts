@@ -29,54 +29,58 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   await app.register(manageWaitlistRoutes);
   await app.register(googleCalendarManageRoutes);
 
-  // Read-only monthly SMS allowance and usage; no message bodies or recipient data are returned.
+  // Seller-facing usage is intentionally limited to provider-accepted messages and
+  // BTime quota actually consumed. Simulation, blocked, failed, and reservation
+  // diagnostics remain internal and are available only in the platform admin view.
   app.get('/sms/usage', async (req) => {
     const now = new Date();
     const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
     const entitlement = await pool.query(
       `SELECT COALESCE(CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END, 0)::int AS base_quota,
-              COALESCE(a.adjustments, 0)::int AS adjustments, COALESCE(e.enabled, false) AS channel_enabled
+              COALESCE(a.adjustments, 0)::int AS adjustments,
+              COALESCE(e.enabled, false) AS channel_enabled
          FROM public.businesses b
          LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
-         LEFT JOIN public.platform_communication_plan_limits l ON l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'
-         LEFT JOIN public.platform_channel_entitlements e ON e.tenant_id = b.id AND e.channel = 'sms'
-         LEFT JOIN (SELECT tenant_id, sum(quantity_delta)::int AS adjustments FROM public.platform_business_communication_allowances WHERE channel = 'sms' AND period_start = $2 GROUP BY tenant_id) a ON a.tenant_id = b.id
+         LEFT JOIN public.platform_communication_plan_limits l
+           ON l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = 'sms'
+         LEFT JOIN public.platform_channel_entitlements e
+           ON e.tenant_id = b.id AND e.channel = 'sms'
+         LEFT JOIN (
+           SELECT tenant_id, sum(quantity_delta)::int AS adjustments
+             FROM public.platform_business_communication_allowances
+            WHERE channel = 'sms' AND period_start = $2
+            GROUP BY tenant_id
+         ) a ON a.tenant_id = b.id
         WHERE b.id = $1 AND b.status = 'active'`,
       [req.tenantId, periodStart],
     );
-    const aggregate = await withTenant(req.tenantId, async (db) => {
-      const messages = (await db.query(
-        `SELECT COUNT(*) FILTER (WHERE status = 'simulated_sent')::int AS simulated_count,
-                COUNT(*) FILTER (WHERE status IN ('pending_dispatch', 'queued', 'processing'))::int AS pending_count,
-                COUNT(*) FILTER (WHERE status IN ('blocked', 'failed', 'unknown'))::int AS blocked_count,
-                COALESCE(SUM(provider_billed_units), 0)::int AS provider_billed_units
-           FROM communication_outbox
-          WHERE tenant_id = app.current_tenant_id() AND channel = 'sms'
-            AND created_at >= $1 AND created_at < $2`,
-        [periodStart, periodEnd],
-      )).rows[0];
-      const quota = (await db.query(
-        `SELECT simulation_units_used, provider_units_reserved, provider_units_billed
-           FROM communication_quota_counters
-          WHERE tenant_id = app.current_tenant_id() AND channel = 'sms' AND period_start = $1`,
+    const aggregate = await withTenant(req.tenantId, async (db) => (
+      (await db.query(
+        `SELECT provider_accepted_count, provider_quota_units_reserved,
+                provider_quota_units_consumed
+           FROM public.communication_monthly_summaries
+          WHERE tenant_id = app.current_tenant_id()
+            AND channel = 'sms' AND period_start = $1`,
         [periodStart],
-      )).rows[0];
-      return { ...messages, ...quota };
-    });
+      )).rows[0]
+    ));
+    const channelEnabled = entitlement.rows[0]?.channel_enabled === true;
     const baseQuota = Number(entitlement.rows[0]?.base_quota ?? 0);
     const adjustments = Number(entitlement.rows[0]?.adjustments ?? 0);
-    const monthlyQuota = Math.max(0, baseQuota + adjustments);
-    const simulatedUnitsUsed = Number(aggregate?.simulation_units_used ?? 0);
-    const providerBilledUnits = Number(aggregate?.provider_units_billed ?? aggregate?.provider_billed_units ?? 0);
-    return { period_start: periodStart.toISOString(), period_end: periodEnd.toISOString(), timezone: 'UTC',
-      channel_enabled: entitlement.rows[0]?.channel_enabled === true, base_quota: baseQuota, adjustments,
-      monthly_quota: monthlyQuota, simulated_units_used: simulatedUnitsUsed,
-      provider_billed_units: providerBilledUnits,
-      remaining_units: Math.max(0, monthlyQuota - simulatedUnitsUsed),
-      simulated_count: Number(aggregate?.simulated_count ?? 0),
-      pending_count: Number(aggregate?.pending_count ?? 0), blocked_count: Number(aggregate?.blocked_count ?? 0),
-      delivery_mode: 'simulation', provider_delivery_available: false };
+    const monthlyQuota = channelEnabled ? Math.max(0, baseQuota + adjustments) : 0;
+    const providerQuotaReserved = Number(aggregate?.provider_quota_units_reserved ?? 0);
+    const providerQuotaUsed = Number(aggregate?.provider_quota_units_consumed ?? 0);
+    return {
+      period_start: periodStart.toISOString(),
+      period_end: periodEnd.toISOString(),
+      timezone: 'UTC',
+      channel_enabled: channelEnabled,
+      monthly_quota: monthlyQuota,
+      provider_accepted_count: Number(aggregate?.provider_accepted_count ?? 0),
+      provider_quota_units_used: providerQuotaUsed,
+      remaining_units: Math.max(0, monthlyQuota - providerQuotaUsed - providerQuotaReserved),
+    };
   });
 
   // Compatibility API for the seller SMS panel. The channel-neutral preference
@@ -95,7 +99,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       appointment_cancelled: preferences.get('appointment_cancelled')?.channel === 'sms' && preferences.get('appointment_cancelled')?.enabled === true,
       waitlist_rejected: preferences.get('waitlist_rejected')?.channel === 'sms' && preferences.get('waitlist_rejected')?.enabled === true,
     };
-    return { settings, channel: 'sms', delivery_mode: 'simulation' };
+    return { settings, channel: 'sms' };
   }));
 
   app.patch('/sms/settings', async (req) => {
@@ -146,7 +150,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         }
         savedSettings[eventType] = enabled && channel === 'sms';
       }
-      return { settings: savedSettings, delivery_mode: 'simulation' };
+      return { settings: savedSettings };
     });
   });
 

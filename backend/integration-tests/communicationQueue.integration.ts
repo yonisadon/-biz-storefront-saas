@@ -151,7 +151,95 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     } finally {
       client.release();
     }
+
+    // Exercise the approved retention windows and prove that message cleanup
+    // does not delete the independent monthly summary read model.
+    const agedCompleted = randomUUID();
+    const agedBlocked = randomUUID();
+    const unresolvedProviderOutcome = randomUUID();
+    const periodStart = await pool.query(
+      "SELECT date_trunc('month', now() AT TIME ZONE 'UTC')::date AS value",
+    );
+    const period = periodStart.rows[0].value;
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status, last_error_code, updated_at)
+       VALUES
+         ($1, $2, 'sms', 'appointment_confirmation', 'completed', NULL, now() - interval '8 days'),
+         ($1, $3, 'sms', 'appointment_confirmation', 'blocked', 'channel_blocked', now() - interval '25 hours'),
+         ($1, $4, 'sms', 'appointment_confirmation', 'failed', 'provider_outcome_unknown', now() - interval '30 days')`,
+      [tenantA, agedCompleted, agedBlocked, unresolvedProviderOutcome],
+    );
+    await pool.query(
+      `INSERT INTO public.platform_communication_monthly_summaries
+         (tenant_id, period_start, channel, provider_accepted_count, provider_quota_units_consumed)
+       VALUES ($1, $2::date, 'sms', 3, 7)
+       ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
+         SET provider_accepted_count = 3, provider_quota_units_consumed = 7`,
+      [tenantA, period],
+    );
+    await pool.query(
+      `INSERT INTO public.platform_communication_summary_events
+         (tenant_id, event_key, period_start, channel, event_type, units)
+       VALUES ($1, 'retention-test:unknown', $2::date, 'sms', 'provider_unknown', 1)`,
+      [tenantA, period],
+    );
+    const retainedEvent = await pool.query(
+      `INSERT INTO public.platform_communication_summary_events
+         (tenant_id, event_key, period_start, channel, event_type, units, created_at)
+       VALUES ($1, 'retention-test:old', $2::date, 'sms', 'created', 1, now() - interval '91 days')
+       RETURNING event_key`,
+      [tenantA, period],
+    );
+    assert.equal(retainedEvent.rowCount, 1, 'the platform ledger accepts normalized provider unknown events');
+
+    const expiredQueueRows = await pool.query(
+      `DELETE FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1
+          AND (
+            (
+              (status = 'blocked' AND updated_at <= now() - interval '24 hours')
+              OR (status IN ('completed', 'failed', 'cancelled')
+                  AND updated_at <= now() - interval '7 days'
+                  AND (status <> 'failed' OR last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+            )
+          )
+        RETURNING communication_id`,
+      [tenantA],
+    );
+    const expiredIds = new Set(expiredQueueRows.rows.map((row: { communication_id: string }) => row.communication_id));
+    assert.ok(expiredIds.has(agedCompleted), 'terminal queue rows are removed after seven days');
+    assert.ok(expiredIds.has(agedBlocked), 'blocked queue rows are removed after 24 hours');
+    assert.ok(!expiredIds.has(unresolvedProviderOutcome), 'unknown provider outcomes are retained until resolved');
+
+    const oldLedgerRows = await pool.query(
+      `DELETE FROM public.platform_communication_summary_events
+        WHERE tenant_id = $1 AND created_at <= now() - interval '90 days'
+        RETURNING event_key`,
+      [tenantA],
+    );
+    assert.ok(oldLedgerRows.rows.some((row: { event_key: string }) => row.event_key === 'retention-test:old'),
+      'old idempotency ledger events are removed after 90 days');
+
+    const retainedSummary = await pool.query(
+      `SELECT provider_accepted_count, provider_quota_units_consumed
+         FROM public.platform_communication_monthly_summaries
+        WHERE tenant_id = $1 AND period_start = $2::date AND channel = 'sms'`,
+      [tenantA, period],
+    );
+    assert.equal(Number(retainedSummary.rows[0]?.provider_accepted_count), 3,
+      'monthly admin summaries survive queue retention');
+    assert.equal(Number(retainedSummary.rows[0]?.provider_quota_units_consumed), 7,
+      'monthly consumed quota survives queue retention');
   } finally {
+    await pool.query(
+      'DELETE FROM public.platform_communication_summary_events WHERE tenant_id = ANY($1::uuid[])',
+      [ids],
+    );
+    await pool.query(
+      'DELETE FROM public.platform_communication_monthly_summaries WHERE tenant_id = ANY($1::uuid[])',
+      [ids],
+    );
     await pool.query(
       'DELETE FROM public.businesses WHERE id = ANY($1::uuid[])',
       [ids],
