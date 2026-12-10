@@ -2597,3 +2597,50 @@ html[dir="rtl"] { direction: rtl; }
   .brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="false"] > div:last-child,
   .brand-root .storefront-items-list[data-layout="gallery"] > li[data-has-image="false"] > div:last-child { padding: .65rem; }
 }
+
+
+/* Tenant-aware surface zoning: a quiet page canvas and a distinct, restrained contact area. */
+.brand-root:not([data-seller-dashboard="true"]) {
+  --storefront-canvas: color-mix(in srgb, var(--brand-background) 96%, var(--brand-secondary));
+  --storefront-contact-surface: color-mix(in srgb, var(--brand-background) 78%, var(--brand-secondary));
+  background-color: var(--storefront-canvas);
+}
+.brand-root .storefront-contact-zone {
+  border-color: color-mix(in srgb, var(--brand-primary) 14%, transparent);
+  border-radius: 1.25rem;
+  background: var(--storefront-contact-surface);
+  box-shadow: none;
+}
+.brand-root .storefront-contact-zone > div:first-child {
+  margin-bottom: 1rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--brand-text) 10%, transparent);
+  padding-bottom: .9rem;
+}
+.brand-root .storefront-contact-zone h2 {
+  font-size: clamp(1.25rem, 2.2vw, 1.5rem);
+  letter-spacing: -.025em;
+}
+.brand-root .storefront-contact-zone h3 {
+  color: color-mix(in srgb, var(--brand-text) 82%, var(--brand-primary));
+  font-size: .92rem;
+  letter-spacing: -.01em;
+}
+.brand-root .storefront-contact-zone a {
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+.brand-root .storefront-contact-zone a:hover {
+  transform: none;
+}
+@media (max-width: 639px) {
+  .brand-root .storefront-contact-zone {
+    border-radius: 1rem;
+    padding: 1rem;
+  }
+  .brand-root .storefront-contact-zone > div:first-child {
+    margin-bottom: .8rem;
+    padding-bottom: .75rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-root .storefront-contact-zone a { transition: none; }
+}
