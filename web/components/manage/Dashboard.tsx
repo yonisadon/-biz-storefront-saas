@@ -42,7 +42,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
   token: string; publicBaseUrl: string;
 }) {
   const { t, language } = usePlatformLanguage();
-  const [tab, setTab] = useState<Tab>('home');
+  const [tab, setTab] = useState<Tab>('leads');
   const [biz, setBiz] = useState<ManageBusiness | null>(null);
   const [businessLoading, setBusinessLoading] = useState(false);
   const businessRequestStarted = useRef(false);
@@ -64,9 +64,9 @@ export default function Dashboard({ token, publicBaseUrl }: {
   const [customerLinkFeedback, setCustomerLinkFeedback] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // The landing screen is intentionally data-free. Load the business profile only after the seller opens a management area or menu.
+  // Load the seller's business profile immediately; the seller landing view opens on CRM inquiries.
   useEffect(() => {
-    if ((tab === 'home' && !menuOpen) || biz || businessRequestStarted.current) return;
+    if (biz || businessRequestStarted.current) return;
     businessRequestStarted.current = true;
     setBusinessLoading(true);
     setBusinessLoadError('');
@@ -84,7 +84,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
         setBusinessLoadError(t('genericError'));
       })
       .finally(() => setBusinessLoading(false));
-  }, [tab, menuOpen, token, businessLoadAttempt, biz, t]);
+  }, [token, businessLoadAttempt, biz, t]);
 
   // CRM retention data is only needed when the seller opens the CRM tab.
   // A CRM endpoint failure must never prevent the rest of the management UI from rendering.
