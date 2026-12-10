@@ -347,7 +347,6 @@ export async function recordCommunicationProviderResponse(input: {
       const isAccepted = acceptedStatuses.has(providerStatus);
       const isDelivered = providerStatus === 'delivered';
       const isProviderFailure = providerStatus === 'failed' || providerStatus === 'rejected';
-      const quotaUnits = Math.max(1, Number(row.quota_units) || 1);
       const reservedProvider = Number(row.provider_units_reserved ?? 0);
       const releaseReservation = responseIsNewer && !wasAccepted && (isAccepted || isProviderFailure);
       providerReservedRelease = releaseReservation ? reservedProvider : 0;
@@ -378,25 +377,25 @@ export async function recordCommunicationProviderResponse(input: {
         `UPDATE public.communication_outbox
             SET provider_name = $2,
                 provider_message_id = COALESCE($3, provider_message_id),
-                provider_status = CASE WHEN $14 THEN $4 ELSE provider_status END,
-                provider_response_code = CASE WHEN $14 THEN $5 ELSE provider_response_code END,
-                provider_response_at = CASE WHEN $14 THEN $6 ELSE provider_response_at END,
-                provider_status_source = CASE WHEN $14 THEN $7 ELSE provider_status_source END,
-                provider_response_metadata = CASE WHEN $14 THEN $8::jsonb ELSE provider_response_metadata END,
-                accepted_at = CASE WHEN $14 AND $9 THEN COALESCE(accepted_at, $6) ELSE accepted_at END,
-                delivered_at = CASE WHEN $14 AND $10 THEN COALESCE(delivered_at, $6) ELSE delivered_at END,
-                failed_at = CASE WHEN $14 AND $11 THEN COALESCE(failed_at, $6) ELSE failed_at END,
-                provider_units_reserved = CASE WHEN $17 THEN 0 ELSE provider_units_reserved END,
-                simulation_units_consumed = CASE WHEN $15 THEN 0 ELSE simulation_units_consumed END,
-                provider_billed_units = provider_billed_units + $16,
+                provider_status = CASE WHEN $13 THEN $4 ELSE provider_status END,
+                provider_response_code = CASE WHEN $13 THEN $5 ELSE provider_response_code END,
+                provider_response_at = CASE WHEN $13 THEN $6 ELSE provider_response_at END,
+                provider_status_source = CASE WHEN $13 THEN $7 ELSE provider_status_source END,
+                provider_response_metadata = CASE WHEN $13 THEN $8::jsonb ELSE provider_response_metadata END,
+                accepted_at = CASE WHEN $13 AND $9 THEN COALESCE(accepted_at, $6) ELSE accepted_at END,
+                delivered_at = CASE WHEN $13 AND $10 THEN COALESCE(delivered_at, $6) ELSE delivered_at END,
+                failed_at = CASE WHEN $13 AND $11 THEN COALESCE(failed_at, $6) ELSE failed_at END,
+                provider_units_reserved = CASE WHEN $16 THEN 0 ELSE provider_units_reserved END,
+                simulation_units_consumed = CASE WHEN $14 THEN 0 ELSE simulation_units_consumed END,
+                provider_billed_units = provider_billed_units + $15,
                 updated_at = now()
           WHERE id = $1`,
         [
           input.communicationId, input.providerName.slice(0, 64), input.providerMessageId?.slice(0, 255) ?? null,
           providerStatus, input.responseCode?.slice(0, 128) ?? null, responseAt, input.source,
           JSON.stringify(safeMetadata), isAccepted, isDelivered, isProviderFailure,
-          wasAccepted, quotaUnits, responseIsNewer, btimeQuotaRelease > 0,
-          eventBilledUnits, releaseReservation, releaseReservation,
+          wasAccepted, responseIsNewer, btimeQuotaRelease > 0,
+          eventBilledUnits, releaseReservation,
         ],
       );
       eventStatus = providerStatus;
