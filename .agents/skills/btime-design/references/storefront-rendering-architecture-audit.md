@@ -1,3 +1,6 @@
+> **Architecture evidence retained; profile-based recommendations are superseded.**
+> This audit records useful observations about the current route, components, CSS coupling and functional boundaries at the time it was written. Any recommendation to introduce category-specific/profile-specific compositions is no longer active. Current product rule: one universal storefront composition for every business category. Re-verify all code-state observations against the current branch before acting on them.
+
 # Storefront Rendering Architecture Audit
 
 Date: 2026-11-16  
