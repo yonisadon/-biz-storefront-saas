@@ -42,7 +42,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
   token: string; publicBaseUrl: string;
 }) {
   const { t, language } = usePlatformLanguage();
-  const [tab, setTab] = useState<Tab>('leads');
+  const [tab, setTab] = useState<Tab>('calendar');
   const [biz, setBiz] = useState<ManageBusiness | null>(null);
   const [businessLoading, setBusinessLoading] = useState(false);
   const businessRequestStarted = useRef(false);
@@ -64,7 +64,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
   const [customerLinkFeedback, setCustomerLinkFeedback] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // Load the seller's business profile immediately; the seller landing view opens on CRM inquiries.
+  // Load the seller's business profile immediately; the seller landing view opens on the calendar; CRM inquiries load only when the seller selects the inquiries tab.
   useEffect(() => {
     if (biz || businessRequestStarted.current) return;
     businessRequestStarted.current = true;
