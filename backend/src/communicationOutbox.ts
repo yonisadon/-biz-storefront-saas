@@ -172,7 +172,7 @@ export async function reopenFailedSimulationCommunication(
     const row = (await db.query(
       `SELECT channel, quota_units, created_at, status, simulation_units_consumed
          FROM public.communication_outbox
-        WHERE id = $1 AND status IN ('failed', 'queued', 'pending_dispatch') AND delivery_mode = 'simulation'
+        WHERE id = $1 AND status IN ('failed', 'queued', 'pending_dispatch')
         FOR UPDATE`,
       [communicationId],
     )).rows[0] as { channel: CommunicationChannel; quota_units: number; created_at: Date; status: string; simulation_units_consumed: number } | undefined;
@@ -208,7 +208,7 @@ export async function reopenFailedSimulationCommunication(
           SET status = 'pending_dispatch', dispatch_enqueued_at = NULL,
               simulation_units_consumed = $2, failed_at = NULL,
               last_error_code = NULL, updated_at = now()
-        WHERE id = $1 AND status IN ('failed', 'pending_dispatch') AND delivery_mode = 'simulation'
+        WHERE id = $1 AND status IN ('failed', 'pending_dispatch')
         RETURNING id`,
       [communicationId, units],
     );
@@ -281,7 +281,7 @@ export async function recordCommunicationProviderResponse(input: {
   const { withTenant } = await import('./db');
   const result = await withTenant(input.tenantId, async (db) => {
     const row = (await db.query(
-      `SELECT id, channel, created_at, status, delivery_mode, provider_status, provider_response_at,
+      `SELECT id, channel, created_at, status, provider_status, provider_response_at,
               quota_units, simulation_units_consumed,
               provider_quota_units_reserved, provider_quota_units_consumed,
               provider_units_reserved, provider_units_reserved_total, provider_billed_units,
@@ -291,7 +291,7 @@ export async function recordCommunicationProviderResponse(input: {
         FOR UPDATE`,
       [input.communicationId],
     )).rows[0] as {
-      id: string; channel: CommunicationChannel; created_at: Date; status: string; delivery_mode: string;
+      id: string; channel: CommunicationChannel; created_at: Date; status: string;
       provider_status: CommunicationProviderStatus | null; provider_response_at: Date | null;
       quota_units: number; simulation_units_consumed: number;
       provider_quota_units_reserved: number; provider_quota_units_consumed: number;
