@@ -189,26 +189,45 @@ async function deleteExpiredTenantCommunicationRows(
   };
 }
 
-async function deleteCommunicationQueueRowsAfterTenantCommit(
+async function deleteExpiredOrphanedCommunicationQueueRows(
+  db: pg.Client,
   registry: pg.Client,
   tenantId: string,
-  communicationIds: string[],
-): Promise<number> {
-  if (!communicationIds.length) return 0;
-  const result = await registry.query(
-    `DELETE FROM public.platform_communication_dispatch_queue q
+  apply: boolean,
+): Promise<{ found: number; deleted: number }> {
+  const candidates = await registry.query(
+    `SELECT id, communication_id
+       FROM public.platform_communication_dispatch_queue q
       WHERE q.tenant_id = $1
-        AND q.communication_id = ANY($2::uuid[])
         AND (
           (q.status = 'blocked' AND q.updated_at <= now() - interval '24 hours')
           OR (q.status IN ('completed', 'failed', 'cancelled')
               AND q.updated_at <= now() - interval '7 days'
               AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
         )
-      RETURNING q.communication_id`,
-    [tenantId, communicationIds],
+      ORDER BY q.updated_at, q.id
+      LIMIT 500`,
+    [tenantId],
   );
-  return result.rowCount ?? 0;
+  if (!candidates.rows.length) return { found: 0, deleted: 0 };
+  const communicationIds = candidates.rows.map((row: { communication_id: string }) => row.communication_id);
+  const stillPresent = await db.query(
+    `SELECT id FROM public.communication_outbox
+      WHERE tenant_id = app.current_tenant_id() AND id = ANY($1::uuid[])`,
+    [communicationIds],
+  );
+  const presentIds = new Set(stillPresent.rows.map((row: { id: string }) => row.id));
+  const orphanQueueIds = candidates.rows
+    .filter((row: { communication_id: string }) => !presentIds.has(row.communication_id))
+    .map((row: { id: string }) => row.id);
+  if (!apply || !orphanQueueIds.length) return { found: orphanQueueIds.length, deleted: orphanQueueIds.length };
+  const deleted = await registry.query(
+    `DELETE FROM public.platform_communication_dispatch_queue
+      WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+      RETURNING id`,
+    [tenantId, orphanQueueIds],
+  );
+  return { found: orphanQueueIds.length, deleted: deleted.rowCount ?? 0 };
 }
 
 async function main() {
@@ -466,10 +485,11 @@ async function main() {
         }
         await db.query('COMMIT');
         if (apply) {
-          communicationRetention.centralQueueDeleted = await deleteCommunicationQueueRowsAfterTenantCommit(
-            registry, tenant.tenant_id, communicationRetention.centralQueueIdsToDelete,
+          const queueRetention = await deleteExpiredOrphanedCommunicationQueueRows(
+            db, registry, tenant.tenant_id, apply,
           );
-          centralQueueDeleted += communicationRetention.centralQueueDeleted;
+          communicationRetention.centralQueueDeleted = queueRetention.deleted;
+          centralQueueDeleted += queueRetention.deleted;
         }
 
         const foundLeads = Number(leadCount.rows[0]?.n ?? 0);
@@ -537,14 +557,12 @@ async function main() {
         );
         const retention = await deleteExpiredTenantCommunicationRows(db, registry, tenant.tenant_id, apply);
         await db.query('COMMIT');
-        if (apply) {
-          retention.centralQueueDeleted = await deleteCommunicationQueueRowsAfterTenantCommit(
-            registry, tenant.tenant_id, retention.centralQueueIdsToDelete,
-          );
-          centralQueueDeleted += retention.centralQueueDeleted;
-        } else {
-          centralQueueDeleted += retention.centralQueueDeleted;
-        }
+        const queueRetention = await deleteExpiredOrphanedCommunicationQueueRows(
+          db, registry, tenant.tenant_id, apply,
+        );
+        retention.centralQueueDeleted = queueRetention.deleted;
+        centralQueueFound += queueRetention.found;
+        centralQueueDeleted += queueRetention.deleted;
         communicationOutboxFound += retention.found;
         communicationOutboxDeleted += retention.deleted;
         centralQueueFound += retention.centralQueueFound;
