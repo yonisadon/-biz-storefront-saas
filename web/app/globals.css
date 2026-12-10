@@ -2709,3 +2709,106 @@ html[dir="rtl"] { direction: rtl; }
   background: color-mix(in srgb, var(--brand-primary) 6%, transparent) !important;
   box-shadow: none !important;
 }
+
+
+/* Mobile storefront containment and calm selection state. */
+.brand-root,
+.brand-root main,
+.brand-root .storefront-universal-content,
+.brand-root .storefront-items-list {
+  min-width: 0;
+  max-width: 100%;
+}
+.brand-root .storefront-items-list {
+  width: 100%;
+  box-sizing: border-box;
+}
+.brand-root .storefront-items-list > li.storefront-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.brand-root .storefront-items-list > li.storefront-card *,
+.brand-root .storefront-items-list > li.storefront-card *::before,
+.brand-root .storefront-items-list > li.storefront-card *::after {
+  box-sizing: border-box;
+}
+.brand-root .storefront-items-list > li.storefront-card :is(.flex, .grid) {
+  min-width: 0;
+  max-width: 100%;
+}
+.brand-root .storefront-card {
+  transition: box-shadow 160ms ease, border-color 160ms ease !important;
+}
+.brand-root .storefront-card:hover {
+  transform: none !important;
+}
+.brand-root .storefront-card[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--brand-primary) 48%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand-primary) 16%, transparent), 0 3px 12px rgb(15 23 42 / 5%);
+}
+.brand-root .storefront-card[data-selected="true"]:hover {
+  transform: none !important;
+}
+@media (max-width: 639px) {
+  .brand-root .storefront-items-list[data-layout="cards"],
+  .brand-root .storefront-items-list[data-layout="gallery"],
+  .brand-root .storefront-items-list[data-layout="grid"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .brand-root .storefront-items-list[data-layout="cards"] > li,
+  .brand-root .storefront-items-list[data-layout="gallery"] > li,
+  .brand-root .storefront-items-list[data-layout="grid"] > li {
+    grid-column: 1;
+    width: 100%;
+    max-width: 100%;
+    justify-self: stretch;
+  }
+  .brand-root .storefront-items-list[data-layout="cards"] > li[data-has-image="true"] > :first-child.relative,
+  .brand-root .storefront-items-list[data-layout="gallery"] > li[data-has-image="true"] > :first-child.relative,
+  .brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="true"] > :first-child.relative {
+    aspect-ratio: 16 / 10;
+    max-height: 11rem;
+    overflow: hidden;
+  }
+  .brand-root .storefront-items-list[data-layout="cards"] > li[data-has-image="true"] > :first-child > button:first-child,
+  .brand-root .storefront-items-list[data-layout="gallery"] > li[data-has-image="true"] > :first-child > button:first-child,
+  .brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="true"] > :first-child > button:first-child {
+    aspect-ratio: 16 / 10;
+    max-height: 11rem;
+  }
+  .brand-root .storefront-items-list[data-layout="cards"] > li > div:last-child,
+  .brand-root .storefront-items-list[data-layout="gallery"] > li > div:last-child,
+  .brand-root .storefront-items-list[data-layout="grid"] > li > div:last-child {
+    padding: .7rem .8rem;
+    gap: .45rem;
+  }
+  .brand-root .storefront-items-list > li.storefront-card .storefront-card-action {
+    padding-inline: .45rem;
+    font-size: .82rem;
+  }
+}
+
+/* Business details are a distinct full-bleed section, without a boxed card frame. */
+.brand-root .storefront-contact-zone {
+  position: relative;
+  isolation: isolate;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  margin-inline: calc(50% - 50vw);
+  padding-inline: max(calc((100vw - 72rem) / 2 + 1.5rem), 1rem);
+}
+.brand-root .storefront-contact-zone::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: color-mix(in srgb, var(--brand-secondary) 32%, var(--brand-background));
+}
+.brand-root .storefront-contact-zone > * {
+  max-width: 72rem;
+  margin-inline: auto;
+}
