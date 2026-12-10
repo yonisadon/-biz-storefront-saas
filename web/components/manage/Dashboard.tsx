@@ -19,7 +19,7 @@ import CommunicationSettingsPanel from './CommunicationSettingsPanel';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 import type { PlatformMessageKey } from '@/lib/platformI18n';
 
-type Tab = 'home' | 'leads' | 'calendar' | 'waitlist' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push' | 'communications';
+type Tab = 'leads' | 'calendar' | 'waitlist' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push' | 'communications';
 
 // Keep the Google Calendar connection UI hidden until the feature is explicitly enabled.
 // This only controls the seller-facing panel; calendar booking and backend sync code remain untouched.
@@ -35,7 +35,7 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, tim
 }
 
 const TABS: [Tab, PlatformMessageKey][] = [
-  ['home', 'tabHome'], ['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'], ['communications', 'tabCommunications'],
+['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'], ['communications', 'tabCommunications'],
 ];
 
 export default function Dashboard({ token, publicBaseUrl }: {
@@ -307,14 +307,14 @@ export default function Dashboard({ token, publicBaseUrl }: {
                 </button>}
               </div>}
             </div>
-            {tab !== 'home' && biz && <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer" aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
+            {biz && <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer" aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3h7v7" /><path d="M10 14 21 3" /><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" /></svg>
               <span>{t('openCustomerSite')}</span>
             </a>}
           </div>
         </header>
 
-        {tab !== 'home' && biz && <section className="seller-public-link-card mt-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
+        {biz && <section className="seller-public-link-card mt-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
           <h2 className="text-sm font-extrabold text-ink">{t('publicVsManagement')}</h2>
           <details className="group mt-2">
             <summary className="inline-flex cursor-pointer list-none text-sm font-semibold text-black underline decoration-1 underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
@@ -339,7 +339,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           </div>
           {customerLinkFeedback && <p role="status" className="mt-3 text-sm text-ink/75">{customerLinkFeedback}</p>}
         </section>}
-        {tab !== 'home' && biz && claimState === 'claimable' && <section className="mt-4 rounded-2xl border border-ink/15 bg-white p-4 shadow-sm">
+        {biz && claimState === 'claimable' && <section className="mt-4 rounded-2xl border border-ink/15 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-bold">{t('claimBusinessTitle')}</h2>
@@ -353,7 +353,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           {claimError && <p role="alert" className="mt-2 text-sm text-red-700">{claimError}</p>}
         </section>}
 
-        {tab !== 'home' && biz && onboardingVisible && <section className="seller-onboarding-card mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm sm:p-5">
+        {biz && onboardingVisible && <section className="seller-onboarding-card mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-bold tracking-wide text-primary">{t('onboardingTitle')}</p>
@@ -400,9 +400,9 @@ export default function Dashboard({ token, publicBaseUrl }: {
           {onboardingMessage && <p role="status" className="mt-3 text-sm text-emerald-800">{onboardingMessage}</p>}
         </section>}
 
-        {tab !== 'home' && onboardingCompleted && onboardingMessage && <p role="status" className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{onboardingMessage}</p>}
+        {onboardingCompleted && onboardingMessage && <p role="status" className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{onboardingMessage}</p>}
 
-        {tab !== 'home' && retention && (retention.due_within_7_days > 0 || retention.overdue > 0) && (
+        {retention && (retention.due_within_7_days > 0 || retention.overdue > 0) && (
           <section role="status" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
             <p className="font-bold">{t('retentionReminder')}</p>
             {retention.overdue > 0 && <p className="mt-1">{retention.overdue} {t('retentionOverdue')}</p>}
@@ -413,7 +413,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           </section>
         )}
 
-        {tab !== 'home' && biz && !onboardingVisible && !onboardingCompleted && (
+        {biz && !onboardingVisible && !onboardingCompleted && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ink/10 bg-white px-4 py-3">
             <p className="text-sm text-ink/70">{onboardingCompleted ? t('revisitSetup') : t('continueSetup')}</p>
             <button type="button" onClick={() => { setOnboardingVisible(true); setOnboardingMessage(''); setOnboardingError(''); }}
@@ -432,7 +432,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           ))}
         </nav>
 
-        {businessLoading && tab !== 'home' && <p role="status" className="mt-5 text-sm text-ink/65">{t('loading')}</p>}
+        {businessLoading && <p role="status" className="mt-5 text-sm text-ink/65">{t('loading')}</p>}
         {businessLoadError && <p role="alert" className="mt-5 text-sm text-red-700">{businessLoadError}</p>}
         {businessLoadError && <button type="button" onClick={() => { businessRequestStarted.current = false; setBusinessLoadAttempt((attempt) => attempt + 1); }} className="mt-2 rounded-full border border-ink/20 px-3 py-2 text-sm font-semibold">{t('retry')}</button>}
         <div className="seller-dashboard-panel mt-5">
