@@ -1,3 +1,6 @@
+> **Historical / superseded architecture proposal — do not implement its profile model.**
+> The profile field, profile selection in admin/seller settings, and profile-specific rendering described below were retired by the product decision reaffirmed on 2026-12-10: all business categories use one universal storefront composition. Retain this document only as a historical record of earlier exploration. Do not add profile fields, onboarding controls, API/config persistence, migrations, or category-specific rendering based on it. Current rules: `.agents/skills/btime-design/SKILL.md` and `docs/BTIME_DESIGN_SYSTEM_SPEC.md`.
+
 # BTime Business Profile — Architecture
 
 Status: approved direction, 2026-11-16.
