@@ -406,7 +406,9 @@ async function main() {
 
     const summaryEventRetentionWhere = `created_at <= now() - interval '90 days'`;
     const summaryEventsFound = await registry.query(
-      'SELECT count(*)::int AS n FROM public.platform_communication_summary_events WHERE ' + summaryEventRetentionWhere,
+      'SELECT count(*)::int AS n FROM (SELECT 1 FROM public.platform_communication_summary_events WHERE ' +
+        summaryEventRetentionWhere + ' ORDER BY created_at, tenant_id, event_key LIMIT ' +
+        MAX_PLATFORM_SUMMARY_EVENTS_PER_RUN + ') AS eligible_summary_events',
     );
     let summaryEventsDeleted = 0;
     if (apply) {
