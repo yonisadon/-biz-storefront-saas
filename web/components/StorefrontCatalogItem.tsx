@@ -19,9 +19,9 @@ type Props = {
 function QuantityStepper({ quantity, onChange, label, canRemove, t }: { quantity: number; onChange: (quantity: number) => void; label: string; canRemove: boolean; t: (key: StorefrontMessageKey) => string }) {
   const buttonClass = 'h-8 w-8 rounded-full border-0 text-base leading-none flex items-center justify-center text-primary transition hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40';
   return (
-    <div className="flex min-h-[2.8rem] items-center gap-1" role="group" aria-label={label}>
+    <div className="flex h-11 min-h-11 shrink-0 items-center gap-1" role="group" aria-label={label}>
       <button type="button" disabled={quantity <= 1 && !canRemove} className={buttonClass} aria-label={t('reduceQuantity')} onClick={() => onChange(quantity - 1)}>−</button>
-      <span className="w-6 text-center text-sm font-semibold" aria-live="polite">{quantity}</span>
+      <span className="w-6 text-center text-sm font-semibold tabular-nums" aria-live="polite">{quantity}</span>
       <button type="button" className={buttonClass} aria-label={t('increaseQuantity')} onClick={() => onChange(quantity + 1)}>+</button>
     </div>
   );
@@ -34,12 +34,31 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
   const direction = useStorefrontDirection();
   const catalogAction = action.type === 'catalog' ? action : null;
   const canSelect = catalogAction && catalogAction.canOrder;
+  const hasImage = Boolean(product.image || product.additional_images?.length);
   const serviceLabel = `${t('serviceDuration')} · ${product.appointment_duration_minutes} ${t('minutes')}`;
 
   const selectFromCard = () => {
     if (!catalogAction || !canSelect || catalogAction.quantity > 0) return;
     catalogAction.onQuantityChange(1);
   };
+
+  const selectionControl = catalogAction && canSelect ? (
+    catalogAction.quantity > 0 ? (
+      <QuantityStepper quantity={catalogAction.quantity} label={`${t('itemQuantity')}: ${product.name}`} canRemove={catalogAction.canRemove} onChange={catalogAction.onQuantityChange} t={t} />
+    ) : (
+      <button type="button" onClick={() => catalogAction.onQuantityChange(1)}
+        className="storefront-card-action inline-flex h-11 min-h-11 shrink-0 items-center gap-2 rounded-full border border-ink/15 bg-transparent px-3 text-sm font-semibold text-ink/85 transition hover:border-primary/35 hover:bg-primary/5">
+        <span>{product.kind === 'service' ? t('selectService') : t('selectProduct')}</span>
+        <span aria-hidden="true" className="text-base leading-none">{direction === 'rtl' ? '←' : '→'}</span>
+      </button>
+    )
+  ) : null;
+
+  const whatsappControl = action.type === 'whatsapp' && action.href ? (
+    <a href={action.href} target="_blank" rel="noopener noreferrer" className="storefront-card-action inline-flex h-11 min-h-11 shrink-0 items-center gap-2 rounded-full border border-ink/15 bg-transparent px-3 text-sm font-semibold text-ink/85 transition hover:border-primary/35 hover:bg-primary/5">
+      <span>{t('itemWhatsAppDetails')}</span><span aria-hidden="true" className="text-base leading-none">{direction === 'rtl' ? '←' : '→'}</span>
+    </a>
+  ) : null;
 
   return (
     <li
@@ -56,33 +75,27 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
         event.preventDefault();
         selectFromCard();
       }}
-      data-has-image={Boolean(product.image || product.additional_images?.length) ? 'true' : 'false'}
+      data-has-image={hasImage ? 'true' : 'false'}
       data-selected={catalogAction && catalogAction.quantity > 0 ? 'true' : 'false'}
       className={`storefront-card flex flex-col overflow-hidden rounded-2xl border bg-white ${canSelect ? 'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary' : ''} ${focusableTarget ? 'scroll-mt-24 target:ring-4 target:ring-primary/40' : ''}`}
     >
       <StorefrontItemImage product={product} />
-      <div className="flex min-w-0 flex-col gap-3 p-4">
-        <div className="flex items-start justify-between gap-2">
-          <h3 dir="auto" className="min-w-0 flex-1 break-words [writing-mode:horizontal-tb] font-semibold">{product.name}</h3>
+      <div className={`flex min-w-0 flex-col ${hasImage ? 'gap-2.5 p-3 sm:p-4' : 'gap-2 p-3 sm:p-3.5'}`}>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <h3 dir="auto" className="min-w-0 flex-1 break-words [writing-mode:horizontal-tb] text-[.98rem] font-semibold leading-6">{product.name}</h3>
           {product.kind === 'service' && (
             <span className="shrink-0 rounded-full bg-secondary/30 px-2 py-0.5 text-xs">{serviceLabel}</span>
           )}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span dir="auto" className="storefront-card-price text-lg font-extrabold">{product.price_agorot === null ? quoteLabel : ils(product.price_agorot, locale)}</span>
-          {catalogAction && canSelect && (catalogAction.quantity > 0 ? (
-            <QuantityStepper quantity={catalogAction.quantity} label={`${t('itemQuantity')}: ${product.name}`} canRemove={catalogAction.canRemove} onChange={catalogAction.onQuantityChange} t={t} />
-          ) : (
-            <button type="button" onClick={() => catalogAction.onQuantityChange(1)}
-              className="storefront-card-action inline-flex items-center gap-2 rounded-full border border-ink/15 bg-transparent px-4 py-2 text-sm font-semibold text-ink/85 transition hover:border-primary/35 hover:bg-primary/5">
-              <span>{product.kind === 'service' ? t('selectService') : t('selectProduct')}</span>
-              <span aria-hidden="true" className="text-base leading-none">{direction === 'rtl' ? '←' : '→'}</span>
-            </button>
-          ))}
-          {action.type === 'whatsapp' && action.href && (
-            <a href={action.href} target="_blank" rel="noopener noreferrer" className="storefront-card-action inline-flex items-center gap-2 rounded-full border border-ink/15 bg-transparent px-4 py-2 text-sm font-semibold text-ink/85 transition hover:border-primary/35 hover:bg-primary/5"><span>{t('itemWhatsAppDetails')}</span><span aria-hidden="true" className="text-base leading-none">{direction === 'rtl' ? '←' : '→'}</span></a>
+          {!hasImage && (
+            <span dir="auto" className="storefront-card-price shrink-0 text-base font-extrabold">{product.price_agorot === null ? quoteLabel : ils(product.price_agorot, locale)}</span>
           )}
         </div>
+        {(hasImage || selectionControl || whatsappControl) && (
+          <div className="flex min-h-11 min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            {hasImage && <span dir="auto" className="storefront-card-price text-base font-extrabold">{product.price_agorot === null ? quoteLabel : ils(product.price_agorot, locale)}</span>}
+            <div className="ms-auto flex min-h-11 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
+          </div>
+        )}
         {(product.description || product.details?.length > 0) && (
           <div className="min-w-0">
             {product.description && product.details?.length > 0 && (
@@ -90,7 +103,7 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
                 {product.description}
               </p>
             )}
-            <details className="storefront-item-accordion mt-1 text-sm">
+            <details className="storefront-item-accordion mt-0.5 text-sm">
               <summary className="storefront-item-accordion-summary cursor-pointer font-semibold text-primary underline underline-offset-2">
                 {product.description && product.details?.length > 0
                   ? t('moreDetails')
