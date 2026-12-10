@@ -818,7 +818,7 @@ Queue היא רשומת תזמון ותפעול, לא הוכחת מסירה. ל�
 - **משמעות `sent`:** `provider_status='sent'` הוא דיווח ספק בלבד. הוא ממופה ל-Outbox `provider_accepted`, ואינו אומר שהלקוח קיבל את ההודעה. `sent` ב-Outbox נשאר ערך legacy בלבד לצורכי תאימות/Reconciliation; קוד חדש אינו כותב אותו. Central Queue נשאר עם סטטוסי עבודה (`pending`, `processing`, `completed`, `failed`, `blocked`, `cancelled`) ואינו משתמש ב-`sent`.
 
 ### 18.6 מה עדיין לא הושלם
-- CI של commit העדכונים הנוכחיים `64d3fcbdabd643d8a0684b5f3cfd1af0c3745b2e` עבר בהצלחה: Backend build, Web build/lint, Business provisioning/deletion integration, CRM PostgreSQL integration, Registry migration smoke test, Tenant communication migration smoke test, Validate ו-Platform account accessibility smoke test.
+- CI של commit `c2db9baa6fc3fed2965e797837a494a1fa454143` (הענף לפני עדכון תיעוד זה) עבר בהצלחה בכל שמונת ה-workflows: Backend build, Web build/lint, Business provisioning/deletion integration, CRM PostgreSQL integration, Registry migration smoke test, Tenant communication migration smoke test, Validate ו-Platform account accessibility smoke test. ה-commit כולל גם את שינוי ה-Worker Lease ל-120 שניות.
 - Full isolated Dry Run של ניקוי התקשורת מול Registry ו-Tenant DB מבודדים לא בוצע. סביבת `btime-preview-isolated` שנבדקה מכילה כרגע Postgres בלבד ולא סביבת Registry + Tenant מלאה.
 - Wake-from-sleep עם הודעה אמיתית שממתינה ב-Outbox לא בוצע.
 - אין לבצע בדיקות כתיבה עם נתוני דמה ב-Production.
