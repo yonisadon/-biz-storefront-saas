@@ -202,22 +202,32 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       getCommunicationChannelAccess(req.tenantId, 'whatsapp'),
     ]);
     const tenantData = await withTenant(req.tenantId, async (db) => {
-      const [preferences, summaries] = await Promise.all([
-        db.query(
-          `SELECT event_type, channel, enabled
-             FROM customer_communication_preferences
-            WHERE tenant_id = app.current_tenant_id()`,
-        ),
-        db.query(
-          `SELECT channel, provider_accepted_count, provider_quota_units_reserved,
-                  provider_quota_units_consumed
-             FROM communication_monthly_summaries
-            WHERE tenant_id = app.current_tenant_id()
-              AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date
-              AND channel IN ('sms', 'whatsapp')`,
-        ),
-      ]);
-      return { preferences: preferences.rows, summaries: summaries.rows };
+      const preferences = await db.query(
+        `SELECT event_type, channel, enabled
+           FROM customer_communication_preferences
+          WHERE tenant_id = app.current_tenant_id()`,
+      );
+      // Check the relation before querying it: a 42P01 inside this transaction
+      // would abort the transaction even if the error were caught in JavaScript.
+      const summaryTable = await db.query(
+        "SELECT to_regclass('public.communication_monthly_summaries') IS NOT NULL AS available",
+      );
+      const usageAvailable = summaryTable.rows[0]?.available === true;
+      const summaries = usageAvailable
+        ? await db.query(
+            `SELECT channel, provider_accepted_count, provider_quota_units_reserved,
+                    provider_quota_units_consumed
+               FROM communication_monthly_summaries
+              WHERE tenant_id = app.current_tenant_id()
+                AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date
+                AND channel IN ('sms', 'whatsapp')`,
+          )
+        : { rows: [] };
+      return {
+        preferences: preferences.rows,
+        summaries: summaries.rows,
+        usageAvailable,
+      };
     });
     const preferenceMap = new Map(
       (tenantData.preferences as Array<{ event_type: string; channel: 'sms' | 'whatsapp'; enabled: boolean }>)
@@ -235,10 +245,10 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         entitled: access.entitled,
         available: access.available,
         subscription_accessible: access.subscription_accessible,
-        monthly_quota: access.available ? access.monthly_quota : 0,
+        monthly_quota: access.entitled ? access.monthly_quota : 0,
         provider_accepted_count: Number(summary?.provider_accepted_count ?? 0),
         provider_quota_units_used: consumed,
-        remaining_units: access.available ? Math.max(0, access.monthly_quota - consumed - reserved) : 0,
+        remaining_units: access.entitled ? Math.max(0, access.monthly_quota - consumed - reserved) : 0,
         period_start: access.period_start,
         period_end: access.period_end,
       };
@@ -254,6 +264,8 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         whatsapp: channelUsage('whatsapp', whatsappAccess),
       },
       preferences,
+      usage_available: tenantData.usageAvailable,
+      provider_delivery_available: false,
     };
   });
 

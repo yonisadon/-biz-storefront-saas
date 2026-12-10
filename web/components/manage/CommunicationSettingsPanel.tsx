@@ -20,6 +20,8 @@ type ChannelUsage = {
 type CommunicationSettings = {
   channels: Record<Channel, ChannelUsage>;
   preferences: Record<EventType, Channel | null>;
+  usage_available?: boolean;
+  provider_delivery_available?: boolean;
 };
 
 const EVENTS: EventType[] = [
@@ -32,7 +34,7 @@ const EVENTS: EventType[] = [
 const LABELS = {
   he: {
     title: 'הודעות ללקוחות',
-    description: 'בחרו ערוץ אחד לכל סוג הודעה. אפשר להפעיל SMS או WhatsApp רק לאחר שמנהל הפלטפורמה אישר את הערוץ והוקצתה לו מכסה.',
+    description: 'בחרו ערוץ אחד לכל סוג הודעה. ההגדרות נקבעות לפי הערוצים והמכסות שהוקצו לעסק.',
     appointment_confirmation: 'אישור קביעת תור',
     appointment_updated: 'עדכון תור על ידי העסק',
     appointment_cancelled: 'ביטול תור',
@@ -49,6 +51,8 @@ const LABELS = {
     used: 'יחידות מכסה שנצרכו',
     remaining: 'יתרה זמינה',
     reportNote: 'הנתונים כוללים רק הודעות שאושרו על ידי ספק התקשורת ויחידות מכסה שנצרכו בפועל. הודעות סימולציה, חסימות וניסיונות שלא אושרו אינן נכללות.',
+    noProvider: 'אין כרגע ספק תקשורת מחובר. לכן לא נשלחות הודעות SMS או WhatsApp בפועל; ההגדרות נשמרות והבדיקות הפנימיות אינן מגיעות ללקוחות.',
+    usageUnavailable: 'נתוני השימוש החודשי אינם זמינים כרגע.',
     saved: 'ההגדרות נשמרו',
     saveFailed: 'לא ניתן לשמור את ההגדרות',
     loadFailed: 'לא ניתן לטעון את הגדרות ההודעות',
@@ -56,7 +60,7 @@ const LABELS = {
   },
   en: {
     title: 'Customer messages',
-    description: 'Choose one channel for each message type. SMS or WhatsApp can be enabled only after the platform administrator approves the channel and assigns a quota.',
+    description: 'Choose one channel for each message type. Available channels and quotas are assigned to the business.',
     appointment_confirmation: 'Appointment confirmation',
     appointment_updated: 'Business-initiated appointment update',
     appointment_cancelled: 'Appointment cancellation',
@@ -73,6 +77,8 @@ const LABELS = {
     used: 'Quota units consumed',
     remaining: 'Available balance',
     reportNote: 'This report includes only messages accepted by the communications provider and quota units actually consumed. Simulations, blocked messages, and unaccepted attempts are excluded.',
+    noProvider: 'No communications provider is connected yet. SMS and WhatsApp messages are not sent to customers; settings are saved and internal tests do not reach customers.',
+    usageUnavailable: 'Monthly usage data is currently unavailable.',
     saved: 'Settings saved',
     saveFailed: 'Could not save settings',
     loadFailed: 'Could not load message settings',
@@ -80,7 +86,7 @@ const LABELS = {
   },
   ru: {
     title: 'Сообщения клиентам',
-    description: 'Выберите один канал для каждого типа сообщения. SMS или WhatsApp можно включить только после разрешения администратора платформы и выделения квоты.',
+    description: 'Выберите один канал для каждого типа сообщения. Доступные каналы и квоты назначаются бизнесу.',
     appointment_confirmation: 'Подтверждение записи',
     appointment_updated: 'Изменение записи со стороны бизнеса',
     appointment_cancelled: 'Отмена записи',
@@ -97,6 +103,8 @@ const LABELS = {
     used: 'Использовано единиц квоты',
     remaining: 'Доступный остаток',
     reportNote: 'В отчёте отображаются только сообщения, принятые провайдером, и фактически использованные единицы квоты. Симуляции, блокировки и неподтверждённые попытки не учитываются.',
+    noProvider: 'Поставщик сообщений пока не подключён. SMS и WhatsApp клиентам фактически не отправляются; настройки сохраняются, внутренние тесты не доходят до клиентов.',
+    usageUnavailable: 'Данные об использовании за месяц сейчас недоступны.',
     saved: 'Настройки сохранены',
     saveFailed: 'Не удалось сохранить настройки',
     loadFailed: 'Не удалось загрузить настройки сообщений',
@@ -156,11 +164,11 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
         <p className="mt-2 text-sm leading-6 text-ink/60">{t.description}</p>
       </div>
 
-      {data && (['sms', 'whatsapp'] as Channel[]).some((channel) => data.channels[channel].available && data.channels[channel].monthly_quota > 0) && (
+      {data && (['sms', 'whatsapp'] as Channel[]).some((channel) => data.channels[channel].entitled && data.channels[channel].monthly_quota > 0) && (
         <div className="rounded-xl border border-ink/10 bg-surface p-3">
           <h3 className="text-sm font-bold">{t.usageTitle}</h3>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {(['sms', 'whatsapp'] as Channel[]).filter((channel) => data.channels[channel].available && data.channels[channel].monthly_quota > 0).map((channel) => {
+            {(['sms', 'whatsapp'] as Channel[]).filter((channel) => data.channels[channel].entitled && data.channels[channel].monthly_quota > 0).map((channel) => {
               const usage = data.channels[channel];
               return (
                 <div key={channel} className="rounded-lg border border-ink/10 bg-white p-3">
@@ -177,6 +185,8 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
             })}
           </div>
           <p className="mt-3 text-xs leading-5 text-ink/60">{t.reportNote}</p>
+          {data.provider_delivery_available === false && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">{t.noProvider}</p>}
+          {data.usage_available === false && <p className="mt-2 text-xs leading-5 text-amber-800">{t.usageUnavailable}</p>}
         </div>
       )}
 

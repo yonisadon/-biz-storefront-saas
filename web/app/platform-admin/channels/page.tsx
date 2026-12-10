@@ -257,7 +257,17 @@ export default function ChannelEntitlementsPage() {
 
   function usageSummary(business: BusinessEntitlement, channel: 'sms' | 'whatsapp') {
     const current = usage[business.id];
-    if (!current?.available && current?.reason) return <p className="mt-2 text-xs text-amber-800">סכימת התקשורת עדיין לא הוחלה בעסק הזה.</p>;
+    const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
+    const planEnabled = channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled;
+    if (!current?.available && current?.reason) return (
+      <div className="mt-3 space-y-2 text-xs">
+        <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <span className="block text-slate-500">יחידות במכסה החודשית</span>
+          <strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong>
+        </div>
+        <p className="text-amber-800">סכימת התקשורת המרכזית עדיין לא זמינה. המכסה המוגדרת מוצגת, אך נתוני מחזור החיים לא נטענו ולכן אינם מוצגים כאפס.</p>
+      </div>
+    );
     const item = current?.channels?.find((row) => row.channel === channel);
     const previews = item?.preview_count ?? 0;
     const createdCount = item?.created_count ?? 0;
@@ -281,8 +291,6 @@ export default function ChannelEntitlementsPage() {
     const queueCompleted = item?.queue_completed_count ?? 0;
     const failedCodes = item?.failed_error_codes ?? [];
     const blocked = item?.blocked_count ?? 0;
-    const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
-    const planEnabled = channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled;
     const remaining = limit == null ? null : Math.max(0, limit - simulatedUnits - providerQuotaReserved - providerQuotaUsed);
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
@@ -443,7 +451,13 @@ export default function ChannelEntitlementsPage() {
                 {usage[business.id] && (
                   <div className="mt-4 border-t border-slate-100 pt-3">
                     {usage[business.id].available === false ? (
-                      <p className="text-xs text-amber-800">לא ניתן להציג שימוש: {usage[business.id].reason === 'tenant_schema_not_migrated' ? 'מיגרציית התקשורת עדיין לא הוחלה בעסק.' : 'הנתונים אינם זמינים.'}</p>
+                      <>
+                        <p className="text-xs text-amber-800">לא ניתן להציג את מחזור החיים המלא: {usage[business.id].reason === 'tenant_schema_not_migrated' ? 'מיגרציית התקשורת עדיין לא הוחלה בעסק.' : usage[business.id].reason === 'central_summary_schema_not_migrated' ? 'סיכום התקשורת המרכזי עדיין לא הוחל.' : 'הנתונים אינם זמינים.'}</p>
+                        <div className="mt-3 grid gap-4 md:grid-cols-2">
+                          <div><h3 className="text-sm font-semibold">SMS</h3>{usageSummary(business, 'sms')}</div>
+                          <div><h3 className="text-sm font-semibold">WhatsApp</h3>{usageSummary(business, 'whatsapp')}</div>
+                        </div>
+                      </>
                     ) : (
                       <>
                         <p className="text-xs font-semibold text-slate-700">תקופה: {usage[business.id].period_start?.slice(0, 10)} עד (לא כולל) {usage[business.id].period_end?.slice(0, 10)} (UTC)</p>
