@@ -315,6 +315,134 @@ async function main() {
       summaryEventsDeleted = deletedEvents.rowCount ?? 0;
     }
 
+    let communicationOutboxFound = 0;
+    let communicationOutboxDeleted = 0;
+    for (const tenant of tenants) {
+      const p = policies.get(tenant.plan_code);
+      if (!p) throw new Error('No retention policy for tenant plan; refusing cleanup.');
+      const db = await connectReadyWithRetry(databaseUrl(tenant.database_name), 'cleanup for ' + tenant.database_name);
+      try {
+        await db.query('BEGIN');
+        await db.query("SELECT set_config('app.current_tenant', $1, true), set_config('statement_timeout', '30000', true)", [tenant.tenant_id]);
+
+        const leadWhere = "(status IN ('rejected','cancelled','completed','customer_cancelled') AND $1::int IS NOT NULL AND retention_closed_at IS NOT NULL AND retention_closed_at + ($1::int * interval '1 day') <= now()) " +
+          "OR (status NOT IN ('rejected','cancelled','completed','customer_cancelled') AND $2::int IS NOT NULL AND retention_opened_at IS NOT NULL AND retention_opened_at + ($2::int * interval '1 day') <= now())";
+        const leadParams = [p.leadClosed, p.leadOpen];
+        const leadCount = await db.query('SELECT count(*)::int AS n FROM public.leads WHERE ' + leadWhere, leadParams);
+
+        // Do not remove a target while its outbox event or any delivery is still
+        // pending/processing. Cancellation notifications must finish first.
+        const appointmentWhere = "((a.status = 'reserved' AND $1::int IS NOT NULL AND a.end_at + ($1::int * interval '1 day') <= now()) " +
+          "OR (a.status = 'cancelled' AND $2::int IS NOT NULL AND a.status_changed_at + ($2::int * interval '1 day') <= now())) " +
+          "AND NOT EXISTS (SELECT 1 FROM public.push_outbox o WHERE o.tenant_id = app.current_tenant_id() AND o.target_type = 'appointment' AND o.target_id = a.id " +
+          "AND (o.status IN ('pending','processing') OR EXISTS (SELECT 1 FROM public.push_deliveries d WHERE d.tenant_id = o.tenant_id AND d.outbox_id = o.id AND d.status IN ('pending','processing'))))";
+        const appointmentParams = [p.appointmentReserved, p.appointmentCancelled];
+        const appointmentCount = await db.query('SELECT count(*)::int AS n FROM public.appointments a WHERE ' + appointmentWhere, appointmentParams);
+
+        const waitlistWhere = "((w.status = 'waiting' AND $1::int IS NOT NULL AND ((w.preferred_date + COALESCE(w.preferred_time, TIME '23:59:59')) AT TIME ZONE b.timezone) + ($1::int * interval '1 day') <= now()) " +
+          "OR (w.status = 'rejected' AND $2::int IS NOT NULL AND w.updated_at + ($2::int * interval '1 day') <= now()) " +
+          "OR (w.status = 'closed' AND $3::int IS NOT NULL AND w.updated_at + ($3::int * interval '1 day') <= now()) " +
+          "OR (w.status = 'scheduled_without_booking' AND $4::int IS NOT NULL AND w.updated_at + ($4::int * interval '1 day') <= now())) " +
+          "AND NOT EXISTS (SELECT 1 FROM public.push_outbox o WHERE o.tenant_id = app.current_tenant_id() AND o.target_type = 'waitlist' AND o.target_id = w.id " +
+          "AND (o.status IN ('pending','processing') OR EXISTS (SELECT 1 FROM public.push_deliveries d WHERE d.tenant_id = o.tenant_id AND d.outbox_id = o.id AND d.status IN ('pending','processing'))))";
+        const waitlistParams = [p.waitlistWaiting, p.waitlistRejected, p.waitlistClosed, p.waitlistScheduled];
+        const waitlistFrom = 'public.waitlist_entries w JOIN public.businesses b ON b.id = w.tenant_id WHERE w.tenant_id = app.current_tenant_id() AND (' + waitlistWhere + ')';
+        const waitlistCount = await db.query('SELECT count(*)::int AS n FROM ' + waitlistFrom, waitlistParams);
+
+        // Keep completed Push history for the configured period. The explicit delivery guard
+        // protects retries even if an event's outbox status is unexpectedly inconsistent.
+        const pushHistoryWhere = "o.tenant_id = app.current_tenant_id() AND o.status = 'done' AND o.processed_at IS NOT NULL " +
+          "AND $1::int IS NOT NULL AND o.processed_at <= now() - ($1::int * interval '1 day') " +
+          "AND NOT EXISTS (SELECT 1 FROM public.push_deliveries d WHERE d.tenant_id = o.tenant_id " +
+          "AND d.outbox_id = o.id AND d.status IN ('pending','processing'))";
+        const pushHistoryCount = await db.query('SELECT count(*)::int AS n FROM public.push_outbox o WHERE ' + pushHistoryWhere, [p.pushHistory]);
+
+        const mediaDeletionCount = await db.query(
+          `SELECT count(*)::int AS n FROM public.media_assets m
+            WHERE m.tenant_id = app.current_tenant_id() AND m.deleted_at <= now() - interval '15 minutes'
+              AND NOT EXISTS (SELECT 1 FROM public.products p WHERE p.image_asset_id = m.id)
+              AND NOT EXISTS (SELECT 1 FROM public.product_images pi WHERE pi.asset_id = m.id)
+              AND NOT EXISTS (SELECT 1 FROM public.portfolio_images g WHERE g.asset_id = m.id)`
+        );
+        // Physical media deletion is handled by the API process, which owns the
+        // mounted local volume. This service only reports pending rows; it must
+        // never use its own local filesystem to finalize API media records.
+        let tenantLeadsDeleted = 0, tenantAppointmentsDeleted = 0, tenantWaitlistDeleted = 0, tenantPushHistoryDeleted = 0;
+        if (apply) {
+          const deletedWaitlist = await db.query(
+            'DELETE FROM public.waitlist_entries w WHERE w.id IN (' +
+            'SELECT w2.id FROM public.waitlist_entries w2 JOIN public.businesses b ON b.id = w2.tenant_id ' +
+            'WHERE w2.tenant_id = app.current_tenant_id() AND (' + waitlistWhere.replaceAll('w.', 'w2.') + ')) RETURNING w.id',
+            waitlistParams,
+          );
+          const deletedWaitlistIds = deletedWaitlist.rows.map((row: { id: string }) => row.id);
+          tenantWaitlistDeleted = deletedWaitlistIds.length;
+          const deletedAppointments = await db.query(
+            'DELETE FROM public.appointments a WHERE ' + appointmentWhere + ' RETURNING a.id',
+            appointmentParams,
+          );
+          const deletedAppointmentIds = deletedAppointments.rows.map((row: { id: string }) => row.id);
+          tenantAppointmentsDeleted = deletedAppointmentIds.length;
+
+          // These tables intentionally have no FK to appointments/waitlist because
+          // they must survive long enough to deliver cancellation/scheduling events.
+          // Once retention is eligible and no delivery is pending, remove the now
+          // useless target links and short-lived capabilities.
+          if (deletedWaitlistIds.length) {
+            await db.query(
+              "DELETE FROM public.push_subscription_targets WHERE tenant_id = app.current_tenant_id() AND target_type = 'waitlist' AND target_id = ANY($1::uuid[])",
+              [deletedWaitlistIds],
+            );
+            await db.query(
+              "DELETE FROM public.push_target_link_capabilities WHERE tenant_id = app.current_tenant_id() AND target_type = 'waitlist' AND target_id = ANY($1::uuid[])",
+              [deletedWaitlistIds],
+            );
+          }
+          if (deletedAppointmentIds.length) {
+            await db.query(
+              "DELETE FROM public.push_subscription_targets WHERE tenant_id = app.current_tenant_id() AND target_type = 'appointment' AND target_id = ANY($1::uuid[])",
+              [deletedAppointmentIds],
+            );
+            await db.query(
+              "DELETE FROM public.push_target_link_capabilities WHERE tenant_id = app.current_tenant_id() AND target_type = 'appointment' AND target_id = ANY($1::uuid[])",
+              [deletedAppointmentIds],
+            );
+          }
+          const deletedPushHistory = await db.query('DELETE FROM public.push_outbox o WHERE ' + pushHistoryWhere + ' RETURNING o.id', [p.pushHistory]);
+          tenantPushHistoryDeleted = deletedPushHistory.rowCount ?? 0;
+          const deletedLeads = await db.query('DELETE FROM public.leads WHERE ' + leadWhere + ' RETURNING id', leadParams);
+          tenantLeadsDeleted = deletedLeads.rowCount ?? 0;
+        }
+        const communicationRetention = await deleteExpiredTenantCommunicationRows(db, registry, tenant.tenant_id, apply);
+        communicationOutboxFound += communicationRetention.found;
+        communicationOutboxDeleted += communicationRetention.deleted;
+        await db.query('COMMIT');
+
+        const foundLeads = Number(leadCount.rows[0]?.n ?? 0);
+        const foundAppointments = Number(appointmentCount.rows[0]?.n ?? 0);
+        const foundWaitlist = Number(waitlistCount.rows[0]?.n ?? 0);
+        const foundPushHistory = Number(pushHistoryCount.rows[0]?.n ?? 0);
+        const foundMediaObjects = Number(mediaDeletionCount.rows[0]?.n ?? 0);
+        leadsDeleted += tenantLeadsDeleted; leadsFound += foundLeads;
+        appointmentsDeleted += tenantAppointmentsDeleted; appointmentsFound += foundAppointments;
+        waitlistDeleted += tenantWaitlistDeleted; waitlistFound += foundWaitlist;
+        pushHistoryDeleted += tenantPushHistoryDeleted; pushHistoryFound += foundPushHistory;
+        mediaObjectsFound += foundMediaObjects;
+        console.log(tenant.database_name + ' (' + tenant.plan_code + '): ' +
+          (apply ? 'deleted ' + tenantLeadsDeleted : 'would delete ' + foundLeads) + ' lead(s); ' +
+          (apply ? 'deleted ' + tenantAppointmentsDeleted : 'would delete ' + foundAppointments) + ' appointment(s); ' +
+          (apply ? 'deleted ' + tenantWaitlistDeleted : 'would delete ' + foundWaitlist) + ' waitlist request(s); ' +
+          (apply ? 'deleted ' + tenantPushHistoryDeleted : 'would delete ' + foundPushHistory) + ' Push history event(s); ' +
+          (apply ? 'pending for API cleanup ' + foundMediaObjects : 'pending ' + foundMediaObjects) + ' media asset(s); ' +
+          'communication Outbox ' + (apply ? 'deleted ' : 'would delete ') + communicationRetention.deleted + '/' + communicationRetention.found + '; ' +
+          'each record type is evaluated independently; monthly communication summaries are retained.');
+      } catch (error) {
+        await db.query('ROLLBACK').catch(() => {});
+        throw new Error('CRM cleanup deletion failed for ' + tenant.database_name + ': ' + (error instanceof Error ? error.message : String(error)));
+      } finally {
+        await db.end().catch(() => {});
+      }
+    }
     const activeTenantIds = new Set(tenants.map((tenant) => tenant.tenant_id));
     for (const tenant of communicationTenants) {
       if (activeTenantIds.has(tenant.tenant_id)) continue;
