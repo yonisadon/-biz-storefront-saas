@@ -52,7 +52,7 @@ async function resolveMonthlyQuota(tenantId: string, channel: CommunicationChann
  * quota. The outbox row and quota counter share the caller's tenant transaction.
  * This function performs no network I/O.
  */
-export async function writeSimulationCommunication(
+export async function writeCommunicationOutbox(
   db: DbClient,
   tenantId: string,
   input: CommunicationInput,
@@ -536,7 +536,7 @@ export async function writeAuthorizedCommunicationBestEffort(
       await db.query('RELEASE SAVEPOINT ' + savepoint);
       return false;
     }
-    const saved = await writeSimulationCommunication(db, tenantId, input, monthlyQuota);
+    const saved = await writeCommunicationOutbox(db, tenantId, input, monthlyQuota);
     await db.query('RELEASE SAVEPOINT ' + savepoint);
     return saved;
   } catch (error) {
