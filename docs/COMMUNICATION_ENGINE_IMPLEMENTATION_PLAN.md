@@ -436,6 +436,8 @@ Your waitlist request at [business] was not approved.
 - Sweep: בודק אם `last_full_sweep_at` חסר או ישן יותר ממרווח 20 השעות.
 - אם אין עבודה, Runner מדלג על קריאת API ולא מעיר אותו.
 - אם בדיקת Registry נכשלת, Runner פועל fail-open ומעיר את ה-API כדי לא להשאיר הודעות תקועות.
+- שירות ה-Runner עצמו מיועד להיות Always On וללא Sleep. ה-API ומסדי הנתונים העסקיים יכולים להיות רדומים; כאשר יש עבודה, בקשת HTTPS מאומתת לנתיב הפנימי מעירה את ה-API. ה-API פותח/מעיר את חיבורי ה-Registry וה-Tenant לפני Relay/Worker. אין שליחה לספק לפני שה-API הגיע לשלב עיבוד.
+- Timeout של 60 שניות ו-Retry HTTP של Runner (עד 5 ניסיונות) מיועדים גם להתמודדות עם cold start/התעוררות. הם אינם Retry של הודעה ואינם מגדילים מכסה.
 - Preflight אינו תובע עבודה, אינו משנה/מוחק רשומות, אינו מתחבר ל-Tenant DB ואינו קורא טלפון או תוכן הודעה.
 
 ### 10.2 Targeted Relay Wakeups
