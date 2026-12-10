@@ -131,6 +131,7 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
             <span dir="auto" className="storefront-card-price shrink-0 text-sm font-extrabold">{price}</span>
             <div className="ms-auto flex min-h-11 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
           </div>
+          {product.kind === 'service' && <span dir="auto" className="text-[.7rem] leading-4 text-ink/55 sm:hidden">{serviceLabel}</span>}
         )}
         {(hasDescription || hasDetails) && <div className="flex min-w-0 flex-col gap-0.5">{detailAccordions}</div>}
       </div>
