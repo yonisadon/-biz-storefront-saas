@@ -257,7 +257,17 @@ export default function ChannelEntitlementsPage() {
 
   function usageSummary(business: BusinessEntitlement, channel: 'sms' | 'whatsapp') {
     const current = usage[business.id];
-    if (!current?.available && current?.reason) return <p className="mt-2 text-xs text-amber-800">סכימת התקשורת עדיין לא הוחלה בעסק הזה.</p>;
+    const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
+    const planEnabled = channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled;
+    if (!current?.available && current?.reason) return (
+      <div className="mt-3 space-y-2 text-xs">
+        <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <span className="block text-slate-500">יחידות במכסה החודשית</span>
+          <strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong>
+        </div>
+        <p className="text-amber-800">סכימת התקשורת המרכזית עדיין לא זמינה. המכסה המוגדרת מוצגת, אך נתוני מחזור החיים לא נטענו ולכן אינם מוצגים כאפס.</p>
+      </div>
+    );
     const item = current?.channels?.find((row) => row.channel === channel);
     const previews = item?.preview_count ?? 0;
     const createdCount = item?.created_count ?? 0;
@@ -281,8 +291,6 @@ export default function ChannelEntitlementsPage() {
     const queueCompleted = item?.queue_completed_count ?? 0;
     const failedCodes = item?.failed_error_codes ?? [];
     const blocked = item?.blocked_count ?? 0;
-    const limit = channel === 'sms' ? business.sms_monthly_limit : business.whatsapp_monthly_limit;
-    const planEnabled = channel === 'sms' ? business.sms_plan_enabled : business.whatsapp_plan_enabled;
     const remaining = limit == null ? null : Math.max(0, limit - simulatedUnits - providerQuotaReserved - providerQuotaUsed);
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
