@@ -195,6 +195,9 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
   tenantId: string,
   apply: boolean,
 ): Promise<{ found: number; deleted: number }> {
+  // The caller's transaction-local tenant setting was cleared by COMMIT.
+  // Restore a session-scoped setting on this dedicated connection before RLS reads.
+  await db.query("SELECT set_config('app.current_tenant', $1, false)", [tenantId]);
   const candidates = await registry.query(
     `SELECT id, communication_id
        FROM public.platform_communication_dispatch_queue q
