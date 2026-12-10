@@ -57,6 +57,7 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
         selectFromCard();
       }}
       data-has-image={Boolean(product.image || product.additional_images?.length) ? 'true' : 'false'}
+      data-selected={catalogAction && catalogAction.quantity > 0 ? 'true' : 'false'}
       className={`storefront-card flex flex-col overflow-hidden rounded-2xl border bg-white ${canSelect ? 'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary' : ''} ${focusableTarget ? 'scroll-mt-24 target:ring-4 target:ring-primary/40' : ''}`}
     >
       <StorefrontItemImage product={product} />
