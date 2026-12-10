@@ -9,6 +9,7 @@ type EventType = 'appointment_confirmation' | 'appointment_updated' | 'appointme
 type ChannelUsage = {
   entitled: boolean;
   available: boolean;
+  subscription_accessible: boolean;
   monthly_quota: number;
   provider_accepted_count: number;
   provider_quota_units_used: number;
@@ -200,17 +201,17 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
                   const selected = data.preferences[eventType] === channel;
                   return (
                     <button key={channel} type="button" disabled={!available || savingEvent !== null}
-                      aria-pressed={selected}
-                      title={!available ? (data.channels[channel].entitled ? t.noQuota : t.unavailable) : t[channel]}
+                      aria-pressed={selected && available}
+                      title={!available ? (!data.channels[channel].subscription_accessible ? t.noSubscription : data.channels[channel].entitled ? t.noQuota : t.unavailable) : t[channel]}
                       onClick={() => void update(eventType, channel)}
-                      className={\`min-h-10 rounded-lg border px-3 text-sm font-semibold transition \${selected ? 'border-primary/40 bg-primary/5 text-primary' : available ? 'border-ink/15 bg-white text-ink/70 hover:bg-ink/5' : 'cursor-not-allowed border-ink/10 bg-surface text-ink/30'} disabled:opacity-100\`}>
+                      className={\`min-h-10 rounded-lg border px-3 text-sm font-semibold transition \${selected && available ? 'border-primary/40 bg-primary/5 text-primary' : available ? 'border-ink/15 bg-white text-ink/70 hover:bg-ink/5' : 'cursor-not-allowed border-ink/10 bg-surface text-ink/30'} disabled:opacity-100\`}>
                       {t[channel]}
                     </button>
                   );
                 })}
               </div>
               {availableChannels.length === 0 && (
-                <p className="mt-2 text-xs leading-5 text-ink/45">{(['sms', 'whatsapp'] as Channel[]).some((channel) => data.channels[channel].entitled) ? t.noQuota : t.unavailable}</p>
+                <p className="mt-2 text-xs leading-5 text-ink/45">{(['sms', 'whatsapp'] as Channel[]).some((channel) => !data.channels[channel].subscription_accessible) ? t.noSubscription : (['sms', 'whatsapp'] as Channel[]).some((channel) => data.channels[channel].entitled) ? t.noQuota : t.unavailable}</p>
               )}
             </div>
           ))}
