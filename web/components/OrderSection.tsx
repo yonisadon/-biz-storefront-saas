@@ -532,9 +532,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
     : hasQuote ? `${ils(total, storefrontLocale)} + ${quoteLabel}` : ils(total, storefrontLocale);
 
   const setQty = (product: Product, q: number) => {
-    // Keep at least one distinct item in the order so the quantity control
-    // cannot accidentally empty the flow.
-    if (q <= 0 && Object.keys(cart).length <= 1) return;
+    // A card tap can explicitly deselect even the final selected item.
     const id = product.id;
     setIdempotencyKey('');
     setAppointmentTime('');
