@@ -11,7 +11,9 @@ DECLARE
   v_rejected_id uuid;
   v_cancelled_id uuid;
   v_unknown_id uuid;
+  v_unresolved_id uuid;
   v_unknown_count integer;
+  v_deleted_count integer;
   v_summary record;
 BEGIN
   INSERT INTO public.communication_outbox
@@ -149,6 +151,54 @@ BEGIN
   IF v_summary.provider_accepted_count <> 2
      OR v_summary.provider_quota_units_consumed <> 3 THEN
     RAISE EXCEPTION 'Deleting an Outbox row changed the independent monthly summary: %', row_to_json(v_summary);
+  END IF;
+
+  -- Simulate aged terminal records and verify the same retention windows used
+  -- by cleanup-expired-crm. Unknown provider outcomes must survive regardless
+  -- of age; deleting message rows must not decrement the monthly read model.
+  INSERT INTO public.communication_outbox
+    (tenant_id, channel, event_type, language, status, delivery_mode, quota_units)
+  VALUES
+    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'unknown', 'provider', 1)
+  RETURNING id INTO v_unresolved_id;
+
+  UPDATE public.communication_outbox
+     SET updated_at = now() - interval '30 days'
+   WHERE id IN (v_simulated_id, v_blocked_id, v_rejected_id, v_cancelled_id, v_unknown_id, v_unresolved_id);
+
+  WITH deleted AS (
+    DELETE FROM public.communication_outbox
+     WHERE tenant_id = v_tenant
+       AND (
+         (status = 'blocked' AND updated_at <= now() - interval '24 hours')
+         OR (status IN ('simulated_sent', 'provider_accepted', 'sent', 'delivered', 'failed', 'cancelled')
+             AND updated_at <= now() - interval '7 days')
+       )
+       AND provider_status IS DISTINCT FROM 'unknown'
+       AND provider_status IS DISTINCT FROM 'submitted'
+     RETURNING id
+  )
+  SELECT count(*)::int INTO v_deleted_count FROM deleted;
+
+  IF v_deleted_count <> 5 THEN
+    RAISE EXCEPTION 'Expected five expired terminal Outbox rows to be deleted, got %', v_deleted_count;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = v_unresolved_id AND status = 'unknown') THEN
+    RAISE EXCEPTION 'An unresolved provider outcome was deleted by retention';
+  END IF;
+
+  SELECT * INTO v_summary
+    FROM public.communication_monthly_summaries
+   WHERE tenant_id = v_tenant AND period_start = v_period AND channel = 'whatsapp';
+  IF v_summary.created_count <> 7
+     OR v_summary.provider_accepted_count <> 2
+     OR v_summary.simulated_count <> 1
+     OR v_summary.blocked_count <> 1
+     OR v_summary.failed_count <> 1
+     OR v_summary.cancelled_count <> 1
+     OR v_summary.unknown_count <> 1
+     OR v_summary.provider_quota_units_consumed <> 3 THEN
+    RAISE EXCEPTION 'Retention changed the independent monthly summary: %', row_to_json(v_summary);
   END IF;
 END
 $$;
