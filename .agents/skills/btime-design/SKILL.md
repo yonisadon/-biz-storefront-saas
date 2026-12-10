@@ -81,7 +81,7 @@ Before implementation, create a compact design plan:
 - **Palette:** use the tenant's saved palette as the default constraint. If a change is requested, define a restrained set of roles and verify contrast; never invent arbitrary colors throughout individual components.
 - **Typography:** use the supported Hebrew font system and a clear hierarchy. Do not add external fonts casually.
 - **Composition:** describe the hero, section rhythm, content width, item arrangement, image treatment, and mobile behavior.
-- **Signature:** choose one memorable visual detail grounded in the business (for example, a jewelry editorial image composition or a restrained craft/material motif). Do not add unrelated decoration.
+- **Signature:** choose one memorable visual detail grounded in the real tenant content and its saved design choices, implemented inside the shared composition. Do not add category-specific page structures or unrelated decoration.
 - **Trade-offs:** state what must remain visually quiet so the signature has room.
 
 Challenge the first idea: would the same design have been proposed for a completely different business? If yes, make the direction more specific. Avoid defaulting automatically to cream-and-serif luxury, black-and-neon tech, generic dashboard cards, gradients, oversized rounded pills, or decorative icon grids. These can be used only when the brief genuinely calls for them.
@@ -95,7 +95,7 @@ This gate exists because a technically correct page can still look generic or vi
 ### Phase A — diagnose and design (no implementation yet)
 1. Stop CSS tweaking. Do not make another implementation pass just by changing colors, border radius, card size, or image size.
 2. Inspect the current complete tenant page and the existing Default storefront. Identify the exact visual causes of sameness: repeated card language, centered template hero, excessive colored surfaces, uniform radii, weak typography scale, constrained image scale, section rhythm, or missing brand character. Mark observations separately from hypotheses.
-3. Research at least three category-relevant references and inspect complete pages/screens where available. Use them to extract visual principles, not to copy a template.
+3. Research at least three task-relevant references and inspect complete pages/screens where available. Use them to improve the shared customer experience, not to justify a category-specific template.
 4. Create two genuinely different art directions, not two palette variants. Each must state:
    - brand character and the feeling it should create;
    - hero silhouette and relative image/text proportions;
