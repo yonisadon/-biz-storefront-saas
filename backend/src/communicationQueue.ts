@@ -754,7 +754,6 @@ async function reconcileTenantOutboxFromRegistryQueue(
            FROM public.communication_outbox o
            JOIN queue_state q ON q.communication_id = o.id
           WHERE o.status IN ('pending_dispatch', 'queued', 'processing')
-            AND (q.queue_status <> 'completed' OR o.delivery_mode = 'simulation')
           FOR UPDATE OF o
        ), changed AS (
          UPDATE public.communication_outbox o
@@ -1484,13 +1483,13 @@ async function simulateCommunicationDispatch(
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   return withTenant<'completed' | 'blocked' | 'failed' | 'unknown' | 'missing' | 'cancelled'>(job.tenant_id, async (db) => {
     const message = (await db.query(
-      `SELECT id, status, delivery_mode, channel, event_type
+      `SELECT id, status, channel, event_type
          FROM public.communication_outbox
         WHERE id = $1
         FOR UPDATE`,
       [job.communication_id],
     )).rows[0] as {
-      id: string; status: string; delivery_mode: string; channel: string; event_type: string;
+      id: string; status: string; channel: string; event_type: string;
     } | undefined;
     if (!message) return 'missing';
     if (message.status === 'simulated_sent') return 'completed';
@@ -1524,7 +1523,7 @@ async function simulateCommunicationDispatch(
       return 'blocked';
     }
 
-    if (!['pending_dispatch', 'queued', 'processing'].includes(message.status) || message.delivery_mode !== 'simulation' ||
+    if (!['pending_dispatch', 'queued', 'processing'].includes(message.status) ||
         message.channel !== job.channel || message.event_type !== job.event_type) {
       const released = await blockPendingCommunicationMessage(db, job.communication_id, 'unsupported_dispatch_state');
       job.released_simulation_units = released.simulationUnits;
