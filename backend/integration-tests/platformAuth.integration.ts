@@ -1382,6 +1382,12 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(silentDelete.statusCode, 204, silentDelete.body);
         assert.equal(await smsOutboxCount(silentDeleteId), 0, 'appointment DELETE with notify_customer=false must not create cancellation Outbox');
+        const silentDeleteEvent = await tenantDb.query(
+          'SELECT count(*)::int AS n FROM public.communication_outbox WHERE idempotency_key = $1',
+          ['appointment:' + silentDeleteId + ':appointment_cancelled:deleted'],
+        );
+        assert.equal(Number(silentDeleteEvent.rows[0].n), 0,
+          'deleted appointment must not leave a cancellation Outbox row with its foreign key nulled');
 
         // Waitlist conversion must use the same central queue and simulation path.
         const waitlistDate = new Date(Date.now() + 67 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
