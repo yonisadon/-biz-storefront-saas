@@ -10,4 +10,4 @@ See [`docs/LOCALIZATION_AND_LEGAL_CONTENT.md`](./docs/LOCALIZATION_AND_LEGAL_CON
 
 See [`docs/PRODUCTION_MAINTENANCE_STATUS.md`](./docs/PRODUCTION_MAINTENANCE_STATUS.md) for the current Production maintenance status, verified infrastructure, and remaining operational gaps.\n\nSee [`docs/CRM_PAGINATION_AND_SEARCH.md`](./docs/CRM_PAGINATION_AND_SEARCH.md) for CRM page size enforcement, pagination, encrypted-PII search behavior, and result counting.
 
-See [`docs/COMMUNICATION_INFRASTRUCTURE.md`](./docs/COMMUNICATION_INFRASTRUCTURE.md) for the shared SMS/WhatsApp architecture, dry-run scope, tenant isolation, CRM cancellation behavior, and rollout checklist.
+See [`docs/COMMUNICATION_INFRASTRUCTURE.md`](./docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md) for the shared SMS/WhatsApp architecture, dry-run scope, tenant isolation, CRM cancellation behavior, and rollout checklist.
