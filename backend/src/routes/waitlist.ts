@@ -340,7 +340,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
            SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
           [appointment.id, access.tokenHash, customerLanguage],
         );
-        if (waitlistPhone) {
+        if (waitlistPhone && input.notify_customer !== false) {
           const profile = business.config?.business_profile ?? {};
           const address = profile.show_address
             ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')
