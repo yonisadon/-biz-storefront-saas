@@ -368,7 +368,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
         <nav className="seller-dashboard-tabs sticky top-2 z-30 mt-4 flex gap-2 overflow-x-auto rounded-2xl border border-ink/10 bg-surface/95 p-2 pb-2 shadow-sm backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label={t('navigation')}>
           {TABS.map(([id, label]) => (
             <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
-              className={`min-h-11 shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors ${tab === id ? 'bg-primary text-primary-fg shadow-sm' : 'bg-white text-ink ring-1 ring-ink/15 hover:bg-primary/5'}`}>
+              className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${tab === id ? 'border-primary/40 bg-transparent text-primary underline decoration-2 underline-offset-4' : 'border-transparent bg-transparent text-ink/70 hover:border-ink/10 hover:text-ink'}`}>
               {t(label)}
             </button>
           ))}
