@@ -94,7 +94,7 @@ test('relay inserts central references before marking tenant outbox rows', async
 
 test('relay leaves tenant rows eligible when the central insert fails', async () => {
   const rows = [
-    { id: '00000000-0000-0000-0000-000000000003', channel: 'sms' as const, event_type: 'appointment_updated', delivery_mode: 'simulation' as const, quota_units: 1 },
+    { id: '00000000-0000-0000-0000-000000000003', channel: 'sms' as const, event_type: 'appointment_updated', quota_units: 1 },
   ];
   const { db, calls } = fakeTenantDb(rows);
   await assert.rejects(
