@@ -125,6 +125,7 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
             </div>
           </>
         ) : (
+          <>
           <div className="flex min-h-11 min-w-0 items-center gap-1.5">
             <h3 dir="auto" className="min-w-0 flex-1 break-words [writing-mode:horizontal-tb] text-[.95rem] font-semibold leading-5">{product.name}</h3>
             {product.kind === 'service' && <span className="hidden shrink-0 rounded-full bg-secondary/30 px-1.5 py-0.5 text-[.68rem] sm:inline">{serviceLabel}</span>}
@@ -132,6 +133,7 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
             <div className="ms-auto flex min-h-11 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
           </div>
           {product.kind === 'service' && <span dir="auto" className="text-[.7rem] leading-4 text-ink/55 sm:hidden">{serviceLabel}</span>}
+          </>
         )}
         {(hasDescription || hasDetails) && <div className="flex min-w-0 flex-col gap-0.5">{detailAccordions}</div>}
       </div>
