@@ -431,6 +431,29 @@ export default function PlatformAdminPage() {
           }} className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold">התנתקות</button>
         </header>
 
+        <section className="mb-6 rounded-2xl border border-blue-200 bg-white p-5 shadow-sm sm:p-6">
+          <h2 className="text-lg font-bold">שיתוף הדף הראשי של BTime</h2>
+          <p className="mt-1 text-sm leading-6 text-slate-600">זהו הקישור הציבורי הראשי של BTime לשיתוף עם בעלי עסקים ולקוחות — לא קישור הניהול של החשבון שלך ולא אתר של עסק מסוים.</p>
+          <label htmlFor="platform-homepage-url" className="mb-1 mt-3 block text-xs font-semibold text-slate-600">קישור לדף הראשי</label>
+          <input id="platform-homepage-url" readOnly value="https://biz-storefront-saas.vercel.app" dir="ltr" onFocus={(event) => event.currentTarget.select()} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-3 text-left text-sm font-semibold" />
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button type="button" onClick={async () => {
+              const url = 'https://biz-storefront-saas.vercel.app';
+              if (typeof navigator.share === 'function') {
+                try { await navigator.share({ title: 'BTime', text: 'הכירו את BTime', url }); }
+                catch (error) { if (error instanceof Error && error.name !== 'AbortError') setAdminMessage('לא ניתן לשתף את הקישור כרגע.'); }
+              } else {
+                try { await navigator.clipboard.writeText(url); setAdminMessage('הקישור לדף הראשי של BTime הועתק.'); }
+                catch { setAdminMessage('לא ניתן להעתיק את הקישור.'); }
+              }
+            }} className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-3 text-sm font-semibold text-blue-800">שיתוף</button>
+            <button type="button" onClick={async () => {
+              try { await navigator.clipboard.writeText('https://biz-storefront-saas.vercel.app'); setAdminMessage('הקישור לדף הראשי של BTime הועתק.'); }
+              catch { setAdminMessage('לא ניתן להעתיק את הקישור.'); }
+            }} className="rounded-xl border border-slate-300 px-3 py-3 text-sm font-semibold">העתקת קישור</button>
+          </div>
+        </section>
+
         <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div><h2 className="text-lg font-bold">לוח בקרה</h2><p className="mt-1 text-sm text-slate-600">ניהול עסקים, מנויים ובקשות מחיקה.</p></div>

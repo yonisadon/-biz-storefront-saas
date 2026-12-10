@@ -24,7 +24,6 @@ type Tab = 'home' | 'leads' | 'calendar' | 'waitlist' | 'products' | 'gallery' |
 // Keep the Google Calendar connection UI hidden until the feature is explicitly enabled.
 // This only controls the seller-facing panel; calendar booking and backend sync code remain untouched.
 const GOOGLE_CALENDAR_UI_ENABLED = false;
-const BTIME_HOME_URL = 'https://biz-storefront-saas.vercel.app';
 async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs: number): Promise<Response> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
@@ -63,7 +62,6 @@ export default function Dashboard({ token, publicBaseUrl }: {
   const [onboardingCountsError, setOnboardingCountsError] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [customerLinkFeedback, setCustomerLinkFeedback] = useState('');
-  const [platformLinkFeedback, setPlatformLinkFeedback] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
 
   // The landing screen is intentionally data-free. Load the business profile only after the seller opens a management area or menu.
@@ -197,27 +195,6 @@ export default function Dashboard({ token, publicBaseUrl }: {
     return `${publicBaseUrl}/biz/${encodeURIComponent(biz.slug)}`;
   }
 
-  async function copyPlatformLink() {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable');
-      await navigator.clipboard.writeText(BTIME_HOME_URL);
-      setPlatformLinkFeedback(t('copyPlatformLinkSuccess'));
-    } catch {
-      setPlatformLinkFeedback(t('copyPlatformLinkFail'));
-    }
-  }
-
-  async function sharePlatformLink() {
-    try {
-      if (typeof navigator.share !== 'function') throw new Error('share_unavailable');
-      await navigator.share({ title: 'BTime', text: t('sharePlatformLinkText'), url: BTIME_HOME_URL });
-      setPlatformLinkFeedback(t('sharePlatformLinkSuccess'));
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') return;
-      await copyPlatformLink();
-    }
-  }
-
   async function copyCustomerLink() {
     try {
       if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable');
@@ -336,20 +313,6 @@ export default function Dashboard({ token, publicBaseUrl }: {
             </a>}
           </div>
         </header>
-
-        <section className="seller-platform-link-card mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
-          <h2 className="text-base font-extrabold text-ink">{t('platformHomeLinkTitle')}</h2>
-          <p className="mt-1 text-sm leading-6 text-ink/65">{t('platformHomeLinkDescription')}</p>
-          <div className="mt-3">
-            <label htmlFor="btime-platform-home-link" className="mb-1 block text-xs font-semibold text-ink/65">{t('platformHomeLinkLabel')}</label>
-            <input id="btime-platform-home-link" aria-label={t('platformHomeLinkLabel')} readOnly value={BTIME_HOME_URL} onFocus={(event) => event.currentTarget.select()} className="min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink" dir="ltr" />
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button type="button" onClick={sharePlatformLink} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-semibold text-primary transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{t('sharePlatformLink')}</button>
-              <button type="button" onClick={copyPlatformLink} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-ink/15 bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{t('copyPlatformLink')}</button>
-            </div>
-          </div>
-          {platformLinkFeedback && <p role="status" className="mt-3 text-sm text-ink/75">{platformLinkFeedback}</p>}
-        </section>
 
         {tab !== 'home' && biz && <section className="seller-public-link-card mt-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
           <h2 className="text-sm font-extrabold text-ink">{t('publicVsManagement')}</h2>
