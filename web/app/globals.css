@@ -3134,3 +3134,35 @@ html[dir="rtl"] { direction: rtl; }
 .brand-root .storefront-universal-hero[data-has-gallery="false"] {
   gap: 0 !important;
 }
+
+/* Product cards: keep name, price and the product action together on the heading row.
+   Service cards retain their separate duration-first and price/action-second rows. */
+.brand-root .storefront-card-product-heading {
+  align-items: center;
+  column-gap: .5rem;
+  row-gap: .35rem;
+}
+.brand-root .storefront-card-product-heading > h3 {
+  flex: 1 1 7rem;
+  min-width: 0;
+}
+.brand-root .storefront-card-product-heading > div {
+  flex: 0 1 auto;
+  align-items: center;
+  gap: .25rem;
+}
+.brand-root .storefront-card-product-heading .storefront-card-price {
+  white-space: nowrap;
+  font-size: 1rem;
+}
+
+/* Keep the transition from the services section to the catalog compact.
+   The previous mobile 3.75rem section margin created an unnecessarily large gap. */
+.brand-root .storefront-universal-content #services-section {
+  margin-bottom: clamp(.75rem, 1.5vw, 1.25rem) !important;
+}
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-content #services-section {
+    margin-bottom: .9rem !important;
+  }
+}
