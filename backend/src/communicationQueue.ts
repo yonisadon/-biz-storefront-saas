@@ -1338,7 +1338,9 @@ export async function dispatchCommunicationOutboxAfterCommit(tenantId: string): 
 }
 
 const COMMUNICATION_WORKER_BATCH_SIZE = 10;
-const COMMUNICATION_WORKER_LEASE_SECONDS = 45;
+// Tenant DB cold-start readiness can consume several bounded connection retries;
+// keep the queue lease comfortably above that window to prevent duplicate claims.
+export const COMMUNICATION_WORKER_LEASE_SECONDS = 120;
 const COMMUNICATION_WORKER_ID = 'btime-communication-' + process.pid + '-' + randomUUID();
 
 export function isRetryableCommunicationInfrastructureError(error: unknown): boolean {
