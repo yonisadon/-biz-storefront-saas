@@ -7,11 +7,12 @@
  * resolve to the active tenant theme instead of unrelated default colors.
  */
 :root {
-  --brand-primary: #0f766e;
-  --brand-secondary: #dbeafe;
-  --brand-accent: #f59e0b;
+  /* Platform defaults: BTime navy. Tenant storefronts override these only inside .brand-root. */
+  --brand-primary: #17365d;
+  --brand-secondary: #edf3fa;
+  --brand-accent: #b48a55;
   --brand-background: #ffffff;
-  --brand-text: #17202a;
+  --brand-text: #1f2937;
   --brand-primary-fg: #ffffff;
   --background: var(--brand-background);
   --foreground: var(--brand-text);
@@ -58,7 +59,7 @@ a {
 }
 
 :focus-visible {
-  outline: 3px solid var(--brand-accent);
+  outline: 3px solid var(--brand-primary);
   outline-offset: 2px;
 }
 /* Brand accent colors vary by tenant; use a two-tone focus ring that stays visible on every palette. */
@@ -2434,4 +2435,30 @@ html[dir="rtl"] { direction: rtl; }
 }
 @media (max-width: 380px) {
   .brand-root .customer-booking-progress li { gap: .4rem; padding: .55rem .45rem; font-size: .7rem; }
+}
+
+
+/* Explicit button treatment: quiet, transparent actions are the default in the customer storefront. */
+.brand-root .storefront-universal-hero-copy .storefront-hero-action {
+  border: 1px solid color-mix(in srgb, var(--brand-primary) 38%, transparent) !important;
+  background: transparent !important;
+  color: var(--brand-primary) !important;
+  box-shadow: none !important;
+  transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero-action:hover {
+  background: color-mix(in srgb, var(--brand-primary) 6%, transparent) !important;
+  color: var(--brand-primary) !important;
+  box-shadow: none !important;
+  transform: none;
+}
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card .storefront-card-action {
+  border: 1px solid color-mix(in srgb, var(--brand-primary) 30%, transparent) !important;
+  background: transparent !important;
+  color: var(--brand-primary) !important;
+  box-shadow: none !important;
+}
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card .storefront-card-action:hover {
+  background: color-mix(in srgb, var(--brand-primary) 5%, transparent) !important;
+  text-decoration: underline;
 }
