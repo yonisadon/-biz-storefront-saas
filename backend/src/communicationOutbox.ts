@@ -523,11 +523,11 @@ export async function writeAuthorizedCommunicationBestEffort(
   tenantId: string,
   input: CommunicationInput,
 ): Promise<boolean> {
-  const savepoint = 'btime_communication_simulation';
+  const savepoint = 'btime_communication_outbox';
   try {
     await db.query('SAVEPOINT ' + savepoint);
   } catch (error) {
-    console.warn('Optional communication simulation savepoint could not be created; the business operation was preserved.', error instanceof Error ? error.message : 'unknown error');
+    console.warn('Optional communication Outbox savepoint could not be created; the business operation was preserved.', error instanceof Error ? error.message : 'unknown error');
     return false;
   }
   try {
@@ -542,7 +542,7 @@ export async function writeAuthorizedCommunicationBestEffort(
   } catch (error) {
     await db.query('ROLLBACK TO SAVEPOINT ' + savepoint).catch(() => {});
     await db.query('RELEASE SAVEPOINT ' + savepoint).catch(() => {});
-    console.warn('Optional communication simulation could not be persisted; the business operation was preserved.', error instanceof Error ? error.message : 'unknown error');
+    console.warn('Optional communication Outbox row could not be persisted; the business operation was preserved.', error instanceof Error ? error.message : 'unknown error');
     return false;
   }
 }
