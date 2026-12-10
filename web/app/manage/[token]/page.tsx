@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Dashboard from '@/components/manage/Dashboard';
-import AccountAuthForm from '@/components/AccountAuthForm';
 
 export const dynamic = 'force-dynamic';
 
