@@ -95,7 +95,7 @@ export default function PlatformLegalContent() {
       <div className="mx-auto max-w-3xl">
         <div className="flex items-center justify-between gap-3"><PlatformLegalBackLink /><PlatformLanguageSwitcher /></div>
         <header dir={language === 'he' ? 'rtl' : 'ltr'} lang={language} className="mt-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <p className="text-sm font-semibold text-blue-700">BTime</p>
+          <p className="text-sm font-semibold text-[#17365d]">BTime</p>
           <h1 className="mt-2 text-3xl font-bold">{copy.pageTitle}</h1>
           <p className="mt-3 text-sm leading-6 text-slate-600">{copy.draft}</p>
           {state.version && <p className="mt-2 text-xs text-slate-500">{copy.updated}: {state.version}</p>}
