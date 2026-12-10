@@ -3109,7 +3109,7 @@ html[dir="rtl"] { direction: rtl; }
   margin-top: 0 !important;
 }
 
-/* Shared storefront opening: business identity first, gallery in its own section below.
+/* Shared storefront opening: gallery first, then business identity and description.
    Keep the same vertical hierarchy on mobile and desktop for every tenant/theme. */
 .brand-root .storefront-universal-hero {
   display: flex !important;
@@ -3125,10 +3125,10 @@ html[dir="rtl"] { direction: rtl; }
   min-width: 0;
   grid-column: auto !important;
 }
-.brand-root .storefront-universal-hero-copy {
+.brand-root .storefront-universal-hero-media {
   order: 0 !important;
 }
-.brand-root .storefront-universal-hero-media {
+.brand-root .storefront-universal-hero-copy {
   order: 1 !important;
 }
 .brand-root .storefront-universal-hero[data-has-gallery="false"] {
