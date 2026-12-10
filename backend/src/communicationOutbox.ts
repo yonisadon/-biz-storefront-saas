@@ -283,8 +283,7 @@ export async function recordCommunicationProviderResponse(input: {
     const row = (await db.query(
       `SELECT id, channel, created_at, provider_status, provider_response_at,
               quota_units, simulation_units_consumed,
-              provider_units_reserved, provider_units_reserved_total, provider_billed_units,
-              accepted_at, delivered_at
+              provider_units_reserved, accepted_at, delivered_at
          FROM public.communication_outbox
         WHERE id = $1
         FOR UPDATE`,
@@ -293,7 +292,7 @@ export async function recordCommunicationProviderResponse(input: {
       id: string; channel: CommunicationChannel; created_at: Date;
       provider_status: CommunicationProviderStatus | null; provider_response_at: Date | null;
       quota_units: number; simulation_units_consumed: number;
-      provider_units_reserved: number; provider_units_reserved_total: number; provider_billed_units: number;
+      provider_units_reserved: number;
       accepted_at: Date | null; delivered_at: Date | null;
     } | undefined;
     if (!row) return null;
@@ -413,12 +412,9 @@ export async function recordCommunicationProviderResponse(input: {
     const providerUnknown = eventApplied && !wasUnknown && eventStatus === 'unknown';
     const providerUnknownResolved = eventApplied && wasUnknown && eventStatus !== 'unknown';
     const providerFailed = effectiveProviderStatus === 'failed' || effectiveProviderStatus === 'rejected';
-    const quotaUnits = Math.max(1, Number(row.quota_units) || 1);
     return {
       periodStart,
       channel: row.channel,
-      quotaUnits,
-      providerStatus: effectiveProviderStatus,
       acceptedEver,
       deliveredEver,
       providerFailed,
