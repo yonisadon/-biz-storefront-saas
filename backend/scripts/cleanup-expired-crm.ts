@@ -198,39 +198,69 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
   // The caller's transaction-local tenant setting was cleared by COMMIT.
   // Restore a session-scoped setting on this dedicated connection before RLS reads.
   await db.query("SELECT set_config('app.current_tenant', $1, false)", [tenantId]);
-  const candidates = await registry.query(
-    `SELECT id, communication_id
-       FROM public.platform_communication_dispatch_queue q
-      WHERE q.tenant_id = $1
-        AND (
-          (q.status = 'blocked' AND q.updated_at <= now() - interval '24 hours')
-          OR (q.status IN ('completed', 'failed', 'cancelled')
-              AND q.updated_at <= now() - interval '7 days'
-              AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+  let cursorUpdatedAt: Date | null = null;
+  let cursorId: string | null = null;
+  let found = 0;
+  let deleted = 0;
+  while (true) {
+    const candidates = cursorUpdatedAt === null
+      ? await registry.query(
+          `SELECT id, communication_id, updated_at
+             FROM public.platform_communication_dispatch_queue q
+            WHERE q.tenant_id = $1
+              AND (
+                (q.status = 'blocked' AND q.updated_at <= now() - interval '24 hours')
+                OR (q.status IN ('completed', 'failed', 'cancelled')
+                    AND q.updated_at <= now() - interval '7 days'
+                    AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+              )
+            ORDER BY q.updated_at, q.id
+            LIMIT 500`,
+          [tenantId],
         )
-      ORDER BY q.updated_at, q.id
-      LIMIT 500`,
-    [tenantId],
-  );
-  if (!candidates.rows.length) return { found: 0, deleted: 0 };
-  const communicationIds = candidates.rows.map((row: { communication_id: string }) => row.communication_id);
-  const stillPresent = await db.query(
-    `SELECT id FROM public.communication_outbox
-      WHERE tenant_id = app.current_tenant_id() AND id = ANY($1::uuid[])`,
-    [communicationIds],
-  );
-  const presentIds = new Set(stillPresent.rows.map((row: { id: string }) => row.id));
-  const orphanQueueIds = candidates.rows
-    .filter((row: { communication_id: string }) => !presentIds.has(row.communication_id))
-    .map((row: { id: string }) => row.id);
-  if (!apply || !orphanQueueIds.length) return { found: orphanQueueIds.length, deleted: orphanQueueIds.length };
-  const deleted = await registry.query(
-    `DELETE FROM public.platform_communication_dispatch_queue
-      WHERE tenant_id = $1 AND id = ANY($2::uuid[])
-      RETURNING id`,
-    [tenantId, orphanQueueIds],
-  );
-  return { found: orphanQueueIds.length, deleted: deleted.rowCount ?? 0 };
+      : await registry.query(
+          `SELECT id, communication_id, updated_at
+             FROM public.platform_communication_dispatch_queue q
+            WHERE q.tenant_id = $1
+              AND (
+                (q.status = 'blocked' AND q.updated_at <= now() - interval '24 hours')
+                OR (q.status IN ('completed', 'failed', 'cancelled')
+                    AND q.updated_at <= now() - interval '7 days'
+                    AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+              )
+              AND (q.updated_at, q.id) > ($2::timestamptz, $3::uuid)
+            ORDER BY q.updated_at, q.id
+            LIMIT 500`,
+          [tenantId, cursorUpdatedAt, cursorId],
+        );
+    if (!candidates.rows.length) break;
+    const last = candidates.rows[candidates.rows.length - 1] as { id: string; updated_at: Date };
+    cursorUpdatedAt = new Date(last.updated_at);
+    cursorId = last.id;
+    const communicationIds = candidates.rows.map((row: { communication_id: string }) => row.communication_id);
+    const stillPresent = await db.query(
+      `SELECT id FROM public.communication_outbox
+        WHERE tenant_id = app.current_tenant_id() AND id = ANY($1::uuid[])`,
+      [communicationIds],
+    );
+    const presentIds = new Set(stillPresent.rows.map((row: { id: string }) => row.id));
+    const orphanQueueIds = candidates.rows
+      .filter((row: { communication_id: string }) => !presentIds.has(row.communication_id))
+      .map((row: { id: string }) => row.id);
+    found += orphanQueueIds.length;
+    if (!apply || !orphanQueueIds.length) {
+      if (!apply) deleted += orphanQueueIds.length;
+      continue;
+    }
+    const removed = await registry.query(
+      `DELETE FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+        RETURNING id`,
+      [tenantId, orphanQueueIds],
+    );
+    deleted += removed.rowCount ?? 0;
+  }
+  return { found, deleted };
 }
 
 async function main() {
@@ -488,11 +518,17 @@ async function main() {
         }
         await db.query('COMMIT');
         if (apply) {
-          const queueRetention = await deleteExpiredOrphanedCommunicationQueueRows(
-            db, registry, tenant.tenant_id, apply,
-          );
-          communicationRetention.centralQueueDeleted = queueRetention.deleted;
-          centralQueueDeleted += queueRetention.deleted;
+          try {
+            const queueRetention = await deleteExpiredOrphanedCommunicationQueueRows(
+              db, registry, tenant.tenant_id, apply,
+            );
+            communicationRetention.centralQueueDeleted = queueRetention.deleted;
+            centralQueueDeleted += queueRetention.deleted;
+          } catch (error) {
+            console.warn('Central communication queue cleanup deferred for ' + tenant.database_name +
+              '; the committed Tenant Outbox cleanup remains valid and the next run can retry. ' +
+              (error instanceof Error ? error.message : String(error)));
+          }
         }
 
         const foundLeads = Number(leadCount.rows[0]?.n ?? 0);
@@ -560,12 +596,18 @@ async function main() {
         );
         const retention = await deleteExpiredTenantCommunicationRows(db, registry, tenant.tenant_id, apply);
         await db.query('COMMIT');
-        const queueRetention = await deleteExpiredOrphanedCommunicationQueueRows(
-          db, registry, tenant.tenant_id, apply,
-        );
-        retention.centralQueueDeleted = queueRetention.deleted;
-        centralQueueFound += queueRetention.found;
-        centralQueueDeleted += queueRetention.deleted;
+        try {
+          const queueRetention = await deleteExpiredOrphanedCommunicationQueueRows(
+            db, registry, tenant.tenant_id, apply,
+          );
+          retention.centralQueueDeleted = queueRetention.deleted;
+          centralQueueFound += queueRetention.found;
+          centralQueueDeleted += queueRetention.deleted;
+        } catch (error) {
+          console.warn('Central communication queue cleanup deferred for ' + tenant.database_name +
+            '; the next scheduled cleanup can retry. ' +
+            (error instanceof Error ? error.message : String(error)));
+        }
         communicationOutboxFound += retention.found;
         communicationOutboxDeleted += retention.deleted;
         centralQueueFound += retention.centralQueueFound;
