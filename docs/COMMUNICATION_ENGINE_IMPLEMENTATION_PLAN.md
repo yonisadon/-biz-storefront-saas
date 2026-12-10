@@ -577,8 +577,8 @@ API אדמין `GET /businesses/:id/communication-usage` קורא מהסיכום
 
 מצב שנבדק בעדכון 2026-12-10:
 - PR #138 פתוח ובמצב Draft בענף `feat/sms-provider-ready-simulation`.
-- HEAD שנבדק: `042ba1ce71989ba222f86f42cf16bd6dc5be47d2`.
-- שמונה בדיקות CI עברו על אותו HEAD.
+- קוד המנוע נבדק ב-HEAD `042ba1ce71989ba222f86f42cf16bd6dc5be47d2`; שמונה בדיקות CI עברו על אותו revision.
+- לאחר מכן נוספו ל-PR commits של תיעוד בלבד. HEAD התיעוד הנוכחי: `de87898be87320a495acb9121854f74b748895e6`; בבדיקה האחרונה שמונה בדיקות CI של revision זה עדיין היו בתהליך ריצה, ולכן אין לסמן אותן כעברו.
 - לא בוצע merge ל-`main`, לא הופעלו מיגרציות ב-Production, לא שונתה תצורת Railway במסגרת PR זה, לא בוצעה פריסת Production כחלק מהעבודה הנוכחית ולא חובר ספק אמיתי.
 - בדיקת Runtime מלאה של `cleanup-expired-crm` Dry Run מול Registry + Tenant DB מבודדים עדיין לא הושלמה.
 - בדיקת Wake-from-sleep חיה מול Railway עדיין לא הושלמה.
