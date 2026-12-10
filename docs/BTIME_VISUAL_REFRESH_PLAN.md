@@ -63,3 +63,14 @@ The redesign branch has branch-scoped Preview variables (`API_URL` and `NEXT_PUB
 - Booking progress labels are available in Hebrew, English and Russian.
 - Applied UI/UX Pro Max's Minimalism & Swiss Style guidance to hierarchy and spacing, while retaining tenant-owned storefront colors and content.
 - Local lint/build and the branch build are the required gates before Preview review; no Production merge or deployment is part of this work.
+
+
+## Customer storefront surface hierarchy — December 10, 2026
+
+- Keep the agreed production opening composition and the tenant's saved palette, font, theme, gallery and catalog layout unchanged.
+- Apply the documented Minimalism & Swiss Style principles as restraint, alignment, whitespace and clear hierarchy—not as a replacement tenant brand.
+- Give the page canvas a very light tint derived from the tenant's own background and secondary colors.
+- Distinguish the business-information/contact area with a slightly stronger secondary-color surface, a quiet divider and clearer subgroup hierarchy; remove the heavy shadow.
+- Use a responsive two-column layout when two information groups exist and three columns on wide screens when hours, address and contact methods are all present.
+- Keep service/product surfaces and selection behavior intact. Selection remains a subtle state only; it must never resize or move a card.
+- No business data, settings, booking behavior, API contracts or production state are changed.
