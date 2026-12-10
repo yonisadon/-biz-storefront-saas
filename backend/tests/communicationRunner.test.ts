@@ -178,7 +178,7 @@ test('Safety sweep preflight uses the configured interval and reads only central
   assert.doesNotMatch(calls[1].sql, /tenant_database|communication_outbox|recipient_phone|message_text/);
 });
 
-test('Runner preflight treats a missing Registry schema as an error for fail-open recovery', async () => {
+test('Runner preflight treats a missing Registry schema as an error and skips the API wake', async () => {
   const registry = {
     query: async () => ({ rows: [{ queue_ready: false, state_ready: false }] }),
   };
