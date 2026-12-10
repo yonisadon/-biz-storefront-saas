@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { themeVars } from '@/lib/theme';
 import { mcallWithTimeout } from '@/lib/manageApi';
 import PwaInstallButton from '@/components/PwaInstallButton';
 import type { CrmRetentionSummary, ManageBusiness } from '@/lib/types';
@@ -222,7 +221,6 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
     <div dir={language === 'he' ? 'rtl' : 'ltr'}
       className="brand-root min-h-screen bg-surface text-ink"
       data-seller-dashboard="true"
-      style={themeVars(biz.config?.branding?.colors)}
     >
       <div className="seller-dashboard-shell mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-7">
         <header className="seller-dashboard-header relative z-30 flex flex-wrap items-center justify-between gap-4 rounded-[1.5rem] border border-ink/10 bg-white px-4 py-5 shadow-sm sm:rounded-[1.75rem] sm:px-6 sm:py-6">
