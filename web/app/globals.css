@@ -2644,3 +2644,55 @@ html[dir="rtl"] { direction: rtl; }
 @media (prefers-reduced-motion: reduce) {
   .brand-root .storefront-contact-zone a { transition: none; }
 }
+
+
+/* Mobile-first corrections from customer review: restore the unboxed opening and controls. */
+.brand-root .storefront-universal-hero,
+.brand-root[data-storefront-theme="creative"] .storefront-universal-hero {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero-action {
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding-inline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero-action:hover {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.brand-root .storefront-contact-zone {
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.brand-root .storefront-contact-zone > div:first-child {
+  border-bottom: 0 !important;
+  padding-bottom: 0 !important;
+}
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-hero {
+    padding: 0 !important;
+  }
+  .brand-root .storefront-universal-content .storefront-card > div:first-child > button:first-child {
+    aspect-ratio: 16 / 10 !important;
+    max-height: 12rem;
+  }
+  .brand-root .storefront-universal-content .storefront-card > div:last-child {
+    gap: .55rem;
+    padding: .7rem .7rem .8rem;
+  }
+  .brand-root .storefront-universal-content .storefront-card[data-has-image="false"] > div:last-child {
+    padding: .6rem .65rem;
+  }
+  .brand-root .storefront-contact-zone {
+    padding: .75rem 0 !important;
+  }
+}
