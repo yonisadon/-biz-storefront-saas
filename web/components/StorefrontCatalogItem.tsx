@@ -134,10 +134,10 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
       <div className={`flex min-w-0 flex-col ${hasImage ? 'gap-2 p-3 sm:p-4' : 'gap-2 p-3 sm:p-3.5'}`}>
         {hasImage ? (
           <>
-            <div className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1.5 gap-y-1">
-              <h3 dir="auto" className="min-w-0 max-w-full flex-[0_1_auto] break-words [writing-mode:horizontal-tb] text-[.96rem] font-semibold leading-6">{product.name}</h3>
-              <span dir="auto" className="storefront-card-price shrink-0 text-[.94rem] font-extrabold">{price}</span>
-              {product.kind === 'service' && <span className="min-w-0 max-w-full shrink rounded-full bg-secondary/30 px-2 py-0.5 text-xs">{serviceLabel}</span>}
+            <div className="storefront-card-heading min-w-0 text-[.96rem] leading-6">
+              <h3 dir="auto" className="inline break-words font-semibold [writing-mode:horizontal-tb]">{product.name}</h3>
+              {product.kind === 'service' && <span dir="auto" className="storefront-card-service-duration text-xs text-ink/60">{serviceLabel}</span>}
+              <span dir="auto" className="storefront-card-price ms-2 inline-block whitespace-nowrap text-[.94rem] font-extrabold">{price}</span>
             </div>
             <div className="flex min-h-11 min-w-0 items-center justify-end gap-2">
               <div className="flex min-h-11 min-w-0 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
