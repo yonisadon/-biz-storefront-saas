@@ -24,7 +24,6 @@ type Tab = 'home' | 'leads' | 'calendar' | 'waitlist' | 'products' | 'gallery' |
 // Keep the Google Calendar connection UI hidden until the feature is explicitly enabled.
 // This only controls the seller-facing panel; calendar booking and backend sync code remain untouched.
 const GOOGLE_CALENDAR_UI_ENABLED = false;
-const BTIME_HOME_URL = 'https://biz-storefront-saas.vercel.app';
 async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs: number): Promise<Response> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
@@ -63,7 +62,6 @@ export default function Dashboard({ token, publicBaseUrl }: {
   const [onboardingCountsError, setOnboardingCountsError] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [customerLinkFeedback, setCustomerLinkFeedback] = useState('');
-  const [platformLinkFeedback, setPlatformLinkFeedback] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
 
   // The landing screen is intentionally data-free. Load the business profile only after the seller opens a management area or menu.
@@ -195,27 +193,6 @@ export default function Dashboard({ token, publicBaseUrl }: {
   function customerSiteUrl() {
     if (!biz) return '';
     return `${publicBaseUrl}/biz/${encodeURIComponent(biz.slug)}`;
-  }
-
-  async function copyPlatformLink() {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable');
-      await navigator.clipboard.writeText(BTIME_HOME_URL);
-      setPlatformLinkFeedback(t('copyPlatformLinkSuccess'));
-    } catch {
-      setPlatformLinkFeedback(t('copyPlatformLinkFail'));
-    }
-  }
-
-  async function sharePlatformLink() {
-    try {
-      if (typeof navigator.share !== 'function') throw new Error('share_unavailable');
-      await navigator.share({ title: 'BTime', text: t('sharePlatformLinkText'), url: BTIME_HOME_URL });
-      setPlatformLinkFeedback(t('sharePlatformLinkSuccess'));
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') return;
-      await copyPlatformLink();
-    }
   }
 
   async function copyCustomerLink() {
