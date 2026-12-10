@@ -5,7 +5,7 @@ Status: in progress on `feature/btime-full-site-redesign`.
 ## Design direction
 
 - Platform surfaces (BTime marketing, authentication, seller workspace and platform admin): a restrained, Swiss-inspired SaaS system with clear typography, deliberate whitespace, compact navigation, consistent controls and a single focused accent color.
-- Customer storefronts: preserve each business's saved palette, typography, selected storefront theme, gallery, catalog layout and real content. Improve composition and hierarchy without turning every business into the same generic template.
+- Customer storefronts: use the one shared, universal storefront composition required by the BTime product. Preserve each business's saved palette, typography, selected storefront theme, gallery, catalog layout and real content; distinctiveness comes from those explicit tenant choices and content, not category-specific layouts or inferred business profiles.
 - Customer booking and appointment management: prioritize clarity, mobile usability and trust. Existing actions, validations, URLs and API contracts remain unchanged.
 - UI/UX Pro Max search selected **Minimalism & Swiss Style** as the starting direction for platform surfaces. The BTime design skill remains the project-specific authority for tenant storefronts.
 
