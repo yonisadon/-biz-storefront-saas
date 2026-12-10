@@ -60,6 +60,7 @@ export default function PlatformAdminPage() {
   const [managementLinks, setManagementLinks] = useState<Record<string, ManagementLinkInfo>>({});
   const [legacyLinkInputs, setLegacyLinkInputs] = useState<Record<string, string>>({});
   const [managementLinkLoading, setManagementLinkLoading] = useState<string | null>(null);
+  const [platformManagementOpen, setPlatformManagementOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -237,7 +238,7 @@ export default function PlatformAdminPage() {
     }
   }, []);
 
-  useEffect(() => { if (accessState === 'allowed') void loadAdminData(); }, [accessState, loadAdminData]);
+  // Platform data is loaded only when the super admin explicitly opens platform management.
 
   async function updateBusinessStatus(id: string, status: string) {
     setAdminLoading(true); setAdminMessage('');
@@ -454,6 +455,13 @@ export default function PlatformAdminPage() {
           </div>
         </section>
 
+        <section className="mb-6 rounded-2xl border border-blue-200 bg-white p-5 shadow-sm sm:p-6">
+          <h2 className="text-lg font-bold">ניהול הפלטפורמה</h2>
+          <p className="mt-1 text-sm leading-6 text-slate-600">מסך הכניסה מציג את קישור BTime לשיתוף. נתוני עסקים, מנויים וכלי הניהול ייטענו רק כשתיכנס לניהול הפלטפורמה.</p>
+          <button type="button" onClick={() => { setPlatformManagementOpen(true); if (!overview && businesses.length === 0) void loadAdminData(); }} className="mt-4 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white">כניסה לניהול הפלטפורמה</button>
+        </section>
+
+        {platformManagementOpen && <>
         <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div><h2 className="text-lg font-bold">לוח בקרה</h2><p className="mt-1 text-sm text-slate-600">ניהול עסקים, מנויים ובקשות מחיקה.</p></div>
@@ -744,6 +752,8 @@ export default function PlatformAdminPage() {
             )}
           </section>
         )}
+
+        </>}
 
         <p className="mt-6 text-center text-xs text-slate-500">הגישה לניהול הפלטפורמה זמינה רק לחשבון מאומת שתפקידו super_admin.</p>
       </div>
