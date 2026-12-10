@@ -71,7 +71,7 @@ export const PLATFORM_MESSAGES = {
     deletionSent: 'בקשת המחיקה נשלחה לאישור.', subscriptionCanceled: 'המנוי בוטל.', noAccount: 'לא ניתן לטעון את פרטי החשבון.', accountAccessUnavailable: 'החשבון האישי אינו זמין לעסק שהוקם על ידי מנהל. יש להמשיך דרך קישור הניהול של העסק.',
 
         tabLeads: 'פניות', tabCalendar: 'יומן תורים', tabWaitlist: 'רשימת המתנה', tabProducts: 'מוצרים', tabGallery: 'גלריה', tabHours: 'שעות',
-    tabBusiness: 'פרטי העסק', tabDesign: 'עיצוב האתר', tabLegal: 'מסמכי האתר', tabPush: 'התראות',
+    tabBusiness: 'פרטי העסק', tabDesign: 'עיצוב האתר', tabLegal: 'מסמכי האתר', tabPush: 'התראות', tabCommunications: 'הודעות ללקוחות',
     sellerArea: 'אזור אישי לעסק', sellerManagementSubtitle: 'ניהול האתר, הפניות והתוכן במקום אחד', installManagement: 'התקנת ניהול העסק', installManagementDescription: 'הוסיפו את ממשק הניהול למסך הבית ופתחו אותו כאפליקציה.',
     viewCustomerSite: 'צפייה באתר', claimBusinessTitle: 'חיבור העסק לחשבון BTime', claimBusinessDescription: 'אפשר לחבר את העסק לחשבון שלך כדי להיכנס אליו גם דרך מסך ההתחברות הראשי, בלי להסתמך על הקישור בלבד. יש להתחבר עם כתובת המייל שמוגדרת בעסק.',
     claimBusiness: 'חיבור העסק לחשבון שלי', claimingBusiness: 'מחבר את העסק…', claimBusinessSuccess: 'העסק חובר לחשבון שלך. הקישור הקבוע נשאר ללא שינוי.',
@@ -364,7 +364,7 @@ export const PLATFORM_MESSAGES = {
     deletionSent: 'Your deletion request was submitted for approval.', subscriptionCanceled: 'The subscription was canceled.', noAccount: 'Unable to load account details.', accountAccessUnavailable: 'The personal account area is not available for businesses created by an administrator. Continue using the business management link.',
 
         tabLeads: 'Inquiries', tabCalendar: 'Appointments', tabWaitlist: 'Waitlist', tabProducts: 'Products', tabGallery: 'Gallery', tabHours: 'Hours',
-    tabBusiness: 'Business details', tabDesign: 'Website design', tabLegal: 'Website documents', tabPush: 'Notifications',
+    tabBusiness: 'Business details', tabDesign: 'Website design', tabLegal: 'Website documents', tabPush: 'Notifications', tabCommunications: 'Customer messages',
     sellerArea: 'Business workspace', sellerManagementSubtitle: 'Manage your website, inquiries and content in one place', installManagement: 'Install business management', installManagementDescription: 'Add the management area to your home screen and open it like an app.',
     viewCustomerSite: 'View website', claimBusinessTitle: 'Connect business to BTime account', claimBusinessDescription: 'Connect this business to your account so you can also access it from the main login screen, without relying only on the link. Sign in with the email address configured for the business.',
     claimBusiness: 'Connect business to my account', claimingBusiness: 'Connecting business…', claimBusinessSuccess: 'The business was connected to your account. The permanent link remains unchanged.',
@@ -657,7 +657,7 @@ export const PLATFORM_MESSAGES = {
     deletionSent: 'Запрос на удаление отправлен на подтверждение.', subscriptionCanceled: 'Подписка отменена.', noAccount: 'Не удалось загрузить данные аккаунта.', accountAccessUnavailable: 'Личный кабинет недоступен для бизнеса, созданного администратором. Продолжайте работу по ссылке управления бизнесом.',
 
         tabLeads: 'Обращения', tabCalendar: 'Записи', tabWaitlist: 'Лист ожидания', tabProducts: 'Товары', tabGallery: 'Галерея', tabHours: 'Часы работы',
-    tabBusiness: 'Данные бизнеса', tabDesign: 'Дизайн сайта', tabLegal: 'Документы сайта', tabPush: 'Уведомления',
+    tabBusiness: 'Данные бизнеса', tabDesign: 'Дизайн сайта', tabLegal: 'Документы сайта', tabPush: 'Уведомления', tabCommunications: 'Сообщения клиентам',
     sellerArea: 'Кабинет бизнеса', sellerManagementSubtitle: 'Управление сайтом, обращениями и содержимым в одном месте', installManagement: 'Установить панель управления', installManagementDescription: 'Добавьте панель управления на главный экран и открывайте её как приложение.',
     viewCustomerSite: 'Посмотреть сайт', claimBusinessTitle: 'Привязать бизнес к аккаунту BTime', claimBusinessDescription: 'Привяжите бизнес к своему аккаунту, чтобы входить в него с главной страницы авторизации, а не только по ссылке. Войдите с адресом электронной почты, указанным в настройках бизнеса.',
     claimBusiness: 'Привязать бизнес к моему аккаунту', claimingBusiness: 'Привязка бизнеса…', claimBusinessSuccess: 'Бизнес привязан к вашему аккаунту. Постоянная ссылка не изменилась.',
