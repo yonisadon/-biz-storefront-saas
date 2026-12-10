@@ -340,13 +340,8 @@ async function main() {
     const summaryEventsFound = await registry.query(
       'SELECT count(*)::int AS n FROM public.platform_communication_summary_events WHERE ' + summaryEventRetentionWhere,
     );
-    let centralQueueDeleted = 0;
     let summaryEventsDeleted = 0;
     if (apply) {
-      const deletedQueue = await registry.query(
-        'DELETE FROM public.platform_communication_dispatch_queue WHERE ' + centralQueueRetentionWhere + ' RETURNING id',
-      );
-      centralQueueDeleted = deletedQueue.rowCount ?? 0;
       const deletedEvents = await registry.query(
         'DELETE FROM public.platform_communication_summary_events WHERE ' + summaryEventRetentionWhere + ' RETURNING event_key',
       );
