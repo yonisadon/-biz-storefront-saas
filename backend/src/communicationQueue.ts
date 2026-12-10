@@ -121,7 +121,7 @@ export async function relayTenantCommunicationOutbox(
       }
       await recordPlatformCommunicationSummaryEvent({
         tenantId: businessId,
-        eventKey: 'dispatch:' + existing.id + ':quota-allocated:' + new Date(existing.updated_at).getTime(),
+        eventKey: 'dispatch:' + existing.id + ':simulation-quota:' + new Date(existing.updated_at).getTime(),
         periodStart,
         channel: message.channel,
         eventType: 'simulation_quota_consumed',
@@ -1249,7 +1249,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
       }
       await recordPlatformCommunicationSummaryEvent({
         tenantId,
-        eventKey: 'communication:' + message.id + ':quota-released',
+        eventKey: 'communication:' + message.id + ':simulation-quota-released',
         periodStart,
         channel: message.channel,
         eventType: 'simulation_quota_released',
