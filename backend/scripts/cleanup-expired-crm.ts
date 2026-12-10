@@ -538,8 +538,10 @@ async function main() {
           await db.query('RELEASE SAVEPOINT communication_retention');
           communicationOutboxFound += communicationRetention.found;
           communicationOutboxDeleted += communicationRetention.deleted;
-          centralQueueFound += communicationRetention.centralQueueFound;
-          if (!apply) centralQueueDeleted += communicationRetention.centralQueueDeleted;
+          if (!apply) {
+            centralQueueFound += communicationRetention.centralQueueFound;
+            centralQueueDeleted += communicationRetention.centralQueueDeleted;
+          }
         } catch (error) {
           await db.query('ROLLBACK TO SAVEPOINT communication_retention');
           await db.query('RELEASE SAVEPOINT communication_retention');
@@ -640,7 +642,7 @@ async function main() {
         }
         communicationOutboxFound += retention.found;
         communicationOutboxDeleted += retention.deleted;
-        centralQueueFound += retention.centralQueueFound;
+        if (!apply) centralQueueFound += retention.centralQueueFound;
         console.log(tenant.database_name + ': ' +
           (apply ? 'deleted ' : 'would delete ') + retention.deleted +
           ' expired communication Outbox row(s); ' + retention.retainedReferences +
