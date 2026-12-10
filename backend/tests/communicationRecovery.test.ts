@@ -173,7 +173,7 @@ test('runner configures the independent worker, targeted relay and safety sweep 
     clearIntervalFn: ((timer: NodeJS.Timeout) => { cleared.push(timer); }) as typeof clearInterval,
   });
 
-  assert.deepEqual(scheduled.map((entry) => entry.interval), [600_000, 1_800_000, 72_000_000]);
+  assert.deepEqual(scheduled.map((entry) => entry.interval), [120_000, 1_800_000, 72_000_000]);
   assert.equal(calls.length, 0, 'the runner must wait for the first interval before waking the API');
   scheduled[0].callback();
   await new Promise<void>((resolve) => setImmediate(resolve));
