@@ -16,7 +16,6 @@ import ProductsPanel from './ProductsPanel';
 import WaitlistPanel from './WaitlistPanel';
 import GoogleCalendarPanel from './GoogleCalendarPanel';
 import PushSettingsPanel from './PushSettingsPanel';
-import SmsSettingsPanel from './SmsSettingsPanel';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 import type { PlatformMessageKey } from '@/lib/platformI18n';
 
@@ -383,7 +382,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           <div hidden={tab !== 'business'}><BusinessPanel token={token} biz={biz} onSaved={setBiz} /></div>
           <div hidden={tab !== 'design'}><DesignPanel token={token} biz={biz} onSaved={setBiz} /></div>
           {tab === 'legal' && <LegalPanel token={token} biz={biz} onSaved={setBiz} />}
-          {tab === 'push' && <><PushSettingsPanel token={token} /><SmsSettingsPanel token={token} /></>}
+          {tab === 'push' && <PushSettingsPanel token={token} />}
         </div>
       </div>
     </div>
