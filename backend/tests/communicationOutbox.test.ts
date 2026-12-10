@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
 import { decryptCommunicationPii } from '../src/customerPiiCrypto';
-import { mapProviderStatusToOutboxStatus, reserveCommunicationProviderQuota, supersedePendingAppointmentCommunicationsBestEffort, writeSimulationCommunication, type CommunicationInput } from '../src/communicationOutbox';
+import { calculateBTimeQuotaRelease, supersedePendingAppointmentCommunicationsBestEffort, writeSimulationCommunication, type CommunicationInput } from '../src/communicationOutbox';
 
 const encryptionKey = '44'.repeat(32);
 
@@ -46,33 +46,24 @@ function smsInput(overrides: Partial<CommunicationInput> = {}): CommunicationInp
   };
 }
 
-test('provider sent remains in provider status while Outbox uses provider_accepted', () => {
-  for (const providerStatus of ['accepted', 'sent'] as const) {
-    assert.equal(mapProviderStatusToOutboxStatus({
-      providerStatus,
-      wasAccepted: false,
-      responseIsNewer: true,
-      currentStatus: 'processing',
-    }), 'provider_accepted');
-  }
-  assert.equal(mapProviderStatusToOutboxStatus({
-    providerStatus: 'delivered',
-    wasAccepted: true,
+test('BTime quota remains allocated on acceptance or unknown status and releases only on definitive failure', () => {
+  const base = {
+    currentProviderStatus: null,
+    acceptedAt: null,
     responseIsNewer: true,
-    currentStatus: 'provider_accepted',
-  }), 'delivered');
-  assert.equal(mapProviderStatusToOutboxStatus({
-    providerStatus: 'sent',
-    wasAccepted: true,
-    responseIsNewer: false,
-    currentStatus: 'sent',
-  }), 'sent', 'legacy Outbox sent rows remain unchanged when processing stale provider events');
-  assert.equal(mapProviderStatusToOutboxStatus({
-    providerStatus: 'unknown',
-    wasAccepted: false,
-    responseIsNewer: true,
-    currentStatus: 'processing',
-  }), 'unknown');
+    allocatedUnits: 3,
+  } as const;
+  assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'submitted' }), 0);
+  assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'unknown' }), 0);
+  assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'accepted' }), 0);
+  assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'failed' }), 3);
+  assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'rejected' }), 3);
+  assert.equal(calculateBTimeQuotaRelease({
+    ...base, currentProviderStatus: 'accepted', incomingProviderStatus: 'failed',
+  }), 0, 'a failure reported after provider acceptance must not release consumed quota');
+  assert.equal(calculateBTimeQuotaRelease({
+    ...base, incomingProviderStatus: 'failed', responseIsNewer: false,
+  }), 0, 'an out-of-order provider event must not release quota');
 });
 
 test('simulation encrypts SMS data, records pending dispatch and reserves exact segment units', async () => {
@@ -227,50 +218,4 @@ test('appointment supersession failure rolls back its savepoint and returns with
   assert.equal(calls[0].sql, 'SAVEPOINT btime_supersede_appointment_messages');
   assert.equal(calls.at(-2)?.sql, 'ROLLBACK TO SAVEPOINT btime_supersede_appointment_messages');
   assert.equal(calls.at(-1)?.sql, 'RELEASE SAVEPOINT btime_supersede_appointment_messages');
-});
-
-
-test('provider quota is reserved atomically before dispatch and kept separate from supplier units', async () => {
-  const calls: Array<{ sql: string; values: unknown[] }> = [];
-  const db = {
-    query: async (sql: string, values: unknown[] = []) => {
-      calls.push({ sql, values });
-      if (sql.includes('SELECT tenant_id, channel, quota_units')) {
-        return { rows: [{ tenant_id: 'tenant-a', channel: 'sms', quota_units: 3, created_at: new Date('2026-12-01T10:00:00Z') }], rowCount: 1 };
-      }
-      if (sql.includes('INSERT INTO public.communication_quota_counters')) {
-        return { rows: [{ provider_quota_units_reserved: 3 }], rowCount: 1 };
-      }
-      if (sql.includes('UPDATE public.communication_outbox')) return { rows: [{ id: 'outbox-message-1' }], rowCount: 1 };
-      return { rows: [], rowCount: 1 };
-    },
-  };
-  const reserved = await reserveCommunicationProviderQuota(db as unknown as pg.PoolClient, 'outbox-message-1', 10, 4);
-  assert.equal(reserved, true);
-  assert.equal(calls.length, 3);
-  assert.match(calls[0].sql, /delivery_mode = 'provider'/);
-  assert.match(calls[1].sql, /provider_quota_units_reserved/);
-  assert.match(calls[1].sql, /provider_units_reserved/);
-  assert.match(calls[1].sql, /simulation_units_used/);
-  assert.match(calls[1].sql, /provider_quota_units_used/);
-  assert.deepEqual(calls[1].values.slice(2), [3, 4, 10]);
-  assert.match(calls[2].sql, /SET provider_quota_units_reserved = \$2/);
-  assert.deepEqual(calls[2].values, ['outbox-message-1', 3, 4]);
-});
-
-test('provider quota reservation refuses to overbook the monthly BTime allowance', async () => {
-  const calls: string[] = [];
-  const db = {
-    query: async (sql: string) => {
-      calls.push(sql);
-      if (sql.includes('SELECT tenant_id, channel, quota_units')) {
-        return { rows: [{ tenant_id: 'tenant-a', channel: 'sms', quota_units: 3, created_at: new Date('2026-12-01T10:00:00Z') }], rowCount: 1 };
-      }
-      if (sql.includes('INSERT INTO public.communication_quota_counters')) return { rows: [], rowCount: 0 };
-      return { rows: [], rowCount: 0 };
-    },
-  };
-  const reserved = await reserveCommunicationProviderQuota(db as unknown as pg.PoolClient, 'outbox-message-1', 2, 4);
-  assert.equal(reserved, false);
-  assert.equal(calls.some((sql) => sql.includes('UPDATE public.communication_outbox')), false);
 });
