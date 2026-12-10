@@ -773,6 +773,21 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
           <button type="button" onClick={() => dlg.current?.close()} aria-label={done ? t('closeConfirmation') : t('closeOrderDialog')} className="min-h-11 min-w-11 rounded-lg border border-ink/20 p-2 text-xl focus-visible:outline-2 focus-visible:outline-offset-2">✕</button>
         </div>
 
+        {!done && !waitlistOpen && !waitlistDone && kind === 'service' && calendarEnabled && hasAppointmentHours && step !== 'site' && (
+          <nav className="customer-booking-progress mb-4" aria-label={t('bookingProgress')}>
+            <ol className="grid grid-cols-2 gap-2">
+              <li data-current={step === 'choose' ? 'true' : 'false'} data-complete={step === 'reserve' ? 'true' : 'false'} aria-current={step === 'choose' ? 'step' : undefined}>
+                <span className="customer-booking-progress-number">1</span>
+                <span>{t('bookingStepMethod')}</span>
+              </li>
+              <li data-current={step === 'reserve' ? 'true' : 'false'} aria-current={step === 'reserve' ? 'step' : undefined}>
+                <span className="customer-booking-progress-number">2</span>
+                <span>{t('bookingStepDetails')}</span>
+              </li>
+            </ol>
+          </nav>
+        )}
+
         {!done && !waitlistDone && (
           <div className="mb-4 rounded-xl bg-gray-50 p-3">
             <ul className="space-y-1.5 text-sm">
