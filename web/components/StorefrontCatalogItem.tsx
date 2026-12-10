@@ -69,33 +69,44 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
     </a>
   ) : null;
 
-  const detailAccordions = (
-    <>
-      {hasDescription && (
-        <details className="storefront-item-accordion text-sm">
-          <summary className="storefront-item-accordion-summary cursor-pointer py-1 font-semibold text-primary">
-            {t('generalDescription')}
-          </summary>
-          <p dir="auto" className="mt-1 whitespace-pre-line text-sm leading-6 text-ink/75">{descriptionText}</p>
-        </details>
-      )}
-      {hasDetails && (
-        <details className="storefront-item-accordion text-sm">
-          <summary className="storefront-item-accordion-summary cursor-pointer py-1 font-semibold text-primary">
-            {t('moreDetails')}
-          </summary>
-          <dl className="mt-1">
-            {product.details.filter((detail) => detail.label?.trim() || detail.value?.trim()).map((detail, index) => (
-              <div key={index} className="flex min-w-0 items-start gap-2 py-1.5">
-                <dt dir="auto" className="w-2/5 shrink-0 break-words text-ink/60">{detail.label}</dt>
-                <dd dir="auto" className="min-w-0 flex-1 break-words font-medium">{detail.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
-      )}
-    </>
-  );
+  const descriptionDisclosure = hasDescription ? (
+    <details className="storefront-item-accordion text-sm">
+      <summary className="storefront-item-accordion-summary cursor-pointer py-1 font-semibold text-primary">
+        {t('generalDescription')}
+      </summary>
+      <p dir="auto" className="mt-1 whitespace-pre-line text-sm leading-6 text-ink/75">{descriptionText}</p>
+    </details>
+  ) : null;
+
+  const additionalDetailsDisclosure = hasDetails ? (
+    <details className="storefront-item-accordion text-sm">
+      <summary className="storefront-item-accordion-summary cursor-pointer py-1 font-semibold text-primary">
+        {t('moreDetails')}
+      </summary>
+      <dl className="mt-1">
+        {product.details.filter((detail) => detail.label?.trim() || detail.value?.trim()).map((detail, index) => (
+          <div key={index} className="flex min-w-0 items-start gap-2 py-1.5">
+            <dt dir="auto" className="w-2/5 shrink-0 break-words text-ink/60">{detail.label}</dt>
+            <dd dir="auto" className="min-w-0 flex-1 break-words font-medium">{detail.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  ) : null;
+
+  // Keep a single compact entry point when both kinds of information exist.
+  // The two disclosures inside it remain independently expandable.
+  const detailAccordions = hasDescription && hasDetails ? (
+    <details className="storefront-item-accordion text-sm">
+      <summary className="storefront-item-accordion-summary cursor-pointer py-1 font-semibold text-primary">
+        {t('moreDetails')} / {t('generalDescription')}
+      </summary>
+      <div className="mt-1 flex min-w-0 flex-col gap-1">
+        {descriptionDisclosure}
+        {additionalDetailsDisclosure}
+      </div>
+    </details>
+  ) : descriptionDisclosure ?? additionalDetailsDisclosure;
 
   return (
     <li
@@ -121,20 +132,20 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
         {hasImage ? (
           <>
             <div className="flex min-w-0 items-center gap-2">
-              <h3 dir="auto" className="min-w-0 flex-1 break-words [writing-mode:horizontal-tb] text-[.98rem] font-semibold leading-6">{product.name}</h3>
-              {product.kind === 'service' && <span className="shrink-0 rounded-full bg-secondary/30 px-2 py-0.5 text-xs">{serviceLabel}</span>}
+              <h3 dir="auto" className="min-w-0 flex-[0_1_auto] break-words [writing-mode:horizontal-tb] text-[.98rem] font-semibold leading-6">{product.name}</h3>
+              <span dir="auto" className="storefront-card-price ms-1 shrink-0 text-base font-extrabold">{price}</span>
+              {product.kind === 'service' && <span className="min-w-0 shrink rounded-full bg-secondary/30 px-2 py-0.5 text-xs">{serviceLabel}</span>}
             </div>
-            <div className="flex min-h-11 min-w-0 items-center justify-between gap-2">
-              <span dir="auto" className="storefront-card-price text-base font-extrabold">{price}</span>
-              <div className="ms-auto flex min-h-11 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
+            <div className="flex min-h-11 min-w-0 items-center justify-end gap-2">
+              <div className="flex min-h-11 min-w-0 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
             </div>
           </>
         ) : (
           <>
           <div className="flex min-h-11 min-w-0 items-center gap-1.5">
-            <h3 dir="auto" className="min-w-0 flex-1 break-words [writing-mode:horizontal-tb] text-[.95rem] font-semibold leading-5">{product.name}</h3>
-            {product.kind === 'service' && <span className="hidden shrink-0 rounded-full bg-secondary/30 px-1.5 py-0.5 text-[.68rem] sm:inline">{serviceLabel}</span>}
-            <span dir="auto" className="storefront-card-price shrink-0 text-sm font-extrabold">{price}</span>
+            <h3 dir="auto" className="min-w-0 flex-[0_1_auto] break-words [writing-mode:horizontal-tb] text-[.95rem] font-semibold leading-5">{product.name}</h3>
+            <span dir="auto" className="storefront-card-price ms-1 shrink-0 text-sm font-extrabold">{price}</span>
+            {product.kind === 'service' && <span className="hidden min-w-0 shrink rounded-full bg-secondary/30 px-1.5 py-0.5 text-[.68rem] sm:inline">{serviceLabel}</span>}
             <div className="ms-auto flex min-h-11 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
           </div>
           {product.kind === 'service' && <span dir="auto" className="text-[.7rem] leading-4 text-ink/55 sm:hidden">{serviceLabel}</span>}
