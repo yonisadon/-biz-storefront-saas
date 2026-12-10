@@ -818,7 +818,7 @@ Queue היא רשומת תזמון ותפעול, לא הוכחת מסירה. ל�
 - **משמעות `sent`:** `provider_status='sent'` הוא דיווח ספק בלבד. הוא ממופה ל-Outbox `provider_accepted`, ואינו אומר שהלקוח קיבל את ההודעה. `sent` ב-Outbox נשאר ערך legacy בלבד לצורכי תאימות/Reconciliation; קוד חדש אינו כותב אותו. Central Queue נשאר עם סטטוסי עבודה (`pending`, `processing`, `completed`, `failed`, `blocked`, `cancelled`) ואינו משתמש ב-`sent`.
 
 ### 18.6 מה עדיין לא הושלם
-- CI של commit הקוד `d9a93a158fd9cee1f1af952737c4f05851982120` עבר בהצלחה: Backend build, Web build/lint, Business provisioning/deletion integration, CRM PostgreSQL integration, Registry migration smoke test, Tenant communication migration smoke test, Validate ו-Platform account accessibility smoke test. עדכוני התיעוד שבוצעו לאחר מכן אינם שינויי קוד.
+- CI של commit העדכונים הנוכחיים `64d3fcbdabd643d8a0684b5f3cfd1af0c3745b2e` עבר בהצלחה: Backend build, Web build/lint, Business provisioning/deletion integration, CRM PostgreSQL integration, Registry migration smoke test, Tenant communication migration smoke test, Validate ו-Platform account accessibility smoke test.
 - Full isolated Dry Run של ניקוי התקשורת מול Registry ו-Tenant DB מבודדים לא בוצע. סביבת `btime-preview-isolated` שנבדקה מכילה כרגע Postgres בלבד ולא סביבת Registry + Tenant מלאה.
 - Wake-from-sleep עם הודעה אמיתית שממתינה ב-Outbox לא בוצע.
 - אין לבצע בדיקות כתיבה עם נתוני דמה ב-Production.
@@ -833,3 +833,19 @@ Queue היא רשומת תזמון ותפעול, לא הוכחת מסירה. ל�
 - סטטוס ספק: `provider_status='sent'` נשמר כשדה ספק בלבד וממופה ל-Outbox `provider_accepted`. `sent` ב-Outbox נשאר ערך legacy בלבד לתאימות ול-Reconciliation; לא נוצרים סטטוסים חדשים כאלה. Central Queue משתמש בסטטוס `completed` לאחר שה-Worker סיים את עבודת ה-Dispatch, ולא בסטטוס מסירה.
 - תאימות קוד: `recordCommunicationProviderResponse` ממפה `accepted` ו-`sent` ל-`provider_accepted` ב-Outbox. נתיבי Reconciliation ממשיכים לזהות Outbox `sent` היסטורי כדי לא לשבור נתונים קיימים.
 - בדיקות נוספו/עודכנו: Preflight Fail Closed עם Retry מוגבל; Safety Sweep אצווה אחת; מיפוי `sent` ספקי ל-`provider_accepted` ב-Outbox.
+
+
+### 18.7 תוכנית בדיקת Wake-from-sleep מבודדת
+
+מטרת הבדיקה היא לאמת את שרשרת ההתאוששות בלי לגעת ב-Production ובלי לשלוח הודעה אמיתית:
+
+1. להקים סביבת Railway זמנית/מבודדת לענף העבודה, עם Registry DB, Tenant DB ו-API נפרדים לחלוטין מ-Production. ה-Runner יפעל באותה תצורה כמו השירות הקיים, אך עם משתני בדיקה בלבד. לא מקימים שירות קבוע נוסף.
+2. ליצור עסק בדיקה יחיד ורשומת Outbox סינתטית בסטטוס `pending_dispatch`, עם `delivery_mode='simulation'`, ללא ספק מחובר וללא פרטי לקוח אמיתיים. בכוונה לא ליצור לה Central Queue row, כדי לבדוק גם את ה-Safety Sweep שמאתר Outbox יתום.
+3. בסביבת הבדיקה בלבד לקצר את מרווחי Worker/Sweep למינימום המותר (60 שניות), ולהגדיר את מצב ה-Sweep כ-due. לאחר מכן להמתין עד שה-API נכנס למצב Sleep/Cold Start, ולוודא שמסד ה-Tenant במצב קר/ישן ככל שסביבת Railway מאפשרת.
+4. ה-Runner מבצע Preflight מול Registry. אם נמצאה עבודה לסריקה, הוא מעיר את ה-API. ה-API מבצע אצווה אחת, מעיר/מתחבר ל-Tenant DB דרך `withTenant`, ממתין למוכנות הטרנזקציה, ומעביר את ההודעה לתור המרכזי. לאחר מכן Worker מעבד אותה בסימולציה בלבד.
+5. לאמת ב-DB המבודד: Outbox עבר ל-`simulated_sent`; Central Queue עבר ל-`completed`; `provider_status` נשאר NULL; מכסת הסימולציה והסיכומים עודכנו פעם אחת בלבד; לא נוצרו רשומות כפולות ולא בוצעה בקשת רשת לספק.
+6. לבדוק גם תרחישים שליליים: אין עבודה — אין Wake ל-API; Registry לא זמין — עד שלושה ניסיונות Preflight ואז דחייה למחזור הבא; Tenant DB לא מוכן — חיבור/אתחול טרנזקציה מנסה שוב; כשל תשתיתי בעיבוד — ניסיון נוסף אחד בלבד לפי מדיניות ה-Worker.
+7. כדי לא להסתמך על מזל בתזמון Cold Start, להריץ בנוסף בדיקת Fault Injection מבודדת שמחזירה שגיאת DB זמנית בתחילת החיבור ורק לאחר מכן מאפשרת חיבור. כך מוכיחים שה-Retry פועל גם אם Railway מתעורר מהר מדי בבדיקה החיה.
+8. לשמור לוגים ו-SQL assertions כראיות, למחוק את סביבת הבדיקה לאחר השלמת הבדיקה, ולא להעתיק נתוני לקוחות או סודות מ-Production.
+
+הערה: אם Railway אינו מאפשר להכניס את מסד הנתונים למצב Sleep באופן יזום, בדיקת Cold Start חיה תכסה את ה-API ואת התעוררות ה-DB הטבעית; את תרחיש ה-DB המתעכב נוכיח ב-Fault Injection. אין להציג את בדיקת ה-Fault Injection לבדה כהוכחה להתנהגות Sleep אמיתית של Railway.
