@@ -22,6 +22,6 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
 
   // Do not contact the backend on entry. The dashboard fetches business data
   // only after the seller opens a management tab or the navigation menu.
-  const publicBaseUrl = (process.env.PUBLIC_BASE_URL || 'https://biz-storefront-saas.vercel.app').replace(/\\/+$/, '');
+  const publicBaseUrl = (process.env.PUBLIC_BASE_URL || 'https://biz-storefront-saas.vercel.app').replace(/\/+$/, '');
   return <Dashboard token={token} publicBaseUrl={publicBaseUrl} />;
 }
