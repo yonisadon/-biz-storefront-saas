@@ -15,10 +15,11 @@ import ProductsPanel from './ProductsPanel';
 import WaitlistPanel from './WaitlistPanel';
 import GoogleCalendarPanel from './GoogleCalendarPanel';
 import PushSettingsPanel from './PushSettingsPanel';
+import CommunicationSettingsPanel from './CommunicationSettingsPanel';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 import type { PlatformMessageKey } from '@/lib/platformI18n';
 
-type Tab = 'home' | 'leads' | 'calendar' | 'waitlist' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push';
+type Tab = 'home' | 'leads' | 'calendar' | 'waitlist' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push' | 'communications';
 
 // Keep the Google Calendar connection UI hidden until the feature is explicitly enabled.
 // This only controls the seller-facing panel; calendar booking and backend sync code remain untouched.
@@ -35,7 +36,7 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, tim
 }
 
 const TABS: [Tab, PlatformMessageKey][] = [
-  ['home', 'tabHome'], ['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
+  ['home', 'tabHome'], ['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'], ['communications', 'tabCommunications'],
 ];
 
 export default function Dashboard({ token, publicBaseUrl }: {
@@ -482,6 +483,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           {tab === 'design' && biz && <DesignPanel token={token} biz={biz} onSaved={setBiz} />}
           {tab === 'legal' && biz && <LegalPanel token={token} biz={biz} onSaved={setBiz} />}
           {tab === 'push' && <PushSettingsPanel token={token} />}
+          {tab === 'communications' && <CommunicationSettingsPanel token={token} />}
         </div>
       </div>
     </div>
