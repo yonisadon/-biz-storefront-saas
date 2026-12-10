@@ -751,7 +751,7 @@ Queue היא רשומת תזמון ותפעול, לא הוכחת מסירה. ל�
 
 ### 17.9 בחירה נקודתית של העסק אם לשלוח הודעה
 
-**המצב בקוד בענף העבודה: מומש; ממתין לאימות CI ובדיקות אינטגרציה.**
+**המצב בקוד בענף העבודה: מומש; בדיקות CI ובדיקות האינטגרציה הרלוונטיות עברו בהצלחה. לא נפרס ל-Production.**
 
 **ההתנהגות שמומשה בקוד:**
 - בקביעה ידנית ביומן מוצגת תיבת סימון "שלח הודעה ללקוח", מסומנת כברירת מחדל.
@@ -768,7 +768,7 @@ Queue היא רשומת תזמון ותפעול, לא הוכחת מסירה. ל�
 - `backend/src/routes/appointments.ts` — קבלת הבחירה בקביעה ידנית, PATCH (עדכון/ביטול) ו-DELETE (מחיקת תור).
 - `backend/src/routes/waitlist.ts` — קבלת הבחירה בדחייה ובשיבוץ.
 
-**בדיקות שנוספו:** נוספו בדיקות אינטגרציה ליצירת תור ידני, עדכון, ביטול, מחיקת תור, שיבוץ מרשימת המתנה ודחיית בקשת המתנה עם `notify_customer=false`. הבדיקות מאמתות שהפעולה העסקית ממשיכה ושלא נוצרת רשומת Outbox; בביטול/מחיקה הן בודקות גם את מפתח ה-Idempotency כדי לא להסתמך על Foreign Key שעלול להתאפס לאחר מחיקה. בדיקות CI ובניית Web לאחר השינויים עדיין בתהליך.
+**בדיקות שנוספו:** נוספו בדיקות אינטגרציה ליצירת תור ידני, עדכון, ביטול, מחיקת תור, שיבוץ מרשימת המתנה ודחיית בקשת המתנה עם `notify_customer=false`. הבדיקות מאמתות שהפעולה העסקית ממשיכה ושלא נוצרת רשומת Outbox; בביטול/מחיקה הן בודקות גם את מפתח ה-Idempotency כדי לא להסתמך על Foreign Key שעלול להתאפס לאחר מחיקה. בדיקות CI של ה-commit הכולל את השינויים עברו בהצלחה: Backend build, Web build/lint, Business provisioning/deletion integration, CRM PostgreSQL integration, Registry migration smoke test, Tenant communication migration smoke test, Validate ו-Platform account accessibility smoke test.
 
 **גבולות אימות:** גם לאחר שה-CI יעבור, המימוש יהיה מאומת ברמת בדיקות הקוד בלבד ולא ב-Production. אין בכך אישור לחיבור ספק או לשליחה חיצונית.
 
@@ -813,7 +813,7 @@ Queue היא רשומת תזמון ותפעול, לא הוכחת מסירה. ל�
 5. **ספק SMS:** לא מחובר; אין שליחה חיצונית, חיוב ספק או אישור מסירה אמיתי. `simulated_sent` הוא סימולציה בלבד.
 
 ### 18.5 מה עדיין לא הושלם
-- CI של ה-commit העדכני צריך להסתיים בהצלחה, כולל Backend build, Web build/lint, Business lifecycle integration, Registry migration smoke test ו-Tenant communication migration smoke test.
+- CI של commit הקוד `d9a93a158fd9cee1f1af952737c4f05851982120` עבר בהצלחה: Backend build, Web build/lint, Business provisioning/deletion integration, CRM PostgreSQL integration, Registry migration smoke test, Tenant communication migration smoke test, Validate ו-Platform account accessibility smoke test. עדכוני התיעוד שבוצעו לאחר מכן אינם שינויי קוד.
 - Full isolated Dry Run של ניקוי התקשורת מול Registry ו-Tenant DB מבודדים לא בוצע. סביבת `btime-preview-isolated` שנבדקה מכילה כרגע Postgres בלבד ולא סביבת Registry + Tenant מלאה.
 - Wake-from-sleep עם הודעה אמיתית שממתינה ב-Outbox לא בוצע.
 - אין לבצע בדיקות כתיבה עם נתוני דמה ב-Production.
