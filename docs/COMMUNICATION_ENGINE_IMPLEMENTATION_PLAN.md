@@ -160,6 +160,8 @@ Your [service] at [business] is booked for [date] [time]. Details/manage: [perso
 Вы записаны в [business] на [service]: [date] [time]. Подробнее и управление: [personal link]
 ```
 
+הערת תאימות: קיימת גם תבנית `appointment_updated` כללית בקוד, אך המסלול העסקי הנוכחי מפיק `appointment_updated_by_business`; הוא משתמש ב-`appointment_updated` כמפתח ההעדפה של העסק. שינוי לקוח דרך קישור הניהול אינו מפיק הודעת עדכון.
+
 ### תזכורת — `appointment_reminder` (מוגדרת אך אינה פעילה)
 
 עברית:
