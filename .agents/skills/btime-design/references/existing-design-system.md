@@ -21,9 +21,9 @@ This document records the design system observed in the repository. Always verif
 
 - Hero gallery: `slider` or `thumbnails`.
 - Product layout and service layout are saved independently.
-- Supported current layout values in the backend schema: `cards`, `gallery`, `list`, `grid`, `carousel`, `luxury_catalog`.
-- The seller-facing picker currently exposes `cards`, `gallery`, `list`, `carousel`, and `luxury_catalog`; it does not expose `grid`.
-- Legacy `grid` settings are mapped to `cards` in the public storefront page. Do not present `grid` as a live selectable choice unless the product owner explicitly changes that decision.
+- The seller-facing picker exposes exactly four product/service layouts: `cards`, `list`, `carousel`, and `luxury_catalog` (verify against `StorefrontDesignPicker.tsx`).
+- Hero gallery mode is a separate setting with `slider` and `thumbnails`; it is not a product/service layout.
+- Legacy values such as `grid` or `gallery` must be handled by the current normalization path; do not add them to the seller-facing picker. Verify the exact fallback behavior in the current public route before changing it.
 - Item layouts must be checked both with images and without images, and with products, services, or mixed catalogs.
 
 ## Key source files
