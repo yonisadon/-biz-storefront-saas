@@ -22,7 +22,7 @@ export default function ForgotPasswordForm() {
   }
   return <main dir={language === "he" ? "rtl" : "ltr"} className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10 text-slate-900">
     <section className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-7 shadow-sm">
-      <div className="flex items-center justify-between"><p className="text-sm font-semibold text-blue-700">BTime</p><PlatformLanguageSwitcher /></div>
+      <div className="flex items-center justify-between"><p className="text-sm font-semibold text-[#17365d]">BTime</p><PlatformLanguageSwitcher /></div>
       <h1 className="mt-4 text-2xl font-bold">{t('forgotTitle')}</h1>
       <p className="mt-2 text-sm leading-6 text-slate-600">{t('forgotIntro')}</p>
       <form onSubmit={submit} onInvalid={(event) => { const field = event.target as HTMLInputElement; if (!field || typeof field.setCustomValidity !== 'function') return; const v = field.validity; const msg = v.valueMissing ? t('requiredField') : field.type === 'email' && v.typeMismatch ? t('invalidEmail') : t('invalidField'); if (msg) field.setCustomValidity(msg); }} onInput={(event) => { const field = event.target as HTMLInputElement; if (field && typeof field.setCustomValidity === 'function') field.setCustomValidity(''); }} className="mt-6 space-y-4">

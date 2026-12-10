@@ -13,8 +13,11 @@ const token = 'test-communication-recovery-token-32-bytes';
 const config: CommunicationRunnerConfig = {
   apiUrl: 'https://btime-api.example',
   token,
-  workerIntervalMs: 120_000,
+  registryDatabaseUrl: 'postgres://registry.example/registry',
+  databaseSsl: false,
+  workerIntervalMs: 600_000,
   relayWakeupIntervalMs: 1_800_000,
+  relaySweepIntervalMs: 72_000_000,
   requestTimeoutMs: 10_000,
 };
 
@@ -26,6 +29,7 @@ test('internal worker route authenticates and invokes the existing worker', asyn
     token,
     runWorker: async () => { workerCalls++; return { claimed: 2, simulated: 2 }; },
     runRelayWakeups: async () => { relayCalls++; return { claimed: 0 }; },
+    runRelaySweep: async () => ({ tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: false, hasMore: false }),
   }), { prefix: '/internal/communication' });
 
   const response = await app.inject({
@@ -50,6 +54,7 @@ test('internal relay route invokes only targeted Relay Wakeups', async () => {
     token,
     runWorker: async () => { workerCalls++; return {}; },
     runRelayWakeups: async () => { relayCalls++; return { claimed: 1, tenantsRelayed: 1 }; },
+    runRelaySweep: async () => ({ tenantsChecked: 1, messagesRelayed: 0, failures: 0, skipped: false, hasMore: false }),
   }), { prefix: '/internal/communication' });
 
   const response = await app.inject({
@@ -73,6 +78,7 @@ test('internal recovery routes hide themselves when authorization is missing or 
     token,
     runWorker: async () => { calls++; return {}; },
     runRelayWakeups: async () => { calls++; return {}; },
+    runRelaySweep: async () => { calls++; return {}; },
   }), { prefix: '/internal/communication' });
 
   const missing = await app.inject({ method: 'POST', url: '/internal/communication/worker' });
@@ -93,6 +99,7 @@ test('internal recovery route returns a retryable failure when task execution th
     token,
     runWorker: async () => { throw Object.assign(new Error('database detail must not leak'), { code: 'ECONNRESET' }); },
     runRelayWakeups: async () => ({}),
+    runRelaySweep: async () => ({}),
   }), { prefix: '/internal/communication' });
 
   const response = await app.inject({
@@ -147,7 +154,7 @@ test('runner retries a cold-start gateway failure and succeeds on the next reque
   assert.deepEqual(slept, [1_000]);
 });
 
-test('runner configures the two independent intervals without an immediate wakeup', async () => {
+test('runner configures the independent worker, targeted relay and safety sweep intervals without an immediate wakeup', async () => {
   const scheduled: Array<{ callback: () => void; interval: number }> = [];
   const cleared: unknown[] = [];
   const calls: string[] = [];
@@ -158,6 +165,7 @@ test('runner configures the two independent intervals without an immediate wakeu
     },
     sleep: async () => {},
     logger: { info: () => {}, warn: () => {}, error: () => {} },
+    hasDueWork: async () => true,
     setIntervalFn: ((callback: () => void, interval: number) => {
       scheduled.push({ callback, interval });
       return { interval } as unknown as NodeJS.Timeout;
@@ -165,14 +173,47 @@ test('runner configures the two independent intervals without an immediate wakeu
     clearIntervalFn: ((timer: NodeJS.Timeout) => { cleared.push(timer); }) as typeof clearInterval,
   });
 
-  assert.deepEqual(scheduled.map((entry) => entry.interval), [120_000, 1_800_000]);
+  assert.deepEqual(scheduled.map((entry) => entry.interval), [600_000, 1_800_000, 72_000_000]);
   assert.equal(calls.length, 0, 'the runner must wait for the first interval before waking the API');
   scheduled[0].callback();
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(calls.length, 1, 'the worker interval callback must send an API request');
   assert.equal(calls[0], 'https://btime-api.example/internal/communication/worker');
   runner.stop();
-  assert.equal(cleared.length, 2);
+  assert.equal(cleared.length, 3);
+});
+
+test('scheduled safety sweep processes exactly one tenant batch per invocation', async () => {
+  const scheduled: Array<{ callback: () => void; interval: number }> = [];
+  const urls: string[] = [];
+  let batch = 0;
+  const runner = startCommunicationRunner(config, {
+    fetcher: async (input) => {
+      urls.push(String(input));
+      batch++;
+      const hasMore = batch === 1;
+      return new Response(JSON.stringify({
+        ok: true,
+        task: 'relay-sweep',
+        result: { tenantsChecked: 50, messagesRelayed: 0, failures: 0, skipped: false, hasMore },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+    sleep: async () => {},
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    hasDueWork: async () => true,
+    setIntervalFn: ((callback: () => void, interval: number) => {
+      scheduled.push({ callback, interval });
+      return { interval } as unknown as NodeJS.Timeout;
+    }) as typeof setInterval,
+    clearIntervalFn: (() => {}) as typeof clearInterval,
+  });
+
+  scheduled[2].callback();
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(batch, 1, 'hasMore must defer the remaining tenants to the next 20-hour scheduled run');
+  assert.deepEqual(urls, ['https://btime-api.example/internal/communication/relay-sweep']);
+  runner.stop();
 });
 
 test('runner retries transient gateway failures for up to five HTTP attempts', async () => {
@@ -191,18 +232,20 @@ test('runner retries transient gateway failures for up to five HTTP attempts', a
   assert.deepEqual(slept, [1_000, 3_000, 7_000, 15_000]);
 });
 
-test('runner config defaults to 2-minute Worker and 30-minute Relay and supports temporary overrides', () => {
+test('runner config defaults to 10-minute Worker and 30-minute Relay and supports temporary overrides', () => {
   const defaults = parseCommunicationRunnerConfig({
     COMMUNICATION_API_URL: 'https://btime-api.example/',
     COMMUNICATION_RECOVERY_TOKEN: token,
+    APP_DATABASE_URL: 'postgres://registry.example/registry',
   });
   assert.equal(defaults.apiUrl, 'https://btime-api.example');
-  assert.equal(defaults.workerIntervalMs, 120_000);
+  assert.equal(defaults.workerIntervalMs, 600_000);
   assert.equal(defaults.relayWakeupIntervalMs, 1_800_000);
 
   const testIntervals = parseCommunicationRunnerConfig({
     COMMUNICATION_API_URL: 'https://btime-api.example',
     COMMUNICATION_RECOVERY_TOKEN: token,
+    APP_DATABASE_URL: 'postgres://registry.example/registry',
     COMMUNICATION_WORKER_INTERVAL_MS: '900000',
     COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS: '300000',
   });
@@ -211,6 +254,7 @@ test('runner config defaults to 2-minute Worker and 30-minute Relay and supports
   assert.throws(() => parseCommunicationRunnerConfig({
     COMMUNICATION_API_URL: 'http://btime-api.example',
     COMMUNICATION_RECOVERY_TOKEN: token,
+    APP_DATABASE_URL: 'postgres://registry.example/registry',
   }));
 });
 
@@ -221,6 +265,7 @@ test('runner coalesces overlapping triggers for the same task', async () => {
     fetcher: async () => pendingResponse,
     sleep: async () => {},
     logger: { info: () => {}, warn: () => {}, error: () => {} },
+    hasDueWork: async () => true,
     setIntervalFn: (() => ({}) as unknown as NodeJS.Timeout) as typeof setInterval,
     clearIntervalFn: (() => {}) as typeof clearInterval,
   });

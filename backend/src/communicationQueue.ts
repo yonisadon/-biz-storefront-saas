@@ -4,8 +4,10 @@ import { randomUUID } from 'node:crypto';
 const RELAY_LOCK_NAMESPACE = 74123;
 const RELAY_LOCK_KEY = 93004;
 const TENANTS_PER_TICK = 50;
+const RELAY_SWEEP_TENANT_CONCURRENCY = 10;
 const MESSAGES_PER_TENANT_PER_TICK = 25;
 const RELAY_WAKEUP_BATCH_SIZE = 50;
+const RELAY_WAKEUP_CONCURRENCY = 10;
 const RELAY_WAKEUP_LEASE_SECONDS = 180;
 const RELAY_WAKEUP_WORKER_ID = 'btime-relay-wakeup-' + process.pid + '-' + randomUUID();
 
@@ -13,6 +15,9 @@ type PendingCommunication = {
   id: string;
   channel: 'sms' | 'whatsapp';
   event_type: string;
+  delivery_mode: 'preview' | 'simulation' | 'provider';
+  quota_units: number;
+  created_at: Date;
 };
 
 type RelayInsert = (tenantId: string, message: PendingCommunication) => Promise<void>;
@@ -32,7 +37,7 @@ export async function relayPendingCommunicationRows(
   limit = MESSAGES_PER_TENANT_PER_TICK,
 ): Promise<number> {
   const pending = await db.query(
-    `SELECT id, channel, event_type
+    `SELECT id, channel, event_type, delivery_mode, quota_units, created_at
        FROM public.communication_outbox
       WHERE status = 'pending_dispatch'
         AND dispatch_enqueued_at IS NULL
@@ -51,7 +56,7 @@ export async function relayPendingCommunicationRows(
   const ids = rows.map((row) => row.id);
   await db.query(
     `UPDATE public.communication_outbox
-        SET dispatch_enqueued_at = now(), updated_at = now()
+        SET status = 'queued', dispatch_enqueued_at = now(), updated_at = now()
       WHERE id = ANY($1::uuid[])
         AND status = 'pending_dispatch'
         AND dispatch_enqueued_at IS NULL`,
@@ -69,11 +74,12 @@ export async function relayTenantCommunicationOutbox(
     db,
     tenantId,
     async (businessId, message) => {
-      await queryRegistryWithRetry(
+      const inserted = await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
-           (tenant_id, communication_id, channel, event_type, priority)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (tenant_id, communication_id) DO NOTHING`,
+           (tenant_id, communication_id, channel, event_type, priority, delivery_mode, quota_units)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (tenant_id, communication_id) DO NOTHING
+         RETURNING id, updated_at, status`,
         [
           businessId,
           message.id,
@@ -82,8 +88,49 @@ export async function relayTenantCommunicationOutbox(
           message.event_type === 'appointment_cancelled' ? 20
             : message.event_type === 'appointment_updated' || message.event_type === 'appointment_updated_by_business' ? 10
               : message.event_type === 'appointment_confirmation' ? 5 : 1,
+          message.delivery_mode,
+          message.quota_units,
         ],
       );
+      const existing = inserted.rows[0] ?? (await queryRegistryWithRetry(
+        `SELECT id, updated_at, status
+           FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1 AND communication_id = $2`,
+        [businessId, message.id],
+      )).rows[0];
+      if (!existing) throw new Error('communication_central_queue_row_missing_after_relay');
+      if (!['pending', 'processing'].includes(existing.status)) {
+        // A terminal central row must be reconciled against the Tenant Outbox
+        // before any retry. Relay is not an automatic retry mechanism.
+        throw new Error('communication_central_queue_terminal_before_relay');
+      }
+      const periodStart = new Date(message.created_at).toISOString().slice(0, 7) + '-01';
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId: businessId,
+        eventKey: 'communication:' + message.id + ':created',
+        periodStart,
+        channel: message.channel,
+        eventType: 'created',
+      });
+      if (existing.status === 'pending') {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId: businessId,
+          eventKey: 'dispatch:' + existing.id + ':pending:' + new Date(existing.updated_at).getTime(),
+          periodStart,
+          channel: message.channel,
+          eventType: 'queue_pending',
+        });
+      }
+      if (message.delivery_mode === 'simulation') {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId: businessId,
+          eventKey: 'dispatch:' + existing.id + ':simulation-quota:' + new Date(existing.updated_at).getTime(),
+          periodStart,
+          channel: message.channel,
+          eventType: 'simulation_quota_consumed',
+          units: message.quota_units,
+        });
+      }
     },
     limit,
   ));
@@ -182,10 +229,15 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
       claimed: wakeups.length, tenantsRelayed: 0, messagesRelayed: 0, failures: 0, skipped: false,
     };
 
-    await Promise.all(wakeups.map(async (wakeup) => {
+    const processWakeup = async (wakeup: CommunicationRelayWakeup) => {
       const tenantId = String(wakeup.tenant_id);
       const generation = String(wakeup.generation);
       try {
+        // Repair recent terminal Outbox/queue mismatches before Relay. This
+        // prevents a stale failed central row from being reset by ordinary Relay.
+        const reconciliationSince = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        await reconcileTenantOutboxFromRegistryQueue(tenantId, reconciliationSince);
+        await reconcileRegistryQueueFromTenantOutbox(tenantId, reconciliationSince);
         const relayed = await relayTenantCommunicationOutbox(tenantId, 100);
         result.tenantsRelayed++;
         result.messagesRelayed += relayed;
@@ -242,7 +294,13 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
         });
         console.warn('Targeted communication relay failed for tenant ' + tenantId + ':', error instanceof Error ? error.message : 'unknown error');
       }
-    }));
+    };
+    // Bound simultaneous tenant DB wakeups; the pool cache allows up to two
+    // connections per tenant, so processing all 50 at once could spike to 50 DBs.
+    for (let offset = 0; offset < wakeups.length; offset += RELAY_WAKEUP_CONCURRENCY) {
+      const batch = wakeups.slice(offset, offset + RELAY_WAKEUP_CONCURRENCY);
+      await Promise.all(batch.map(processWakeup));
+    }
 
     if (wakeups.length) {
       console.info('Communication targeted relay claimed ' + result.claimed +
@@ -263,6 +321,12 @@ export type CommunicationDispatchJob = {
   event_type: string;
   priority: number;
   attempt_count: number;
+  created_at: Date;
+  updated_at: Date;
+  previous_status: 'pending' | 'processing';
+  released_simulation_units?: number;
+  released_provider_quota_units?: number;
+  released_provider_units?: number;
 };
 
 /**
@@ -306,7 +370,7 @@ export async function claimCommunicationDispatchJobsWithClient(
             )
        ),
        picked AS (
-         SELECT q.id, q.tenant_id,
+         SELECT q.id, q.tenant_id, q.status AS previous_status,
                 CASE WHEN $2::uuid IS NULL OR q.tenant_id > $2::uuid THEN 0 ELSE 1 END AS wrap_order
            FROM public.platform_communication_dispatch_queue q
            JOIN ranked r ON r.id = q.id
@@ -325,7 +389,7 @@ export async function claimCommunicationDispatchJobsWithClient(
            FROM picked p
           WHERE q.id = p.id
           RETURNING q.id, q.tenant_id, q.communication_id, q.channel,
-                    q.event_type, q.priority, q.attempt_count
+                    q.event_type, q.priority, q.attempt_count, q.created_at, q.updated_at, p.previous_status
        ),
        cursor_update AS (
          UPDATE public.platform_communication_relay_state
@@ -365,6 +429,39 @@ export async function claimCommunicationDispatchJobs(
   } finally {
     client.release();
   }
+}
+
+export async function cancelClaimedCommunicationDispatchJob(
+  jobId: string,
+  workerId: string,
+): Promise<boolean> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const result = await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET status = 'cancelled', locked_until = NULL, locked_by = NULL,
+            last_error_code = 'tenant_outbox_message_cancelled', updated_at = now()
+      WHERE id = $1 AND status = 'processing' AND locked_by = $2
+      RETURNING id`,
+    [jobId, workerId],
+  );
+  return result.rowCount === 1;
+}
+
+export async function blockCommunicationDispatchJob(
+  jobId: string,
+  workerId: string,
+  errorCode: string,
+): Promise<boolean> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const result = await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET status = 'blocked', locked_until = NULL, locked_by = NULL,
+            last_error_code = $3, updated_at = now()
+      WHERE id = $1 AND status = 'processing' AND locked_by = $2
+      RETURNING id`,
+    [jobId, workerId, errorCode.slice(0, 128)],
+  );
+  return result.rowCount === 1;
 }
 
 export async function completeCommunicationDispatchJob(
@@ -420,12 +517,497 @@ export async function failCommunicationDispatchJob(
   return result.rowCount === 1;
 }
 
+export type PlatformCommunicationSummaryEventType =
+  | 'created' | 'simulated' | 'provider_accepted' | 'delivered'
+  | 'failed' | 'provider_failed' | 'provider_unknown' | 'provider_unknown_resolved' | 'blocked' | 'cancelled' | 'retry'
+  | 'quota_reserved' | 'quota_released'
+  | 'provider_reserved' | 'provider_released' | 'provider_billed'
+  | 'queue_pending' | 'queue_processing' | 'queue_completed'
+  | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_cancelled_pending' | 'queue_requeued' | 'queue_retry_pending'
+  | 'simulation_quota_consumed' | 'simulation_quota_released';
+
+export type PlatformCommunicationSummaryEventInput = {
+  tenantId: string;
+  eventKey: string;
+  periodStart: string;
+  channel: 'sms' | 'whatsapp';
+  eventType: PlatformCommunicationSummaryEventType;
+  units?: number;
+  attemptCount?: number;
+  errorCode?: string | null;
+};
+
+export async function recordPlatformCommunicationSummaryEventWithClient(
+  client: pg.PoolClient,
+  input: PlatformCommunicationSummaryEventInput,
+): Promise<boolean> {
+  if (!input.eventKey.trim() || input.eventKey.length > 256) throw new Error('communication_summary_event_key_invalid');
+  const countEvents = new Set<PlatformCommunicationSummaryEventType>([
+    'created', 'simulated', 'delivered', 'failed', 'provider_failed', 'provider_unknown', 'provider_unknown_resolved', 'blocked', 'cancelled',
+    'retry', 'queue_pending', 'queue_processing', 'queue_completed', 'queue_failed',
+    'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending', 'queue_requeued', 'queue_retry_pending',
+  ]);
+  const units = input.units ?? (countEvents.has(input.eventType) ? 1 : 0);
+  if (!Number.isInteger(units) || units < 0) throw new Error('communication_summary_event_units_invalid');
+
+  try {
+    await client.query('BEGIN');
+    const inserted = await client.query(
+      `INSERT INTO public.platform_communication_summary_events
+         (tenant_id, event_key, period_start, channel, event_type, units, attempt_count, error_code)
+       VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)
+       ON CONFLICT (tenant_id, event_key) DO NOTHING
+       RETURNING event_key`,
+      [input.tenantId, input.eventKey, input.periodStart, input.channel, input.eventType, units,
+        Math.max(0, Math.trunc(input.attemptCount ?? 0)), input.errorCode?.slice(0, 128) ?? null],
+    );
+    if (!inserted.rowCount) {
+      await client.query('COMMIT');
+      return false;
+    }
+
+    await client.query(
+      `INSERT INTO public.platform_communication_monthly_summaries
+         (tenant_id, period_start, channel)
+       VALUES ($1, $2::date, $3)
+       ON CONFLICT (tenant_id, period_start, channel) DO NOTHING`,
+      [input.tenantId, input.periodStart, input.channel],
+    );
+
+    const deltas: Record<PlatformCommunicationSummaryEventType, {
+      counter: string;
+      unitsCounter?: string;
+      direction?: 1 | -1;
+      secondaryCounter?: string;
+      secondaryDirection?: 1 | -1;
+    }> = {
+      created: { counter: 'created_count' },
+      simulated: { counter: 'simulated_count' },
+      provider_accepted: { counter: 'provider_accepted_count', unitsCounter: 'provider_quota_units_consumed' },
+      delivered: { counter: 'delivered_count' },
+      failed: { counter: 'failed_count' },
+      provider_failed: { counter: 'provider_failed_count' },
+      provider_unknown: { counter: 'unknown_count' },
+      provider_unknown_resolved: { counter: 'unknown_count', direction: -1 },
+      blocked: { counter: 'blocked_count' },
+      cancelled: { counter: 'cancelled_count' },
+      retry: { counter: 'retry_attempt_count' },
+      quota_reserved: { counter: 'provider_quota_units_reserved' },
+      quota_released: { counter: 'provider_quota_units_reserved', direction: -1 },
+      provider_reserved: { counter: 'provider_units_reserved' },
+      provider_released: { counter: 'provider_units_reserved', direction: -1 },
+      provider_billed: { counter: 'provider_units_billed' },
+      queue_pending: { counter: 'queue_pending_count' },
+      queue_processing: { counter: 'queue_processing_count', secondaryCounter: 'queue_pending_count', secondaryDirection: -1 },
+      queue_completed: { counter: 'queue_completed_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
+      queue_failed: { counter: 'queue_failed_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
+      queue_blocked: { counter: 'blocked_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
+      queue_cancelled: { counter: 'cancelled_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
+      queue_cancelled_pending: { counter: 'cancelled_count', secondaryCounter: 'queue_pending_count', secondaryDirection: -1 },
+      queue_requeued: { counter: 'queue_failed_count', direction: -1 },
+      queue_retry_pending: { counter: 'queue_pending_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
+      simulation_quota_consumed: { counter: 'quota_units_consumed' },
+      simulation_quota_released: { counter: 'quota_units_consumed', direction: -1 },
+    };
+    const delta = deltas[input.eventType];
+    const direction = delta.direction ?? 1;
+    const counterDelta = delta.unitsCounter ? 1 : units;
+    const unitDelta = delta.unitsCounter ? units : 0;
+    await client.query(
+      `UPDATE public.platform_communication_monthly_summaries
+          SET ${delta.counter} = GREATEST(0, ${delta.counter} + $4),
+              updated_at = now()
+        WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
+      [input.tenantId, input.periodStart, input.channel, direction * counterDelta],
+    );
+    if (delta.unitsCounter && unitDelta > 0) {
+      await client.query(
+        `UPDATE public.platform_communication_monthly_summaries
+            SET ${delta.unitsCounter} = GREATEST(0, ${delta.unitsCounter} + $4),
+                updated_at = now()
+          WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
+        [input.tenantId, input.periodStart, input.channel, unitDelta],
+      );
+    }
+    if (delta.secondaryCounter) {
+      await client.query(
+        `UPDATE public.platform_communication_monthly_summaries
+            SET ${delta.secondaryCounter} = GREATEST(0, ${delta.secondaryCounter} + $4),
+                updated_at = now()
+          WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
+        [input.tenantId, input.periodStart, input.channel, (delta.secondaryDirection ?? 1) * units],
+      );
+    }
+    if (input.eventType === 'queue_failed' || input.eventType === 'provider_failed') {
+      await client.query(
+        `UPDATE public.platform_communication_monthly_summaries
+            SET max_failed_attempts = GREATEST(max_failed_attempts, $4),
+                failed_error_codes = CASE
+                  WHEN $5::text IS NULL OR $5 = ANY(failed_error_codes) THEN failed_error_codes
+                  ELSE array_append(failed_error_codes, $5::text)
+                END,
+                updated_at = now()
+          WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
+        [input.tenantId, input.periodStart, input.channel,
+          Math.max(0, Math.trunc(input.attemptCount ?? 0)), input.errorCode?.slice(0, 128) ?? null],
+      );
+    }
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  }
+}
+
+export async function recordPlatformCommunicationSummaryEvent(
+  input: PlatformCommunicationSummaryEventInput,
+): Promise<boolean> {
+  const { connectRegistryReadyWithRetry } = await import('./db');
+  const client = await connectRegistryReadyWithRetry();
+  try {
+    return await recordPlatformCommunicationSummaryEventWithClient(client, input);
+  } finally {
+    client.release();
+  }
+}
+
+async function recordCommunicationJobSummaryBestEffort(
+  job: CommunicationDispatchJob,
+  eventType: PlatformCommunicationSummaryEventType,
+  eventSuffix: string,
+  units = 1,
+  failureDetails?: { attemptCount?: number; errorCode?: string },
+): Promise<void> {
+  try {
+    const { withTenant } = await import('./db');
+    const periodStart = await withTenant(job.tenant_id, async (db) => {
+      const row = (await db.query(
+        `SELECT date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start
+           FROM public.communication_outbox WHERE id = $1`,
+        [job.communication_id],
+      )).rows[0] as { period_start: Date } | undefined;
+      return row?.period_start ? new Date(row.period_start).toISOString().slice(0, 10) : null;
+    }) ?? (job.created_at ? new Date(job.created_at).toISOString().slice(0, 7) + '-01' : null);
+    if (!periodStart) return;
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: job.tenant_id,
+      eventKey: 'dispatch:' + job.id + ':attempt:' + job.attempt_count + ':lease:' + new Date(job.updated_at).getTime() + ':' + eventSuffix,
+      periodStart,
+      channel: job.channel,
+      eventType,
+      units,
+      attemptCount: failureDetails?.attemptCount,
+      errorCode: failureDetails?.errorCode,
+    });
+  } catch (error) {
+    console.warn('Communication monthly summary update failed; lifecycle processing remains authoritative.', {
+      communicationId: job.communication_id,
+      eventType,
+      error: error instanceof Error ? error.message : 'unknown error',
+    });
+  }
+}
+
 export type CommunicationRelayResult = {
   tenantsChecked: number;
   messagesRelayed: number;
   failures: number;
   skipped: boolean;
+  hasMore: boolean;
+  sweepComplete?: boolean;
 };
+
+async function reconcileTenantOutboxFromRegistryQueue(
+  tenantId: string,
+  since: Date | null,
+): Promise<number> {
+  const { queryRegistryWithRetry, withTenant } = await import('./db');
+  const terminalQueueRows = await queryRegistryWithRetry(
+    `SELECT communication_id, status, last_error_code, delivery_mode
+       FROM public.platform_communication_dispatch_queue
+      WHERE tenant_id = $1
+        AND status IN ('completed', 'failed', 'blocked', 'cancelled')
+        AND ($2::timestamptz IS NULL OR updated_at >= $2::timestamptz)
+      ORDER BY updated_at, communication_id`,
+    [tenantId, since],
+  );
+  if (!terminalQueueRows.rowCount) return 0;
+
+  const rows = terminalQueueRows.rows as Array<{
+    communication_id: string;
+    status: 'completed' | 'failed' | 'blocked' | 'cancelled';
+    last_error_code: string | null;
+    delivery_mode: 'simulation' | 'provider';
+  }>;
+
+  return withTenant(tenantId, async (db) => {
+    const result = await db.query(
+      `WITH queue_state AS (
+         SELECT *
+           FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[])
+             AS q(communication_id, queue_status, last_error_code, delivery_mode)
+       ), pending AS (
+         SELECT o.id, o.channel, o.created_at, o.simulation_units_consumed,
+                o.provider_quota_units_reserved, o.provider_units_reserved,
+                q.queue_status, q.last_error_code
+           FROM public.communication_outbox o
+           JOIN queue_state q ON q.communication_id = o.id
+          WHERE o.status IN ('pending_dispatch', 'queued', 'processing')
+            AND (q.queue_status <> 'completed' OR o.delivery_mode = 'simulation')
+          FOR UPDATE OF o
+       ), changed AS (
+         UPDATE public.communication_outbox o
+            SET status = CASE WHEN p.queue_status = 'completed'
+                              THEN 'simulated_sent' ELSE p.queue_status END,
+                simulation_units_consumed = CASE
+                  WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
+                  ELSE o.simulation_units_consumed END,
+                provider_quota_units_reserved = CASE
+                  WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
+                  ELSE o.provider_quota_units_reserved END,
+                provider_units_reserved = CASE
+                  WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
+                  ELSE o.provider_units_reserved END,
+                simulated_at = CASE WHEN p.queue_status = 'completed'
+                                     THEN COALESCE(o.simulated_at, now()) ELSE o.simulated_at END,
+                last_error_code = COALESCE(o.last_error_code, p.last_error_code),
+                updated_at = now()
+           FROM pending p
+          WHERE o.id = p.id
+          RETURNING p.channel, p.created_at, p.queue_status,
+                    p.simulation_units_consumed, p.provider_quota_units_reserved,
+                    p.provider_units_reserved
+       ), released AS (
+         SELECT channel,
+                date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
+                COALESCE(sum(simulation_units_consumed) FILTER (
+                  WHERE queue_status IN ('failed', 'blocked', 'cancelled')
+                ), 0)::int AS simulation_units,
+                COALESCE(sum(provider_quota_units_reserved) FILTER (
+                  WHERE queue_status IN ('failed', 'blocked', 'cancelled')
+                ), 0)::int AS provider_quota_units,
+                COALESCE(sum(provider_units_reserved) FILTER (
+                  WHERE queue_status IN ('failed', 'blocked', 'cancelled')
+                ), 0)::int AS provider_units
+           FROM changed
+          GROUP BY channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date
+       ), quota_updated AS (
+         UPDATE public.communication_quota_counters c
+            SET simulation_units_used = GREATEST(0, c.simulation_units_used - r.simulation_units),
+                provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - r.provider_quota_units),
+                provider_units_reserved = GREATEST(0, c.provider_units_reserved - r.provider_units),
+                updated_at = now()
+           FROM released r
+          WHERE c.tenant_id = app.current_tenant_id()
+            AND c.channel = r.channel
+            AND c.period_start = r.period_start
+          RETURNING c.channel
+       )
+       SELECT count(*)::int AS reconciled_count FROM changed`,
+      [
+        rows.map((row) => row.communication_id),
+        rows.map((row) => row.status),
+        rows.map((row) => row.last_error_code),
+        rows.map((row) => row.delivery_mode),
+      ],
+    );
+    return Number(result.rows[0]?.reconciled_count ?? 0);
+  });
+}
+
+async function reconcileRegistryQueueFromTenantOutbox(
+  tenantId: string,
+  since: Date | null,
+): Promise<number> {
+  const { queryRegistryWithRetry, withTenant } = await import('./db');
+  // Outbox 'sent' is retained here only to reconcile historical rows. New
+  // provider responses map to Outbox 'provider_accepted'; provider 'sent' lives
+  // in the separate provider_status field. Central Queue never uses 'sent'.
+  const terminalOutbox = await withTenant(tenantId, async (db) => db.query(
+    `SELECT id, status, last_error_code
+       FROM public.communication_outbox
+      WHERE status IN ('simulated_sent', 'provider_accepted', 'sent', 'delivered', 'failed', 'blocked', 'cancelled')
+        AND updated_at >= COALESCE($1::timestamptz, now() - INTERVAL '20 hours')
+      ORDER BY updated_at, id`,
+    [since],
+  ));
+  if (!terminalOutbox.rowCount) return 0;
+
+  const rows = terminalOutbox.rows as Array<{
+    id: string;
+    status: 'simulated_sent' | 'provider_accepted' | 'sent' | 'delivered' | 'failed' | 'blocked' | 'cancelled';
+    last_error_code: string | null;
+  }>;
+  const desiredStatus = (status: string): 'completed' | 'failed' | 'blocked' | 'cancelled' =>
+    ['simulated_sent', 'provider_accepted', 'sent', 'delivered'].includes(status)
+      ? 'completed'
+      : status as 'failed' | 'blocked' | 'cancelled';
+
+  const queueRows = await queryRegistryWithRetry(
+    `SELECT communication_id, status
+       FROM public.platform_communication_dispatch_queue
+      WHERE tenant_id = $1
+        AND communication_id = ANY($2::uuid[])
+        AND status IN ('completed', 'failed', 'blocked', 'cancelled')`,
+    [tenantId, rows.map((row) => row.id)],
+  );
+  const queueStatusById = new Map(
+    (queueRows.rows as Array<{ communication_id: string; status: string }>)
+      .map((row) => [row.communication_id, row.status]),
+  );
+  const mismatches = rows
+    .map((row) => ({
+      communicationId: row.id,
+      desiredStatus: desiredStatus(row.status),
+      lastErrorCode: row.last_error_code,
+    }))
+    .filter((row) => {
+      const currentStatus = queueStatusById.get(row.communicationId);
+      return currentStatus !== undefined && currentStatus !== row.desiredStatus;
+    });
+  if (!mismatches.length) return 0;
+
+  const updated = await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue q
+        SET status = s.desired_status,
+            last_error_code = CASE
+              WHEN s.desired_status IN ('completed', 'cancelled') THEN NULL
+              ELSE COALESCE(s.last_error_code, q.last_error_code)
+            END,
+            updated_at = now()
+       FROM unnest($2::uuid[], $3::text[], $4::text[])
+         AS s(communication_id, desired_status, last_error_code)
+      WHERE q.tenant_id = $1
+        AND q.communication_id = s.communication_id
+        AND q.status IN ('completed', 'failed', 'blocked', 'cancelled')
+        AND q.status <> s.desired_status
+      RETURNING q.id`,
+    [
+      tenantId,
+      mismatches.map((row) => row.communicationId),
+      mismatches.map((row) => row.desiredStatus),
+      mismatches.map((row) => row.lastErrorCode),
+    ],
+  );
+  return updated.rowCount ?? 0;
+}
+
+async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: string): Promise<number> {
+  const { withTenant, connectRegistryReadyWithRetry } = await import('./db');
+  const summaries = await withTenant(tenantId, async (db) => {
+    const result = await db.query(
+      `SELECT period_start, channel, created_count, unknown_count, simulated_count, provider_accepted_count,
+              delivered_count, failed_count, provider_failed_count, blocked_count, cancelled_count,
+              quota_units_consumed, provider_quota_units_reserved, provider_quota_units_consumed,
+              provider_units_reserved, provider_units_billed
+         FROM public.communication_monthly_summaries
+        ORDER BY period_start, channel`,
+    );
+    return result.rows as Array<{
+      period_start: Date; channel: 'sms' | 'whatsapp';
+      created_count: number; unknown_count: number; simulated_count: number; provider_accepted_count: number;
+      delivered_count: number; failed_count: number; provider_failed_count: number;
+      blocked_count: number; cancelled_count: number; quota_units_consumed: number;
+      provider_quota_units_reserved: number; provider_quota_units_consumed: number;
+      provider_units_reserved: number; provider_units_billed: number;
+    }>;
+  });
+  if (!summaries.length) return 0;
+
+  const registry = await connectRegistryReadyWithRetry();
+  try {
+    await registry.query('BEGIN');
+    await registry.query(
+      `INSERT INTO public.platform_communication_monthly_summaries
+         (tenant_id, period_start, channel, created_count, unknown_count, simulated_count,
+          provider_accepted_count, delivered_count, failed_count, provider_failed_count,
+          blocked_count, cancelled_count, quota_units_consumed,
+          provider_quota_units_reserved, provider_quota_units_consumed,
+          provider_units_reserved, provider_units_billed)
+       SELECT $1, s.period_start, s.channel, s.created_count, s.unknown_count, s.simulated_count,
+              s.provider_accepted_count, s.delivered_count, s.failed_count, s.provider_failed_count,
+              s.blocked_count, s.cancelled_count, s.quota_units_consumed,
+              s.provider_quota_units_reserved, s.provider_quota_units_consumed,
+              s.provider_units_reserved, s.provider_units_billed
+         FROM unnest(
+           $2::date[], $3::text[], $4::integer[], $5::integer[], $6::integer[],
+           $7::integer[], $8::integer[], $9::integer[], $10::integer[],
+           $11::integer[], $12::integer[], $13::integer[], $14::integer[],
+           $15::integer[], $16::integer[], $17::integer[]
+         ) AS s(period_start, channel, created_count, unknown_count, simulated_count,
+                provider_accepted_count, delivered_count, failed_count, provider_failed_count,
+                blocked_count, cancelled_count, quota_units_consumed,
+                provider_quota_units_reserved, provider_quota_units_consumed,
+                provider_units_reserved, provider_units_billed)
+       ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
+         SET created_count = EXCLUDED.created_count,
+             unknown_count = EXCLUDED.unknown_count,
+             simulated_count = EXCLUDED.simulated_count,
+             provider_accepted_count = EXCLUDED.provider_accepted_count,
+             delivered_count = EXCLUDED.delivered_count,
+             failed_count = EXCLUDED.failed_count,
+             provider_failed_count = EXCLUDED.provider_failed_count,
+             blocked_count = EXCLUDED.blocked_count,
+             cancelled_count = EXCLUDED.cancelled_count,
+             quota_units_consumed = EXCLUDED.quota_units_consumed,
+             provider_quota_units_reserved = EXCLUDED.provider_quota_units_reserved,
+             provider_quota_units_consumed = EXCLUDED.provider_quota_units_consumed,
+             provider_units_reserved = EXCLUDED.provider_units_reserved,
+             provider_units_billed = EXCLUDED.provider_units_billed,
+             updated_at = now()`,
+      [tenantId,
+        summaries.map((summary) => summary.period_start),
+        summaries.map((summary) => summary.channel),
+        summaries.map((summary) => summary.created_count),
+        summaries.map((summary) => summary.unknown_count),
+        summaries.map((summary) => summary.simulated_count),
+        summaries.map((summary) => summary.provider_accepted_count),
+        summaries.map((summary) => summary.delivered_count),
+        summaries.map((summary) => summary.failed_count),
+        summaries.map((summary) => summary.provider_failed_count),
+        summaries.map((summary) => summary.blocked_count),
+        summaries.map((summary) => summary.cancelled_count),
+        summaries.map((summary) => summary.quota_units_consumed),
+        summaries.map((summary) => summary.provider_quota_units_reserved),
+        summaries.map((summary) => summary.provider_quota_units_consumed),
+        summaries.map((summary) => summary.provider_units_reserved),
+        summaries.map((summary) => summary.provider_units_billed)],
+    );
+    await registry.query(
+      `UPDATE public.platform_communication_monthly_summaries s
+          SET queue_pending_count = q.pending_count,
+              queue_processing_count = q.processing_count,
+              queue_failed_count = q.failed_count,
+              updated_at = now()
+         FROM (
+           SELECT s2.tenant_id, s2.period_start, s2.channel,
+                  count(q.id) FILTER (WHERE q.status = 'pending')::int AS pending_count,
+                  count(q.id) FILTER (WHERE q.status = 'processing')::int AS processing_count,
+                  count(q.id) FILTER (WHERE q.status = 'failed')::int AS failed_count
+             FROM public.platform_communication_monthly_summaries s2
+             LEFT JOIN public.platform_communication_dispatch_queue q
+               ON q.tenant_id = s2.tenant_id
+              AND q.channel = s2.channel
+              AND q.created_at >= (s2.period_start::timestamp AT TIME ZONE 'UTC')
+              AND q.created_at < ((s2.period_start + INTERVAL '1 month')::timestamp AT TIME ZONE 'UTC')
+            WHERE s2.tenant_id = $1
+            GROUP BY s2.tenant_id, s2.period_start, s2.channel
+         ) q
+        WHERE s.tenant_id = q.tenant_id
+          AND s.period_start = q.period_start
+          AND s.channel = q.channel`,
+      [tenantId],
+    );
+    await registry.query('COMMIT');
+    return summaries.length;
+  } catch (error) {
+    await registry.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    registry.release();
+  }
+}
 
 export async function runCommunicationRelay(): Promise<CommunicationRelayResult> {
   const { connectRegistryReadyWithRetry, queryRegistryWithRetry } = await import('./db');
@@ -440,7 +1022,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
               to_regclass('public.platform_communication_relay_state') AS relay_state`,
     );
     if (!schema.rows[0]?.queue_table || !schema.rows[0]?.relay_state) {
-      return { tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: true };
+      return { tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: true, hasMore: false };
     }
 
     const lock = await lockClient.query(
@@ -448,20 +1030,21 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       [RELAY_LOCK_NAMESPACE, RELAY_LOCK_KEY],
     );
     if (!lock.rows[0]?.locked) {
-      return { tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: true };
+      return { tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: true, hasMore: false };
     }
     lockAcquired = true;
+    console.info('Communication safety sweep batch started; scanning the next bounded tenant batch.');
 
     const cursor = await lockClient.query(
-      'SELECT last_tenant_id FROM public.platform_communication_relay_state WHERE id = 1',
+      'SELECT last_tenant_id, last_full_sweep_at, sweep_has_failures FROM public.platform_communication_relay_state WHERE id = 1',
     );
     const lastTenantId = cursor.rows[0]?.last_tenant_id ?? null;
+    const sweepSince = cursor.rows[0]?.last_full_sweep_at ? new Date(cursor.rows[0].last_full_sweep_at) : null;
     let tenants = await queryRegistryWithRetry(
       `SELECT td.tenant_id
          FROM app.tenant_databases td
          JOIN public.businesses b ON b.id = td.tenant_id
-        WHERE b.status = 'active'
-          AND ($1::uuid IS NULL OR td.tenant_id > $1::uuid)
+        WHERE ($1::uuid IS NULL OR td.tenant_id > $1::uuid)
         ORDER BY td.tenant_id
         LIMIT $2`,
       [lastTenantId, TENANTS_PER_TICK],
@@ -473,38 +1056,75 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
         `SELECT td.tenant_id
            FROM app.tenant_databases td
            JOIN public.businesses b ON b.id = td.tenant_id
-          WHERE b.status = 'active'
           ORDER BY td.tenant_id
           LIMIT $1`,
         [TENANTS_PER_TICK],
       );
     }
 
-    for (const row of tenants.rows) {
-      const tenantId = String(row.tenant_id);
-      tenantsChecked++;
-      try {
-        const relayed = await relayTenantCommunicationOutbox(tenantId, 100);
-        messagesRelayed += relayed;
-        if (relayed >= 100) {
-          await enqueueCommunicationRelayWakeup(tenantId);
+    for (let offset = 0; offset < tenants.rows.length; offset += RELAY_SWEEP_TENANT_CONCURRENCY) {
+      const failuresBeforeBatch = failures;
+      const batch = tenants.rows.slice(offset, offset + RELAY_SWEEP_TENANT_CONCURRENCY);
+      await Promise.all(batch.map(async (row) => {
+        const tenantId = String(row.tenant_id);
+        tenantsChecked++;
+        try {
+          const reconciledOutbox = await reconcileTenantOutboxFromRegistryQueue(tenantId, sweepSince);
+          const reconciledQueue = await reconcileRegistryQueueFromTenantOutbox(tenantId, sweepSince);
+          if (reconciledOutbox > 0 || reconciledQueue > 0) {
+            console.info(
+              'Communication status reconciliation for tenant ' + tenantId +
+              ': Outbox=' + reconciledOutbox + ', Registry queue=' + reconciledQueue + '.',
+            );
+          }
+        } catch (error) {
+          failures++;
+          console.error(
+            'Communication Outbox status reconciliation failed for tenant ' + tenantId + ':',
+            error instanceof Error ? error.message : 'unknown error',
+          );
         }
-      } catch (error) {
-        failures++;
-        console.error(
-          'Communication outbox relay failed for tenant ' + tenantId + ':',
-          error instanceof Error ? error.message : 'unknown error',
-        );
-      } finally {
-        // Advance even when one tenant is unavailable so it cannot starve all
-        // other tenants. The next full rotation will retry it.
-        await lockClient.query(
-          `UPDATE public.platform_communication_relay_state
-              SET last_tenant_id = $1, updated_at = now()
-            WHERE id = 1`,
-          [tenantId],
-        );
-      }
+        try {
+          const relayed = await relayTenantCommunicationOutbox(tenantId, 100);
+          messagesRelayed += relayed;
+          if (relayed >= 100) {
+            await enqueueCommunicationRelayWakeup(tenantId);
+          }
+        } catch (error) {
+          failures++;
+          console.error(
+            'Communication outbox relay failed for tenant ' + tenantId + ':',
+            error instanceof Error ? error.message : 'unknown error',
+          );
+        }
+        try {
+          await syncTenantCommunicationMonthlySummariesBestEffort(tenantId);
+        } catch (error) {
+          failures++;
+          console.error(
+            'Communication monthly summary reconciliation failed for tenant ' + tenantId + ':',
+            error instanceof Error ? error.message : 'unknown error',
+          );
+        }
+      }));
+
+      // Save the cursor only after the whole chunk was attempted. If the
+      // process stops mid-chunk, the previous cursor causes a safe idempotent
+      // re-scan of this chunk on the next run.
+      const lastTenantIdInBatch = String(batch[batch.length - 1].tenant_id);
+      await lockClient.query(
+        `UPDATE public.platform_communication_relay_state
+            SET last_tenant_id = $1,
+                sweep_has_failures = sweep_has_failures OR $2,
+                updated_at = now()
+          WHERE id = 1`,
+        [lastTenantIdInBatch, failures > failuresBeforeBatch],
+      );
+      console.info(
+        'Communication safety sweep processed tenant batch of ' + batch.length +
+        '; checked=' + tenantsChecked + '; relayed=' + messagesRelayed +
+        '; failures=' + failures + '.',
+      );
     }
 
     if (messagesRelayed > 0) {
@@ -513,13 +1133,49 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       });
     }
 
-    if (tenantsChecked) {
-      console.info(
-        'Communication outbox relay checked ' + tenantsChecked +
-        ' tenant(s), relayed ' + messagesRelayed + ' message reference(s), failures: ' + failures + '.',
-      );
+    const lastProcessedTenantId = tenants.rows.length
+      ? String(tenants.rows[tenants.rows.length - 1].tenant_id)
+      : lastTenantId;
+    const remaining = await queryRegistryWithRetry(
+      `SELECT EXISTS (
+         SELECT 1 FROM app.tenant_databases td
+         JOIN public.businesses b ON b.id = td.tenant_id
+        WHERE ($1::uuid IS NULL OR td.tenant_id > $1::uuid)
+       ) AS has_more`,
+      [lastProcessedTenantId],
+    );
+    const hasMore = remaining.rows[0]?.has_more === true;
+    const sweepState = await lockClient.query(
+      'SELECT sweep_has_failures FROM public.platform_communication_relay_state WHERE id = 1',
+    );
+    const cycleHadFailures = sweepState.rows[0]?.sweep_has_failures === true;
+    let sweepComplete = false;
+    if (!hasMore) {
+      if (failures === 0 && !cycleHadFailures) {
+        await lockClient.query(
+          `UPDATE public.platform_communication_relay_state
+              SET last_full_sweep_at = now(), last_tenant_id = NULL,
+                  sweep_has_failures = false, updated_at = now()
+            WHERE id = 1`,
+        );
+        sweepComplete = true;
+      } else {
+        // The next scheduled cycle must restart at the beginning and retry
+        // tenants that failed in any earlier batch, including a prior run.
+        await lockClient.query(
+          `UPDATE public.platform_communication_relay_state
+              SET last_tenant_id = NULL, sweep_has_failures = false, updated_at = now()
+            WHERE id = 1`,
+        );
+      }
     }
-    return { tenantsChecked, messagesRelayed, failures, skipped: false };
+
+    console.info(
+      'Communication safety sweep attempt finished: checked ' + tenantsChecked +
+      ' tenant(s), relayed ' + messagesRelayed + ' message reference(s), failures: ' +
+      failures + ', prior-cycle failures: ' + cycleHadFailures + ', more batches: ' +
+      hasMore + ', full sweep complete: ' + sweepComplete + '.');
+    return { tenantsChecked, messagesRelayed, failures, skipped: false, hasMore, sweepComplete };
   } finally {
     if (lockAcquired) {
       await lockClient.query(
@@ -528,6 +1184,124 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       ).catch(() => {});
     }
     lockClient.release();
+  }
+}
+
+/**
+ * Best-effort cancellation of central dispatch references whose tenant Outbox
+ * rows were superseded in the same business transaction. The Worker also checks
+ * the tenant row before simulation, so this is an optimization plus queue hygiene.
+ */
+export async function cancelCommunicationDispatchJobsBestEffort(
+  tenantId: string,
+  communicationIds: string[],
+): Promise<void> {
+  if (!communicationIds.length) return;
+  try {
+    const { queryRegistryWithRetry, withTenant } = await import('./db');
+    const messages = await withTenant(tenantId, async (db) => {
+      const result = await db.query(
+        `SELECT id, channel, delivery_mode, quota_units,
+                provider_quota_units_reserved_total, provider_units_reserved_total, updated_at,
+                date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start
+           FROM public.communication_outbox
+          WHERE id = ANY($1::uuid[]) AND status = 'cancelled'`,
+        [communicationIds],
+      );
+      return result.rows as Array<{
+        id: string; channel: 'sms' | 'whatsapp'; delivery_mode: 'preview' | 'simulation' | 'provider';
+        quota_units: number; provider_quota_units_reserved_total: number;
+        provider_units_reserved_total: number; updated_at: Date; period_start: Date;
+      }>;
+    });
+    const cancelled = await queryRegistryWithRetry(
+      `WITH picked AS (
+         SELECT id, communication_id, channel, status, created_at
+           FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1
+            AND communication_id = ANY($2::uuid[])
+            AND status IN ('pending', 'processing')
+          FOR UPDATE
+       )
+       UPDATE public.platform_communication_dispatch_queue q
+          SET status = 'cancelled', locked_until = NULL, locked_by = NULL,
+              last_error_code = 'superseded_by_newer_appointment_event', updated_at = now()
+         FROM picked p
+        WHERE q.id = p.id
+        RETURNING q.id, p.communication_id, p.channel, p.status AS previous_status, p.created_at`,
+      [tenantId, communicationIds],
+    );
+    const queueCancelledIds = new Set(
+      (cancelled.rows as Array<{ communication_id: string }>).map((job) => job.communication_id),
+    );
+    // Count Outbox creation/cancellation even when the immediate Relay had not
+    // yet created a central queue row. Relay uses the same idempotency key.
+    for (const message of messages) {
+      const periodStart = new Date(message.period_start).toISOString().slice(0, 10);
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId,
+        eventKey: 'communication:' + message.id + ':created',
+        periodStart,
+        channel: message.channel,
+        eventType: 'created',
+      });
+      if (!queueCancelledIds.has(message.id)) {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':cancelled',
+          periodStart,
+          channel: message.channel,
+          eventType: 'cancelled',
+        });
+      }
+      if (message.delivery_mode === 'simulation') {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':simulation-quota-released',
+          periodStart,
+          channel: message.channel,
+          eventType: 'simulation_quota_released',
+          units: Number(message.quota_units),
+        });
+      }
+      if (message.delivery_mode === 'provider' && Number(message.provider_quota_units_reserved_total) > 0) {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':provider-quota-released:' + new Date(message.updated_at).getTime(),
+          periodStart,
+          channel: message.channel,
+          eventType: 'quota_released',
+          units: Number(message.provider_quota_units_reserved_total),
+        });
+      }
+      if (message.delivery_mode === 'provider' && Number(message.provider_units_reserved_total) > 0) {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':supplier-units-released:' + new Date(message.updated_at).getTime(),
+          periodStart,
+          channel: message.channel,
+          eventType: 'provider_released',
+          units: Number(message.provider_units_reserved_total),
+        });
+      }
+    }
+    for (const job of cancelled.rows as Array<{
+      id: string; communication_id: string; channel: 'sms' | 'whatsapp';
+      previous_status: 'pending' | 'processing'; created_at: Date;
+    }>) {
+      const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId,
+        eventKey: 'dispatch:' + job.id + ':superseded',
+        periodStart,
+        channel: job.channel,
+        eventType: job.previous_status === 'pending' ? 'queue_cancelled_pending' : 'queue_cancelled',
+      });
+    }
+  } catch (error) {
+    // Tenant Outbox state is authoritative; a later Worker pass will still skip
+    // the cancelled tenant rows if the central reference could not be updated.
+    console.warn('Central communication job cancellation failed; tenant Outbox state remains authoritative.', error instanceof Error ? error.message : 'unknown error');
   }
 }
 
@@ -564,7 +1338,9 @@ export async function dispatchCommunicationOutboxAfterCommit(tenantId: string): 
 }
 
 const COMMUNICATION_WORKER_BATCH_SIZE = 10;
-const COMMUNICATION_WORKER_LEASE_SECONDS = 45;
+// Tenant DB cold-start readiness can consume several bounded connection retries;
+// keep the queue lease comfortably above that window to prevent duplicate claims.
+export const COMMUNICATION_WORKER_LEASE_SECONDS = 120;
 const COMMUNICATION_WORKER_ID = 'btime-communication-' + process.pid + '-' + randomUUID();
 
 export function isRetryableCommunicationInfrastructureError(error: unknown): boolean {
@@ -577,42 +1353,136 @@ export function isRetryableCommunicationInfrastructureError(error: unknown): boo
 }
 
 export function communicationRetryDelaySeconds(attemptCount: number): number {
-  return Math.min(30 * (2 ** Math.max(0, attemptCount - 1)), 900);
+  return Math.min(300 * (2 ** Math.max(0, attemptCount - 1)), 900);
 }
 
-async function blockPendingSimulationMessage(
+async function blockPendingCommunicationMessage(
   db: pg.PoolClient,
   communicationId: string,
   errorCode: string,
-): Promise<void> {
+): Promise<{ simulationUnits: number; providerQuotaUnits: number; providerUnits: number }> {
   const blocked = await db.query(
-    `UPDATE public.communication_outbox
-        SET status = 'blocked', last_error_code = $2,
-            simulation_units_consumed = 0, updated_at = now()
-      WHERE id = $1 AND status = 'pending_dispatch'
-      RETURNING channel, quota_units, created_at`,
+    `WITH pending AS (
+       SELECT id, channel, created_at, simulation_units_consumed,
+              provider_quota_units_reserved, provider_units_reserved
+         FROM public.communication_outbox
+        WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing')
+        FOR UPDATE
+     ), updated AS (
+       UPDATE public.communication_outbox o
+          SET status = 'blocked', last_error_code = $2,
+              simulation_units_consumed = 0,
+              provider_quota_units_reserved = 0,
+              provider_units_reserved = 0,
+              updated_at = now()
+         FROM pending p
+        WHERE o.id = p.id
+        RETURNING p.channel, p.created_at,
+                  p.simulation_units_consumed AS released_simulation_units,
+                  p.provider_quota_units_reserved AS released_provider_quota_units,
+                  p.provider_units_reserved AS released_provider_units
+     )
+     SELECT channel, created_at, released_simulation_units,
+            released_provider_quota_units, released_provider_units
+       FROM updated`,
     [communicationId, errorCode],
   );
-  const row = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; quota_units: number; created_at: Date } | undefined;
-  if (!row) return;
-  const units = Math.max(0, Number(row.quota_units ?? 0));
-  if (!units) return;
-  await db.query(
-    `UPDATE public.communication_quota_counters
-        SET simulation_units_used = GREATEST(0, simulation_units_used - $3),
-            updated_at = now()
-      WHERE tenant_id = app.current_tenant_id()
-        AND channel = $1
-        AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
-    [row.channel, row.created_at, units],
-  );
+  const row = blocked.rows[0] as {
+    channel: 'sms' | 'whatsapp'; created_at: Date;
+    released_simulation_units: number; released_provider_quota_units: number;
+    released_provider_units: number;
+  } | undefined;
+  if (!row) return { simulationUnits: 0, providerQuotaUnits: 0, providerUnits: 0 };
+  const simulationUnits = Math.max(0, Number(row.released_simulation_units ?? 0));
+  const providerQuotaUnits = Math.max(0, Number(row.released_provider_quota_units ?? 0));
+  const providerUnits = Math.max(0, Number(row.released_provider_units ?? 0));
+  if (simulationUnits > 0 || providerQuotaUnits > 0 || providerUnits > 0) {
+    await db.query(
+      `UPDATE public.communication_quota_counters
+          SET simulation_units_used = GREATEST(0, simulation_units_used - $3),
+              provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $4),
+              provider_units_reserved = GREATEST(0, provider_units_reserved - $5),
+              updated_at = now()
+        WHERE tenant_id = app.current_tenant_id()
+          AND channel = $1
+          AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
+      [row.channel, row.created_at, simulationUnits, providerQuotaUnits, providerUnits],
+    );
+  }
+  return { simulationUnits, providerQuotaUnits, providerUnits };
+}
+
+async function markTenantCommunicationFailedBestEffort(
+  tenantId: string,
+  communicationId: string,
+  errorCode: string,
+): Promise<{ simulationUnits: number; providerQuotaUnits: number; providerUnits: number }> {
+  const { withTenant } = await import('./db');
+  try {
+    return await withTenant(tenantId, async (db) => {
+      const result = await db.query(
+        `WITH pending AS (
+           SELECT id, channel, created_at, simulation_units_consumed,
+                  provider_quota_units_reserved, provider_units_reserved
+             FROM public.communication_outbox
+            WHERE id = $1
+              AND status IN ('pending_dispatch', 'queued', 'processing')
+            FOR UPDATE
+         ), failed AS (
+           UPDATE public.communication_outbox o
+              SET status = 'failed', failed_at = COALESCE(o.failed_at, now()),
+                  last_error_code = $2, simulation_units_consumed = 0,
+                  provider_quota_units_reserved = 0, provider_units_reserved = 0,
+                  updated_at = now()
+             FROM pending p
+            WHERE o.id = p.id
+            RETURNING p.channel, p.created_at,
+                      p.simulation_units_consumed AS released_simulation_units,
+                      p.provider_quota_units_reserved AS released_provider_quota_units,
+                      p.provider_units_reserved AS released_provider_units
+         ), quota_updated AS (
+           UPDATE public.communication_quota_counters c
+              SET simulation_units_used = GREATEST(0, c.simulation_units_used - failed.released_simulation_units),
+                  provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - failed.released_provider_quota_units),
+                  provider_units_reserved = GREATEST(0, c.provider_units_reserved - failed.released_provider_units),
+                  updated_at = now()
+             FROM failed
+            WHERE c.tenant_id = app.current_tenant_id()
+              AND c.channel = failed.channel
+              AND c.period_start = date_trunc('month', failed.created_at AT TIME ZONE 'UTC')::date
+              AND (failed.released_simulation_units > 0
+                OR failed.released_provider_quota_units > 0
+                OR failed.released_provider_units > 0)
+            RETURNING c.channel
+         )
+         SELECT COALESCE(sum(released_simulation_units), 0)::int AS simulation_units,
+                COALESCE(sum(released_provider_quota_units), 0)::int AS provider_quota_units,
+                COALESCE(sum(released_provider_units), 0)::int AS provider_units
+           FROM failed`,
+        [communicationId, errorCode.slice(0, 128)],
+      );
+      return {
+        simulationUnits: Number(result.rows[0]?.simulation_units ?? 0),
+        providerQuotaUnits: Number(result.rows[0]?.provider_quota_units ?? 0),
+        providerUnits: Number(result.rows[0]?.provider_units ?? 0),
+      };
+    });
+  } catch (error) {
+    // Keep the central failure visible; a later reconciliation can repair the
+    // tenant row if its database was unavailable during the terminal failure.
+    console.error('Could not persist terminal communication failure in tenant Outbox.', {
+      tenantId, communicationId,
+      error: error instanceof Error ? error.message : 'unknown error',
+    });
+    return { simulationUnits: 0, providerQuotaUnits: 0, providerUnits: 0 };
+  }
 }
 
 async function simulateCommunicationDispatch(
   job: CommunicationDispatchJob,
-): Promise<'completed' | 'blocked' | 'missing'> {
+): Promise<'completed' | 'blocked' | 'failed' | 'unknown' | 'missing' | 'cancelled'> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
-  return withTenant<'completed' | 'blocked' | 'missing'>(job.tenant_id, async (db) => {
+  return withTenant<'completed' | 'blocked' | 'failed' | 'unknown' | 'missing' | 'cancelled'>(job.tenant_id, async (db) => {
     const message = (await db.query(
       `SELECT id, status, delivery_mode, channel, event_type
          FROM public.communication_outbox
@@ -624,6 +1494,19 @@ async function simulateCommunicationDispatch(
     } | undefined;
     if (!message) return 'missing';
     if (message.status === 'simulated_sent') return 'completed';
+    if (message.status === 'cancelled') return 'cancelled';
+    if (message.status === 'unknown') return 'unknown';
+    if (message.status === 'failed' || message.status === 'expired') return 'failed';
+    if (message.status === 'blocked') return 'blocked';
+    if (message.status !== 'processing') {
+      await db.query(
+        `UPDATE public.communication_outbox
+            SET status = 'processing', updated_at = now()
+          WHERE id = $1 AND status IN ('pending_dispatch', 'queued')`,
+        [job.communication_id],
+      );
+    }
+
     const entitlement = await queryRegistryWithRetry(
       `SELECT COALESCE(e.enabled, false) AS entitled,
               app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
@@ -634,13 +1517,19 @@ async function simulateCommunicationDispatch(
       [job.tenant_id, job.channel],
     );
     if (entitlement.rows[0]?.entitled !== true || entitlement.rows[0]?.subscription_accessible !== true) {
-      await blockPendingSimulationMessage(db, job.communication_id, 'channel_not_entitled');
+      const released = await blockPendingCommunicationMessage(db, job.communication_id, 'channel_not_entitled');
+      job.released_simulation_units = released.simulationUnits;
+      job.released_provider_quota_units = released.providerQuotaUnits;
+      job.released_provider_units = released.providerUnits;
       return 'blocked';
     }
 
-    if (message.status !== 'pending_dispatch' || message.delivery_mode !== 'simulation' ||
+    if (!['pending_dispatch', 'queued', 'processing'].includes(message.status) || message.delivery_mode !== 'simulation' ||
         message.channel !== job.channel || message.event_type !== job.event_type) {
-      await blockPendingSimulationMessage(db, job.communication_id, 'unsupported_dispatch_state');
+      const released = await blockPendingCommunicationMessage(db, job.communication_id, 'unsupported_dispatch_state');
+      job.released_simulation_units = released.simulationUnits;
+      job.released_provider_quota_units = released.providerQuotaUnits;
+      job.released_provider_units = released.providerUnits;
       return 'blocked';
     }
 
@@ -655,7 +1544,10 @@ async function simulateCommunicationDispatch(
     );
     const selected = preference.rows[0];
     if (!selected || selected.enabled !== true || selected.channel !== message.channel) {
-      await blockPendingSimulationMessage(db, job.communication_id, 'seller_channel_preference_changed');
+      const released = await blockPendingCommunicationMessage(db, job.communication_id, 'seller_channel_preference_changed');
+      job.released_simulation_units = released.simulationUnits;
+      job.released_provider_quota_units = released.providerQuotaUnits;
+      job.released_provider_units = released.providerUnits;
       return 'blocked';
     }
 
@@ -665,7 +1557,7 @@ async function simulateCommunicationDispatch(
       `UPDATE public.communication_outbox
           SET status = 'simulated_sent', simulated_at = now(), updated_at = now(),
               last_error_code = NULL
-        WHERE id = $1 AND status = 'pending_dispatch'`,
+        WHERE id = $1 AND status = 'processing'`,
       [job.communication_id],
     );
     return 'completed';
@@ -721,17 +1613,62 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
 
   await Promise.all(jobs.map(async (job) => {
     try {
+      if (job.previous_status === 'pending') {
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_processing', 'processing');
+      }
       const outcome = await simulateCommunicationDispatch(job);
       if (outcome === 'completed') {
-        if (await completeCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID)) result.simulated++;
+        const completed = await completeCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
+        if (completed) {
+          result.simulated++;
+          await recordCommunicationJobSummaryBestEffort(job, 'queue_completed', 'completed');
+        }
+        await recordCommunicationJobSummaryBestEffort(job, 'simulated', 'simulated');
+      } else if (outcome === 'cancelled') {
+        // Keep central queue diagnostics aligned when a concurrent appointment
+        // update/cancel superseded this claimed Tenant Outbox row.
+        await cancelClaimedCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_cancelled', 'cancelled');
+      } else if (outcome === 'blocked') {
+        await blockCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'communication_blocked');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_blocked', 'blocked');
+        if (Number(job.released_simulation_units) > 0) {
+          await recordCommunicationJobSummaryBestEffort(
+            job, 'simulation_quota_released', 'simulation-quota-released', Number(job.released_simulation_units),
+          );
+        }
+        if (Number(job.released_provider_quota_units) > 0) {
+          await recordCommunicationJobSummaryBestEffort(
+            job, 'quota_released', 'provider-quota-released', Number(job.released_provider_quota_units),
+          );
+        }
+        if (Number(job.released_provider_units) > 0) {
+          await recordCommunicationJobSummaryBestEffort(
+            job, 'provider_released', 'supplier-units-released', Number(job.released_provider_units),
+          );
+        }
+        result.blocked++;
+      } else if (outcome === 'unknown') {
+        // Provider outcome is ambiguous. Stop this dispatch job without
+        // changing the Tenant Outbox to failed or releasing its reservation.
+        await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'provider_outcome_unknown');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, {
+          attemptCount: job.attempt_count, errorCode: 'provider_outcome_unknown',
+        });
+        result.failed++;
+      } else if (outcome === 'failed') {
+        await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'tenant_outbox_message_already_failed');
+        await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, { attemptCount: job.attempt_count, errorCode: 'tenant_outbox_message_already_failed' });
+        result.failed++;
       } else {
         await failCommunicationDispatchJob(
           job.id,
           COMMUNICATION_WORKER_ID,
-          outcome === 'missing' ? 'tenant_outbox_message_missing' : 'communication_blocked',
+          'tenant_outbox_message_missing',
         );
-        if (outcome === 'blocked') result.blocked++;
-        else result.failed++;
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, { attemptCount: job.attempt_count, errorCode: 'tenant_outbox_message_missing' });
+        result.failed++;
       }
     } catch (error) {
       if (isRetryableCommunicationInfrastructureError(error) && job.attempt_count < 2) {
@@ -742,13 +1679,26 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
           delaySeconds,
           String((error as { code?: string })?.code ?? 'temporary_database_error'),
         );
-        if (rescheduled) result.retried++;
+        if (rescheduled) {
+          await recordCommunicationJobSummaryBestEffort(job, 'retry', 'retry');
+          await recordCommunicationJobSummaryBestEffort(job, 'queue_retry_pending', 'retry-pending');
+          result.retried++;
+        }
       } else {
-        await failCommunicationDispatchJob(
-          job.id,
-          COMMUNICATION_WORKER_ID,
-          String((error as { code?: string })?.code ?? 'communication_worker_error'),
-        );
+        const errorCode = String((error as { code?: string })?.code ?? 'communication_worker_error').slice(0, 128);
+        const released = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
+        await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
+        if (released.simulationUnits > 0) {
+          await recordCommunicationJobSummaryBestEffort(job, 'simulation_quota_released', 'simulation-quota-released', released.simulationUnits);
+        }
+        if (released.providerQuotaUnits > 0) {
+          await recordCommunicationJobSummaryBestEffort(job, 'quota_released', 'provider-quota-released', released.providerQuotaUnits);
+        }
+        if (released.providerUnits > 0) {
+          await recordCommunicationJobSummaryBestEffort(job, 'provider_released', 'supplier-units-released', released.providerUnits);
+        }
+        await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, { attemptCount: job.attempt_count, errorCode });
         result.failed++;
       }
     }

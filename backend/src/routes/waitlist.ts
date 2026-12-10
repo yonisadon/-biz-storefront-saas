@@ -200,7 +200,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch('/waitlist/:id', async (req) => {
     const id = idFrom(req);
-    const input = z.object({ status: z.enum(['waiting', 'rejected', 'scheduled_without_booking']) }).strict().parse(req.body);
+    const input = z.object({ status: z.enum(['waiting', 'rejected', 'scheduled_without_booking']), notify_customer: z.boolean().optional() }).strict().parse(req.body);
     const result = await withTenant(req.tenantId, async (db) => {
       const exists = await db.query(
         'SELECT status, appointment_id FROM waitlist_entries WHERE id = $1 FOR UPDATE',
@@ -216,7 +216,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         [input.status, id],
       );
       let communicationQueued = false;
-      if (input.status === 'rejected' && previousStatus !== 'rejected') {
+      if (input.status === 'rejected' && previousStatus !== 'rejected' && input.notify_customer !== false) {
         const entry = (await db.query(
           `SELECT customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
                   customer_language, preferred_date, preferred_time
@@ -252,6 +252,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
     const id = idFrom(req);
     const input = z.object({
       start_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/),
+      notify_customer: z.boolean().optional(),
     }).strict().parse(req.body);
     if (!isValidCalendarDate(input.start_at.slice(0, 10))) throw new HttpError(400, 'invalid_appointment_time');
 
@@ -339,7 +340,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
            SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
           [appointment.id, access.tokenHash, customerLanguage],
         );
-        if (waitlistPhone) {
+        if (waitlistPhone && input.notify_customer !== false) {
           const profile = business.config?.business_profile ?? {};
           const address = profile.show_address
             ? [profile.street_address, profile.city].filter((part) => typeof part === 'string' && part.trim()).join(', ')

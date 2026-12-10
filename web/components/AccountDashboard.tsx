@@ -303,7 +303,7 @@ export default function AccountDashboard() {
   return <main dir={language === 'he' ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:py-12">
     <div className="mx-auto max-w-2xl">
       <header className="mb-6 flex items-center justify-between gap-4">
-        <div><p className="text-sm font-semibold text-blue-700">BTime</p><h1 className="mt-1 text-2xl font-bold">{t('accountTitle')}</h1></div>
+        <div><p className="text-sm font-semibold text-[#17365d]">BTime</p><h1 className="mt-1 text-2xl font-bold">{t('accountTitle')}</h1></div>
         <PlatformLanguageSwitcher /><button type="button" onClick={logout} disabled={saving} className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50">{t('logout')}</button>
       </header>
       {error&&<p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}

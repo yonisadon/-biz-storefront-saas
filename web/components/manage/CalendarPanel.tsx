@@ -64,6 +64,8 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   const [products, setProducts] = useState<MProduct[]>([]);
   const [serviceId, setServiceId] = useState('');
   const [phone, setPhone] = useState('');
+  const [notifyOnCreate, setNotifyOnCreate] = useState(true);
+  const [notifyByAppointment, setNotifyByAppointment] = useState<Record<string, boolean>>({});
   const [startTime, setStartTime] = useState('');
   const [blockStart, setBlockStart] = useState('12:00');
   const [blockEnd, setBlockEnd] = useState('13:00');
@@ -75,6 +77,9 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [createdAppointmentManagementUrl, setCreatedAppointmentManagementUrl] = useState<string | null>(null);
+  const [createdAppointmentLinkFeedback, setCreatedAppointmentLinkFeedback] = useState<'copied' | 'shared' | null>(null);
+  const [createdAppointmentLinkError, setCreatedAppointmentLinkError] = useState(false);
 
   const range = useMemo(() => {
     const d = new Date(date + 'T12:00:00Z');
@@ -155,12 +160,14 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   async function createAppointment() {
     if (!serviceId || !phone.trim() || !startTime) return setError(t('selectServicePhoneTime'));
     setBusy(true); setError(null); setMessage(null);
+    setCreatedAppointmentManagementUrl(null); setCreatedAppointmentLinkFeedback(null); setCreatedAppointmentLinkError(false);
     try {
-      await mcallWithTimeout(token, 'appointments', {
+      const result = await mcallWithTimeout<{ customer_management_url?: string }>(token, 'appointments', {
         method: 'POST',
-        body: JSON.stringify({ service_id: serviceId, customer_phone: phone, start_at: `${date}T${startTime}` }),
+        body: JSON.stringify({ service_id: serviceId, customer_phone: phone, start_at: `${date}T${startTime}`, notify_customer: notifyOnCreate }),
       });
-      setPhone(''); setStartTime('');
+      setCreatedAppointmentManagementUrl(typeof result.customer_management_url === 'string' ? result.customer_management_url : null);
+      setPhone(''); setStartTime(''); setNotifyOnCreate(true);
       setMessage(t('appointmentSaved'));
       await load();
     } catch (err) {
@@ -172,10 +179,51 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     } finally { setBusy(false); }
   }
 
+  async function copyCreatedAppointmentLink() {
+    if (!createdAppointmentManagementUrl) return;
+    setCreatedAppointmentLinkError(false);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable');
+      await navigator.clipboard.writeText(createdAppointmentManagementUrl);
+      setCreatedAppointmentLinkFeedback('copied');
+    } catch {
+      setCreatedAppointmentLinkError(true);
+    }
+  }
+
+  async function shareCreatedAppointmentLink() {
+    if (!createdAppointmentManagementUrl) return;
+    setCreatedAppointmentLinkError(false);
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({
+          title: language === 'he' ? 'קישור לניהול התור' : language === 'ru' ? 'Ссылка для управления записью' : 'Appointment management link',
+          text: language === 'he' ? 'אפשר לפתוח את הקישור כדי לצפות בפרטי התור ולנהל אותו.' : language === 'ru' ? 'Откройте ссылку, чтобы просмотреть запись и управлять ею.' : 'Open this link to view and manage the appointment.',
+          url: createdAppointmentManagementUrl,
+        });
+        setCreatedAppointmentLinkFeedback('shared');
+        return;
+      }
+      if (!navigator.clipboard?.writeText) throw new Error('share_unavailable');
+      await navigator.clipboard.writeText(createdAppointmentManagementUrl);
+      setCreatedAppointmentLinkFeedback('copied');
+    } catch (shareError) {
+      if (shareError instanceof Error && shareError.name === 'AbortError') return;
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable');
+        await navigator.clipboard.writeText(createdAppointmentManagementUrl);
+        setCreatedAppointmentLinkFeedback('copied');
+      } catch {
+        setCreatedAppointmentLinkError(true);
+      }
+    }
+  }
+
   async function changeStatus(item: Appointment, status: 'reserved' | 'cancelled') {
     setBusy(true); setError(null); setMessage(null);
     try {
-      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status, notify_customer: notifyByAppointment[item.id] !== false }) });
+      setNotifyByAppointment((v) => ({ ...v, [item.id]: true }));
       setMessage(status === 'cancelled' ? t('appointmentCanceled') : t('appointmentRestored'));
       await load();
     } catch (err) {
@@ -196,7 +244,8 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     if (!start_at && !editingServices[item.id]) return;
     setBusy(true); setError(null); setMessage(null);
     try {
-      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ ...(start_at ? { start_at } : {}), ...(service_id ? { service_id } : {}) }) });
+      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ ...(start_at ? { start_at } : {}), ...(service_id ? { service_id } : {}), notify_customer: notifyByAppointment[item.id] !== false }) });
+      setNotifyByAppointment((v) => ({ ...v, [item.id]: true }));
       setMessage(t('appointmentUpdated'));
       setEditingTimes((v) => { const n = { ...v }; delete n[item.id]; return n; });
       setEditingServices((v) => { const n = { ...v }; delete n[item.id]; return n; });
@@ -208,7 +257,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   async function deleteAppointment(item: Appointment) {
     if (!confirm(`${t('appointmentDeleteConfirm')} ${item.customer_phone}?`)) return;
     setBusy(true); setError(null);
-    try { await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'DELETE' }); setMessage(t('appointmentDeleted')); await load(); }
+    try { await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'DELETE', body: JSON.stringify({ notify_customer: notifyByAppointment[item.id] !== false }) }); setMessage(t('appointmentDeleted')); await load(); }
     catch { setError(t('appointmentDeleteFailed')); }
     finally { setBusy(false); }
   }
@@ -284,6 +333,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">{t('serviceLabel')}<select className={`${field} mt-1 w-full`} value={serviceId} onChange={(e) => { setServiceId(e.target.value); setStartTime(''); }}><option value="">{t('chooseService')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.appointment_duration_minutes} {t('minutesAbbr')}</option>)}</select></label>
           <label className="text-sm">{t('customerPhone')}<input className={`${field} mt-1 w-full`} dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05X-XXXXXXX"/></label>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={notifyOnCreate} onChange={(e) => setNotifyOnCreate(e.target.checked)}/>{language === 'he' ? 'שלח הודעה ללקוח' : language === 'ru' ? 'Отправить сообщение клиенту' : 'Send message to customer'}</label>
         </div>
         <div className="mt-3"><p className="text-sm font-medium">{t('availableHours')}</p>
           {!service && <p className="mt-2 text-sm text-gray-500">{t('chooseServiceHint')}</p>}
@@ -291,6 +341,16 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
           <div className="mt-2 flex flex-wrap gap-2">{freeSlots.map((slot) => <button type="button" key={slot} onClick={() => setStartTime(localLabel(slot))} className={`rounded-full px-3 py-2 text-sm ring-1 ${startTime === localLabel(slot) ? 'bg-primary text-primary-fg ring-gray-900' : 'bg-white ring-gray-300'}`}>{localLabel(slot)}</button>)}</div>
         </div>
         <button type="button" onClick={() => void createAppointment()} disabled={busy || !service || !phone.trim() || !startTime} className="mt-4 min-h-11 w-full rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg disabled:opacity-50">{t('saveAppointment')}</button>
+        {createdAppointmentManagementUrl && <div className="mt-3 rounded-xl border border-primary/20 bg-primary/5 p-3">
+          <p className="text-sm font-semibold">{language === 'he' ? 'קישור אישי ללקוח לניהול התור' : language === 'ru' ? 'Личная ссылка клиента для управления записью' : "Customer's personal appointment management link"}</p>
+          <p className="mt-1 break-all text-xs text-gray-600" dir="ltr">{createdAppointmentManagementUrl}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={() => void copyCreatedAppointmentLink()} className="inline-flex min-h-9 items-center rounded-lg border border-primary/30 bg-white px-3 text-xs font-semibold text-primary">{createdAppointmentLinkFeedback === 'copied' ? (language === 'he' ? 'הקישור הועתק' : language === 'ru' ? 'Ссылка скопирована' : 'Link copied') : (language === 'he' ? 'העתקת הקישור' : language === 'ru' ? 'Скопировать ссылку' : 'Copy link')}</button>
+            <button type="button" onClick={() => void shareCreatedAppointmentLink()} className="inline-flex min-h-9 items-center rounded-lg border border-primary/30 bg-white px-3 text-xs font-semibold text-primary">{createdAppointmentLinkFeedback === 'shared' ? (language === 'he' ? 'השיתוף הושלם' : language === 'ru' ? 'Ссылка отправлена' : 'Shared') : (language === 'he' ? 'שיתוף הקישור' : language === 'ru' ? 'Поделиться ссылкой' : 'Share link')}</button>
+            <a href={createdAppointmentManagementUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center rounded-lg border border-primary/30 bg-white px-3 text-xs font-semibold text-primary">{language === 'he' ? 'פתיחת הקישור' : language === 'ru' ? 'Открыть ссылку' : 'Open link'}</a>
+          </div>
+          {createdAppointmentLinkError && <p role="alert" className="mt-2 text-xs text-red-700">{language === 'he' ? 'לא ניתן לשתף או להעתיק את הקישור במכשיר הזה.' : language === 'ru' ? 'Не удалось поделиться ссылкой или скопировать её на этом устройстве.' : 'Could not share or copy the link on this device.'}</p>}
+        </div>}
       </div>
       <div className="rounded-2xl border border-gray-200 bg-white p-4">
         <h3 className="font-bold">{t('timeBlock')}</h3><p className="mt-1 text-xs text-gray-500">{t('timeBlockHint')}</p>
@@ -309,7 +369,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
       {!selectedAppointments.length && <p className="mt-3 text-sm text-gray-500">{t('noAppointmentsForDate')}</p>}
       <div className="mt-3 space-y-3">{selectedAppointments.map((item) => <div id={'appointment-details-' + item.id} key={item.id} className={'rounded-xl border p-3 ' + (activeAppointmentId === item.id ? 'border-primary ring-2 ring-primary/20' : 'border-gray-200')}>
         <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{localLabel(item.start_at)}–{localLabel(item.end_at)} · {item.service_name}</p><p className="mt-1 text-sm text-gray-600" dir="ltr">{item.customer_phone} · {item.source === 'manual' ? t('manualAppointmentTag') : t('fromWebsite')}</p><p className="mt-1 text-xs text-gray-500">{item.status === 'reserved' ? t('reserved') : item.cancelled_by === 'customer' ? (language === 'he' ? 'בוטל על ידי הלקוח' : language === 'ru' ? 'Отменено клиентом' : 'Cancelled by customer') : item.cancelled_by === 'seller' ? (language === 'he' ? 'בוטל על ידי העסק' : language === 'ru' ? 'Отменено бизнесом' : 'Cancelled by business') : (language === 'he' ? 'ביטול ישן – לא תועד מי ביטל' : language === 'ru' ? 'Старая отмена — причина не записана' : 'Legacy cancellation — actor not recorded')}</p></div>
-          <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => void changeStatus(item, item.status === 'reserved' ? 'cancelled' : 'reserved')} className="rounded-full border border-gray-300 px-3 py-1.5 text-xs">{item.status === 'reserved' ? t('cancelRelease') : t('restoreToCalendar')}</button><button type="button" disabled={busy} onClick={() => void deleteAppointment(item)} className="rounded-full border border-red-200 px-3 py-1.5 text-xs text-red-700">{t('delete')}</button></div>
+          <div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-1 text-xs text-gray-600"><input type="checkbox" checked={notifyByAppointment[item.id] !== false} onChange={(e) => setNotifyByAppointment((v) => ({ ...v, [item.id]: e.target.checked }))}/>{language === 'he' ? 'שלח הודעה ללקוח' : language === 'ru' ? 'Отправить сообщение клиенту' : 'Send message to customer'}</label><button type="button" disabled={busy} onClick={() => void changeStatus(item, item.status === 'reserved' ? 'cancelled' : 'reserved')} className="rounded-full border border-gray-300 px-3 py-1.5 text-xs">{item.status === 'reserved' ? t('cancelRelease') : t('restoreToCalendar')}</button><button type="button" disabled={busy} onClick={() => void deleteAppointment(item)} className="rounded-full border border-red-200 px-3 py-1.5 text-xs text-red-700">{t('delete')}</button></div>
         </div>
         {item.status === 'reserved' && <div className="mt-3 flex flex-wrap gap-2">
           <label className="text-xs text-gray-600">{t('serviceLabel')}<select aria-label={t('newService')} className={field} value={editingServices[item.id] ?? item.service_id ?? ''} onChange={(e) => setEditingServices((v) => ({ ...v, [item.id]: e.target.value }))}><option value="">{t('serviceUnavailable')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.appointment_duration_minutes} {t('minutesAbbr')}</option>)}</select></label>

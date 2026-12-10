@@ -57,8 +57,11 @@ export default function WaitlistPanel({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [scheduleTimes, setScheduleTimes] = useState<Record<string, string>>({});
+  const [notifyByEntry, setNotifyByEntry] = useState<Record<string, boolean>>({});
   const [managementLinks, setManagementLinks] = useState<Record<string, string>>({});
   const [copiedManagementLinkId, setCopiedManagementLinkId] = useState<string | null>(null);
+  const [sharedManagementLinkId, setSharedManagementLinkId] = useState<string | null>(null);
+  const [shareFailedManagementLinkId, setShareFailedManagementLinkId] = useState<string | null>(null);
   const [businessTimezone, setBusinessTimezone] = useState('Asia/Jerusalem');
   const minimumScheduleDateTime = dateTimeInTimezone(businessTimezone);
 
@@ -90,8 +93,9 @@ export default function WaitlistPanel({ token }: { token: string }) {
     try {
       await mcallWithTimeout(token, `waitlist/${entry.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, notify_customer: notifyByEntry[entry.id] !== false }),
       });
+      setNotifyByEntry((v) => ({ ...v, [entry.id]: true }));
       setMessage(t('statusUpdated'));
       await load();
     } catch {
@@ -108,11 +112,12 @@ export default function WaitlistPanel({ token }: { token: string }) {
       const result = await mcallWithTimeout<{ customer_management_url?: string }>(
         token,
         'waitlist/' + entry.id + '/schedule',
-        { method: 'POST', body: JSON.stringify({ start_at }) },
+        { method: 'POST', body: JSON.stringify({ start_at, notify_customer: notifyByEntry[entry.id] !== false }) },
       );
       if (typeof result.customer_management_url === 'string' && result.customer_management_url) {
         setManagementLinks((current) => ({ ...current, [entry.id]: result.customer_management_url! }));
       }
+      setNotifyByEntry((v) => ({ ...v, [entry.id]: true }));
       setMessage(t('waitlistAppointmentCreated'));
       setScheduleTimes((current) => { const next = { ...current }; delete next[entry.id]; return next; });
       await load();
@@ -128,6 +133,35 @@ export default function WaitlistPanel({ token }: { token: string }) {
               ? t('invalidAppointmentTime')
               : t('waitlistScheduleFailed'));
       setBusy(false);
+    }
+  }
+
+  async function shareManagementLink(entryId: string) {
+    const url = managementLinks[entryId];
+    if (!url) return;
+    setShareFailedManagementLinkId(null);
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({
+          title: language === 'he' ? 'קישור לניהול התור' : language === 'ru' ? 'Ссылка для управления записью' : 'Appointment management link',
+          text: language === 'he' ? 'אפשר לפתוח את הקישור כדי לצפות בפרטי התור ולנהל אותו.' : language === 'ru' ? 'Откройте ссылку, чтобы просмотреть запись и управлять ею.' : 'Open this link to view and manage the appointment.',
+          url,
+        });
+        setSharedManagementLinkId(entryId);
+        return;
+      }
+      if (!navigator.clipboard?.writeText) throw new Error('share_unavailable');
+      await navigator.clipboard.writeText(url);
+      setCopiedManagementLinkId(entryId);
+    } catch (shareError) {
+      if (shareError instanceof Error && shareError.name === 'AbortError') return;
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable');
+        await navigator.clipboard.writeText(url);
+        setCopiedManagementLinkId(entryId);
+      } catch {
+        setShareFailedManagementLinkId(entryId);
+      }
     }
   }
 
@@ -207,18 +241,27 @@ export default function WaitlistPanel({ token }: { token: string }) {
                       ? (language === 'he' ? 'הקישור הועתק' : language === 'ru' ? 'Ссылка скопирована' : 'Link copied')
                       : (language === 'he' ? 'העתקת הקישור' : language === 'ru' ? 'Скопировать ссылку' : 'Copy link')}
                   </button>
+                  <button type="button" onClick={() => void shareManagementLink(entry.id)} className="inline-flex min-h-9 items-center rounded-lg border border-primary/30 bg-white px-3 text-xs font-semibold text-primary">
+                    {sharedManagementLinkId === entry.id
+                      ? (language === 'he' ? 'השיתוף הושלם' : language === 'ru' ? 'Ссылка отправлена' : 'Shared')
+                      : (language === 'he' ? 'שיתוף הקישור' : language === 'ru' ? 'Поделиться ссылкой' : 'Share link')}
+                  </button>
                   <a href={managementLinks[entry.id]} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center rounded-lg border border-primary/30 bg-white px-3 text-xs font-semibold text-primary">
                     {language === 'he' ? 'פתיחת הקישור' : language === 'ru' ? 'Открыть ссылку' : 'Open link'}
                   </a>
                 </div>
+                {shareFailedManagementLinkId === entry.id && <p role="alert" className="mt-2 text-xs text-red-700">{language === 'he' ? 'לא ניתן לשתף או להעתיק את הקישור במכשיר הזה.' : language === 'ru' ? 'Не удалось поделиться ссылкой или скопировать её на этом устройстве.' : 'Could not share or copy the link on this device.'}</p>}
               </div>
             )}
             {entry.status === 'waiting' && (
-              <div className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+              <div className="mt-3 space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                <label className="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" checked={notifyByEntry[entry.id] !== false} onChange={(e) => setNotifyByEntry((v) => ({ ...v, [entry.id]: e.target.checked }))}/>{language === 'he' ? 'שלח הודעה ללקוח' : language === 'ru' ? 'Отправить сообщение клиенту' : 'Send message to customer'}</label>
+                <div className="flex flex-wrap items-end gap-2">
                 <label className="min-w-[220px] flex-1 text-xs text-gray-600">{t('appointmentDateInCalendar')}
                   <input type="datetime-local" step={60} min={minimumScheduleDateTime} value={scheduleTimes[entry.id] ?? ''} onChange={(e) => setScheduleTimes((current) => ({ ...current, [entry.id]: e.target.value }))} disabled={busy} className="mt-1 min-h-10 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm" />
                 </label>
                 <button type="button" disabled={busy || !scheduleTimes[entry.id]} onClick={() => void schedule(entry)} className="min-h-10 rounded-full bg-gray-900 px-4 text-sm font-semibold text-white disabled:opacity-50">{t('scheduleInCalendar')}</button>
+                </div>
               </div>
             )}
             <div className="mt-3 flex flex-wrap items-center gap-2">

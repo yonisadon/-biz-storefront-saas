@@ -5,7 +5,7 @@
 .btime-marketing a:focus-visible,.btime-marketing button:focus-visible { outline:3px solid #17365d; outline-offset:3px; }
 .bm-header { border-bottom:1px solid #f0f1f4; background:#fff; }
 .bm-header-inner { width:min(1080px,calc(100% - 40px)); min-height:66px; margin:auto; display:flex; align-items:center; justify-content:space-between; gap:24px; }
-.bm-brand { display:inline-flex; align-items:center; gap:8px; color:var(--ink); text-decoration:none; font:800 22px/1 "Rubik",sans-serif; }
+.bm-brand { display:inline-flex; align-items:center; gap:8px; color:var(--blue); text-decoration:none; font:800 22px/1 "Rubik",sans-serif; }
 .bm-brand-mark { width:29px; height:29px; display:grid; place-items:center; color:#fff; background:var(--blue); border-radius:9px 9px 9px 3px; font-size:17px; }
 .bm-nav { display:flex; gap:24px; }
 .bm-nav a,.bm-login,.bm-contact-legal { color:#586579; text-decoration:none; font-size:13px; font-weight:600; }
