@@ -1,17 +1,17 @@
 @import url("https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@500;600;700;800&display=swap");
 
-.btime-marketing { --ink:#202b3d; --muted:#667386; --blue:#3456d1; color:var(--ink); background:#fff; font-family:"Heebo",Arial,sans-serif; overflow:hidden; }
+.btime-marketing { --ink:#202b3d; --muted:#667386; --blue:#17365d; color:var(--ink); background:#fff; font-family:"Heebo",Arial,sans-serif; overflow:hidden; }
 .btime-marketing * { box-sizing:border-box; }
-.btime-marketing a:focus-visible,.btime-marketing button:focus-visible { outline:3px solid #d28a23; outline-offset:3px; }
+.btime-marketing a:focus-visible,.btime-marketing button:focus-visible { outline:3px solid #17365d; outline-offset:3px; }
 .bm-header { border-bottom:1px solid #f0f1f4; background:#fff; }
 .bm-header-inner { width:min(1080px,calc(100% - 40px)); min-height:66px; margin:auto; display:flex; align-items:center; justify-content:space-between; gap:24px; }
-.bm-brand { display:inline-flex; align-items:center; gap:8px; color:var(--ink); text-decoration:none; font:800 22px/1 "Rubik",sans-serif; }
+.bm-brand { display:inline-flex; align-items:center; gap:8px; color:var(--blue); text-decoration:none; font:800 22px/1 "Rubik",sans-serif; }
 .bm-brand-mark { width:29px; height:29px; display:grid; place-items:center; color:#fff; background:var(--blue); border-radius:9px 9px 9px 3px; font-size:17px; }
 .bm-nav { display:flex; gap:24px; }
 .bm-nav a,.bm-login,.bm-contact-legal { color:#586579; text-decoration:none; font-size:13px; font-weight:600; }
 .bm-nav a:hover,.bm-login:hover,.bm-contact-legal:hover { color:var(--blue); }
-.bm-button { min-height:45px; display:inline-flex; align-items:center; justify-content:center; gap:10px; padding:0 21px; border-radius:7px; color:#fff; background:var(--blue); text-decoration:none; font-size:14px; font-weight:700; }
-.bm-button:hover { background:#2448b0; }
+.bm-button { min-height:45px; display:inline-flex; align-items:center; justify-content:center; gap:10px; padding:0 21px; border:1px solid var(--blue); border-radius:7px; color:var(--blue); background:transparent; text-decoration:none; font-size:14px; font-weight:700; }
+.bm-button:hover { color:#102947; border-color:#102947; background:rgb(23 54 93 / 5%); }
 .bm-announcement { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:7px 12px; padding:9px 16px; color:#34425a; background:#f2f5ff; font-size:12px; text-align:center; }
 .bm-announcement strong { color:var(--blue); }
 .bm-announcement-controls { display:inline-flex; align-items:center; gap:6px; }
@@ -65,3 +65,209 @@
  .bm-footer { width:calc(100% - 30px); align-items:flex-start; flex-direction:column; gap:14px; }
 }
 @media(prefers-reduced-motion:reduce) { .btime-marketing *,.btime-marketing *::before,.btime-marketing *::after { scroll-behavior:auto !important; transition-duration:.01ms !important; animation-duration:.01ms !important; } }
+
+
+/* BTime public site refresh — Swiss-inspired hierarchy, restrained color, clear actions. */
+.btime-marketing {
+  --ink: #182338;
+  --muted: #66758b;
+  --blue: #3456d1;
+  background: #fff;
+  color: var(--ink);
+}
+.bm-header { position: relative; z-index: 2; border-bottom-color: #e9edf4; }
+.bm-header-inner { width: min(1180px, calc(100% - 48px)); min-height: 76px; gap: 28px; }
+.bm-brand { gap: 10px; font-size: 23px; letter-spacing: -.045em; }
+.bm-brand-mark { width: 32px; height: 32px; border-radius: 10px 10px 10px 3px; font-size: 18px; }
+.bm-nav { gap: clamp(18px, 2.5vw, 32px); }
+.bm-nav a, .bm-login, .bm-contact-legal { font-size: 14px; transition: color 180ms ease; }
+.bm-login { padding: 10px 15px; border: 1px solid #e5eaf2; border-radius: 10px; }
+.bm-login:hover { border-color: #cbd5e1; }
+.bm-button {
+  min-height: 52px; padding-inline: 25px; border-radius: 11px;
+  box-shadow: 0 8px 18px rgb(52 86 209 / 18%);
+  transition: transform 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+.bm-button:hover { transform: translateY(-1px); box-shadow: 0 12px 24px rgb(52 86 209 / 22%); }
+.bm-announcement { min-height: 42px; padding: 10px 18px; font-size: 13px; }
+.bm-hero {
+  position: relative;
+  background: radial-gradient(ellipse at 78% 48%, rgb(224 231 255 / 48%), transparent 36%), #f8f9fc;
+  border-bottom: 1px solid #edf0f5;
+}
+.bm-hero-inner {
+  width: min(1180px, calc(100% - 48px)); min-height: 500px;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+  gap: clamp(36px, 6vw, 76px); padding: clamp(64px, 8vw, 104px) 0;
+}
+.bm-hero-copy { max-width: 620px; }
+.bm-eyebrow { margin-bottom: 16px; font-size: 13px; letter-spacing: .025em; }
+.bm-hero h1 {
+  max-width: 13ch; font-size: clamp(40px, 5.2vw, 66px);
+  line-height: 1.08; letter-spacing: -.052em; text-wrap: balance;
+}
+.bm-hero-lead { max-width: 49ch; margin: 20px 0 27px; font-size: 17px; line-height: 1.85; }
+.bm-reassurance { margin-top: 13px; font-size: 12px; }
+.bm-hero-visual { min-height: 330px; }
+.bm-hero-visual img {
+  max-height: 420px; border: 1px solid #e4e9f2; border-radius: 20px;
+  background: #fff; box-shadow: 0 28px 70px rgb(24 35 56 / 12%);
+}
+.bm-hero-placeholder {
+  width: min(100%, 500px); min-height: 330px; gap: 17px; padding: clamp(28px, 4vw, 42px);
+  border-color: #e3e8f1; border-radius: 20px;
+  background: linear-gradient(145deg, #fff 5%, #f1f4fb 100%);
+  box-shadow: 0 28px 70px rgb(24 35 56 / 10%);
+}
+.bm-hero-placeholder span { font-size: 17px; }
+.bm-hero-placeholder b { max-width: 12ch; font-size: clamp(26px, 3vw, 34px); line-height: 1.15; letter-spacing: -.04em; }
+.bm-hero-placeholder i { height: 9px; background: #e2e8f3; }
+.bm-quick-points {
+  min-height: 68px; gap: 12px 24px; padding: 14px 20px;
+  border-bottom-color: #e9edf4; color: #526178; font-size: 13px;
+}
+.bm-quick-points i { background: #a5b4fc; }
+.bm-gallery { width: min(1180px, calc(100% - 48px)); padding: 76px 0 82px; }
+.bm-gallery-heading { margin-bottom: 27px; }
+.bm-gallery-heading h2 { font-size: clamp(25px, 3vw, 34px); letter-spacing: -.035em; }
+.bm-gallery-grid { gap: 20px; }
+.bm-gallery-grid figure { border-color: #e7ebf2; border-radius: 15px; box-shadow: 0 8px 28px rgb(24 35 56 / 5%); }
+.bm-gallery-grid img { transition: transform 240ms ease; }
+.bm-gallery-grid figure:hover img { transform: scale(1.015); }
+.bm-demo {
+  width: min(1180px, calc(100% - 48px)); min-height: 150px;
+  margin-bottom: 52px; padding: 28px 32px; border-radius: 16px;
+  background: #182338; color: #fff;
+}
+.bm-demo .bm-eyebrow { color: #a5b4fc; }
+.bm-demo h2 { font-size: 23px; letter-spacing: -.025em; }
+.bm-demo p:not(.bm-eyebrow) { color: #cbd5e1; }
+.bm-text-link { color: #fff; text-decoration: underline; text-underline-offset: 5px; }
+.bm-footer {
+  width: min(1180px, calc(100% - 48px)); min-height: 112px;
+  padding: 25px 0; border-top-color: #e9edf4;
+}
+.bm-footer-brand p { font-size: 12px; }
+.bm-contact-link { padding: 9px 12px; border: 1px solid #e5eaf2; border-radius: 9px; }
+.bm-contact-link:hover { border-color: #cbd5e1; }
+@media (max-width: 760px) {
+  .bm-header-inner { width: calc(100% - 32px); min-height: 64px; gap: 10px; }
+  .bm-brand { font-size: 21px; }
+  .bm-login { padding: 8px 10px; font-size: 12px; }
+  .bm-hero-inner {
+    width: calc(100% - 32px); gap: 25px;
+    padding: 44px 0 36px;
+  }
+  .bm-hero h1 { max-width: 14ch; font-size: clamp(35px, 9.5vw, 47px); line-height: 1.1; }
+  .bm-hero-lead { margin: 14px 0 21px; font-size: 15px; }
+  .bm-hero-visual { min-height: 0; }
+  .bm-hero-visual img { max-height: 260px; border-radius: 15px; }
+  .bm-hero-placeholder { min-height: 220px; border-radius: 15px; }
+  .bm-quick-points { min-height: 0; gap: 10px 13px; padding: 15px 18px; font-size: 11px; }
+  .bm-gallery { width: calc(100% - 32px); padding: 48px 0 54px; }
+  .bm-gallery-grid { gap: 13px; }
+  .bm-gallery-grid figure { border-radius: 12px; }
+  .bm-demo { width: calc(100% - 32px); min-height: 0; margin-bottom: 35px; padding: 22px; border-radius: 13px; }
+  .bm-demo h2 { font-size: 21px; }
+  .bm-footer { width: calc(100% - 32px); min-height: 0; padding: 22px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bm-button, .bm-gallery-grid img { transition: none; }
+  .bm-button:hover, .bm-gallery-grid figure:hover img { transform: none; }
+}
+
+
+/* Stronger BTime identity: deep navy instead of the previous bright royal blue. */
+.btime-marketing {
+  --blue: #17365d;
+  --ink: #14243a;
+  --muted: #596b82;
+}
+.btime-marketing .bm-brand-mark {
+  background: #17365d;
+}
+.btime-marketing .bm-button {
+  color: #17365d;
+  border: 1px solid #17365d;
+  background: transparent;
+}
+.btime-marketing .bm-button:hover {
+  color: #102947;
+  border-color: #102947;
+  background: rgb(23 54 93 / 5%);
+  transform: none;
+  box-shadow: none;
+}
+.btime-marketing .bm-nav a:hover,
+.btime-marketing .bm-login:hover,
+.btime-marketing .bm-contact-legal:hover,
+.btime-marketing .bm-text-link,
+.btime-marketing .bm-contact-link {
+  color: #17365d;
+}
+.btime-marketing .bm-announcement {
+  color: #263d5a;
+  background: #edf3fa;
+}
+.btime-marketing .bm-announcement-controls button {
+  color: #17365d;
+  border-color: #d1deec;
+}
+.btime-marketing .bm-hero {
+  background:
+    radial-gradient(ellipse at 78% 48%, rgb(208 222 239 / 72%), transparent 38%),
+    linear-gradient(120deg, #f5f8fc 0%, #edf3f9 54%, #f8fafc 100%);
+}
+.btime-marketing .bm-eyebrow { color: #244d78; }
+.btime-marketing .bm-quick-points i { background: #7894b4; }
+.btime-marketing .bm-hero-placeholder span { color: #244d78; }
+.btime-marketing .bm-demo .bm-eyebrow { color: #c5d8ec; }
+.btime-marketing .bm-contact-link:hover,
+.btime-marketing .bm-login:hover { border-color: #aabed4; }
+@media (max-width: 760px) {
+  .btime-marketing .bm-hero {
+    background:
+      radial-gradient(ellipse at 50% 20%, rgb(208 222 239 / 72%), transparent 48%),
+      linear-gradient(180deg, #f2f6fb, #f9fbfd);
+  }
+}
+
+
+/* BTime homepage: match the original content-first composition at every viewport.
+   Keep headline, description and account action above the admin-uploaded hero image. */
+.btime-marketing .bm-hero-inner {
+  width: min(780px, calc(100% - 48px));
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  padding: clamp(38px, 6vw, 64px) 0;
+}
+.btime-marketing .bm-hero-copy {
+  width: 100%;
+  max-width: none;
+}
+.btime-marketing .bm-hero h1,
+.btime-marketing .bm-hero-lead {
+  max-width: 100%;
+}
+.btime-marketing .bm-hero-visual {
+  width: 100%;
+  min-height: 0;
+}
+.btime-marketing .bm-hero-visual img {
+  width: 100%;
+  max-height: none;
+  object-fit: contain;
+}
+@media (max-width: 760px) {
+  .btime-marketing .bm-hero-inner {
+    width: calc(100% - 64px);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+    padding: 38px 0 32px;
+  }
+  .btime-marketing .bm-hero-visual img {
+    max-height: none;
+  }
+}
