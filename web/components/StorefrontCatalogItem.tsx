@@ -38,13 +38,13 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
   const descriptionText = product.description?.trim() ?? '';
   const normalizedDescription = descriptionText.replace(/\s+/g, ' ').toLocaleLowerCase();
   const normalizedName = product.name.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
-  // Some legacy catalog entries repeat the item name in the description field.
-  // Do not show that as a second copy of the title.
-  const hasDescription = Boolean(descriptionText && normalizedDescription !== normalizedName);
   const visibleDetails = Array.isArray(product.details)
     ? product.details.filter((detail) => detail.label?.trim() || detail.value?.trim())
     : [];
   const hasDetails = visibleDetails.length > 0;
+  // Suppress a duplicated title only when it is the sole optional text.
+  // If additional details also exist, preserve both seller-provided sections.
+  const hasDescription = Boolean(descriptionText && (normalizedDescription !== normalizedName || hasDetails));
   const serviceLabel = `${t('serviceDuration')} · ${product.appointment_duration_minutes} ${t('minutes')}`;
   const price = product.price_agorot === null ? quoteLabel : ils(product.price_agorot, locale);
 
