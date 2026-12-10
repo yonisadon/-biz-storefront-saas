@@ -157,7 +157,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
 
   // Seller communication preferences: exactly one channel per event (SMS, WhatsApp, or off).
   // A channel is selectable only when the platform entitlement, plan quota, and subscription are active.
-  const getCommunicationChannelAccess = async (channel: 'sms' | 'whatsapp') => {
+  const getCommunicationChannelAccess = async (tenantId: string, channel: 'sms' | 'whatsapp') => {
     const now = new Date();
     const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const result = await pool.query(
@@ -180,7 +180,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
             GROUP BY tenant_id
          ) a ON a.tenant_id = b.id
         WHERE b.id = $1 AND b.status = 'active'`,
-      [req.tenantId, channel, periodStart],
+      [tenantId, channel, periodStart],
     );
     const row = result.rows[0];
     const entitled = row?.entitled === true;
@@ -198,8 +198,8 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/communication/settings', async (req) => {
     const [smsAccess, whatsappAccess] = await Promise.all([
-      getCommunicationChannelAccess('sms'),
-      getCommunicationChannelAccess('whatsapp'),
+      getCommunicationChannelAccess(req.tenantId, 'sms'),
+      getCommunicationChannelAccess(req.tenantId, 'whatsapp'),
     ]);
     const tenantData = await withTenant(req.tenantId, async (db) => {
       const [preferences, summaries] = await Promise.all([
@@ -262,7 +262,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       channel: z.enum(['sms', 'whatsapp']).nullable(),
     }).strict().parse(req.body);
     if (input.channel) {
-      const access = await getCommunicationChannelAccess(input.channel);
+      const access = await getCommunicationChannelAccess(req.tenantId, input.channel);
       if (!access.available) throw new HttpError(403, 'communication_channel_not_available');
     }
     await withTenant(req.tenantId, async (db) => {
