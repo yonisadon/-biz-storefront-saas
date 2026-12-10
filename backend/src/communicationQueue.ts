@@ -15,7 +15,6 @@ type PendingCommunication = {
   id: string;
   channel: 'sms' | 'whatsapp';
   event_type: string;
-  delivery_mode: 'preview' | 'simulation' | 'provider';
   quota_units: number;
   created_at: Date;
 };
@@ -37,7 +36,7 @@ export async function relayPendingCommunicationRows(
   limit = MESSAGES_PER_TENANT_PER_TICK,
 ): Promise<number> {
   const pending = await db.query(
-    `SELECT id, channel, event_type, delivery_mode, quota_units, created_at
+    `SELECT id, channel, event_type, quota_units, created_at
        FROM public.communication_outbox
       WHERE status = 'pending_dispatch'
         AND dispatch_enqueued_at IS NULL
@@ -77,7 +76,7 @@ export async function relayTenantCommunicationOutbox(
       const inserted = await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
            (tenant_id, communication_id, channel, event_type, priority, delivery_mode, quota_units)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         VALUES ($1, $2, $3, $4, $5, 'simulation', $6)
          ON CONFLICT (tenant_id, communication_id) DO NOTHING
          RETURNING id, updated_at, status`,
         [
@@ -88,7 +87,6 @@ export async function relayTenantCommunicationOutbox(
           message.event_type === 'appointment_cancelled' ? 20
             : message.event_type === 'appointment_updated' || message.event_type === 'appointment_updated_by_business' ? 10
               : message.event_type === 'appointment_confirmation' ? 5 : 1,
-          message.delivery_mode,
           message.quota_units,
         ],
       );
@@ -121,7 +119,7 @@ export async function relayTenantCommunicationOutbox(
           eventType: 'queue_pending',
         });
       }
-      if (message.delivery_mode === 'simulation') {
+      {
         await recordPlatformCommunicationSummaryEvent({
           tenantId: businessId,
           eventKey: 'dispatch:' + existing.id + ':simulation-quota:' + new Date(existing.updated_at).getTime(),
@@ -724,7 +722,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
 ): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   const terminalQueueRows = await queryRegistryWithRetry(
-    `SELECT communication_id, status, last_error_code, delivery_mode
+    `SELECT communication_id, status, last_error_code
        FROM public.platform_communication_dispatch_queue
       WHERE tenant_id = $1
         AND status IN ('completed', 'failed', 'blocked', 'cancelled')
@@ -738,7 +736,6 @@ async function reconcileTenantOutboxFromRegistryQueue(
     communication_id: string;
     status: 'completed' | 'failed' | 'blocked' | 'cancelled';
     last_error_code: string | null;
-    delivery_mode: 'simulation' | 'provider';
   }>;
 
   return withTenant(tenantId, async (db) => {
@@ -746,7 +743,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
       `WITH queue_state AS (
          SELECT *
            FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[])
-             AS q(communication_id, queue_status, last_error_code, delivery_mode)
+             AS q(communication_id, queue_status, last_error_code)
        ), pending AS (
          SELECT o.id, o.channel, o.created_at, o.simulation_units_consumed,
                 o.provider_quota_units_reserved, o.provider_units_reserved,
@@ -808,7 +805,6 @@ async function reconcileTenantOutboxFromRegistryQueue(
         rows.map((row) => row.communication_id),
         rows.map((row) => row.status),
         rows.map((row) => row.last_error_code),
-        rows.map((row) => row.delivery_mode),
       ],
     );
     return Number(result.rows[0]?.reconciled_count ?? 0);
@@ -1200,7 +1196,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     const { queryRegistryWithRetry, withTenant } = await import('./db');
     const messages = await withTenant(tenantId, async (db) => {
       const result = await db.query(
-        `SELECT id, channel, delivery_mode, quota_units,
+        `SELECT id, channel, quota_units,
                 provider_quota_units_reserved_total, provider_units_reserved_total, updated_at,
                 date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start
            FROM public.communication_outbox
@@ -1208,7 +1204,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
         [communicationIds],
       );
       return result.rows as Array<{
-        id: string; channel: 'sms' | 'whatsapp'; delivery_mode: 'preview' | 'simulation' | 'provider';
+        id: string; channel: 'sms' | 'whatsapp';
         quota_units: number; provider_quota_units_reserved_total: number;
         provider_units_reserved_total: number; updated_at: Date; period_start: Date;
       }>;
@@ -1253,7 +1249,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
           eventType: 'cancelled',
         });
       }
-      if (message.delivery_mode === 'simulation') {
+      {
         await recordPlatformCommunicationSummaryEvent({
           tenantId,
           eventKey: 'communication:' + message.id + ':simulation-quota-released',
@@ -1263,7 +1259,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
           units: Number(message.quota_units),
         });
       }
-      if (message.delivery_mode === 'provider' && Number(message.provider_quota_units_reserved_total) > 0) {
+      if (Number(message.provider_quota_units_reserved_total) > 0) {
         await recordPlatformCommunicationSummaryEvent({
           tenantId,
           eventKey: 'communication:' + message.id + ':provider-quota-released:' + new Date(message.updated_at).getTime(),
@@ -1273,7 +1269,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
           units: Number(message.provider_quota_units_reserved_total),
         });
       }
-      if (message.delivery_mode === 'provider' && Number(message.provider_units_reserved_total) > 0) {
+      if (Number(message.provider_units_reserved_total) > 0) {
         await recordPlatformCommunicationSummaryEvent({
           tenantId,
           eventKey: 'communication:' + message.id + ':supplier-units-released:' + new Date(message.updated_at).getTime(),
