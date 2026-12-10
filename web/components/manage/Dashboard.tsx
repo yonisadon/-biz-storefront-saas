@@ -68,18 +68,15 @@ export default function Dashboard({ token, publicBaseUrl }: {
   // The landing screen is intentionally data-free. Load the business profile only after the seller opens a management area or menu.
   useEffect(() => {
     if ((tab === 'home' && !menuOpen) || biz || businessRequestStarted.current) return;
-    let cancelled = false;
-    setBusinessLoading(true);
     businessRequestStarted.current = true;
+    setBusinessLoading(true);
     setBusinessLoadError('');
     mcallWithTimeout<ManageBusiness>(token, 'business')
       .then((result) => {
-        if (cancelled) return;
         setBiz(result);
         setOnboardingCompleted(Boolean(result.onboarding_completed_at));
       })
       .catch((error) => {
-        if (cancelled) return;
         if (error instanceof ApiError && error.status === 401) {
           window.location.assign('/login?next=' + encodeURIComponent('/manage/' + token));
           return;
@@ -87,9 +84,8 @@ export default function Dashboard({ token, publicBaseUrl }: {
         businessRequestStarted.current = false;
         setBusinessLoadError(t('genericError'));
       })
-      .finally(() => { if (!cancelled) setBusinessLoading(false); });
-    return () => { cancelled = true; };
-  }, [tab, menuOpen, token, businessLoadAttempt, t]);
+      .finally(() => setBusinessLoading(false));
+  }, [tab, menuOpen, token, businessLoadAttempt, biz, t]);
 
   // CRM retention data is only needed when the seller opens the CRM tab.
   // A CRM endpoint failure must never prevent the rest of the management UI from rendering.
