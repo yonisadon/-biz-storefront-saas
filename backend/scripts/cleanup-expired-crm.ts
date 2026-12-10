@@ -302,11 +302,15 @@ async function main() {
     const communicationSchema = await registry.query(
       `SELECT to_regclass('public.platform_communication_dispatch_queue') IS NOT NULL AS has_dispatch_queue,
               to_regclass('public.platform_communication_summary_events') IS NOT NULL AS has_summary_events,
+              to_regclass('public.idx_platform_communication_queue_tenant_terminal_updated') IS NOT NULL AS has_queue_retention_index,
+              to_regclass('public.idx_platform_communication_summary_events_created') IS NOT NULL AS has_summary_event_retention_index,
               has_table_privilege(current_user, to_regclass('public.platform_communication_dispatch_queue'), 'DELETE') AS can_delete_queue,
               has_table_privilege(current_user, to_regclass('public.platform_communication_summary_events'), 'DELETE') AS can_delete_summary_events`,
     );
     if (!communicationSchema.rows[0]?.has_dispatch_queue ||
         !communicationSchema.rows[0]?.has_summary_events ||
+        !communicationSchema.rows[0]?.has_queue_retention_index ||
+        !communicationSchema.rows[0]?.has_summary_event_retention_index ||
         !communicationSchema.rows[0]?.can_delete_queue ||
         !communicationSchema.rows[0]?.can_delete_summary_events) {
       throw new Error('Communication Registry retention schema is incomplete; refusing cleanup.');
