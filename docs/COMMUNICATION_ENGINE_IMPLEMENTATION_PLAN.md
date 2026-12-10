@@ -316,7 +316,7 @@ Your waitlist request at [business] was not approved.
 | `unknown` | לא ידוע אם הספק קיבל/ביצע את השליחה; נשמר לבירור ולא נשלח שוב אוטומטית |
 | `cancelled` | ההודעה בוטלה/הוחלפה לפני שליחה |
 | `expired` | מצב תפוגה היסטורי/תפעולי; יש להתייחס אליו כמצב סופי לצורכי retention |
-| `submitted` | תשובת ספק/שליחה הוגשה אך התוצאה עדיין אינה סופית; נשמרת עד להכרעה |
+| `accepted` | ערך היסטורי שמותר בסכמה לצורכי תאימות; אין להשתמש בו כסטטוס חדש במקום `provider_accepted` |
 
 ערכים היסטוריים `dry_run` ו-`blocked_length` עשויים להופיע בנתונים ישנים; מיגרציות הסטטוסים בענף מתייחסות אליהם לצורכי תאימות וניקוי. אין להשתמש בהם כסטטוסים חדשים במקום `simulated_sent` או `blocked`.
 
@@ -344,11 +344,24 @@ Your waitlist request at [business] was not approved.
 | כשל טכני סופי | `failed` | `failed` |
 | ביטול/החלפה | `cancelled` | `cancelled` |
 | Retry זמני | נשארת בעיבוד/מוחזרת למצב מתאים ב-Outbox לפי שלב הכשל | `pending` עם `available_at` עתידי |
-| תוצאה לא ידועה אצל ספק | `unknown` / `submitted` | לא מבצעים שליחה חוזרת עיוורת; נשמר מצב בירור/השלמת עבודה מוגדר |
+| תוצאה לא ידועה אצל ספק | Outbox `unknown`; Provider Status `unknown` או `submitted` | ה-Queue מסומן `failed` עם `last_error_code='provider_outcome_unknown'` כדי לעצור Dispatch נוסף; ה-Outbox והשריון נשמרים לבירור, ללא Retry אוטומטי |
 
 מצבי סיום חייבים להיות עקביים בין שני הצדדים: חסימה היא `blocked` בשניהם; כשל סופי הוא `failed` בשניהם; ביטול הוא `cancelled` בשניהם. אם Tenant DB אינו זמין בעת עדכון סופי, נשמרת שגיאה/אי-התאמה מרכזית וה-Reconciliation מתקן אותה בהמשך. אין לסווג תקלה זמנית בכתיבת סטטוס ל-Tenant ככשל ספק.
 
-### 8.4 תוצאת ספק ו-Webhooks
+### 8.4 שדה Provider Status — נפרד מסטטוס Outbox
+
+בנוסף ל-`communication_outbox.status`, קיים שדה נפרד `provider_status` שמייצג את תשובת הספק. הערכים המותרים בו הם:
+
+| `provider_status` | משמעות |
+|---|---|
+| `submitted` | בקשת השליחה הוגשה/נרשמה אצל הספק, אך עדיין אין תוצאה סופית |
+| `accepted` | הספק קיבל את בקשת השליחה |
+| `sent` | הספק מדווח שההודעה נשלחה הלאה; אין להסיק מכך מסירה לנמען |
+| `delivered` | הספק דיווח על מסירה |
+| `failed` / `rejected` | הספק דחה או נכשל בשליחה |
+| `unknown` | התוצאה אינה ידועה ויש לברר אותה מול הספק |
+
+הקוד מנרמל `accepted` או `sent` לסטטוס Outbox `provider_accepted`; `delivered` הופך ל-`delivered`; `failed` או `rejected` הופכים ל-`failed`. `submitted` נשמר בשדה `provider_status` ואינו סטטוס Outbox בפני עצמו. `unknown` יכול להופיע גם בשדה Provider וגם בסטטוס Outbox.
 
 אירוע ספק נשמר עם מזהה ספק, סטטוס מנורמל, קוד תשובה, מקור וזמן תשובה ו-metadata מתוך allowlist. אין לשמור גוף Webhook גולמי, credentials או PII ב-Registry/לוגים. אירוע כפול או מאוחר לא מגדיל מונים פעם נוספת. `unknown` נשאר פתוח עד לתשובה שמיישבת אותו; כשהתקבלה תשובה מאוחרת, המונים מתוקנים בצורה אידמפוטנטית.
 
@@ -449,8 +462,8 @@ Your waitlist request at [business] was not approved.
 |---|---:|
 | הודעה חסומה (`blocked`, כולל legacy `blocked_length`) | 24 שעות |
 | הודעה סופית (`simulated_sent`, `provider_accepted`, `sent`, `delivered`, `cancelled`, `failed` סופי, וגם ערכי legacy סופיים) | 7 ימים |
-| תוצאת ספק לא ידועה (`unknown`) | עד להכרעה; לא נמחקת |
-| תשובת ספק שהוגשה אך אינה סופית (`submitted`) | עד להכרעה; לא נמחקת |
+| סטטוס Outbox `unknown` | עד להכרעה; לא נמחק |
+| Provider Status `unknown` או `submitted` | עד להכרעה; לא נמחק |
 | Ledger אירועי סיכום מרכזי `platform_communication_summary_events` | 90 ימים |
 | טבלת סיכום חודשית של העסק | אינה נמחקת על ידי ניקוי הודעות |
 | טבלת סיכום חודשית של האדמין | אינה נמחקת על ידי ניקוי הודעות |
@@ -466,7 +479,7 @@ Your waitlist request at [business] was not approved.
 3. Tenant Outbox נמחק רק כאשר ההודעה סופית, חלון השמירה עבר, ואין הפניה מרכזית פעילה/לא סופית או Lease שעדיין מגן על העבודה.
 4. מחיקת Outbox מתבצעת קודם; רק לאחר Commit ואימות שרשומת Outbox כבר אינה קיימת ניתן למחוק את ההפניה התואמת ב-Central Queue.
 5. אם המחיקה המרכזית נכשלת לאחר מחיקת Outbox, הכשל נרשם והניקוי הבא ינסה שוב. אין למחוק הפניה מרכזית לפני אימות מצב ה-Tenant.
-6. תוצאות `unknown`/`submitted` ו-`provider_outcome_unknown` נשמרות עד להכרעה.
+6. סטטוס Outbox `unknown`, Provider Status `unknown`/`submitted` ו-Queue שנכשל עם `provider_outcome_unknown` נשמרים עד להכרעה.
 7. Ledger אירועי ספק נמחק ב-CASCADE יחד עם רשומת Outbox המתאימה.
 8. ניקוי אינו מוחק או מפחית את הסיכומים החודשיים.
 
