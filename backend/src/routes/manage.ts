@@ -98,7 +98,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       appointment_cancelled: preferences.get('appointment_cancelled')?.channel === 'sms' && preferences.get('appointment_cancelled')?.enabled === true,
       waitlist_rejected: preferences.get('waitlist_rejected')?.channel === 'sms' && preferences.get('waitlist_rejected')?.enabled === true,
     };
-    return { settings, channel: 'sms', delivery_mode: 'simulation' };
+    return { settings, channel: 'sms' };
   }));
 
   app.patch('/sms/settings', async (req) => {
@@ -149,7 +149,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         }
         savedSettings[eventType] = enabled && channel === 'sms';
       }
-      return { settings: savedSettings, delivery_mode: 'simulation' };
+      return { settings: savedSettings };
     });
   });
 
