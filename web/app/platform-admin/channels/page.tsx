@@ -451,7 +451,13 @@ export default function ChannelEntitlementsPage() {
                 {usage[business.id] && (
                   <div className="mt-4 border-t border-slate-100 pt-3">
                     {usage[business.id].available === false ? (
-                      <p className="text-xs text-amber-800">לא ניתן להציג שימוש: {usage[business.id].reason === 'tenant_schema_not_migrated' ? 'מיגרציית התקשורת עדיין לא הוחלה בעסק.' : 'הנתונים אינם זמינים.'}</p>
+                      <>
+                        <p className="text-xs text-amber-800">לא ניתן להציג את מחזור החיים המלא: {usage[business.id].reason === 'tenant_schema_not_migrated' ? 'מיגרציית התקשורת עדיין לא הוחלה בעסק.' : usage[business.id].reason === 'central_summary_schema_not_migrated' ? 'סיכום התקשורת המרכזי עדיין לא הוחל.' : 'הנתונים אינם זמינים.'}</p>
+                        <div className="mt-3 grid gap-4 md:grid-cols-2">
+                          <div><h3 className="text-sm font-semibold">SMS</h3>{usageSummary(business, 'sms')}</div>
+                          <div><h3 className="text-sm font-semibold">WhatsApp</h3>{usageSummary(business, 'whatsapp')}</div>
+                        </div>
+                      </>
                     ) : (
                       <>
                         <p className="text-xs font-semibold text-slate-700">תקופה: {usage[business.id].period_start?.slice(0, 10)} עד (לא כולל) {usage[business.id].period_end?.slice(0, 10)} (UTC)</p>
