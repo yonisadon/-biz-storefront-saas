@@ -66,7 +66,7 @@ test('BTime quota remains allocated on acceptance or unknown status and releases
   }), 0, 'an out-of-order provider event must not release quota');
 });
 
-test('simulation encrypts SMS data, records pending dispatch and reserves exact segment units', async () => {
+test('Outbox encrypts SMS data, records pending dispatch and reserves exact segment units', async () => {
   process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
   const { db, calls } = fakeDb();
   const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 10);
@@ -94,7 +94,7 @@ test('simulation encrypts SMS data, records pending dispatch and reserves exact 
   assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[2].values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
 });
 
-test('WhatsApp simulation has no SMS segment metadata and consumes one channel unit', async () => {
+test('WhatsApp Outbox has no SMS segment metadata and consumes one channel unit', async () => {
   const { db, calls } = fakeDb({ selectedChannel: 'whatsapp' });
   const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput({
     channel: 'whatsapp',
@@ -163,14 +163,14 @@ test('invalid phone is blocked, while multi-segment SMS is allowed only within q
   assert.equal(insufficient.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
 });
 
-test('zero simulated quota never creates an outbox row', async () => {
+test('zero BTime quota never creates an outbox row', async () => {
   const { db, calls } = fakeDb();
   const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 0);
   assert.equal(saved, false);
   assert.equal(calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
 });
 
-test('simulation requires a deterministic event idempotency key', async () => {
+test('Outbox requires a deterministic event idempotency key', async () => {
   const { db } = fakeDb();
   await assert.rejects(
     () => writeCommunicationOutbox(db, 'tenant-a', smsInput({ idempotencyKey: '' }), 10),
