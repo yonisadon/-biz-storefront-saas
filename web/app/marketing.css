@@ -231,3 +231,43 @@
       linear-gradient(180deg, #f2f6fb, #f9fbfd);
   }
 }
+
+
+/* BTime homepage: match the original content-first composition at every viewport.
+   Keep headline, description and account action above the admin-uploaded hero image. */
+.btime-marketing .bm-hero-inner {
+  width: min(780px, calc(100% - 48px));
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  padding: clamp(38px, 6vw, 64px) 0;
+}
+.btime-marketing .bm-hero-copy {
+  width: 100%;
+  max-width: none;
+}
+.btime-marketing .bm-hero h1,
+.btime-marketing .bm-hero-lead {
+  max-width: 100%;
+}
+.btime-marketing .bm-hero-visual {
+  width: 100%;
+  min-height: 0;
+}
+.btime-marketing .bm-hero-visual img {
+  width: 100%;
+  max-height: none;
+  object-fit: contain;
+}
+@media (max-width: 760px) {
+  .btime-marketing .bm-hero-inner {
+    width: calc(100% - 64px);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+    padding: 38px 0 32px;
+  }
+  .btime-marketing .bm-hero-visual img {
+    max-height: none;
+  }
+}
