@@ -228,7 +228,7 @@ $$;
 
 -- A quota-race savepoint must roll back both the tentative Outbox row and
 -- the AFTER INSERT summary-trigger write. This is the database behavior used
--- by writeSimulationCommunication when the final concurrent quota check loses.
+-- by writeCommunicationOutbox when the final concurrent quota check loses.
 DO $$
 DECLARE
   v_tenant uuid := '00000000-0000-0000-0000-000000000001';
