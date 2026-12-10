@@ -3053,3 +3053,12 @@ html[dir="rtl"] { direction: rtl; }
     min-width: 0;
   }
 }
+
+
+@media (max-width: 360px) {
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-has-image="false"] > div:last-child > div:first-child > div:last-child {
+    width: 116px !important;
+    min-width: 116px !important;
+    justify-content: flex-end;
+  }
+}
