@@ -93,25 +93,28 @@ function policyFor(plan: PlanCode, rows: PolicyRow[]): TenantPolicy {
   };
 }
 
-async function deleteExpiredTenantCommunicationRows(
-  db: pg.Client,
-  registry: pg.Client,
-  tenantId: string,
-  apply: boolean,
-): Promise<{
+type CommunicationRetentionResult = {
   found: number;
   deleted: number;
   retainedReferences: number;
   centralQueueFound: number;
   centralQueueDeleted: number;
-}> {
+  centralQueueIdsToDelete: string[];
+};
+
+async function deleteExpiredTenantCommunicationRows(
+  db: pg.Client,
+  registry: pg.Client,
+  tenantId: string,
+  apply: boolean,
+): Promise<CommunicationRetentionResult> {
   let cursorUpdatedAt: Date | null = null;
   let cursorId: string | null = null;
   let found = 0;
   let deleted = 0;
   let retainedReferences = 0;
   let centralQueueFound = 0;
-  let centralQueueDeleted = 0;
+  const centralQueueIdsToDelete: string[] = [];
   while (true) {
     const retentionCandidateSql = `SELECT id, updated_at
          FROM public.communication_outbox
@@ -136,68 +139,36 @@ async function deleteExpiredTenantCommunicationRows(
     cursorUpdatedAt = new Date(last.updated_at);
     cursorId = last.id;
     const candidateIds = candidates.rows.map((row: { id: string }) => row.id);
-
-    let eligibleQueueIds: Set<string>;
-    let remainingQueueIds: Set<string>;
-    if (apply) {
-      const queueDeleted = await registry.query(
-        `DELETE FROM public.platform_communication_dispatch_queue
-          WHERE tenant_id = $1
-            AND communication_id = ANY($2::uuid[])
-            AND (
-              (status = 'blocked' AND updated_at <= now() - interval '24 hours')
-              OR (status IN ('completed', 'failed', 'cancelled')
-                  AND updated_at <= now() - interval '7 days'
-                  AND (status <> 'failed' OR last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
-            )
-          RETURNING communication_id`,
-        [tenantId, candidateIds],
-      );
-      centralQueueFound += queueDeleted.rowCount ?? 0;
-      centralQueueDeleted += queueDeleted.rowCount ?? 0;
-      const remaining = await registry.query(
-        `SELECT communication_id
-           FROM public.platform_communication_dispatch_queue
-          WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])`,
-        [tenantId, candidateIds],
-      );
-      remainingQueueIds = new Set(
-        remaining.rows.map((row: { communication_id: string }) => row.communication_id),
-      );
-      eligibleQueueIds = new Set(queueDeleted.rows.map((row: { communication_id: string }) => row.communication_id));
-    } else {
-      const eligibleQueue = await registry.query(
-        `SELECT communication_id
-           FROM public.platform_communication_dispatch_queue
-          WHERE tenant_id = $1
-            AND communication_id = ANY($2::uuid[])
-            AND (
-              (status = 'blocked' AND updated_at <= now() - interval '24 hours')
-              OR (status IN ('completed', 'failed', 'cancelled')
-                  AND updated_at <= now() - interval '7 days'
-                  AND (status <> 'failed' OR last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
-            )`,
-        [tenantId, candidateIds],
-      );
-      const allQueue = await registry.query(
-        `SELECT communication_id
-           FROM public.platform_communication_dispatch_queue
-          WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])`,
-        [tenantId, candidateIds],
-      );
-      eligibleQueueIds = new Set(
-        eligibleQueue.rows.map((row: { communication_id: string }) => row.communication_id),
-      );
-      centralQueueFound += eligibleQueueIds.size;
-      centralQueueDeleted += eligibleQueueIds.size;
-      remainingQueueIds = new Set(
-        allQueue.rows
-          .map((row: { communication_id: string }) => row.communication_id)
-          .filter((id: string) => !eligibleQueueIds.has(id)),
-      );
-    }
-
+    const eligibleQueue = await registry.query(
+      `SELECT communication_id
+         FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1
+          AND communication_id = ANY($2::uuid[])
+          AND (
+            (status = 'blocked' AND updated_at <= now() - interval '24 hours')
+            OR (status IN ('completed', 'failed', 'cancelled')
+                AND updated_at <= now() - interval '7 days'
+                AND (status <> 'failed' OR last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+          )`,
+      [tenantId, candidateIds],
+    );
+    const allQueue = await registry.query(
+      `SELECT communication_id
+         FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])`,
+      [tenantId, candidateIds],
+    );
+    const eligibleQueueIds = new Set(
+      eligibleQueue.rows.map((row: { communication_id: string }) => row.communication_id),
+    );
+    const remainingQueueIds = new Set(
+      allQueue.rows
+        .map((row: { communication_id: string }) => row.communication_id)
+        .filter((id: string) => !eligibleQueueIds.has(id)),
+    );
+    centralQueueFound += eligibleQueueIds.size;
     retainedReferences += remainingQueueIds.size;
+    centralQueueIdsToDelete.push(...eligibleQueueIds);
     const eligibleOutboxIds = candidateIds.filter((id: string) => !remainingQueueIds.has(id));
     if (apply && eligibleOutboxIds.length) {
       const result = await db.query(
@@ -211,7 +182,33 @@ async function deleteExpiredTenantCommunicationRows(
       deleted += eligibleOutboxIds.length;
     }
   }
-  return { found, deleted, retainedReferences, centralQueueFound, centralQueueDeleted };
+  return {
+    found, deleted, retainedReferences, centralQueueFound,
+    centralQueueDeleted: apply ? 0 : centralQueueFound,
+    centralQueueIdsToDelete,
+  };
+}
+
+async function deleteCommunicationQueueRowsAfterTenantCommit(
+  registry: pg.Client,
+  tenantId: string,
+  communicationIds: string[],
+): Promise<number> {
+  if (!communicationIds.length) return 0;
+  const result = await registry.query(
+    `DELETE FROM public.platform_communication_dispatch_queue q
+      WHERE q.tenant_id = $1
+        AND q.communication_id = ANY($2::uuid[])
+        AND (
+          (q.status = 'blocked' AND q.updated_at <= now() - interval '24 hours')
+          OR (q.status IN ('completed', 'failed', 'cancelled')
+              AND q.updated_at <= now() - interval '7 days'
+              AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+        )
+      RETURNING q.communication_id`,
+    [tenantId, communicationIds],
+  );
+  return result.rowCount ?? 0;
 }
 
 async function main() {
@@ -448,7 +445,10 @@ async function main() {
           const deletedLeads = await db.query('DELETE FROM public.leads WHERE ' + leadWhere + ' RETURNING id', leadParams);
           tenantLeadsDeleted = deletedLeads.rowCount ?? 0;
         }
-        let communicationRetention = { found: 0, deleted: 0, retainedReferences: 0 };
+        let communicationRetention: CommunicationRetentionResult = {
+          found: 0, deleted: 0, retainedReferences: 0, centralQueueFound: 0,
+          centralQueueDeleted: 0, centralQueueIdsToDelete: [],
+        };
         await db.query('SAVEPOINT communication_retention');
         try {
           communicationRetention = await deleteExpiredTenantCommunicationRows(db, registry, tenant.tenant_id, apply);
@@ -456,7 +456,7 @@ async function main() {
           communicationOutboxFound += communicationRetention.found;
           communicationOutboxDeleted += communicationRetention.deleted;
           centralQueueFound += communicationRetention.centralQueueFound;
-          centralQueueDeleted += communicationRetention.centralQueueDeleted;
+          if (!apply) centralQueueDeleted += communicationRetention.centralQueueDeleted;
         } catch (error) {
           await db.query('ROLLBACK TO SAVEPOINT communication_retention');
           await db.query('RELEASE SAVEPOINT communication_retention');
@@ -531,10 +531,17 @@ async function main() {
         );
         const retention = await deleteExpiredTenantCommunicationRows(db, registry, tenant.tenant_id, apply);
         await db.query('COMMIT');
+        if (apply) {
+          retention.centralQueueDeleted = await deleteCommunicationQueueRowsAfterTenantCommit(
+            registry, tenant.tenant_id, retention.centralQueueIdsToDelete,
+          );
+          centralQueueDeleted += retention.centralQueueDeleted;
+        } else {
+          centralQueueDeleted += retention.centralQueueDeleted;
+        }
         communicationOutboxFound += retention.found;
         communicationOutboxDeleted += retention.deleted;
         centralQueueFound += retention.centralQueueFound;
-        centralQueueDeleted += retention.centralQueueDeleted;
         console.log(tenant.database_name + ': ' +
           (apply ? 'deleted ' : 'would delete ') + retention.deleted +
           ' expired communication Outbox row(s); ' + retention.retainedReferences +
