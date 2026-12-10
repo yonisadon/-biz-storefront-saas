@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasDueCommunicationWork, startCommunicationRunner, type CommunicationRunnerConfig } from '../src/communicationRunner';
+import { hasDueCommunicationWork, parseCommunicationRunnerConfig, startCommunicationRunner, type CommunicationRunnerConfig } from '../src/communicationRunner';
 
 const config: CommunicationRunnerConfig = {
   apiUrl: 'https://btime.example',
@@ -12,6 +12,17 @@ const config: CommunicationRunnerConfig = {
   relaySweepIntervalMs: 72_000_000,
   requestTimeoutMs: 5_000,
 };
+
+test('Runner defaults to the approved two-minute worker cadence', () => {
+  const parsed = parseCommunicationRunnerConfig({
+    COMMUNICATION_API_URL: 'https://btime.example',
+    COMMUNICATION_RECOVERY_TOKEN: 't'.repeat(40),
+    APP_DATABASE_URL: 'postgres://registry.example/registry',
+  } as NodeJS.ProcessEnv);
+  assert.equal(parsed.workerIntervalMs, 120_000);
+  assert.equal(parsed.relayWakeupIntervalMs, 1_800_000);
+  assert.equal(parsed.relaySweepIntervalMs, 72_000_000);
+});
 
 const logger = { info() {}, warn() {}, error() {} };
 const noTimers = {
