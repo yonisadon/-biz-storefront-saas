@@ -3038,3 +3038,18 @@ html[dir="rtl"] { direction: rtl; }
     margin-inline: auto !important;
   }
 }
+
+
+@media (max-width: 360px) {
+  .brand-root .storefront-universal-content {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .brand-root .storefront-universal-content > * {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+}
