@@ -6,7 +6,7 @@ The communication wake-up scheduler runs inside the **existing Railway service `
 
 That existing service becomes a continuously running process with two responsibilities:
 - its communication scheduler sends authenticated HTTPS requests to wake the API and ask it to execute the existing communication recovery functions;
-- it launches the existing `cleanup-expired-crm` script at the same two UTC schedule points used by the current Railway Cron job. The cleanup script retains its existing local-hour guard, Registry/Tenant DB connection retries, preflight, advisory lock, and deletion logic.
+- it launches the existing `cleanup-expired-crm` script at the same two UTC schedule points used by the current Railway Cron job. The script retains its CRM/Push/media cleanup and also performs bounded communication retention: terminal central queue rows, old summary-event idempotency entries, and expired Tenant Outbox rows. It does not delete either monthly summary table.
 
 The communication scheduler itself is an imported module, not a standalone service entry point. The deployed process is `start:crm-communication-runner`, which combines it with the existing CRM cleanup schedule. Before each of the 10-minute Worker, 30-minute targeted Relay Wakeup, and 20-hour Safety Sweep requests, the Runner performs read-only preflight checks against the central Registry using its existing `APP_DATABASE_URL`. It does not connect to tenant databases, read message content or recipient data, claim jobs, send SMS, or implement Relay/Worker logic. If the Registry preflight fails, it fails open and wakes the API so work is not stranded. Communication processing remains in the API and the shared modules under `src/communicationQueue.ts`. CRM cleanup continues to use its existing database access in its child process.
 
@@ -137,6 +137,10 @@ Update the existing Railway service `crm-retention-cleanup`:
 The combined process schedules CRM cleanup at 22:00 and 23:00 UTC, matching the existing Railway Cron expression `0 22,23 * * *`. The cleanup script's existing local-hour guard remains authoritative across Israel daylight-saving changes.
 
 The service must remain running for its communication timers and CRM cleanup schedule to fire. Railway configuration, secrets, and deployments are separate operational steps and are not changed by this code alone.
+
+## Communication retention performed by the existing cleanup process
+
+The existing `cleanup-expired-crm` child process performs communication retention during its existing twice-daily run; no additional Railway service, timer, or API polling loop is added. It preflights the Registry and Tenant Outbox schema before destructive work, deletes blocked message/queue records after 24 hours, and deletes terminal records after 7 days. Provider outcomes that remain `unknown` or `submitted` are preserved until resolved. Central summary-event idempotency rows are deleted after 90 days. Outbox deletion is skipped while a matching central queue reference remains, and provider event rows cascade with their Outbox message. Monthly tenant and platform summary tables are never touched by this retention process.
 
 ## Related behavior intentionally unchanged
 
