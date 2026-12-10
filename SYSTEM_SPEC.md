@@ -3142,7 +3142,7 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - הפעלה מיידית לאחר COMMIT נשארת ללא שינוי. הפעלה מיידית והפעלה מחזורית משתמשות באותן פונקציות; הבטיחות נשענת על Promise coalescing בתוך התהליך, מנגנוני Lease/locks ו-Idempotency במסד.
 - ה-Runner ממתין למרווח הראשון לפני בקשתו הראשונה (אין wakeup מיידי בעת startup), מונע חפיפה של אותו task, משתמש ב-HTTPS וב-Bearer token משותף, ומבצע עד חמישה ניסיונות בבקשות רשת/שער/שרת זמניות.
 - Scheduler מחזורי של Push Recovery כל 24 שעות הוסר. Push נשאר event-driven בלבד; סקריפט ההתאוששות הידני נשאר זמין לתפעול יזום. ניקוי היסטוריית Push דרך מדיניות retention של CRM הוא תהליך נפרד.
-- תיעוד תפעול ופריסת Runner: `backend/COMMUNICATION_RUNNER.md`.
+- תיעוד תפעול ופריסת Runner: `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md`.
 - סטטוס: הקוד נמצא בענף `feat/sms-provider-ready-simulation`; טרם בוצעה בדיקת התעוררות חיה מול Railway, לא הוגדרו secrets או שירות Runner ב-Railway, ולא בוצעו merge/deploy/מיגרציות/שינויי Production.
 
 
