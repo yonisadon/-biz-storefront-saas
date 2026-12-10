@@ -281,9 +281,8 @@ export async function recordCommunicationProviderResponse(input: {
   const { withTenant } = await import('./db');
   const result = await withTenant(input.tenantId, async (db) => {
     const row = (await db.query(
-      `SELECT id, channel, created_at, status, provider_status, provider_response_at,
+      `SELECT id, channel, created_at, provider_status, provider_response_at,
               quota_units, simulation_units_consumed,
-              provider_quota_units_reserved, provider_quota_units_consumed,
               provider_units_reserved, provider_units_reserved_total, provider_billed_units,
               accepted_at, delivered_at
          FROM public.communication_outbox
@@ -291,10 +290,9 @@ export async function recordCommunicationProviderResponse(input: {
         FOR UPDATE`,
       [input.communicationId],
     )).rows[0] as {
-      id: string; channel: CommunicationChannel; created_at: Date; status: string;
+      id: string; channel: CommunicationChannel; created_at: Date;
       provider_status: CommunicationProviderStatus | null; provider_response_at: Date | null;
       quota_units: number; simulation_units_consumed: number;
-      provider_quota_units_reserved: number; provider_quota_units_consumed: number;
       provider_units_reserved: number; provider_units_reserved_total: number; provider_billed_units: number;
       accepted_at: Date | null; delivered_at: Date | null;
     } | undefined;
@@ -314,7 +312,6 @@ export async function recordCommunicationProviderResponse(input: {
 
     let eventBilledUnits = billedUnitsInput;
     let eventStatus = input.providerStatus;
-    let quotaReservedRelease = 0;
     let providerReservedRelease = 0;
     let btimeQuotaRelease = 0;
     if (!ledgerInsert.rowCount) {
@@ -351,11 +348,8 @@ export async function recordCommunicationProviderResponse(input: {
       const isDelivered = providerStatus === 'delivered';
       const isProviderFailure = providerStatus === 'failed' || providerStatus === 'rejected';
       const quotaUnits = Math.max(1, Number(row.quota_units) || 1);
-      const reservedQuota = Number(row.provider_quota_units_reserved ?? 0); // legacy provider-BTime reservation only
       const reservedProvider = Number(row.provider_units_reserved ?? 0);
       const releaseReservation = responseIsNewer && !wasAccepted && (isAccepted || isProviderFailure);
-      const quotaConsumedDelta = releaseReservation && isAccepted && reservedQuota > 0 ? reservedQuota : 0;
-      quotaReservedRelease = releaseReservation ? reservedQuota : 0;
       providerReservedRelease = releaseReservation ? reservedProvider : 0;
       // The BTime allocation is taken when the Outbox row is created. It is
       // retained on acceptance and released only on a definitive provider failure.
@@ -367,20 +361,16 @@ export async function recordCommunicationProviderResponse(input: {
         allocatedUnits: Number(row.simulation_units_consumed) || 0,
       });
 
-      if (btimeQuotaRelease > 0 || quotaConsumedDelta > 0 || quotaReservedRelease > 0 ||
-          providerReservedRelease > 0 || eventBilledUnits > 0) {
+      if (btimeQuotaRelease > 0 || providerReservedRelease > 0 || eventBilledUnits > 0) {
         await db.query(
           `UPDATE public.communication_quota_counters
               SET simulation_units_used = GREATEST(0, simulation_units_used - $3),
-                  provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $4),
-                  provider_quota_units_used = provider_quota_units_used + $5,
-                  provider_units_reserved = GREATEST(0, provider_units_reserved - $6),
-                  provider_units_billed = provider_units_billed + $7,
+                  provider_units_reserved = GREATEST(0, provider_units_reserved - $4),
+                  provider_units_billed = provider_units_billed + $5,
                   updated_at = now()
             WHERE tenant_id = app.current_tenant_id()
               AND channel = $1 AND period_start = $2::date`,
-          [row.channel, periodStart, btimeQuotaRelease, quotaReservedRelease,
-            quotaConsumedDelta, providerReservedRelease, eventBilledUnits],
+          [row.channel, periodStart, btimeQuotaRelease, providerReservedRelease, eventBilledUnits],
         );
       }
 
@@ -396,8 +386,6 @@ export async function recordCommunicationProviderResponse(input: {
                 accepted_at = CASE WHEN $14 AND $9 THEN COALESCE(accepted_at, $6) ELSE accepted_at END,
                 delivered_at = CASE WHEN $14 AND $10 THEN COALESCE(delivered_at, $6) ELSE delivered_at END,
                 failed_at = CASE WHEN $14 AND $11 THEN COALESCE(failed_at, $6) ELSE failed_at END,
-                provider_quota_units_reserved = CASE WHEN $17 THEN 0 ELSE provider_quota_units_reserved END,
-                provider_quota_units_consumed = CASE WHEN $14 AND $9 AND NOT $12 THEN $13 ELSE provider_quota_units_consumed END,
                 provider_units_reserved = CASE WHEN $17 THEN 0 ELSE provider_units_reserved END,
                 simulation_units_consumed = CASE WHEN $15 THEN 0 ELSE simulation_units_consumed END,
                 provider_billed_units = provider_billed_units + $16,
@@ -426,7 +414,7 @@ export async function recordCommunicationProviderResponse(input: {
     const providerUnknown = eventApplied && !wasUnknown && eventStatus === 'unknown';
     const providerUnknownResolved = eventApplied && wasUnknown && eventStatus !== 'unknown';
     const providerFailed = effectiveProviderStatus === 'failed' || effectiveProviderStatus === 'rejected';
-    const quotaUnits = Math.max(1, Number(row.provider_quota_units_consumed || row.provider_quota_units_reserved || row.quota_units) || 1);
+    const quotaUnits = Math.max(1, Number(row.quota_units) || 1);
     return {
       periodStart,
       channel: row.channel,
@@ -437,7 +425,6 @@ export async function recordCommunicationProviderResponse(input: {
       providerFailed,
       providerUnknown,
       providerUnknownResolved,
-      quotaReservedRelease,
       providerReservedRelease,
       btimeQuotaRelease: eventApplied ? btimeQuotaRelease : 0,
       providerEventKey,
@@ -474,16 +461,6 @@ export async function recordCommunicationProviderResponse(input: {
       channel: result.channel,
       eventType: 'simulation_quota_released',
       units: result.btimeQuotaRelease,
-    });
-  }
-  if (result.quotaReservedRelease > 0) {
-    await recordPlatformCommunicationSummaryEvent({
-      tenantId: input.tenantId,
-      eventKey: 'communication:' + input.communicationId + ':provider_quota_released:' + result.providerEventKey,
-      periodStart: result.periodStart,
-      channel: result.channel,
-      eventType: 'quota_released',
-      units: result.quotaReservedRelease,
     });
   }
   if (result.providerReservedRelease > 0) {
