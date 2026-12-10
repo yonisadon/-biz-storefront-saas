@@ -119,7 +119,7 @@ export default function DesignPanel({ token, biz, onSaved }: {
           </fieldset>
         </div>
         {msg && <p role={msg.ok ? 'status' : 'alert'} className={`mt-4 rounded-lg p-2 text-sm ${msg.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>{msg.text}</p>}
-        <button type="button" onClick={save} disabled={saving} className="mt-5 rounded-full bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
+        <button type="button" onClick={save} disabled={saving} className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full border border-primary/35 bg-transparent px-5 py-2.5 text-sm font-semibold text-primary transition hover:border-primary/60 hover:bg-primary/5 disabled:opacity-60">
           {saving ? t('saving') : t('saveDesign')}
         </button>
       </section>

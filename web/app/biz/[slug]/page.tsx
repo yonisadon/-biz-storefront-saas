@@ -86,6 +86,7 @@ export default async function StorefrontPage({ params, searchParams }: Props) {
     : '';
   const hasContact = Boolean(b?.phone || b?.email || b?.whatsapp_number || social.instagram || social.facebook);
   const hasBusinessInfo = Boolean(oh?.days || hasContact || publicAddress);
+  const businessInfoColumnCount = [Boolean(oh?.days), Boolean(publicAddress), Boolean(hasContact)].filter(Boolean).length;
   const instagramHref = safeSocialHref(social.instagram, 'instagram');
   const facebookHref = safeSocialHref(social.facebook, 'facebook');
   const addressHref = publicAddress ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(publicAddress)}` : undefined;
@@ -125,12 +126,12 @@ export default async function StorefrontPage({ params, searchParams }: Props) {
   );
   const contactSlot = (
     <>
-          {hasBusinessInfo && <section id="contact-section" aria-labelledby="business-info-h" className="mt-5 scroll-mt-5 rounded-[1.75rem] border border-ink/10 bg-white p-4 shadow-sm sm:mt-7 sm:p-6">
+          {hasBusinessInfo && <section id="contact-section" aria-labelledby="business-info-h" className="storefront-contact-zone mt-5 scroll-mt-5 px-4 py-7 sm:mt-7 sm:px-8 sm:py-9">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 id="business-info-h" className="text-xl font-extrabold tracking-tight sm:text-2xl"><StorefrontText message="businessDetails" /></h2>
               {oh?.open_now === true && <span className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" /><StorefrontText message="openNow" /></span>}
               {oh?.open_now === false && <span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-slate-400" /><StorefrontText message="closedNow" /></span>}
             </div>
-            <div className={oh?.days && hasContact ? 'grid gap-3 sm:grid-cols-2 sm:gap-6' : ''}>
+            <div className={businessInfoColumnCount > 1 ? `grid gap-4 sm:grid-cols-2 sm:gap-6 ${businessInfoColumnCount === 3 ? 'lg:grid-cols-3' : ''}` : ''}>
               {oh?.days && <div className={hasContact ? 'border-b border-ink/10 pb-5 sm:border-b-0 sm:border-e sm:pb-0 sm:pe-7' : ''}><Hours days={oh.days} openNow={null} embedded={true} multilingual={true} /></div>}
               {publicAddress && <div className={hasContact ? 'mb-3 border-b border-ink/10 pb-3 sm:mb-0 sm:border-b-0 sm:border-e sm:pb-0 sm:pe-7' : ''}>
                 <h3 className="mb-2 text-base font-bold"><StorefrontText message="businessAddress" /></h3>

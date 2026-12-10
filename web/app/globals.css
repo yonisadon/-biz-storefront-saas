@@ -7,12 +7,18 @@
  * resolve to the active tenant theme instead of unrelated default colors.
  */
 :root {
-  --brand-primary: #0f766e;
-  --brand-secondary: #dbeafe;
-  --brand-accent: #f59e0b;
+  /* Platform defaults: BTime navy. Tenant storefronts override these only inside .brand-root. */
+  --brand-primary: #17365d;
+  --brand-secondary: #edf3fa;
+  --brand-accent: #b48a55;
   --brand-background: #ffffff;
-  --brand-text: #17202a;
+  --brand-text: #1f2937;
   --brand-primary-fg: #ffffff;
+  --brand-muted: #596b82;
+  --brand-border: #d8e0eb;
+  --brand-surface: #f7f9fc;
+  --brand-primary-soft: #edf3fa;
+  --brand-focus: #17365d;
   --background: var(--brand-background);
   --foreground: var(--brand-text);
 }
@@ -58,7 +64,7 @@ a {
 }
 
 :focus-visible {
-  outline: 3px solid var(--brand-accent);
+  outline: 3px solid var(--brand-primary);
   outline-offset: 2px;
 }
 /* Brand accent colors vary by tenant; use a two-tone focus ring that stays visible on every palette. */
@@ -100,7 +106,15 @@ html.a11y-reduce-motion *, html.a11y-reduce-motion *::before, html.a11y-reduce-m
 
 
 /* Shared storefront polish and reduced-motion support. */
-.brand-root { accent-color: var(--brand-primary); }
+.brand-root {
+  accent-color: var(--brand-primary);
+  /* Derived tenant-aware semantic roles; resolve against each storefront's own palette. */
+  --brand-muted: color-mix(in srgb, var(--brand-text) 64%, var(--brand-background));
+  --brand-border: color-mix(in srgb, var(--brand-text) 14%, transparent);
+  --brand-surface: color-mix(in srgb, #fff 92%, var(--brand-background));
+  --brand-primary-soft: color-mix(in srgb, var(--brand-primary) 6%, transparent);
+  --brand-focus: var(--brand-primary);
+}
 .brand-root a, .brand-root button { transition-duration: 180ms; }
 @media (prefers-reduced-motion: reduce) {
   .brand-root *, .brand-root *::before, .brand-root *::after {
@@ -1615,10 +1629,10 @@ html.a11y-reduce-motion .brand-root .storefront-gallery-wrap * {
 /* Nails profile composition: portfolio-led editorial hero, independent from Default. */
 .brand-root .storefront-universal-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(17rem, .7fr);
-  align-items: center;
-  gap: clamp(2rem, 5vw, 5rem);
-  margin: 0 0 clamp(4rem, 8vw, 7rem);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: clamp(1rem, 2.5vw, 1.75rem);
+  margin: 0 0 clamp(2rem, 4vw, 3.5rem);
 }
 .brand-root .storefront-universal-hero[data-has-gallery="false"] {
   grid-template-columns: minmax(0, 1fr);
@@ -1631,10 +1645,12 @@ html.a11y-reduce-motion .brand-root .storefront-gallery-wrap * {
 .brand-root .storefront-universal-hero-media {
   min-width: 0;
   grid-column: 1;
+  order: 0;
 }
 .brand-root .storefront-universal-hero-copy {
   min-width: 0;
-  grid-column: 2;
+  grid-column: 1;
+  order: 1;
 }
 .brand-root .storefront-universal-hero-copy .storefront-hero {
   max-width: none;
@@ -2111,3 +2127,1056 @@ html.a11y-reduce-motion .brand-root .storefront-gallery-wrap * {
 /* Platform language direction; storefront pages keep their own scoped direction. */
 html[dir="ltr"] { direction: ltr; }
 html[dir="rtl"] { direction: rtl; }
+
+
+/* BTime storefront refinement: preserve tenant theme, content and booking controls. */
+.brand-root .storefront-universal-hero {
+  display: grid;
+  grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
+  align-items: center;
+  gap: clamp(1.25rem, 3.5vw, 3.25rem);
+  margin-block: .5rem 1.75rem;
+  padding: clamp(1rem, 2.8vw, 2.25rem);
+  border: 1px solid color-mix(in srgb, var(--brand-text) 9%, transparent);
+  border-radius: 1.75rem;
+  background: color-mix(in srgb, #fff 94%, var(--brand-background));
+  box-shadow: 0 14px 40px rgb(15 23 42 / 5%);
+}
+.brand-root .storefront-universal-hero[data-has-gallery="false"] { grid-template-columns: minmax(0, 1fr); }
+.brand-root .storefront-universal-hero-copy,
+.brand-root .storefront-universal-hero-media { min-width: 0; }
+.brand-root .storefront-universal-hero-copy .storefront-hero {
+  width: 100%; max-width: none; margin: 0; padding: 0; text-align: start;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero > div[aria-hidden="true"] {
+  margin-inline: 0; margin-block: 0 1.1rem;
+}
+.brand-root .storefront-universal-hero-copy .business-title {
+  max-width: 15ch; font-size: clamp(2.2rem, 4.4vw, 4.1rem);
+  line-height: 1.06; letter-spacing: -.045em; text-wrap: balance;
+}
+.brand-root .storefront-universal-hero-copy .storefront-description {
+  max-width: 38rem; margin-inline: 0; line-height: 1.8;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero-actions { display: flex; justify-content: flex-start; }
+.brand-root .storefront-universal-hero-copy .storefront-hero-action {
+  display: inline-flex; min-height: 2.85rem; align-items: center; justify-content: center;
+  padding: .65rem 1.2rem; border: 1px solid color-mix(in srgb, var(--brand-primary) 28%, transparent);
+  border-radius: 999px; background: var(--brand-primary); color: var(--brand-primary-fg);
+  text-decoration: none; transition: transform 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero-action:hover {
+  transform: translateY(-1px); box-shadow: 0 8px 20px color-mix(in srgb, var(--brand-primary) 18%, transparent);
+}
+.brand-root .storefront-universal-hero-media { overflow: hidden; border-radius: 1.25rem; isolation: isolate; }
+.brand-root .storefront-universal-hero-media .storefront-gallery-wrap { margin: 0; }
+.brand-root .storefront-universal-content { display: grid; gap: 1.1rem; }
+.brand-root .storefront-universal-content > section { margin-block-start: 0; }
+.brand-root #contact-section { margin-block-start: 1.5rem; }
+.brand-root .storefront-universal-content > section,
+.brand-root #contact-section { scroll-margin-top: 1.5rem; }
+.brand-root .storefront-items-list > li,
+.brand-root .storefront-card { transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease; }
+
+.brand-root[data-storefront-theme="flat"] .storefront-universal-hero {
+  padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.brand-root[data-storefront-theme="flat"] .storefront-universal-hero-media { border-radius: .35rem; }
+.brand-root[data-storefront-theme="editorial"] .storefront-universal-hero {
+  padding: clamp(1.25rem, 3vw, 2.25rem) 0; border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--brand-text) 32%, transparent);
+  border-radius: 0; background: transparent; box-shadow: none;
+}
+.brand-root[data-storefront-theme="editorial"] .storefront-universal-hero-copy .business-title {
+  font-family: "Frank Ruhl Libre", "Assistant", serif; font-weight: 600; letter-spacing: -.025em;
+}
+.brand-root[data-storefront-theme="editorial"] .storefront-universal-hero-media { border-radius: 0; }
+.brand-root[data-storefront-theme="creative"] .storefront-universal-hero {
+  border-color: color-mix(in srgb, var(--brand-primary) 18%, transparent);
+  border-radius: 1.2rem; background: color-mix(in srgb, var(--brand-secondary) 20%, var(--brand-background));
+  box-shadow: none;
+}
+.brand-root[data-storefront-theme="creative"] .storefront-universal-hero-media { border-radius: .4rem 1.6rem .4rem 1.6rem; }
+
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-hero {
+    grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-block: .25rem 1.25rem;
+    padding: 1.1rem; border-radius: 1.35rem;
+  }
+  .brand-root .storefront-universal-hero-copy .business-title {
+    max-width: 18ch; font-size: clamp(2rem, 9vw, 2.8rem); line-height: 1.08;
+  }
+  .brand-root .storefront-universal-hero-copy .storefront-description { font-size: 1rem; }
+  .brand-root .storefront-universal-hero-media { border-radius: .95rem; }
+  .brand-root[data-storefront-theme="flat"] .storefront-universal-hero,
+  .brand-root[data-storefront-theme="editorial"] .storefront-universal-hero { padding: 1rem 0; }
+  .brand-root[data-storefront-theme="creative"] .storefront-universal-hero { padding: 1rem; }
+  .brand-root .storefront-universal-content { gap: .85rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-root .storefront-universal-hero-copy .storefront-hero-action,
+  .brand-root .storefront-items-list > li,
+  .brand-root .storefront-card { transition: none; }
+  .brand-root .storefront-universal-hero-copy .storefront-hero-action:hover { transform: none; }
+}
+
+
+/* Seller workspace shell: a calmer hierarchy without changing any panel actions. */
+.brand-root[data-seller-dashboard="true"] {
+  min-height: 100svh;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand-primary) 4%, #fff), var(--brand-background) 34rem);
+}
+.seller-dashboard-shell { width: min(100%, 86rem); padding-block: clamp(1rem, 3vw, 2.25rem); }
+.seller-dashboard-header {
+  border-color: color-mix(in srgb, var(--brand-text) 9%, transparent);
+  background: color-mix(in srgb, #fff 96%, var(--brand-background));
+  box-shadow: 0 14px 38px rgb(15 23 42 / 5%);
+}
+.seller-dashboard-header > div:first-child h1 {
+  font-size: clamp(1.35rem, 2.3vw, 1.9rem);
+  letter-spacing: -.035em;
+}
+.seller-dashboard-header > div:first-child p:last-child { margin-block-start: .4rem; }
+.seller-public-link-card {
+  border-color: color-mix(in srgb, var(--brand-primary) 14%, transparent);
+  background: linear-gradient(135deg, #fff, color-mix(in srgb, var(--brand-secondary) 15%, #fff));
+  box-shadow: 0 10px 28px rgb(15 23 42 / 4%);
+}
+.seller-public-link-card h2 { font-size: 1rem; letter-spacing: -.015em; }
+.seller-public-link-card input { font-variant-numeric: tabular-nums; }
+.seller-onboarding-card {
+  border-color: color-mix(in srgb, var(--brand-primary) 18%, transparent);
+  background: linear-gradient(135deg, #fff, color-mix(in srgb, var(--brand-secondary) 13%, #fff));
+  box-shadow: 0 12px 30px rgb(15 23 42 / 4%);
+}
+.seller-onboarding-card ol li button {
+  min-height: 6rem;
+  border-color: color-mix(in srgb, var(--brand-text) 9%, transparent);
+  transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
+}
+.seller-onboarding-card ol li button:hover { transform: translateY(-1px); }
+.seller-dashboard-tabs {
+  border-color: color-mix(in srgb, var(--brand-text) 10%, transparent);
+  background: color-mix(in srgb, #fff 92%, var(--brand-background));
+  box-shadow: 0 10px 26px rgb(15 23 42 / 7%);
+}
+.seller-dashboard-tabs button { min-height: 2.85rem; border-radius: .8rem; }
+.seller-dashboard-panel { min-width: 0; }
+.seller-dashboard-panel :is(input, select, textarea) { border-radius: .75rem; }
+.seller-dashboard-panel :is(input, select, textarea):focus-visible {
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-primary) 15%, transparent);
+}
+@media (max-width: 639px) {
+  .seller-dashboard-shell { padding-block: .75rem 1.5rem; }
+  .seller-dashboard-header { padding: 1rem; border-radius: 1.2rem; }
+  .seller-dashboard-header > div:last-child { width: 100%; justify-content: space-between; }
+  .seller-public-link-card, .seller-onboarding-card { padding: 1rem; }
+  .seller-dashboard-tabs { top: .5rem; margin-inline: -.1rem; border-radius: .9rem; }
+  .seller-dashboard-tabs button { min-height: 2.7rem; padding-inline: .9rem; font-size: .82rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seller-onboarding-card ol li button { transition: none; }
+  .seller-onboarding-card ol li button:hover { transform: none; }
+}
+
+
+/* Customer appointment management: clear status, calm calendar and unmistakable actions. */
+.brand-root [data-customer-appointment-manager="true"] { max-width: 54rem; }
+.brand-root [data-appointment-card="true"] {
+  border-color: color-mix(in srgb, var(--brand-text) 10%, transparent);
+  border-radius: 1.55rem;
+  padding: clamp(1.1rem, 3vw, 2rem);
+  box-shadow: 0 18px 48px rgb(15 23 42 / 7%);
+}
+.brand-root [data-appointment-card="true"] > p:first-child {
+  display: inline-flex; align-items: center; min-height: 1.8rem;
+  padding: .25rem .65rem; border-radius: 999px;
+  background: color-mix(in srgb, var(--brand-primary) 9%, #fff);
+  font-size: .78rem; font-weight: 800; letter-spacing: .025em;
+}
+.brand-root [data-appointment-card="true"] > h1 {
+  margin-block-start: .8rem; font-size: clamp(1.75rem, 4vw, 2.35rem);
+  line-height: 1.12; letter-spacing: -.04em; text-wrap: balance;
+}
+.brand-root [data-appointment-summary="true"] {
+  border: 1px solid color-mix(in srgb, var(--brand-primary) 13%, transparent);
+  border-radius: 1.15rem;
+  background: color-mix(in srgb, var(--brand-secondary) 17%, var(--brand-background));
+  padding: 1.1rem;
+}
+.brand-root [data-appointment-summary="true"] > p:first-child { font-size: 1.05rem; font-weight: 800; }
+.brand-root [data-appointment-summary="true"] > p:last-child { line-height: 1.7; }
+.brand-root [data-appointment-calendar="true"] {
+  border-color: color-mix(in srgb, var(--brand-text) 10%, transparent);
+  border-radius: 1.15rem; padding: clamp(.75rem, 2vw, 1.15rem);
+  background: #fff;
+}
+.brand-root [data-appointment-calendar="true"] > div:first-child button {
+  min-width: 2.75rem; min-height: 2.75rem; border-color: color-mix(in srgb, var(--brand-text) 12%, transparent);
+}
+.brand-root [data-appointment-calendar="true"] > div.mt-1 button {
+  min-height: 2.85rem; border: 1px solid transparent; font-weight: 600;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.brand-root [data-appointment-calendar="true"] > div.mt-1 button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--brand-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--brand-primary) 10%, #fff);
+  color: var(--brand-primary);
+}
+.brand-root [data-appointment-calendar="true"] > div.mt-1 button:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--brand-primary) 25%, transparent);
+}
+.brand-root [data-appointment-calendar="true"] button[aria-pressed="true"] { font-weight: 800; }
+.brand-root [data-appointment-save="true"],
+.brand-root [data-appointment-card="true"] a[href^="/biz/"] {
+  min-height: 3.15rem; border-radius: .9rem;
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--brand-primary) 17%, transparent);
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+.brand-root [data-appointment-save="true"]:not(:disabled):hover,
+.brand-root [data-appointment-card="true"] a[href^="/biz/"]:hover {
+  transform: translateY(-1px); box-shadow: 0 11px 24px color-mix(in srgb, var(--brand-primary) 20%, transparent);
+}
+.brand-root [data-appointment-cancel="true"] {
+  min-height: 3rem; border-radius: .9rem; background: #fff;
+}
+.brand-root [data-appointment-cancel-confirm="true"] {
+  border-radius: 1rem; border-color: #fecaca; padding: 1rem;
+}
+@media (max-width: 639px) {
+  .brand-root [data-appointment-card="true"] { border-radius: 1.25rem; padding: 1rem; }
+  .brand-root [data-appointment-summary="true"] { padding: .9rem; }
+  .brand-root [data-appointment-calendar="true"] { padding: .7rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-root [data-appointment-calendar="true"] button,
+  .brand-root [data-appointment-save="true"],
+  .brand-root [data-appointment-card="true"] a[href^="/biz/"] { transition: none; }
+  .brand-root [data-appointment-save="true"]:hover,
+  .brand-root [data-appointment-card="true"] a[href^="/biz/"]:hover { transform: none; }
+}
+
+
+/* Storefront selection feedback: selection must never change card dimensions or layout. */
+.brand-root .storefront-universal-content {
+  gap: clamp(1.5rem, 3.5vw, 2.75rem);
+}
+.brand-root .storefront-card {
+  border-color: color-mix(in srgb, var(--brand-text) 12%, transparent);
+  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+.brand-root .storefront-card[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--brand-primary) 55%, var(--brand-text) 8%);
+  background: color-mix(in srgb, var(--brand-primary) 2.5%, var(--brand-background));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 16%, transparent);
+  transform: none !important;
+  scale: 1 !important;
+}
+.brand-root .storefront-card[data-selected="true"]:hover {
+  transform: none !important;
+  scale: 1 !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 18%, transparent);
+}
+.brand-root .storefront-card:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--brand-primary) 62%, transparent);
+  outline-offset: 2px;
+}
+.brand-root .storefront-card-price {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.025em;
+}
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-content {
+    gap: 1.5rem;
+  }
+  .brand-root .storefront-card:hover {
+    box-shadow: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-root .storefront-card {
+    transition: none;
+  }
+}
+
+.brand-root .customer-booking-progress ol { list-style: none; margin: 0; padding: 0; }
+.brand-root .customer-booking-progress li {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: .55rem;
+  border: 1px solid color-mix(in srgb, var(--brand-text) 12%, transparent);
+  border-radius: .85rem;
+  padding: .65rem .7rem;
+  color: color-mix(in srgb, var(--brand-text) 62%, transparent);
+  font-size: .78rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.brand-root .customer-booking-progress li[data-current="true"] {
+  border-color: color-mix(in srgb, var(--brand-primary) 48%, transparent);
+  background: color-mix(in srgb, var(--brand-primary) 7%, var(--brand-background));
+  color: var(--brand-text);
+}
+.brand-root .customer-booking-progress li[data-complete="true"] {
+  border-color: color-mix(in srgb, var(--brand-primary) 25%, transparent);
+  color: var(--brand-text);
+}
+.brand-root .customer-booking-progress-number {
+  display: inline-flex;
+  width: 1.65rem;
+  height: 1.65rem;
+  flex: 0 0 1.65rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand-text) 8%, transparent);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+.brand-root .customer-booking-progress li[data-current="true"] .customer-booking-progress-number,
+.brand-root .customer-booking-progress li[data-complete="true"] .customer-booking-progress-number {
+  background: var(--brand-primary);
+  color: white;
+}
+.brand-root .customer-order-dialog {
+  border: 1px solid color-mix(in srgb, var(--brand-text) 10%, transparent);
+  box-shadow: 0 24px 80px rgb(15 23 42 / 22%);
+}
+.brand-root .customer-order-dialog::backdrop {
+  background: rgb(15 23 42 / 48%);
+  backdrop-filter: blur(3px);
+}
+@media (max-width: 380px) {
+  .brand-root .customer-booking-progress li { gap: .4rem; padding: .55rem .45rem; font-size: .7rem; }
+}
+
+
+/* Customer storefront fallback is the existing natural tenant palette; inline saved tenant colors take precedence. */
+.brand-root:not([data-seller-dashboard="true"]) {
+  --brand-primary: #55745d;
+  --brand-secondary: #e5ede5;
+  --brand-accent: #b27a4b;
+  --brand-background: #fafbf8;
+  --brand-text: #27342a;
+  --brand-primary-fg: #ffffff;
+}
+
+/* Explicit button treatment: quiet, transparent actions are the default in the customer storefront. */
+.brand-root .storefront-universal-hero-copy .storefront-hero-action {
+  border: 1px solid color-mix(in srgb, var(--brand-primary) 38%, transparent) !important;
+  background: transparent !important;
+  color: var(--brand-primary) !important;
+  box-shadow: none !important;
+  transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero-action:hover {
+  background: color-mix(in srgb, var(--brand-primary) 6%, transparent) !important;
+  color: var(--brand-primary) !important;
+  box-shadow: none !important;
+  transform: none;
+}
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card .storefront-card-action {
+  border: 1px solid color-mix(in srgb, var(--brand-primary) 30%, transparent) !important;
+  background: transparent !important;
+  color: var(--brand-primary) !important;
+  box-shadow: none !important;
+}
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card .storefront-card-action:hover {
+  background: color-mix(in srgb, var(--brand-primary) 5%, transparent) !important;
+  text-decoration: underline;
+}
+
+
+/* Customer-approved storefront opening: business identity first, gallery in its own section below. */
+.brand-root .storefront-universal-intro {
+  width: min(100%, 72rem);
+  margin-inline: auto;
+}
+.brand-root .storefront-universal-intro .storefront-hero {
+  width: 100%;
+  max-width: 54rem;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 1.5rem;
+  text-align: center;
+}
+.brand-root .storefront-universal-intro .business-title {
+  max-width: none;
+  font-size: clamp(2rem, 5vw, 3.35rem);
+  line-height: 1.12;
+  letter-spacing: -.035em;
+}
+.brand-root .storefront-universal-intro .storefront-description {
+  max-width: 46rem;
+  margin-inline: auto;
+  line-height: 1.75;
+}
+.brand-root .storefront-universal-intro .storefront-hero-actions {
+  justify-content: center;
+}
+.brand-root .storefront-universal-gallery {
+  width: min(100%, 72rem);
+  margin: 0 auto 1.5rem;
+}
+.brand-root .storefront-universal-gallery .storefront-gallery-wrap {
+  margin: 0;
+}
+
+/* Compact mobile cards before selection; selecting an item never changes its dimensions. */
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card:hover {
+  transform: none;
+}
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-selected="true"],
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-selected="true"]:hover {
+  transform: none !important;
+  scale: 1 !important;
+  border-color: color-mix(in srgb, var(--brand-primary) 48%, var(--brand-text) 8%);
+  background: color-mix(in srgb, var(--brand-primary) 2.5%, var(--brand-background));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 16%, transparent);
+}
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card > div:last-child {
+    gap: .6rem;
+    padding: .75rem .75rem .85rem;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="cards"] > li.storefront-card > :first-child > button:first-child,
+  .brand-root .storefront-universal-content .storefront-items-list[data-kind="service"][data-layout="cards"] > li.storefront-card > :first-child > button:first-child {
+    aspect-ratio: 16 / 9;
+  }
+  .brand-root .storefront-universal-intro .storefront-hero {
+    padding: .9rem .5rem 1.1rem;
+  }
+  .brand-root .storefront-universal-intro .business-title {
+    font-size: clamp(1.9rem, 8vw, 2.55rem);
+  }
+  .brand-root .storefront-universal-gallery {
+    margin-bottom: 1.1rem;
+  }
+}
+
+
+/* Stable storefront cards: selection is a visual state only, never a size/position change. */
+.brand-root .storefront-card {
+  transform: none;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+.brand-root .storefront-card:hover,
+.brand-root[data-storefront-theme="creative"] .storefront-card:hover {
+  transform: none;
+}
+.brand-root .storefront-card[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--brand-primary) 58%, var(--brand-text) 12%);
+  background-color: color-mix(in srgb, var(--brand-primary) 3%, #fff);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 12%, transparent);
+  transform: none;
+}
+.brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="false"],
+.brand-root .storefront-items-list[data-layout="gallery"] > li[data-has-image="false"] {
+  grid-column: auto;
+  max-width: none;
+}
+.brand-root .storefront-items-list[data-layout="cards"] > li[data-has-image="false"] {
+  max-width: none;
+}
+.brand-root .storefront-items-list[data-layout="list"] > li[data-has-image="false"] {
+  max-width: none;
+}
+.brand-root .storefront-items-list[data-layout="carousel"] > li[data-has-image="false"] {
+  max-width: none;
+}
+.brand-root .storefront-items-list[data-layout="luxury_catalog"] > li[data-has-image="false"] {
+  max-width: none;
+}
+.brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="false"] > div:last-child,
+.brand-root .storefront-items-list[data-layout="gallery"] > li[data-has-image="false"] > div:last-child {
+  padding: .75rem;
+  gap: .5rem;
+}
+@media (max-width: 639px) {
+  .brand-root .storefront-items-list[data-layout="grid"],
+  .brand-root .storefront-items-list[data-layout="gallery"] { gap: .65rem; }
+  .brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="false"] > div:last-child,
+  .brand-root .storefront-items-list[data-layout="gallery"] > li[data-has-image="false"] > div:last-child { padding: .65rem; }
+}
+
+
+/* Tenant-aware surface zoning: a quiet page canvas and a distinct, restrained contact area. */
+.brand-root:not([data-seller-dashboard="true"]) {
+  --storefront-canvas: color-mix(in srgb, var(--brand-background) 96%, var(--brand-secondary));
+  --storefront-contact-surface: color-mix(in srgb, var(--brand-background) 78%, var(--brand-secondary));
+  background-color: var(--storefront-canvas);
+}
+.brand-root .storefront-contact-zone {
+  border-color: color-mix(in srgb, var(--brand-primary) 14%, transparent);
+  border-radius: 1.25rem;
+  background: var(--storefront-contact-surface);
+  box-shadow: none;
+}
+.brand-root .storefront-contact-zone > div:first-child {
+  margin-bottom: 1rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--brand-text) 10%, transparent);
+  padding-bottom: .9rem;
+}
+.brand-root .storefront-contact-zone h2 {
+  font-size: clamp(1.25rem, 2.2vw, 1.5rem);
+  letter-spacing: -.025em;
+}
+.brand-root .storefront-contact-zone h3 {
+  color: color-mix(in srgb, var(--brand-text) 82%, var(--brand-primary));
+  font-size: .92rem;
+  letter-spacing: -.01em;
+}
+.brand-root .storefront-contact-zone a {
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+.brand-root .storefront-contact-zone a:hover {
+  transform: none;
+}
+@media (max-width: 639px) {
+  .brand-root .storefront-contact-zone {
+    border-radius: 1rem;
+    padding: 1rem;
+  }
+  .brand-root .storefront-contact-zone > div:first-child {
+    margin-bottom: .8rem;
+    padding-bottom: .75rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-root .storefront-contact-zone a { transition: none; }
+}
+
+
+/* Mobile-first corrections from customer review: restore the unboxed opening and controls. */
+.brand-root .storefront-universal-hero,
+.brand-root[data-storefront-theme="creative"] .storefront-universal-hero {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero-action {
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding-inline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero-action:hover {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.brand-root .storefront-contact-zone {
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.brand-root .storefront-contact-zone > div:first-child {
+  border-bottom: 0 !important;
+  padding-bottom: 0 !important;
+}
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-hero {
+    padding: 0 !important;
+  }
+  .brand-root .storefront-universal-content .storefront-card > div:first-child > button:first-child {
+    aspect-ratio: 16 / 10 !important;
+    max-height: 12rem;
+  }
+  .brand-root .storefront-universal-content .storefront-card > div:last-child {
+    gap: .55rem;
+    padding: .7rem .7rem .8rem;
+  }
+  .brand-root .storefront-universal-content .storefront-card[data-has-image="false"] > div:last-child {
+    padding: .6rem .65rem;
+  }
+  .brand-root .storefront-contact-zone {
+    padding: .75rem 0 !important;
+  }
+}
+
+/* Item actions follow the same quiet, unboxed storefront language. */
+.brand-root .storefront-universal-content .storefront-card-action {
+  border: 0 !important;
+  border-radius: 999px;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.brand-root .storefront-universal-content .storefront-card-action:hover {
+  border: 0 !important;
+  background: color-mix(in srgb, var(--brand-primary) 6%, transparent) !important;
+  box-shadow: none !important;
+}
+
+
+/* Mobile storefront containment and calm selection state. */
+.brand-root,
+.brand-root main,
+.brand-root .storefront-universal-content,
+.brand-root .storefront-items-list {
+  min-width: 0;
+  max-width: 100%;
+}
+.brand-root .storefront-items-list {
+  width: 100%;
+  box-sizing: border-box;
+}
+.brand-root .storefront-items-list > li.storefront-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.brand-root .storefront-items-list > li.storefront-card *,
+.brand-root .storefront-items-list > li.storefront-card *::before,
+.brand-root .storefront-items-list > li.storefront-card *::after {
+  box-sizing: border-box;
+}
+.brand-root .storefront-items-list > li.storefront-card :is(.flex, .grid) {
+  min-width: 0;
+  max-width: 100%;
+}
+.brand-root .storefront-card {
+  transition: box-shadow 160ms ease, border-color 160ms ease !important;
+}
+.brand-root .storefront-card:hover {
+  transform: none !important;
+}
+.brand-root .storefront-card[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--brand-primary) 48%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand-primary) 16%, transparent), 0 3px 12px rgb(15 23 42 / 5%);
+}
+.brand-root .storefront-card[data-selected="true"]:hover {
+  transform: none !important;
+}
+@media (max-width: 639px) {
+  .brand-root .storefront-items-list[data-layout="cards"],
+  .brand-root .storefront-items-list[data-layout="gallery"],
+  .brand-root .storefront-items-list[data-layout="grid"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .brand-root .storefront-items-list[data-layout="cards"] > li,
+  .brand-root .storefront-items-list[data-layout="gallery"] > li,
+  .brand-root .storefront-items-list[data-layout="grid"] > li {
+    grid-column: 1;
+    width: 100%;
+    max-width: 100%;
+    justify-self: stretch;
+  }
+  .brand-root .storefront-items-list[data-layout="cards"] > li[data-has-image="true"] > :first-child.relative,
+  .brand-root .storefront-items-list[data-layout="gallery"] > li[data-has-image="true"] > :first-child.relative,
+  .brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="true"] > :first-child.relative {
+    aspect-ratio: 16 / 10;
+    max-height: 11rem;
+    overflow: hidden;
+  }
+  .brand-root .storefront-items-list[data-layout="cards"] > li[data-has-image="true"] > :first-child > button:first-child,
+  .brand-root .storefront-items-list[data-layout="gallery"] > li[data-has-image="true"] > :first-child > button:first-child,
+  .brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="true"] > :first-child > button:first-child {
+    aspect-ratio: 16 / 10;
+    max-height: 11rem;
+  }
+  .brand-root .storefront-items-list[data-layout="cards"] > li > div:last-child,
+  .brand-root .storefront-items-list[data-layout="gallery"] > li > div:last-child,
+  .brand-root .storefront-items-list[data-layout="grid"] > li > div:last-child {
+    padding: .7rem .8rem;
+    gap: .45rem;
+  }
+  .brand-root .storefront-items-list > li.storefront-card .storefront-card-action {
+    padding-inline: .45rem;
+    font-size: .82rem;
+  }
+}
+
+/* Business details are a distinct full-bleed section, without a boxed card frame. */
+.brand-root .storefront-contact-zone {
+  position: relative;
+  isolation: isolate;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  margin-inline: calc(50% - 50vw);
+  padding-inline: max(calc((100vw - 72rem) / 2 + 1.5rem), 1rem);
+}
+.brand-root .storefront-contact-zone::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: color-mix(in srgb, var(--brand-secondary) 32%, var(--brand-background));
+}
+.brand-root .storefront-contact-zone > * {
+  max-width: 72rem;
+  margin-inline: auto;
+}
+
+
+/* A carousel card must be fully visible on a phone; never leave the active card clipped. */
+@media (max-width: 639px) {
+  .brand-root .storefront-items-list[data-layout="carousel"] {
+    scroll-padding-inline: 0;
+    padding-inline: 0;
+  }
+  .brand-root .storefront-items-list[data-layout="carousel"] > li.storefront-card,
+  .brand-root .storefront-items-list[data-layout="carousel"] > li.storefront-card[data-has-image="false"] {
+    flex: 0 0 100%;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+
+
+/* Customer review correction — card size is fixed; selection is only a thin visual mark. */
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card,
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card:hover,
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card:focus,
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card:focus-visible,
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card:active,
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-selected="true"],
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-selected="true"]:hover,
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-selected="true"]:focus,
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-selected="true"]:active {
+  transform: none !important;
+  translate: none !important;
+  scale: 1 !important;
+  animation: none !important;
+}
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card {
+  transition: border-color 140ms ease, background-color 140ms ease !important;
+  transform-origin: center center;
+}
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-selected="true"] {
+  border-width: 1px !important;
+  outline: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 28%, transparent) !important;
+}
+
+/* Narrower, centered mobile cards — both image and text-only cards use the same measure. */
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="cards"] > li.storefront-card,
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="gallery"] > li.storefront-card,
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="grid"] > li.storefront-card,
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="list"] > li.storefront-card,
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="luxury_catalog"] > li.storefront-card {
+    width: min(calc(100% - 1rem), 18.75rem) !important;
+    max-width: 18.75rem !important;
+    min-width: 0 !important;
+    justify-self: center !important;
+    margin-inline: auto !important;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] > li.storefront-card {
+    flex: 0 0 min(calc(100% - 1rem), 18.75rem) !important;
+    width: min(calc(100% - 1rem), 18.75rem) !important;
+    max-width: 18.75rem !important;
+    min-width: 0 !important;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card > div:last-child {
+    width: 100%;
+    min-width: 0;
+    padding: .65rem .7rem .75rem !important;
+    gap: .45rem !important;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-has-image="true"] > :first-child.relative,
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-has-image="true"] > :first-child > button:first-child {
+    aspect-ratio: 16 / 10 !important;
+    max-height: 10rem !important;
+    overflow: hidden;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-has-image="false"] > div:last-child {
+    padding: .55rem .65rem !important;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-has-image="false"] > div:last-child > div:first-child {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+    column-gap: .35rem;
+    row-gap: .25rem;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-has-image="false"] h3 {
+    flex: 0 1 auto !important;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-has-image="false"] .storefront-card-price {
+    flex: 0 0 auto;
+    margin-inline-start: 0 !important;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-has-image="false"] > div:last-child > div:first-child > div:last-child {
+    margin-inline-start: auto;
+    flex: 0 0 auto;
+  }
+}
+
+/* Business information: full-width editorial section, no tinted block or card frame. */
+.brand-root .storefront-contact-zone {
+  position: relative;
+  isolation: auto;
+  width: 100vw;
+  max-width: none;
+  margin-inline: calc(50% - 50vw);
+  padding: clamp(1.75rem, 4vw, 3rem) max(calc((100vw - 72rem) / 2 + 1.5rem), 1rem) !important;
+  border: 0 !important;
+  border-top: 1px solid color-mix(in srgb, var(--brand-text) 12%, transparent) !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--brand-text) 12%, transparent) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.brand-root .storefront-contact-zone::before {
+  content: none !important;
+  display: none !important;
+}
+.brand-root .storefront-contact-zone > * {
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+}
+.brand-root .storefront-contact-zone > div:first-child {
+  margin-bottom: 1.25rem !important;
+  padding-bottom: 0 !important;
+  border: 0 !important;
+}
+.brand-root .storefront-contact-zone h2 {
+  font-size: clamp(1.35rem, 2.5vw, 1.75rem);
+  font-weight: 800;
+}
+.brand-root .storefront-contact-zone h3 {
+  margin-bottom: .55rem;
+  font-size: .95rem;
+  font-weight: 700;
+}
+.brand-root .storefront-contact-zone > div:nth-child(2) {
+  align-items: start;
+  gap: clamp(1rem, 3vw, 2.25rem);
+}
+@media (max-width: 639px) {
+  .brand-root .storefront-contact-zone {
+    padding: 1.5rem 1rem !important;
+  }
+  .brand-root .storefront-contact-zone > div:nth-child(2) {
+    gap: 1.15rem;
+  }
+}
+
+/* Accessibility launcher stays icon-only to avoid covering the storefront. */
+.brand-root .storefront-accessibility-toolbar > button:first-child {
+  width: 2.75rem;
+  min-width: 2.75rem;
+  height: 2.75rem;
+  min-height: 2.75rem;
+  padding: .5rem;
+}
+
+
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-has-image="true"] h3,
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-has-image="false"] h3 {
+    flex: 0 1 auto !important;
+  }
+}
+
+
+/* RTL full-bleed contact strip: physical margins keep both screen edges aligned. */
+.brand-root .storefront-contact-zone {
+  margin-left: calc(50% - 50vw) !important;
+  margin-right: calc(50% - 50vw) !important;
+}
+
+/* In the list layout an older 100%-wide heading rule must not overlap the price. */
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card h3 {
+    width: auto !important;
+    flex: 0 1 auto !important;
+    max-width: 100%;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card .storefront-card-price {
+    flex: 0 0 auto !important;
+    margin-inline-start: 0 !important;
+    white-space: nowrap;
+  }
+}
+
+
+/* Extra-narrow phones: compensate for the legacy list container's intrinsic width. */
+@media (max-width: 360px) {
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card {
+    width: min(calc(100vw - 3rem), 18.75rem) !important;
+    max-width: min(calc(100vw - 3rem), 18.75rem) !important;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] > li.storefront-card {
+    flex-basis: min(calc(100vw - 3rem), 18.75rem) !important;
+  }
+}
+
+/* The select button and quantity stepper must occupy the same exact control height. */
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card .storefront-card-action {
+  height: 44px !important;
+  min-height: 44px !important;
+  line-height: 1 !important;
+  box-sizing: border-box;
+}
+
+
+/* The legacy horizontal list mode has an intrinsic-width grid track on 320px screens. */
+@media (max-width: 360px) {
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="list"] {
+    width: 100% !important;
+    max-width: 100% !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    overflow: visible;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="list"] > li.storefront-card {
+    width: min(calc(100vw - 3rem), 18.75rem) !important;
+    max-width: min(calc(100vw - 3rem), 18.75rem) !important;
+    min-width: 0 !important;
+    justify-self: center !important;
+    margin-inline: auto !important;
+  }
+}
+
+
+@media (max-width: 360px) {
+  .brand-root .storefront-universal-content {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .brand-root .storefront-universal-content > * {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+
+
+@media (max-width: 360px) {
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-has-image="false"] > div:last-child > div:first-child > div:last-child {
+    width: 116px !important;
+    min-width: 116px !important;
+    justify-content: flex-end;
+  }
+}
+
+
+/* Image carousel cards: keep service duration attached to the title's text flow,
+   and let each card use its natural content height instead of stretching to its neighbors. */
+.brand-root .storefront-card-heading {
+  min-width: 0;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.brand-root .storefront-card-heading > h3 {
+  display: inline !important;
+  width: auto !important;
+  max-width: none !important;
+  flex: none !important;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.brand-root .storefront-card-service-duration {
+  display: inline-block;
+  max-width: none !important;
+  margin-inline-start: .35rem;
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+  word-break: keep-all !important;
+  vertical-align: baseline;
+}
+.brand-root .storefront-card-heading .storefront-card-price {
+  display: inline-block;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  vertical-align: baseline;
+}
+.brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] {
+  align-items: flex-start !important;
+}
+.brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] > li.storefront-card {
+  align-self: flex-start !important;
+  height: auto !important;
+}
+.brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] > li.storefront-card > div:last-child {
+  flex: 0 0 auto !important;
+}
+.brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] > li.storefront-card > div:last-child > div:last-child {
+  margin-top: 0 !important;
+}
+
+/* Shared storefront opening: business identity and description first,
+   with the gallery in its own full-width section underneath on every screen. */
+.brand-root .storefront-universal-hero {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: clamp(1rem, 2.5vw, 1.75rem) !important;
+}
+.brand-root .storefront-universal-hero-copy,
+.brand-root .storefront-universal-hero-media {
+  order: initial !important;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  grid-column: auto !important;
+}
+.brand-root .storefront-universal-hero-media {
+  order: 0 !important;
+}
+.brand-root .storefront-universal-hero-copy {
+  order: 1 !important;
+}
+.brand-root .storefront-universal-hero[data-has-gallery="false"] {
+  gap: 0 !important;
+}
+
+/* Product cards: keep name, price and the product action together on the heading row.
+   Service cards retain their separate duration-first and price/action-second rows. */
+.brand-root .storefront-card-product-heading {
+  align-items: center;
+  column-gap: .5rem;
+  row-gap: .35rem;
+}
+.brand-root .storefront-card-product-heading > h3 {
+  flex: 1 1 7rem;
+  min-width: 0;
+}
+.brand-root .storefront-card-product-heading > div {
+  flex: 0 1 auto;
+  align-items: center;
+  gap: .25rem;
+}
+.brand-root .storefront-card-product-heading .storefront-card-price {
+  white-space: nowrap;
+  font-size: 1rem;
+}
+
+/* Keep the transition from the services section to the catalog compact.
+   The previous mobile 3.75rem section margin created an unnecessarily large gap. */
+.brand-root .storefront-universal-content #services-section {
+  margin-bottom: clamp(.75rem, 1.5vw, 1.25rem) !important;
+}
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-content #services-section {
+    margin-bottom: .9rem !important;
+  }
+}
+
+
+/* Customer storefront: keep the services-to-products transition compact on every viewport.
+   A selected service must not leave a large blank section before the next catalog. */
+.brand-root .storefront-universal-content {
+  gap: 1.25rem !important;
+}
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-content {
+    gap: 1.25rem !important;
+  }
+}

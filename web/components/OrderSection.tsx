@@ -532,9 +532,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
     : hasQuote ? `${ils(total, storefrontLocale)} + ${quoteLabel}` : ils(total, storefrontLocale);
 
   const setQty = (product: Product, q: number) => {
-    // Keep at least one distinct item in the order so the quantity control
-    // cannot accidentally empty the flow.
-    if (q <= 0 && Object.keys(cart).length <= 1) return;
+    // A card tap can explicitly deselect even the final selected item.
     const id = product.id;
     setIdempotencyKey('');
     setAppointmentTime('');
@@ -773,6 +771,21 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
           <button type="button" onClick={() => dlg.current?.close()} aria-label={done ? t('closeConfirmation') : t('closeOrderDialog')} className="min-h-11 min-w-11 rounded-lg border border-ink/20 p-2 text-xl focus-visible:outline-2 focus-visible:outline-offset-2">✕</button>
         </div>
 
+        {!done && !waitlistOpen && !waitlistDone && kind === 'service' && calendarEnabled && hasAppointmentHours && step !== 'site' && (
+          <nav className="customer-booking-progress mb-4" aria-label={t('bookingProgress')}>
+            <ol className="grid grid-cols-2 gap-2">
+              <li data-current={step === 'choose' ? 'true' : 'false'} data-complete={step === 'reserve' ? 'true' : 'false'} aria-current={step === 'choose' ? 'step' : undefined}>
+                <span className="customer-booking-progress-number">1</span>
+                <span>{t('bookingStepMethod')}</span>
+              </li>
+              <li data-current={step === 'reserve' ? 'true' : 'false'} aria-current={step === 'reserve' ? 'step' : undefined}>
+                <span className="customer-booking-progress-number">2</span>
+                <span>{t('bookingStepDetails')}</span>
+              </li>
+            </ol>
+          </nav>
+        )}
+
         {!done && !waitlistDone && (
           <div className="mb-4 rounded-xl bg-gray-50 p-3">
             <ul className="space-y-1.5 text-sm">
@@ -804,9 +817,9 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-semibold">{t('selectDate')}</span>
                     <div className="flex min-w-0 items-center gap-1">
-                      <button type="button" onClick={() => moveAppointmentMonth(-1)} disabled={appointmentMonth <= todayDate.slice(0, 7)} aria-label={t('previousMonth')} className="grid h-8 w-8 shrink-0 place-items-center rounded-full disabled:cursor-not-allowed disabled:opacity-30"><span aria-hidden="true" className={storefrontDirection === 'rtl' ? 'inline-block rotate-180' : 'inline-block'}>‹</span></button>
+                      <button type="button" onClick={() => moveAppointmentMonth(-1)} disabled={appointmentMonth <= todayDate.slice(0, 7)} aria-label={t('previousMonth')} className="grid h-8 w-8 shrink-0 place-items-center rounded-full disabled:cursor-not-allowed disabled:opacity-30"><span aria-hidden="true" className="inline-block">‹</span></button>
                       <span aria-live="polite" className="min-w-0 text-center text-sm font-semibold capitalize">{appointmentMonthLabel}</span>
-                      <button type="button" onClick={() => moveAppointmentMonth(1)} aria-label={t('nextMonth')} className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-ink/20"><span aria-hidden="true" className={storefrontDirection === 'rtl' ? 'inline-block rotate-180' : 'inline-block'}>›</span></button>
+                      <button type="button" onClick={() => moveAppointmentMonth(1)} aria-label={t('nextMonth')} className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-ink/20"><span aria-hidden="true" className="inline-block">›</span></button>
                       <button type="button" onClick={() => { const month = todayDate.slice(0, 7); setAppointmentMonth(month); if (appointmentDate.slice(0, 7) !== month) { setAppointmentDate(''); setAppointmentTime(''); setIdempotencyKey(''); } }} className="shrink-0 rounded-full px-2 py-2 text-xs font-medium text-primary underline underline-offset-2">{t('monthNow')}</button>
                     </div>
                   </div>

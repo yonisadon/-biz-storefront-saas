@@ -94,7 +94,7 @@ export default function RetentionAdminPage() {
             </p>
           </div>
           <button type="button" onClick={save} disabled={loading || saving || !complete}
-            className="rounded-xl bg-blue-700 px-5 py-3 font-semibold text-white disabled:opacity-50">
+            className="rounded-xl border border-[#17365d] bg-transparent px-5 py-3 font-semibold text-[#17365d] transition hover:bg-[#17365d]/5 disabled:opacity-50">
             {saving ? 'שומר…' : 'שמירת הגדרות'}
           </button>
         </div>

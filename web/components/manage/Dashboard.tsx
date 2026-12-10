@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { themeVars } from '@/lib/theme';
 import { mcallWithTimeout } from '@/lib/manageApi';
 import PwaInstallButton from '@/components/PwaInstallButton';
 import type { CrmRetentionSummary, ManageBusiness } from '@/lib/types';
@@ -221,10 +220,10 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
   return (
     <div dir={language === 'he' ? 'rtl' : 'ltr'}
       className="brand-root min-h-screen bg-surface text-ink"
-      style={themeVars(biz.config?.branding?.colors)}
+      data-seller-dashboard="true"
     >
-      <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-7">
-        <header className="relative z-30 flex flex-wrap items-center justify-between gap-4 rounded-[1.5rem] border border-ink/10 bg-white px-4 py-5 shadow-sm sm:rounded-[1.75rem] sm:px-6 sm:py-6">
+      <div className="seller-dashboard-shell mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-7">
+        <header className="seller-dashboard-header relative z-30 flex flex-wrap items-center justify-between gap-4 rounded-[1.5rem] border border-ink/10 bg-white px-4 py-5 shadow-sm sm:rounded-[1.75rem] sm:px-6 sm:py-6">
           <div>
             <p className="text-xs font-semibold text-ink/55">{t('sellerArea')}</p>
             <h1 className="mt-1 text-xl font-extrabold tracking-tight">{biz.name}</h1>
@@ -264,7 +263,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           </div>
         </header>
 
-        <section className="mt-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
+        <section className="seller-public-link-card mt-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
           <h2 className="text-sm font-extrabold text-ink">{t('publicVsManagement')}</h2>
           <details className="group mt-2">
             <summary className="inline-flex cursor-pointer list-none text-sm font-semibold text-black underline decoration-1 underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
@@ -294,7 +293,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           {claimError && <p role="alert" className="mt-2 text-sm text-red-700">{claimError}</p>}
         </section>}
 
-        {onboardingVisible && <section className="mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm sm:p-5">
+        {onboardingVisible && <section className="seller-onboarding-card mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-bold tracking-wide text-primary">{t('onboardingTitle')}</p>
@@ -364,16 +363,16 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           </div>
         )}
 
-        <nav className="sticky top-2 z-30 mt-4 flex gap-2 overflow-x-auto rounded-2xl border border-ink/10 bg-surface/95 p-2 pb-2 shadow-sm backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label={t('navigation')}>
+        <nav className="seller-dashboard-tabs sticky top-2 z-30 mt-4 flex gap-2 overflow-x-auto rounded-2xl border border-ink/10 bg-surface/95 p-2 pb-2 shadow-sm backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label={t('navigation')}>
           {TABS.map(([id, label]) => (
             <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
-              className={`min-h-11 shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors ${tab === id ? 'bg-primary text-primary-fg shadow-sm' : 'bg-white text-ink ring-1 ring-ink/15 hover:bg-primary/5'}`}>
+              className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${tab === id ? 'border-primary/40 bg-transparent text-primary underline decoration-2 underline-offset-4' : 'border-transparent bg-transparent text-ink/70 hover:border-ink/10 hover:text-ink'}`}>
               {t(label)}
             </button>
           ))}
         </nav>
 
-        <div className="mt-5">
+        <div className="seller-dashboard-panel mt-5">
           {tab === 'leads' && <LeadsPanel token={token} />}
           {tab === 'calendar' && <>{GOOGLE_CALENDAR_UI_ENABLED && <GoogleCalendarPanel token={token} />}<CalendarPanel token={token} biz={biz} /></>}
           {tab === 'waitlist' && <WaitlistPanel token={token} />}
