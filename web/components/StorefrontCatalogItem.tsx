@@ -132,19 +132,30 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
     >
       {hasImage && <StorefrontItemImage product={product} />}
       <div className={`flex min-w-0 flex-col ${hasImage ? 'gap-3 p-4' : 'gap-2 p-3 sm:p-3.5'}`}>
-        <div className="flex min-w-0 items-start justify-between gap-2">
-          <h3 dir="auto" className="min-w-0 flex-1 break-words [writing-mode:horizontal-tb] font-semibold">{product.name}</h3>
-          {product.kind === 'service' && (
-            <span dir="auto" className="storefront-card-service-duration shrink-0 rounded-full bg-secondary/30 px-2 py-0.5 text-xs">{serviceLabel}</span>
-          )}
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <span dir="auto" className="storefront-card-price text-lg font-extrabold">{price}</span>
-          <div className="flex min-h-11 min-w-0 shrink-0 items-center gap-1">
-            {selectionControl}
-            {whatsappControl}
+        {product.kind === 'product' ? (
+          <div className="storefront-card-product-heading flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+            <h3 dir="auto" className="min-w-0 flex-1 basis-28 break-words [writing-mode:horizontal-tb] font-semibold">{product.name}</h3>
+            <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-1">
+              <span dir="auto" className="storefront-card-price text-lg font-extrabold">{price}</span>
+              {selectionControl}
+              {whatsappControl}
+            </div>
           </div>
-        </div>
+        ) : (
+          <>
+            <div className="flex min-w-0 items-start justify-between gap-2">
+              <h3 dir="auto" className="min-w-0 flex-1 break-words [writing-mode:horizontal-tb] font-semibold">{product.name}</h3>
+              <span dir="auto" className="storefront-card-service-duration shrink-0 rounded-full bg-secondary/30 px-2 py-0.5 text-xs">{serviceLabel}</span>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+              <span dir="auto" className="storefront-card-price text-lg font-extrabold">{price}</span>
+              <div className="flex min-h-11 min-w-0 shrink-0 items-center gap-1">
+                {selectionControl}
+                {whatsappControl}
+              </div>
+            </div>
+          </>
+        )}
         {(hasDescription || hasDetails) && <div className="flex min-w-0 flex-col gap-0.5">{detailAccordions}</div>}
       </div>
     </li>
