@@ -423,6 +423,7 @@ export async function recordCommunicationProviderResponse(input: {
     let eventStatus = input.providerStatus;
     let quotaReservedRelease = 0;
     let providerReservedRelease = 0;
+    let btimeQuotaRelease = 0;
     if (!ledgerInsert.rowCount) {
       const existingEvent = (await db.query(
         `SELECT communication_id, provider_status, response_at, provider_billed_units
@@ -466,7 +467,7 @@ export async function recordCommunicationProviderResponse(input: {
       providerReservedRelease = releaseReservation ? reservedProvider : 0;
       // The BTime allocation is taken when the Outbox row is created. It is
       // retained on acceptance and released only on a definitive provider failure.
-      const btimeQuotaRelease = responseIsNewer && !wasAccepted && isProviderFailure
+      btimeQuotaRelease = responseIsNewer && !wasAccepted && isProviderFailure
         ? Math.max(0, Number(row.simulation_units_consumed) || 0)
         : 0;
 
@@ -542,9 +543,7 @@ export async function recordCommunicationProviderResponse(input: {
       providerUnknownResolved,
       quotaReservedRelease,
       providerReservedRelease,
-      btimeQuotaRelease: eventApplied && !Boolean(row.accepted_at) &&
-        (effectiveProviderStatus === 'failed' || effectiveProviderStatus === 'rejected')
-          ? Math.max(0, Number(row.simulation_units_consumed) || 0) : 0,
+      btimeQuotaRelease: eventApplied ? btimeQuotaRelease : 0,
       providerEventKey,
       eventBilledUnits,
     };
