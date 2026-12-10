@@ -819,7 +819,7 @@ Queue היא רשומת תזמון ותפעול, לא הוכחת מסירה. ל�
 
 ### 18.6 מה עדיין לא הושלם
 - CI של commit `c2db9baa6fc3fed2965e797837a494a1fa454143` (הענף לפני עדכון תיעוד זה) עבר בהצלחה בכל שמונת ה-workflows: Backend build, Web build/lint, Business provisioning/deletion integration, CRM PostgreSQL integration, Registry migration smoke test, Tenant communication migration smoke test, Validate ו-Platform account accessibility smoke test. ה-commit כולל גם את שינוי ה-Worker Lease ל-120 שניות.
-- Full isolated Dry Run של ניקוי התקשורת מול Registry ו-Tenant DB מבודדים לא בוצע. סביבת `btime-preview-isolated` שנבדקה מכילה כרגע Postgres בלבד ולא סביבת Registry + Tenant מלאה.
+- Full isolated Dry Run של ניקוי התקשורת מול Registry ו-Tenant DB מבודדים לא בוצע. סביבת `btime-preview-isolated` מכילה כרגע שירות PostgreSQL בלבד; כדי להשלים את הטופולוגיה אין צורך בשרת DB נוסף — ניצור בו Registry DB ו-Tenant DB לוגיים ונוסיף API/Runner זמניים לפי תוכנית הבדיקה בסעיף 18.7.
 - Wake-from-sleep עם הודעה אמיתית שממתינה ב-Outbox לא בוצע.
 - אין לבצע בדיקות כתיבה עם נתוני דמה ב-Production.
 - אין merge, deploy, Production migration או חיבור ספק ללא אישור מפורש.
