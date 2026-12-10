@@ -26,12 +26,14 @@ const ManualAppointmentInput = z.object({
   service_id: z.string().uuid(),
   customer_phone: phoneOptional,
   start_at: localDateTime,
+  notify_customer: z.boolean().default(true),
 }).strict();
 const AppointmentPatchInput = z.object({
   service_id: z.string().uuid().optional(),
   customer_phone: phoneInput.optional(),
   start_at: localDateTime.optional(),
   status: z.enum(['reserved', 'cancelled']).optional(),
+  notify_customer: z.boolean().optional(),
 }).strict().refine((value) => Object.values(value).some((v) => v !== undefined), { message: 'empty_patch' });
 const BlockInput = z.object({
   start_at: localDateTime,
@@ -155,7 +157,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
            SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
           [appointment.id, access.tokenHash, customerLanguage],
         );
-        if (input.customer_phone) {
+        if (input.customer_phone && input.notify_customer) {
           const sms = buildAppointmentSms('appointment_confirmation', {
             language: customerLanguage, businessName: biz.name, serviceName: service.name,
             localDate: input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7),
@@ -220,7 +222,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           const supersededCommunicationIds = cancelled.rows[0]
             ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
             : [];
-          if (cancelled.rows[0]) {
+          if (cancelled.rows[0] && patch.notify_customer !== false) {
             const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
             if (phone) {
               const local = (await db.query(
@@ -347,7 +349,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           "WHERE tenant_id = app.current_tenant_id() AND appointment_id = $1 AND revoked_at IS NULL",
           [id],
         );
-        if (shouldNotifyCustomer) {
+        if (shouldNotifyCustomer && patch.notify_customer !== false) {
           const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', updatedAppointment.customer_phone_encrypted, updatedAppointment.customer_phone);
           if (phone) {
             const smsEvent = status === 'cancelled' && current.status !== 'cancelled' ? 'appointment_cancelled' : 'appointment_updated_by_business';
@@ -385,6 +387,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete('/appointments/:id', async (req, reply) => {
     const id = idFrom(req);
+    const input = z.object({ notify_customer: z.boolean().optional() }).strict().parse(req.body ?? {});
     const result = await withTenant(req.tenantId, async (db) => {
       const current = (await db.query('SELECT id, source, status, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at FROM appointments WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!current) throw new HttpError(404, 'not_found');
@@ -397,7 +400,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       const eligible = current.source === 'website' || waitlistOrigin.rows[0]?.found === true;
       const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, id);
       let pushEventId: string | null = null;
-      if (current.status === 'reserved') {
+      if (current.status === 'reserved' && input.notify_customer !== false) {
         const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
         if (phone) {
           const business = (await db.query('SELECT name, timezone FROM businesses WHERE id = app.current_tenant_id()')).rows[0];
