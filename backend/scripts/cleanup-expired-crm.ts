@@ -563,7 +563,7 @@ async function main() {
           const queueRetention = await deleteExpiredOrphanedCommunicationQueueRows(
             db, registry, tenant.tenant_id, apply,
           );
-          communicationRetention.centralQueueDeleted = queueRetention.deleted;
+          communicationRetention.centralQueueDeleted += queueRetention.deleted;
           centralQueueFound += queueRetention.found;
           centralQueueDeleted += queueRetention.deleted;
         } catch (error) {
@@ -641,7 +641,7 @@ async function main() {
           const queueRetention = await deleteExpiredOrphanedCommunicationQueueRows(
             db, registry, tenant.tenant_id, apply,
           );
-          retention.centralQueueDeleted = queueRetention.deleted;
+          retention.centralQueueDeleted += queueRetention.deleted;
           centralQueueFound += queueRetention.found;
           centralQueueDeleted += queueRetention.deleted;
         } catch (error) {
@@ -651,10 +651,15 @@ async function main() {
         }
         communicationOutboxFound += retention.found;
         communicationOutboxDeleted += retention.deleted;
-        if (!apply) centralQueueFound += retention.centralQueueFound;
+        if (!apply) {
+          centralQueueFound += retention.centralQueueFound;
+          centralQueueDeleted += retention.centralQueueDeleted;
+        }
         console.log(tenant.database_name + ': ' +
           (apply ? 'deleted ' : 'would delete ') + retention.deleted +
-          ' expired communication Outbox row(s); ' + retention.retainedReferences +
+          ' expired communication Outbox row(s); ' +
+          (apply ? 'deleted ' : 'would delete ') + retention.centralQueueDeleted +
+          ' expired central queue row(s); ' + retention.retainedReferences +
           ' candidate row(s) remain referenced by the central queue.');
       } catch (error) {
         await db.query('ROLLBACK').catch(() => {});
