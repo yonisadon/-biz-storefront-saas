@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows } from '../src/communicationQueue';
 
 function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; delivery_mode: 'preview' | 'simulation' | 'provider'; quota_units: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -115,6 +115,12 @@ test('relay does not issue central inserts or marker updates when no tenant mess
   assert.equal(count, 0);
   assert.equal(centralInsertCount, 0);
   assert.equal(calls.length, 1);
+});
+
+test('Worker lease exceeds the bounded Tenant DB cold-start readiness retry window', () => {
+  assert.equal(COMMUNICATION_WORKER_LEASE_SECONDS, 120);
+  assert.ok(COMMUNICATION_WORKER_LEASE_SECONDS > 45,
+    'a 45-second lease leaves too little room for six connection attempts plus transaction processing');
 });
 
 test('communication retries only transient infrastructure errors with capped exponential backoff', () => {
