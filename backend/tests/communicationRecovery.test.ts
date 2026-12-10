@@ -15,7 +15,7 @@ const config: CommunicationRunnerConfig = {
   token,
   registryDatabaseUrl: 'postgres://registry.example/registry',
   databaseSsl: false,
-  workerIntervalMs: 600_000,
+  workerIntervalMs: 120_000,
   relayWakeupIntervalMs: 1_800_000,
   relaySweepIntervalMs: 72_000_000,
   requestTimeoutMs: 10_000,
@@ -235,14 +235,14 @@ test('runner retries transient gateway failures for up to five HTTP attempts', a
   assert.deepEqual(slept, [1_000, 3_000, 7_000, 15_000]);
 });
 
-test('runner config defaults to 10-minute Worker and 30-minute Relay and supports temporary overrides', () => {
+test('runner config defaults to 2-minute Worker and 30-minute Relay and supports temporary overrides', () => {
   const defaults = parseCommunicationRunnerConfig({
     COMMUNICATION_API_URL: 'https://btime-api.example/',
     COMMUNICATION_RECOVERY_TOKEN: token,
     APP_DATABASE_URL: 'postgres://registry.example/registry',
   });
   assert.equal(defaults.apiUrl, 'https://btime-api.example');
-  assert.equal(defaults.workerIntervalMs, 600_000);
+  assert.equal(defaults.workerIntervalMs, 120_000);
   assert.equal(defaults.relayWakeupIntervalMs, 1_800_000);
 
   const testIntervals = parseCommunicationRunnerConfig({
