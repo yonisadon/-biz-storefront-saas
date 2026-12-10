@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
 import { decryptCommunicationPii } from '../src/customerPiiCrypto';
-import { reserveCommunicationProviderQuota, supersedePendingAppointmentCommunicationsBestEffort, writeSimulationCommunication, type CommunicationInput } from '../src/communicationOutbox';
+import { mapProviderStatusToOutboxStatus, reserveCommunicationProviderQuota, supersedePendingAppointmentCommunicationsBestEffort, writeSimulationCommunication, type CommunicationInput } from '../src/communicationOutbox';
 
 const encryptionKey = '44'.repeat(32);
 
@@ -45,6 +45,35 @@ function smsInput(overrides: Partial<CommunicationInput> = {}): CommunicationInp
     ...overrides,
   };
 }
+
+test('provider sent remains in provider status while Outbox uses provider_accepted', () => {
+  for (const providerStatus of ['accepted', 'sent'] as const) {
+    assert.equal(mapProviderStatusToOutboxStatus({
+      providerStatus,
+      wasAccepted: false,
+      responseIsNewer: true,
+      currentStatus: 'processing',
+    }), 'provider_accepted');
+  }
+  assert.equal(mapProviderStatusToOutboxStatus({
+    providerStatus: 'delivered',
+    wasAccepted: true,
+    responseIsNewer: true,
+    currentStatus: 'provider_accepted',
+  }), 'delivered');
+  assert.equal(mapProviderStatusToOutboxStatus({
+    providerStatus: 'sent',
+    wasAccepted: true,
+    responseIsNewer: false,
+    currentStatus: 'sent',
+  }), 'sent', 'legacy Outbox sent rows remain unchanged when processing stale provider events');
+  assert.equal(mapProviderStatusToOutboxStatus({
+    providerStatus: 'unknown',
+    wasAccepted: false,
+    responseIsNewer: true,
+    currentStatus: 'processing',
+  }), 'unknown');
+});
 
 test('simulation encrypts SMS data, records pending dispatch and reserves exact segment units', async () => {
   process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
