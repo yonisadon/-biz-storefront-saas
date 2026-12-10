@@ -527,8 +527,8 @@ Your waitlist request at [business] was not approved.
 
 ### 12.1 טבלאות ומקור אמת
 
-- `communication_monthly_summaries` ב-Tenant DB — סיכום עסקי חודשי, מתעדכן באמצעות PostgreSQL Triggers באותה טרנזקציה שבה משתנה Outbox.
-- `platform_communication_monthly_summaries` ב-Registry — סיכום חודשי לאדמין, מתעדכן דרך `platform_communication_summary_events` עם Idempotency.
+- `communication_monthly_summaries` ב-Tenant DB — סיכום עסקי חודשי לפי חודש UTC וערוץ, מתעדכן באמצעות PostgreSQL Triggers באותה טרנזקציה שבה משתנה Outbox.
+- `platform_communication_monthly_summaries` ב-Registry — סיכום חודשי לאדמין לפי חודש UTC וערוץ, מתעדכן דרך `platform_communication_summary_events` עם Idempotency.
 - Safety Sweep מבצע Reconciliation של סיכומי Tenant אל הסיכום המרכזי, ומחשב מחדש מוני Queue חיים לפי מצב בפועל.
 - מסכי העסק והאדמין קוראים מטבלאות הסיכום; אין לבצע אגרגציה חיה של Outbox/Queue בכל טעינת מסך.
 
