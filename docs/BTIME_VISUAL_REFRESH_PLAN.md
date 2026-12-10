@@ -5,7 +5,7 @@ Status: in progress on `feature/btime-full-site-redesign`.
 ## Design direction
 
 - Platform surfaces (BTime marketing, authentication, seller workspace and platform admin): a restrained, Swiss-inspired SaaS system with clear typography, deliberate whitespace, compact navigation, consistent controls and a single focused accent color.
-- Customer storefronts: use the one shared, universal storefront composition required by the BTime product. Preserve each business's saved palette, typography, selected storefront theme, gallery, catalog layout and real content; distinctiveness comes from those explicit tenant choices and content, not category-specific layouts or inferred business profiles.
+- Customer storefronts: use the one shared, universal storefront composition required by the BTime product. Preserve each business's saved palette, typography, selected storefront theme, gallery, catalog layout and real content; distinctiveness comes from those explicit tenant choices and content, not category-specific layouts or inferred business profiles. The business identity/description must remain separate from the gallery, with the gallery below the identity.
 - Customer booking and appointment management: prioritize clarity, mobile usability and trust. Existing actions, validations, URLs and API contracts remain unchanged.
 - UI/UX Pro Max search selected **Minimalism & Swiss Style** as the starting direction for platform surfaces. The BTime design skill remains the project-specific authority for tenant storefronts.
 
@@ -57,8 +57,8 @@ The redesign branch has branch-scoped Preview variables (`API_URL` and `NEXT_PUB
 
 ## Customer-facing refinement — December 10, 2026
 
-- Storefront introduction is vertically composed: business identity first, with the gallery as a separate full-width section beneath it. Existing tenant gallery and theme settings remain intact.
-- Catalog cards retain each business's chosen layout and visual theme. Selected cards expose a quiet tenant-colored state without scaling or changing selection behavior.
+- Storefront introduction follows the agreed original hierarchy: business name/description appear first in their own area, and the gallery appears separately below. No side-by-side text/image hero or combined hero card.
+- Catalog cards retain each business's chosen layout and visual theme. Mobile card content is more compact before selection; selected cards keep the same dimensions and use only a subtle tenant-colored border/background. The quantity control retains the same minimum height as the select action.
 - Booking dialog now includes a translated two-step visual cue for booking method and date/details. The existing booking states, availability checks, customer fields, API calls and appointment rules are unchanged.
 - Booking progress labels are available in Hebrew, English and Russian.
 - Applied UI/UX Pro Max's Minimalism & Swiss Style guidance to hierarchy and spacing, while retaining tenant-owned storefront colors and content.
