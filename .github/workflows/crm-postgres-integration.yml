@@ -6,6 +6,9 @@ on:
     paths:
       - 'backend/src/routes/manage.ts'
       - 'backend/src/crmLeadsQuery.ts'
+      - 'backend/scripts/cleanup-expired-crm.ts'
+      - 'backend/src/communicationQueue.ts'
+      - 'backend/integration-tests/communicationQueue.integration.ts'
       - 'backend/integration-tests/crmLeadsQuery.integration.ts'
       - 'backend/package.json'
       - 'backend/package-lock.json'
