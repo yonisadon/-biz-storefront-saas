@@ -815,6 +815,7 @@ Queue היא רשומת תזמון ותפעול, לא הוכחת מסירה. ל�
 ### 18.5 סתירות נוספות שדורשות הכרעה לפני שינוי
 - **Safety Sweep:** קוד ה-Runner ממשיך לקרוא ל-API עד 100 אצוות בכל הפעלה כאשר `hasMore=true`, בעוד שהמסמך מתאר אצווה אחת של עד 50 עסקים בכל הפעלה ומרווח של 20 שעות בין אצוות. לפי ההחלטה הקודמת שלנו, הכוונה הייתה אצווה אחת בלבד. יש לאשר שנשאיר את ההחלטה הזו, ואז לתקן את לולאת ה-Runner או לעדכן את התכנון אם ההחלטה השתנתה. לא שיניתי את הלולאה בסבב הזה.
 - **Preflight מול כשל Registry:** לפני קריאת API ה-Runner בודק את טבלאות/עבודות ה-Registry. אם אין עבודה הוא לא מעיר את ה-API; אם בדיקת Registry נכשלת הוא פועל fail-open ומעיר את ה-API כ-Safety Fallback. צריך לוודא שזו ההתנהגות הרצויה גם כאשר Registry עצמו ישן/לא זמין, משום שבמצב זה ייתכן Wake של API ללא הוכחה שיש עבודה.
+- **משמעות `sent` בשני השדות:** בטבלת Outbox `sent` מופיע כסטטוס מותר, אבל תיעוד המיפוי אומר שתשובת ספק `provider_status='sent'` מנורמלת ל-Outbox `provider_accepted`. צריך להחליט אם Outbox `sent` הוא ערך legacy בלבד, או מצב פעיל נפרד. עד ההחלטה אין להשתמש בו כסטטוס חדש; `provider_status='sent'` הוא דיווח הספק, ואילו `provider_accepted` הוא מצב ה-Outbox.
 
 ### 18.6 מה עדיין לא הושלם
 - CI של commit הקוד `d9a93a158fd9cee1f1af952737c4f05851982120` עבר בהצלחה: Backend build, Web build/lint, Business provisioning/deletion integration, CRM PostgreSQL integration, Registry migration smoke test, Tenant communication migration smoke test, Validate ו-Platform account accessibility smoke test. עדכוני התיעוד שבוצעו לאחר מכן אינם שינויי קוד.
