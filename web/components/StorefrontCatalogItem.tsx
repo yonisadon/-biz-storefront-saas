@@ -83,21 +83,36 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
             <a href={action.href} target="_blank" rel="noopener noreferrer" className="storefront-card-action inline-flex items-center gap-2 rounded-full border border-ink/15 bg-transparent px-4 py-2 text-sm font-semibold text-ink/85 transition hover:border-primary/35 hover:bg-primary/5"><span>{t('itemWhatsAppDetails')}</span><span aria-hidden="true" className="text-base leading-none">{direction === 'rtl' ? '←' : '→'}</span></a>
           )}
         </div>
-        {product.details?.length > 0 && (
-          <details className="storefront-item-accordion text-sm">
-            <summary className="storefront-item-accordion-summary cursor-pointer font-semibold text-primary underline underline-offset-2">{t('moreDetails')} ({product.details.length})</summary>
-            <dl className="mt-2">
-              {product.details.map((detail, index) => <div key={index} className="flex min-w-0 items-start gap-2 py-1.5">
-                <dt dir="auto" className="w-2/5 shrink-0 break-words text-ink/60">{detail.label}</dt><dd dir="auto" className="min-w-0 flex-1 break-words font-medium">{detail.value}</dd>
-              </div>)}
-            </dl>
-          </details>
-        )}
-        {product.description && (
-          <details className="storefront-item-accordion text-sm">
-            <summary className="storefront-item-accordion-summary cursor-pointer font-semibold text-primary underline underline-offset-2">{product.kind === 'service' ? t('serviceDescription') : t('productDescription')}</summary>
-            <p dir="auto" className="mt-2 whitespace-pre-line text-sm leading-6 text-ink/75">{product.description}</p>
-          </details>
+        {(product.description || product.details?.length > 0) && (
+          <div className="min-w-0">
+            {product.description && product.details?.length > 0 && (
+              <p dir="auto" className="line-clamp-2 whitespace-pre-line text-sm leading-5 text-ink/70">
+                {product.description}
+              </p>
+            )}
+            <details className="storefront-item-accordion mt-1 text-sm">
+              <summary className="storefront-item-accordion-summary cursor-pointer font-semibold text-primary underline underline-offset-2">
+                {product.description && product.details?.length > 0
+                  ? t('moreDetails')
+                  : product.details?.length > 0
+                    ? `${t('moreDetails')} (${product.details.length})`
+                    : product.kind === 'service' ? t('serviceDescription') : t('productDescription')}
+              </summary>
+              {product.description && (
+                <p dir="auto" className="mt-2 whitespace-pre-line text-sm leading-6 text-ink/75">
+                  {product.description}
+                </p>
+              )}
+              {product.details?.length > 0 && (
+                <dl className={product.description ? 'mt-3 border-t border-ink/10 pt-2' : 'mt-2'}>
+                  {product.details.map((detail, index) => <div key={index} className="flex min-w-0 items-start gap-2 py-1.5">
+                    <dt dir="auto" className="w-2/5 shrink-0 break-words text-ink/60">{detail.label}</dt>
+                    <dd dir="auto" className="min-w-0 flex-1 break-words font-medium">{detail.value}</dd>
+                  </div>)}
+                </dl>
+              )}
+            </details>
+          </div>
         )}
       </div>
     </li>
