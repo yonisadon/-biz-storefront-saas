@@ -202,30 +202,31 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       getCommunicationChannelAccess(req.tenantId, 'whatsapp'),
     ]);
     const tenantData = await withTenant(req.tenantId, async (db) => {
-      const [preferences, summaryResult] = await Promise.all([
-        db.query(
-          `SELECT event_type, channel, enabled
-             FROM customer_communication_preferences
-            WHERE tenant_id = app.current_tenant_id()`,
-        ),
-        db.query(
-          `SELECT channel, provider_accepted_count, provider_quota_units_reserved,
-                  provider_quota_units_consumed
-             FROM communication_monthly_summaries
-            WHERE tenant_id = app.current_tenant_id()
-              AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date
-              AND channel IN ('sms', 'whatsapp')`,
-        ).catch((error) => {
-          // A missing usage-summary migration must not make the seller's
-          // communication preferences and assigned quota unavailable.
-          if ((error as { code?: string }).code === '42P01') return { rows: [], usageAvailable: false };
-          throw error;
-        }),
-      ]);
+      const preferences = await db.query(
+        `SELECT event_type, channel, enabled
+           FROM customer_communication_preferences
+          WHERE tenant_id = app.current_tenant_id()`,
+      );
+      // Check the relation before querying it: a 42P01 inside this transaction
+      // would abort the transaction even if the error were caught in JavaScript.
+      const summaryTable = await db.query(
+        "SELECT to_regclass('public.communication_monthly_summaries') IS NOT NULL AS available",
+      );
+      const usageAvailable = summaryTable.rows[0]?.available === true;
+      const summaries = usageAvailable
+        ? await db.query(
+            `SELECT channel, provider_accepted_count, provider_quota_units_reserved,
+                    provider_quota_units_consumed
+               FROM communication_monthly_summaries
+              WHERE tenant_id = app.current_tenant_id()
+                AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date
+                AND channel IN ('sms', 'whatsapp')`,
+          )
+        : { rows: [] };
       return {
         preferences: preferences.rows,
-        summaries: summaryResult.rows,
-        usageAvailable: (summaryResult as { usageAvailable?: boolean }).usageAvailable !== false,
+        summaries: summaries.rows,
+        usageAvailable,
       };
     });
     const preferenceMap = new Map(
