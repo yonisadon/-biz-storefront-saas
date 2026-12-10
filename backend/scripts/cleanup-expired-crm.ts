@@ -323,6 +323,13 @@ async function main() {
         ORDER BY td.tenant_id`,
     );
     const communicationTenants = communicationTenantResult.rows as CommunicationTenant[];
+    // Validate every tenant database mapping, including suspended/blocked businesses
+    // that are excluded from configurable CRM retention but still enter communication retention.
+    for (const tenant of communicationTenants) {
+      if (tenant.database_name !== expectedDatabaseName(tenant.tenant_id)) {
+        throw new Error('Unexpected tenant database mapping; refusing communication cleanup.');
+      }
+    }
 
     const tenantResult = await registry.query(
       'SELECT td.tenant_id, td.database_name, app.get_tenant_plan_code(td.tenant_id) AS plan_code FROM app.tenant_databases td JOIN public.businesses b ON b.id = td.tenant_id WHERE b.status = \'active\' ORDER BY td.tenant_id',
