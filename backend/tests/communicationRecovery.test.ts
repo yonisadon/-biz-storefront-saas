@@ -183,7 +183,7 @@ test('runner configures the independent worker, targeted relay and safety sweep 
   assert.equal(cleared.length, 3);
 });
 
-test('scheduled safety sweep drains bounded tenant batches until the cursor completes', async () => {
+test('scheduled safety sweep processes exactly one tenant batch per invocation', async () => {
   const scheduled: Array<{ callback: () => void; interval: number }> = [];
   const urls: string[] = [];
   let batch = 0;
@@ -211,11 +211,8 @@ test('scheduled safety sweep drains bounded tenant batches until the cursor comp
   scheduled[2].callback();
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(batch, 2);
-  assert.deepEqual(urls, [
-    'https://btime-api.example/internal/communication/relay-sweep',
-    'https://btime-api.example/internal/communication/relay-sweep',
-  ]);
+  assert.equal(batch, 1, 'hasMore must defer the remaining tenants to the next 20-hour scheduled run');
+  assert.deepEqual(urls, ['https://btime-api.example/internal/communication/relay-sweep']);
   runner.stop();
 });
 
