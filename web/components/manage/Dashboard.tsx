@@ -45,6 +45,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
   const [tab, setTab] = useState<Tab>('home');
   const [biz, setBiz] = useState<ManageBusiness | null>(null);
   const [businessLoading, setBusinessLoading] = useState(false);
+  const [businessLoadAttempted, setBusinessLoadAttempted] = useState(false);
   const [businessLoadError, setBusinessLoadError] = useState('');
   const [retention, setRetention] = useState<CrmRetentionSummary | null>(null);
   const [claimState, setClaimState] = useState<'checking' | 'claimable' | 'connected_self_registered' | 'connected_admin_created' | 'platform_admin'>('checking');
@@ -65,9 +66,10 @@ export default function Dashboard({ token, publicBaseUrl }: {
 
   // The landing screen is intentionally data-free. Load the business profile only after the seller opens a management area or menu.
   useEffect(() => {
-    if ((tab === 'home' && !menuOpen) || biz || businessLoading) return;
+    if ((tab === 'home' && !menuOpen) || biz || businessLoading || businessLoadAttempted) return;
     let cancelled = false;
     setBusinessLoading(true);
+    setBusinessLoadAttempted(true);
     setBusinessLoadError('');
     mcallWithTimeout<ManageBusiness>(token, 'business')
       .then((result) => {
@@ -85,7 +87,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
       })
       .finally(() => { if (!cancelled) setBusinessLoading(false); });
     return () => { cancelled = true; };
-  }, [tab, menuOpen, biz, businessLoading, token, t]);
+  }, [tab, menuOpen, biz, businessLoading, businessLoadAttempted, token, t]);
 
   // CRM retention data is only needed when the seller opens the CRM tab.
   // A CRM endpoint failure must never prevent the rest of the management UI from rendering.
@@ -349,7 +351,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           {platformLinkFeedback && <p role="status" className="mt-3 text-sm text-ink/75">{platformLinkFeedback}</p>}
         </section>
 
-        {tab !== 'home' && <section className="seller-public-link-card mt-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
+        {tab !== 'home' && biz && <section className="seller-public-link-card mt-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
           <h2 className="text-sm font-extrabold text-ink">{t('publicVsManagement')}</h2>
           <details className="group mt-2">
             <summary className="inline-flex cursor-pointer list-none text-sm font-semibold text-black underline decoration-1 underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
@@ -469,6 +471,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
 
         {businessLoading && tab !== 'home' && <p role="status" className="mt-5 text-sm text-ink/65">{t('loading')}</p>}
         {businessLoadError && <p role="alert" className="mt-5 text-sm text-red-700">{businessLoadError}</p>}
+        {businessLoadError && <button type="button" onClick={() => setBusinessLoadAttempted(false)} className="mt-2 rounded-full border border-ink/20 px-3 py-2 text-sm font-semibold">{t('retry')}</button>}
         <div className="seller-dashboard-panel mt-5">
           {tab === 'leads' && <LeadsPanel token={token} />}
           {tab === 'calendar' && biz && <>{GOOGLE_CALENDAR_UI_ENABLED && <GoogleCalendarPanel token={token} />}<CalendarPanel token={token} biz={biz} /></>}
