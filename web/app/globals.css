@@ -3168,3 +3168,15 @@ html[dir="rtl"] { direction: rtl; }
     margin-bottom: .9rem !important;
   }
 }
+
+
+/* Customer storefront: keep the services-to-products transition compact on every viewport.
+   A selected service must not leave a large blank section before the next catalog. */
+.brand-root .storefront-universal-content {
+  gap: 1.25rem !important;
+}
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-content {
+    gap: 1.25rem !important;
+  }
+}
