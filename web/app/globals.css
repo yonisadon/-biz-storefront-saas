@@ -2812,3 +2812,19 @@ html[dir="rtl"] { direction: rtl; }
   max-width: 72rem;
   margin-inline: auto;
 }
+
+
+/* A carousel card must be fully visible on a phone; never leave the active card clipped. */
+@media (max-width: 639px) {
+  .brand-root .storefront-items-list[data-layout="carousel"] {
+    scroll-padding-inline: 0;
+    padding-inline: 0;
+  }
+  .brand-root .storefront-items-list[data-layout="carousel"] > li.storefront-card,
+  .brand-root .storefront-items-list[data-layout="carousel"] > li.storefront-card[data-has-image="false"] {
+    flex: 0 0 100%;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+}
