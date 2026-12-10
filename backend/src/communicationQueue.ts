@@ -572,7 +572,6 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
 
     const deltas: Record<PlatformCommunicationSummaryEventType, {
       counter: string;
-      unitsCounter?: string;
       direction?: 1 | -1;
       secondaryCounter?: string;
       secondaryDirection?: 1 | -1;
@@ -607,8 +606,6 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
     };
     const delta = deltas[input.eventType];
     const direction = delta.direction ?? 1;
-    const counterDelta = delta.unitsCounter ? 1 : units;
-    const unitDelta = delta.unitsCounter ? units : 0;
     await client.query(
       `UPDATE public.platform_communication_monthly_summaries
           SET ${delta.counter} = GREATEST(0, ${delta.counter} + $4),
@@ -616,15 +613,6 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
         WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
       [input.tenantId, input.periodStart, input.channel, direction * counterDelta],
     );
-    if (delta.unitsCounter && unitDelta > 0) {
-      await client.query(
-        `UPDATE public.platform_communication_monthly_summaries
-            SET ${delta.unitsCounter} = GREATEST(0, ${delta.unitsCounter} + $4),
-                updated_at = now()
-          WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
-        [input.tenantId, input.periodStart, input.channel, unitDelta],
-      );
-    }
     if (delta.secondaryCounter) {
       await client.query(
         `UPDATE public.platform_communication_monthly_summaries
