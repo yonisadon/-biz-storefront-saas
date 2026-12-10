@@ -64,6 +64,8 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   const [products, setProducts] = useState<MProduct[]>([]);
   const [serviceId, setServiceId] = useState('');
   const [phone, setPhone] = useState('');
+  const [notifyOnCreate, setNotifyOnCreate] = useState(true);
+  const [notifyByAppointment, setNotifyByAppointment] = useState<Record<string, boolean>>({});
   const [startTime, setStartTime] = useState('');
   const [blockStart, setBlockStart] = useState('12:00');
   const [blockEnd, setBlockEnd] = useState('13:00');
@@ -158,9 +160,9 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     try {
       await mcallWithTimeout(token, 'appointments', {
         method: 'POST',
-        body: JSON.stringify({ service_id: serviceId, customer_phone: phone, start_at: `${date}T${startTime}` }),
+        body: JSON.stringify({ service_id: serviceId, customer_phone: phone, start_at: `${date}T${startTime}`, notify_customer: notifyOnCreate }),
       });
-      setPhone(''); setStartTime('');
+      setPhone(''); setStartTime(''); setNotifyOnCreate(true);
       setMessage(t('appointmentSaved'));
       await load();
     } catch (err) {
@@ -175,7 +177,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   async function changeStatus(item: Appointment, status: 'reserved' | 'cancelled') {
     setBusy(true); setError(null); setMessage(null);
     try {
-      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status, notify_customer: status === 'cancelled' ? notifyByAppointment[item.id] !== false : true }) });
       setMessage(status === 'cancelled' ? t('appointmentCanceled') : t('appointmentRestored'));
       await load();
     } catch (err) {
@@ -196,7 +198,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     if (!start_at && !editingServices[item.id]) return;
     setBusy(true); setError(null); setMessage(null);
     try {
-      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ ...(start_at ? { start_at } : {}), ...(service_id ? { service_id } : {}) }) });
+      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ ...(start_at ? { start_at } : {}), ...(service_id ? { service_id } : {}), notify_customer: notifyByAppointment[item.id] !== false }) });
       setMessage(t('appointmentUpdated'));
       setEditingTimes((v) => { const n = { ...v }; delete n[item.id]; return n; });
       setEditingServices((v) => { const n = { ...v }; delete n[item.id]; return n; });
@@ -208,7 +210,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   async function deleteAppointment(item: Appointment) {
     if (!confirm(`${t('appointmentDeleteConfirm')} ${item.customer_phone}?`)) return;
     setBusy(true); setError(null);
-    try { await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'DELETE' }); setMessage(t('appointmentDeleted')); await load(); }
+    try { await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'DELETE', body: JSON.stringify({ notify_customer: notifyByAppointment[item.id] !== false }) }); setMessage(t('appointmentDeleted')); await load(); }
     catch { setError(t('appointmentDeleteFailed')); }
     finally { setBusy(false); }
   }
@@ -284,6 +286,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">{t('serviceLabel')}<select className={`${field} mt-1 w-full`} value={serviceId} onChange={(e) => { setServiceId(e.target.value); setStartTime(''); }}><option value="">{t('chooseService')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.appointment_duration_minutes} {t('minutesAbbr')}</option>)}</select></label>
           <label className="text-sm">{t('customerPhone')}<input className={`${field} mt-1 w-full`} dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05X-XXXXXXX"/></label>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={notifyOnCreate} onChange={(e) => setNotifyOnCreate(e.target.checked)}/>{language === 'he' ? 'שלח הודעה ללקוח' : language === 'ru' ? 'Отправить сообщение клиенту' : 'Send message to customer'}</label>
         </div>
         <div className="mt-3"><p className="text-sm font-medium">{t('availableHours')}</p>
           {!service && <p className="mt-2 text-sm text-gray-500">{t('chooseServiceHint')}</p>}
