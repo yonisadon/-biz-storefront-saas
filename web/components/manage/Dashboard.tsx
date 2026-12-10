@@ -337,20 +337,6 @@ export default function Dashboard({ token, publicBaseUrl }: {
           </div>
         </header>
 
-        {claimState === 'platform_admin' && <section className="seller-platform-link-card mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
-          <h2 className="text-base font-extrabold text-ink">{t('platformHomeLinkTitle')}</h2>
-          <p className="mt-1 text-sm leading-6 text-ink/65">{t('platformHomeLinkDescription')}</p>
-          <div className="mt-3">
-            <label htmlFor="btime-platform-home-link" className="mb-1 block text-xs font-semibold text-ink/65">{t('platformHomeLinkLabel')}</label>
-            <input id="btime-platform-home-link" aria-label={t('platformHomeLinkLabel')} readOnly value={BTIME_HOME_URL} onFocus={(event) => event.currentTarget.select()} className="min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink" dir="ltr" />
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button type="button" onClick={sharePlatformLink} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-semibold text-primary transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{t('sharePlatformLink')}</button>
-              <button type="button" onClick={copyPlatformLink} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-ink/15 bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{t('copyPlatformLink')}</button>
-            </div>
-          </div>
-          {platformLinkFeedback && <p role="status" className="mt-3 text-sm text-ink/75">{platformLinkFeedback}</p>}
-        </section>}
-
         {tab !== 'home' && biz && <section className="seller-public-link-card mt-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
           <h2 className="text-sm font-extrabold text-ink">{t('publicVsManagement')}</h2>
           <details className="group mt-2">
