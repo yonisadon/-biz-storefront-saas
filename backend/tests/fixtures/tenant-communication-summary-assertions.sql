@@ -14,7 +14,10 @@ DECLARE
   v_unresolved_id uuid;
   v_unknown_count integer;
   v_deleted_count integer;
+  v_legacy_ids uuid[];
   v_summary record;
+  v_summary_before_retention record;
+  v_summary_after_retention record;
 BEGIN
   INSERT INTO public.communication_outbox
     (tenant_id, channel, event_type, language, status, delivery_mode, quota_units, simulation_units_consumed)
@@ -162,16 +165,34 @@ BEGIN
     (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'unknown', 'unknown', 'provider', 1)
   RETURNING id INTO v_unresolved_id;
 
+  WITH legacy_rows AS (
+    INSERT INTO public.communication_outbox
+      (tenant_id, channel, event_type, language, status, provider_status, delivery_mode, quota_units)
+    VALUES
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'dry_run', NULL, 'simulation', 1),
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'blocked_length', NULL, 'simulation', 1),
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'expired', NULL, 'simulation', 1),
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'accepted', 'accepted', 'provider', 1)
+    RETURNING id
+  )
+  SELECT array_agg(id) INTO v_legacy_ids FROM legacy_rows;
+
   UPDATE public.communication_outbox
      SET updated_at = now() - interval '30 days'
-   WHERE id IN (v_simulated_id, v_blocked_id, v_rejected_id, v_cancelled_id, v_unknown_id, v_unresolved_id);
+   WHERE id IN (v_simulated_id, v_blocked_id, v_rejected_id, v_cancelled_id, v_unknown_id, v_unresolved_id)
+      OR id = ANY(v_legacy_ids);
+
+  SELECT * INTO v_summary_before_retention
+    FROM public.communication_monthly_summaries
+   WHERE tenant_id = v_tenant AND period_start = v_period AND channel = 'whatsapp';
 
   WITH deleted AS (
     DELETE FROM public.communication_outbox
      WHERE tenant_id = v_tenant
        AND (
-         (status = 'blocked' AND updated_at <= now() - interval '24 hours')
-         OR (status IN ('simulated_sent', 'provider_accepted', 'sent', 'delivered', 'failed', 'cancelled')
+         (status IN ('blocked', 'blocked_length') AND updated_at <= now() - interval '24 hours')
+         OR (status IN ('dry_run', 'expired', 'accepted', 'simulated_sent', 'provider_accepted',
+                        'sent', 'delivered', 'failed', 'cancelled')
              AND updated_at <= now() - interval '7 days')
        )
        AND provider_status IS DISTINCT FROM 'unknown'
@@ -180,25 +201,26 @@ BEGIN
   )
   SELECT count(*)::int INTO v_deleted_count FROM deleted;
 
-  IF v_deleted_count <> 5 THEN
-    RAISE EXCEPTION 'Expected five expired terminal Outbox rows to be deleted, got %', v_deleted_count;
+  IF v_deleted_count <> 9 THEN
+    RAISE EXCEPTION 'Expected nine expired terminal Outbox rows to be deleted, got %', v_deleted_count;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = v_unresolved_id AND status = 'unknown') THEN
     RAISE EXCEPTION 'An unresolved provider outcome was deleted by retention';
   END IF;
 
-  SELECT * INTO v_summary
+  SELECT * INTO v_summary_after_retention
     FROM public.communication_monthly_summaries
    WHERE tenant_id = v_tenant AND period_start = v_period AND channel = 'whatsapp';
-  IF v_summary.created_count <> 7
-     OR v_summary.provider_accepted_count <> 2
-     OR v_summary.simulated_count <> 1
-     OR v_summary.blocked_count <> 1
-     OR v_summary.failed_count <> 1
-     OR v_summary.cancelled_count <> 1
-     OR v_summary.unknown_count <> 1
-     OR v_summary.provider_quota_units_consumed <> 3 THEN
-    RAISE EXCEPTION 'Retention changed the independent monthly summary: %', row_to_json(v_summary);
+  IF v_summary_after_retention.created_count IS DISTINCT FROM v_summary_before_retention.created_count
+     OR v_summary_after_retention.provider_accepted_count IS DISTINCT FROM v_summary_before_retention.provider_accepted_count
+     OR v_summary_after_retention.simulated_count IS DISTINCT FROM v_summary_before_retention.simulated_count
+     OR v_summary_after_retention.blocked_count IS DISTINCT FROM v_summary_before_retention.blocked_count
+     OR v_summary_after_retention.failed_count IS DISTINCT FROM v_summary_before_retention.failed_count
+     OR v_summary_after_retention.cancelled_count IS DISTINCT FROM v_summary_before_retention.cancelled_count
+     OR v_summary_after_retention.unknown_count IS DISTINCT FROM v_summary_before_retention.unknown_count
+     OR v_summary_after_retention.provider_quota_units_consumed IS DISTINCT FROM v_summary_before_retention.provider_quota_units_consumed THEN
+    RAISE EXCEPTION 'Retention changed the independent monthly summary: before %, after %',
+      row_to_json(v_summary_before_retention), row_to_json(v_summary_after_retention);
   END IF;
 END
 $$;
