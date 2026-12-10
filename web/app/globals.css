@@ -2342,31 +2342,7 @@ html[dir="rtl"] { direction: rtl; }
 }
 
 
-/* BTime storefront refinement — clearer vertical reading order and calmer selection feedback. */
-.brand-root .storefront-universal-hero {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: clamp(1.25rem, 3vw, 2.5rem);
-  width: 100%;
-  max-width: none;
-  margin: 0 0 clamp(2.75rem, 6vw, 4.75rem);
-}
-.brand-root .storefront-universal-hero-copy {
-  width: 100%;
-  max-width: 64rem;
-  margin-inline: auto;
-}
-.brand-root .storefront-universal-hero-media {
-  width: 100%;
-  max-width: 70rem;
-  margin-inline: auto;
-}
-.brand-root .storefront-universal-hero-media .storefront-gallery-wrap {
-  width: 100%;
-  max-width: 100%;
-  margin-inline: auto;
-}
+/* Storefront selection feedback: selection must never change card dimensions or layout. */
 .brand-root .storefront-universal-content {
   gap: clamp(1.5rem, 3.5vw, 2.75rem);
 }
@@ -2374,32 +2350,27 @@ html[dir="rtl"] { direction: rtl; }
   border-color: color-mix(in srgb, var(--brand-text) 12%, transparent);
   transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
 }
-.brand-root .storefront-card:hover {
-  transform: none;
-  box-shadow: 0 8px 24px rgb(15 23 42 / 7%);
-}
 .brand-root .storefront-card[data-selected="true"] {
-  border-color: color-mix(in srgb, var(--brand-primary) 72%, transparent);
-  background: color-mix(in srgb, var(--brand-primary) 4%, var(--brand-background));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 28%, transparent), 0 5px 18px rgb(15 23 42 / 5%);
+  border-color: color-mix(in srgb, var(--brand-primary) 55%, var(--brand-text) 8%);
+  background: color-mix(in srgb, var(--brand-primary) 2.5%, var(--brand-background));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 16%, transparent);
+  transform: none !important;
+  scale: 1 !important;
+}
+.brand-root .storefront-card[data-selected="true"]:hover {
+  transform: none !important;
+  scale: 1 !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 18%, transparent);
 }
 .brand-root .storefront-card:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--brand-primary) 62%, transparent);
-  outline-offset: 3px;
+  outline: 2px solid color-mix(in srgb, var(--brand-primary) 62%, transparent);
+  outline-offset: 2px;
 }
 .brand-root .storefront-card-price {
   font-variant-numeric: tabular-nums;
   letter-spacing: -.025em;
 }
 @media (max-width: 767px) {
-  .brand-root .storefront-universal-hero {
-    gap: 1.1rem;
-    margin-bottom: 2.5rem;
-  }
-  .brand-root .storefront-universal-hero-copy,
-  .brand-root .storefront-universal-hero-media {
-    max-width: 100%;
-  }
   .brand-root .storefront-universal-content {
     gap: 1.5rem;
   }
@@ -2413,7 +2384,6 @@ html[dir="rtl"] { direction: rtl; }
   }
 }
 
-/* Booking dialog: a quiet two-step cue makes the existing flow easier to scan. */
 .brand-root .customer-booking-progress ol { list-style: none; margin: 0; padding: 0; }
 .brand-root .customer-booking-progress li {
   display: flex;
