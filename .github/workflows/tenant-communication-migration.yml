@@ -15,6 +15,7 @@ on:
       - 'backend/migrations/tenant-042-provider-quota-accounting.sql'
       - 'backend/migrations/tenant-043-provider-reservation-audit.sql'
       - 'backend/migrations/tenant-045-communication-outbox-access-paths.sql'
+      - 'backend/migrations/tenant-046-communication-retention-access-paths.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-assertions.sql'
       - 'backend/tests/fixtures/tenant-communication-summary-assertions.sql'
