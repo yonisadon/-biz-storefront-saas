@@ -19,7 +19,7 @@ type Props = {
 function QuantityStepper({ quantity, onChange, label, canRemove, t }: { quantity: number; onChange: (quantity: number) => void; label: string; canRemove: boolean; t: (key: StorefrontMessageKey) => string }) {
   const buttonClass = 'h-8 w-8 rounded-full border-0 text-base leading-none flex items-center justify-center text-primary transition hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40';
   return (
-    <div className="flex items-center gap-1" role="group" aria-label={label}>
+    <div className="flex min-h-[2.8rem] items-center gap-1" role="group" aria-label={label}>
       <button type="button" disabled={quantity <= 1 && !canRemove} className={buttonClass} aria-label={t('reduceQuantity')} onClick={() => onChange(quantity - 1)}>−</button>
       <span className="w-6 text-center text-sm font-semibold" aria-live="polite">{quantity}</span>
       <button type="button" className={buttonClass} aria-label={t('increaseQuantity')} onClick={() => onChange(quantity + 1)}>+</button>
