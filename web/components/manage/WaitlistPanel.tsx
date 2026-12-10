@@ -57,6 +57,7 @@ export default function WaitlistPanel({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [scheduleTimes, setScheduleTimes] = useState<Record<string, string>>({});
+  const [notifyByEntry, setNotifyByEntry] = useState<Record<string, boolean>>({});
   const [managementLinks, setManagementLinks] = useState<Record<string, string>>({});
   const [copiedManagementLinkId, setCopiedManagementLinkId] = useState<string | null>(null);
   const [businessTimezone, setBusinessTimezone] = useState('Asia/Jerusalem');
@@ -90,7 +91,7 @@ export default function WaitlistPanel({ token }: { token: string }) {
     try {
       await mcallWithTimeout(token, `waitlist/${entry.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, notify_customer: notifyByEntry[entry.id] !== false }),
       });
       setMessage(t('statusUpdated'));
       await load();
@@ -108,7 +109,7 @@ export default function WaitlistPanel({ token }: { token: string }) {
       const result = await mcallWithTimeout<{ customer_management_url?: string }>(
         token,
         'waitlist/' + entry.id + '/schedule',
-        { method: 'POST', body: JSON.stringify({ start_at }) },
+        { method: 'POST', body: JSON.stringify({ start_at, notify_customer: notifyByEntry[entry.id] !== false }) },
       );
       if (typeof result.customer_management_url === 'string' && result.customer_management_url) {
         setManagementLinks((current) => ({ ...current, [entry.id]: result.customer_management_url! }));
@@ -214,11 +215,14 @@ export default function WaitlistPanel({ token }: { token: string }) {
               </div>
             )}
             {entry.status === 'waiting' && (
-              <div className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+              <div className="mt-3 space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                <label className="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" checked={notifyByEntry[entry.id] !== false} onChange={(e) => setNotifyByEntry((v) => ({ ...v, [entry.id]: e.target.checked }))}/>{language === 'he' ? 'שלח הודעה ללקוח' : language === 'ru' ? 'Отправить сообщение клиенту' : 'Send message to customer'}</label>
+                <div className="flex flex-wrap items-end gap-2">
                 <label className="min-w-[220px] flex-1 text-xs text-gray-600">{t('appointmentDateInCalendar')}
                   <input type="datetime-local" step={60} min={minimumScheduleDateTime} value={scheduleTimes[entry.id] ?? ''} onChange={(e) => setScheduleTimes((current) => ({ ...current, [entry.id]: e.target.value }))} disabled={busy} className="mt-1 min-h-10 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm" />
                 </label>
                 <button type="button" disabled={busy || !scheduleTimes[entry.id]} onClick={() => void schedule(entry)} className="min-h-10 rounded-full bg-gray-900 px-4 text-sm font-semibold text-white disabled:opacity-50">{t('scheduleInCalendar')}</button>
+                </div>
               </div>
             )}
             <div className="mt-3 flex flex-wrap items-center gap-2">
