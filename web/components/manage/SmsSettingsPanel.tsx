@@ -27,7 +27,7 @@ const VISIBLE_SMS_EVENTS = ['appointment_confirmation', 'appointment_updated', '
 const LABELS = {
   he: {
     title: 'הודעות SMS ללקוחות',
-    description: 'בחרו אילו הודעות תפעוליות יוכנו ללקוחות בעקבות פעילות ביומן. כרגע כל הודעה עוברת סימולציה בלבד ואינה נשלחת ללקוח בפועל.',
+    description: 'בחרו אילו הודעות תפעוליות העסק מעוניין לשלוח ללקוחות בעקבות פעילות ביומן.',
     appointment_confirmation: 'אישור קביעת תור',
     appointment_reminder: 'תזכורת לתור',
     appointment_updated: 'עדכון תור על ידי העסק',
@@ -39,7 +39,7 @@ const LABELS = {
   },
   en: {
     title: 'Customer SMS messages',
-    description: 'Choose which operational appointment messages are prepared for customers. Messages currently pass through simulation only and are not actually sent.',
+    description: 'Choose which operational appointment messages the business wants to send to customers following appointment activity.',
     appointment_confirmation: 'Appointment confirmation',
     appointment_reminder: 'Appointment reminder',
     appointment_updated: 'Business-initiated appointment update',
@@ -51,7 +51,7 @@ const LABELS = {
   },
   ru: {
     title: 'SMS-сообщения клиентам',
-    description: 'Выберите, какие служебные сообщения о записи будут готовиться для клиентов. Сейчас сообщения проходят только симуляцию и фактически не отправляются.',
+    description: 'Выберите, какие служебные сообщения о записи бизнес хочет отправлять клиентам.',
     appointment_confirmation: 'Подтверждение записи',
     appointment_reminder: 'Напоминание о записи',
     appointment_updated: 'Изменение записи со стороны бизнеса',
