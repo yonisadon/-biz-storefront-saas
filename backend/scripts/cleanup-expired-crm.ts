@@ -213,7 +213,7 @@ async function main() {
           FROM public.platform_communication_relay_state sweep
          WHERE sweep.id = 1
            AND sweep.sweep_has_failures = false
-           AND sweep.last_full_sweep_at >= now() - interval '48 hours'
+           AND sweep.last_full_sweep_at >= now() - interval '20 hours'
       )
     )`;
     const centralQueueFound = await registry.query(
