@@ -373,7 +373,13 @@ Your waitlist request at [business] was not approved.
 
 הקוד מנרמל `accepted` או `sent` לסטטוס Outbox `provider_accepted`; `delivered` הופך ל-`delivered`; `failed` או `rejected` הופכים ל-`failed`. `submitted` נשמר בשדה `provider_status` ואינו סטטוס Outbox בפני עצמו. `unknown` יכול להופיע גם בשדה Provider וגם בסטטוס Outbox.
 
-אירוע ספק נשמר עם מזהה ספק, סטטוס מנורמל, קוד תשובה, מקור וזמן תשובה ו-metadata מתוך allowlist. אין לשמור גוף Webhook גולמי, credentials או PII ב-Registry/לוגים. אירוע כפול או מאוחר לא מגדיל מונים פעם נוספת. `unknown` נשאר פתוח עד לתשובה שמיישבת אותו; כשהתקבלה תשובה מאוחרת, המונים מתוקנים בצורה אידמפוטנטית.
+אירוע ספק נשמר עם מזהה ספק, סטטוס מנורמל, קוד תשובה, מקור וזמן תשובה ו-metadata מתוך allowlist. אין לשמור גוף Webhook גולמי, credentials או PII ב-Registry/לוגים. מזהה Event של ספק ייחודי ב-Ledger; אירוע כפול אינו מעדכן מונים פעם נוספת, ותשובה ישנה יותר אינה דורסת תשובה חדשה יותר.
+
+חשבונאות לפי תוצאת ספק:
+- `accepted`/`sent`/`delivered`: בעת הקבלה הראשונה משוחרר שריון מכסת BTime והיחידות נרשמות כצרוכות. `provider_accepted_count` נרשם פעם אחת; `delivered_count` מתווסף רק עם אישור מסירה.
+- `failed`/`rejected` לפני קבלה: שריון מכסת BTime ושריון יחידות ספק משתחררים; אין צריכת מכסת BTime. כשל ספק נספר בנפרד.
+- `submitted`/`unknown`: השריונות נשארים עד לתוצאה סופית; אין Retry עיוור ואין שחרור מכסה רק בגלל Timeout.
+- `provider_billed_units` נרשם בנפרד לפי נתון הספק, גם אם מספר היחידות שחויבו אינו זהה למכסת BTime.
 
 ## 9. כשל, Retry ושחרור עבודה תקועה
 
