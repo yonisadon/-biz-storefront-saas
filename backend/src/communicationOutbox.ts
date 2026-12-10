@@ -281,6 +281,26 @@ export async function reopenFailedSimulationCommunication(
 export type CommunicationProviderStatus =
   | 'submitted' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'unknown';
 
+/**
+ * Provider "sent" means the provider reports forwarding the message, not that
+ * BTime itself sent it. Keep that value in provider_status and normalize the
+ * Outbox lifecycle to provider_accepted. The legacy Outbox "sent" value is
+ * read only by compatibility/reconciliation paths.
+ */
+export function mapProviderStatusToOutboxStatus(input: {
+  providerStatus: CommunicationProviderStatus;
+  wasAccepted: boolean;
+  responseIsNewer: boolean;
+  currentStatus: string;
+}): string {
+  if (!input.responseIsNewer) return input.currentStatus;
+  if (input.providerStatus === 'delivered') return 'delivered';
+  if (['accepted', 'sent'].includes(input.providerStatus)) return 'provider_accepted';
+  if (input.providerStatus === 'failed' || input.providerStatus === 'rejected') return 'failed';
+  if (input.providerStatus === 'unknown') return input.wasAccepted ? input.currentStatus : 'unknown';
+  return input.wasAccepted ? input.currentStatus : 'processing';
+}
+
 export async function reserveCommunicationProviderQuotaForDispatch(input: {
   tenantId: string;
   communicationId: string;
@@ -442,12 +462,12 @@ export async function recordCommunicationProviderResponse(input: {
       const quotaConsumedDelta = releaseReservation && isAccepted ? quotaUnits : 0;
       quotaReservedRelease = releaseReservation ? reservedQuota : 0;
       providerReservedRelease = releaseReservation ? reservedProvider : 0;
-      const nextStatus = !responseIsNewer ? row.status
-        : isDelivered ? 'delivered'
-          : isAccepted ? 'provider_accepted'
-            : isProviderFailure ? 'failed'
-              : providerStatus === 'unknown' ? (wasAccepted ? row.status : 'unknown')
-                : wasAccepted ? row.status : 'processing';
+      const nextStatus = mapProviderStatusToOutboxStatus({
+        providerStatus,
+        wasAccepted,
+        responseIsNewer,
+        currentStatus: row.status,
+      });
 
       if (quotaConsumedDelta > 0 || quotaReservedRelease > 0 ||
           providerReservedRelease > 0 || eventBilledUnits > 0) {
