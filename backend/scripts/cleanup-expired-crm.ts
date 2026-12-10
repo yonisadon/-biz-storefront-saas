@@ -246,6 +246,7 @@ async function main() {
             "to_regclass('public.idx_media_assets_pending_deletion') IS NOT NULL AS has_media_deletion_index, " +
             "to_regclass('public.communication_outbox') IS NOT NULL AS has_communication_outbox, " +
             "to_regclass('public.communication_provider_event_ledger') IS NOT NULL AS has_provider_ledger, " +
+            "to_regclass('public.idx_communication_outbox_terminal_reconcile') IS NOT NULL AS has_communication_retention_index, " +
             "has_table_privilege(current_user, to_regclass('public.communication_outbox'), 'DELETE') AS can_delete_outbox, " +
             "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='communication_outbox' AND column_name='provider_status') AS has_provider_status, " +
             "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='communication_outbox' AND column_name='updated_at') AS has_communication_updated_at, " +
@@ -255,7 +256,7 @@ async function main() {
           if (!c?.has_closed_at || !c?.has_opened_at || !c?.preserves_appointments || !c?.has_waitlist || !c?.has_waitlist_link ||
               !c?.has_preferred_time || !c?.has_status_changed_at || !c?.has_waitlist_fk || !c?.has_waitlist_lead_link || !c?.preserves_waitlist_leads ||
               !c?.has_push_outbox || !c?.has_push_deliveries || !c?.has_push_targets || !c?.has_push_capabilities || !c?.has_push_retention_index || !c?.has_media_deletion_tracking || !c?.has_media_deletion_index ||
-              !c?.has_communication_outbox || !c?.has_provider_ledger || !c?.can_delete_outbox ||
+              !c?.has_communication_outbox || !c?.has_provider_ledger || !c?.has_communication_retention_index || !c?.can_delete_outbox ||
               !c?.has_provider_status || !c?.has_communication_updated_at || !c?.provider_events_cascade) {
             throw new Error('Required configurable-retention migrations are incomplete.');
           }
@@ -462,6 +463,7 @@ async function main() {
         const schema = await db.query(
           `SELECT to_regclass('public.communication_outbox') IS NOT NULL AS has_outbox,
                   to_regclass('public.communication_provider_event_ledger') IS NOT NULL AS has_provider_ledger,
+                  to_regclass('public.idx_communication_outbox_terminal_reconcile') IS NOT NULL AS has_retention_index,
                   has_table_privilege(current_user, to_regclass('public.communication_outbox'), 'DELETE') AS can_delete_outbox,
                   EXISTS (
                     SELECT 1 FROM information_schema.columns
@@ -481,7 +483,7 @@ async function main() {
                   ) AS provider_events_cascade`,
         );
         if (!schema.rows[0]?.has_outbox || !schema.rows[0]?.has_provider_ledger ||
-            !schema.rows[0]?.can_delete_outbox || !schema.rows[0]?.has_provider_status ||
+            !schema.rows[0]?.has_retention_index || !schema.rows[0]?.can_delete_outbox || !schema.rows[0]?.has_provider_status ||
             !schema.rows[0]?.has_updated_at || !schema.rows[0]?.provider_events_cascade) {
           throw new Error('Communication retention schema or provider-event cascade is incomplete.');
         }
