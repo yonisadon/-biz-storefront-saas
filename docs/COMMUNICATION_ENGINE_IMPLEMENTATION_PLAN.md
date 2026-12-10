@@ -328,7 +328,7 @@ Your waitlist request at [business] was not approved.
 | `processing` | Worker תבע ומעבד את ההודעה |
 | `simulated_sent` | סימולציה פנימית הושלמה; לא נשלחה הודעה אמיתית |
 | `provider_accepted` | ספק קיבל את בקשת השליחה; לא מעיד על מסירה |
-| `sent` | סטטוס ספק/ערוץ לאחר בקשת שליחה; יש להגדיר לפי Adapter |
+| `sent` | ערך היסטורי בלבד ב-Outbox לצורכי תאימות; אין ליצור או לעדכן הודעות חדשות לסטטוס זה. דיווח ספק `sent` נשמר בשדה הנפרד `provider_status` וממופה ל-Outbox `provider_accepted` |
 | `delivered` | התקבל אישור מסירה אמין מהספק |
 | `blocked` | הודעה לא תישלח עקב חסימת זכאות/עסק/ערוץ/תנאי קבוע |
 | `failed` | כשל טכני סופי או כשל ספק סופי לאחר מיצוי Retry מותר |
@@ -380,7 +380,7 @@ Your waitlist request at [business] was not approved.
 | `failed` / `rejected` | הספק דחה או נכשל בשליחה |
 | `unknown` | התוצאה אינה ידועה ויש לברר אותה מול הספק |
 
-הקוד מנרמל `accepted` או `sent` לסטטוס Outbox `provider_accepted`; `delivered` הופך ל-`delivered`; `failed` או `rejected` הופכים ל-`failed`. `submitted` נשמר בשדה `provider_status` ואינו סטטוס Outbox בפני עצמו. `unknown` יכול להופיע גם בשדה Provider וגם בסטטוס Outbox.
+`provider_status` שומר את תשובת הספק המנורמלת, כולל `accepted`, `sent`, `delivered` וכדומה. ב-Outbox, גם תשובת ספק `accepted` וגם `sent` ממופות ל-`provider_accepted`; `delivered` ממופה ל-`delivered`; `failed` או `rejected` ממופות ל-`failed`. לכן `sent` הוא סטטוס ספק בלבד, ולא סטטוס Outbox פעיל. `sent` ו-`accepted` ב-Outbox נשמרים רק כערכי legacy לתאימות ול-Reconciliation של רשומות ישנות. `submitted` נשמר בשדה `provider_status` ואינו סטטוס Outbox בפני עצמו. `unknown` יכול להופיע גם בשדה Provider וגם בסטטוס Outbox.
 
 אירוע ספק נשמר עם מזהה ספק, סטטוס מנורמל, קוד תשובה, מקור וזמן תשובה ו-metadata מתוך allowlist. אין לשמור גוף Webhook גולמי, credentials או PII ב-Registry/לוגים. מזהה Event של ספק ייחודי ב-Ledger; אירוע כפול אינו מעדכן מונים פעם נוספת, ותשובה ישנה יותר אינה דורסת תשובה חדשה יותר.
 
@@ -440,7 +440,7 @@ Your waitlist request at [business] was not approved.
 - Wakeup: בודק Wakeups ממוקדים שהגיע זמנם ו-Lease שלהם פנוי/פג.
 - Sweep: בודק אם `last_full_sweep_at` חסר או ישן יותר ממרווח 20 השעות.
 - אם אין עבודה, Runner מדלג על קריאת API ולא מעיר אותו.
-- אם בדיקת Registry נכשלת, Runner פועל fail-open ומעיר את ה-API כדי לא להשאיר הודעות תקועות.
+- אם בדיקת Registry נכשלת עקב תקלה זמנית בחיבור, Runner מבצע עד שלושה ניסיונות מוגבלים (ללא יותר משתי השהיות קצרות: 500ms ו-1.5s). אם עדיין אין תשובה, או שהשגיאה אינה זמנית, הוא מדלג על הפעלת ה-API באותו מחזור. ה-Runner ינסה שוב במחזור המתוזמן הבא; כך לא מעירים API ללא הוכחה שיש עבודה.
 - שירות ה-Runner עצמו מיועד להיות Always On וללא Sleep. ה-API ומסדי הנתונים העסקיים יכולים להיות רדומים; כאשר יש עבודה, בקשת HTTPS מאומתת לנתיב הפנימי מעירה את ה-API. ה-API פותח/מעיר את חיבורי ה-Registry וה-Tenant לפני Relay/Worker. אין שליחה לספק לפני שה-API הגיע לשלב עיבוד.
 - Timeout של 60 שניות ו-Retry HTTP של Runner (עד 5 ניסיונות) מיועדים גם להתמודדות עם cold start/התעוררות. הם אינם Retry של הודעה ואינם מגדילים מכסה.
 - Preflight אינו תובע עבודה, אינו משנה/מוחק רשומות, אינו מתחבר ל-Tenant DB ואינו קורא טלפון או תוכן הודעה.
@@ -626,7 +626,7 @@ API אדמין `GET /businesses/:id/communication-usage` קורא מהסיכום
 - [ ] לבדוק בפלט Dry Run את כל חלונות השמירה, ההחרגות וה-batch limits.
 - [ ] לבצע התאמת מסמכים מול הקוד בפועל: תנאי זכאות, כל האירועים, כל הסטטוסים, Retry, Lease, Runner, cleanup ו-summary triggers.
 - [ ] לסגור פערים או סתירות בין התיעוד למימוש.
-- [ ] להשלים בדיקות Wake-from-sleep בסביבה מאושרת, כולל Preflight ו-fail-open.
+- [ ] להשלים בדיקות Wake-from-sleep בסביבה מבודדת, כולל Registry לא זמין, ניסיונות Preflight מוגבלים ודחיית Wake כאשר אין הוכחה לעבודה.
 - [ ] לאשר את מדיניות קישור הניהול בהודעות עדכון/ביטול עסקיות ואת הצורך בקישור לניהול בקשת המתנה שנדחתה (ראו סעיף 5.2).
 - [ ] לוודא שהסיכומים העסקיים והמרכזיים תואמים לאחר reconciliation, ושאינם נמחקים.
 - [ ] לפני ספק אמיתי: Adapter, secrets, rate limits, provider idempotency, webhook signature/dedup, unknown resolution, provider quota accounting, delivery receipts.
@@ -812,10 +812,10 @@ Queue היא רשומת תזמון ותפעול, לא הוכחת מסירה. ל�
 4. **WhatsApp:** אינו ערוץ תפעולי זמין כרגע; אין להציגו כפעיל רק משום שקיימים שדות/מכסות/תוכן בסיסיים.
 5. **ספק SMS:** לא מחובר; אין שליחה חיצונית, חיוב ספק או אישור מסירה אמיתי. `simulated_sent` הוא סימולציה בלבד.
 
-### 18.5 סתירות נוספות שדורשות הכרעה לפני שינוי
-- **Safety Sweep:** קוד ה-Runner ממשיך לקרוא ל-API עד 100 אצוות בכל הפעלה כאשר `hasMore=true`, בעוד שהמסמך מתאר אצווה אחת של עד 50 עסקים בכל הפעלה ומרווח של 20 שעות בין אצוות. לפי ההחלטה הקודמת שלנו, הכוונה הייתה אצווה אחת בלבד. יש לאשר שנשאיר את ההחלטה הזו, ואז לתקן את לולאת ה-Runner או לעדכן את התכנון אם ההחלטה השתנתה. לא שיניתי את הלולאה בסבב הזה.
-- **Preflight מול כשל Registry:** לפני קריאת API ה-Runner בודק את טבלאות/עבודות ה-Registry. אם אין עבודה הוא לא מעיר את ה-API; אם בדיקת Registry נכשלת הוא פועל fail-open ומעיר את ה-API כ-Safety Fallback. צריך לוודא שזו ההתנהגות הרצויה גם כאשר Registry עצמו ישן/לא זמין, משום שבמצב זה ייתכן Wake של API ללא הוכחה שיש עבודה.
-- **משמעות `sent` בשני השדות:** בטבלת Outbox `sent` מופיע כסטטוס מותר, אבל תיעוד המיפוי אומר שתשובת ספק `provider_status='sent'` מנורמלת ל-Outbox `provider_accepted`. צריך להחליט אם Outbox `sent` הוא ערך legacy בלבד, או מצב פעיל נפרד. עד ההחלטה אין להשתמש בו כסטטוס חדש; `provider_status='sent'` הוא דיווח הספק, ואילו `provider_accepted` הוא מצב ה-Outbox.
+### 18.5 החלטות שאושרו ותיקוני התאמה
+- **Safety Sweep:** תוקן ב-Runner כך שכל הפעלה שולחת בקשת API אחת בלבד. ה-API סורק עד 50 עסקים, עם עד 10 Tenant DB במקביל. כאשר `hasMore=true`, ה-cursor נשמר והמשך הסריקה יבוצע בהפעלה המתוזמנת הבאה — לא באותה הפעלה.
+- **Preflight מול כשל Registry:** הוחלט לחסוך התעוררויות מיותרות. שגיאות חיבור זמניות מקבלות עד שלושה ניסיונות בדיקה (השהיות 500ms ו-1.5s). אם אין תשובה תקינה לאחר מכן, או שהשגיאה אינה זמנית, ה-Runner לא מעיר את ה-API באותו מחזור; הוא יבדוק שוב במחזור המתוזמן הבא. כאשר Registry מאשר שיש עבודה, ה-Runner כן מעיר את ה-API כרגיל.
+- **משמעות `sent`:** `provider_status='sent'` הוא דיווח ספק בלבד. הוא ממופה ל-Outbox `provider_accepted`, ואינו אומר שהלקוח קיבל את ההודעה. `sent` ב-Outbox נשאר ערך legacy בלבד לצורכי תאימות/Reconciliation; קוד חדש אינו כותב אותו. Central Queue נשאר עם סטטוסי עבודה (`pending`, `processing`, `completed`, `failed`, `blocked`, `cancelled`) ואינו משתמש ב-`sent`.
 
 ### 18.6 מה עדיין לא הושלם
 - CI של commit הקוד `d9a93a158fd9cee1f1af952737c4f05851982120` עבר בהצלחה: Backend build, Web build/lint, Business provisioning/deletion integration, CRM PostgreSQL integration, Registry migration smoke test, Tenant communication migration smoke test, Validate ו-Platform account accessibility smoke test. עדכוני התיעוד שבוצעו לאחר מכן אינם שינויי קוד.
@@ -824,3 +824,12 @@ Queue היא רשומת תזמון ותפעול, לא הוכחת מסירה. ל�
 - אין לבצע בדיקות כתיבה עם נתוני דמה ב-Production.
 - אין merge, deploy, Production migration או חיבור ספק ללא אישור מפורש.
 
+
+
+## 2026-12-10 — החלטות ותיקונים ב-Runner ובסטטוסי ספק
+
+- Safety Sweep: כל הפעלה מתוזמנת מבצעת בקשת API אחת בלבד. ה-API מעבד אצווה אחת של עד 50 עסקים, עד 10 במקביל. `hasMore` משאיר את ה-cursor להמשך בהפעלה הבאה, כל 20 שעות; אין לולאת המשך באותה הפעלה.
+- Registry Preflight: כאשר אין עבודה מאומתת, אין קריאת API. בכשל Preflight זמני מתבצעים עד שלושה ניסיונות קצרים (500ms ואז 1.5s); אם Registry עדיין לא זמין, או שהשגיאה אינה זמנית, ה-Runner מדלג על Wake באותו מחזור ומנסה שוב במחזור המתוזמן הבא. זהו Fail Closed מכוון כדי למנוע התעוררות API ללא הוכחת עבודה.
+- סטטוס ספק: `provider_status='sent'` נשמר כשדה ספק בלבד וממופה ל-Outbox `provider_accepted`. `sent` ב-Outbox נשאר ערך legacy בלבד לתאימות ול-Reconciliation; לא נוצרים סטטוסים חדשים כאלה. Central Queue משתמש בסטטוס `completed` לאחר שה-Worker סיים את עבודת ה-Dispatch, ולא בסטטוס מסירה.
+- תאימות קוד: `recordCommunicationProviderResponse` ממפה `accepted` ו-`sent` ל-`provider_accepted` ב-Outbox. נתיבי Reconciliation ממשיכים לזהות Outbox `sent` היסטורי כדי לא לשבור נתונים קיימים.
+- בדיקות נוספו/עודכנו: Preflight Fail Closed עם Retry מוגבל; Safety Sweep אצווה אחת; מיפוי `sent` ספקי ל-`provider_accepted` ב-Outbox.
