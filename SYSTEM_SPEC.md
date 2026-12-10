@@ -3245,3 +3245,5 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - **Provider / Outbox:** `provider_status='sent'` הוא דיווח ספק ונשמר בשדה הספק בלבד. הוא ממופה ל-Outbox `provider_accepted`; הוא אינו מעיד על מסירה. `sent` ב-Outbox נשאר ערך legacy בלבד לתאימות ול-Reconciliation של רשומות ישנות, וקוד חדש אינו כותב אותו. גם `accepted` ב-Outbox נשאר ערך legacy. Central Queue מתאר את עבודת ה-Dispatch בלבד: `completed` פירושו שהעבודה הסתיימה, לא שהלקוח קיבל את ההודעה.
 - **בדיקות:** נוספו בדיקות למניעת Wake כאשר Preflight נכשל לאחר Retry מוגבל, לאצווה אחת בלבד ב-Safety Sweep, ולמיפוי תשובת ספק `sent` ל-Outbox `provider_accepted`.
 - **גבולות פריסה:** השינויים בענף העבודה בלבד. אין בכך אישור ל-Merge, Deploy, מיגרציות Production או חיבור ספק.
+
+- **Worker Lease:** משך ה-Lease הוגדל ל-120 שניות כדי להיות גדול מחלון ניסיונות מוכנות Tenant DB (`withTenant`) ולצמצם סיכון לתביעה כפולה של אותה הודעה בזמן Cold Start. לא נוספו תדירויות polling או שירותים.
