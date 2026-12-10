@@ -413,9 +413,20 @@ async function main() {
           const deletedLeads = await db.query('DELETE FROM public.leads WHERE ' + leadWhere + ' RETURNING id', leadParams);
           tenantLeadsDeleted = deletedLeads.rowCount ?? 0;
         }
-        const communicationRetention = await deleteExpiredTenantCommunicationRows(db, registry, tenant.tenant_id, apply);
-        communicationOutboxFound += communicationRetention.found;
-        communicationOutboxDeleted += communicationRetention.deleted;
+        let communicationRetention = { found: 0, deleted: 0, retainedReferences: 0 };
+        await db.query('SAVEPOINT communication_retention');
+        try {
+          communicationRetention = await deleteExpiredTenantCommunicationRows(db, registry, tenant.tenant_id, apply);
+          await db.query('RELEASE SAVEPOINT communication_retention');
+          communicationOutboxFound += communicationRetention.found;
+          communicationOutboxDeleted += communicationRetention.deleted;
+        } catch (error) {
+          await db.query('ROLLBACK TO SAVEPOINT communication_retention');
+          await db.query('RELEASE SAVEPOINT communication_retention');
+          console.warn('Communication retention deferred for ' + tenant.database_name +
+            '; CRM retention can continue independently. ' +
+            (error instanceof Error ? error.message : String(error)));
+        }
         await db.query('COMMIT');
 
         const foundLeads = Number(leadCount.rows[0]?.n ?? 0);
