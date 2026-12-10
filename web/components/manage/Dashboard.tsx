@@ -337,7 +337,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           </div>
         </header>
 
-        <section className="seller-platform-link-card mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
+        {claimState === 'platform_admin' && <section className="seller-platform-link-card mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm">
           <h2 className="text-base font-extrabold text-ink">{t('platformHomeLinkTitle')}</h2>
           <p className="mt-1 text-sm leading-6 text-ink/65">{t('platformHomeLinkDescription')}</p>
           <div className="mt-3">
@@ -349,7 +349,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
             </div>
           </div>
           {platformLinkFeedback && <p role="status" className="mt-3 text-sm text-ink/75">{platformLinkFeedback}</p>}
-        </section>
+        </section>}
 
         {tab !== 'home' && biz && <section className="seller-public-link-card mt-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
           <h2 className="text-sm font-extrabold text-ink">{t('publicVsManagement')}</h2>
