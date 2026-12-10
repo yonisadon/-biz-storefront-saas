@@ -72,7 +72,7 @@ test('failed central claim rolls back its transaction', async () => {
 test('relay inserts central references before marking tenant outbox rows', async () => {
   const rows = [
     { id: '00000000-0000-0000-0000-000000000001', channel: 'sms' as const, event_type: 'appointment_confirmation', quota_units: 2 },
-    { id: '00000000-0000-0000-0000-000000000002', channel: 'whatsapp' as const, event_type: 'appointment_cancelled', delivery_mode: 'simulation' as const, quota_units: 1 },
+    { id: '00000000-0000-0000-0000-000000000002', channel: 'whatsapp' as const, event_type: 'appointment_cancelled', quota_units: 1 },
   ];
   const { db, calls } = fakeTenantDb(rows);
   const inserted: Array<{ tenantId: string; messageId: string; channel: string; quotaUnits: number }> = [];
