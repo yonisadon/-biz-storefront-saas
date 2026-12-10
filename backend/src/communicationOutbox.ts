@@ -161,7 +161,7 @@ export async function writeCommunicationOutbox(
   return true;
 }
 
-export async function reopenFailedSimulationCommunication(
+export async function reopenFailedCommunication(
   tenantId: string,
   communicationId: string,
   monthlyQuota: number,
