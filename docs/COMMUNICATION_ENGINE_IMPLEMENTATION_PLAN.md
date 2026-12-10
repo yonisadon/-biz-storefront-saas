@@ -244,7 +244,7 @@ Your waitlist request at [business] was not approved.
 2. שער התקשורת בודק זכאות. אם לא זכאי, מדלגים על התקשורת בלבד.
 3. אם זכאי, רשומת `communication_outbox` נשמרת במסד העסק בתוך אותה טרנזקציה עסקית, עם מפתח Idempotency ופרטי הודעה מוצפנים.
 4. שריון/צריכת יחידות סימולציה מתבצע באופן אטומי ב-`communication_quota_counters`.
-5. לאחר Commit, ה-API מפעיל Relay ממוקד לאותו עסק.
+5. לאחר Commit, ה-API מפעיל Relay ממוקד לאותו עסק, עד 25 הודעות בכל הפעלה מיידית.
 6. Relay מכניס תחילה הפניה אידמפוטנטית ל-`platform_communication_dispatch_queue`; לאחר הצלחה הוא מעדכן את Outbox ל-`queued`.
 7. אם הועברו הודעות, ה-API מנער את ה-Worker מיד. אין המתנה לטיימר.
 8. ה-Worker תובע עבודה, פותח את מסד העסק המתאים, בודק שוב את Outbox, ההרשאה וההעדפה, ומעבד את ההודעה במצב הסימולציה הנוכחי.
@@ -390,8 +390,8 @@ Your waitlist request at [business] was not approved.
 |---|---:|---|
 | Relay + Worker מיידיים | אחרי Commit | העברה ועיבוד ללא המתנה למחזור |
 | Communication Worker | כל 10 דקות | תביעת עד 10 עבודות במקביל |
-| Targeted Relay Wakeups | כל 30 דקות | טיפול בעסקים עם Wakeup מרכזי שהגיע זמנו |
-| Full Relay Safety Sweep | כל 20 שעות | סריקת גיבוי של עסקים רשומים כדי לאתר Outbox שלא הגיע לתור |
+| Targeted Relay Wakeups | כל 30 דקות | עד 50 Wakeups לתביעה בסבב; עד 10 עסקים במקביל; עד 100 הודעות Outbox לעסק בכל Relay |
+| Full Relay Safety Sweep | כל 20 שעות | עד 50 עסקים באצווה, 10 במקביל, עד 100 הודעות Outbox לעסק בכל סריקה |
 | ניקוי CRM/תקשורת | פעמיים ביום לפי guard מקומי | Retention וניקוי נתונים במסגרת התהליך הקיים |
 
 ### 10.1 Runner ו-Preflight
@@ -408,6 +408,7 @@ Your waitlist request at [business] was not approved.
 
 - תביעה של עד 50 Wakeups בסבב.
 - עיבוד של עד 10 Tenant DB במקביל.
+- בכל Wakeup מועברות עד 100 הודעות Outbox מאותו Tenant; אם הועברו 100, ה-Wakeup נשאר/נפתח מחדש להמשך בסבב נוסף.
 - ה-API מתאם סטטוסים סופיים אחרונים בין Queue ל-Outbox לפני Relay.
 - אם נותרו הודעות לעסק, נוצר Wakeup נוסף; generation מונע ממחזור ישן למחוק Wakeup חדש.
 
@@ -439,7 +440,7 @@ Your waitlist request at [business] was not approved.
 
 ## 11. ניקוי ושמירת נתונים — מדיניות מדויקת
 
-הניקוי מתבצע בתוך סקריפט ה-CRM הקיים `cleanup-expired-crm`, ללא שירות תקשורת או Scheduler נוסף. הוא מופעל בשתי נקודות UTC (22:00 ו-23:00); ה-local-hour guard הקיים קובע איזו מהן מבצעת את העבודה בפועל לפי השעה המקומית בישראל.
+הניקוי מתבצע בתוך סקריפט ה-CRM הקיים `cleanup-expired-crm`, ללא שירות תקשורת או Scheduler נוסף. הוא מופעל בשתי נקודות UTC (22:00 ו-23:00); ה-local-hour guard הקיים (ברירת מחדל `Asia/Jerusalem`) קובע איזו מהן מבצעת את העבודה בפועל לפי השעה המקומית בישראל. הסקריפט פועל כברירת מחדל ב-Dry Run; מחיקה בפועל דורשת במפורש את הדגל `--apply`.
 
 ### 11.1 חלונות שמירה
 
