@@ -6,7 +6,7 @@ const RunnerEnvironment = z.object({
   COMMUNICATION_RECOVERY_TOKEN: z.string().min(32),
   APP_DATABASE_URL: z.string().url(),
   DATABASE_SSL: z.enum(['true', 'false']).default('false'),
-  COMMUNICATION_WORKER_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(600_000),
+  COMMUNICATION_WORKER_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(120_000),
   COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(1_800_000),
   COMMUNICATION_RELAY_SWEEP_INTERVAL_MS: z.coerce.number().int().min(60_000).max(172_800_000).default(72_000_000),
   COMMUNICATION_RUNNER_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(120_000).default(60_000),
