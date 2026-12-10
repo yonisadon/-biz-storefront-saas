@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { mcallWithTimeout } from '@/lib/manageApi';
+import { ApiError, mcallWithTimeout } from '@/lib/manageApi';
 import PwaInstallButton from '@/components/PwaInstallButton';
 import type { CrmRetentionSummary, ManageBusiness } from '@/lib/types';
 import BusinessPanel from './BusinessPanel';
@@ -38,18 +38,20 @@ const TABS: [Tab, PlatformMessageKey][] = [
   ['home', 'tabHome'], ['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
 ];
 
-export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
-  token: string; initialBusiness: ManageBusiness; publicBaseUrl: string;
+export default function Dashboard({ token, publicBaseUrl }: {
+  token: string; publicBaseUrl: string;
 }) {
   const { t, language } = usePlatformLanguage();
   const [tab, setTab] = useState<Tab>('home');
-  const [biz, setBiz] = useState(initialBusiness);
+  const [biz, setBiz] = useState<ManageBusiness | null>(null);
+  const [businessLoading, setBusinessLoading] = useState(false);
+  const [businessLoadError, setBusinessLoadError] = useState('');
   const [retention, setRetention] = useState<CrmRetentionSummary | null>(null);
   const [claimState, setClaimState] = useState<'checking' | 'claimable' | 'connected_self_registered' | 'connected_admin_created' | 'platform_admin'>('checking');
   const [claiming, setClaiming] = useState(false);
   const [claimMessage, setClaimMessage] = useState('');
   const [claimError, setClaimError] = useState('');
-  const [onboardingCompleted, setOnboardingCompleted] = useState(Boolean(initialBusiness.onboarding_completed_at));
+  const [onboardingCompleted, setOnboardingCompleted] = useState(false);
   const [onboardingVisible, setOnboardingVisible] = useState(false);
   const [onboardingSaving, setOnboardingSaving] = useState(false);
   const [onboardingError, setOnboardingError] = useState('');
@@ -60,6 +62,30 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
   const [customerLinkFeedback, setCustomerLinkFeedback] = useState('');
   const [platformLinkFeedback, setPlatformLinkFeedback] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // The landing screen is intentionally data-free. Load the business profile only after the seller opens a management area or menu.
+  useEffect(() => {
+    if ((tab === 'home' && !menuOpen) || biz || businessLoading) return;
+    let cancelled = false;
+    setBusinessLoading(true);
+    setBusinessLoadError('');
+    mcallWithTimeout<ManageBusiness>(token, 'business')
+      .then((result) => {
+        if (cancelled) return;
+        setBiz(result);
+        setOnboardingCompleted(Boolean(result.onboarding_completed_at));
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        if (error instanceof ApiError && error.status === 401) {
+          window.location.assign('/login?next=' + encodeURIComponent('/manage/' + token));
+          return;
+        }
+        setBusinessLoadError(t('genericError'));
+      })
+      .finally(() => { if (!cancelled) setBusinessLoading(false); });
+    return () => { cancelled = true; };
+  }, [tab, menuOpen, biz, businessLoading, token, t]);
 
   // CRM retention data is only needed when the seller opens the CRM tab.
   // A CRM endpoint failure must never prevent the rest of the management UI from rendering.
@@ -90,10 +116,10 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
     return () => { cancelled = true; };
   }, [token, tab, biz, onboardingCompleted, onboardingVisible]);
 
-  const openingDays = biz.config?.opening_hours?.days ?? {};
+  const openingDays = biz?.config?.opening_hours?.days ?? {};
   const hasOpeningHours = Object.values(openingDays).some((day) => Array.isArray(day) && day.length > 0);
   const onboardingSteps = [
-    { id: 'business', title: t('tabBusiness'), description: t('businessStepDescription'), done: Boolean((biz.phone || biz.whatsapp_number || biz.email) && biz.about_text?.trim()), tab: 'business' as Tab },
+    { id: 'business', title: t('tabBusiness'), description: t('businessStepDescription'), done: Boolean(biz && (biz.phone || biz.whatsapp_number || biz.email) && biz.about_text?.trim()), tab: 'business' as Tab },
     { id: 'products', title: t('tabProducts'), description: t('productsStepDescription'), done: (onboardingCounts?.products ?? 0) > 0, tab: 'products' as Tab },
     { id: 'hours', title: t('tabHours'), description: t('hoursStepDescription'), done: hasOpeningHours, tab: 'hours' as Tab },
     { id: 'gallery', title: t('tabGallery'), description: t('galleryStepDescription'), done: (onboardingCounts?.gallery ?? 0) > 0, tab: 'gallery' as Tab },
@@ -101,7 +127,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
   const onboardingDoneCount = onboardingSteps.filter((step) => step.done).length;
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen || !biz) return;
     let cancelled = false;
     fetchWithTimeout('/api/auth/me', { cache: 'no-store', credentials: 'same-origin' }, 10000)
       .then(async (response) => {
@@ -119,7 +145,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
       })
       .catch(() => { if (!cancelled) setClaimState('claimable'); });
     return () => { cancelled = true; };
-  }, [biz.slug, menuOpen]);
+  }, [biz?.slug, menuOpen]);
 
   async function logout() {
     setLoggingOut(true);
@@ -203,6 +229,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
 
   async function shareCustomerLink() {
     const url = customerSiteUrl();
+    if (!url) return;
     try {
       if (typeof navigator.share !== 'function') throw new Error('share_unavailable');
       await navigator.share({
@@ -271,7 +298,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
         <header className="seller-dashboard-header relative z-30 flex flex-wrap items-center justify-between gap-4 rounded-[1.5rem] border border-ink/10 bg-white px-4 py-5 shadow-sm sm:rounded-[1.75rem] sm:px-6 sm:py-6">
           <div>
             <p className="text-xs font-semibold text-ink/55">{t('sellerArea')}</p>
-            <h1 className="mt-1 text-xl font-extrabold tracking-tight">{biz.name}</h1>
+            <h1 className="mt-1 text-xl font-extrabold tracking-tight">{biz?.name ?? 'BTime'}</h1>
             <p className="mt-1 text-sm text-ink/65">{t('sellerManagementSubtitle')}</p>
           </div>
           <div className="flex items-center gap-2">
@@ -304,7 +331,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
             <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer" aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3h7v7" /><path d="M10 14 21 3" /><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" /></svg>
               <span>{t('openCustomerSite')}</span>
-            </a>
+            </a>}
           </div>
         </header>
 
@@ -347,7 +374,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           </div>
           {customerLinkFeedback && <p role="status" className="mt-3 text-sm text-ink/75">{customerLinkFeedback}</p>}
         </section>}
-        {tab !== 'home' && claimState === 'claimable' && <section className="mt-4 rounded-2xl border border-ink/15 bg-white p-4 shadow-sm">
+        {tab !== 'home' && biz && claimState === 'claimable' && <section className="mt-4 rounded-2xl border border-ink/15 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-bold">{t('claimBusinessTitle')}</h2>
@@ -361,7 +388,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           {claimError && <p role="alert" className="mt-2 text-sm text-red-700">{claimError}</p>}
         </section>}
 
-        {tab !== 'home' && onboardingVisible && <section className="seller-onboarding-card mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm sm:p-5">
+        {tab !== 'home' && biz && onboardingVisible && <section className="seller-onboarding-card mt-4 rounded-2xl border border-primary/20 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-bold tracking-wide text-primary">{t('onboardingTitle')}</p>
@@ -421,7 +448,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           </section>
         )}
 
-        {tab !== 'home' && !onboardingVisible && !onboardingCompleted && (
+        {tab !== 'home' && biz && !onboardingVisible && !onboardingCompleted && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ink/10 bg-white px-4 py-3">
             <p className="text-sm text-ink/70">{onboardingCompleted ? t('revisitSetup') : t('continueSetup')}</p>
             <button type="button" onClick={() => { setOnboardingVisible(true); setOnboardingMessage(''); setOnboardingError(''); }}
@@ -440,16 +467,18 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           ))}
         </nav>
 
+        {businessLoading && tab !== 'home' && <p role="status" className="mt-5 text-sm text-ink/65">{t('loading')}</p>}
+        {businessLoadError && <p role="alert" className="mt-5 text-sm text-red-700">{businessLoadError}</p>}
         <div className="seller-dashboard-panel mt-5">
           {tab === 'leads' && <LeadsPanel token={token} />}
-          {tab === 'calendar' && <>{GOOGLE_CALENDAR_UI_ENABLED && <GoogleCalendarPanel token={token} />}<CalendarPanel token={token} biz={biz} /></>}
+          {tab === 'calendar' && biz && <>{GOOGLE_CALENDAR_UI_ENABLED && <GoogleCalendarPanel token={token} />}<CalendarPanel token={token} biz={biz} /></>}
           {tab === 'waitlist' && <WaitlistPanel token={token} />}
           {tab === 'products' && <ProductsPanel token={token} />}
           {tab === 'gallery' && <GalleryPanel token={token} />}
-          {tab === 'hours' && <HoursPanel token={token} biz={biz} onSaved={setBiz} />}
-          {tab === 'business' && <BusinessPanel token={token} biz={biz} onSaved={setBiz} />}
-          {tab === 'design' && <DesignPanel token={token} biz={biz} onSaved={setBiz} />}
-          {tab === 'legal' && <LegalPanel token={token} biz={biz} onSaved={setBiz} />}
+          {tab === 'hours' && biz && <HoursPanel token={token} biz={biz} onSaved={setBiz} />}
+          {tab === 'business' && biz && <BusinessPanel token={token} biz={biz} onSaved={setBiz} />}
+          {tab === 'design' && biz && <DesignPanel token={token} biz={biz} onSaved={setBiz} />}
+          {tab === 'legal' && biz && <LegalPanel token={token} biz={biz} onSaved={setBiz} />}
           {tab === 'push' && <PushSettingsPanel token={token} />}
         </div>
       </div>
