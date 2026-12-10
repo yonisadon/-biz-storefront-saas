@@ -126,7 +126,7 @@ CREATE INDEX IF NOT EXISTS idx_platform_communication_monthly_period
   ON public.platform_communication_monthly_summaries (period_start DESC, tenant_id, channel);
 
 CREATE INDEX IF NOT EXISTS idx_platform_communication_summary_events_created
-  ON public.platform_communication_summary_events (created_at);
+  ON public.platform_communication_summary_events (created_at, tenant_id, event_key);
 
 -- Support the periodic per-tenant queue gauge reconciliation and admin transient retry scan.
 CREATE INDEX IF NOT EXISTS idx_platform_communication_queue_tenant_channel_created
