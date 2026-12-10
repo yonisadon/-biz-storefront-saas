@@ -105,7 +105,7 @@ export default function AccessibilityToolbar({ statementHref, translate }: { sta
   );
 
   return (
-    <div className="storefront-accessibility-toolbar fixed bottom-24 end-3 z-50 sm:bottom-auto sm:end-5 sm:top-24">
+    <div className="storefront-accessibility-toolbar fixed bottom-24 end-1 z-50 sm:bottom-auto sm:end-2 sm:top-24">
       <button
         ref={triggerRef}
         type="button"
