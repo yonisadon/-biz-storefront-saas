@@ -1,3 +1,6 @@
+> **Historical / superseded document — do not use as an active product or implementation specification.**
+> On 2026-12-10, BTime reaffirmed one universal storefront composition for every business category. The category-specific profile model, profile selection, profile-driven section order and specialized page layouts described below are retired. Keep this file only as a record of the earlier exploration. The active rules are in `.agents/skills/btime-design/SKILL.md` and `docs/BTIME_DESIGN_SYSTEM_SPEC.md`.
+
 # BTime Business Profile & Storefront Design Matrix
 
 Status: approved direction, 2026-11-16.
