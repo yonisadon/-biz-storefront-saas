@@ -114,14 +114,13 @@ export default function AccessibilityToolbar({ statementHref, translate }: { sta
         aria-haspopup="dialog"
         aria-controls="a11y-panel"
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-12 min-w-[7.25rem] items-center justify-center gap-2 rounded-full border border-ink/20 bg-surface px-4 py-2 text-sm font-bold text-ink shadow-lg ring-1 ring-black/5 transition hover:shadow-xl focus-visible:outline-2 focus-visible:outline-offset-2"
+        className="flex h-11 w-11 min-h-11 min-w-11 items-center justify-center rounded-full border border-ink/20 bg-surface p-2 text-ink shadow-md ring-1 ring-black/5 transition hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2"
         style={{ color: 'var(--brand-primary)' }}
       >
         <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="h-6 w-6 shrink-0">
           <path d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1" />
           <path d="M8 3.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2M3 6a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-3l-.5 3.5 1.5 3a.5.5 0 0 1-.9.4L8 10.5l-1.6 2.9a.5.5 0 0 1-.9-.4l1.5-3L6.5 6.5h-3A.5.5 0 0 1 3 6" />
         </svg>
-        <span>{t('a11yTitle')}</span>
       </button>
       {open && (
         <section
