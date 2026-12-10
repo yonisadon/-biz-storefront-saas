@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
 import { decryptCommunicationPii } from '../src/customerPiiCrypto';
-import { calculateBTimeQuotaRelease, supersedePendingAppointmentCommunicationsBestEffort, writeSimulationCommunication, type CommunicationInput } from '../src/communicationOutbox';
+import { calculateBTimeQuotaRelease, supersedePendingAppointmentCommunicationsBestEffort, writeCommunicationOutbox, type CommunicationInput } from '../src/communicationOutbox';
 
 const encryptionKey = '44'.repeat(32);
 
@@ -69,7 +69,7 @@ test('BTime quota remains allocated on acceptance or unknown status and releases
 test('simulation encrypts SMS data, records pending dispatch and reserves exact segment units', async () => {
   process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
   const { db, calls } = fakeDb();
-  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput(), 10);
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 10);
   assert.equal(saved, true);
   assert.equal(calls.length, 6);
   assert.equal(calls[1].sql, 'SAVEPOINT btime_communication_insert_reservation');
@@ -96,7 +96,7 @@ test('simulation encrypts SMS data, records pending dispatch and reserves exact 
 
 test('WhatsApp simulation has no SMS segment metadata and consumes one channel unit', async () => {
   const { db, calls } = fakeDb({ selectedChannel: 'whatsapp' });
-  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput({
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput({
     channel: 'whatsapp',
     eventType: 'appointment_reminder',
     idempotencyKey: 'appointment:appointment-a:appointment_reminder:version-1',
@@ -114,14 +114,14 @@ test('WhatsApp simulation has no SMS segment metadata and consumes one channel u
 
 test('a changed channel cannot create a second message for the same event', async () => {
   const { db, calls } = fakeDb({ selectedChannel: 'whatsapp' });
-  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput(), 10);
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 10);
   assert.equal(saved, false);
   assert.equal(calls.length, 1, 'preference mismatch must stop before outbox insert');
 });
 
 test('duplicate event idempotency key does not reserve another quota unit', async () => {
   const { db, calls } = fakeDb({ duplicate: true });
-  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput(), 10);
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 10);
   assert.equal(saved, false);
   assert.equal(calls.length, 4);
   assert.equal(calls[1].sql, 'SAVEPOINT btime_communication_insert_reservation');
@@ -131,7 +131,7 @@ test('duplicate event idempotency key does not reserve another quota unit', asyn
 
 test('quota exhaustion removes the tentative outbox row and consumes no units', async () => {
   const { db, calls } = fakeDb({ quotaAvailable: false });
-  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput(), 1);
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 1);
   assert.equal(saved, false);
   assert.equal(calls.some((call) => call.sql.includes('DELETE FROM communication_outbox')), false);
   assert.equal(calls.at(-2)?.sql, 'ROLLBACK TO SAVEPOINT btime_communication_insert_reservation');
@@ -141,12 +141,12 @@ test('quota exhaustion removes the tentative outbox row and consumes no units', 
 
 test('invalid phone is blocked, while multi-segment SMS is allowed only within quota', async () => {
   const invalid = fakeDb();
-  const invalidSaved = await writeSimulationCommunication(invalid.db, 'tenant-a', smsInput({ recipientPhone: 'not-a-phone' }), 10);
+  const invalidSaved = await writeCommunicationOutbox(invalid.db, 'tenant-a', smsInput({ recipientPhone: 'not-a-phone' }), 10);
   assert.equal(invalidSaved, false);
   assert.equal(invalid.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
 
   const multiSegment = fakeDb();
-  const multiSegmentSaved = await writeSimulationCommunication(multiSegment.db, 'tenant-a', smsInput({
+  const multiSegmentSaved = await writeCommunicationOutbox(multiSegment.db, 'tenant-a', smsInput({
     smsLength: { encoding: 'UCS-2', units: 2, singleUnitLimit: 70, fitsSingleUnit: false },
   }), 10);
   assert.equal(multiSegmentSaved, true, 'valid multi-segment messages must not be silently dropped');
@@ -156,7 +156,7 @@ test('invalid phone is blocked, while multi-segment SMS is allowed only within q
   assert.equal(multiSegment.calls[4].values[0], 2);
 
   const insufficient = fakeDb();
-  const insufficientSaved = await writeSimulationCommunication(insufficient.db, 'tenant-a', smsInput({
+  const insufficientSaved = await writeCommunicationOutbox(insufficient.db, 'tenant-a', smsInput({
     smsLength: { encoding: 'UCS-2', units: 2, singleUnitLimit: 70, fitsSingleUnit: false },
   }), 1);
   assert.equal(insufficientSaved, false);
@@ -165,7 +165,7 @@ test('invalid phone is blocked, while multi-segment SMS is allowed only within q
 
 test('zero simulated quota never creates an outbox row', async () => {
   const { db, calls } = fakeDb();
-  const saved = await writeSimulationCommunication(db, 'tenant-a', smsInput(), 0);
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 0);
   assert.equal(saved, false);
   assert.equal(calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
 });
@@ -173,7 +173,7 @@ test('zero simulated quota never creates an outbox row', async () => {
 test('simulation requires a deterministic event idempotency key', async () => {
   const { db } = fakeDb();
   await assert.rejects(
-    () => writeSimulationCommunication(db, 'tenant-a', smsInput({ idempotencyKey: '' }), 10),
+    () => writeCommunicationOutbox(db, 'tenant-a', smsInput({ idempotencyKey: '' }), 10),
     /communication_idempotency_key_required/,
   );
 });
