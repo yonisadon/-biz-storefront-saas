@@ -3000,3 +3000,23 @@ html[dir="rtl"] { direction: rtl; }
     white-space: nowrap;
   }
 }
+
+
+/* Extra-narrow phones: compensate for the legacy list container's intrinsic width. */
+@media (max-width: 360px) {
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card {
+    width: min(calc(100vw - 3rem), 18.75rem) !important;
+    max-width: min(calc(100vw - 3rem), 18.75rem) !important;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] > li.storefront-card {
+    flex-basis: min(calc(100vw - 3rem), 18.75rem) !important;
+  }
+}
+
+/* The select button and quantity stepper must occupy the same exact control height. */
+.brand-root .storefront-universal-content .storefront-items-list > li.storefront-card .storefront-card-action {
+  height: 44px !important;
+  min-height: 44px !important;
+  line-height: 1 !important;
+  box-sizing: border-box;
+}
