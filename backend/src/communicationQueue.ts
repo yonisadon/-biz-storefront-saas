@@ -821,6 +821,9 @@ async function reconcileRegistryQueueFromTenantOutbox(
   since: Date | null,
 ): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
+  // Outbox 'sent' is retained here only to reconcile historical rows. New
+  // provider responses map to Outbox 'provider_accepted'; provider 'sent' lives
+  // in the separate provider_status field. Central Queue never uses 'sent'.
   const terminalOutbox = await withTenant(tenantId, async (db) => db.query(
     `SELECT id, status, last_error_code
        FROM public.communication_outbox
