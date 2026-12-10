@@ -454,7 +454,7 @@ export async function recordCommunicationProviderResponse(input: {
       periodStart: result.periodStart,
       channel: result.channel,
       eventType: 'provider_accepted',
-      units: result.quotaUnits,
+      units: 1,
     });
   }
   if (result.deliveredEver) {
