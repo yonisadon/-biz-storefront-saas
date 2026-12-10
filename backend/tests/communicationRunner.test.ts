@@ -72,8 +72,8 @@ test('Runner fails closed after bounded Registry retries and does not wake the A
   try {
     const result = await runner.trigger('worker');
     assert.equal(result?.skipped, true);
-    assert.equal(checks, 3);
-    assert.deepEqual(slept, [500, 1_500]);
+    assert.equal(checks, 5);
+    assert.deepEqual(slept, [1_000, 3_000, 7_000, 15_000]);
     assert.equal(requests, 0);
   } finally {
     runner.stop();
@@ -115,7 +115,7 @@ test('Runner retries transient Registry preflight failures a bounded number of t
     logger,
     hasDueWork: async () => {
       checks++;
-      if (checks < 3) throw Object.assign(new Error('registry starting'), { code: 'ECONNREFUSED' });
+      if (checks < 5) throw Object.assign(new Error('registry starting'), { code: 'ECONNREFUSED' });
       return true;
     },
     sleep: async (ms) => { slept.push(ms); },
@@ -128,9 +128,9 @@ test('Runner retries transient Registry preflight failures a bounded number of t
   try {
     const result = await runner.trigger('worker');
     assert.equal(result?.ok, true);
-    assert.equal(checks, 3);
+    assert.equal(checks, 5);
     assert.equal(requests, 1);
-    assert.deepEqual(slept, [500, 1_500]);
+    assert.deepEqual(slept, [1_000, 3_000, 7_000, 15_000]);
   } finally {
     runner.stop();
   }
