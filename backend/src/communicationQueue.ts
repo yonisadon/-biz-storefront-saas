@@ -579,7 +579,7 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
     }> = {
       created: { counter: 'created_count' },
       simulated: { counter: 'simulated_count' },
-      provider_accepted: { counter: 'provider_accepted_count', unitsCounter: 'provider_quota_units_consumed' },
+      provider_accepted: { counter: 'provider_accepted_count' },
       delivered: { counter: 'delivered_count' },
       failed: { counter: 'failed_count' },
       provider_failed: { counter: 'provider_failed_count' },
