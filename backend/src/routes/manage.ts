@@ -65,16 +65,17 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         [periodStart],
       )).rows[0]
     ));
+    const channelEnabled = entitlement.rows[0]?.channel_enabled === true;
     const baseQuota = Number(entitlement.rows[0]?.base_quota ?? 0);
     const adjustments = Number(entitlement.rows[0]?.adjustments ?? 0);
-    const monthlyQuota = Math.max(0, baseQuota + adjustments);
+    const monthlyQuota = channelEnabled ? Math.max(0, baseQuota + adjustments) : 0;
     const providerQuotaReserved = Number(aggregate?.provider_quota_units_reserved ?? 0);
     const providerQuotaUsed = Number(aggregate?.provider_quota_units_consumed ?? 0);
     return {
       period_start: periodStart.toISOString(),
       period_end: periodEnd.toISOString(),
       timezone: 'UTC',
-      channel_enabled: entitlement.rows[0]?.channel_enabled === true,
+      channel_enabled: channelEnabled,
       monthly_quota: monthlyQuota,
       provider_accepted_count: Number(aggregate?.provider_accepted_count ?? 0),
       provider_quota_units_used: providerQuotaUsed,
