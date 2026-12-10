@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Keep the platform event ledger aligned with the normalized provider
 -- lifecycle events emitted by the application. Unknown outcomes are retained
 -- for reconciliation and are not treated as automatic retries.
@@ -21,3 +23,5 @@ ALTER TABLE public.platform_communication_summary_events
 -- events after their retention windows; aggregate monthly summaries are retained.
 GRANT DELETE ON public.platform_communication_dispatch_queue TO app_runtime;
 GRANT DELETE ON public.platform_communication_summary_events TO app_runtime;
+
+COMMIT;
