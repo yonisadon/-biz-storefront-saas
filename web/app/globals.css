@@ -2552,3 +2552,48 @@ html[dir="rtl"] { direction: rtl; }
     margin-bottom: 1.1rem;
   }
 }
+
+
+/* Stable storefront cards: selection is a visual state only, never a size/position change. */
+.brand-root .storefront-card {
+  transform: none;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+.brand-root .storefront-card:hover,
+.brand-root[data-storefront-theme="creative"] .storefront-card:hover {
+  transform: none;
+}
+.brand-root .storefront-card[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--brand-primary) 58%, var(--brand-text) 12%);
+  background-color: color-mix(in srgb, var(--brand-primary) 3%, #fff);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 12%, transparent);
+  transform: none;
+}
+.brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="false"],
+.brand-root .storefront-items-list[data-layout="gallery"] > li[data-has-image="false"] {
+  grid-column: auto;
+  max-width: none;
+}
+.brand-root .storefront-items-list[data-layout="cards"] > li[data-has-image="false"] {
+  max-width: none;
+}
+.brand-root .storefront-items-list[data-layout="list"] > li[data-has-image="false"] {
+  max-width: none;
+}
+.brand-root .storefront-items-list[data-layout="carousel"] > li[data-has-image="false"] {
+  max-width: none;
+}
+.brand-root .storefront-items-list[data-layout="luxury_catalog"] > li[data-has-image="false"] {
+  max-width: none;
+}
+.brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="false"] > div:last-child,
+.brand-root .storefront-items-list[data-layout="gallery"] > li[data-has-image="false"] > div:last-child {
+  padding: .75rem;
+  gap: .5rem;
+}
+@media (max-width: 639px) {
+  .brand-root .storefront-items-list[data-layout="grid"],
+  .brand-root .storefront-items-list[data-layout="gallery"] { gap: .65rem; }
+  .brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="false"] > div:last-child,
+  .brand-root .storefront-items-list[data-layout="gallery"] > li[data-has-image="false"] > div:last-child { padding: .65rem; }
+}
