@@ -355,13 +355,6 @@ async function main() {
     let communicationOutboxFound = 0;
     let communicationOutboxDeleted = 0;
     for (const tenant of communicationTenants) {
-      const retainedQueueRows = await registry.query(
-        'SELECT communication_id FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1',
-        [tenant.tenant_id],
-      );
-      const retainedQueueIds = new Set(
-        retainedQueueRows.rows.map((row: { communication_id: string }) => row.communication_id),
-      );
       const db = await connectReadyWithRetry(databaseUrl(tenant.database_name), 'communication retention for ' + tenant.database_name);
       try {
         const schema = await db.query(
@@ -386,6 +379,7 @@ async function main() {
         let cursorId: string | null = null;
         let tenantFound = 0;
         let tenantDeleted = 0;
+        let tenantQueueReferences = 0;
         while (true) {
           const candidates = await db.query(
             `SELECT id, updated_at
@@ -408,9 +402,18 @@ async function main() {
           const last = candidates.rows[candidates.rows.length - 1] as { id: string; updated_at: Date };
           cursorUpdatedAt = new Date(last.updated_at);
           cursorId = last.id;
-          const eligibleIds = candidates.rows
-            .map((row: { id: string }) => row.id)
-            .filter((id: string) => !retainedQueueIds.has(id));
+          const candidateIds = candidates.rows.map((row: { id: string }) => row.id);
+          const retainedQueueRows = await registry.query(
+            `SELECT communication_id
+               FROM public.platform_communication_dispatch_queue
+              WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])`,
+            [tenant.tenant_id, candidateIds],
+          );
+          const retainedQueueIds = new Set(
+            retainedQueueRows.rows.map((row: { communication_id: string }) => row.communication_id),
+          );
+          tenantQueueReferences += retainedQueueIds.size;
+          const eligibleIds = candidateIds.filter((id: string) => !retainedQueueIds.has(id));
           if (apply && eligibleIds.length) {
             const deleted = await db.query(
               `DELETE FROM public.communication_outbox
@@ -428,8 +431,8 @@ async function main() {
         communicationOutboxDeleted += tenantDeleted;
         console.log(tenant.database_name + ': ' +
           (apply ? 'deleted ' : 'would delete ') + tenantDeleted +
-          ' expired communication Outbox row(s); ' + retainedQueueIds.size +
-          ' row(s) remain referenced by the central queue.');
+          ' expired communication Outbox row(s); ' + tenantQueueReferences +
+          ' candidate row(s) remain referenced by the central queue.');
       } catch (error) {
         await db.query('ROLLBACK').catch(() => {});
         throw new Error('Communication retention failed for ' + tenant.database_name + ': ' +
