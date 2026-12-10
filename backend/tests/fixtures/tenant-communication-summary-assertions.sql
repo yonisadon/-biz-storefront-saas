@@ -157,9 +157,9 @@ BEGIN
   -- by cleanup-expired-crm. Unknown provider outcomes must survive regardless
   -- of age; deleting message rows must not decrement the monthly read model.
   INSERT INTO public.communication_outbox
-    (tenant_id, channel, event_type, language, status, delivery_mode, quota_units)
+    (tenant_id, channel, event_type, language, status, provider_status, delivery_mode, quota_units)
   VALUES
-    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'unknown', 'provider', 1)
+    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'unknown', 'unknown', 'provider', 1)
   RETURNING id INTO v_unresolved_id;
 
   UPDATE public.communication_outbox
