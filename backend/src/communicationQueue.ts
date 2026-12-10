@@ -119,16 +119,14 @@ export async function relayTenantCommunicationOutbox(
           eventType: 'queue_pending',
         });
       }
-      {
-        await recordPlatformCommunicationSummaryEvent({
-          tenantId: businessId,
-          eventKey: 'dispatch:' + existing.id + ':simulation-quota:' + new Date(existing.updated_at).getTime(),
-          periodStart,
-          channel: message.channel,
-          eventType: 'simulation_quota_consumed',
-          units: message.quota_units,
-        });
-      }
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId: businessId,
+        eventKey: 'dispatch:' + existing.id + ':quota-allocated:' + new Date(existing.updated_at).getTime(),
+        periodStart,
+        channel: message.channel,
+        eventType: 'simulation_quota_consumed',
+        units: message.quota_units,
+      });
     },
     limit,
   ));
@@ -742,7 +740,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
     const result = await db.query(
       `WITH queue_state AS (
          SELECT *
-           FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[])
+           FROM unnest($1::uuid[], $2::text[], $3::text[])
              AS q(communication_id, queue_status, last_error_code)
        ), pending AS (
          SELECT o.id, o.channel, o.created_at, o.simulation_units_consumed,
@@ -1249,16 +1247,14 @@ export async function cancelCommunicationDispatchJobsBestEffort(
           eventType: 'cancelled',
         });
       }
-      {
-        await recordPlatformCommunicationSummaryEvent({
-          tenantId,
-          eventKey: 'communication:' + message.id + ':simulation-quota-released',
-          periodStart,
-          channel: message.channel,
-          eventType: 'simulation_quota_released',
-          units: Number(message.quota_units),
-        });
-      }
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId,
+        eventKey: 'communication:' + message.id + ':quota-released',
+        periodStart,
+        channel: message.channel,
+        eventType: 'simulation_quota_released',
+        units: Number(message.quota_units),
+      });
       if (Number(message.provider_quota_units_reserved_total) > 0) {
         await recordPlatformCommunicationSummaryEvent({
           tenantId,
