@@ -225,6 +225,11 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     const oldLedgerRows = await pool.query(
       `DELETE FROM public.platform_communication_summary_events
         WHERE tenant_id = $1 AND created_at <= now() - interval '90 days'
+          AND EXISTS (
+            SELECT 1 FROM public.platform_communication_relay_state sweep
+             WHERE sweep.id = 1 AND sweep.sweep_has_failures = false
+               AND sweep.last_full_sweep_at >= now() - interval '20 hours'
+          )
         RETURNING event_key`,
       [tenantA],
     );
