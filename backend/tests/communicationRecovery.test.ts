@@ -13,8 +13,6 @@ const token = 'test-communication-recovery-token-32-bytes';
 const config: CommunicationRunnerConfig = {
   apiUrl: 'https://btime-api.example',
   token,
-  registryDatabaseUrl: 'postgres://registry.example/registry',
-  databaseSsl: false,
   workerIntervalMs: 600_000,
   relayWakeupIntervalMs: 1_800_000,
   relaySweepIntervalMs: 72_000_000,
@@ -165,7 +163,6 @@ test('runner configures the independent worker, targeted relay and safety sweep 
     },
     sleep: async () => {},
     logger: { info: () => {}, warn: () => {}, error: () => {} },
-    hasDueWork: async () => true,
     setIntervalFn: ((callback: () => void, interval: number) => {
       scheduled.push({ callback, interval });
       return { interval } as unknown as NodeJS.Timeout;
@@ -200,7 +197,6 @@ test('scheduled safety sweep processes exactly one tenant batch per invocation',
     },
     sleep: async () => {},
     logger: { info: () => {}, warn: () => {}, error: () => {} },
-    hasDueWork: async () => true,
     setIntervalFn: ((callback: () => void, interval: number) => {
       scheduled.push({ callback, interval });
       return { interval } as unknown as NodeJS.Timeout;
@@ -236,7 +232,6 @@ test('runner config defaults to 10-minute Worker and 30-minute Relay and support
   const defaults = parseCommunicationRunnerConfig({
     COMMUNICATION_API_URL: 'https://btime-api.example/',
     COMMUNICATION_RECOVERY_TOKEN: token,
-    APP_DATABASE_URL: 'postgres://registry.example/registry',
   });
   assert.equal(defaults.apiUrl, 'https://btime-api.example');
   assert.equal(defaults.workerIntervalMs, 600_000);
@@ -245,7 +240,6 @@ test('runner config defaults to 10-minute Worker and 30-minute Relay and support
   const testIntervals = parseCommunicationRunnerConfig({
     COMMUNICATION_API_URL: 'https://btime-api.example',
     COMMUNICATION_RECOVERY_TOKEN: token,
-    APP_DATABASE_URL: 'postgres://registry.example/registry',
     COMMUNICATION_WORKER_INTERVAL_MS: '900000',
     COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS: '300000',
   });
@@ -265,7 +259,6 @@ test('runner coalesces overlapping triggers for the same task', async () => {
     fetcher: async () => pendingResponse,
     sleep: async () => {},
     logger: { info: () => {}, warn: () => {}, error: () => {} },
-    hasDueWork: async () => true,
     setIntervalFn: (() => ({}) as unknown as NodeJS.Timeout) as typeof setInterval,
     clearIntervalFn: (() => {}) as typeof clearInterval,
   });
