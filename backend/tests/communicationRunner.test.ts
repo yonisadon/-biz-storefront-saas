@@ -51,13 +51,18 @@ test('Runner does not wake the API when the central queue has no due work', asyn
   }
 });
 
-test('Runner fails closed and does not wake the API when Registry preflight is unavailable', async () => {
+test('Runner fails closed after bounded Registry retries and does not wake the API', async () => {
   let requests = 0;
+  let checks = 0;
+  const slept: number[] = [];
   const runner = startCommunicationRunner(config, {
     ...noTimers,
     logger,
-    hasDueWork: async () => { throw Object.assign(new Error('registry unavailable'), { code: 'ECONNREFUSED' }); },
-    sleep: async () => {},
+    hasDueWork: async () => {
+      checks++;
+      throw Object.assign(new Error('registry unavailable'), { code: 'ECONNREFUSED' });
+    },
+    sleep: async (ms) => { slept.push(ms); },
     fetcher: async () => {
       requests++;
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
@@ -67,6 +72,34 @@ test('Runner fails closed and does not wake the API when Registry preflight is u
   try {
     const result = await runner.trigger('worker');
     assert.equal(result?.skipped, true);
+    assert.equal(checks, 3);
+    assert.deepEqual(slept, [500, 1_500]);
+    assert.equal(requests, 0);
+  } finally {
+    runner.stop();
+  }
+});
+
+test('Runner does not retry a non-transient Registry schema/preflight error', async () => {
+  let checks = 0;
+  let requests = 0;
+  const runner = startCommunicationRunner(config, {
+    ...noTimers,
+    logger,
+    hasDueWork: async () => {
+      checks++;
+      throw new Error('Registry queue schema is not ready');
+    },
+    sleep: async () => { throw new Error('non-transient errors must not sleep'); },
+    fetcher: async () => {
+      requests++;
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+  });
+  try {
+    const result = await runner.trigger('worker');
+    assert.equal(result?.skipped, true);
+    assert.equal(checks, 1);
     assert.equal(requests, 0);
   } finally {
     runner.stop();
