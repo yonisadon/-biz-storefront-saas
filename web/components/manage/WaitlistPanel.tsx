@@ -93,6 +93,7 @@ export default function WaitlistPanel({ token }: { token: string }) {
         method: 'PATCH',
         body: JSON.stringify({ status, notify_customer: notifyByEntry[entry.id] !== false }),
       });
+      setNotifyByEntry((v) => ({ ...v, [entry.id]: true }));
       setMessage(t('statusUpdated'));
       await load();
     } catch {
@@ -114,6 +115,7 @@ export default function WaitlistPanel({ token }: { token: string }) {
       if (typeof result.customer_management_url === 'string' && result.customer_management_url) {
         setManagementLinks((current) => ({ ...current, [entry.id]: result.customer_management_url! }));
       }
+      setNotifyByEntry((v) => ({ ...v, [entry.id]: true }));
       setMessage(t('waitlistAppointmentCreated'));
       setScheduleTimes((current) => { const next = { ...current }; delete next[entry.id]; return next; });
       await load();
