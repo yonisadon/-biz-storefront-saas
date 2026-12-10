@@ -2,7 +2,7 @@
 
 .btime-marketing { --ink:#202b3d; --muted:#667386; --blue:#17365d; color:var(--ink); background:#fff; font-family:"Heebo",Arial,sans-serif; overflow:hidden; }
 .btime-marketing * { box-sizing:border-box; }
-.btime-marketing a:focus-visible,.btime-marketing button:focus-visible { outline:3px solid #d28a23; outline-offset:3px; }
+.btime-marketing a:focus-visible,.btime-marketing button:focus-visible { outline:3px solid #17365d; outline-offset:3px; }
 .bm-header { border-bottom:1px solid #f0f1f4; background:#fff; }
 .bm-header-inner { width:min(1080px,calc(100% - 40px)); min-height:66px; margin:auto; display:flex; align-items:center; justify-content:space-between; gap:24px; }
 .bm-brand { display:inline-flex; align-items:center; gap:8px; color:var(--ink); text-decoration:none; font:800 22px/1 "Rubik",sans-serif; }
@@ -183,8 +183,7 @@
   --ink: #14243a;
   --muted: #596b82;
 }
-.btime-marketing .bm-brand-mark,
-.btime-marketing .bm-button {
+.btime-marketing .bm-brand-mark {
   background: #17365d;
 }
 .btime-marketing .bm-button {
@@ -196,6 +195,8 @@
   color: #102947;
   border-color: #102947;
   background: rgb(23 54 93 / 5%);
+  transform: none;
+  box-shadow: none;
 }
 .btime-marketing .bm-nav a:hover,
 .btime-marketing .bm-login:hover,
