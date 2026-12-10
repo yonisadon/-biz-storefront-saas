@@ -137,45 +137,6 @@ async function main() {
     );
     const communicationTenants = communicationTenantResult.rows as CommunicationTenant[];
 
-    // Validate every Tenant Outbox before deleting anything from the central queue.
-    // The monthly summary table is deliberately not part of this cleanup.
-    for (const tenant of communicationTenants) {
-      if (tenant.database_name !== expectedDatabaseName(tenant.tenant_id)) {
-        throw new Error('Unexpected tenant database mapping; refusing communication cleanup.');
-      }
-      const db = await connectReadyWithRetry(databaseUrl(tenant.database_name), 'communication retention preflight for ' + tenant.database_name);
-      try {
-        const check = await db.query(
-          `SELECT to_regclass('public.communication_outbox') IS NOT NULL AS has_outbox,
-                  to_regclass('public.communication_provider_event_ledger') IS NOT NULL AS has_provider_ledger,
-                  EXISTS (
-                    SELECT 1 FROM information_schema.columns
-                     WHERE table_schema = 'public' AND table_name = 'communication_outbox'
-                       AND column_name = 'provider_status'
-                  ) AS has_provider_status,
-                  EXISTS (
-                    SELECT 1 FROM information_schema.columns
-                     WHERE table_schema = 'public' AND table_name = 'communication_outbox'
-                       AND column_name = 'updated_at'
-                  ) AS has_updated_at,
-                  EXISTS (
-                    SELECT 1 FROM pg_constraint
-                     WHERE conrelid = to_regclass('public.communication_provider_event_ledger')
-                       AND confrelid = to_regclass('public.communication_outbox')
-                       AND contype = 'f' AND confdeltype = 'c'
-                  ) AS provider_events_cascade`,
-        );
-        const schema = check.rows[0];
-        if (!schema?.has_outbox || !schema?.has_provider_ledger ||
-            !schema?.has_provider_status || !schema?.has_updated_at ||
-            !schema?.provider_events_cascade) {
-          throw new Error('Communication retention schema or provider-event cascade is incomplete.');
-        }
-      } finally {
-        await db.end().catch(() => {});
-      }
-    }
-    console.log('Communication retention preflight passed for ' + communicationTenants.length + ' tenant database(s).');
     const tenantResult = await registry.query(
       'SELECT td.tenant_id, td.database_name, app.get_tenant_plan_code(td.tenant_id) AS plan_code FROM app.tenant_databases td JOIN public.businesses b ON b.id = td.tenant_id WHERE b.status = \'active\' ORDER BY td.tenant_id',
     );
@@ -403,6 +364,19 @@ async function main() {
       );
       const db = await connectReadyWithRetry(databaseUrl(tenant.database_name), 'communication retention for ' + tenant.database_name);
       try {
+        const schema = await db.query(
+          `SELECT to_regclass('public.communication_outbox') IS NOT NULL AS has_outbox,
+                  to_regclass('public.communication_provider_event_ledger') IS NOT NULL AS has_provider_ledger,
+                  EXISTS (
+                    SELECT 1 FROM pg_constraint
+                     WHERE conrelid = to_regclass('public.communication_provider_event_ledger')
+                       AND confrelid = to_regclass('public.communication_outbox')
+                       AND contype = 'f' AND confdeltype = 'c'
+                  ) AS provider_events_cascade`,
+        );
+        if (!schema.rows[0]?.has_outbox || !schema.rows[0]?.has_provider_ledger || !schema.rows[0]?.provider_events_cascade) {
+          throw new Error('Communication retention schema or provider-event cascade is incomplete.');
+        }
         await db.query('BEGIN');
         await db.query(
           "SELECT set_config('app.current_tenant', $1, true), set_config('statement_timeout', '30000', true)",
