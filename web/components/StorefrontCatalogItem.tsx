@@ -35,7 +35,12 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
   const catalogAction = action.type === 'catalog' ? action : null;
   const canSelect = Boolean(catalogAction?.canOrder);
   const hasImage = Boolean(product.image || product.additional_images?.length);
-  const hasDescription = Boolean(product.description?.trim());
+  const descriptionText = product.description?.trim() ?? '';
+  const normalizedDescription = descriptionText.replace(/\\s+/g, ' ').toLocaleLowerCase();
+  const normalizedName = product.name.trim().replace(/\\s+/g, ' ').toLocaleLowerCase();
+  // Some legacy catalog entries repeat the item name in the description field.
+  // Do not show that as a second copy of the title.
+  const hasDescription = Boolean(descriptionText && normalizedDescription !== normalizedName);
   const hasDetails = product.details?.some((detail) => detail.label?.trim() || detail.value?.trim()) ?? false;
   const serviceLabel = `${t('serviceDuration')} · ${product.appointment_duration_minutes} ${t('minutes')}`;
   const price = product.price_agorot === null ? quoteLabel : ils(product.price_agorot, locale);
@@ -71,7 +76,7 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
           <summary className="storefront-item-accordion-summary cursor-pointer py-1 font-semibold text-primary">
             {t('generalDescription')}
           </summary>
-          <p dir="auto" className="mt-1 whitespace-pre-line text-sm leading-6 text-ink/75">{product.description}</p>
+          <p dir="auto" className="mt-1 whitespace-pre-line text-sm leading-6 text-ink/75">{descriptionText}</p>
         </details>
       )}
       {hasDetails && (
