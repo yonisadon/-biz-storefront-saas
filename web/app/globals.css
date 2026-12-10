@@ -2985,7 +2985,6 @@ html[dir="rtl"] { direction: rtl; }
 .brand-root .storefront-contact-zone {
   margin-left: calc(50% - 50vw) !important;
   margin-right: calc(50% - 50vw) !important;
-  margin-inline: 0 !important;
 }
 
 /* In the list layout an older 100%-wide heading rule must not overlap the price. */
