@@ -3020,3 +3020,21 @@ html[dir="rtl"] { direction: rtl; }
   line-height: 1 !important;
   box-sizing: border-box;
 }
+
+
+/* The legacy horizontal list mode has an intrinsic-width grid track on 320px screens. */
+@media (max-width: 360px) {
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="list"] {
+    width: 100% !important;
+    max-width: 100% !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    overflow: visible;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list[data-layout="list"] > li.storefront-card {
+    width: min(calc(100vw - 3rem), 18.75rem) !important;
+    max-width: min(calc(100vw - 3rem), 18.75rem) !important;
+    min-width: 0 !important;
+    justify-self: center !important;
+    margin-inline: auto !important;
+  }
+}
