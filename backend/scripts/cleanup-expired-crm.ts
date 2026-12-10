@@ -123,9 +123,16 @@ async function main() {
 
     const communicationSchema = await registry.query(
       `SELECT to_regclass('public.platform_communication_dispatch_queue') IS NOT NULL AS has_dispatch_queue,
-              to_regclass('public.platform_communication_summary_events') IS NOT NULL AS has_summary_events`,
+              to_regclass('public.platform_communication_summary_events') IS NOT NULL AS has_summary_events,
+              to_regclass('public.platform_communication_relay_state') IS NOT NULL AS has_relay_state,
+              has_table_privilege(current_user, to_regclass('public.platform_communication_dispatch_queue'), 'DELETE') AS can_delete_queue,
+              has_table_privilege(current_user, to_regclass('public.platform_communication_summary_events'), 'DELETE') AS can_delete_summary_events`,
     );
-    if (!communicationSchema.rows[0]?.has_dispatch_queue || !communicationSchema.rows[0]?.has_summary_events) {
+    if (!communicationSchema.rows[0]?.has_dispatch_queue ||
+        !communicationSchema.rows[0]?.has_summary_events ||
+        !communicationSchema.rows[0]?.has_relay_state ||
+        !communicationSchema.rows[0]?.can_delete_queue ||
+        !communicationSchema.rows[0]?.can_delete_summary_events) {
       throw new Error('Communication Registry retention schema is incomplete; refusing cleanup.');
     }
 
@@ -369,6 +376,7 @@ async function main() {
         const schema = await db.query(
           `SELECT to_regclass('public.communication_outbox') IS NOT NULL AS has_outbox,
                   to_regclass('public.communication_provider_event_ledger') IS NOT NULL AS has_provider_ledger,
+                  has_table_privilege(current_user, to_regclass('public.communication_outbox'), 'DELETE') AS can_delete_outbox,
                   EXISTS (
                     SELECT 1 FROM pg_constraint
                      WHERE conrelid = to_regclass('public.communication_provider_event_ledger')
@@ -376,7 +384,8 @@ async function main() {
                        AND contype = 'f' AND confdeltype = 'c'
                   ) AS provider_events_cascade`,
         );
-        if (!schema.rows[0]?.has_outbox || !schema.rows[0]?.has_provider_ledger || !schema.rows[0]?.provider_events_cascade) {
+        if (!schema.rows[0]?.has_outbox || !schema.rows[0]?.has_provider_ledger ||
+            !schema.rows[0]?.can_delete_outbox || !schema.rows[0]?.provider_events_cascade) {
           throw new Error('Communication retention schema or provider-event cascade is incomplete.');
         }
         await db.query('BEGIN');
