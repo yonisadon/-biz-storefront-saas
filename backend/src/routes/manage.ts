@@ -234,6 +234,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       return {
         entitled: access.entitled,
         available: access.available,
+        subscription_accessible: access.subscription_accessible,
         monthly_quota: access.available ? access.monthly_quota : 0,
         provider_accepted_count: Number(summary?.provider_accepted_count ?? 0),
         provider_quota_units_used: consumed,
