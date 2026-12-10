@@ -211,7 +211,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
             AND EXISTS (
               SELECT 1 FROM public.platform_communication_relay_state sweep
                WHERE sweep.id = 1 AND sweep.sweep_has_failures = false
-                 AND sweep.last_full_sweep_at >= now() - interval '48 hours'
+                 AND sweep.last_full_sweep_at >= now() - interval '20 hours'
             )
           )
         RETURNING communication_id`,
