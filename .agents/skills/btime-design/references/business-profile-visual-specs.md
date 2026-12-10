@@ -1,3 +1,6 @@
+> **Historical / superseded visual exploration — not an active design specification.**
+> BTime's current decision (2026-12-10) is one universal storefront composition for all business categories. Do not implement the category-specific page hierarchies, galleries, section ordering or palette recommendations below. This file is retained only as historical research; its transferable observations may inform shared components when relevant, but must never create category-specific storefront branches. Active direction: `.agents/skills/btime-design/SKILL.md` and `docs/BTIME_DESIGN_SYSTEM_SPEC.md`.
+
 # BTime Business Profile — Visual Design Specifications
 
 Status: design direction for implementation; visual acceptance still required.
