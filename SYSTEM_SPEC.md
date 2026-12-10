@@ -3202,3 +3202,35 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - Supersession, business blocking, and terminal worker failure release any live simulation, provider-quota, and supplier-unit reservations. Provider `unknown` is intentionally excluded from generic failure reconciliation: its reservation remains held and it is not automatically retried until a later provider response resolves the outcome. The original provider reservation totals remain for audit; central summary release events are idempotent and scoped to each reservation/response cycle.
 - Admin quota reduction validates against BTime quota reserved/consumed counters, not supplier billing units. Provider supplier units are kept separate.
 - Outbox/queue/event-ledger retention windows remain unapproved and no automatic communication-row deletion is enabled.
+
+## 2026-12-10 — עדכון מצב עדכני: Communication Runner, תזמון והודעות לפי בחירת העסק
+
+סעיף זה גובר על תיאורי תכנון מוקדמים יותר במסמך כאשר הם סותרים את המצב העדכני שלהלן.
+
+### מצב Runner ב-Railway
+- שירות Railway הקיים `crm-retention-cleanup` מוגדר כ-live, עם Start Command `npm run start:crm-communication-runner`, מדיניות Restart מסוג `ALWAYS`, מקור `yonisadon/-biz-storefront-saas` מענף `main`, וה-Deployment האחרון שנבדק הסתיים ב-`SUCCESS`.
+- שמות משתני Runner קיימים בשירות: `COMMUNICATION_API_URL`, `COMMUNICATION_RECOVERY_TOKEN`, `COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS`, `COMMUNICATION_WORKER_INTERVAL_MS`. ערכי המשתנים עצמם לא היו גלויים דרך החיבור, ולכן אין להעתיק או לנחש אותם.
+- לוגי Runtime מ-10.12.2026 מראים קריאות Worker בהפרשים של כשתי דקות וקריאות `relay-wakeups` בהפרשים של כ-30 דקות. הקריאות ל-API חזרו בהצלחה, אך בסבבים שנצפו לא נמצאה עבודה לעיבוד (`claimed: 0`).
+- קוד ה-Runner בענף העבודה מגדיר ברירת מחדל Worker של 2 דקות, Wakeups של 30 דקות ו-Safety Sweep של 20 שעות. ברירת המחדל תוקנה כדי להתאים להסכמה ולתיעוד.
+- אותו תהליך משולב ממשיך להפעיל את ניקוי ה-CRM הקיים בשעות 22:00 ו-23:00 UTC, כאשר ה-local-hour guard בסקריפט בוחר את הריצה הנכונה לפי אזור הזמן. אין להקים שירות נוסף.
+- לא בוצעה במסגרת עדכון זה פריסה ל-Railway, שינוי משתני Production או שינוי הגדרות שירות.
+
+### בחירה נקודתית של העסק בהודעות
+- בענף העבודה נוסף שדה `notify_customer` ותיבת סימון "שלח הודעה ללקוח", מסומנת כברירת מחדל, בקביעה ידנית, בפעולות עדכון/ביטול/מחיקת תור, בדחיית בקשת המתנה ובשיבוץ מרשימת המתנה.
+- הסרת הסימון מדלגת רק על יצירת הודעת Outbox של אותה פעולה. שמירת התור, שינוי הסטטוס, ביטול/מחיקה, שיבוץ, קישור הניהול ופעולות CRM ממשיכים לפי הכללים הרגילים.
+- הבחירה אינה משנה העדפות תקשורת קבועות, הרשאת ערוץ, מכסה או הגדרות עסק. קריאות API ישנות שלא שולחות את השדה ממשיכות בהתנהגות ברירת המחדל הקודמת (שליחת הודעה אם יתר תנאי הזכאות מתקיימים).
+- נוספו בדיקות אינטגרציה ליצירה, עדכון, ביטול, מחיקה, דחייה ושיבוץ עם `notify_customer=false`; יש להמתין לתוצאות CI של ה-commit העדכני לפני סימון הבדיקות כעוברות.
+
+### ממצאי בדיקת מיגרציות
+- נמצא שמיגרציית Registry `020_platform_communication_summary_provider_unknown_events.sql` הייתה קיימת ב-repository וב-workflow של בדיקת המיגרציות, אך הושמטה מרשימת המיגרציות ב-`backend/scripts/migrate-platform-registry.ts`.
+- בענף העבודה הרשימה תוקנה כך שמיגרציה 020 תופעל אחרי 019. מיגרציה זו מרחיבה את CHECK של יומן אירועי הסיכום למצבי `provider_unknown` ו-`provider_unknown_resolved`, ומעניקה הרשאות DELETE הנדרשות לניקוי המרכזי.
+- התיקון נמצא בענף העבודה בלבד עד merge/deploy מורשים. אין להסיק מכך שמיגרציה 020 כבר הורצה ב-Production.
+
+### מה עדיין לא אומת או לא קיים
+- בדיקת Wake-from-sleep מלאה עם הודעה אמיתית שממתינה ב-Outbox, כאשר Tenant DB/API רדומים, עדיין לא בוצעה. הלוגים מאמתים את פעולת ה-Runner ואת תגובת ה-API ללא הודעות לעיבוד, לא את כל מסלול ההתעוררות.
+- Full isolated Dry Run של ניקוי התקשורת מול Registry ו-Tenant DB מבודדים עדיין לא הושלם. אין ליצור נתוני בדיקה ב-Production.
+- אין ספק SMS חיצוני מחובר: מצב השליחה הוא Simulation בלבד, ללא בקשת רשת לספק וללא אישור מסירה אמיתי. WhatsApp אינו ערוץ תפעולי פעיל; קיימים רק חלקי מודל/מכסות ותוכן.
+- תבניות עדכון/ביטול אינן כוללות כרגע קישור ניהול חדש. קישור שנוצר באישור נשאר פעיל אחרי עדכון וממשיך להציג את פרטי התור המעודכנים; ביטול/מחיקה מבטלים אותו. יש לאשר אם רוצים לצרף קישור גם להודעות עדכון/ביטול.
+- דחיית בקשת המתנה אינה כוללת קישור לניהול עצמי של בקשת ההמתנה, משום שאין עדיין מנגנון Token/מסך לניהול בקשה שנדחתה. יש לאשר אם נדרש מוצרית.
+- תבנית תזכורת קיימת, אך Producer לתזכורות אינו פעיל.
+- אין לבצע merge, פריסה, מיגרציית Production או חיבור ספק עד לסיום בדיקות הענף ואישור מפורש.
