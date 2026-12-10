@@ -111,7 +111,8 @@ jobs:
             backend/migrations/tenant-041-communication-monthly-summary-triggers.sql \
             backend/migrations/tenant-042-provider-quota-accounting.sql \
             backend/migrations/tenant-043-provider-reservation-audit.sql \
-            backend/migrations/tenant-045-communication-outbox-access-paths.sql; do
+            backend/migrations/tenant-045-communication-outbox-access-paths.sql \
+            backend/migrations/tenant-046-communication-retention-access-paths.sql; do
             psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Verify tenant summary triggers and provider-ledger cleanup
