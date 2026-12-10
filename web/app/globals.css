@@ -2696,3 +2696,16 @@ html[dir="rtl"] { direction: rtl; }
     padding: .75rem 0 !important;
   }
 }
+
+/* Item actions follow the same quiet, unboxed storefront language. */
+.brand-root .storefront-universal-content .storefront-card-action {
+  border: 0 !important;
+  border-radius: 999px;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.brand-root .storefront-universal-content .storefront-card-action:hover {
+  border: 0 !important;
+  background: color-mix(in srgb, var(--brand-primary) 6%, transparent) !important;
+  box-shadow: none !important;
+}
