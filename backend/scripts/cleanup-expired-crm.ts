@@ -465,6 +465,12 @@ async function main() {
             (error instanceof Error ? error.message : String(error)));
         }
         await db.query('COMMIT');
+        if (apply) {
+          communicationRetention.centralQueueDeleted = await deleteCommunicationQueueRowsAfterTenantCommit(
+            registry, tenant.tenant_id, communicationRetention.centralQueueIdsToDelete,
+          );
+          centralQueueDeleted += communicationRetention.centralQueueDeleted;
+        }
 
         const foundLeads = Number(leadCount.rows[0]?.n ?? 0);
         const foundAppointments = Number(appointmentCount.rows[0]?.n ?? 0);
