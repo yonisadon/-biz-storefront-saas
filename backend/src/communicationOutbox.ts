@@ -161,67 +161,6 @@ export async function writeSimulationCommunication(
   return true;
 }
 
-export async function reserveCommunicationProviderQuota(
-  db: DbClient,
-  communicationId: string,
-  monthlyQuota: number,
-  providerUnitsToReserve?: number,
-): Promise<boolean> {
-  const message = (await db.query(
-    `SELECT tenant_id, channel, quota_units, created_at
-       FROM public.communication_outbox
-      WHERE id = $1 AND delivery_mode = 'provider'
-        AND status = 'pending_dispatch'
-        AND provider_quota_units_reserved = 0
-        AND provider_quota_units_consumed = 0
-      FOR UPDATE`,
-    [communicationId],
-  )).rows[0] as { tenant_id: string; channel: CommunicationChannel; quota_units: number; created_at: Date } | undefined;
-  if (!message) return false;
-
-  const quotaUnits = Math.max(1, Number(message.quota_units) || 1);
-  const providerUnits = providerUnitsToReserve ?? quotaUnits;
-  if (!Number.isInteger(providerUnits) || providerUnits < 0) {
-    throw new Error('communication_provider_reservation_invalid');
-  }
-
-  const reserved = await db.query(
-    `INSERT INTO public.communication_quota_counters
-       (tenant_id, channel, period_start, provider_quota_units_reserved, provider_units_reserved)
-     SELECT app.current_tenant_id(), $1,
-            date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date,
-            $3, $4
-      WHERE $5 >= $3
-     ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
-       SET provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
-           provider_units_reserved = communication_quota_counters.provider_units_reserved + EXCLUDED.provider_units_reserved,
-           updated_at = now()
-     WHERE communication_quota_counters.simulation_units_used
-         + communication_quota_counters.provider_quota_units_reserved
-         + communication_quota_counters.provider_quota_units_used
-         + EXCLUDED.provider_quota_units_reserved <= $5::integer
-     RETURNING provider_quota_units_reserved`,
-    [message.channel, message.created_at, quotaUnits, providerUnits, Math.max(0, monthlyQuota)],
-  );
-  if (!reserved.rowCount) return false;
-
-  const updated = await db.query(
-    `UPDATE public.communication_outbox
-        SET provider_quota_units_reserved = $2,
-            provider_quota_units_reserved_total = $2,
-            provider_units_reserved = $3,
-            provider_units_reserved_total = $3,
-            updated_at = now()
-      WHERE id = $1 AND status = 'pending_dispatch'
-        AND delivery_mode = 'provider'
-        AND provider_quota_units_reserved = 0
-      RETURNING id`,
-    [communicationId, quotaUnits, providerUnits],
-  );
-  if (!updated.rowCount) throw new Error('communication_provider_reservation_outbox_update_failed');
-  return true;
-}
-
 export async function reopenFailedSimulationCommunication(
   tenantId: string,
   communicationId: string,
@@ -281,74 +220,28 @@ export async function reopenFailedSimulationCommunication(
 export type CommunicationProviderStatus =
   | 'submitted' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'unknown';
 
+/** Release the single BTime allocation only after a newer definitive provider failure. */
+export function calculateBTimeQuotaRelease(input: {
+  currentProviderStatus: CommunicationProviderStatus | null;
+  acceptedAt: Date | null;
+  incomingProviderStatus: CommunicationProviderStatus;
+  responseIsNewer: boolean;
+  allocatedUnits: number;
+}): number {
+  const wasAccepted = Boolean(input.acceptedAt) ||
+    ['accepted', 'sent', 'delivered'].includes(input.currentProviderStatus ?? '');
+  const definitiveFailure = input.incomingProviderStatus === 'failed' ||
+    input.incomingProviderStatus === 'rejected';
+  if (!input.responseIsNewer || wasAccepted || !definitiveFailure) return 0;
+  return Math.max(0, Number(input.allocatedUnits) || 0);
+}
+
 /**
  * Provider "sent" means the provider reports forwarding the message, not that
  * BTime itself sent it. Keep that value in provider_status and normalize the
  * Outbox lifecycle to provider_accepted. The legacy Outbox "sent" value is
  * read only by compatibility/reconciliation paths.
  */
-export function mapProviderStatusToOutboxStatus(input: {
-  providerStatus: CommunicationProviderStatus;
-  wasAccepted: boolean;
-  responseIsNewer: boolean;
-  currentStatus: string;
-}): string {
-  if (!input.responseIsNewer) return input.currentStatus;
-  if (input.providerStatus === 'delivered') return 'delivered';
-  if (['accepted', 'sent'].includes(input.providerStatus)) return 'provider_accepted';
-  if (input.providerStatus === 'failed' || input.providerStatus === 'rejected') return 'failed';
-  if (input.providerStatus === 'unknown') return input.wasAccepted ? input.currentStatus : 'unknown';
-  return input.wasAccepted ? input.currentStatus : 'processing';
-}
-
-export async function reserveCommunicationProviderQuotaForDispatch(input: {
-  tenantId: string;
-  communicationId: string;
-  monthlyQuota: number;
-  providerUnitsToReserve?: number;
-}): Promise<boolean> {
-  const { withTenant } = await import('./db');
-  const reservation = await withTenant(input.tenantId, async (db) => {
-    const saved = await reserveCommunicationProviderQuota(
-      db, input.communicationId, input.monthlyQuota, input.providerUnitsToReserve,
-    );
-    const row = (await db.query(
-      `SELECT channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
-              provider_quota_units_reserved, provider_units_reserved, provider_units_reserved_total, updated_at
-         FROM public.communication_outbox WHERE id = $1`,
-      [input.communicationId],
-    )).rows[0] as {
-      channel: CommunicationChannel; period_start: Date;
-      provider_quota_units_reserved: number; provider_units_reserved: number; provider_units_reserved_total: number; updated_at: Date;
-    } | undefined;
-    if (!row) return null;
-    if (!saved && Number(row.provider_quota_units_reserved) <= 0) return null;
-    return row;
-  });
-  if (!reservation) return false;
-
-  const { recordPlatformCommunicationSummaryEvent } = await import('./communicationQueue');
-  await recordPlatformCommunicationSummaryEvent({
-    tenantId: input.tenantId,
-    eventKey: 'communication:' + input.communicationId + ':provider_quota_reserved:' + new Date(reservation.updated_at).getTime(),
-    periodStart: new Date(reservation.period_start).toISOString().slice(0, 10),
-    channel: reservation.channel,
-    eventType: 'quota_reserved',
-    units: Number(reservation.provider_quota_units_reserved),
-  });
-  if (Number(reservation.provider_units_reserved) > 0) {
-    await recordPlatformCommunicationSummaryEvent({
-      tenantId: input.tenantId,
-      eventKey: 'communication:' + input.communicationId + ':supplier_units_reserved:' + new Date(reservation.updated_at).getTime(),
-      periodStart: new Date(reservation.period_start).toISOString().slice(0, 10),
-      channel: reservation.channel,
-      eventType: 'provider_reserved',
-      units: Number(reservation.provider_units_reserved_total),
-    });
-  }
-  return true;
-}
-
 export async function recordCommunicationProviderResponse(input: {
   tenantId: string;
   communicationId: string;
@@ -454,7 +347,6 @@ export async function recordCommunicationProviderResponse(input: {
       const acceptedStatuses = new Set<CommunicationProviderStatus>(['accepted', 'sent', 'delivered']);
       const wasAccepted = Boolean(row.accepted_at) ||
         acceptedStatuses.has(row.provider_status ?? 'submitted');
-      const wasUnknown = row.provider_status === 'unknown';
       const isAccepted = acceptedStatuses.has(providerStatus);
       const isDelivered = providerStatus === 'delivered';
       const isProviderFailure = providerStatus === 'failed' || providerStatus === 'rejected';
@@ -467,9 +359,13 @@ export async function recordCommunicationProviderResponse(input: {
       providerReservedRelease = releaseReservation ? reservedProvider : 0;
       // The BTime allocation is taken when the Outbox row is created. It is
       // retained on acceptance and released only on a definitive provider failure.
-      btimeQuotaRelease = responseIsNewer && !wasAccepted && isProviderFailure
-        ? Math.max(0, Number(row.simulation_units_consumed) || 0)
-        : 0;
+      btimeQuotaRelease = calculateBTimeQuotaRelease({
+        currentProviderStatus: row.provider_status,
+        acceptedAt: row.accepted_at,
+        incomingProviderStatus: providerStatus,
+        responseIsNewer,
+        allocatedUnits: Number(row.simulation_units_consumed) || 0,
+      });
 
       if (btimeQuotaRelease > 0 || quotaConsumedDelta > 0 || quotaReservedRelease > 0 ||
           providerReservedRelease > 0 || eventBilledUnits > 0) {
