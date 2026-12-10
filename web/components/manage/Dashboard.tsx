@@ -163,7 +163,7 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
   }
 
   function customerSiteUrl() {
-    return `${publicBaseUrl.replace(/\\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`;
+    return `${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`;
   }
 
   async function copyCustomerLink() {
