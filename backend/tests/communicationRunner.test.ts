@@ -7,7 +7,7 @@ const config: CommunicationRunnerConfig = {
   token: 't'.repeat(40),
   registryDatabaseUrl: 'postgres://registry.example/registry',
   databaseSsl: false,
-  workerIntervalMs: 600_000,
+  workerIntervalMs: 120_000,
   relayWakeupIntervalMs: 1_800_000,
   relaySweepIntervalMs: 72_000_000,
   requestTimeoutMs: 5_000,
