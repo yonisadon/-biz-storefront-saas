@@ -3108,3 +3108,29 @@ html[dir="rtl"] { direction: rtl; }
 .brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] > li.storefront-card > div:last-child > div:last-child {
   margin-top: 0 !important;
 }
+
+/* Shared storefront opening: business identity first, gallery in its own section below.
+   Keep the same vertical hierarchy on mobile and desktop for every tenant/theme. */
+.brand-root .storefront-universal-hero {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: clamp(1rem, 2.5vw, 1.75rem) !important;
+}
+.brand-root .storefront-universal-hero-copy,
+.brand-root .storefront-universal-hero-media {
+  order: initial !important;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  grid-column: auto !important;
+}
+.brand-root .storefront-universal-hero-copy {
+  order: 0 !important;
+}
+.brand-root .storefront-universal-hero-media {
+  order: 1 !important;
+}
+.brand-root .storefront-universal-hero[data-has-gallery="false"] {
+  gap: 0 !important;
+}
