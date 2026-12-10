@@ -131,31 +131,20 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
       className={`storefront-card flex flex-col overflow-hidden rounded-2xl border bg-white ${canSelect ? 'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary' : ''} ${focusableTarget ? 'scroll-mt-24 target:ring-4 target:ring-primary/40' : ''}`}
     >
       {hasImage && <StorefrontItemImage product={product} />}
-      <div className={`flex min-w-0 flex-col ${hasImage ? 'gap-2 p-3 sm:p-4' : 'gap-2 p-3 sm:p-3.5'}`}>
-        {hasImage ? (
-          <>
-            <div className="storefront-card-heading min-w-0 text-[.96rem] leading-6">
-              <h3 dir="auto" className="inline break-words font-semibold [writing-mode:horizontal-tb]">{product.name}</h3>
-              {product.kind === 'service' && <span dir="auto" className="storefront-card-service-duration text-xs text-ink/60">{serviceLabel}</span>}
-              <span dir="auto" className="storefront-card-price ms-2 inline-block whitespace-nowrap text-[.94rem] font-extrabold">{price}</span>
-            </div>
-            <div className="flex min-h-11 min-w-0 items-center justify-end gap-2">
-              <div className="flex min-h-11 min-w-0 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
-            </div>
-          </>
-        ) : (
-          <>
-          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-1">
-            <div className="flex min-w-0 max-w-full flex-[1_1_9rem] flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-              <h3 dir="auto" className="min-w-0 max-w-full flex-[0_1_auto] break-words [writing-mode:horizontal-tb] text-[.94rem] font-semibold leading-5">{product.name}</h3>
-              <span dir="auto" className="storefront-card-price shrink-0 text-sm font-extrabold">{price}</span>
-              {product.kind === 'service' && <span className="hidden min-w-0 shrink rounded-full bg-secondary/30 px-1.5 py-0.5 text-[.68rem] sm:inline">{serviceLabel}</span>}
-            </div>
-            <div className="ms-auto flex min-h-11 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
+      <div className={`flex min-w-0 flex-col ${hasImage ? 'gap-3 p-4' : 'gap-2 p-3 sm:p-3.5'}`}>
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          <h3 dir="auto" className="min-w-0 flex-1 break-words [writing-mode:horizontal-tb] font-semibold">{product.name}</h3>
+          {product.kind === 'service' && (
+            <span dir="auto" className="storefront-card-service-duration shrink-0 rounded-full bg-secondary/30 px-2 py-0.5 text-xs">{serviceLabel}</span>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <span dir="auto" className="storefront-card-price text-lg font-extrabold">{price}</span>
+          <div className="flex min-h-11 min-w-0 shrink-0 items-center gap-1">
+            {selectionControl}
+            {whatsappControl}
           </div>
-          {product.kind === 'service' && <span dir="auto" className="text-[.7rem] leading-4 text-ink/55 sm:hidden">{serviceLabel}</span>}
-          </>
-        )}
+        </div>
         {(hasDescription || hasDetails) && <div className="flex min-w-0 flex-col gap-0.5">{detailAccordions}</div>}
       </div>
     </li>
