@@ -2340,3 +2340,128 @@ html[dir="rtl"] { direction: rtl; }
   .brand-root [data-appointment-save="true"]:hover,
   .brand-root [data-appointment-card="true"] a[href^="/biz/"]:hover { transform: none; }
 }
+
+
+/* BTime storefront refinement — clearer vertical reading order and calmer selection feedback. */
+.brand-root .storefront-universal-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: clamp(1.25rem, 3vw, 2.5rem);
+  width: 100%;
+  max-width: none;
+  margin: 0 0 clamp(2.75rem, 6vw, 4.75rem);
+}
+.brand-root .storefront-universal-hero-copy {
+  width: 100%;
+  max-width: 64rem;
+  margin-inline: auto;
+}
+.brand-root .storefront-universal-hero-media {
+  width: 100%;
+  max-width: 70rem;
+  margin-inline: auto;
+}
+.brand-root .storefront-universal-hero-media .storefront-gallery-wrap {
+  width: 100%;
+  max-width: 100%;
+  margin-inline: auto;
+}
+.brand-root .storefront-universal-content {
+  gap: clamp(1.5rem, 3.5vw, 2.75rem);
+}
+.brand-root .storefront-card {
+  border-color: color-mix(in srgb, var(--brand-text) 12%, transparent);
+  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+.brand-root .storefront-card:hover {
+  transform: none;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 7%);
+}
+.brand-root .storefront-card[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--brand-primary) 72%, transparent);
+  background: color-mix(in srgb, var(--brand-primary) 4%, var(--brand-background));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 28%, transparent), 0 5px 18px rgb(15 23 42 / 5%);
+}
+.brand-root .storefront-card:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--brand-primary) 62%, transparent);
+  outline-offset: 3px;
+}
+.brand-root .storefront-card-price {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.025em;
+}
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-hero {
+    gap: 1.1rem;
+    margin-bottom: 2.5rem;
+  }
+  .brand-root .storefront-universal-hero-copy,
+  .brand-root .storefront-universal-hero-media {
+    max-width: 100%;
+  }
+  .brand-root .storefront-universal-content {
+    gap: 1.5rem;
+  }
+  .brand-root .storefront-card:hover {
+    box-shadow: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-root .storefront-card {
+    transition: none;
+  }
+}
+
+/* Booking dialog: a quiet two-step cue makes the existing flow easier to scan. */
+.brand-root .customer-booking-progress ol { list-style: none; margin: 0; padding: 0; }
+.brand-root .customer-booking-progress li {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: .55rem;
+  border: 1px solid color-mix(in srgb, var(--brand-text) 12%, transparent);
+  border-radius: .85rem;
+  padding: .65rem .7rem;
+  color: color-mix(in srgb, var(--brand-text) 62%, transparent);
+  font-size: .78rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.brand-root .customer-booking-progress li[data-current="true"] {
+  border-color: color-mix(in srgb, var(--brand-primary) 48%, transparent);
+  background: color-mix(in srgb, var(--brand-primary) 7%, var(--brand-background));
+  color: var(--brand-text);
+}
+.brand-root .customer-booking-progress li[data-complete="true"] {
+  border-color: color-mix(in srgb, var(--brand-primary) 25%, transparent);
+  color: var(--brand-text);
+}
+.brand-root .customer-booking-progress-number {
+  display: inline-flex;
+  width: 1.65rem;
+  height: 1.65rem;
+  flex: 0 0 1.65rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand-text) 8%, transparent);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+.brand-root .customer-booking-progress li[data-current="true"] .customer-booking-progress-number,
+.brand-root .customer-booking-progress li[data-complete="true"] .customer-booking-progress-number {
+  background: var(--brand-primary);
+  color: white;
+}
+.brand-root .customer-order-dialog {
+  border: 1px solid color-mix(in srgb, var(--brand-text) 10%, transparent);
+  box-shadow: 0 24px 80px rgb(15 23 42 / 22%);
+}
+.brand-root .customer-order-dialog::backdrop {
+  background: rgb(15 23 42 / 48%);
+  backdrop-filter: blur(3px);
+}
+@media (max-width: 380px) {
+  .brand-root .customer-booking-progress li { gap: .4rem; padding: .55rem .45rem; font-size: .7rem; }
+}
