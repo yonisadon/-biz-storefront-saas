@@ -29,6 +29,7 @@ const migrations = [
   'migrations/017_platform_waitlist_rejection_dispatch.sql',
   'migrations/018_platform_communication_relay_wakeups.sql',
   'migrations/019_platform_communication_monthly_summaries.sql',
+  'migrations/020_platform_communication_summary_provider_unknown_events.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
