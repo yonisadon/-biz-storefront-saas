@@ -296,10 +296,15 @@ async function main() {
     const centralQueueFound = await registry.query(
       'SELECT count(*)::int AS n FROM public.platform_communication_dispatch_queue WHERE ' + centralQueueRetentionWhere,
     );
+    const summaryEventRetentionWhere = `created_at <= now() - interval '90 days'
+      AND EXISTS (
+        SELECT 1 FROM public.platform_communication_relay_state sweep
+         WHERE sweep.id = 1
+           AND sweep.sweep_has_failures = false
+           AND sweep.last_full_sweep_at >= now() - interval '20 hours'
+      )`;
     const summaryEventsFound = await registry.query(
-      `SELECT count(*)::int AS n
-         FROM public.platform_communication_summary_events
-        WHERE created_at <= now() - interval '90 days'`,
+      'SELECT count(*)::int AS n FROM public.platform_communication_summary_events WHERE ' + summaryEventRetentionWhere,
     );
     let centralQueueDeleted = 0;
     let summaryEventsDeleted = 0;
@@ -309,9 +314,7 @@ async function main() {
       );
       centralQueueDeleted = deletedQueue.rowCount ?? 0;
       const deletedEvents = await registry.query(
-        `DELETE FROM public.platform_communication_summary_events
-          WHERE created_at <= now() - interval '90 days'
-          RETURNING event_key`,
+        'DELETE FROM public.platform_communication_summary_events WHERE ' + summaryEventRetentionWhere + ' RETURNING event_key',
       );
       summaryEventsDeleted = deletedEvents.rowCount ?? 0;
     }
