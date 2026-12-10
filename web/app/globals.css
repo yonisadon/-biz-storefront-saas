@@ -2862,16 +2862,16 @@ html[dir="rtl"] { direction: rtl; }
   .brand-root .storefront-universal-content .storefront-items-list[data-layout="grid"] > li.storefront-card,
   .brand-root .storefront-universal-content .storefront-items-list[data-layout="list"] > li.storefront-card,
   .brand-root .storefront-universal-content .storefront-items-list[data-layout="luxury_catalog"] > li.storefront-card {
-    width: min(100%, 22.5rem) !important;
-    max-width: 22.5rem !important;
+    width: min(calc(100% - 1rem), 18.75rem) !important;
+    max-width: 18.75rem !important;
     min-width: 0 !important;
     justify-self: center !important;
     margin-inline: auto !important;
   }
   .brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] > li.storefront-card {
-    flex: 0 0 min(88%, 22.5rem) !important;
-    width: min(88%, 22.5rem) !important;
-    max-width: 22.5rem !important;
+    flex: 0 0 min(calc(100% - 1rem), 18.75rem) !important;
+    width: min(calc(100% - 1rem), 18.75rem) !important;
+    max-width: 18.75rem !important;
     min-width: 0 !important;
   }
   .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card > div:last-child {
