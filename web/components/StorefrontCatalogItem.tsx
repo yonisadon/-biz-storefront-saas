@@ -36,12 +36,15 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
   const canSelect = Boolean(catalogAction?.canOrder);
   const hasImage = Boolean(product.image || product.additional_images?.length);
   const descriptionText = product.description?.trim() ?? '';
-  const normalizedDescription = descriptionText.replace(/\\s+/g, ' ').toLocaleLowerCase();
-  const normalizedName = product.name.trim().replace(/\\s+/g, ' ').toLocaleLowerCase();
+  const normalizedDescription = descriptionText.replace(/\s+/g, ' ').toLocaleLowerCase();
+  const normalizedName = product.name.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
   // Some legacy catalog entries repeat the item name in the description field.
   // Do not show that as a second copy of the title.
   const hasDescription = Boolean(descriptionText && normalizedDescription !== normalizedName);
-  const hasDetails = product.details?.some((detail) => detail.label?.trim() || detail.value?.trim()) ?? false;
+  const visibleDetails = Array.isArray(product.details)
+    ? product.details.filter((detail) => detail.label?.trim() || detail.value?.trim())
+    : [];
+  const hasDetails = visibleDetails.length > 0;
   const serviceLabel = `${t('serviceDuration')} · ${product.appointment_duration_minutes} ${t('minutes')}`;
   const price = product.price_agorot === null ? quoteLabel : ils(product.price_agorot, locale);
 
@@ -84,7 +87,7 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
         {t('moreDetails')}
       </summary>
       <dl className="mt-1">
-        {product.details.filter((detail) => detail.label?.trim() || detail.value?.trim()).map((detail, index) => (
+        {visibleDetails.map((detail, index) => (
           <div key={index} className="flex min-w-0 items-start gap-2 py-1.5">
             <dt dir="auto" className="w-2/5 shrink-0 break-words text-ink/60">{detail.label}</dt>
             <dd dir="auto" className="min-w-0 flex-1 break-words font-medium">{detail.value}</dd>
@@ -131,10 +134,10 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
       <div className={`flex min-w-0 flex-col ${hasImage ? 'gap-2 p-3 sm:p-4' : 'gap-2 p-3 sm:p-3.5'}`}>
         {hasImage ? (
           <>
-            <div className="flex min-w-0 items-center gap-2">
-              <h3 dir="auto" className="min-w-0 flex-[0_1_auto] break-words [writing-mode:horizontal-tb] text-[.98rem] font-semibold leading-6">{product.name}</h3>
-              <span dir="auto" className="storefront-card-price ms-1 shrink-0 text-base font-extrabold">{price}</span>
-              {product.kind === 'service' && <span className="min-w-0 shrink rounded-full bg-secondary/30 px-2 py-0.5 text-xs">{serviceLabel}</span>}
+            <div className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1.5 gap-y-1">
+              <h3 dir="auto" className="min-w-0 max-w-full flex-[0_1_auto] break-words [writing-mode:horizontal-tb] text-[.96rem] font-semibold leading-6">{product.name}</h3>
+              <span dir="auto" className="storefront-card-price shrink-0 text-[.94rem] font-extrabold">{price}</span>
+              {product.kind === 'service' && <span className="min-w-0 max-w-full shrink rounded-full bg-secondary/30 px-2 py-0.5 text-xs">{serviceLabel}</span>}
             </div>
             <div className="flex min-h-11 min-w-0 items-center justify-end gap-2">
               <div className="flex min-h-11 min-w-0 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
@@ -142,10 +145,12 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
           </>
         ) : (
           <>
-          <div className="flex min-h-11 min-w-0 items-center gap-1.5">
-            <h3 dir="auto" className="min-w-0 flex-[0_1_auto] break-words [writing-mode:horizontal-tb] text-[.95rem] font-semibold leading-5">{product.name}</h3>
-            <span dir="auto" className="storefront-card-price ms-1 shrink-0 text-sm font-extrabold">{price}</span>
-            {product.kind === 'service' && <span className="hidden min-w-0 shrink rounded-full bg-secondary/30 px-1.5 py-0.5 text-[.68rem] sm:inline">{serviceLabel}</span>}
+          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-1">
+            <div className="flex min-w-0 max-w-full flex-[1_1_9rem] flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <h3 dir="auto" className="min-w-0 max-w-full flex-[0_1_auto] break-words [writing-mode:horizontal-tb] text-[.94rem] font-semibold leading-5">{product.name}</h3>
+              <span dir="auto" className="storefront-card-price shrink-0 text-sm font-extrabold">{price}</span>
+              {product.kind === 'service' && <span className="hidden min-w-0 shrink rounded-full bg-secondary/30 px-1.5 py-0.5 text-[.68rem] sm:inline">{serviceLabel}</span>}
+            </div>
             <div className="ms-auto flex min-h-11 shrink-0 items-center">{selectionControl}{whatsappControl}</div>
           </div>
           {product.kind === 'service' && <span dir="auto" className="text-[.7rem] leading-4 text-ink/55 sm:hidden">{serviceLabel}</span>}
