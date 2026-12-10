@@ -177,7 +177,8 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   async function changeStatus(item: Appointment, status: 'reserved' | 'cancelled') {
     setBusy(true); setError(null); setMessage(null);
     try {
-      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status, notify_customer: status === 'cancelled' ? notifyByAppointment[item.id] !== false : true }) });
+      await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status, notify_customer: notifyByAppointment[item.id] !== false }) });
+      setNotifyByAppointment((v) => ({ ...v, [item.id]: true }));
       setMessage(status === 'cancelled' ? t('appointmentCanceled') : t('appointmentRestored'));
       await load();
     } catch (err) {
@@ -199,6 +200,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     setBusy(true); setError(null); setMessage(null);
     try {
       await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ ...(start_at ? { start_at } : {}), ...(service_id ? { service_id } : {}), notify_customer: notifyByAppointment[item.id] !== false }) });
+      setNotifyByAppointment((v) => ({ ...v, [item.id]: true }));
       setMessage(t('appointmentUpdated'));
       setEditingTimes((v) => { const n = { ...v }; delete n[item.id]; return n; });
       setEditingServices((v) => { const n = { ...v }; delete n[item.id]; return n; });
