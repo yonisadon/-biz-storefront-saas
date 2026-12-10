@@ -209,16 +209,16 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
   }
 
   return (
-    <div dir={language === 'he' ? 'rtl' : 'ltr'} className="mx-auto max-w-2xl text-ink">
-      <section className="rounded-2xl border border-ink/10 bg-white p-4 shadow-sm sm:p-6">
-        <p className="text-sm font-semibold text-primary">BTime</p>
+    <div dir={language === 'he' ? 'rtl' : 'ltr'} data-customer-appointment-manager="true" className="mx-auto max-w-2xl text-ink">
+      <section data-appointment-card="true" className="rounded-2xl border border-ink/10 bg-white p-4 shadow-sm sm:p-6">
+        <p className="text-sm font-semibold text-blue-700">BTime</p>
         <h1 className="mt-2 text-2xl font-bold">{t.title}</h1>
         {loading && <p role="status" className="mt-5 text-sm text-ink/70">{t.loading}</p>}
         {!loading && error && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error === 'unavailable' ? t.unavailable : error === 'conflict' ? t.conflict : error === 'serviceUnavailable' ? t.serviceUnavailable : error === 'missingService' ? t.missingService : error === 'calendarDisabled' ? t.calendarDisabled : t.error}</p>}
         {!loading && error === 'unavailable' && !appointment && <a href={'/biz/' + encodeURIComponent(businessSlug)} className="mt-3 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-center font-semibold text-white">{t.newBooking}</a>}
 
         {appointment && <>
-          <div className="mt-5 rounded-2xl bg-surface p-4">
+          <div data-appointment-summary="true" className="mt-5 rounded-2xl bg-surface p-4">
             <p className="font-semibold">{appointment.business_name}</p>
             <p className="mt-1 text-sm text-ink/70">{t.service}: {appointment.service_name}</p>
             <p className="mt-2 text-sm font-medium">{t.current}: {new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(appointment.start_at + ':00Z'))} · {appointment.start_at.slice(11, 16)}</p>
@@ -226,7 +226,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
           </div>
           {appointment.status === 'reserved' && !appointment.is_past && <><h2 className="mt-6 font-semibold">{t.change}</h2>
           {!itemsSignature ? <p className="mt-2 text-sm text-ink/70">{t.noReschedule}</p> : <>
-            <div className="mt-3 rounded-2xl border border-ink/10 p-3">
+            <div data-appointment-calendar="true" className="mt-3 rounded-2xl border border-ink/10 p-3">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <button type="button" onClick={() => moveMonth(-1)} aria-label={t.previous} className="rounded-full border px-3 py-2">‹</button>
                 <p className="font-semibold">{new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(month + '-01T12:00:00Z'))}</p>
@@ -262,11 +262,11 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
                 </div>)}
               </div>
             </div>
-            <button type="button" disabled={busy || !selectedDate || !selectedTime} onClick={() => void updateAppointment()}
+            <button type="button" data-appointment-save="true" disabled={busy || !selectedDate || !selectedTime} onClick={() => void updateAppointment()}
               className="mt-4 min-h-12 w-full rounded-xl bg-primary px-4 py-3 font-semibold text-white disabled:opacity-50">{busy ? t.saving : t.save}</button>
           </>}
-          {!confirmingCancel ? <button type="button" disabled={busy} onClick={() => setConfirmingCancel(true)}
-            className="mt-4 min-h-12 w-full rounded-xl border border-red-200 px-4 py-3 font-semibold text-red-700 disabled:opacity-50">{t.cancel}</button> : <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3">
+          {!confirmingCancel ? <button type="button" data-appointment-cancel="true" disabled={busy} onClick={() => setConfirmingCancel(true)}
+            className="mt-4 min-h-12 w-full rounded-xl border border-red-200 px-4 py-3 font-semibold text-red-700 disabled:opacity-50">{t.cancel}</button> : <div data-appointment-cancel-confirm="true" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3">
               <p className="text-sm text-red-900">{t.confirmCancel}</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" disabled={busy} onClick={() => void cancelAppointment()} className="min-h-10 rounded-full bg-red-700 px-4 text-sm font-semibold text-white disabled:opacity-50">{busy ? t.cancelling : t.confirmCancelAction}</button>
