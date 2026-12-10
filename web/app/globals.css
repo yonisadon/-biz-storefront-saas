@@ -2979,3 +2979,25 @@ html[dir="rtl"] { direction: rtl; }
     flex: 0 1 auto !important;
   }
 }
+
+
+/* RTL full-bleed contact strip: physical margins keep both screen edges aligned. */
+.brand-root .storefront-contact-zone {
+  margin-left: calc(50% - 50vw) !important;
+  margin-right: calc(50% - 50vw) !important;
+  margin-inline: 0 !important;
+}
+
+/* In the list layout an older 100%-wide heading rule must not overlap the price. */
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card h3 {
+    width: auto !important;
+    flex: 0 1 auto !important;
+    max-width: 100%;
+  }
+  .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card .storefront-card-price {
+    flex: 0 0 auto !important;
+    margin-inline-start: 0 !important;
+    white-space: nowrap;
+  }
+}
