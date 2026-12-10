@@ -162,19 +162,41 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
     }
   }
 
+  function customerSiteUrl() {
+    return `${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`;
+  }
+
   async function copyCustomerLink() {
-    const customerUrl = `${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`;
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(customerUrl);
-      } else {
-        throw new Error('clipboard_unavailable');
-      }
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable');
+      await navigator.clipboard.writeText(customerSiteUrl());
       setCustomerLinkFeedback(t('copyCustomerLinkSuccess'));
     } catch {
-      // Clipboard API can be unavailable outside a secure context or when browser
-      // permissions deny access. Keep a selectable URL visible as a reliable fallback.
+      // Keep the selectable URL visible when clipboard access is unavailable.
       setCustomerLinkFeedback(t('copyCustomerLinkFail'));
+    }
+  }
+
+  async function shareCustomerLink() {
+    const url = customerSiteUrl();
+    try {
+      if (typeof navigator.share !== 'function') throw new Error('share_unavailable');
+      await navigator.share({
+        title: biz.name,
+        text: t('shareCustomerLinkText'),
+        url,
+      });
+      setCustomerLinkFeedback(t('shareCustomerLinkSuccess'));
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      // Sharing may be unavailable or denied; fall back to copying the public URL.
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable');
+        await navigator.clipboard.writeText(url);
+        setCustomerLinkFeedback(t('copyCustomerLinkSuccess'));
+      } catch {
+        setCustomerLinkFeedback(t('copyCustomerLinkFail'));
+      }
     }
   }
 
@@ -274,7 +296,16 @@ export default function Dashboard({ token, initialBusiness, publicBaseUrl }: {
           <div className="mt-3">
             <label htmlFor="seller-public-site-link" className="mb-1 block text-xs font-semibold text-ink/65">{t('openCustomerSite')}</label>
             <input id="seller-public-site-link" aria-label={t('copyCustomerSite')} readOnly value={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} onFocus={(event) => event.currentTarget.select()} className="min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink" dir="ltr" />
-            <button type="button" onClick={copyCustomerLink} className="mt-3 min-h-11 w-full rounded-xl border border-ink/20 bg-white px-4 py-2 text-sm font-bold text-black underline underline-offset-4 transition hover:bg-ink/5">{t('copyCustomerSite')}</button>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button type="button" onClick={shareCustomerLink} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-semibold text-primary transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4" /></svg>
+                <span>{t('shareCustomerSite')}</span>
+              </button>
+              <button type="button" onClick={copyCustomerLink} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-ink/15 bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></svg>
+                <span>{t('copyCustomerSite')}</span>
+              </button>
+            </div>
           </div>
           {customerLinkFeedback && <p role="status" className="mt-3 text-sm text-ink/75">{customerLinkFeedback}</p>}
         </section>
