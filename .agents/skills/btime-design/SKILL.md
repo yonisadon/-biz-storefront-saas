@@ -45,44 +45,33 @@ Use the actual business subject matter to guide visual decisions. A jewelry shop
 If the brief does not provide enough information to choose a meaningful direction, make a conservative proposal based on the business's actual content and state the assumption. Ask one concise question only when the missing information would materially change the design.
 
 
-## 2A. Business profile and adaptive storefront structure
+## 2A. Universal storefront composition — current product rule
 
-BTime uses a business-specific storefront profile, not a products-versus-services classification.
+BTime has **one shared customer storefront composition for every business category**. Do not create, select, infer, or branch into category-specific storefront profiles or page compositions.
 
-### Profile selection
-- The seller selects a precise business profile during setup and may change it later.
-- The explicit Default / general BTime design is always available, including after a specialized profile has been selected.
-- Missing, unknown or legacy profile values resolve to the unchanged general storefront. Never infer a profile from the business name.
-- Initial profiles: default (existing general storefront), nails, hair_salon, beauty_institute, treatment_professional, proposal_planning, jewelry, gifts_cosmetics and other.
-- Food businesses are out of scope for this initiative. Keep the profile list extensible; add a profile only when it has a distinct audience, information architecture and concrete design specification.
+Business category and content still matter when making presentation decisions, but they do not select a different page architecture. A nail studio, shop, consultant, salon, and mixed business use the same shared page structure and customer journey. Their real content and explicit seller choices provide the distinction.
 
-### Profile is not capability
-A profile defines visual information architecture: section order, composition, emphasis, image treatment, relevant labels and placement of actions. It does not define whether the tenant can sell products, offer services, accept appointments, take inquiries or use WhatsApp.
+### What may vary
+- Actual business content and enabled capabilities: products, services, appointments, inquiries, WhatsApp, orders, contact methods and gallery assets.
+- Seller-selected palette, supported font, storefront theme, independent product/service layout, gallery mode and selected hero image.
+- Compact, content-aware presentation within shared components: image presence, long/short text, price/duration, optional details, and empty/mixed catalog states.
+- Neutral visual refinements that improve clarity without creating category-specific page structures.
 
-A single business may combine products and services. Render both from actual tenant records. Booking, availability, CRM, waitlist, WhatsApp, inquiry, order-flow and contact settings remain independent and authoritative.
+### What must not vary by category
+- Storefront section architecture, page composition, section order, or customer journey.
+- API payloads, onboarding choices, saved configuration, or rendering branches based on a business subcategory/profile.
+- Labels, packages, galleries, categories, testimonials, credentials or content inferred from the business name or category.
 
-### Default design and seller control
-- The default profile must render the existing general BTime storefront, not a new approximation.
-- The seller can select Default at setup or later, and can switch back from any specialized profile.
-- The seller can change the profile later. Changing it changes presentation only.
-- Palette, font, title color and other supported seller branding preferences remain seller-controlled. A profile may define a recommended composition, but must not silently overwrite saved colors, fonts, gallery content or explicit design choices.
-- A profile-specific design must remain recognizable when the seller chooses a different palette.
+### Mixed capabilities and truthful content
+A business may sell products, provide services, or do both. Render every configured item kind and enabled customer action from actual tenant data. Do not let a business category or visual treatment hide products, services, booking, inquiry, WhatsApp, orders or contact capabilities.
 
-### Design contract for each profile
-Before coding a profile, document its visual concept, hero composition and primary action, section hierarchy, product/service/mixed item presentation, gallery treatment, mobile and desktop RTL behavior, empty/missing-image/one-item states, and reusable versus profile-specific components.
+### Tenant ownership
+- Preserve all seller-selected branding and layout settings; do not silently replace them with BTime platform colors or category assumptions.
+- Tenant palette roles remain scoped to the public storefront root. Platform BTime colors never overwrite tenant colors.
+- A preview of a design change must use actual tenant content and make saved choices visible before the seller saves.
+- Existing legacy `storefront_profile` values may remain inert for backward compatibility, but must not drive new UI, setup, rendering, or design decisions. Do not add migrations or rewrite old tenant data as part of visual work.
 
-Examples:
-- Nails: prominent real work portfolio, nail-service menu, treatment details and appointment action when configured.
-- Hair salon: salon identity and real hair-work imagery; service and appointment hierarchy follows the actual configured offer.
-- Jewelry: editorial product imagery, product discovery and details; configured services must remain visible.
-- Proposal planning: experience-led storytelling and real event gallery, with packages and inquiry only when configured.
-
-These are design directions, not permission to fabricate content. If a section has no real data, omit it or use the existing truthful fallback.
-
-### Data preservation
-Changing profile must not delete, convert, reset or rewrite business details, products, services, media, prices, booking modes, opening hours, availability, appointments, blocked times, waitlist entries, CRM leads, contact channels, legal content, domains, branding or visual preferences. Save only the intended profile field. Avoid whole-config replacement that could overwrite unrelated settings.
-
-Before implementation, inspect onboarding, tenant provisioning, config schema, public rendering, seller settings and tests. Read references/business-category-matrix.md, references/business-profile-architecture.md and references/business-profile-visual-specs.md. Document the profile matrix and actual component-level design plan first.
+Before implementation, inspect the shared storefront route, composition, catalog components, theme/palette mapping, seller controls and tests. Use `references/existing-design-system.md` and `references/storefront-rendering-architecture-audit.md` as technical references, while honoring this universal-composition rule.
 
 ## 3. Plan a distinctive visual direction before coding
 
@@ -101,7 +90,7 @@ Spend visual boldness intentionally. A single strong composition or image treatm
 
 ## 3A. Mandatory art-direction gate — do not code before the design is convincing
 
-This gate exists because a technically correct page can still look like a generic BTime template. It is mandatory whenever the user says a profile lacks identity, feels generic, looks childish, or is not meaningfully different.
+This gate exists because a technically correct page can still look generic or visually inflated. Use it when the user says the shared storefront feels generic, unclear, childish, or visually unbalanced; improve the universal composition without creating category-specific layouts.
 
 ### Phase A — diagnose and design (no implementation yet)
 1. Stop CSS tweaking. Do not make another implementation pass just by changing colors, border radius, card size, or image size.
@@ -235,94 +224,61 @@ When implementing, report:
 - Remaining risks or unverified states.
 
 Do not merge, deploy, or claim production success without explicit approval.
-## 2B. Evidence-led industry design workflow (mandatory)
+## 2B. Evidence-led universal storefront design workflow
 
-A business profile must be designed from research and real customer tasks, not from a label, a palette swap, or a small set of CSS variations.
+Research should improve the shared BTime storefront and its reusable components, not create separate industry page templates.
 
-Before designing or implementing a profile:
-
-1. **Research at least 3 relevant live websites or credible, detailed case studies** for that exact business category. Prefer real operating businesses and documented design case studies over generic template galleries. Open the sources and inspect their actual information hierarchy, image use, navigation, typography, palette, service/product presentation, and mobile behavior where available.
-2. Record the source URL, business/category, what was observed, and what is worth learning. Separate observed facts from interpretation. Do not copy a site's identity, copy, assets, or distinctive proprietary treatment.
-3. Extract recurring customer tasks and decision questions. For nails: assess real work, understand service/price/duration, and book. For proposal planning: understand the experience, inspect real setups, compare actual packages, and inquire. For retail: discover products, inspect images/details/prices, and take the configured purchase/contact action.
-4. Produce a short visual benchmark: at least 2 distinct directions considered, strengths/weaknesses, and the selected direction with reasons. Avoid treating all sites in one industry as visually identical.
-5. Define a **design token proposal** before component styling: palette role mapping (primary, secondary, accent, background, text), typography hierarchy using supported fonts, spacing/radius/border/shadow principles, image aspect ratios/crop rules, and CTA treatment. Use the tenant's saved choices as authoritative; profile recommendations are defaults only.
-6. Define page architecture and a component map: hero, gallery/portfolio, services or products, details, contact and footer; specify order and composition at mobile and desktop widths. Identify which existing components can support the design and where a genuinely new composition is needed.
-7. Validate the concept against actual tenant content and images. No fabricated reviews, packages, labels, categories, photos, or descriptions. Missing sections collapse naturally.
-8. Only then implement. After implementation, compare screenshots side-by-side with the benchmark and the pre-implementation design plan. If the result only changes wording, colors, borders, or card radius, it has failed the profile objective.
+1. Research relevant live websites or credible case studies when the task requires external design evidence. Select references based on the customer task (booking, product discovery, service comparison, portfolio browsing), not as a mandate to create an industry profile.
+2. Record source URLs, date, observable patterns and transferable lessons. Separate observation from interpretation; do not copy branding, text, assets or proprietary treatments.
+3. Study the complete customer journey and the actual tenant content. Identify what customers need to understand and do, including mixed products/services and missing optional content.
+4. Compare materially different visual approaches to the shared composition. Differences may be expressed through hierarchy, spacing, typography, image treatment and component arrangement, but not through a category-specific page skeleton.
+5. Define semantic design tokens and component rules before styling. Use the tenant's saved palette, font, theme, catalog layouts and gallery choices as authoritative inputs.
+6. Map the shared page and reusable component responsibilities at mobile and desktop widths. Identify the smallest safe presentation-only change.
+7. Validate against real tenant content and assets. Never fabricate reviews, packages, labels, categories, photos or descriptions.
+8. Compare full-page screenshots with the design brief. A change limited to palette, borders or card radius is insufficient when the requested problem is page-wide hierarchy or composition.
 
 ### Palette and typography discipline
-- Start from the existing supported palette presets in `web/lib/palettes.ts`: lavender, rose, natural, luxury, blue, minimal. Verify exact values in code before making claims about contrast or color roles.
-- Recommend a profile default palette, but never silently overwrite a seller's saved palette. If a new preset or palette selector behavior is needed, treat it as a separate product decision.
-- Define colors by semantic roles, not scattered hex values. Test text, controls, focus, selected states and image overlays for contrast.
-- Select a supported Hebrew font style intentionally. Explain why the hierarchy fits the industry; do not assume serif = luxury or rounded = beauty.
-- A profile must remain visually coherent with any seller-selected palette and supported font. If this cannot be achieved, revise component styling rather than forcing the preset.
+- Use the six existing tenant palette presets in `web/lib/palettes.ts`; verify exact values in source before making contrast claims.
+- Never silently overwrite a seller's saved palette, font, title color, theme, item layout, gallery mode or selected image.
+- Define colors by semantic roles and measure contrast for text, controls, focus, selected states and overlays.
+- Use supported local font choices; do not add external font downloads or packages without approval.
+- Keep tenant tokens scoped to `.brand-root`; platform BTime styling must remain separate.
 
 ### Research integrity
-- Agency case studies and design galleries are useful evidence of design patterns, not proof that their claimed conversion results are causal or transferable to BTime.
-- Prefer direct inspection of the live business site when possible. A case study screenshot may be stale; note its date and verify the live site before implementation.
-- Save a concise research note and source links in the relevant profile reference. Revisit sources when a later design pass materially changes direction.
+- Case studies and design galleries are evidence of patterns, not proof that their conversion claims transfer to BTime.
+- Prefer direct inspection of live pages; note when evidence is a dated screenshot or inaccessible experience.
+- Research notes should document reusable lessons, not establish a permanent category-specific design requirement.
 
- 
+## 2C. Whole-storefront design benchmark
 
-## 2C. Whole-storefront design benchmark (mandatory; not just catalog styling)
+The design unit is the **entire shared customer storefront**, not an isolated card, gallery or hero.
 
-The design unit is the **entire public website**, not an isolated product/service card or gallery.
+When a task is page-wide, review:
+- business identity and first screen;
+- hero, gallery and primary configured action;
+- section order and vertical rhythm;
+- page width, alignment, image scale and catalog density;
+- products, services and mixed-content states;
+- contact, hours, footer and legal information;
+- mobile/desktop behavior and Hebrew RTL / English-Russian LTR;
+- seller-selected palette, typography, theme, layout and gallery mode.
 
-Before proposing a profile design, study and document the complete customer-facing experience of at least three relevant reference sites:
-- first screen and header/brand identity;
-- hero composition, scale, whitespace and primary action;
-- navigation and section order;
-- page width, grid, alignment and visual rhythm;
-- image strategy across hero, gallery and catalog (size, aspect ratio, crop, density);
-- product/service presentation as one part of the page, not the whole design;
-- contact, footer, trust and supporting information;
-- mobile layout and transitions between desktop/mobile;
-- palette, typography, contrast, borders, radii, shadows and interaction states.
+Compare the full current page with the proposed universal composition using actual tenant content. Record what is confirmed, what is a hypothesis, and what is constrained by existing components.
 
-For each reference, capture screenshots or detailed observations for the full page where possible. Record source URL, date inspected, observed facts, and transferable design lessons. Do not treat a template thumbnail or a single hero screenshot as sufficient research.
+### Seller controls are explicit constraints
+- Category labels do not select a layout.
+- Seller palette, typography, theme, independent product/service layouts, gallery mode and selected hero image remain effective.
+- Enabled capabilities and real tenant data determine which sections/actions appear.
+- Any new seller choice must be explicit, persisted safely, previewable and reversible; do not introduce hidden overrides.
 
-Then compare the reference sites with the **current BTime Default storefront** and the real tenant being redesigned. Produce a gap analysis:
-1. What currently makes BTime look generic?
-2. Which page-level patterns from references solve a real customer task?
-3. Which patterns fit the actual tenant content and assets?
-4. What must remain because it is part of BTime's shared product behavior?
-5. What is a deliberate design decision versus a limitation of the current component system?
-
-The proposal must show a whole-page wireframe/section map for desktop and mobile, with relative proportions and image scale—not merely a list of CSS changes. It must include at least two materially different design directions and explain the chosen direction.
-
-### Seller controls are a design constraint, not an afterthought
-
-Design the profile as a flexible visual system that works with seller choices:
-- **Business profile** chooses industry-specific composition and information hierarchy.
-- **Palette** supplies the actual semantic colors. Profile styling must use the selected palette tokens and remain coherent across all six existing presets.
-- **Typography** uses the seller's selected supported font style; hierarchy and weights can be profile-specific, but do not silently replace the font.
-- **Storefront theme** (soft/flat/editorial/creative) continues to affect the presentation where supported; profile and theme must compose rather than one silently canceling the other.
-- **Product and service layouts** remain seller-controlled. A profile may recommend a layout but must not force a different saved selection. If a selected layout cannot work in a profile, document the conflict and propose a compatible implementation instead of ignoring the setting.
-- **Gallery mode and selected hero image** remain seller-controlled. Profile may define sizing and placement, not silently replace the selected image or mode.
-- Any new seller choice must be explicit, persisted safely, previewable and reversible. Do not create hidden per-profile overrides that make the DesignPanel misleading.
-
-Create a compatibility matrix for every profile against all existing palette, font, theme, product/service layout and gallery options. At minimum, visually test representative combinations that stress the system (light/dark-like palettes, rounded/elegant fonts, all themes, cards/list layouts, slider/thumbnails), and explain any intentional limitations.
-
-### Acceptance rule: full-page before/after
-
-A profile is not accepted because its cards look different or because a heading/color changed. Acceptance requires:
-- a visibly distinct and coherent full-page composition at desktop and mobile;
-- correct large/small image hierarchy and no accidental shrinking of important work/product photography;
-- readable section rhythm, spacing and content density;
-- clear customer journey and primary action;
-- all seller selections still visibly respected;
-- no generic explanatory copy or headings unless they help the customer complete a task;
-- side-by-side screenshots of BTime Default, current tenant baseline and proposed profile;
-- confirmation that the design remains coherent under seller-selected palettes and typography.
-
-If a change makes photography smaller, content harder to scan, or the page less coherent, reject it even if it adds a new component or looks more "designed".
-
+### Acceptance rule
+A shared storefront refinement is accepted only when it improves the requested customer task and remains coherent across representative tenant content and supported seller settings. Verify desktop/mobile, long and short content, images and missing images, mixed products/services, and empty states where applicable. Preserve all existing business behavior.
 
 ## 2D. Existing-system adaptation protocol (mandatory before redesigning an existing storefront)
 
 The existing implementation is a technical and behavioral constraint, not a visual template that must be preserved. Do not assume that a profile can become distinctive through CSS overrides alone.
 
-Before any profile redesign, create or update `references/storefront-rendering-architecture-audit.md` with evidence from the current branch:
+Before any structural storefront redesign, create or update `references/storefront-rendering-architecture-audit.md` with evidence from the current branch:
 
 1. Trace the complete public page from route/data assembly through JSX composition, shared components, CSS selectors and seller settings. Record the actual files and responsibilities.
 2. Classify each concern as:
@@ -330,11 +286,11 @@ Before any profile redesign, create or update `references/storefront-rendering-a
    - **Tenant configuration** — saved palette, font, theme, product/service layout, gallery mode and selected images. Preserve and render truthfully.
    - **Presentation** — section composition, order, alignment, responsive behavior, visual primitives and image treatment. Freely redesign within the first two boundaries.
 3. Identify where presentation and behavior are coupled inside large components. Do not mistake a component's current markup for a required business contract.
-4. Decide whether the existing component is reusable as-is, needs a presentation slot/variant, should be split into behavior + presentation, or should be replaced by a profile-specific composition that calls the same behavior.
-5. Prefer a thin page/data orchestration layer plus profile-specific composition components and shared functional modules. Do not duplicate booking/cart/availability logic to get a new design.
+4. Decide whether the existing component is reusable as-is, needs a presentation slot/variant, or should be split into behavior + presentation. Keep the shared page composition universal.
+5. Keep page/data orchestration thin and use the shared composition with reusable presentation components and shared functional modules. Do not duplicate booking/cart/availability logic to get a new design.
 6. Do not build a parallel booking system or change API/data contracts. Keep existing action handlers and data snapshots as the source of truth.
 7. Map all seller settings to explicit rendering responsibilities. Never silently override a selected setting; if a setting is incompatible with a proposed composition, document the conflict and propose an honest UI-compatible solution.
-8. Only implement after the audit names the exact components to reuse, wrap, split or create, and identifies the smallest safe seam between behavior and presentation.
+8. Only implement after the audit names the exact components to reuse, wrap, split or create, and identifies the smallest safe seam between behavior and presentation. Do not add category-specific composition branches.
 
 ### Required architectural principle
 
