@@ -211,7 +211,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
   return (
     <div dir={language === 'he' ? 'rtl' : 'ltr'} data-customer-appointment-manager="true" className="mx-auto max-w-2xl text-ink">
       <section data-appointment-card="true" className="rounded-2xl border border-ink/10 bg-white p-4 shadow-sm sm:p-6">
-        <p className="text-sm font-semibold text-blue-700">BTime</p>
+        <p className="text-sm font-semibold text-[#17365d]">BTime</p>
         <h1 className="mt-2 text-2xl font-bold">{t.title}</h1>
         {loading && <p role="status" className="mt-5 text-sm text-ink/70">{t.loading}</p>}
         {!loading && error && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error === 'unavailable' ? t.unavailable : error === 'conflict' ? t.conflict : error === 'serviceUnavailable' ? t.serviceUnavailable : error === 'missingService' ? t.missingService : error === 'calendarDisabled' ? t.calendarDisabled : t.error}</p>}
