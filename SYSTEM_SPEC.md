@@ -3219,7 +3219,7 @@ PR: [#130](https://github.com/yonisadon/-biz-storefront-saas/pull/130) — פת�
 - בענף העבודה נוסף שדה `notify_customer` ותיבת סימון "שלח הודעה ללקוח", מסומנת כברירת מחדל, בקביעה ידנית, בפעולות עדכון/ביטול/מחיקת תור, בדחיית בקשת המתנה ובשיבוץ מרשימת המתנה.
 - הסרת הסימון מדלגת רק על יצירת הודעת Outbox של אותה פעולה. שמירת התור, שינוי הסטטוס, ביטול/מחיקה, שיבוץ, קישור הניהול ופעולות CRM ממשיכים לפי הכללים הרגילים.
 - הבחירה אינה משנה העדפות תקשורת קבועות, הרשאת ערוץ, מכסה או הגדרות עסק. קריאות API ישנות שלא שולחות את השדה ממשיכות בהתנהגות ברירת המחדל הקודמת (שליחת הודעה אם יתר תנאי הזכאות מתקיימים).
-- נוספו בדיקות אינטגרציה ליצירה, עדכון, ביטול, מחיקה, דחייה ושיבוץ עם `notify_customer=false`; יש להמתין לתוצאות CI של ה-commit העדכני לפני סימון הבדיקות כעוברות.
+- נוספו בדיקות אינטגרציה ליצירה, עדכון, ביטול, מחיקה, דחייה ושיבוץ עם `notify_customer=false`. ב-commit `d9a93a158fd9cee1f1af952737c4f05851982120` עברו בהצלחה Backend build, Web build/lint, Business provisioning/deletion integration, CRM PostgreSQL integration, Registry migration smoke test, Tenant communication migration smoke test, Validate ו-Platform account accessibility smoke test.
 
 ### ממצאי בדיקת מיגרציות
 - נמצא שמיגרציית Registry `020_platform_communication_summary_provider_unknown_events.sql` הייתה קיימת ב-repository וב-workflow של בדיקת המיגרציות, אך הושמטה מרשימת המיגרציות ב-`backend/scripts/migrate-platform-registry.ts`.
