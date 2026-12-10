@@ -80,7 +80,7 @@ For the temporary SMS/WhatsApp dry-run phase only, rollback scripts are stored o
 2. `rollback/tenant-026-communication-outbox.sql`
 3. `rollback/tenant-025-customer-appointment-access.sql`
 
-Run them in that order only after reverting application code to a version that does not use the new tables. They remove dry-run communication records and customer access data; the tenant-027 rollback maps `customer_cancelled` leads back to `cancelled`. These scripts are not suitable after real provider delivery or when communication history must be retained. See `docs/COMMUNICATION_INFRASTRUCTURE.md` for the complete procedure.
+Run them in that order only after reverting application code to a version that does not use the new tables. They remove dry-run communication records and customer access data; the tenant-027 rollback maps `customer_cancelled` leads back to `cancelled`. These scripts are not suitable after real provider delivery or when communication history must be retained. See `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` for the complete procedure.
 
 - Migration 013, `backend/migrations/013_platform_communication_plan_limits.sql`, creates the central monthly SMS/WhatsApp quota matrix by plan. All plan/channel combinations start disabled with no quota until the Super Admin explicitly configures them. The admin screen reads plan entitlement and per-business channel grants from the central Registry; tenant Dry Run aggregates are loaded only on demand for one business and the current UTC month.
 
