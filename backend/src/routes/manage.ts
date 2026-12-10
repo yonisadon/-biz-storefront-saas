@@ -154,6 +154,134 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     });
   });
 
+
+  // Seller communication preferences: exactly one channel per event (SMS, WhatsApp, or off).
+  // A channel is selectable only when the platform entitlement, plan quota, and subscription are active.
+  const getCommunicationChannelAccess = async (tenantId: string, channel: 'sms' | 'whatsapp') => {
+    const now = new Date();
+    const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const result = await pool.query(
+      `SELECT COALESCE(e.enabled, false) AS entitled,
+              GREATEST(0,
+                COALESCE(CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END, 0)
+                + COALESCE(a.adjustments, 0)
+              )::int AS monthly_quota,
+              app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
+         FROM public.businesses b
+         LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
+         LEFT JOIN public.platform_communication_plan_limits l
+           ON l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = $2
+         LEFT JOIN public.platform_channel_entitlements e
+           ON e.tenant_id = b.id AND e.channel = $2
+         LEFT JOIN (
+           SELECT tenant_id, sum(quantity_delta)::int AS adjustments
+             FROM public.platform_business_communication_allowances
+            WHERE channel = $2 AND period_start = $3
+            GROUP BY tenant_id
+         ) a ON a.tenant_id = b.id
+        WHERE b.id = $1 AND b.status = 'active'`,
+      [tenantId, channel, periodStart],
+    );
+    const row = result.rows[0];
+    const entitled = row?.entitled === true;
+    const monthlyQuota = Number(row?.monthly_quota ?? 0);
+    const subscriptionAccessible = row?.subscription_accessible === true;
+    return {
+      entitled,
+      monthly_quota: monthlyQuota,
+      available: entitled && monthlyQuota > 0 && subscriptionAccessible,
+      subscription_accessible: subscriptionAccessible,
+      period_start: periodStart.toISOString(),
+      period_end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString(),
+    };
+  };
+
+  app.get('/communication/settings', async (req) => {
+    const [smsAccess, whatsappAccess] = await Promise.all([
+      getCommunicationChannelAccess(req.tenantId, 'sms'),
+      getCommunicationChannelAccess(req.tenantId, 'whatsapp'),
+    ]);
+    const tenantData = await withTenant(req.tenantId, async (db) => {
+      const [preferences, summaries] = await Promise.all([
+        db.query(
+          `SELECT event_type, channel, enabled
+             FROM customer_communication_preferences
+            WHERE tenant_id = app.current_tenant_id()`,
+        ),
+        db.query(
+          `SELECT channel, provider_accepted_count, provider_quota_units_reserved,
+                  provider_quota_units_consumed
+             FROM communication_monthly_summaries
+            WHERE tenant_id = app.current_tenant_id()
+              AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date
+              AND channel IN ('sms', 'whatsapp')`,
+        ),
+      ]);
+      return { preferences: preferences.rows, summaries: summaries.rows };
+    });
+    const preferenceMap = new Map(
+      (tenantData.preferences as Array<{ event_type: string; channel: 'sms' | 'whatsapp'; enabled: boolean }>)
+        .map((row) => [row.event_type, row]),
+    );
+    const summaryMap = new Map(
+      (tenantData.summaries as Array<{ channel: 'sms' | 'whatsapp'; provider_accepted_count: number; provider_quota_units_reserved: number; provider_quota_units_consumed: number }>)
+        .map((row) => [row.channel, row]),
+    );
+    const channelUsage = (channel: 'sms' | 'whatsapp', access: Awaited<ReturnType<typeof getCommunicationChannelAccess>>) => {
+      const summary = summaryMap.get(channel);
+      const reserved = Number(summary?.provider_quota_units_reserved ?? 0);
+      const consumed = Number(summary?.provider_quota_units_consumed ?? 0);
+      return {
+        entitled: access.entitled,
+        available: access.available,
+        subscription_accessible: access.subscription_accessible,
+        monthly_quota: access.available ? access.monthly_quota : 0,
+        provider_accepted_count: Number(summary?.provider_accepted_count ?? 0),
+        provider_quota_units_used: consumed,
+        remaining_units: access.available ? Math.max(0, access.monthly_quota - consumed - reserved) : 0,
+        period_start: access.period_start,
+        period_end: access.period_end,
+      };
+    };
+    const eventTypes = ['appointment_confirmation', 'appointment_updated', 'appointment_cancelled', 'waitlist_rejected'] as const;
+    const preferences = Object.fromEntries(eventTypes.map((eventType) => {
+      const row = preferenceMap.get(eventType);
+      return [eventType, row?.enabled === true ? row.channel : null];
+    }));
+    return {
+      channels: {
+        sms: channelUsage('sms', smsAccess),
+        whatsapp: channelUsage('whatsapp', whatsappAccess),
+      },
+      preferences,
+    };
+  });
+
+  app.patch('/communication/settings', async (req) => {
+    const input = z.object({
+      event_type: z.enum(['appointment_confirmation', 'appointment_updated', 'appointment_cancelled', 'waitlist_rejected']),
+      channel: z.enum(['sms', 'whatsapp']).nullable(),
+    }).strict().parse(req.body);
+    if (input.channel) {
+      const access = await getCommunicationChannelAccess(req.tenantId, input.channel);
+      if (!access.available) throw new HttpError(403, 'communication_channel_not_available');
+    }
+    await withTenant(req.tenantId, async (db) => {
+      await db.query(
+        `INSERT INTO customer_communication_preferences
+           (tenant_id, event_type, channel, enabled)
+         VALUES (app.current_tenant_id(), $1, COALESCE($2, 'sms'), $2 IS NOT NULL)
+         ON CONFLICT (tenant_id, event_type) DO UPDATE
+           SET channel = CASE WHEN EXCLUDED.enabled THEN EXCLUDED.channel
+                              ELSE customer_communication_preferences.channel END,
+               enabled = EXCLUDED.enabled,
+               updated_at = now()`,
+        [input.event_type, input.channel],
+      );
+    });
+    return { event_type: input.event_type, channel: input.channel };
+  });
+
   app.get('/push/settings', async (req) => {
     const entitlement = await pool.query(
       "SELECT enabled FROM public.platform_channel_entitlements WHERE tenant_id = $1 AND channel = 'push'",
