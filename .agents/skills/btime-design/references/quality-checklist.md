@@ -69,15 +69,12 @@ Use this checklist for design reviews and before completing storefront UI change
 - [ ] No merge to `main` or production deployment occurred without explicit approval.
 
 
-## Business-profile adaptation and data safety
+## Universal storefront and tenant safety
 
-- [ ] The selected business profile determines visual architecture, not product/service capability.
-- [ ] Default always restores the existing general BTime storefront.
-- [ ] Missing or legacy profiles resolve to Default; no name-based or silent classification.
-- [ ] Profile-specific layouts have a documented concept, hero, section order, catalog/portfolio treatment and responsive RTL behavior.
-- [ ] Profile differences are meaningful composition/hierarchy changes, not only CSS color or radius changes.
-- [ ] Mixed businesses show both products and services.
-- [ ] Actual enabled features and tenant data—not profile labels—control which actions are rendered.
-- [ ] Seller palette, fonts and explicit design preferences remain independent and are not overwritten.
-- [ ] Changing profile preserves all business, catalog, service, booking, schedule, appointment, waitlist, CRM, media, contact, legal, domain, branding and design data.
-- [ ] Save operations update only the profile field and cannot overwrite unrelated tenant configuration.
+- [ ] All business categories use the same shared storefront composition; no category/profile layout branch is introduced.
+- [ ] Actual tenant data and enabled capabilities control visible products, services and customer actions.
+- [ ] Mixed businesses show all configured product and service items.
+- [ ] Seller palette, fonts, title color, theme, independent item layouts, gallery mode and selected image remain effective.
+- [ ] Legacy profile values do not affect onboarding, seller choices or rendering.
+- [ ] Changing presentation does not modify business, catalog, service, booking, schedule, appointment, waitlist, CRM, media, contact, legal, domain or branding data.
+- [ ] Save operations update only the explicitly intended setting and cannot overwrite unrelated tenant configuration.
