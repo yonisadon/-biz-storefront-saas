@@ -193,7 +193,7 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
                 <button type="button" disabled={savingEvent !== null}
                   aria-pressed={data.preferences[eventType] === null}
                   onClick={() => void update(eventType, null)}
-                  className={\`min-h-10 rounded-lg border px-3 text-sm font-semibold transition \${data.preferences[eventType] === null ? 'border-primary/40 bg-primary/5 text-primary' : 'border-ink/15 bg-white text-ink/70'} disabled:opacity-50\`}>
+                  className={`min-h-10 rounded-lg border px-3 text-sm font-semibold transition ${data.preferences[eventType] === null ? 'border-primary/40 bg-primary/5 text-primary' : 'border-ink/15 bg-white text-ink/70'} disabled:opacity-50`}>
                   {t.off}
                 </button>
                 {(['sms', 'whatsapp'] as Channel[]).map((channel) => {
@@ -204,7 +204,7 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
                       aria-pressed={selected && available}
                       title={!available ? (!data.channels[channel].subscription_accessible ? t.noSubscription : data.channels[channel].entitled ? t.noQuota : t.unavailable) : t[channel]}
                       onClick={() => void update(eventType, channel)}
-                      className={\`min-h-10 rounded-lg border px-3 text-sm font-semibold transition \${selected && available ? 'border-primary/40 bg-primary/5 text-primary' : available ? 'border-ink/15 bg-white text-ink/70 hover:bg-ink/5' : 'cursor-not-allowed border-ink/10 bg-surface text-ink/30'} disabled:opacity-100\`}>
+                      className={`min-h-10 rounded-lg border px-3 text-sm font-semibold transition ${selected && available ? 'border-primary/40 bg-primary/5 text-primary' : available ? 'border-ink/15 bg-white text-ink/70 hover:bg-ink/5' : 'cursor-not-allowed border-ink/10 bg-surface text-ink/30'} disabled:opacity-100`}>
                       {t[channel]}
                     </button>
                   );
