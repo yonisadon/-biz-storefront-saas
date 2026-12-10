@@ -378,6 +378,16 @@ async function main() {
                   to_regclass('public.communication_provider_event_ledger') IS NOT NULL AS has_provider_ledger,
                   has_table_privilege(current_user, to_regclass('public.communication_outbox'), 'DELETE') AS can_delete_outbox,
                   EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                     WHERE table_schema = 'public' AND table_name = 'communication_outbox'
+                       AND column_name = 'provider_status'
+                  ) AS has_provider_status,
+                  EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                     WHERE table_schema = 'public' AND table_name = 'communication_outbox'
+                       AND column_name = 'updated_at'
+                  ) AS has_updated_at,
+                  EXISTS (
                     SELECT 1 FROM pg_constraint
                      WHERE conrelid = to_regclass('public.communication_provider_event_ledger')
                        AND confrelid = to_regclass('public.communication_outbox')
@@ -385,7 +395,8 @@ async function main() {
                   ) AS provider_events_cascade`,
         );
         if (!schema.rows[0]?.has_outbox || !schema.rows[0]?.has_provider_ledger ||
-            !schema.rows[0]?.can_delete_outbox || !schema.rows[0]?.provider_events_cascade) {
+            !schema.rows[0]?.can_delete_outbox || !schema.rows[0]?.has_provider_status ||
+            !schema.rows[0]?.has_updated_at || !schema.rows[0]?.provider_events_cascade) {
           throw new Error('Communication retention schema or provider-event cascade is incomplete.');
         }
         await db.query('BEGIN');
