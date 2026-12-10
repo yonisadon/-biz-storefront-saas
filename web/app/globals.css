@@ -14,6 +14,11 @@
   --brand-background: #ffffff;
   --brand-text: #1f2937;
   --brand-primary-fg: #ffffff;
+  --brand-muted: #596b82;
+  --brand-border: #d8e0eb;
+  --brand-surface: #f7f9fc;
+  --brand-primary-soft: #edf3fa;
+  --brand-focus: #17365d;
   --background: var(--brand-background);
   --foreground: var(--brand-text);
 }
@@ -101,7 +106,15 @@ html.a11y-reduce-motion *, html.a11y-reduce-motion *::before, html.a11y-reduce-m
 
 
 /* Shared storefront polish and reduced-motion support. */
-.brand-root { accent-color: var(--brand-primary); }
+.brand-root {
+  accent-color: var(--brand-primary);
+  /* Derived tenant-aware semantic roles; resolve against each storefront's own palette. */
+  --brand-muted: color-mix(in srgb, var(--brand-text) 64%, var(--brand-background));
+  --brand-border: color-mix(in srgb, var(--brand-text) 14%, transparent);
+  --brand-surface: color-mix(in srgb, #fff 92%, var(--brand-background));
+  --brand-primary-soft: color-mix(in srgb, var(--brand-primary) 6%, transparent);
+  --brand-focus: var(--brand-primary);
+}
 .brand-root a, .brand-root button { transition-duration: 180ms; }
 @media (prefers-reduced-motion: reduce) {
   .brand-root *, .brand-root *::before, .brand-root *::after {
