@@ -248,7 +248,6 @@ test('runner config defaults to 10-minute Worker and 30-minute Relay and support
   assert.throws(() => parseCommunicationRunnerConfig({
     COMMUNICATION_API_URL: 'http://btime-api.example',
     COMMUNICATION_RECOVERY_TOKEN: token,
-    APP_DATABASE_URL: 'postgres://registry.example/registry',
   }));
 });
 
