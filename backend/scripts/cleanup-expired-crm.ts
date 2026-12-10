@@ -205,7 +205,7 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
   // Restore a session-scoped setting on this dedicated connection before RLS reads.
   await db.query("SELECT set_config('app.current_tenant', $1, false)", [tenantId]);
   let cursorUpdatedAt: Date | null = null;
-  let cursorId: string | null = null;
+  let cursorCommunicationId: string | null = null;
   let found = 0;
   let deleted = 0;
   let scanned = 0;
@@ -221,7 +221,7 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
                     AND q.updated_at <= now() - interval '7 days'
                     AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
               )
-            ORDER BY q.updated_at, q.id
+            ORDER BY q.updated_at, q.communication_id
             LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,
           [tenantId],
         )
@@ -235,16 +235,16 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
                     AND q.updated_at <= now() - interval '7 days'
                     AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
               )
-              AND (q.updated_at, q.id) > ($2::timestamptz, $3::uuid)
-            ORDER BY q.updated_at, q.id
+              AND (q.updated_at, q.communication_id) > ($2::timestamptz, $3::uuid)
+            ORDER BY q.updated_at, q.communication_id
             LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,
-          [tenantId, cursorUpdatedAt, cursorId],
+          [tenantId, cursorUpdatedAt, cursorCommunicationId],
         );
     if (!candidates.rows.length) break;
     scanned += candidates.rows.length;
-    const last = candidates.rows[candidates.rows.length - 1] as { id: string; updated_at: Date };
+    const last = candidates.rows[candidates.rows.length - 1] as { communication_id: string; updated_at: Date };
     cursorUpdatedAt = new Date(last.updated_at);
-    cursorId = last.id;
+    cursorCommunicationId = last.communication_id;
     const communicationIds = candidates.rows.map((row: { communication_id: string }) => row.communication_id);
     const stillPresent = await db.query(
       `SELECT id FROM public.communication_outbox
