@@ -262,6 +262,7 @@ test('runner coalesces overlapping triggers for the same task', async () => {
   let resolveFetch!: (response: Response) => void;
   const pendingResponse = new Promise<Response>((resolve) => { resolveFetch = resolve; });
   const runner = startCommunicationRunner(config, {
+    hasDueWork: async () => true,
     fetcher: async () => pendingResponse,
     sleep: async () => {},
     logger: { info: () => {}, warn: () => {}, error: () => {} },
