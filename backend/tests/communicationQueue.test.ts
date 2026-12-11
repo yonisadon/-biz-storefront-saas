@@ -250,10 +250,23 @@ test('cancelling an internally completed job decrements completed and increments
     tenantId: 'tenant-a', eventKey: 'job-a:superseded-after-simulation', periodStart: '2026-12-01',
     channel: 'sms', eventType: 'queue_cancelled_completed',
   });
-  const cancelled = calls.find((call) => call.sql.includes('SET cancelled_count'));
+  const cancelled = calls.find((call) => call.sql.includes('SET queue_cancelled_count'));
   assert.deepEqual(cancelled?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
   const completed = calls.find((call) => call.sql.includes('SET queue_completed_count'));
   assert.deepEqual(completed?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+});
+
+test('blocking a queue job updates only the central queue gauge, not the Outbox count', async () => {
+  const { client, calls } = fakeSummaryClient();
+  await recordPlatformCommunicationSummaryEventWithClient(client, {
+    tenantId: 'tenant-a', eventKey: 'job-a:blocked', periodStart: '2026-12-01',
+    channel: 'sms', eventType: 'queue_blocked',
+  });
+  const queueBlocked = calls.find((call) => call.sql.includes('SET queue_blocked_count'));
+  assert.deepEqual(queueBlocked?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
+  const processing = calls.find((call) => call.sql.includes('SET queue_processing_count'));
+  assert.deepEqual(processing?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+  assert.equal(calls.some((call) => call.sql.includes('SET blocked_count')), false);
 });
 
 test('superseding a failed or blocked pre-provider job removes its old queue gauge', async () => {
@@ -266,7 +279,37 @@ test('superseding a failed or blocked pre-provider job removes its old queue gau
       tenantId: 'tenant-a', eventKey: 'job-a:' + eventType, periodStart: '2026-12-01',
       channel: 'sms', eventType,
     });
-    const cancelled = calls.find((call) => call.sql.includes('SET cancelled_count'));
+    const cancelled = calls.find((call) => call.sql.includes('SET queue_cancelled_count'));
+    assert.deepEqual(cancelled?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
+    const prior = calls.find((call) => call.sql.includes('SET ' + counter));
+    assert.deepEqual(prior?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+  }
+});
+
+test('central queue failure summary updates queue gauge and retains error diagnostics', async () => {
+  const { client, calls } = fakeSummaryClient();
+  await recordPlatformCommunicationSummaryEventWithClient(client, {
+    tenantId: 'tenant-a', eventKey: 'job-a:failed', periodStart: '2026-12-01',
+    channel: 'sms', eventType: 'queue_failed', attemptCount: 2, errorCode: 'ETIMEDOUT',
+  });
+  const failedUpdate = calls.find((call) => call.sql.includes('SET queue_failed_count'));
+  assert.deepEqual(failedUpdate?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
+  const processingUpdate = calls.find((call) => call.sql.includes('SET queue_processing_count'));
+  assert.deepEqual(processingUpdate?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+  assert.ok(calls.some((call) => call.sql.includes('max_failed_attempts')));
+});
+
+
+  for (const [eventType, counter] of [
+    ['queue_cancelled_failed', 'queue_failed_count'],
+    ['queue_cancelled_blocked', 'blocked_count'],
+  ] as const) {
+    const { client, calls } = fakeSummaryClient();
+    await recordPlatformCommunicationSummaryEventWithClient(client, {
+      tenantId: 'tenant-a', eventKey: 'job-a:' + eventType, periodStart: '2026-12-01',
+      channel: 'sms', eventType,
+    });
+    const cancelled = calls.find((call) => call.sql.includes('SET queue_cancelled_count'));
     assert.deepEqual(cancelled?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
     const prior = calls.find((call) => call.sql.includes('SET ' + counter));
     assert.deepEqual(prior?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
