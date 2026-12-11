@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, shouldFinalizeCommunicationDispatchAttempt, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
 
 function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -62,6 +62,16 @@ test('provider mirror updates provider fields without changing internal queue st
   assert.doesNotMatch(calls[0].sql, /last_error_code =/);
   assert.equal(calls[0].values[4], 'accepted');
   assert.equal(calls[0].values[7], 'api_response');
+});
+
+test('expired Worker leases cannot create a third internal processing attempt', () => {
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(1, 'processing'), false);
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(2, 'queued'), false);
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'processing'), true);
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(4, 'pending_dispatch'), true);
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'simulated_sent'), false,
+    'a simulation already committed in the Outbox must be reconciled as success');
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'failed'), false);
 });
 
 test('central claim takes one due job per tenant with a lease and fair cursor', async () => {
