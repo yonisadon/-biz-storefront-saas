@@ -157,8 +157,9 @@ BEGIN
   END IF;
 
   -- Simulate aged terminal records and verify the same retention windows used
-  -- by cleanup-expired-crm. Unknown provider outcomes must survive regardless
-  -- of age; deleting message rows must not decrement the monthly read model.
+  -- by cleanup-expired-crm. Simulation success alone is not terminal while
+  -- provider_status is NULL; unknown/submitted outcomes also survive regardless
+  -- of age. Deleting message rows must not decrement the monthly read model.
   INSERT INTO public.communication_outbox
     (tenant_id, channel, event_type, language, status, provider_status, delivery_mode, quota_units)
   VALUES
@@ -201,8 +202,14 @@ BEGIN
   )
   SELECT count(*)::int INTO v_deleted_count FROM deleted;
 
-  IF v_deleted_count <> 9 THEN
-    RAISE EXCEPTION 'Expected nine expired terminal Outbox rows to be deleted, got %', v_deleted_count;
+  IF v_deleted_count <> 8 THEN
+    RAISE EXCEPTION 'Expected eight expired terminal Outbox rows to be deleted, got %', v_deleted_count;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.communication_outbox
+     WHERE id = v_simulated_id AND status = 'simulated_sent' AND provider_status IS NULL
+  ) THEN
+    RAISE EXCEPTION 'A simulation-success row awaiting provider dispatch was deleted by retention';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = v_unresolved_id AND status = 'unknown') THEN
     RAISE EXCEPTION 'An unresolved provider outcome was deleted by retention';
