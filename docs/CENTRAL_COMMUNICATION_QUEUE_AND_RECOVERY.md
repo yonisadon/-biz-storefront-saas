@@ -52,6 +52,8 @@
 
 התור המרכזי מחזיק מזהים ונתוני תפעול בלבד. הוא אינו מחזיק מספר טלפון, תוכן הודעה או את פרטי הלקוח המוצפנים. `communication_id` מחבר אותו לרשומת ה־Outbox המתאימה.
 
+הסיכום החודשי של התור משתמש במונים נפרדים (`queue_pending_count`, `queue_processing_count`, `queue_completed_count`, `queue_failed_count`, `queue_blocked_count`, `queue_cancelled_count`). הם אינם מתערבבים עם `blocked_count` ו־`cancelled_count` שמגיעים מסיכום ה־Outbox של העסק.
+
 ## סנכרון בין שתי המערכות
 
 אין טרנזקציה אטומית אחת בין מסד העסק ל־Registry, ולכן הסנכרון ניתן לשחזור:
