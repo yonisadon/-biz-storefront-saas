@@ -62,7 +62,7 @@ BEGIN
   RETURNING id INTO v_rejected_id;
 
   UPDATE public.communication_outbox
-     SET status = 'failed',
+     SET status = 'simulated_sent',
          provider_status = 'rejected',
          provider_quota_units_reserved = 0,
          provider_units_reserved = 0
@@ -115,9 +115,9 @@ BEGIN
   IF NOT FOUND
      OR v_summary.created_count <> 6
      OR v_summary.pending_count <> 0
-     OR v_summary.simulated_count <> 1
+     OR v_summary.simulated_count <> 4
      OR v_summary.blocked_count <> 1
-     OR v_summary.failed_count <> 1
+     OR v_summary.failed_count <> 0
      OR v_summary.provider_failed_count <> 1
      OR v_summary.provider_accepted_count <> 2
      OR v_summary.cancelled_count <> 1

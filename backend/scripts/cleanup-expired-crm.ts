@@ -123,10 +123,9 @@ async function deleteExpiredTenantCommunicationRows(
          FROM public.communication_outbox
         WHERE tenant_id = app.current_tenant_id()
           AND (
-            (status IN ('blocked', 'blocked_length') AND updated_at <= now() - interval '24 hours')
+            (status = 'blocked' AND updated_at <= now() - interval '24 hours')
             OR (
-              status IN ('dry_run', 'expired', 'accepted', 'provider_accepted',
-                         'sent', 'delivered', 'failed', 'cancelled')
+              status IN ('expired', 'failed', 'cancelled')
               AND updated_at <= now() - interval '7 days'
             )
             OR (
@@ -163,8 +162,10 @@ async function deleteExpiredTenantCommunicationRows(
             (status = 'blocked' AND updated_at <= now() - interval '24 hours')
             OR (status IN ('completed', 'failed', 'cancelled')
                 AND updated_at <= now() - interval '7 days'
-                AND (status <> 'failed' OR last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
-          )`,
+                AND (status <> 'completed' OR delivery_mode = 'simulation' OR provider_status IS NOT NULL))
+          )
+          AND provider_status IS DISTINCT FROM 'unknown'
+          AND provider_status IS DISTINCT FROM 'submitted'`,
       [tenantId, candidateIds],
     );
     const allQueue = await registry.query(
@@ -226,8 +227,10 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
                 (q.status = 'blocked' AND q.updated_at <= now() - interval '24 hours')
                 OR (q.status IN ('completed', 'failed', 'cancelled')
                     AND q.updated_at <= now() - interval '7 days'
-                    AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+                    AND (q.status <> 'completed' OR q.delivery_mode = 'simulation' OR q.provider_status IS NOT NULL))
               )
+              AND q.provider_status IS DISTINCT FROM 'unknown'
+              AND q.provider_status IS DISTINCT FROM 'submitted'
             ORDER BY q.updated_at, q.communication_id
             LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,
           [tenantId],
@@ -240,8 +243,10 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
                 (q.status = 'blocked' AND q.updated_at <= now() - interval '24 hours')
                 OR (q.status IN ('completed', 'failed', 'cancelled')
                     AND q.updated_at <= now() - interval '7 days'
-                    AND (q.status <> 'failed' OR q.last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
+                    AND (q.status <> 'completed' OR q.delivery_mode = 'simulation' OR q.provider_status IS NOT NULL))
               )
+              AND q.provider_status IS DISTINCT FROM 'unknown'
+              AND q.provider_status IS DISTINCT FROM 'submitted'
               AND (q.updated_at, q.communication_id) > ($2::timestamptz, $3::uuid)
             ORDER BY q.updated_at, q.communication_id
             LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,

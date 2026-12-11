@@ -37,12 +37,10 @@ BEGIN
     v_created := 1;
     v_new_pending := NEW.status IN ('pending_dispatch', 'queued', 'processing');
     v_pending := CASE WHEN v_new_pending THEN 1 ELSE 0 END;
-    v_new_unknown := NEW.status = 'unknown' OR COALESCE(NEW.provider_status = 'unknown', false);
+    v_new_unknown := COALESCE(NEW.provider_status = 'unknown', false);
     v_unknown := CASE WHEN v_new_unknown THEN 1 ELSE 0 END;
-    v_new_accepted := NEW.status = 'provider_accepted'
-      OR COALESCE(NEW.provider_status IN ('accepted', 'sent', 'delivered'), false);
-    v_new_delivered := NEW.status = 'delivered'
-      OR COALESCE(NEW.provider_status = 'delivered', false);
+    v_new_accepted := COALESCE(NEW.provider_status IN ('accepted', 'sent', 'delivered'), false);
+    v_new_delivered := COALESCE(NEW.provider_status = 'delivered', false);
     v_accepted := CASE WHEN v_new_accepted THEN 1 ELSE 0 END;
     v_delivered := CASE WHEN v_new_delivered THEN 1 ELSE 0 END;
     v_simulated := CASE WHEN NEW.status = 'simulated_sent' THEN 1 ELSE 0 END;
@@ -58,17 +56,15 @@ BEGIN
     v_new_pending := NEW.status IN ('pending_dispatch', 'queued', 'processing');
     v_old_accepted := OLD.status = 'provider_accepted'
       OR COALESCE(OLD.provider_status IN ('accepted', 'sent', 'delivered'), false);
-    v_new_accepted := NEW.status = 'provider_accepted'
-      OR COALESCE(NEW.provider_status IN ('accepted', 'sent', 'delivered'), false);
+    v_new_accepted := COALESCE(NEW.provider_status IN ('accepted', 'sent', 'delivered'), false);
     v_old_delivered := OLD.status = 'delivered'
       OR COALESCE(OLD.provider_status = 'delivered', false);
-    v_new_delivered := NEW.status = 'delivered'
-      OR COALESCE(NEW.provider_status = 'delivered', false);
+    v_new_delivered := COALESCE(NEW.provider_status = 'delivered', false);
 
     v_pending := CASE WHEN v_new_pending THEN 1 ELSE 0 END
                - CASE WHEN v_old_pending THEN 1 ELSE 0 END;
     v_old_unknown := OLD.status = 'unknown' OR COALESCE(OLD.provider_status = 'unknown', false);
-    v_new_unknown := NEW.status = 'unknown' OR COALESCE(NEW.provider_status = 'unknown', false);
+    v_new_unknown := COALESCE(NEW.provider_status = 'unknown', false);
     v_unknown := CASE WHEN v_new_unknown THEN 1 ELSE 0 END
                  - CASE WHEN v_old_unknown THEN 1 ELSE 0 END;
     v_simulated := CASE WHEN NEW.status = 'simulated_sent' AND OLD.status <> 'simulated_sent' THEN 1 ELSE 0 END;
@@ -115,63 +111,6 @@ BEGIN
   RETURN NEW;
 END
 $function$;
-
-DROP TRIGGER IF EXISTS trg_communication_outbox_monthly_summary ON public.communication_outbox;
-CREATE TRIGGER trg_communication_outbox_monthly_summary
-AFTER INSERT OR UPDATE OF status, provider_status, simulation_units_consumed,
-  provider_units_reserved, provider_billed_units
-ON public.communication_outbox
-FOR EACH ROW EXECUTE FUNCTION app.refresh_communication_monthly_summary();
-
--- One-time migration backfill preserves both Outbox history and quota counters.
-WITH messages AS (
-  SELECT o.tenant_id,
-         date_trunc('month', o.created_at AT TIME ZONE 'UTC')::date AS period_start,
-         o.channel,
-         count(*)::int AS created_count,
-         count(*) FILTER (WHERE o.status IN ('pending_dispatch', 'queued', 'processing'))::int AS pending_count,
-         count(*) FILTER (WHERE o.status = 'unknown')::int AS unknown_count,
-         count(*) FILTER (WHERE o.status = 'simulated_sent')::int AS simulated_count,
-         count(*) FILTER (WHERE o.status = 'provider_accepted' OR o.provider_status IN ('accepted', 'sent', 'delivered'))::int AS provider_accepted_count,
-         count(*) FILTER (WHERE o.status = 'delivered' OR o.provider_status = 'delivered')::int AS delivered_count,
-         count(*) FILTER (WHERE o.status = 'failed')::int AS failed_count,
-         count(*) FILTER (WHERE o.provider_status IN ('failed', 'rejected'))::int AS provider_failed_count,
-         count(*) FILTER (WHERE o.status = 'blocked')::int AS blocked_count,
-         count(*) FILTER (WHERE o.status = 'cancelled')::int AS cancelled_count,
-         0::int AS retry_attempt_count,
-         COALESCE(sum(o.provider_units_reserved), 0)::int AS provider_units_reserved,
-         COALESCE(sum(o.provider_billed_units), 0)::int AS provider_units_billed
-    FROM public.communication_outbox o
-   GROUP BY o.tenant_id, date_trunc('month', o.created_at AT TIME ZONE 'UTC')::date, o.channel
-), quota AS (
-  SELECT tenant_id, period_start, channel,
-         simulation_units_used AS quota_units_consumed,
-         provider_units_reserved, provider_units_billed
-    FROM public.communication_quota_counters
-)
-INSERT INTO public.communication_monthly_summaries (
-  tenant_id, period_start, channel, created_count, pending_count, unknown_count,
-  simulated_count, provider_accepted_count, delivered_count, failed_count,
-  provider_failed_count, blocked_count, cancelled_count, retry_attempt_count, quota_units_consumed,
-  provider_units_reserved, provider_units_billed, updated_at
-)
-SELECT COALESCE(m.tenant_id, q.tenant_id),
-       COALESCE(m.period_start, q.period_start),
-       COALESCE(m.channel, q.channel),
-       COALESCE(m.created_count, 0), COALESCE(m.pending_count, 0), COALESCE(m.unknown_count, 0),
-       COALESCE(m.simulated_count, 0), COALESCE(m.provider_accepted_count, 0),
-       COALESCE(m.delivered_count, 0), COALESCE(m.failed_count, 0),
-       COALESCE(m.provider_failed_count, 0), COALESCE(m.blocked_count, 0), COALESCE(m.cancelled_count, 0),
-       COALESCE(m.retry_attempt_count, 0), COALESCE(q.quota_units_consumed, 0),
-       COALESCE(q.provider_units_reserved, m.provider_units_reserved, 0),
-       COALESCE(q.provider_units_billed, m.provider_units_billed, 0), now()
-  FROM messages m
-  FULL OUTER JOIN quota q
-    ON q.tenant_id = m.tenant_id AND q.period_start = m.period_start AND q.channel = m.channel
-ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
-  SET pending_count = EXCLUDED.pending_count,
-      unknown_count = EXCLUDED.unknown_count,
-      updated_at = now();
 
 REVOKE ALL ON FUNCTION app.refresh_communication_monthly_summary() FROM PUBLIC;
 

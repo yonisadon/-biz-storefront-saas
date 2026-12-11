@@ -127,8 +127,8 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 <<'SQL'
-          INSERT INTO public.businesses (id, slug, name)
-          VALUES ('00000000-0000-0000-0000-000000000099', 'legacy-provider-states', 'Legacy Provider States')
+          INSERT INTO public.businesses (id)
+          VALUES ('00000000-0000-0000-0000-000000000099')
           ON CONFLICT (id) DO NOTHING;
           INSERT INTO public.communication_outbox
             (id, tenant_id, channel, event_type, language, status, delivery_mode, quota_units)
