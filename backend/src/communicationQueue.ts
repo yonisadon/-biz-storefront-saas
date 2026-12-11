@@ -852,8 +852,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
     `SELECT id, status, last_error_code, provider_name, provider_message_id,
             provider_status, provider_response_code, provider_response_at, provider_status_source
        FROM public.communication_outbox
-      WHERE status IN ('simulated_sent', 'provider_accepted', 'accepted', 'sent', 'delivered',
-                       'unknown', 'failed', 'blocked', 'cancelled')
+      WHERE status IN ('simulated_sent', 'failed', 'blocked', 'cancelled')
         AND updated_at >= COALESCE($1::timestamptz, now() - INTERVAL '20 hours')
       ORDER BY updated_at, id`,
     [since],
@@ -868,8 +867,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
     provider_status_source: 'api_response' | 'webhook' | 'reconciliation' | null;
   }>;
   const desiredStatus = (status: string): 'completed' | 'failed' | 'blocked' | 'cancelled' =>
-    ['simulated_sent', 'provider_accepted', 'accepted', 'sent', 'delivered', 'unknown'].includes(status)
-      ? 'completed' : status as 'failed' | 'blocked' | 'cancelled';
+    status === 'simulated_sent' ? 'completed' : status as 'failed' | 'blocked' | 'cancelled';
 
   const queueRows = await queryRegistryWithRetry(
     `SELECT communication_id, status, provider_name, provider_message_id, provider_status,
@@ -1518,32 +1516,17 @@ async function simulateCommunicationDispatch(
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   return withTenant<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled'>(job.tenant_id, async (db) => {
     const message = (await db.query(
-      `SELECT id, status, channel, event_type, provider_status
+      `SELECT id, status, channel, event_type
          FROM public.communication_outbox
         WHERE id = $1
         FOR UPDATE`,
       [job.communication_id],
     )).rows[0] as {
-      id: string; status: string; channel: string; event_type: string; provider_status: string | null;
+      id: string; status: string; channel: string; event_type: string;
     } | undefined;
     if (!message) return 'missing';
     if (message.status === 'simulated_sent') return 'completed';
     if (message.status === 'cancelled') return 'cancelled';
-    if (message.status === 'unknown') {
-      // Legacy "unknown" was a provider outcome, not an internal queue state.
-      await db.query(
-        `UPDATE public.communication_outbox
-            SET status = 'simulated_sent',
-                provider_status = COALESCE(provider_status, 'unknown'),
-                provider_response_at = COALESCE(provider_response_at, updated_at),
-                provider_status_source = COALESCE(provider_status_source, 'reconciliation'),
-                simulated_at = COALESCE(simulated_at, updated_at),
-                updated_at = now()
-          WHERE id = $1 AND status = 'unknown'`,
-        [job.communication_id],
-      );
-      return 'completed';
-    }
     if (message.status === 'failed' || message.status === 'expired') return 'failed';
     if (message.status === 'blocked') return 'blocked';
     if (message.status !== 'processing') {
