@@ -13,7 +13,7 @@ ALTER TABLE public.platform_communication_summary_events
     'blocked', 'cancelled', 'retry', 'quota_reserved', 'quota_consumed', 'quota_released',
     'provider_reserved', 'provider_released', 'provider_billed',
     'queue_pending', 'queue_processing', 'queue_completed', 'queue_failed',
-    'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending', 'queue_cancelled_completed',
+    'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending',
     'queue_requeued', 'queue_retry_pending',
     'simulation_quota_consumed', 'simulation_quota_released'
   ));
