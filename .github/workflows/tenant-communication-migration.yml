@@ -138,6 +138,11 @@ jobs:
             ('00000000-0000-0000-0000-000000000103', '00000000-0000-0000-0000-000000000099', 'sms', 'appointment_confirmation', 'he', 'sent', 'provider', 1),
             ('00000000-0000-0000-0000-000000000104', '00000000-0000-0000-0000-000000000099', 'sms', 'appointment_confirmation', 'he', 'delivered', 'provider', 1),
             ('00000000-0000-0000-0000-000000000105', '00000000-0000-0000-0000-000000000099', 'sms', 'appointment_confirmation', 'he', 'unknown', 'provider', 1);
+          INSERT INTO public.communication_outbox
+            (id, tenant_id, channel, event_type, language, status, delivery_mode, quota_units, provider_status)
+          VALUES
+            ('00000000-0000-0000-0000-000000000106', '00000000-0000-0000-0000-000000000099',
+             'sms', 'appointment_confirmation', 'he', 'failed', 'provider', 1, 'failed');
           SQL
       - name: Apply separate provider and internal Outbox lifecycle migration
         env:
@@ -165,6 +170,14 @@ jobs:
             END IF;
             IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000105' AND status = 'simulated_sent' AND provider_status = 'unknown') THEN
               RAISE EXCEPTION 'legacy unknown status was not normalized';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000106' AND status = 'simulated_sent' AND provider_status = 'failed') THEN
+              RAISE EXCEPTION 'legacy provider failure was not normalized into the provider lifecycle';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM public.communication_monthly_summaries
+                            WHERE tenant_id = '00000000-0000-0000-0000-000000000099'
+                              AND channel = 'sms' AND failed_count = 0 AND provider_failed_count = 1) THEN
+              RAISE EXCEPTION 'legacy provider failure remained counted as an internal Outbox failure';
             END IF;
             IF EXISTS (SELECT 1 FROM public.communication_outbox WHERE status IN ('accepted', 'provider_accepted', 'sent', 'delivered', 'unknown')) THEN
               RAISE EXCEPTION 'legacy provider statuses remain in the internal Outbox status column';
