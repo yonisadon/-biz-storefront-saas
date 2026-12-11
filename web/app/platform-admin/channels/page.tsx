@@ -294,8 +294,9 @@ export default function ChannelEntitlementsPage() {
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות במכסה החודשית</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
-        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות מכסה בסימולציה (כולל ממתינות)</span><strong className="text-base">{simulatedUnits.toLocaleString('he-IL')}</strong></div>
-        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרת יחידות מדומה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות מכסת BTime ששוריינו וממתינות לספק</span><strong className="text-base">{providerQuotaReserved.toLocaleString('he-IL')}</strong></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות מכסת BTime שנצרכו</span><strong className="text-base">{providerQuotaUsed.toLocaleString('he-IL')}</strong></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרת יחידות מכסה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נוצרו ב-Outbox</span><strong>{createdCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תוצאה לא ידועה — דורשת בירור</span><strong>{unknownCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מספר הודעות שעברו סימולציה</span><strong>{simulatedCount}</strong></div>
