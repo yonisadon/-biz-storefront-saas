@@ -427,7 +427,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const businessUpdateEvent = await tenantDb.query(
           `INSERT INTO public.communication_outbox
              (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status, delivery_mode, quota_units)
-           VALUES ($1, 'appointment_updated_by_business', 'sms', 'he', 'seller changed appointment', 'GSM-7', 1, true, 'expired', 'simulation', 1)
+           VALUES ($1, 'appointment_updated_by_business', 'sms', 'he', 'seller changed appointment', 'GSM-7', 1, true, 'expired', 'provider', 1)
            RETURNING event_type`,
           [provisioned.id],
         );
@@ -439,7 +439,7 @@ test('platform account lifecycle and independent marketing consents', async () =
              (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit,
               status, delivery_mode, quota_units, idempotency_key)
            VALUES ($1, 'appointment_confirmation', 'sms', 'he', 'idempotency integration message',
-                   'GSM-7', 1, true, 'pending_dispatch', 'simulation', 1, 'ci-communication-event-key')`,
+                   'GSM-7', 1, true, 'pending_dispatch', 'provider', 1, 'ci-communication-event-key')`,
           [provisioned.id],
         );
         await assert.rejects(
@@ -448,7 +448,7 @@ test('platform account lifecycle and independent marketing consents', async () =
                (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit,
                 status, delivery_mode, quota_units, idempotency_key)
              VALUES ($1, 'appointment_confirmation', 'sms', 'he', 'duplicate integration message',
-                     'GSM-7', 1, true, 'pending_dispatch', 'simulation', 1, 'ci-communication-event-key')`,
+                     'GSM-7', 1, true, 'pending_dispatch', 'provider', 1, 'ci-communication-event-key')`,
             [provisioned.id],
           ),
           (error: { code?: string }) => error.code === '23505',
@@ -459,7 +459,7 @@ test('platform account lifecycle and independent marketing consents', async () =
             `INSERT INTO public.communication_outbox
                (tenant_id, event_type, channel, language, message_text, status, delivery_mode, quota_units, idempotency_key)
              VALUES ($1, 'appointment_confirmation', 'whatsapp', 'he', 'cross-channel duplicate',
-                     'pending_dispatch', 'simulation', 1, 'ci-communication-event-key')`,
+                     'pending_dispatch', 'provider', 1, 'ci-communication-event-key')`,
             [provisioned.id],
           ),
           (error: { code?: string }) => error.code === '23505',
@@ -521,8 +521,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           await tenantDb.query('DELETE FROM public.communication_quota_counters WHERE tenant_id = $1', [provisionedTenantId]);
         }
 
-        // Exercise the full provider-free simulation path: platform entitlement,
-        // atomic tenant quota, tenant outbox, central relay and simulation worker.
+        // Exercise the full provider-free preparation path: platform entitlement,
+        // atomic tenant quota, tenant outbox, central relay and preparation worker.
         await tenantDb.query("DELETE FROM public.communication_outbox WHERE idempotency_key = 'ci-communication-event-key'");
         const plan = await pool.query(
           `SELECT COALESCE(plan_code, 'standard') AS plan_code
@@ -584,7 +584,7 @@ test('platform account lifecycle and independent marketing consents', async () =
               smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
             },
           );
-          assert.equal(savedSimulation, true, 'authorized simulation must reserve quota and persist an outbox event');
+          assert.equal(savedSimulation, true, 'authorized communication must reserve quota and persist an Outbox event');
           await tenantDb.query('COMMIT');
         } catch (error) {
           await tenantDb.query('ROLLBACK').catch(() => {});
@@ -599,7 +599,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(simulationOutbox.rowCount, 1);
         assert.equal(simulationOutbox.rows[0].status, 'pending_dispatch');
-        assert.equal(simulationOutbox.rows[0].delivery_mode, 'simulation');
+        assert.equal(simulationOutbox.rows[0].delivery_mode, 'provider');
         assert.equal(simulationOutbox.rows[0].provider_status, null);
         assert.equal(Number(simulationOutbox.rows[0].provider_quota_units_reserved), 1);
         assert.equal(Number(simulationOutbox.rows[0].provider_quota_units_consumed), 0);
@@ -621,17 +621,17 @@ test('platform account lifecycle and independent marketing consents', async () =
         const relayed = await relayTenantCommunicationOutbox(provisionedTenantId);
         assert.equal(relayed, 1, 'tenant outbox event must be relayed to the central queue');
         const workerResult = await runCommunicationWorker();
-        assert.equal(workerResult.simulated, 1, 'worker must finish the event in simulation mode without a provider');
+        assert.equal(workerResult.readyForProvider, 1, 'worker must finish the event in provider-ready mode without a provider');
         const completedSimulation = await tenantDb.query(
           `SELECT status, simulated_at, provider_status, provider_quota_units_reserved,
                   provider_quota_units_consumed, provider_billed_units
              FROM public.communication_outbox WHERE idempotency_key = $1`,
           [simulationEventKey],
         );
-        assert.equal(completedSimulation.rows[0].status, 'simulated_sent');
-        assert.ok(completedSimulation.rows[0].simulated_at);
+        assert.equal(completedSimulation.rows[0].status, 'ready_for_provider');
+        
         assert.equal(completedSimulation.rows[0].provider_status, null,
-          'simulation success must not be mistaken for provider acceptance');
+          'internal preparation success must not be mistaken for provider acceptance');
         assert.equal(Number(completedSimulation.rows[0].provider_quota_units_reserved), 1);
         assert.equal(Number(completedSimulation.rows[0].provider_quota_units_consumed), 0);
         assert.equal(Number(completedSimulation.rows[0].provider_billed_units), 0);
@@ -679,7 +679,7 @@ test('platform account lifecycle and independent marketing consents', async () =
              FROM public.communication_outbox WHERE id = $1`,
           [simulationOutbox.rows[0].id],
         );
-        assert.equal(providerFinal.rows[0].status, 'simulated_sent',
+        assert.equal(providerFinal.rows[0].status, 'ready_for_provider',
           'provider response must not overwrite the internal processing status');
         assert.equal(providerFinal.rows[0].provider_status, 'sent',
           'a later valid provider progression must apply after a newer but regressive event was ignored');
@@ -734,13 +734,13 @@ test('platform account lifecycle and independent marketing consents', async () =
         }
         assert.equal(await relayTenantCommunicationOutbox(provisionedTenantId), 1);
         const providerFailureWorker = await runCommunicationWorker();
-        assert.equal(providerFailureWorker.simulated, 1);
+        assert.equal(providerFailureWorker.readyForProvider, 1);
         const providerFailureOutbox = await tenantDb.query(
           `SELECT id, status, provider_quota_units_reserved
              FROM public.communication_outbox WHERE idempotency_key = $1`,
           [providerFailureEventKey],
         );
-        assert.equal(providerFailureOutbox.rows[0].status, 'simulated_sent');
+        assert.equal(providerFailureOutbox.rows[0].status, 'ready_for_provider');
         assert.equal(Number(providerFailureOutbox.rows[0].provider_quota_units_reserved), 1);
         const providerRejected = await recordCommunicationProviderResponse({
           tenantId: provisionedTenantId,
@@ -757,8 +757,8 @@ test('platform account lifecycle and independent marketing consents', async () =
              FROM public.communication_outbox WHERE id = $1`,
           [providerFailureOutbox.rows[0].id],
         );
-        assert.equal(rejectedFinal.rows[0].status, 'simulated_sent',
-          'provider rejection must not overwrite internal simulation success');
+        assert.equal(rejectedFinal.rows[0].status, 'ready_for_provider',
+          'provider rejection must not overwrite internal internal preparation success');
         assert.equal(rejectedFinal.rows[0].provider_status, 'rejected');
         assert.equal(Number(rejectedFinal.rows[0].provider_quota_units_reserved), 0);
         assert.equal(Number(rejectedFinal.rows[0].provider_quota_units_consumed), 0);
@@ -861,8 +861,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           `INSERT INTO public.communication_outbox
              (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status, delivery_mode, quota_units)
            VALUES
-             ($1, 'appointment_confirmation', 'sms', 'he', 'historical-sms-row', 'UCS-2', 1, true, 'expired', 'simulation', 1),
-             ($1, 'appointment_confirmation', 'whatsapp', 'he', 'historical-whatsapp-row', NULL, NULL, NULL, 'expired', 'simulation', 1)
+             ($1, 'appointment_confirmation', 'sms', 'he', 'historical-sms-row', 'UCS-2', 1, true, 'expired', 'provider', 1),
+             ($1, 'appointment_confirmation', 'whatsapp', 'he', 'historical-whatsapp-row', NULL, NULL, NULL, 'expired', 'provider', 1)
            RETURNING channel`,
           [provisioned.id],
         );
@@ -1332,7 +1332,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
 
         // Authorized public booking must use the same outbox -> central queue
-        // -> simulation worker path as seller-created appointments.
+        // -> preparation worker path as seller-created appointments.
         const publicSmsBookingAt = new Date(Date.now() + 74 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
         const publicSmsBooking = await app.inject({
           method: 'POST',
@@ -1367,10 +1367,10 @@ test('platform account lifecycle and independent marketing consents', async () =
           await runCommunicationWorker();
           const state = await tenantDb.query('SELECT status FROM public.communication_outbox WHERE id = $1', [publicSmsOutbox.rows[0].id]);
           publicSmsStatus = state.rows[0]?.status ?? '';
-          if (publicSmsStatus === 'simulated_sent' || publicSmsStatus === 'blocked' || publicSmsStatus === 'failed') break;
+          if (publicSmsStatus === 'ready_for_provider' || publicSmsStatus === 'blocked' || publicSmsStatus === 'failed') break;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
-        assert.equal(publicSmsStatus, 'simulated_sent',
+        assert.equal(publicSmsStatus, 'ready_for_provider',
           'authorized public booking must relay and simulate its confirmation without a provider');
 
         // Customer-initiated rescheduling must not enqueue a paid SMS, even
@@ -1461,10 +1461,10 @@ test('platform account lifecycle and independent marketing consents', async () =
           );
           routeSimulationStatus = state.rows[0]?.status ?? '';
           routeSimulationError = state.rows[0]?.last_error_code ?? '';
-          if (routeSimulationStatus === 'simulated_sent' || routeSimulationStatus === 'blocked' || routeSimulationStatus === 'failed') break;
+          if (routeSimulationStatus === 'ready_for_provider' || routeSimulationStatus === 'blocked' || routeSimulationStatus === 'failed') break;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
-        assert.equal(routeSimulationStatus, 'simulated_sent',
+        assert.equal(routeSimulationStatus, 'ready_for_provider',
           'seller booking route must immediately relay and simulate the authorized confirmation; last error: ' + routeSimulationError);
         const routeSimulationOutbox = await tenantDb.query(
           `SELECT delivery_mode, billable_units, provider_quota_units_reserved, provider_quota_units_consumed,
@@ -1474,7 +1474,7 @@ test('platform account lifecycle and independent marketing consents', async () =
             ORDER BY created_at DESC LIMIT 1`,
           [routeSimulationAppointment.id],
         );
-        assert.equal(routeSimulationOutbox.rows[0].delivery_mode, 'simulation');
+        assert.equal(routeSimulationOutbox.rows[0].delivery_mode, 'provider');
         assert.ok(Number(routeSimulationOutbox.rows[0].billable_units) > 1,
           'Hebrew confirmation with a management link must be allowed to span multiple SMS segments');
         assert.equal(routeSimulationOutbox.rows[0].provider_status, null);
@@ -1538,7 +1538,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(silentDeleteEvent.rows[0].n), 0,
           'deleted appointment must not leave a cancellation Outbox row with its foreign key nulled');
 
-        // Waitlist conversion must use the same central queue and simulation path.
+        // Waitlist conversion must use the same central queue and provider-ready path.
         const waitlistDate = new Date(Date.now() + 67 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const waitlistCreated = await app.inject({
           method: 'POST',
@@ -1571,10 +1571,10 @@ test('platform account lifecycle and independent marketing consents', async () =
             [waitlistAppointmentId],
           );
           waitlistSimulationStatus = state.rows[0]?.status ?? '';
-          if (waitlistSimulationStatus === 'simulated_sent' || waitlistSimulationStatus === 'blocked' || waitlistSimulationStatus === 'failed') break;
+          if (waitlistSimulationStatus === 'ready_for_provider' || waitlistSimulationStatus === 'blocked' || waitlistSimulationStatus === 'failed') break;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
-        assert.equal(waitlistSimulationStatus, 'simulated_sent',
+        assert.equal(waitlistSimulationStatus, 'ready_for_provider',
           'waitlist conversion must enqueue and simulate its appointment confirmation');
 
         // Waitlist scheduling with a per-action opt-out must still create and
@@ -1648,11 +1648,11 @@ test('platform account lifecycle and independent marketing consents', async () =
             [rejectionEvent.rows[0].id],
           );
           waitlistRejectionStatus = state.rows[0]?.status ?? '';
-          if (waitlistRejectionStatus === 'simulated_sent' || waitlistRejectionStatus === 'blocked' || waitlistRejectionStatus === 'failed') break;
+          if (waitlistRejectionStatus === 'ready_for_provider' || waitlistRejectionStatus === 'blocked' || waitlistRejectionStatus === 'failed') break;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
-        assert.equal(waitlistRejectionStatus, 'simulated_sent',
-          'authorized waitlist rejection must use the central communication simulation worker');
+        assert.equal(waitlistRejectionStatus, 'ready_for_provider',
+          'authorized waitlist rejection must use the central communication preparation worker');
 
         // Disabling only the rejection preference must never prevent the
         // seller from rejecting a pending waitlist request.
@@ -1748,10 +1748,10 @@ test('platform account lifecycle and independent marketing consents', async () =
             [routeSimulationAppointment.id],
           );
           sellerUpdateStatus = state.rows[0]?.status ?? '';
-          if (sellerUpdateStatus === 'simulated_sent' || sellerUpdateStatus === 'blocked' || sellerUpdateStatus === 'failed') break;
+          if (sellerUpdateStatus === 'ready_for_provider' || sellerUpdateStatus === 'blocked' || sellerUpdateStatus === 'failed') break;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
-        assert.equal(sellerUpdateStatus, 'simulated_sent',
+        assert.equal(sellerUpdateStatus, 'ready_for_provider',
           'seller-initiated appointment update must enqueue and simulate a compact notification');
         const sellerUpdateOutbox = await tenantDb.query(
           `SELECT billable_units, provider_quota_units_reserved, provider_quota_units_consumed
@@ -1805,10 +1805,10 @@ test('platform account lifecycle and independent marketing consents', async () =
             [routeSimulationAppointment.id],
           );
           sellerCancelStatus = state.rows[0]?.status ?? '';
-          if (sellerCancelStatus === 'simulated_sent' || sellerCancelStatus === 'blocked' || sellerCancelStatus === 'failed') break;
+          if (sellerCancelStatus === 'ready_for_provider' || sellerCancelStatus === 'blocked' || sellerCancelStatus === 'failed') break;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
-        assert.equal(sellerCancelStatus, 'simulated_sent',
+        assert.equal(sellerCancelStatus, 'ready_for_provider',
           'seller cancellation must enqueue and simulate a cancellation notification');
 
         const deleteBookingAt = new Date(Date.now() + 70 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
@@ -1865,7 +1865,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           deleteCancellationStatus = state.rows[0]?.status ?? '';
           deleteCancellationIdempotencyKey = state.rows[0]?.idempotency_key ?? '';
           deleteCancellationAppointmentId = state.rows[0]?.appointment_id;
-          if (deleteCancellationStatus === 'simulated_sent' || deleteCancellationStatus === 'blocked' || deleteCancellationStatus === 'failed') break;
+          if (deleteCancellationStatus === 'ready_for_provider' || deleteCancellationStatus === 'blocked' || deleteCancellationStatus === 'failed') break;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
         if (!deleteCancellationStatus) {
@@ -1875,7 +1875,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           );
           assert.fail('delete cancellation outbox row missing; recent rows: ' + JSON.stringify(recentOutbox.rows));
         }
-        assert.equal(deleteCancellationStatus, 'simulated_sent',
+        assert.equal(deleteCancellationStatus, 'ready_for_provider',
           'deleting a reserved seller appointment must queue a cancellation notification');
         assert.equal(deleteCancellationIdempotencyKey,
           `appointment:${deleteAppointmentId}:appointment_cancelled:deleted`,

@@ -162,7 +162,7 @@ async function deleteExpiredTenantCommunicationRows(
             (status = 'blocked' AND updated_at <= now() - interval '24 hours')
             OR (status IN ('completed', 'failed', 'cancelled')
                 AND updated_at <= now() - interval '7 days'
-                AND (status <> 'completed' OR delivery_mode = 'simulation' OR provider_status IS NOT NULL))
+                AND (status <> 'completed' OR provider_status IS NOT NULL))
           )
           AND provider_status IS DISTINCT FROM 'unknown'
           AND provider_status IS DISTINCT FROM 'submitted'`,
@@ -227,7 +227,7 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
                 (q.status = 'blocked' AND q.updated_at <= now() - interval '24 hours')
                 OR (q.status IN ('completed', 'failed', 'cancelled')
                     AND q.updated_at <= now() - interval '7 days'
-                    AND (q.status <> 'completed' OR q.delivery_mode = 'provider' AND q.provider_status IS NOT NULL OR q.provider_status IS NOT NULL))
+                    AND (q.status <> 'completed' OR q.provider_status IS NOT NULL))
               )
               AND q.provider_status IS DISTINCT FROM 'unknown'
               AND q.provider_status IS DISTINCT FROM 'submitted'
@@ -243,7 +243,7 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
                 (q.status = 'blocked' AND q.updated_at <= now() - interval '24 hours')
                 OR (q.status IN ('completed', 'failed', 'cancelled')
                     AND q.updated_at <= now() - interval '7 days'
-                    AND (q.status <> 'completed' OR q.delivery_mode = 'provider' AND q.provider_status IS NOT NULL OR q.provider_status IS NOT NULL))
+                    AND (q.status <> 'completed' OR q.provider_status IS NOT NULL))
               )
               AND q.provider_status IS DISTINCT FROM 'unknown'
               AND q.provider_status IS DISTINCT FROM 'submitted'

@@ -22,17 +22,17 @@ BEGIN
   INSERT INTO public.communication_outbox
     (tenant_id, channel, event_type, language, status, delivery_mode, quota_units, simulation_units_consumed)
   VALUES
-    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'pending_dispatch', 'simulation', 2, 2)
+    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'pending_dispatch', 'provider', 2, 2)
   RETURNING id INTO v_simulated_id;
 
   UPDATE public.communication_outbox
-     SET status = 'simulated_sent', simulated_at = now()
+     SET status = 'ready_for_provider', simulated_at = now()
    WHERE id = v_simulated_id;
 
   INSERT INTO public.communication_outbox
     (tenant_id, channel, event_type, language, status, delivery_mode, quota_units, simulation_units_consumed)
   VALUES
-    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'pending_dispatch', 'simulation', 3, 3)
+    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'pending_dispatch', 'provider', 3, 3)
   RETURNING id INTO v_blocked_id;
 
   UPDATE public.communication_outbox
@@ -47,7 +47,7 @@ BEGIN
   RETURNING id INTO v_accepted_id;
 
   UPDATE public.communication_outbox
-     SET status = 'simulated_sent',
+     SET status = 'ready_for_provider',
          provider_status = 'accepted',
          provider_quota_units_reserved = 0,
          provider_quota_units_consumed = 2,
@@ -62,7 +62,7 @@ BEGIN
   RETURNING id INTO v_rejected_id;
 
   UPDATE public.communication_outbox
-     SET status = 'simulated_sent',
+     SET status = 'ready_for_provider',
          provider_status = 'rejected',
          provider_quota_units_reserved = 0,
          provider_units_reserved = 0
@@ -91,7 +91,7 @@ BEGIN
   RETURNING id INTO v_unknown_id;
 
   UPDATE public.communication_outbox
-     SET status = 'simulated_sent', provider_status = 'unknown'
+     SET status = 'ready_for_provider', provider_status = 'unknown'
    WHERE id = v_unknown_id;
 
   SELECT unknown_count INTO v_unknown_count
@@ -102,7 +102,7 @@ BEGIN
   END IF;
 
   UPDATE public.communication_outbox
-     SET status = 'simulated_sent',
+     SET status = 'ready_for_provider',
          provider_status = 'accepted',
          provider_quota_units_reserved = 0,
          provider_quota_units_consumed = 1
@@ -115,7 +115,7 @@ BEGIN
   IF NOT FOUND
      OR v_summary.created_count <> 6
      OR v_summary.pending_count <> 0
-     OR v_summary.simulated_count <> 4
+     OR v_summary.ready_for_provider_count <> 4
      OR v_summary.blocked_count <> 1
      OR v_summary.failed_count <> 0
      OR v_summary.provider_failed_count <> 1
@@ -163,17 +163,17 @@ BEGIN
   INSERT INTO public.communication_outbox
     (tenant_id, channel, event_type, language, status, provider_status, delivery_mode, quota_units)
   VALUES
-    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'simulated_sent', 'unknown', 'provider', 1)
+    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'ready_for_provider', 'unknown', 'provider', 1)
   RETURNING id INTO v_unresolved_id;
 
   WITH legacy_rows AS (
     INSERT INTO public.communication_outbox
       (tenant_id, channel, event_type, language, status, provider_status, delivery_mode, quota_units)
     VALUES
-      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'expired', NULL, 'simulation', 1),
-      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'expired', NULL, 'simulation', 1),
-      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'expired', NULL, 'simulation', 1),
-      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'simulated_sent', 'accepted', 'provider', 1)
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'expired', NULL, 'provider', 1),
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'expired', NULL, 'provider', 1),
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'expired', NULL, 'provider', 1),
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'ready_for_provider', 'accepted', 'provider', 1)
     RETURNING id
   )
   SELECT array_agg(id) INTO v_legacy_ids FROM legacy_rows;
@@ -197,7 +197,7 @@ BEGIN
            AND updated_at <= now() - interval '7 days'
          )
          OR (
-           status = 'simulated_sent'
+           status = 'ready_for_provider'
            AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected')
            AND updated_at <= now() - interval '7 days'
          )
@@ -213,11 +213,11 @@ BEGIN
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM public.communication_outbox
-     WHERE id = v_simulated_id AND status = 'simulated_sent' AND provider_status IS NULL
+     WHERE id = v_simulated_id AND status = 'ready_for_provider' AND provider_status IS NULL
   ) THEN
     RAISE EXCEPTION 'A simulation-success row awaiting provider dispatch was deleted by retention';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = v_unresolved_id AND status = 'simulated_sent' AND provider_status = 'unknown') THEN
+  IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = v_unresolved_id AND status = 'ready_for_provider' AND provider_status = 'unknown') THEN
     RAISE EXCEPTION 'An unresolved provider outcome was deleted or lost during retention';
   END IF;
 
@@ -226,7 +226,7 @@ BEGIN
    WHERE tenant_id = v_tenant AND period_start = v_period AND channel = 'whatsapp';
   IF v_summary_after_retention.created_count IS DISTINCT FROM v_summary_before_retention.created_count
      OR v_summary_after_retention.provider_accepted_count IS DISTINCT FROM v_summary_before_retention.provider_accepted_count
-     OR v_summary_after_retention.simulated_count IS DISTINCT FROM v_summary_before_retention.simulated_count
+     OR v_summary_after_retention.ready_for_provider_count IS DISTINCT FROM v_summary_before_retention.ready_for_provider_count
      OR v_summary_after_retention.blocked_count IS DISTINCT FROM v_summary_before_retention.blocked_count
      OR v_summary_after_retention.failed_count IS DISTINCT FROM v_summary_before_retention.failed_count
      OR v_summary_after_retention.cancelled_count IS DISTINCT FROM v_summary_before_retention.cancelled_count
@@ -257,7 +257,7 @@ BEGIN
     INSERT INTO public.communication_outbox
       (tenant_id, channel, event_type, language, status, delivery_mode, quota_units)
     VALUES
-      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'pending_dispatch', 'simulation', 1);
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'pending_dispatch', 'provider', 1);
     RAISE EXCEPTION 'simulate quota reservation race rollback';
   EXCEPTION WHEN raise_exception THEN
     NULL;
