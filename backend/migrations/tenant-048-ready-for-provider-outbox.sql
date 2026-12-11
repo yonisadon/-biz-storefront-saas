@@ -1,6 +1,5 @@
 -- Replace the active simulation-success state with an explicit provider-ready state.
 -- Preserve provider_status and historical quota accounting exactly as recorded.
-BEGIN;
 UPDATE public.communication_outbox
    SET status = CASE WHEN status = 'simulated_sent' THEN 'ready_for_provider' ELSE status END,
        delivery_mode = CASE WHEN delivery_mode = 'simulation' THEN 'provider' ELSE delivery_mode END,
@@ -80,4 +79,3 @@ FOR EACH ROW EXECUTE FUNCTION app.refresh_communication_ready_for_provider_count
 
 REVOKE ALL ON FUNCTION app.refresh_communication_ready_for_provider_count() FROM PUBLIC;
 
-COMMIT;
