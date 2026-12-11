@@ -1,7 +1,5 @@
 -- Normalize rows written by the retired dry-run/simulation lifecycle before
 -- removing its legacy status vocabulary. Tenant Outbox remains the source of truth.
-BEGIN;
-
 -- Old preview/length-blocked rows never reached a real provider. Retire them
 -- without leaving BTime or supplier quota reservations behind.
 WITH released AS (
@@ -94,5 +92,3 @@ ALTER TABLE public.communication_outbox
 COMMENT ON CONSTRAINT communication_outbox_status_check
   ON public.communication_outbox IS
   'BTime internal Outbox lifecycle only. Provider outcomes are stored separately in provider_status.';
-
-COMMIT;
