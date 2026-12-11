@@ -74,16 +74,7 @@ The `migrate-tenant-schemas` command preflights all mapped tenant databases firs
 
 The lifecycle-specific rollback `rollback/tenant-031-revoke-cancelled-appointment-links.sql` restores the prior behavior where cancellation links remained read-only until retention expiry. Use it only if explicitly reverting tenant migration 031.
 
-For the temporary SMS/WhatsApp dry-run phase only, rollback scripts are stored outside `backend/migrations` so provisioning never runs them automatically:
-
-1. `rollback/tenant-027-customer-sms-settings.sql`
-2. `rollback/tenant-026-communication-outbox.sql`
-3. `rollback/tenant-025-customer-appointment-access.sql`
-
-Run them in that order only after reverting application code to a version that does not use the new tables. They remove dry-run communication records and customer access data; the tenant-027 rollback maps `customer_cancelled` leads back to `cancelled`. These scripts are not suitable after real provider delivery or when communication history must be retained. See `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` for the complete procedure.
-
-- Migration 013, `backend/migrations/013_platform_communication_plan_limits.sql`, creates the central monthly SMS/WhatsApp quota matrix by plan. All plan/channel combinations start disabled with no quota until the Super Admin explicitly configures them. The admin screen reads plan entitlement and per-business channel grants from the central Registry; tenant Dry Run aggregates are loaded only on demand for one business and the current UTC month.
-
+The rollback files under `database-migrations/rollback` belong to the retired initial SMS/WhatsApp preview implementation. They are kept only as historical artifacts and **must not be run against the current schema**: they can delete current communication Outbox and customer-access data. The active lifecycle is upgraded forward through the numbered tenant and Registry migrations; do not roll it back by deleting the current tables.
 
 ## Communication settings and quotas
 
@@ -110,3 +101,14 @@ Run them in that order only after reverting application code to a version that d
 - Tenant migration `tenant-047-normalize-provider-lifecycle.sql` moves legacy provider outcomes (`accepted`, `provider_accepted`, `sent`, `delivered`, `unknown`) out of the internal Outbox status column into `provider_status`. It also normalizes old provider failures without overwriting internal success, reconciles legacy quota reservations, updates the monthly summary trigger, and narrows the internal status constraint to actual internal lifecycle states.
 - `tenant-046` remains a historical migration that expanded the terminal index for old values. Migration `tenant-047` runs after it and narrows the index once the old statuses have been normalized.
 - The detailed Hebrew lifecycle specifications are `docs/COMMUNICATION_OUTBOX_AND_BUSINESS_QUOTA.md` and `docs/CENTRAL_COMMUNICATION_QUEUE_AND_RECOVERY.md`. `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` is the shared overview and event-policy entry point.
+
+
+## Current communication lifecycle
+
+The current runtime no longer has a simulation/dry-run delivery mode. SMS and WhatsApp share one Outbox per business and one central dispatch queue. The authoritative Hebrew documentation is:
+
+- `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` – shared rules and event policy.
+- `docs/COMMUNICATION_OUTBOX_AND_BUSINESS_QUOTA.md` – Outbox statuses, provider statuses and business quota.
+- `docs/CENTRAL_COMMUNICATION_QUEUE_AND_RECOVERY.md` – central queue, Relay, Runner, Worker, synchronization and recovery.
+
+For existing databases, migrations `tenant-047` through `tenant-049` normalize old provider/internal statuses, convert `simulated_sent` to `ready_for_provider`, and remove simulation columns and counters. Registry migrations `022` through `025` normalize the central provider-status mirror and remove the old simulation summary fields/events. The migration files that mention old values remain intentionally so older databases can be upgraded; those values are not part of the active runtime schema.
