@@ -110,6 +110,14 @@ export async function relayTenantCommunicationOutbox(
         channel: message.channel,
         eventType: 'created',
       });
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId: businessId,
+        eventKey: 'communication:' + message.id + ':quota-reserved',
+        periodStart,
+        channel: message.channel,
+        eventType: 'quota_reserved',
+        units: message.quota_units,
+      });
       if (existing.status === 'pending') {
         await recordPlatformCommunicationSummaryEvent({
           tenantId: businessId,
@@ -516,7 +524,7 @@ export async function failCommunicationDispatchJob(
 export type PlatformCommunicationSummaryEventType =
   | 'created' | 'simulated' | 'provider_accepted' | 'delivered'
   | 'failed' | 'provider_failed' | 'provider_unknown' | 'provider_unknown_resolved' | 'blocked' | 'cancelled' | 'retry'
-  | 'quota_reserved' | 'quota_released'
+  | 'quota_reserved' | 'quota_consumed' | 'quota_released'
   | 'provider_reserved' | 'provider_released' | 'provider_billed'
   | 'queue_pending' | 'queue_processing' | 'queue_completed'
   | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_cancelled_pending' | 'queue_requeued' | 'queue_retry_pending'
@@ -588,6 +596,11 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
       cancelled: { counter: 'cancelled_count' },
       retry: { counter: 'retry_attempt_count' },
       quota_reserved: { counter: 'provider_quota_units_reserved' },
+      quota_consumed: {
+        counter: 'provider_quota_units_consumed',
+        secondaryCounter: 'provider_quota_units_reserved',
+        secondaryDirection: -1,
+      },
       quota_released: { counter: 'provider_quota_units_reserved', direction: -1 },
       provider_reserved: { counter: 'provider_units_reserved' },
       provider_released: { counter: 'provider_units_reserved', direction: -1 },
@@ -1614,12 +1627,12 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         await recordCommunicationJobSummaryBestEffort(job, 'queue_blocked', 'blocked');
         if (Number(job.released_simulation_units) > 0) {
           await recordCommunicationJobSummaryBestEffort(
-            job, 'simulation_quota_released', 'simulation-quota-released', Number(job.released_simulation_units),
+            job, 'simulation_quota_released', 'legacy-simulation-quota-released', Number(job.released_simulation_units),
           );
         }
         if (Number(job.released_provider_quota_units) > 0) {
           await recordCommunicationJobSummaryBestEffort(
-            job, 'quota_released', 'provider-quota-released', Number(job.released_provider_quota_units),
+            job, 'quota_released', 'btime-quota-released', Number(job.released_provider_quota_units),
           );
         }
         if (Number(job.released_provider_units) > 0) {
@@ -1669,10 +1682,10 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         const released = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
         if (released.simulationUnits > 0) {
-          await recordCommunicationJobSummaryBestEffort(job, 'simulation_quota_released', 'simulation-quota-released', released.simulationUnits);
+          await recordCommunicationJobSummaryBestEffort(job, 'simulation_quota_released', 'legacy-simulation-quota-released', released.simulationUnits);
         }
         if (released.providerQuotaUnits > 0) {
-          await recordCommunicationJobSummaryBestEffort(job, 'quota_released', 'provider-quota-released', released.providerQuotaUnits);
+          await recordCommunicationJobSummaryBestEffort(job, 'quota_released', 'btime-quota-released', released.providerQuotaUnits);
         }
         if (released.providerUnits > 0) {
           await recordCommunicationJobSummaryBestEffort(job, 'provider_released', 'supplier-units-released', released.providerUnits);
