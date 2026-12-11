@@ -47,6 +47,20 @@ async function resolveMonthlyQuota(tenantId: string, channel: CommunicationChann
   }
 }
 
+/** Check the appointment's local calendar date before waking the platform Registry for quota lookup. */
+async function isAppointmentCommunicationDateEligible(db: DbClient, appointmentId: string | null): Promise<boolean> {
+  if (!appointmentId) return true;
+  const appointmentDate = await db.query(
+    `SELECT (a.start_at AT TIME ZONE b.timezone)::date >=
+                  (now() AT TIME ZONE b.timezone)::date AS communication_date_is_current_or_future
+       FROM appointments a
+       JOIN businesses b ON b.id = app.current_tenant_id()
+      WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
+    [appointmentId],
+  );
+  return appointmentDate.rows[0]?.communication_date_is_current_or_future === true;
+}
+
 /**
  * Persists one communication Outbox row and atomically reserves BTime quota.
  * The reservation is finalized only after provider success, or released after
@@ -57,6 +71,7 @@ export async function writeCommunicationOutbox(
   tenantId: string,
   input: CommunicationInput,
   monthlyQuota: number,
+  appointmentDateAlreadyValidated = false,
 ): Promise<boolean> {
   if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 256) {
     throw new Error('communication_idempotency_key_required');
@@ -70,20 +85,8 @@ export async function writeCommunicationOutbox(
     throw new Error('whatsapp_must_not_use_sms_length_metadata');
   }
 
-  // Never create a customer message for an appointment whose local calendar date
-  // has already passed. Same-day appointments remain eligible even if their
-  // clock time has passed; the business may still manage historical calendar rows.
-  if (input.appointmentId) {
-    const appointmentDate = await db.query(
-      `SELECT (a.start_at AT TIME ZONE b.timezone)::date >=
-                    (now() AT TIME ZONE b.timezone)::date AS communication_date_is_current_or_future
-         FROM appointments a
-         JOIN businesses b ON b.id = app.current_tenant_id()
-        WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-      [input.appointmentId],
-    );
-    if (appointmentDate.rows[0]?.communication_date_is_current_or_future !== true) return false;
-  }
+  // Historical appointments remain manageable, but never generate new customer messages.
+  if (!appointmentDateAlreadyValidated && !(await isAppointmentCommunicationDateEligible(db, input.appointmentId))) return false;
 
   const recipientPhone = input.channel === 'sms'
     ? normalizeILPhone(input.recipientPhone)
@@ -629,12 +632,18 @@ export async function writeAuthorizedCommunicationBestEffort(
     return false;
   }
   try {
+    // Reject past-date appointments before the Registry quota lookup so a
+    // historical calendar action does not cause an unnecessary platform wakeup.
+    if (!(await isAppointmentCommunicationDateEligible(db, input.appointmentId))) {
+      await db.query('RELEASE SAVEPOINT ' + savepoint);
+      return false;
+    }
     const monthlyQuota = await resolveMonthlyQuota(tenantId, input.channel);
     if (monthlyQuota === null) {
       await db.query('RELEASE SAVEPOINT ' + savepoint);
       return false;
     }
-    const saved = await writeCommunicationOutbox(db, tenantId, input, monthlyQuota);
+    const saved = await writeCommunicationOutbox(db, tenantId, input, monthlyQuota, true);
     await db.query('RELEASE SAVEPOINT ' + savepoint);
     return saved;
   } catch (error) {
