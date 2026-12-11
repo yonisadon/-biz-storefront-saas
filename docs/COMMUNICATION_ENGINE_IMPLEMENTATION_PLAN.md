@@ -833,7 +833,7 @@ provider_status מתאר רק את תשובת הספק:
 
 ### 18.6 מה עדיין לא הושלם
 
-- PR #148 בענף fix/unified-communication-lifecycle-verified נמצא בתיקון נוסף בעקבות התאמת מודל המכסה, Preflight, ניקוי והודעות חופפות. אין למזג עד שכל בדיקות ה-CI ירוצו מחדש על ה-HEAD הסופי.
+- PR #148 בענף fix/unified-communication-lifecycle-verified כולל את התאמות מודל המכסה, Registry Preflight, ניקוי והודעות חופפות. כל בדיקות ה-CI על ה-HEAD הנוכחי עברו; ה-PR עדיין פתוח ולא מוזג.
 - Full isolated Dry Run של ניקוי התקשורת מול Registry ו-Tenant DB מבודדים עדיין לא בוצע.
 - Wake-from-sleep עם הודעה אמיתית שממתינה ב-Outbox עדיין לא בוצע.
 - לא בוצעו מיזוג ל-main, Deploy, מיגרציה ב-Production או חיבור ספק במסגרת העבודה הזו.
