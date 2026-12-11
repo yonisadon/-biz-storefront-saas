@@ -130,11 +130,11 @@ test('WhatsApp Outbox has no SMS segment metadata and consumes one channel unit'
     messageText: 'Appointment reminder',
   }), 3);
   assert.equal(saved, true);
-  assert.equal(calls[4].values[1], 'whatsapp');
-  assert.equal(calls[4].values[7], null);
-  assert.equal(calls[4].values[8], null);
+  assert.equal(calls[3].values[1], 'whatsapp');
+  assert.equal(calls[3].values[7], null);
+  assert.equal(calls[3].values[8], null);
   assert.equal(calls[3].values[9], null);
-  assert.equal(calls[4].values[11], 1);
+  assert.equal(calls[3].values[11], 1);
   assert.deepEqual(calls[4].values, ['whatsapp', 1, 3]);
 });
 
