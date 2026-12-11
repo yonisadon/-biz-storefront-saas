@@ -283,7 +283,6 @@ export default function ChannelEntitlementsPage() {
     const retryAttempts = item?.retry_attempt_count ?? 0;
     const providerUnitsReserved = item?.provider_units_reserved ?? 0;
     const providerUnitsBilled = item?.provider_units_billed ?? 0;
-    const simulatedUnits = item?.simulation_units_used ?? 0;
     const pending = item?.pending_count ?? 0;
     const queuePending = item?.queue_pending_count ?? 0;
     const queueProcessing = item?.queue_processing_count ?? 0;
@@ -291,7 +290,7 @@ export default function ChannelEntitlementsPage() {
     const queueCompleted = item?.queue_completed_count ?? 0;
     const failedCodes = item?.failed_error_codes ?? [];
     const blocked = item?.blocked_count ?? 0;
-    const remaining = limit == null ? null : Math.max(0, limit - simulatedUnits - providerQuotaReserved - providerQuotaUsed);
+    const remaining = limit == null ? null : Math.max(0, limit - providerQuotaReserved - providerQuotaUsed);
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות במכסה החודשית</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
@@ -302,11 +301,10 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מספר הודעות שעברו סימולציה</span><strong>{simulatedCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">התקבלו אצל הספק</span><strong>{providerAccepted}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">אושרו כנמסרות</span><strong>{providerDelivered}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות מכסת BTime ששוריינו לספק</span><strong>{providerQuotaReserved}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות מכסת BTime שנצרכו מול ספק</span><strong>{providerQuotaUsed}</strong></div>
+        
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק ששוריינו</span><strong>{providerUnitsReserved}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק שחויבו</span><strong>{providerUnitsBilled}</strong></div>
-        <p className="text-slate-500 sm:col-span-2">יחידת SMS בסימולציה היא מקטע מחושב לפי אורך וקידוד. היא אינה משקפת מחיר או חיוב של ספק SMS.</p>
+        <p className="text-slate-500 sm:col-span-2">מכסת BTime נתפסת בעת יצירת Outbox, הופכת לצריכה לאחר הצלחת הספק, ומשתחררת בכשל סופי. חיוב הספק נשמר בנפרד.</p>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות או בטיפול בתור המרכזי</span><strong>{pending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בטיפול Worker</span><strong>{queueProcessing}</strong></div>
