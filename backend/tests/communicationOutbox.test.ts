@@ -111,7 +111,7 @@ test('Outbox encrypts SMS data, records pending dispatch and reserves exact segm
   assert.equal(calls[4].values[10], smsInput().idempotencyKey);
   assert.equal(calls[4].values[11], 1);
   assert.ok(calls[4].sql.includes('provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved'));
-  assert.match(calls[3].sql, /<= \$3/);
+  assert.match(calls[4].sql, /<= \$3/);
   assert.deepEqual(calls[4].values, ['sms', 1, 10]);
   assert.equal(calls[5].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
   assert.equal(calls.some((call) => /simulation_units|delivery_mode/.test(call.sql)), false);
@@ -151,7 +151,7 @@ test('duplicate event idempotency key does not reserve another quota unit', asyn
   assert.equal(saved, false);
   assert.equal(calls.length, 5);
   assert.equal(calls[2].sql, 'SAVEPOINT btime_communication_insert_reservation');
-  assert.equal(calls[3].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
+  assert.equal(calls[4].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
 
