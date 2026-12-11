@@ -48,9 +48,9 @@ async function resolveMonthlyQuota(tenantId: string, channel: CommunicationChann
 }
 
 /**
- * Persists a provider-free simulation event and atomically consumes simulated
- * quota. The outbox row and quota counter share the caller's tenant transaction.
- * This function performs no network I/O.
+ * Persists one communication Outbox row and atomically reserves BTime quota.
+ * The reservation is finalized only after provider success, or released after
+ * a definitive internal/provider failure. This function performs no network I/O.
  */
 export async function writeCommunicationOutbox(
   db: DbClient,
@@ -99,10 +99,10 @@ export async function writeCommunicationOutbox(
     `INSERT INTO communication_outbox
        (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
         message_text, management_url, encoding, billable_units, fits_single_unit,
-        status, idempotency_key, delivery_mode, quota_units)
+        status, idempotency_key, delivery_mode, quota_units, provider_quota_units_reserved)
      VALUES
        (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        'pending_dispatch', $11, 'simulation', $12)
+        'pending_dispatch', $11, 'simulation', $12, $12)
      ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
      RETURNING id`,
     [
@@ -129,18 +129,18 @@ export async function writeCommunicationOutbox(
 
   const reservation = await db.query(
     `INSERT INTO communication_quota_counters
-       (tenant_id, channel, period_start, simulation_units_used)
+       (tenant_id, channel, period_start, provider_quota_units_reserved)
      SELECT app.current_tenant_id(), $1::text,
             date_trunc('month', now() AT TIME ZONE 'UTC')::date, $2::integer
       WHERE $3::integer >= $2::integer
      ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
-       SET simulation_units_used = communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used,
+       SET provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
            updated_at = now()
      WHERE communication_quota_counters.simulation_units_used
          + communication_quota_counters.provider_quota_units_reserved
          + communication_quota_counters.provider_quota_units_used
-         + EXCLUDED.simulation_units_used <= $3::integer
-     RETURNING simulation_units_used`,
+         + EXCLUDED.provider_quota_units_reserved <= $3::integer
+     RETURNING provider_quota_units_reserved`,
     [input.channel, units, monthlyQuota],
   );
 
@@ -151,12 +151,6 @@ export async function writeCommunicationOutbox(
     return false;
   }
 
-  await db.query(
-    `UPDATE communication_outbox
-        SET simulation_units_consumed = $1, updated_at = now()
-      WHERE id = $2`,
-    [units, outboxId],
-  );
   await db.query('RELEASE SAVEPOINT ' + reservationSavepoint);
   return true;
 }
@@ -170,34 +164,34 @@ export async function reopenFailedCommunication(
   const { withTenant } = await import('./db');
   return withTenant(tenantId, async (db) => {
     const row = (await db.query(
-      `SELECT channel, quota_units, created_at, status, simulation_units_consumed
+      `SELECT channel, quota_units, created_at, status, provider_quota_units_reserved
          FROM public.communication_outbox
         WHERE id = $1 AND status IN ('failed', 'queued', 'pending_dispatch')
         FOR UPDATE`,
       [communicationId],
-    )).rows[0] as { channel: CommunicationChannel; quota_units: number; created_at: Date; status: string; simulation_units_consumed: number } | undefined;
+    )).rows[0] as { channel: CommunicationChannel; quota_units: number; created_at: Date; status: string; provider_quota_units_reserved: number } | undefined;
     if (!row) return false;
 
     const createdAt = new Date(row.created_at);
     const currentPeriod = new Date();
     if (createdAt.getUTCFullYear() !== currentPeriod.getUTCFullYear() ||
         createdAt.getUTCMonth() !== currentPeriod.getUTCMonth()) return false;
-    if (['queued', 'pending_dispatch'].includes(row.status) && Number(row.simulation_units_consumed) > 0) return true;
+    if (['queued', 'pending_dispatch'].includes(row.status) && Number(row.provider_quota_units_reserved) > 0) return true;
 
     const units = Math.max(1, Number(row.quota_units) || 1);
     const reservation = await db.query(
       `INSERT INTO public.communication_quota_counters
-         (tenant_id, channel, period_start, simulation_units_used)
+         (tenant_id, channel, period_start, provider_quota_units_reserved)
        SELECT app.current_tenant_id(), $1,
               date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date, $3
         WHERE $4 >= $3
        ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
-         SET simulation_units_used = communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used,
+         SET provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
              updated_at = now()
        WHERE communication_quota_counters.simulation_units_used
            + communication_quota_counters.provider_quota_units_reserved
            + communication_quota_counters.provider_quota_units_used
-           + EXCLUDED.simulation_units_used <= $4::integer
+           + EXCLUDED.provider_quota_units_reserved <= $4::integer
        RETURNING simulation_units_used`,
       [row.channel, row.created_at, units, monthlyQuota],
     );
@@ -206,7 +200,7 @@ export async function reopenFailedCommunication(
     const reopened = await db.query(
       `UPDATE public.communication_outbox
           SET status = 'pending_dispatch', dispatch_enqueued_at = NULL,
-              simulation_units_consumed = $2, failed_at = NULL,
+              provider_quota_units_reserved = $2, simulation_units_consumed = 0, failed_at = NULL,
               last_error_code = NULL, updated_at = now()
         WHERE id = $1 AND status IN ('failed', 'pending_dispatch')
         RETURNING id`,
