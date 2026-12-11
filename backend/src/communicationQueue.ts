@@ -1516,7 +1516,7 @@ async function simulateCommunicationDispatch(
   job: CommunicationDispatchJob,
 ): Promise<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled'> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
-  return withTenant<'completed' | 'blocked' | 'failed' | 'unknown' | 'missing' | 'cancelled'>(job.tenant_id, async (db) => {
+  return withTenant<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled'>(job.tenant_id, async (db) => {
     const message = (await db.query(
       `SELECT id, status, channel, event_type, provider_status
          FROM public.communication_outbox

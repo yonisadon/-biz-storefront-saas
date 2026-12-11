@@ -152,7 +152,7 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 <<'SQL'
-          DO $
+          DO $body$
           BEGIN
             IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000101' AND status = 'simulated_sent' AND provider_status = 'accepted') THEN
               RAISE EXCEPTION 'legacy accepted status was not normalized';
@@ -169,7 +169,7 @@ jobs:
             IF EXISTS (SELECT 1 FROM public.communication_outbox WHERE status IN ('accepted', 'provider_accepted', 'sent', 'delivered', 'unknown')) THEN
               RAISE EXCEPTION 'legacy provider statuses remain in the internal Outbox status column';
             END IF;
-          END $;
+          END $body$;
           SQL
       - name: Verify tenant summary triggers and provider-ledger cleanup
         env:
