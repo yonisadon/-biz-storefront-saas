@@ -165,12 +165,13 @@ export async function reopenFailedCommunication(
   const { withTenant } = await import('./db');
   return withTenant(tenantId, async (db) => {
     const row = (await db.query(
-      `SELECT channel, quota_units, created_at, status, provider_quota_units_reserved
+      `SELECT channel, quota_units, created_at, status, provider_status, provider_quota_units_reserved
          FROM public.communication_outbox
         WHERE id = $1 AND status IN ('failed', 'queued', 'pending_dispatch')
+          AND provider_status IS NULL
         FOR UPDATE`,
       [communicationId],
-    )).rows[0] as { channel: CommunicationChannel; quota_units: number; created_at: Date; status: string; provider_quota_units_reserved: number } | undefined;
+    )).rows[0] as { channel: CommunicationChannel; quota_units: number; created_at: Date; status: string; provider_status: CommunicationProviderStatus | null; provider_quota_units_reserved: number } | undefined;
     if (!row) return false;
 
     const createdAt = new Date(row.created_at);
@@ -206,6 +207,7 @@ export async function reopenFailedCommunication(
               provider_quota_units_consumed = 0, simulation_units_consumed = 0, failed_at = NULL,
               last_error_code = NULL, updated_at = now()
         WHERE id = $1 AND status IN ('failed', 'pending_dispatch')
+          AND provider_status IS NULL
         RETURNING id`,
       [communicationId, units],
     );
@@ -278,6 +280,7 @@ export async function recordCommunicationProviderResponse(input: {
   const result = await withTenant(input.tenantId, async (db) => {
     const row = (await db.query(
       `SELECT id, status, channel, created_at, provider_status, provider_response_at,
+              provider_name, provider_message_id, provider_response_code, provider_status_source,
               quota_units, provider_quota_units_reserved, provider_quota_units_consumed,
               provider_units_reserved, accepted_at, delivered_at
          FROM public.communication_outbox
@@ -287,6 +290,8 @@ export async function recordCommunicationProviderResponse(input: {
     )).rows[0] as {
       id: string; status: string; channel: CommunicationChannel; created_at: Date;
       provider_status: CommunicationProviderStatus | null; provider_response_at: Date | null;
+      provider_name: string | null; provider_message_id: string | null;
+      provider_response_code: string | null; provider_status_source: 'api_response' | 'webhook' | 'reconciliation' | null;
       quota_units: number; provider_quota_units_reserved: number; provider_quota_units_consumed: number;
       provider_units_reserved: number;
       accepted_at: Date | null; delivered_at: Date | null;
@@ -405,7 +410,7 @@ export async function recordCommunicationProviderResponse(input: {
 
     const responseIsNewer = !row.provider_response_at || responseAt >= new Date(row.provider_response_at);
     const eventApplied = Boolean(ledgerInsert.rowCount) && responseIsNewer;
-    const effectiveProviderStatus = eventApplied ? eventStatus : row.provider_status ?? 'unknown';
+    const effectiveProviderStatus = eventApplied ? eventStatus : row.provider_status;
     const acceptedEver = Boolean(row.accepted_at)
       || (eventApplied && ['accepted', 'sent', 'delivered'].includes(eventStatus));
     const deliveredEver = Boolean(row.delivered_at)
@@ -427,9 +432,45 @@ export async function recordCommunicationProviderResponse(input: {
       btimeQuotaConsume: eventApplied ? btimeQuotaConsume : 0,
       providerEventKey,
       eventBilledUnits,
+      providerStatus: effectiveProviderStatus,
+      providerName: row.provider_name ?? input.providerName.slice(0, 64),
+      providerMessageId: input.providerMessageId?.slice(0, 255) ?? row.provider_message_id,
+      providerResponseCode: eventApplied ? input.responseCode?.slice(0, 128) ?? null : row.provider_response_code,
+      providerResponseAt: eventApplied ? responseAt : row.provider_response_at,
+      providerStatusSource: eventApplied ? input.source : row.provider_status_source,
     };
   });
   if (!result) return false;
+
+  // Outbox commits first and remains authoritative. A failed Registry mirror is
+  // repaired by the targeted wakeup's tenant-to-registry reconciliation.
+  if (result.providerStatus && result.providerResponseAt) {
+    const queue = await import('./communicationQueue');
+    try {
+      const mirrored = await queue.syncCommunicationProviderStateToRegistry({
+        tenantId: input.tenantId,
+        communicationId: input.communicationId,
+        providerName: result.providerName,
+        providerMessageId: result.providerMessageId,
+        providerStatus: result.providerStatus,
+        providerResponseCode: result.providerResponseCode,
+        providerResponseAt: new Date(result.providerResponseAt),
+        providerStatusSource: result.providerStatusSource ?? 'reconciliation',
+      });
+      if (!mirrored) throw new Error('communication_central_queue_provider_mirror_missing');
+    } catch (error) {
+      console.error('Provider state persisted in Tenant Outbox but central mirror needs reconciliation.', {
+        tenantId: input.tenantId, communicationId: input.communicationId,
+        error: error instanceof Error ? error.message : 'unknown error',
+      });
+      await queue.enqueueCommunicationRelayWakeup(input.tenantId).catch((wakeupError) => {
+        console.error('Could not enqueue provider-state reconciliation wakeup.', {
+          tenantId: input.tenantId,
+          error: wakeupError instanceof Error ? wakeupError.message : 'unknown error',
+        });
+      });
+    }
+  }
 
   const { recordPlatformCommunicationSummaryEvent } = await import('./communicationQueue');
   if (result.acceptedEver) {

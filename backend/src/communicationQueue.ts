@@ -476,6 +476,45 @@ export async function completeCommunicationDispatchJob(
   return result.rowCount === 1;
 }
 
+
+export type CommunicationProviderMirrorInput = {
+  tenantId: string; communicationId: string; providerName: string | null;
+  providerMessageId: string | null;
+  providerStatus: 'submitted' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'unknown';
+  providerResponseCode: string | null; providerResponseAt: Date;
+  providerStatusSource: 'api_response' | 'webhook' | 'reconciliation';
+};
+
+/** Mirror the authoritative Tenant Outbox provider state without changing queue.status. */
+export async function syncCommunicationProviderStateToRegistryWithClient(
+  client: pg.PoolClient, input: CommunicationProviderMirrorInput,
+): Promise<boolean> {
+  const result = await client.query(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET provider_name = COALESCE($3, provider_name),
+            provider_message_id = COALESCE($4, provider_message_id),
+            provider_status = CASE WHEN provider_response_at IS NULL OR provider_response_at <= $7::timestamptz THEN $5 ELSE provider_status END,
+            provider_response_code = CASE WHEN provider_response_at IS NULL OR provider_response_at <= $7::timestamptz THEN $6 ELSE provider_response_code END,
+            provider_response_at = CASE WHEN provider_response_at IS NULL OR provider_response_at <= $7::timestamptz THEN $7 ELSE provider_response_at END,
+            provider_status_source = CASE WHEN provider_response_at IS NULL OR provider_response_at <= $7::timestamptz THEN $8 ELSE provider_status_source END,
+            updated_at = now()
+      WHERE tenant_id = $1 AND communication_id = $2
+      RETURNING id`,
+    [input.tenantId, input.communicationId, input.providerName, input.providerMessageId,
+      input.providerStatus, input.providerResponseCode, input.providerResponseAt, input.providerStatusSource],
+  );
+  return result.rowCount === 1;
+}
+
+export async function syncCommunicationProviderStateToRegistry(
+  input: CommunicationProviderMirrorInput,
+): Promise<boolean> {
+  const { connectRegistryReadyWithRetry } = await import('./db');
+  const client = await connectRegistryReadyWithRetry();
+  try { return await syncCommunicationProviderStateToRegistryWithClient(client, input); }
+  finally { client.release(); }
+}
+
 export async function retryCommunicationDispatchJob(
   jobId: string,
   workerId: string,
@@ -808,13 +847,13 @@ async function reconcileRegistryQueueFromTenantOutbox(
   since: Date | null,
 ): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
-  // Outbox 'sent' is retained here only to reconcile historical rows. New
-  // provider responses map to Outbox 'provider_accepted'; provider 'sent' lives
-  // in the separate provider_status field. Central Queue never uses 'sent'.
+  // Tenant Outbox is authoritative. Mirror its internal lifecycle and provider snapshot separately.
   const terminalOutbox = await withTenant(tenantId, async (db) => db.query(
-    `SELECT id, status, last_error_code
+    `SELECT id, status, last_error_code, provider_name, provider_message_id,
+            provider_status, provider_response_code, provider_response_at, provider_status_source
        FROM public.communication_outbox
-      WHERE status IN ('simulated_sent', 'provider_accepted', 'sent', 'delivered', 'failed', 'blocked', 'cancelled')
+      WHERE status IN ('simulated_sent', 'provider_accepted', 'accepted', 'sent', 'delivered',
+                       'unknown', 'failed', 'blocked', 'cancelled')
         AND updated_at >= COALESCE($1::timestamptz, now() - INTERVAL '20 hours')
       ORDER BY updated_at, id`,
     [since],
@@ -822,37 +861,43 @@ async function reconcileRegistryQueueFromTenantOutbox(
   if (!terminalOutbox.rowCount) return 0;
 
   const rows = terminalOutbox.rows as Array<{
-    id: string;
-    status: 'simulated_sent' | 'provider_accepted' | 'sent' | 'delivered' | 'failed' | 'blocked' | 'cancelled';
-    last_error_code: string | null;
+    id: string; status: string; last_error_code: string | null;
+    provider_name: string | null; provider_message_id: string | null;
+    provider_status: 'submitted' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'unknown' | null;
+    provider_response_code: string | null; provider_response_at: Date | null;
+    provider_status_source: 'api_response' | 'webhook' | 'reconciliation' | null;
   }>;
   const desiredStatus = (status: string): 'completed' | 'failed' | 'blocked' | 'cancelled' =>
-    ['simulated_sent', 'provider_accepted', 'sent', 'delivered'].includes(status)
-      ? 'completed'
-      : status as 'failed' | 'blocked' | 'cancelled';
+    ['simulated_sent', 'provider_accepted', 'accepted', 'sent', 'delivered', 'unknown'].includes(status)
+      ? 'completed' : status as 'failed' | 'blocked' | 'cancelled';
 
   const queueRows = await queryRegistryWithRetry(
-    `SELECT communication_id, status
+    `SELECT communication_id, status, provider_name, provider_message_id, provider_status,
+            provider_response_code, provider_response_at, provider_status_source
        FROM public.platform_communication_dispatch_queue
-      WHERE tenant_id = $1
-        AND communication_id = ANY($2::uuid[])
-        AND status IN ('completed', 'failed', 'blocked', 'cancelled')`,
+      WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])`,
     [tenantId, rows.map((row) => row.id)],
   );
-  const queueStatusById = new Map(
-    (queueRows.rows as Array<{ communication_id: string; status: string }>)
-      .map((row) => [row.communication_id, row.status]),
-  );
-  const mismatches = rows
-    .map((row) => ({
-      communicationId: row.id,
-      desiredStatus: desiredStatus(row.status),
-      lastErrorCode: row.last_error_code,
-    }))
-    .filter((row) => {
-      const currentStatus = queueStatusById.get(row.communicationId);
-      return currentStatus !== undefined && currentStatus !== row.desiredStatus;
-    });
+  const queueById = new Map((queueRows.rows as Array<{
+    communication_id: string; status: string; provider_name: string | null;
+    provider_message_id: string | null; provider_status: string | null;
+    provider_response_code: string | null; provider_response_at: Date | null;
+    provider_status_source: string | null;
+  }>).map((row) => [row.communication_id, row]));
+  const mismatches = rows.map((row) => ({
+    ...row, desiredStatus: desiredStatus(row.status), current: queueById.get(row.id),
+  })).filter((row) => {
+    if (!row.current) return false;
+    const currentAt = row.current.provider_response_at ? new Date(row.current.provider_response_at).getTime() : null;
+    const desiredAt = row.provider_response_at ? new Date(row.provider_response_at).getTime() : null;
+    return row.current.status !== row.desiredStatus
+      || row.current.provider_name !== row.provider_name
+      || row.current.provider_message_id !== row.provider_message_id
+      || row.current.provider_status !== row.provider_status
+      || row.current.provider_response_code !== row.provider_response_code
+      || currentAt !== desiredAt
+      || row.current.provider_status_source !== row.provider_status_source;
+  });
   if (!mismatches.length) return 0;
 
   const updated = await queryRegistryWithRetry(
@@ -862,19 +907,31 @@ async function reconcileRegistryQueueFromTenantOutbox(
               WHEN s.desired_status IN ('completed', 'cancelled') THEN NULL
               ELSE COALESCE(s.last_error_code, q.last_error_code)
             END,
+            completed_at = CASE WHEN s.desired_status = 'completed' THEN COALESCE(q.completed_at, now()) ELSE q.completed_at END,
+            locked_until = NULL, locked_by = NULL,
+            provider_name = s.provider_name,
+            provider_message_id = s.provider_message_id,
+            provider_status = s.provider_status,
+            provider_response_code = s.provider_response_code,
+            provider_response_at = s.provider_response_at,
+            provider_status_source = s.provider_status_source,
             updated_at = now()
-       FROM unnest($2::uuid[], $3::text[], $4::text[])
-         AS s(communication_id, desired_status, last_error_code)
+       FROM unnest(
+         $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[],
+         $7::text[], $8::text[], $9::timestamptz[], $10::text[]
+       ) AS s(communication_id, desired_status, last_error_code, provider_name,
+              provider_message_id, provider_status, provider_response_code,
+              provider_response_at, provider_status_source)
       WHERE q.tenant_id = $1
         AND q.communication_id = s.communication_id
-        AND q.status IN ('completed', 'failed', 'blocked', 'cancelled')
-        AND q.status <> s.desired_status
+        AND q.status IN ('pending', 'processing', 'completed', 'failed', 'blocked', 'cancelled')
       RETURNING q.id`,
     [
-      tenantId,
-      mismatches.map((row) => row.communicationId),
-      mismatches.map((row) => row.desiredStatus),
-      mismatches.map((row) => row.lastErrorCode),
+      tenantId, mismatches.map((r) => r.id), mismatches.map((r) => r.desiredStatus),
+      mismatches.map((r) => r.last_error_code), mismatches.map((r) => r.provider_name),
+      mismatches.map((r) => r.provider_message_id), mismatches.map((r) => r.provider_status),
+      mismatches.map((r) => r.provider_response_code), mismatches.map((r) => r.provider_response_at),
+      mismatches.map((r) => r.provider_status_source),
     ],
   );
   return updated.rowCount ?? 0;
@@ -1457,22 +1514,36 @@ async function markTenantCommunicationFailedBestEffort(
 
 async function simulateCommunicationDispatch(
   job: CommunicationDispatchJob,
-): Promise<'completed' | 'blocked' | 'failed' | 'unknown' | 'missing' | 'cancelled'> {
+): Promise<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled'> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   return withTenant<'completed' | 'blocked' | 'failed' | 'unknown' | 'missing' | 'cancelled'>(job.tenant_id, async (db) => {
     const message = (await db.query(
-      `SELECT id, status, channel, event_type
+      `SELECT id, status, channel, event_type, provider_status
          FROM public.communication_outbox
         WHERE id = $1
         FOR UPDATE`,
       [job.communication_id],
     )).rows[0] as {
-      id: string; status: string; channel: string; event_type: string;
+      id: string; status: string; channel: string; event_type: string; provider_status: string | null;
     } | undefined;
     if (!message) return 'missing';
     if (message.status === 'simulated_sent') return 'completed';
     if (message.status === 'cancelled') return 'cancelled';
-    if (message.status === 'unknown') return 'unknown';
+    if (message.status === 'unknown') {
+      // Legacy "unknown" was a provider outcome, not an internal queue state.
+      await db.query(
+        `UPDATE public.communication_outbox
+            SET status = 'simulated_sent',
+                provider_status = COALESCE(provider_status, 'unknown'),
+                provider_response_at = COALESCE(provider_response_at, updated_at),
+                provider_status_source = COALESCE(provider_status_source, 'reconciliation'),
+                simulated_at = COALESCE(simulated_at, updated_at),
+                updated_at = now()
+          WHERE id = $1 AND status = 'unknown'`,
+        [job.communication_id],
+      );
+      return 'completed';
+    }
     if (message.status === 'failed' || message.status === 'expired') return 'failed';
     if (message.status === 'blocked') return 'blocked';
     if (message.status !== 'processing') {
@@ -1625,14 +1696,6 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
           );
         }
         result.blocked++;
-      } else if (outcome === 'unknown') {
-        // Provider outcome is ambiguous. Stop this dispatch job without
-        // changing the Tenant Outbox to failed or releasing its reservation.
-        await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'provider_outcome_unknown');
-        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, {
-          attemptCount: job.attempt_count, errorCode: 'provider_outcome_unknown',
-        });
-        result.failed++;
       } else if (outcome === 'failed') {
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'tenant_outbox_message_already_failed');
         await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
