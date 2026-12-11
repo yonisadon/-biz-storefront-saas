@@ -566,11 +566,11 @@ test('platform account lifecycle and independent marketing consents', async () =
 
         const { writeAuthorizedCommunicationBestEffort } = await import('../src/communicationOutbox');
         const { relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
-        const providerReadyEventKey = 'integration-simulation-' + randomUUID();
+        const providerReadyEventKey = 'integration-provider-ready-' + randomUUID();
         await tenantDb.query('BEGIN');
         try {
           await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
-          const savedSimulation = await writeAuthorizedCommunicationBestEffort(
+          const savedCommunication = await writeAuthorizedCommunicationBestEffort(
             tenantDb as unknown as import('pg').PoolClient,
             provisionedTenantId,
             {
@@ -584,7 +584,7 @@ test('platform account lifecycle and independent marketing consents', async () =
               smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
             },
           );
-          assert.equal(savedSimulation, true, 'authorized communication must reserve quota and persist an Outbox event');
+          assert.equal(savedCommunication, true, 'authorized communication must reserve quota and persist an Outbox event');
           await tenantDb.query('COMMIT');
         } catch (error) {
           await tenantDb.query('ROLLBACK').catch(() => {});
@@ -623,7 +623,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const workerResult = await runCommunicationWorker();
         assert.equal(workerResult.readyForProvider, 1, 'worker must finish the event in provider-ready mode without a provider');
         const providerReadyMessage = await tenantDb.query(
-          `SELECT status, simulated_at, provider_status, provider_quota_units_reserved,
+          `SELECT status, provider_status, provider_quota_units_reserved,
                   provider_quota_units_consumed, provider_billed_units
              FROM public.communication_outbox WHERE idempotency_key = $1`,
           [providerReadyEventKey],
@@ -688,24 +688,24 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(providerFinal.rows[0].provider_quota_units_reserved), 0);
         assert.equal(Number(providerFinal.rows[0].provider_quota_units_consumed), 1);
 
-        const centralSimulation = await pool.query(
+        const centralQueueState = await pool.query(
           `SELECT status, attempt_count, provider_status FROM public.platform_communication_dispatch_queue
             WHERE tenant_id = $1 AND communication_id = $2`,
           [provisionedTenantId, providerReadyOutbox.rows[0].id],
         );
-        assert.equal(centralSimulation.rows[0].status, 'completed');
-        assert.equal(centralSimulation.rows[0].provider_status, 'sent',
+        assert.equal(centralQueueState.rows[0].status, 'completed');
+        assert.equal(centralQueueState.rows[0].provider_status, 'sent',
           'provider acceptance must be mirrored without replacing the internal completed status');
-        assert.equal(Number(centralSimulation.rows[0].attempt_count), 1);
-        const simulationUsage = await tenantDb.query(
+        assert.equal(Number(centralQueueState.rows[0].attempt_count), 1);
+        const providerUsage = await tenantDb.query(
           `SELECT provider_quota_units_reserved, provider_quota_units_used
              FROM public.communication_quota_counters
             WHERE tenant_id = $1 AND channel = 'sms'
               AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
           [provisionedTenantId],
         );
-        assert.equal(Number(simulationUsage.rows[0]?.provider_quota_units_reserved ?? 0), 0);
-        assert.equal(Number(simulationUsage.rows[0]?.provider_quota_units_used ?? 0), 1,
+        assert.equal(Number(providerUsage.rows[0]?.provider_quota_units_reserved ?? 0), 0);
+        assert.equal(Number(providerUsage.rows[0]?.provider_quota_units_used ?? 0), 1,
           'BTime quota becomes consumed only after provider acceptance');
 
         const providerFailureEventKey = 'integration-provider-failure-' + randomUUID();
@@ -1294,13 +1294,13 @@ test('platform account lifecycle and independent marketing consents', async () =
           'seller-created appointment without SMS entitlement must not create an SMS Outbox row');
 
         // Route-level positive path: an authorized seller booking must enqueue,
-        // relay and complete a simulation without a real provider call.
-        const routeSimulationPlan = await pool.query(
+        // relay and complete internal preparation without a real provider call.
+        const routePlanCheck = await pool.query(
           `SELECT COALESCE(plan_code, 'standard') AS plan_code
              FROM public.platform_subscriptions WHERE tenant_id = $1`,
           [provisioned.id],
         );
-        const routePlanCode = routeSimulationPlan.rows[0]?.plan_code ?? 'standard';
+        const routePlanCode = routePlanCheck.rows[0]?.plan_code ?? 'standard';
         const routeOriginalPlan = await pool.query(
           `SELECT enabled, monthly_limit FROM public.platform_communication_plan_limits
             WHERE plan_code = $1 AND channel = 'sms'`,
@@ -1425,54 +1425,54 @@ test('platform account lifecycle and independent marketing consents', async () =
           assert.equal(preservedLeadNotes.rows[0]?.body, 'preserve customer cancellation notes');
         }
 
-        const routeSimulationAt = new Date(Date.now() + 68 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
-        const routeSimulationBooking = await app.inject({
+        const routeBookingAt = new Date(Date.now() + 68 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
+        const routeBooking = await app.inject({
           method: 'POST',
           url: `/api/manage/${permanentToken}/appointments`,
           headers: manageHeaders,
           payload: {
             service_id: smsIndependenceService.rows[0].id,
             customer_phone: '0501234567',
-            start_at: routeSimulationAt,
+            start_at: routeBookingAt,
           },
         });
-        assert.equal(routeSimulationBooking.statusCode, 201, routeSimulationBooking.body);
-        const routeSimulationAppointment = routeSimulationBooking.json() as { id: string };
+        assert.equal(routeBooking.statusCode, 201, routeBooking.body);
+        const routeAppointment = routeBooking.json() as { id: string };
         const routeReadyOutboxCreated = await tenantDb.query(
           `SELECT status, delivery_mode, quota_units, provider_quota_units_reserved, provider_quota_units_consumed
              FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
             ORDER BY created_at DESC LIMIT 1`,
-          [routeSimulationAppointment.id],
+          [routeAppointment.id],
         );
         assert.equal(routeReadyOutboxCreated.rowCount, 1,
           'authorized seller booking must persist a communication event before relay');
         const { dispatchCommunicationOutboxAfterCommit } = await import('../src/communicationQueue');
         await dispatchCommunicationOutboxAfterCommit(provisioned.id);
         let routeReadyStatus = '';
-        let routeSimulationError = '';
+        let routeCommunicationError = '';
         for (let attempt = 0; attempt < 40; attempt++) {
           await runCommunicationWorker();
           const state = await tenantDb.query(
             `SELECT status, last_error_code FROM public.communication_outbox
               WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
               ORDER BY created_at DESC LIMIT 1`,
-            [routeSimulationAppointment.id],
+            [routeAppointment.id],
           );
           routeReadyStatus = state.rows[0]?.status ?? '';
-          routeSimulationError = state.rows[0]?.last_error_code ?? '';
+          routeCommunicationError = state.rows[0]?.last_error_code ?? '';
           if (routeReadyStatus === 'ready_for_provider' || routeReadyStatus === 'blocked' || routeReadyStatus === 'failed') break;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
         assert.equal(routeReadyStatus, 'ready_for_provider',
-          'seller booking route must immediately relay and simulate the authorized confirmation; last error: ' + routeSimulationError);
+          'seller booking route must immediately relay and prepare the authorized confirmation; last error: ' + routeCommunicationError);
         const routeReadyOutbox = await tenantDb.query(
           `SELECT delivery_mode, billable_units, provider_quota_units_reserved, provider_quota_units_consumed,
                   provider_status, provider_billed_units
              FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
             ORDER BY created_at DESC LIMIT 1`,
-          [routeSimulationAppointment.id],
+          [routeAppointment.id],
         );
         assert.equal(routeReadyOutbox.rows[0].delivery_mode, 'provider');
         assert.ok(Number(routeReadyOutbox.rows[0].billable_units) > 1,
@@ -1733,7 +1733,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const sellerUpdateAt = new Date(Date.now() + 69 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:00';
         const sellerUpdate = await app.inject({
           method: 'PATCH',
-          url: `/api/manage/${permanentToken}/appointments/${routeSimulationAppointment.id}`,
+          url: `/api/manage/${permanentToken}/appointments/${routeAppointment.id}`,
           headers: manageHeaders,
           payload: { start_at: sellerUpdateAt },
         });
@@ -1745,7 +1745,7 @@ test('platform account lifecycle and independent marketing consents', async () =
             `SELECT status FROM public.communication_outbox
               WHERE appointment_id = $1 AND event_type = 'appointment_updated_by_business'
               ORDER BY created_at DESC LIMIT 1`,
-            [routeSimulationAppointment.id],
+            [routeAppointment.id],
           );
           sellerUpdateStatus = state.rows[0]?.status ?? '';
           if (sellerUpdateStatus === 'ready_for_provider' || sellerUpdateStatus === 'blocked' || sellerUpdateStatus === 'failed') break;
@@ -1758,7 +1758,7 @@ test('platform account lifecycle and independent marketing consents', async () =
              FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_updated_by_business'
             ORDER BY created_at DESC LIMIT 1`,
-          [routeSimulationAppointment.id],
+          [routeAppointment.id],
         );
         assert.equal(Number(sellerUpdateOutbox.rows[0].billable_units), 1,
           'compact seller update should fit one Hebrew SMS segment for this fixture');
@@ -1770,12 +1770,12 @@ test('platform account lifecycle and independent marketing consents', async () =
         const updateCountBeforeOptOut = Number((await tenantDb.query(
           `SELECT count(*)::int AS n FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_updated_by_business'`,
-          [routeSimulationAppointment.id],
+          [routeAppointment.id],
         )).rows[0].n);
         const silentSellerUpdateAt = new Date(Date.now() + 69 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T14:00';
         const silentSellerUpdate = await app.inject({
           method: 'PATCH',
-          url: `/api/manage/${permanentToken}/appointments/${routeSimulationAppointment.id}`,
+          url: `/api/manage/${permanentToken}/appointments/${routeAppointment.id}`,
           headers: manageHeaders,
           payload: { start_at: silentSellerUpdateAt, notify_customer: false },
         });
@@ -1783,14 +1783,14 @@ test('platform account lifecycle and independent marketing consents', async () =
         const updateCountAfterOptOut = Number((await tenantDb.query(
           `SELECT count(*)::int AS n FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_updated_by_business'`,
-          [routeSimulationAppointment.id],
+          [routeAppointment.id],
         )).rows[0].n);
         assert.equal(updateCountAfterOptOut, updateCountBeforeOptOut,
           'seller update with notify_customer=false must preserve the update and not create a second Outbox row');
 
         const sellerCancelNotificationResponse = await app.inject({
           method: 'PATCH',
-          url: `/api/manage/${permanentToken}/appointments/${routeSimulationAppointment.id}`,
+          url: `/api/manage/${permanentToken}/appointments/${routeAppointment.id}`,
           headers: manageHeaders,
           payload: { status: 'cancelled' },
         });
@@ -1802,7 +1802,7 @@ test('platform account lifecycle and independent marketing consents', async () =
             `SELECT status FROM public.communication_outbox
               WHERE appointment_id = $1 AND event_type = 'appointment_cancelled'
               ORDER BY created_at DESC LIMIT 1`,
-            [routeSimulationAppointment.id],
+            [routeAppointment.id],
           );
           sellerCancelStatus = state.rows[0]?.status ?? '';
           if (sellerCancelStatus === 'ready_for_provider' || sellerCancelStatus === 'blocked' || sellerCancelStatus === 'failed') break;

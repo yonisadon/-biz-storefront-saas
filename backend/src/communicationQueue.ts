@@ -907,8 +907,6 @@ async function reconcileTenantOutboxFromRegistryQueue(
                 provider_units_reserved = CASE
                   WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
                   ELSE o.provider_units_reserved END,
-                simulated_at = CASE WHEN p.queue_status = 'completed'
-                                     THEN COALESCE(o.simulated_at, now()) ELSE o.simulated_at END,
                 last_error_code = COALESCE(o.last_error_code, p.last_error_code),
                 updated_at = now()
            FROM pending p
@@ -1823,8 +1821,8 @@ async function prepareCommunicationDispatch(
       return 'blocked';
     }
 
-    // Simulation is the only adapter enabled in this phase. No phone/body is
-    // decrypted and no provider or network request is made by this worker.
+    // No provider is connected in this phase. Validate the internal dispatch
+    // conditions and park the Outbox row for a real provider; never fake a send.
     await db.query(
       `UPDATE public.communication_outbox
           SET status = 'ready_for_provider', updated_at = now(),
