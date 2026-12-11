@@ -1496,9 +1496,19 @@ export async function cancelCommunicationDispatchJobsBestEffort(
         RETURNING q.id, p.communication_id, p.channel, p.status AS previous_status, p.created_at`,
       [tenantId, communicationIds],
     );
-    const queueCancelledIds = new Set(
-      (cancelled.rows as Array<{ communication_id: string }>).map((job) => job.communication_id),
+    const alreadyCancelled = await queryRegistryWithRetry(
+      `SELECT communication_id
+         FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1
+          AND communication_id = ANY($2::uuid[])
+          AND status = 'cancelled'
+          AND provider_status IS NULL`,
+      [tenantId, communicationIds],
     );
+    const queueCancelledIds = new Set([
+      ...(cancelled.rows as Array<{ communication_id: string }>).map((job) => job.communication_id),
+      ...(alreadyCancelled.rows as Array<{ communication_id: string }>).map((job) => job.communication_id),
+    ]);
     // Count Outbox creation/cancellation even when the immediate Relay had not
     // yet created a central queue row. Relay uses the same idempotency key.
     for (const message of messages) {
