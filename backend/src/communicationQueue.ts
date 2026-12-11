@@ -1510,6 +1510,20 @@ async function markTenantCommunicationFailedBestEffort(
   }
 }
 
+/**
+ * attempt_count is persisted when a lease is claimed. A third claim can occur
+ * only after the initial attempt and its one retry were both interrupted.
+ * In that case, finalize an active Outbox as failed instead of processing it
+ * for a third time. Already-finalized Outbox states are handled first below.
+ */
+export function shouldFinalizeCommunicationDispatchAttempt(
+  attemptCount: number,
+  outboxStatus: string,
+): boolean {
+  return attemptCount > 2 &&
+    ['pending_dispatch', 'queued', 'processing'].includes(outboxStatus);
+}
+
 async function simulateCommunicationDispatch(
   job: CommunicationDispatchJob,
 ): Promise<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled'> {
@@ -1529,6 +1543,12 @@ async function simulateCommunicationDispatch(
     if (message.status === 'cancelled') return 'cancelled';
     if (message.status === 'failed' || message.status === 'expired') return 'failed';
     if (message.status === 'blocked') return 'blocked';
+    if (shouldFinalizeCommunicationDispatchAttempt(job.attempt_count, message.status)) {
+      throw Object.assign(
+        new Error('communication_worker_attempts_exhausted'),
+        { code: 'communication_worker_attempts_exhausted' },
+      );
+    }
     if (message.status !== 'processing') {
       await db.query(
         `UPDATE public.communication_outbox
