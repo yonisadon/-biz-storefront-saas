@@ -70,6 +70,21 @@ export async function writeCommunicationOutbox(
     throw new Error('whatsapp_must_not_use_sms_length_metadata');
   }
 
+  // Never create a customer message for an appointment whose local calendar date
+  // has already passed. Same-day appointments remain eligible even if their
+  // clock time has passed; the business may still manage historical calendar rows.
+  if (input.appointmentId) {
+    const appointmentDate = await db.query(
+      `SELECT (a.start_at AT TIME ZONE b.timezone)::date >=
+                    (now() AT TIME ZONE b.timezone)::date AS communication_date_is_current_or_future
+         FROM appointments a
+         JOIN businesses b ON b.id = app.current_tenant_id()
+        WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
+      [input.appointmentId],
+    );
+    if (appointmentDate.rows[0]?.communication_date_is_current_or_future !== true) return false;
+  }
+
   const recipientPhone = input.channel === 'sms'
     ? normalizeILPhone(input.recipientPhone)
     : input.recipientPhone.trim();
