@@ -219,6 +219,30 @@ export async function reopenFailedCommunication(
 export type CommunicationProviderStatus =
   | 'submitted' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'unknown';
 
+const PROVIDER_STATUS_RANK: Record<CommunicationProviderStatus, number> = {
+  submitted: 1,
+  unknown: 2,
+  accepted: 3,
+  sent: 4,
+  failed: 5,
+  rejected: 5,
+  delivered: 6,
+};
+
+/**
+ * Provider events may arrive late or out of order. Never let a later timestamp
+ * move the lifecycle backwards (for example, submitted after accepted), and
+ * keep delivered as the strongest terminal confirmation.
+ */
+export function isProviderStatusProgressionAllowed(
+  current: CommunicationProviderStatus | null,
+  incoming: CommunicationProviderStatus,
+): boolean {
+  if (!current) return true;
+  if (current === 'delivered') return false;
+  return PROVIDER_STATUS_RANK[incoming] >= PROVIDER_STATUS_RANK[current];
+}
+
 /** Release the single BTime allocation only after a newer definitive provider failure. */
 export function calculateBTimeQuotaRelease(input: {
   currentProviderStatus: CommunicationProviderStatus | null;
@@ -317,6 +341,7 @@ export async function recordCommunicationProviderResponse(input: {
     let providerReservedRelease = 0;
     let btimeQuotaRelease = 0;
     let btimeQuotaConsume = 0;
+    let providerStateIsNewer = false;
     if (!ledgerInsert.rowCount) {
       const existingEvent = (await db.query(
         `SELECT communication_id, provider_status, response_at, provider_billed_units
@@ -334,16 +359,10 @@ export async function recordCommunicationProviderResponse(input: {
       eventBilledUnits = Number(existingEvent.provider_billed_units);
       eventStatus = existingEvent.provider_status;
     } else {
-      const statusRank: Record<CommunicationProviderStatus, number> = {
-        submitted: 1, unknown: 1, accepted: 2, sent: 3, delivered: 4, failed: 4, rejected: 4,
-      };
-      const providerStatus = row.provider_status === 'delivered'
-        ? 'delivered'
-        : row.provider_status && input.providerStatus !== 'delivered' &&
-            statusRank[input.providerStatus] < statusRank[row.provider_status]
-          ? row.provider_status
-          : input.providerStatus;
       const responseIsNewer = !row.provider_response_at || responseAt >= new Date(row.provider_response_at);
+      providerStateIsNewer = responseIsNewer &&
+        isProviderStatusProgressionAllowed(row.provider_status, input.providerStatus);
+      const providerStatus = providerStateIsNewer ? input.providerStatus : row.provider_status ?? input.providerStatus;
       const acceptedStatuses = new Set<CommunicationProviderStatus>(['accepted', 'sent', 'delivered']);
       const wasAccepted = Boolean(row.accepted_at) ||
         acceptedStatuses.has(row.provider_status ?? 'submitted');
@@ -351,15 +370,15 @@ export async function recordCommunicationProviderResponse(input: {
       const isDelivered = providerStatus === 'delivered';
       const isProviderFailure = providerStatus === 'failed' || providerStatus === 'rejected';
       const reservedProvider = Number(row.provider_units_reserved ?? 0);
-      const releaseReservation = responseIsNewer && !wasAccepted && (isAccepted || isProviderFailure);
+      const releaseReservation = providerStateIsNewer && !wasAccepted && (isAccepted || isProviderFailure);
       providerReservedRelease = releaseReservation ? reservedProvider : 0;
       const btimeReserved = Math.max(0, Number(row.provider_quota_units_reserved) || 0);
-      btimeQuotaConsume = responseIsNewer && !wasAccepted && isAccepted ? btimeReserved : 0;
+      btimeQuotaConsume = providerStateIsNewer && !wasAccepted && isAccepted ? btimeReserved : 0;
       btimeQuotaRelease = calculateBTimeQuotaRelease({
         currentProviderStatus: row.provider_status,
         acceptedAt: row.accepted_at,
         incomingProviderStatus: providerStatus,
-        responseIsNewer,
+        responseIsNewer: providerStateIsNewer,
         allocatedUnits: btimeReserved,
       });
 
@@ -400,7 +419,7 @@ export async function recordCommunicationProviderResponse(input: {
           input.communicationId, input.providerName.slice(0, 64), input.providerMessageId?.slice(0, 255) ?? null,
           providerStatus, input.responseCode?.slice(0, 128) ?? null, responseAt, input.source,
           JSON.stringify(safeMetadata), isAccepted, isDelivered, isProviderFailure,
-          responseIsNewer, btimeQuotaRelease > 0, eventBilledUnits,
+          providerStateIsNewer, btimeQuotaRelease > 0, eventBilledUnits,
           releaseReservation, btimeQuotaConsume,
         ],
       );
@@ -408,8 +427,7 @@ export async function recordCommunicationProviderResponse(input: {
 
     }
 
-    const responseIsNewer = !row.provider_response_at || responseAt >= new Date(row.provider_response_at);
-    const eventApplied = Boolean(ledgerInsert.rowCount) && responseIsNewer;
+    const eventApplied = Boolean(ledgerInsert.rowCount) && providerStateIsNewer;
     const effectiveProviderStatus = eventApplied ? eventStatus : row.provider_status;
     const acceptedEver = Boolean(row.accepted_at)
       || (eventApplied && ['accepted', 'sent', 'delivered'].includes(eventStatus));
