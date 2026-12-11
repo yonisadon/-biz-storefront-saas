@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
 import { decryptCommunicationPii } from '../src/customerPiiCrypto';
-import { calculateBTimeQuotaRelease, isProviderStatusProgressionAllowed, supersedePendingAppointmentCommunicationsBestEffort, writeCommunicationOutbox, type CommunicationInput } from '../src/communicationOutbox';
+import { calculateBTimeQuotaRelease, isProviderStatusProgressionAllowed, shouldApplyProviderStatusEvent, supersedePendingAppointmentCommunicationsBestEffort, writeCommunicationOutbox, type CommunicationInput } from '../src/communicationOutbox';
 
 const encryptionKey = '44'.repeat(32);
 
@@ -77,6 +77,15 @@ test('provider status progression rejects later but older lifecycle stages', () 
   assert.equal(isProviderStatusProgressionAllowed('failed', 'rejected'), false);
   assert.equal(isProviderStatusProgressionAllowed('delivered', 'failed'), false);
   assert.equal(isProviderStatusProgressionAllowed('delivered', 'delivered'), false);
+});
+
+test('provider state applies forward transitions despite timestamp skew but ignores regressions', () => {
+  assert.equal(shouldApplyProviderStatusEvent('accepted', 'sent', false), true);
+  assert.equal(shouldApplyProviderStatusEvent('unknown', 'accepted', false), true);
+  assert.equal(shouldApplyProviderStatusEvent('accepted', 'accepted', false), false);
+  assert.equal(shouldApplyProviderStatusEvent('accepted', 'accepted', true), true);
+  assert.equal(shouldApplyProviderStatusEvent('accepted', 'submitted', true), false);
+  assert.equal(shouldApplyProviderStatusEvent('failed', 'delivered', true), false);
 });
 
 test('Outbox encrypts SMS data, records pending dispatch and reserves exact segment units', async () => {
