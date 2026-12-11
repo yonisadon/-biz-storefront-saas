@@ -312,32 +312,3 @@ test('central queue failure summary updates queue gauge and retains error diagno
 });
 
 
-  for (const [eventType, counter] of [
-    ['queue_cancelled_failed', 'queue_failed_count'],
-    ['queue_cancelled_blocked', 'blocked_count'],
-  ] as const) {
-    const { client, calls } = fakeSummaryClient();
-    await recordPlatformCommunicationSummaryEventWithClient(client, {
-      tenantId: 'tenant-a', eventKey: 'job-a:' + eventType, periodStart: '2026-12-01',
-      channel: 'sms', eventType,
-    });
-    const cancelled = calls.find((call) => call.sql.includes('SET queue_cancelled_count'));
-    assert.deepEqual(cancelled?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
-    const prior = calls.find((call) => call.sql.includes('SET ' + counter));
-    assert.deepEqual(prior?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
-  }
-});
-
-test('central queue failure summary updates queue gauge and retains error diagnostics', async () => {
-  const { client, calls } = fakeSummaryClient();
-  await recordPlatformCommunicationSummaryEventWithClient(client, {
-    tenantId: 'tenant-a', eventKey: 'job-a:failed', periodStart: '2026-12-01',
-    channel: 'sms', eventType: 'queue_failed', attemptCount: 2, errorCode: 'ETIMEDOUT',
-  });
-  const failedUpdate = calls.find((call) => call.sql.includes('SET queue_failed_count'));
-  assert.deepEqual(failedUpdate?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
-  const processingUpdate = calls.find((call) => call.sql.includes('SET queue_processing_count'));
-  assert.deepEqual(processingUpdate?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
-  assert.ok(calls.some((call) => call.sql.includes('max_failed_attempts')));
-});
-
