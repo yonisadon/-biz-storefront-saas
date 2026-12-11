@@ -19,4 +19,15 @@ ALTER TABLE public.platform_communication_summary_events
     'simulation_quota_consumed', 'simulation_quota_released'
   ));
 
+ALTER TABLE public.platform_communication_monthly_summaries
+  ADD COLUMN IF NOT EXISTS queue_blocked_count integer NOT NULL DEFAULT 0
+    CHECK (queue_blocked_count >= 0),
+  ADD COLUMN IF NOT EXISTS queue_cancelled_count integer NOT NULL DEFAULT 0
+    CHECK (queue_cancelled_count >= 0);
+
+COMMENT ON COLUMN public.platform_communication_monthly_summaries.queue_blocked_count IS
+  'Central queue blocked jobs; separate from the tenant Outbox blocked_count.';
+COMMENT ON COLUMN public.platform_communication_monthly_summaries.queue_cancelled_count IS
+  'Central queue cancelled jobs; separate from the tenant Outbox cancelled_count.';
+
 COMMIT;
