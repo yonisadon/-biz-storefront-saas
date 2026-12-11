@@ -23,7 +23,7 @@ function fakeDb(options: {
         return { rows: options.duplicate ? [] : [{ id: 'outbox-message-1' }], rowCount: options.duplicate ? 0 : 1 };
       }
       if (sql.includes('INSERT INTO communication_quota_counters')) {
-        return { rows: options.quotaAvailable === false ? [] : [{ simulation_units_used: Number(values[1] ?? 1) }], rowCount: options.quotaAvailable === false ? 0 : 1 };
+        return { rows: options.quotaAvailable === false ? [] : [{ provider_quota_units_reserved: Number(values[1] ?? 1) }], rowCount: options.quotaAvailable === false ? 0 : 1 };
       }
       return { rows: [], rowCount: 1 };
     },
@@ -71,19 +71,20 @@ test('Outbox encrypts SMS data, records pending dispatch and reserves exact segm
   const { db, calls } = fakeDb();
   const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 10);
   assert.equal(saved, true);
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 5);
   assert.equal(calls[1].sql, 'SAVEPOINT btime_communication_insert_reservation');
   assert.equal(calls.some((call) => call.sql.includes('communication_monthly_summaries')), false, 'the Outbox trigger is the only tenant summary writer');
   assert.match(calls[0].sql, /customer_communication_preferences/);
   assert.match(calls[2].sql, /'pending_dispatch'/);
   assert.match(calls[2].sql, /'simulation'/);
   assert.ok(calls[2].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
+  assert.match(calls[2].sql, /provider_quota_units_reserved/);
   assert.equal(calls[2].values[1], 'sms');
   assert.equal(calls[2].values[7], 'UCS-2');
   assert.equal(calls[2].values[8], 1);
   assert.equal(calls[2].values[10], smsInput().idempotencyKey);
   assert.equal(calls[2].values[11], 1);
-  assert.ok(calls[3].sql.includes('simulation_units_used = communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used'));
+  assert.ok(calls[3].sql.includes('provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved'));
   assert.match(calls[3].sql, /<= \$3/);
   assert.deepEqual(calls[3].values, ['sms', 1, 10]);
   assert.match(calls[4].sql, /SET simulation_units_consumed = \$1/);
@@ -192,7 +193,7 @@ function fakeSupersessionDb(options: { failOnUpdate?: boolean } = {}) {
   return { db: db as unknown as pg.PoolClient, calls };
 }
 
-test('appointment supersession cancels only pending messages and releases their reserved units transactionally', async () => {
+test('appointment supersession cancels unsent messages, including simulated rows, and releases quota transactionally', async () => {
   const { db, calls } = fakeSupersessionDb();
   const ids = await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a');
   assert.deepEqual(ids, ['message-old-1', 'message-old-2']);
