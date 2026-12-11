@@ -51,6 +51,8 @@ type UsageChannel = {
   queue_processing_count?: number;
   queue_failed_count?: number;
   queue_completed_count?: number;
+  queue_blocked_count?: number;
+  queue_cancelled_count?: number;
   max_failed_attempts?: number;
   failed_error_codes?: string[];
 };
@@ -67,6 +69,8 @@ type CommunicationUsage = {
   queue_processing_count?: number;
   queue_failed_count?: number;
   queue_completed_count?: number;
+  queue_blocked_count?: number;
+  queue_cancelled_count?: number;
   provider_delivery_available?: boolean;
   provider_accepted_count?: number;
   provider_delivered_count?: number;
@@ -288,6 +292,8 @@ export default function ChannelEntitlementsPage() {
     const queueProcessing = item?.queue_processing_count ?? 0;
     const queueFailed = item?.queue_failed_count ?? 0;
     const queueCompleted = item?.queue_completed_count ?? 0;
+    const queueBlocked = item?.queue_blocked_count ?? 0;
+    const queueCancelled = item?.queue_cancelled_count ?? 0;
     const failedCodes = item?.failed_error_codes ?? [];
     const blocked = item?.blocked_count ?? 0;
     const remaining = limit == null ? null : Math.max(0, limit - legacySimulationUnits - providerQuotaReserved - providerQuotaUsed);
@@ -313,6 +319,8 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נכשלו בתור המרכזי</span><strong>{queueFailed}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ניסיונות Retry אוטומטיים</span><strong>{retryAttempts}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">הושלמו בתור המרכזי</span><strong>{queueCompleted}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו בתור המרכזי</span><strong>{queueBlocked}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בוטלו בתור המרכזי</span><strong>{queueCancelled}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות ישנות</span><strong>{previews}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו</span><strong>{blocked}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">כשלי Outbox</span><strong>{outboxFailed}</strong></div>
