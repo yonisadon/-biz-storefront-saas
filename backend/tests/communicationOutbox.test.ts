@@ -105,11 +105,11 @@ test('Outbox encrypts SMS data, records pending dispatch and reserves exact segm
   assert.doesNotMatch(calls[3].sql, /delivery_mode|simulation/);
   assert.ok(calls[3].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
   assert.match(calls[3].sql, /provider_quota_units_reserved/);
-  assert.equal(calls[4].values[1], 'sms');
-  assert.equal(calls[4].values[7], 'UCS-2');
-  assert.equal(calls[4].values[8], 1);
-  assert.equal(calls[4].values[10], smsInput().idempotencyKey);
-  assert.equal(calls[4].values[11], 1);
+  assert.equal(calls[3].values[1], 'sms');
+  assert.equal(calls[3].values[7], 'UCS-2');
+  assert.equal(calls[3].values[8], 1);
+  assert.equal(calls[3].values[10], smsInput().idempotencyKey);
+  assert.equal(calls[3].values[11], 1);
   assert.ok(calls[4].sql.includes('provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved'));
   assert.match(calls[4].sql, /<= \$3/);
   assert.deepEqual(calls[4].values, ['sms', 1, 10]);
@@ -186,8 +186,8 @@ test('invalid phone is blocked, while multi-segment SMS is allowed only within q
     smsLength: { encoding: 'UCS-2', units: 2, singleUnitLimit: 70, fitsSingleUnit: false },
   }), 10);
   assert.equal(multiSegmentSaved, true, 'valid multi-segment messages must not be silently dropped');
-  assert.equal(multiSegment.calls[4].values[8], 2);
-  assert.equal(multiSegment.calls[4].values[11], 2);
+  assert.equal(multiSegment.calls[3].values[8], 2);
+  assert.equal(multiSegment.calls[3].values[11], 2);
   assert.deepEqual(multiSegment.calls[4].values, ['sms', 2, 10]);
   assert.equal(multiSegment.calls[5].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
 
