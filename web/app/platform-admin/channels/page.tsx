@@ -42,7 +42,6 @@ type UsageChannel = {
   provider_delivered_count?: number;
   retry_attempt_count?: number;
   pending_count?: number;
-  simulation_units_used?: number;
   provider_units_reserved?: number;
   provider_units_billed?: number;
   provider_quota_units_reserved?: number;
