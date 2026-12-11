@@ -99,11 +99,11 @@ export async function writeCommunicationOutbox(
     `INSERT INTO communication_outbox
        (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
         message_text, management_url, encoding, billable_units, fits_single_unit,
-        status, idempotency_key, delivery_mode, quota_units,
+        status, idempotency_key, quota_units,
         provider_quota_units_reserved, provider_quota_units_reserved_total)
      VALUES
        (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        'pending_dispatch', $11, 'provider', $12, $12, $12)
+        'pending_dispatch', $11, $12, $12, $12)
      ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
      RETURNING id`,
     [
@@ -137,8 +137,7 @@ export async function writeCommunicationOutbox(
      ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
        SET provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
            updated_at = now()
-     WHERE communication_quota_counters.simulation_units_used
-         + communication_quota_counters.provider_quota_units_reserved
+     WHERE communication_quota_counters.provider_quota_units_reserved
          + communication_quota_counters.provider_quota_units_used
          + EXCLUDED.provider_quota_units_reserved <= $3::integer
      RETURNING provider_quota_units_reserved`,
@@ -190,11 +189,10 @@ export async function reopenFailedCommunication(
        ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
          SET provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
              updated_at = now()
-       WHERE communication_quota_counters.simulation_units_used
-           + communication_quota_counters.provider_quota_units_reserved
+       WHERE communication_quota_counters.provider_quota_units_reserved
            + communication_quota_counters.provider_quota_units_used
            + EXCLUDED.provider_quota_units_reserved <= $4::integer
-       RETURNING simulation_units_used`,
+       RETURNING provider_quota_units_reserved`,
       [row.channel, row.created_at, units, monthlyQuota],
     );
     if (!reservation.rowCount) return false;
@@ -204,7 +202,7 @@ export async function reopenFailedCommunication(
           SET status = 'pending_dispatch', dispatch_enqueued_at = NULL,
               provider_quota_units_reserved = $2,
               provider_quota_units_reserved_total = $2,
-              provider_quota_units_consumed = 0, simulation_units_consumed = 0, failed_at = NULL,
+              provider_quota_units_consumed = 0, failed_at = NULL,
               last_error_code = NULL, updated_at = now()
         WHERE id = $1 AND status IN ('failed', 'pending_dispatch')
           AND provider_status IS NULL
@@ -648,8 +646,7 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
     await db.query('SAVEPOINT ' + savepoint);
     const cancelled = await db.query(
       `WITH pending AS (
-         SELECT id, channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
-                simulation_units_consumed, provider_quota_units_reserved, provider_units_reserved
+         SELECT id, channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start, provider_quota_units_reserved, provider_units_reserved
            FROM communication_outbox
           WHERE appointment_id = $1
             AND status IN ('pending_dispatch', 'queued', 'processing', 'ready_for_provider')
@@ -663,7 +660,6 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
          UPDATE communication_outbox o
             SET status = 'cancelled',
                 last_error_code = 'superseded_by_newer_appointment_event',
-                simulation_units_consumed = 0,
                 provider_quota_units_reserved = 0,
                 provider_units_reserved = 0,
                 updated_at = now()
@@ -671,19 +667,17 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
           WHERE o.id = p.id
             AND o.status IN ('pending_dispatch', 'queued', 'processing', 'ready_for_provider')
             AND o.provider_status IS NULL
-          RETURNING o.id, p.channel, p.period_start, p.simulation_units_consumed,
+          RETURNING o.id, p.channel, p.period_start,
                     p.provider_quota_units_reserved, p.provider_units_reserved
        ), totals AS (
-         SELECT channel, period_start, sum(simulation_units_consumed)::int AS units,
-                sum(provider_quota_units_reserved)::int AS provider_quota_units,
+         SELECT channel, period_start, sum(provider_quota_units_reserved)::int AS provider_quota_units,
                 sum(provider_units_reserved)::int AS provider_units,
                 count(*)::int AS cancelled_count
            FROM cancelled
           GROUP BY channel, period_start
        ), adjusted AS (
          UPDATE communication_quota_counters c
-            SET simulation_units_used = GREATEST(0, c.simulation_units_used - totals.units),
-                provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - totals.provider_quota_units),
+            SET provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - totals.provider_quota_units),
                 provider_units_reserved = GREATEST(0, c.provider_units_reserved - totals.provider_units),
                 updated_at = now()
            FROM totals

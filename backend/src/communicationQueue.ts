@@ -75,8 +75,8 @@ export async function relayTenantCommunicationOutbox(
     async (businessId, message) => {
       const inserted = await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
-           (tenant_id, communication_id, channel, event_type, priority, delivery_mode, quota_units)
-         VALUES ($1, $2, $3, $4, $5, 'provider', $6)
+           (tenant_id, communication_id, channel, event_type, priority, quota_units)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (tenant_id, communication_id) DO NOTHING
          RETURNING id, updated_at, status`,
         [
@@ -320,7 +320,6 @@ export type CommunicationDispatchJob = {
   created_at: Date;
   updated_at: Date;
   previous_status: 'pending' | 'processing';
-  released_simulation_units?: number;
   released_provider_quota_units?: number;
   released_provider_units?: number;
 };
@@ -668,7 +667,7 @@ export type PlatformCommunicationSummaryEventType =
   | 'provider_reserved' | 'provider_released' | 'provider_billed'
   | 'queue_pending' | 'queue_processing' | 'queue_completed'
   | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_cancelled_pending' | 'queue_cancelled_completed' | 'queue_cancelled_failed' | 'queue_cancelled_blocked' | 'queue_requeued' | 'queue_retry_pending'
-  | 'simulation_quota_consumed' | 'simulation_quota_released';
+
 
 export type PlatformCommunicationSummaryEventInput = {
   tenantId: string;
@@ -756,8 +755,6 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
       queue_cancelled_blocked: { counter: 'queue_cancelled_count', secondaryCounter: 'queue_blocked_count', secondaryDirection: -1 },
       queue_requeued: { counter: 'queue_failed_count', direction: -1, secondaryCounter: 'queue_pending_count', secondaryDirection: 1 },
       queue_retry_pending: { counter: 'queue_pending_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
-      simulation_quota_consumed: { counter: 'quota_units_consumed' },
-      simulation_quota_released: { counter: 'quota_units_consumed', direction: -1 },
     };
     const delta = deltas[input.eventType];
     const direction = delta.direction ?? 1;
@@ -1158,60 +1155,55 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
   const { withTenant, connectRegistryReadyWithRetry } = await import('./db');
   const summaries = await withTenant(tenantId, async (db) => {
     const result = await db.query(
-      `SELECT period_start, channel, created_count, unknown_count, simulated_count, provider_accepted_count,
-              delivered_count, failed_count, provider_failed_count, blocked_count, cancelled_count,
-              quota_units_consumed, provider_quota_units_reserved, provider_quota_units_consumed,
-              provider_units_reserved, provider_units_billed
+      `SELECT period_start, channel, created_count, unknown_count, ready_for_provider_count,
+              provider_accepted_count, delivered_count, failed_count, provider_failed_count,
+              blocked_count, cancelled_count, provider_quota_units_reserved,
+              provider_quota_units_consumed, provider_units_reserved, provider_units_billed
          FROM public.communication_monthly_summaries
         ORDER BY period_start, channel`,
     );
     return result.rows as Array<{
       period_start: Date; channel: 'sms' | 'whatsapp';
-      created_count: number; unknown_count: number; simulated_count: number; provider_accepted_count: number;
-      delivered_count: number; failed_count: number; provider_failed_count: number;
-      blocked_count: number; cancelled_count: number; quota_units_consumed: number;
+      created_count: number; unknown_count: number; ready_for_provider_count: number;
+      provider_accepted_count: number; delivered_count: number; failed_count: number;
+      provider_failed_count: number; blocked_count: number; cancelled_count: number;
       provider_quota_units_reserved: number; provider_quota_units_consumed: number;
       provider_units_reserved: number; provider_units_billed: number;
     }>;
   });
   if (!summaries.length) return 0;
-
   const registry = await connectRegistryReadyWithRetry();
   try {
     await registry.query('BEGIN');
     await registry.query(
       `INSERT INTO public.platform_communication_monthly_summaries
-         (tenant_id, period_start, channel, created_count, unknown_count, simulated_count,
+         (tenant_id, period_start, channel, created_count, unknown_count, ready_for_provider_count,
           provider_accepted_count, delivered_count, failed_count, provider_failed_count,
-          blocked_count, cancelled_count, quota_units_consumed,
-          provider_quota_units_reserved, provider_quota_units_consumed,
-          provider_units_reserved, provider_units_billed)
-       SELECT $1, s.period_start, s.channel, s.created_count, s.unknown_count, s.simulated_count,
+          blocked_count, cancelled_count, provider_quota_units_reserved,
+          provider_quota_units_consumed, provider_units_reserved, provider_units_billed)
+       SELECT $1, s.period_start, s.channel, s.created_count, s.unknown_count, s.ready_for_provider_count,
               s.provider_accepted_count, s.delivered_count, s.failed_count, s.provider_failed_count,
-              s.blocked_count, s.cancelled_count, s.quota_units_consumed,
-              s.provider_quota_units_reserved, s.provider_quota_units_consumed,
-              s.provider_units_reserved, s.provider_units_billed
+              s.blocked_count, s.cancelled_count, s.provider_quota_units_reserved,
+              s.provider_quota_units_consumed, s.provider_units_reserved, s.provider_units_billed
          FROM unnest(
            $2::date[], $3::text[], $4::integer[], $5::integer[], $6::integer[],
            $7::integer[], $8::integer[], $9::integer[], $10::integer[],
            $11::integer[], $12::integer[], $13::integer[], $14::integer[],
-           $15::integer[], $16::integer[], $17::integer[]
-         ) AS s(period_start, channel, created_count, unknown_count, simulated_count,
+           $15::integer[]
+         ) AS s(period_start, channel, created_count, unknown_count, ready_for_provider_count,
                 provider_accepted_count, delivered_count, failed_count, provider_failed_count,
-                blocked_count, cancelled_count, quota_units_consumed,
-                provider_quota_units_reserved, provider_quota_units_consumed,
-                provider_units_reserved, provider_units_billed)
+                blocked_count, cancelled_count, provider_quota_units_reserved,
+                provider_quota_units_consumed, provider_units_reserved, provider_units_billed)
        ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
          SET created_count = EXCLUDED.created_count,
              unknown_count = EXCLUDED.unknown_count,
-             simulated_count = EXCLUDED.simulated_count,
+             ready_for_provider_count = EXCLUDED.ready_for_provider_count,
              provider_accepted_count = EXCLUDED.provider_accepted_count,
              delivered_count = EXCLUDED.delivered_count,
              failed_count = EXCLUDED.failed_count,
              provider_failed_count = EXCLUDED.provider_failed_count,
              blocked_count = EXCLUDED.blocked_count,
              cancelled_count = EXCLUDED.cancelled_count,
-             quota_units_consumed = EXCLUDED.quota_units_consumed,
              provider_quota_units_reserved = EXCLUDED.provider_quota_units_reserved,
              provider_quota_units_consumed = EXCLUDED.provider_quota_units_consumed,
              provider_units_reserved = EXCLUDED.provider_units_reserved,
@@ -1222,14 +1214,13 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
         summaries.map((summary) => summary.channel),
         summaries.map((summary) => summary.created_count),
         summaries.map((summary) => summary.unknown_count),
-        summaries.map((summary) => summary.simulated_count),
+        summaries.map((summary) => summary.ready_for_provider_count),
         summaries.map((summary) => summary.provider_accepted_count),
         summaries.map((summary) => summary.delivered_count),
         summaries.map((summary) => summary.failed_count),
         summaries.map((summary) => summary.provider_failed_count),
         summaries.map((summary) => summary.blocked_count),
         summaries.map((summary) => summary.cancelled_count),
-        summaries.map((summary) => summary.quota_units_consumed),
         summaries.map((summary) => summary.provider_quota_units_reserved),
         summaries.map((summary) => summary.provider_quota_units_consumed),
         summaries.map((summary) => summary.provider_units_reserved),

@@ -29,15 +29,12 @@ type BusinessEntitlement = {
 };
 type UsageChannel = {
   channel: 'sms' | 'whatsapp';
-  preview_count: number;
   blocked_count: number;
-  preview_sms_units: number;
   created_count?: number;
   unknown_count?: number;
   failed_count?: number;
   cancelled_count?: number;
   provider_failed_count?: number;
-  simulated_count?: number;
   ready_for_provider_count?: number;
   provider_accepted_count?: number;
   provider_delivered_count?: number;
@@ -47,7 +44,6 @@ type UsageChannel = {
   provider_units_billed?: number;
   provider_quota_units_reserved?: number;
   provider_quota_units_consumed?: number;
-  legacy_simulation_units_used?: number;
   queue_pending_count?: number;
   queue_processing_count?: number;
   queue_failed_count?: number;
@@ -64,7 +60,6 @@ type CommunicationUsage = {
   period_end?: string;
   timezone?: string;
   mode?: 'provider_pending';
-  simulated_count?: number;
   ready_for_provider_count?: number;
   pending_count?: number;
   queue_pending_count?: number;
@@ -274,7 +269,6 @@ export default function ChannelEntitlementsPage() {
       </div>
     );
     const item = current?.channels?.find((row) => row.channel === channel);
-    const previews = item?.preview_count ?? 0;
     const createdCount = item?.created_count ?? 0;
     const unknownCount = item?.unknown_count ?? 0;
     const outboxFailed = item?.failed_count ?? 0;
@@ -285,7 +279,6 @@ export default function ChannelEntitlementsPage() {
     const providerDelivered = item?.provider_delivered_count ?? 0;
     const providerQuotaReserved = item?.provider_quota_units_reserved ?? 0;
     const providerQuotaUsed = item?.provider_quota_units_consumed ?? 0;
-    const legacySimulationUnits = item?.legacy_simulation_units_used ?? 0;
     const retryAttempts = item?.retry_attempt_count ?? 0;
     const providerUnitsReserved = item?.provider_units_reserved ?? 0;
     const providerUnitsBilled = item?.provider_units_billed ?? 0;
@@ -298,13 +291,12 @@ export default function ChannelEntitlementsPage() {
     const queueCancelled = item?.queue_cancelled_count ?? 0;
     const failedCodes = item?.failed_error_codes ?? [];
     const blocked = item?.blocked_count ?? 0;
-    const remaining = limit == null ? null : Math.max(0, limit - legacySimulationUnits - providerQuotaReserved - providerQuotaUsed);
+    const remaining = limit == null ? null : Math.max(0, limit - providerQuotaReserved - providerQuotaUsed);
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות במכסה החודשית</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות מכסת BTime ששוריינו וממתינות לספק</span><strong className="text-base">{providerQuotaReserved.toLocaleString('he-IL')}</strong></div>
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות מכסת BTime שנצרכו</span><strong className="text-base">{providerQuotaUsed.toLocaleString('he-IL')}</strong></div>
-        {legacySimulationUnits > 0 && <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">שימוש היסטורי ממודל הסימולציה הישן (נכלל ביתרה)</span><strong>{legacySimulationUnits.toLocaleString('he-IL')}</strong></div>}
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרת יחידות מכסה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נוצרו ב-Outbox</span><strong>{createdCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תוצאה לא ידועה — דורשת בירור</span><strong>{unknownCount}</strong></div>
@@ -323,7 +315,6 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">הושלמו בתור המרכזי</span><strong>{queueCompleted}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו בתור המרכזי</span><strong>{queueBlocked}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בוטלו בתור המרכזי</span><strong>{queueCancelled}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תצוגות ישנות</span><strong>{previews}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נחסמו</span><strong>{blocked}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">כשלי Outbox</span><strong>{outboxFailed}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">כשלי ספק</span><strong>{providerFailed}</strong></div>
@@ -337,7 +328,6 @@ export default function ChannelEntitlementsPage() {
             </button>
           </div>
         )}
-        <p className="text-slate-500 sm:col-span-2">הודעות הסימולציה אינן נשלחות ללקוח ואינן מחויבות על ידי ספק. {previews ? 'תצוגות ה-Dry Run הישנות אינן צורכות מכסה.' : ''}</p>
       </div>
     );
   }
@@ -392,7 +382,7 @@ export default function ChannelEntitlementsPage() {
         </section>
 
         <section className="mb-6 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-950">
-          <strong>מצב נוכחי: סימולציה בלבד.</strong> אין שליחה לספק ואין חיוב אמיתי. נתוני השימוש מציגים הודעות שעברו סימולציה, ממתינות לעיבוד או נחסמו; שליחות וחיובי ספק בפועל הם 0 עד לחיבור ואישור ספק.
+          <strong>הכנה פנימית בלבד.</strong> אין עדיין שליחה לספק. ההודעות שעברו הכנה ממתינות לספק, והמכסה נשארת משוריינת עד לתשובת ספק או לכשל סופי.
         </section>
 
         {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}

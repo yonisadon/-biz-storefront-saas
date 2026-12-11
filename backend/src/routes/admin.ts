@@ -572,7 +572,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           try {
             await tenant.connect();
             const used = await tenant.query(
-              `SELECT COALESCE(SUM(simulation_units_used + provider_quota_units_reserved + provider_quota_units_used), 0)::int AS units
+              `SELECT COALESCE(SUM(provider_quota_units_reserved + provider_quota_units_used), 0)::int AS units
                  FROM public.communication_quota_counters
                 WHERE tenant_id = $1 AND channel = $2 AND period_start = $3`,
               [id, input.channel, periodStart],
@@ -665,9 +665,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
       const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
       const result = await registry.query(
-        `SELECT channel, created_count, unknown_count, simulated_count, provider_accepted_count,
+        `SELECT channel, created_count, unknown_count, ready_for_provider_count, provider_accepted_count,
                 delivered_count, failed_count, provider_failed_count, blocked_count, cancelled_count,
-                retry_attempt_count, quota_units_consumed, provider_units_reserved, provider_units_billed,
+                retry_attempt_count, provider_units_reserved, provider_units_billed,
                 provider_quota_units_reserved, provider_quota_units_consumed, queue_pending_count, queue_processing_count,
                 queue_failed_count, queue_completed_count, queue_blocked_count, queue_cancelled_count, max_failed_attempts,
                 failed_error_codes
@@ -682,7 +682,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         unknown_count: Number(row.unknown_count ?? 0),
         failed_count: Number(row.failed_count ?? 0),
         cancelled_count: Number(row.cancelled_count ?? 0),
-        simulated_count: Number(row.simulated_count ?? 0),
         ready_for_provider_count: Number(row.queue_completed_count ?? 0),
         provider_accepted_count: Number(row.provider_accepted_count ?? 0),
         provider_delivered_count: Number(row.delivered_count ?? 0),
@@ -693,7 +692,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         provider_units_reserved: Number(row.provider_units_reserved ?? 0),
         provider_quota_units_reserved: Number(row.provider_quota_units_reserved ?? 0),
         provider_quota_units_consumed: Number(row.provider_quota_units_consumed ?? 0),
-        legacy_simulation_units_used: Number(row.quota_units_consumed ?? 0),
         provider_units_billed: Number(row.provider_units_billed ?? 0),
         queue_pending_count: Number(row.queue_pending_count ?? 0),
         queue_processing_count: Number(row.queue_processing_count ?? 0),
@@ -711,7 +709,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         timezone: 'UTC',
         mode: 'provider_pending',
         provider_delivery_available: false,
-        simulated_count: channels.reduce((sum, row) => sum + row.simulated_count, 0),
         pending_count: channels.reduce((sum, row) => sum + row.pending_count, 0),
         blocked_count: channels.reduce((sum, row) => sum + row.blocked_count, 0),
         queue_pending_count: channels.reduce((sum, row) => sum + row.queue_pending_count, 0),
