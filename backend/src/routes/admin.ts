@@ -669,7 +669,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 delivered_count, failed_count, provider_failed_count, blocked_count, cancelled_count,
                 retry_attempt_count, quota_units_consumed, provider_units_reserved, provider_units_billed,
                 provider_quota_units_reserved, provider_quota_units_consumed, queue_pending_count, queue_processing_count,
-                queue_failed_count, queue_completed_count, max_failed_attempts,
+                queue_failed_count, queue_completed_count, queue_blocked_count, queue_cancelled_count, max_failed_attempts,
                 failed_error_codes
            FROM public.platform_communication_monthly_summaries
           WHERE tenant_id = $1 AND period_start = $2
@@ -698,6 +698,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         queue_processing_count: Number(row.queue_processing_count ?? 0),
         queue_failed_count: Number(row.queue_failed_count ?? 0),
         queue_completed_count: Number(row.queue_completed_count ?? 0),
+        queue_blocked_count: Number(row.queue_blocked_count ?? 0),
+        queue_cancelled_count: Number(row.queue_cancelled_count ?? 0),
         max_failed_attempts: Number(row.max_failed_attempts ?? 0),
         failed_error_codes: row.failed_error_codes ?? [],
         provider_failed_count: Number(row.provider_failed_count ?? 0),
@@ -715,6 +717,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         queue_processing_count: channels.reduce((sum, row) => sum + row.queue_processing_count, 0),
         queue_failed_count: channels.reduce((sum, row) => sum + row.queue_failed_count, 0),
         queue_completed_count: channels.reduce((sum, row) => sum + row.queue_completed_count, 0),
+        queue_blocked_count: channels.reduce((sum, row) => sum + row.queue_blocked_count, 0),
+        queue_cancelled_count: channels.reduce((sum, row) => sum + row.queue_cancelled_count, 0),
         provider_accepted_count: channels.reduce((sum, row) => sum + row.provider_accepted_count, 0),
         provider_delivered_count: channels.reduce((sum, row) => sum + row.provider_delivered_count, 0),
         provider_billed_units: channels.reduce((sum, row) => sum + row.provider_units_billed, 0),
