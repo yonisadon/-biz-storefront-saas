@@ -394,6 +394,15 @@ jobs:
             ) THEN
               RAISE EXCEPTION 'provider-ready summary or expiry access path is missing';
             END IF;
+            IF EXISTS (
+              SELECT 1
+                FROM pg_constraint c
+               WHERE c.conrelid = 'public.platform_communication_summary_events'::regclass
+                 AND c.conname = 'platform_communication_summary_events_event_type_check'
+                 AND pg_get_constraintdef(c.oid) ILIKE '%simulation%'
+            ) THEN
+              RAISE EXCEPTION 'retired simulation summary event types remain allowed';
+            END IF;
             IF NOT EXISTS (
               SELECT 1 FROM public.platform_communication_monthly_summaries
                WHERE tenant_id = '00000000-0000-0000-0000-000000000018'

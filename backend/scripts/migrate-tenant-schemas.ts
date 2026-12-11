@@ -265,6 +265,17 @@ async function main() {
           if (!present.has(required)) throw new Error(`Postflight failed for ${tenant.database_name}: missing ${required}.`);
         }
 
+        const retiredCommunicationColumns = await db.query(
+          `SELECT table_name, column_name
+             FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND ((table_name = 'communication_outbox' AND column_name IN ('delivery_mode', 'simulation_units_consumed', 'simulated_at'))
+                OR (table_name = 'communication_quota_counters' AND column_name = 'simulation_units_used')
+                OR (table_name = 'communication_monthly_summaries' AND column_name IN ('simulated_count', 'quota_units_consumed')))`,
+        );
+        if (retiredCommunicationColumns.rowCount) {
+          throw new Error(`Postflight failed for ${tenant.database_name}: retired communication simulation columns remain: ${retiredCommunicationColumns.rows.map((row) => `${row.table_name}.${row.column_name}`).join(', ')}.`);
+        }
         const communicationOutboxStatusConstraint = await db.query(
           `SELECT pg_get_constraintdef(oid) AS definition
              FROM pg_constraint

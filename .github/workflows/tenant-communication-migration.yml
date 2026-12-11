@@ -200,6 +200,24 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-049-remove-communication-simulation.sql
+      - name: Verify retired simulation columns are absent
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          BEGIN
+            IF EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND ((table_name = 'communication_outbox' AND column_name IN ('delivery_mode', 'simulation_units_consumed', 'simulated_at'))
+                   OR (table_name = 'communication_quota_counters' AND column_name = 'simulation_units_used')
+                   OR (table_name = 'communication_monthly_summaries' AND column_name IN ('simulated_count', 'quota_units_consumed')))
+            ) THEN
+              RAISE EXCEPTION 'retired simulation columns remain in the tenant communication schema';
+            END IF;
+          END $body$;
+          SQL
       - name: Verify tenant summary triggers and provider-ledger cleanup
         env:
           PGPASSWORD: postgres
