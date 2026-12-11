@@ -61,7 +61,6 @@ type CommunicationUsage = {
   timezone?: string;
   mode?: 'simulation';
   simulated_count?: number;
-  simulated_units_used?: number;
   pending_count?: number;
   queue_pending_count?: number;
   queue_processing_count?: number;
