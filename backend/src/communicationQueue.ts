@@ -667,7 +667,7 @@ export type PlatformCommunicationSummaryEventType =
   | 'quota_reserved' | 'quota_consumed' | 'quota_released'
   | 'provider_reserved' | 'provider_released' | 'provider_billed'
   | 'queue_pending' | 'queue_processing' | 'queue_completed'
-  | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_cancelled_pending' | 'queue_cancelled_completed' | 'queue_requeued' | 'queue_retry_pending'
+  | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_cancelled_pending' | 'queue_cancelled_completed' | 'queue_cancelled_failed' | 'queue_cancelled_blocked' | 'queue_requeued' | 'queue_retry_pending'
   | 'simulation_quota_consumed' | 'simulation_quota_released';
 
 export type PlatformCommunicationSummaryEventInput = {
@@ -689,7 +689,7 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
   const countEvents = new Set<PlatformCommunicationSummaryEventType>([
     'created', 'simulated', 'provider_accepted', 'delivered', 'failed', 'provider_failed', 'provider_unknown', 'provider_unknown_resolved', 'blocked', 'cancelled',
     'retry', 'queue_pending', 'queue_processing', 'queue_completed', 'queue_failed',
-    'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending', 'queue_cancelled_completed', 'queue_requeued', 'queue_retry_pending',
+    'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending', 'queue_cancelled_completed', 'queue_cancelled_failed', 'queue_cancelled_blocked', 'queue_requeued', 'queue_retry_pending',
   ]);
   const units = input.units ?? (countEvents.has(input.eventType) ? 1 : 0);
   if (!Number.isInteger(units) || units < 0) throw new Error('communication_summary_event_units_invalid');
@@ -753,6 +753,8 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
       queue_cancelled: { counter: 'cancelled_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
       queue_cancelled_pending: { counter: 'cancelled_count', secondaryCounter: 'queue_pending_count', secondaryDirection: -1 },
       queue_cancelled_completed: { counter: 'cancelled_count', secondaryCounter: 'queue_completed_count', secondaryDirection: -1 },
+      queue_cancelled_failed: { counter: 'cancelled_count', secondaryCounter: 'queue_failed_count', secondaryDirection: -1 },
+      queue_cancelled_blocked: { counter: 'cancelled_count', secondaryCounter: 'blocked_count', secondaryDirection: -1 },
       queue_requeued: { counter: 'queue_failed_count', direction: -1 },
       queue_retry_pending: { counter: 'queue_pending_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
       simulation_quota_consumed: { counter: 'quota_units_consumed' },
@@ -1482,10 +1484,8 @@ export async function cancelCommunicationDispatchJobsBestEffort(
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1
             AND communication_id = ANY($2::uuid[])
-            AND (
-              status IN ('pending', 'processing')
-              OR (status = 'completed' AND provider_status IS NULL)
-            )
+            AND provider_status IS NULL
+            AND status IN ('pending', 'processing', 'completed', 'failed', 'blocked')
           FOR UPDATE
        )
        UPDATE public.platform_communication_dispatch_queue q
@@ -1542,7 +1542,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     }
     for (const job of cancelled.rows as Array<{
       id: string; communication_id: string; channel: 'sms' | 'whatsapp';
-      previous_status: 'pending' | 'processing' | 'completed'; created_at: Date;
+      previous_status: 'pending' | 'processing' | 'completed' | 'failed' | 'blocked'; created_at: Date;
     }>) {
       const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
       await recordPlatformCommunicationSummaryEvent({
@@ -1551,7 +1551,9 @@ export async function cancelCommunicationDispatchJobsBestEffort(
         periodStart,
         channel: job.channel,
         eventType: job.previous_status === 'pending' ? 'queue_cancelled_pending'
-          : job.previous_status === 'completed' ? 'queue_cancelled_completed' : 'queue_cancelled',
+          : job.previous_status === 'completed' ? 'queue_cancelled_completed'
+            : job.previous_status === 'failed' ? 'queue_cancelled_failed'
+              : job.previous_status === 'blocked' ? 'queue_cancelled_blocked' : 'queue_cancelled',
       });
     }
   } catch (error) {
