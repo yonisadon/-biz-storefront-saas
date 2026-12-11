@@ -192,9 +192,16 @@ BEGIN
      WHERE tenant_id = v_tenant
        AND (
          (status IN ('blocked', 'blocked_length') AND updated_at <= now() - interval '24 hours')
-         OR (status IN ('dry_run', 'expired', 'accepted', 'simulated_sent', 'provider_accepted',
-                        'sent', 'delivered', 'failed', 'cancelled')
-             AND updated_at <= now() - interval '7 days')
+         OR (
+           status IN ('dry_run', 'expired', 'accepted', 'provider_accepted',
+                      'sent', 'delivered', 'failed', 'cancelled')
+           AND updated_at <= now() - interval '7 days'
+         )
+         OR (
+           status = 'simulated_sent'
+           AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected')
+           AND updated_at <= now() - interval '7 days'
+         )
        )
        AND provider_status IS DISTINCT FROM 'unknown'
        AND provider_status IS DISTINCT FROM 'submitted'
