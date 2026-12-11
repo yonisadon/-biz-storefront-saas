@@ -256,6 +256,23 @@ test('cancelling an internally completed job decrements completed and increments
   assert.deepEqual(completed?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
 });
 
+test('superseding a failed or blocked pre-provider job removes its old queue gauge', async () => {
+  for (const [eventType, counter] of [
+    ['queue_cancelled_failed', 'queue_failed_count'],
+    ['queue_cancelled_blocked', 'blocked_count'],
+  ] as const) {
+    const { client, calls } = fakeSummaryClient();
+    await recordPlatformCommunicationSummaryEventWithClient(client, {
+      tenantId: 'tenant-a', eventKey: 'job-a:' + eventType, periodStart: '2026-12-01',
+      channel: 'sms', eventType,
+    });
+    const cancelled = calls.find((call) => call.sql.includes('SET cancelled_count'));
+    assert.deepEqual(cancelled?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
+    const prior = calls.find((call) => call.sql.includes('SET ' + counter));
+    assert.deepEqual(prior?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+  }
+});
+
 test('central queue failure summary updates queue gauge and retains error diagnostics', async () => {
   const { client, calls } = fakeSummaryClient();
   await recordPlatformCommunicationSummaryEventWithClient(client, {
