@@ -491,7 +491,7 @@ test('platform account lifecycle and independent marketing consents', async () =
                  ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
                    SET provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
                        updated_at = now()
-                     + communication_quota_counters.provider_quota_units_reserved
+                 WHERE communication_quota_counters.provider_quota_units_reserved
                      + communication_quota_counters.provider_quota_units_used
                      + EXCLUDED.provider_quota_units_reserved <= 1
                  RETURNING provider_quota_units_reserved`,
