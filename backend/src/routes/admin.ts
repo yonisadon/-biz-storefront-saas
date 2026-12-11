@@ -747,11 +747,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     });
     let requeuedCount = 0;
     const channelCounts: Record<string, number> = {};
-    const requeuedSummaryEvents: Array<{ queueId: string; channel: 'sms' | 'whatsapp'; periodStart: string; updatedAt: Date }> = [];
+    const requeuedSummaryEvents: Array<{ queueId: string; communicationId: string; quotaUnits: number; channel: 'sms' | 'whatsapp'; periodStart: string; updatedAt: Date }> = [];
     try {
       await registry.query('BEGIN');
       const candidates = await registry.query(
-        `SELECT id, communication_id, channel, created_at
+`SELECT id, communication_id, channel, quota_units, created_at
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND status = 'failed'
             AND last_error_code = ANY($2::text[])
@@ -763,7 +763,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       );
 
       const { reopenFailedCommunication } = await import('../communicationOutbox');
-      for (const job of candidates.rows as Array<{ id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date }>) {
+      for (const job of candidates.rows as Array<{ id: string; communication_id: string; channel: 'sms' | 'whatsapp'; quota_units: number; created_at: Date }>) {
         const allowance = await registry.query(
           `SELECT
              COALESCE(CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END, 0)
@@ -803,6 +803,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         channelCounts[job.channel] = (channelCounts[job.channel] ?? 0) + 1;
         requeuedSummaryEvents.push({
           queueId: job.id,
+          communicationId: job.communication_id,
+          quotaUnits: Number(job.quota_units),
           channel: job.channel,
           periodStart: new Date(job.created_at).toISOString().slice(0, 7) + '-01',
           updatedAt: queued.rows[0].updated_at as Date,
@@ -827,6 +829,16 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             eventType: 'queue_requeued',
           }).catch((error) => {
             console.warn('Admin communication retry summary update failed.', error instanceof Error ? error.message : 'unknown error');
+          });
+          await recordPlatformCommunicationSummaryEvent({
+            tenantId: id,
+            eventKey: 'communication:' + event.communicationId + ':quota-reserved:manual-retry:' + event.updatedAt.getTime(),
+            periodStart: event.periodStart,
+            channel: event.channel,
+            eventType: 'quota_reserved',
+            units: event.quotaUnits,
+          }).catch((error) => {
+            console.warn('Admin BTime quota reservation summary update failed.', error instanceof Error ? error.message : 'unknown error');
           });
         }
         await dispatchCommunicationOutboxAfterCommit(id);
