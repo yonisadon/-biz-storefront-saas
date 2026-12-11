@@ -243,6 +243,20 @@ export function isProviderStatusProgressionAllowed(
   return PROVIDER_STATUS_RANK[incoming] >= PROVIDER_STATUS_RANK[current];
 }
 
+/**
+ * A forward lifecycle transition wins even if provider clocks differ slightly.
+ * For the same stage, only a newer timestamp may refresh the response snapshot.
+ */
+export function shouldApplyProviderStatusEvent(
+  current: CommunicationProviderStatus | null,
+  incoming: CommunicationProviderStatus,
+  responseIsNewer: boolean,
+): boolean {
+  if (!isProviderStatusProgressionAllowed(current, incoming)) return false;
+  if (!current) return true;
+  return PROVIDER_STATUS_RANK[incoming] > PROVIDER_STATUS_RANK[current] || responseIsNewer;
+}
+
 /** Release the single BTime allocation only after a newer definitive provider failure. */
 export function calculateBTimeQuotaRelease(input: {
   currentProviderStatus: CommunicationProviderStatus | null;
@@ -360,8 +374,9 @@ export async function recordCommunicationProviderResponse(input: {
       eventStatus = existingEvent.provider_status;
     } else {
       const responseIsNewer = !row.provider_response_at || responseAt >= new Date(row.provider_response_at);
-      providerStateIsNewer = responseIsNewer &&
-        isProviderStatusProgressionAllowed(row.provider_status, input.providerStatus);
+      providerStateIsNewer = shouldApplyProviderStatusEvent(
+        row.provider_status, input.providerStatus, responseIsNewer,
+      );
       const providerStatus = providerStateIsNewer ? input.providerStatus : row.provider_status ?? input.providerStatus;
       const acceptedStatuses = new Set<CommunicationProviderStatus>(['accepted', 'sent', 'delivered']);
       const wasAccepted = Boolean(row.accepted_at) ||
@@ -405,7 +420,7 @@ export async function recordCommunicationProviderResponse(input: {
                 provider_message_id = COALESCE($3, provider_message_id),
                 provider_status = CASE WHEN $12 THEN $4 ELSE provider_status END,
                 provider_response_code = CASE WHEN $12 THEN $5 ELSE provider_response_code END,
-                provider_response_at = CASE WHEN $12 THEN $6 ELSE provider_response_at END,
+                provider_response_at = CASE WHEN $12 THEN GREATEST(COALESCE(provider_response_at, $6), $6) ELSE provider_response_at END,
                 provider_status_source = CASE WHEN $12 THEN $7 ELSE provider_status_source END,
                 provider_response_metadata = CASE WHEN $12 THEN $8::jsonb ELSE provider_response_metadata END,
                 accepted_at = CASE WHEN $12 AND $9 THEN COALESCE(accepted_at, $6) ELSE accepted_at END,
