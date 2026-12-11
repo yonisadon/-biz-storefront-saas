@@ -52,7 +52,7 @@
 
 התור המרכזי מחזיק מזהים ונתוני תפעול בלבד. הוא אינו מחזיק מספר טלפון, תוכן הודעה או את פרטי הלקוח המוצפנים. `communication_id` מחבר אותו לרשומת ה־Outbox המתאימה.
 
-הסיכום החודשי של התור משתמש במונים נפרדים (`queue_pending_count`, `queue_processing_count`, `queue_completed_count`, `queue_failed_count`, `queue_blocked_count`, `queue_cancelled_count`). הם אינם מתערבבים עם `blocked_count` ו־`cancelled_count` שמגיעים מסיכום ה־Outbox של העסק.
+הסיכום החודשי של התור משתמש במונים נפרדים (`queue_pending_count`, `queue_processing_count`, `queue_completed_count`, `queue_failed_count`, `queue_blocked_count`, `queue_cancelled_count`). הם אינם מתערבבים עם `blocked_count` ו־`cancelled_count` שמגיעים מסיכום ה־Outbox של העסק. מעבר מצב בתור מעדכן את מונה המצב הקודם ואת מונה המצב החדש בלבד; אירועי `queue_blocked` ו־`queue_cancelled_*` אינם מגדילים שוב את מוני ה־Outbox.
 
 ## סנכרון בין שתי המערכות
 
