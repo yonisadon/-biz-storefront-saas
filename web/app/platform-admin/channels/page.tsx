@@ -46,6 +46,7 @@ type UsageChannel = {
   provider_units_billed?: number;
   provider_quota_units_reserved?: number;
   provider_quota_units_consumed?: number;
+  legacy_simulation_units_used?: number;
   queue_pending_count?: number;
   queue_processing_count?: number;
   queue_failed_count?: number;
@@ -278,6 +279,7 @@ export default function ChannelEntitlementsPage() {
     const providerDelivered = item?.provider_delivered_count ?? 0;
     const providerQuotaReserved = item?.provider_quota_units_reserved ?? 0;
     const providerQuotaUsed = item?.provider_quota_units_consumed ?? 0;
+    const legacySimulationUnits = item?.legacy_simulation_units_used ?? 0;
     const retryAttempts = item?.retry_attempt_count ?? 0;
     const providerUnitsReserved = item?.provider_units_reserved ?? 0;
     const providerUnitsBilled = item?.provider_units_billed ?? 0;
@@ -288,12 +290,13 @@ export default function ChannelEntitlementsPage() {
     const queueCompleted = item?.queue_completed_count ?? 0;
     const failedCodes = item?.failed_error_codes ?? [];
     const blocked = item?.blocked_count ?? 0;
-    const remaining = limit == null ? null : Math.max(0, limit - providerQuotaReserved - providerQuotaUsed);
+    const remaining = limit == null ? null : Math.max(0, limit - legacySimulationUnits - providerQuotaReserved - providerQuotaUsed);
     return (
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות במכסה החודשית</span><strong className="text-base">{planEnabled && limit != null ? limit.toLocaleString('he-IL') : 'לא מוגדרת'}</strong></div>
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות מכסת BTime ששוריינו וממתינות לספק</span><strong className="text-base">{providerQuotaReserved.toLocaleString('he-IL')}</strong></div>
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יחידות מכסת BTime שנצרכו</span><strong className="text-base">{providerQuotaUsed.toLocaleString('he-IL')}</strong></div>
+        {legacySimulationUnits > 0 && <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">שימוש היסטורי ממודל הסימולציה הישן (נכלל ביתרה)</span><strong>{legacySimulationUnits.toLocaleString('he-IL')}</strong></div>}
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרת יחידות מכסה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נוצרו ב-Outbox</span><strong>{createdCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תוצאה לא ידועה — דורשת בירור</span><strong>{unknownCount}</strong></div>
