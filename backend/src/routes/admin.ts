@@ -682,7 +682,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         unknown_count: Number(row.unknown_count ?? 0),
         failed_count: Number(row.failed_count ?? 0),
         cancelled_count: Number(row.cancelled_count ?? 0),
-        ready_for_provider_count: Number(row.queue_completed_count ?? 0),
+        ready_for_provider_count: Number(row.ready_for_provider_count ?? 0),
         provider_accepted_count: Number(row.provider_accepted_count ?? 0),
         provider_delivered_count: Number(row.delivered_count ?? 0),
         retry_attempt_count: Number(row.retry_attempt_count ?? 0),
