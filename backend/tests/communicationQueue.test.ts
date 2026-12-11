@@ -241,6 +241,18 @@ test('central summary event ledger does not apply a duplicate event twice', asyn
   assert.equal(calls.at(-1)?.sql, 'COMMIT');
 });
 
+test('cancelling an internally completed job decrements completed and increments cancelled', async () => {
+  const { client, calls } = fakeSummaryClient();
+  await recordPlatformCommunicationSummaryEventWithClient(client, {
+    tenantId: 'tenant-a', eventKey: 'job-a:superseded-after-simulation', periodStart: '2026-12-01',
+    channel: 'sms', eventType: 'queue_cancelled_completed',
+  });
+  const cancelled = calls.find((call) => call.sql.includes('SET cancelled_count'));
+  assert.deepEqual(cancelled?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
+  const completed = calls.find((call) => call.sql.includes('SET queue_completed_count'));
+  assert.deepEqual(completed?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+});
+
 test('central queue failure summary updates queue gauge and retains error diagnostics', async () => {
   const { client, calls } = fakeSummaryClient();
   await recordPlatformCommunicationSummaryEventWithClient(client, {
