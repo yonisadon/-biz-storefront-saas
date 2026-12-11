@@ -197,7 +197,8 @@ test('appointment supersession cancels unsent messages, including simulated rows
   const ids = await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a');
   assert.deepEqual(ids, ['message-old-1', 'message-old-2']);
   assert.equal(calls[0].sql, 'SAVEPOINT btime_supersede_appointment_messages');
-  assert.match(calls[1].sql, /status IN \('pending_dispatch', 'queued', 'processing'\)/);
+  assert.match(calls[1].sql, /status IN \('pending_dispatch', 'queued', 'processing', 'simulated_sent'\)/);
+  assert.match(calls[1].sql, /provider_status IS NULL/);
   assert.match(calls[1].sql, /FOR UPDATE/);
   assert.match(calls[1].sql, /SET status = 'cancelled'/);
   assert.match(calls[1].sql, /simulation_units_consumed = 0/);
