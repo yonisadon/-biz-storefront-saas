@@ -31,6 +31,7 @@ const migrations = [
   'migrations/019_platform_communication_monthly_summaries.sql',
   'migrations/020_platform_communication_summary_provider_unknown_events.sql',
   'migrations/021_platform_communication_btime_quota_finalization.sql',
+  'migrations/022_platform_communication_provider_lifecycle.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {

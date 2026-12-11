@@ -658,11 +658,13 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(providerFinal.rows[0].provider_quota_units_consumed), 1);
 
         const centralSimulation = await pool.query(
-          `SELECT status, attempt_count FROM public.platform_communication_dispatch_queue
+          `SELECT status, attempt_count, provider_status FROM public.platform_communication_dispatch_queue
             WHERE tenant_id = $1 AND communication_id = $2`,
           [provisionedTenantId, simulationOutbox.rows[0].id],
         );
         assert.equal(centralSimulation.rows[0].status, 'completed');
+        assert.equal(centralSimulation.rows[0].provider_status, 'accepted',
+          'provider acceptance must be mirrored without replacing the internal completed status');
         assert.equal(Number(centralSimulation.rows[0].attempt_count), 1);
         const simulationUsage = await tenantDb.query(
           `SELECT provider_quota_units_reserved, provider_quota_units_used
@@ -729,6 +731,14 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(rejectedFinal.rows[0].provider_status, 'rejected');
         assert.equal(Number(rejectedFinal.rows[0].provider_quota_units_reserved), 0);
         assert.equal(Number(rejectedFinal.rows[0].provider_quota_units_consumed), 0);
+        const centralRejected = await pool.query(
+          `SELECT status, provider_status FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1 AND communication_id = $2`,
+          [provisionedTenantId, providerFailureOutbox.rows[0].id],
+        );
+        assert.equal(centralRejected.rows[0].status, 'completed',
+          'provider rejection must not mark the internal dispatch job failed');
+        assert.equal(centralRejected.rows[0].provider_status, 'rejected');
 
         // If a seller disables the event after enqueue but before processing,
         // the worker must block it and release the reserved BTime quota.

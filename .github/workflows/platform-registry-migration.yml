@@ -26,6 +26,7 @@ on:
       - 'backend/migrations/019_platform_communication_monthly_summaries.sql'
       - 'backend/migrations/020_platform_communication_summary_provider_unknown_events.sql'
       - 'backend/migrations/021_platform_communication_btime_quota_finalization.sql'
+      - 'backend/migrations/022_platform_communication_provider_lifecycle.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
@@ -250,6 +251,33 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/021_platform_communication_btime_quota_finalization.sql
+      - name: Seed legacy provider-unknown queue state for normalization
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.businesses (id, slug, name)
+          VALUES ('00000000-0000-0000-0000-000000000018', 'provider-unknown-migration', 'Provider Unknown Migration')
+          ON CONFLICT (id) DO NOTHING;
+          INSERT INTO public.platform_communication_monthly_summaries
+            (tenant_id, period_start, channel, queue_failed_count)
+          VALUES ('00000000-0000-0000-0000-000000000018',
+                  date_trunc('month', now() AT TIME ZONE 'UTC')::date, 'sms', 1)
+          ON CONFLICT (tenant_id, period_start, channel) DO UPDATE SET queue_failed_count = 1;
+          INSERT INTO public.platform_communication_dispatch_queue
+            (tenant_id, communication_id, channel, event_type, status, last_error_code)
+          VALUES ('00000000-0000-0000-0000-000000000018',
+                  '00000000-0000-0000-0000-000000000019', 'sms', 'appointment_confirmation',
+                  'failed', 'provider_outcome_unknown');
+          SQL
+      - name: Apply central provider lifecycle mirror migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/022_platform_communication_provider_lifecycle.sql
+      - name: Re-run central provider lifecycle mirror migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/022_platform_communication_provider_lifecycle.sql
       - name: Re-run provider unknown summary event migration to verify idempotence
         env:
           PGPASSWORD: postgres
@@ -287,6 +315,29 @@ jobs:
                  AND column_name IN ('recipient_phone', 'recipient_phone_encrypted', 'message_text', 'payload')
             ) THEN
               RAISE EXCEPTION 'central communication queue must not contain customer PII or message content';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'provider_status'
+            ) THEN
+              RAISE EXCEPTION 'central communication queue is missing its provider lifecycle mirror';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM public.platform_communication_dispatch_queue
+               WHERE tenant_id = '00000000-0000-0000-0000-000000000018'
+                 AND communication_id = '00000000-0000-0000-0000-000000000019'
+                 AND status = 'completed' AND provider_status = 'unknown'
+            ) THEN
+              RAISE EXCEPTION 'legacy provider-unknown queue state was not normalized into separate statuses';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM public.platform_communication_monthly_summaries
+               WHERE tenant_id = '00000000-0000-0000-0000-000000000018'
+                 AND channel = 'sms' AND queue_failed_count = 0 AND queue_completed_count = 1
+            ) THEN
+              RAISE EXCEPTION 'central queue monthly summary was not reconciled after provider-unknown normalization';
             END IF;
             IF NOT EXISTS (
               SELECT 1 FROM information_schema.tables

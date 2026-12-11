@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
 
 function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -37,6 +37,32 @@ function fakeRegistryClient(options: {
   };
   return { client: client as unknown as pg.PoolClient, calls };
 }
+
+
+test('provider mirror updates provider fields without changing internal queue status', async () => {
+  const calls: Array<{ sql: string; values: unknown[] }> = [];
+  const client = {
+    query: async (sql: string, values: unknown[] = []) => {
+      calls.push({ sql, values });
+      return { rows: [{ id: 'job-a' }], rowCount: 1 };
+    },
+    release: () => {},
+  } as unknown as pg.PoolClient;
+  const mirrored = await syncCommunicationProviderStateToRegistryWithClient(client, {
+    tenantId: 'tenant-a', communicationId: 'message-a', providerName: 'fake-provider',
+    providerMessageId: 'provider-message-1', providerStatus: 'accepted',
+    providerResponseCode: 'OK', providerResponseAt: new Date('2026-12-11T08:00:00.000Z'),
+    providerStatusSource: 'api_response',
+  });
+  assert.equal(mirrored, true);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /SET provider_name/);
+  assert.match(calls[0].sql, /provider_status = CASE/);
+  assert.doesNotMatch(calls[0].sql, /SET status =/);
+  assert.doesNotMatch(calls[0].sql, /last_error_code =/);
+  assert.equal(calls[0].values[4], 'accepted');
+  assert.equal(calls[0].values[7], 'api_response');
+});
 
 test('central claim takes one due job per tenant with a lease and fair cursor', async () => {
   const jobs = [

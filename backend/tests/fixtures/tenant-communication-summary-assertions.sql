@@ -47,7 +47,7 @@ BEGIN
   RETURNING id INTO v_accepted_id;
 
   UPDATE public.communication_outbox
-     SET status = 'provider_accepted',
+     SET status = 'simulated_sent',
          provider_status = 'accepted',
          provider_quota_units_reserved = 0,
          provider_quota_units_consumed = 2,
@@ -91,7 +91,7 @@ BEGIN
   RETURNING id INTO v_unknown_id;
 
   UPDATE public.communication_outbox
-     SET status = 'unknown', provider_status = 'unknown'
+     SET status = 'simulated_sent', provider_status = 'unknown'
    WHERE id = v_unknown_id;
 
   SELECT unknown_count INTO v_unknown_count
@@ -102,7 +102,7 @@ BEGIN
   END IF;
 
   UPDATE public.communication_outbox
-     SET status = 'provider_accepted',
+     SET status = 'simulated_sent',
          provider_status = 'accepted',
          provider_quota_units_reserved = 0,
          provider_quota_units_consumed = 1
@@ -163,17 +163,17 @@ BEGIN
   INSERT INTO public.communication_outbox
     (tenant_id, channel, event_type, language, status, provider_status, delivery_mode, quota_units)
   VALUES
-    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'unknown', 'unknown', 'provider', 1)
+    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'simulated_sent', 'unknown', 'provider', 1)
   RETURNING id INTO v_unresolved_id;
 
   WITH legacy_rows AS (
     INSERT INTO public.communication_outbox
       (tenant_id, channel, event_type, language, status, provider_status, delivery_mode, quota_units)
     VALUES
-      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'dry_run', NULL, 'simulation', 1),
-      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'blocked_length', NULL, 'simulation', 1),
       (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'expired', NULL, 'simulation', 1),
-      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'accepted', 'accepted', 'provider', 1)
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'expired', NULL, 'simulation', 1),
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'expired', NULL, 'simulation', 1),
+      (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'simulated_sent', 'accepted', 'provider', 1)
     RETURNING id
   )
   SELECT array_agg(id) INTO v_legacy_ids FROM legacy_rows;
@@ -191,10 +191,9 @@ BEGIN
     DELETE FROM public.communication_outbox
      WHERE tenant_id = v_tenant
        AND (
-         (status IN ('blocked', 'blocked_length') AND updated_at <= now() - interval '24 hours')
+         (status = 'blocked' AND updated_at <= now() - interval '24 hours')
          OR (
-           status IN ('dry_run', 'expired', 'accepted', 'provider_accepted',
-                      'sent', 'delivered', 'failed', 'cancelled')
+           status IN ('expired', 'failed', 'cancelled')
            AND updated_at <= now() - interval '7 days'
          )
          OR (
@@ -218,8 +217,8 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'A simulation-success row awaiting provider dispatch was deleted by retention';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = v_unresolved_id AND status = 'unknown') THEN
-    RAISE EXCEPTION 'An unresolved provider outcome was deleted by retention';
+  IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = v_unresolved_id AND status = 'simulated_sent' AND provider_status = 'unknown') THEN
+    RAISE EXCEPTION 'An unresolved provider outcome was deleted or lost during retention';
   END IF;
 
   SELECT * INTO v_summary_after_retention
