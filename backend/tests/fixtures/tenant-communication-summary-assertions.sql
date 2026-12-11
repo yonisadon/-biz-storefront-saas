@@ -5,7 +5,7 @@ DO $$
 DECLARE
   v_tenant uuid := '00000000-0000-0000-0000-000000000001';
   v_period date := date_trunc('month', now() AT TIME ZONE 'UTC')::date;
-  v_simulated_id uuid;
+  v_ready_id uuid;
   v_blocked_id uuid;
   v_accepted_id uuid;
   v_rejected_id uuid;
@@ -23,11 +23,11 @@ BEGIN
     (tenant_id, channel, event_type, language, status, delivery_mode, quota_units, simulation_units_consumed)
   VALUES
     (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'pending_dispatch', 'provider', 2, 2)
-  RETURNING id INTO v_simulated_id;
+  RETURNING id INTO v_ready_id;
 
   UPDATE public.communication_outbox
-     SET status = 'ready_for_provider', simulated_at = now()
-   WHERE id = v_simulated_id;
+     SET status = 'ready_for_provider'
+   WHERE id = v_ready_id;
 
   INSERT INTO public.communication_outbox
     (tenant_id, channel, event_type, language, status, delivery_mode, quota_units, simulation_units_consumed)
@@ -180,7 +180,7 @@ BEGIN
 
   UPDATE public.communication_outbox
      SET updated_at = now() - interval '30 days'
-   WHERE id IN (v_simulated_id, v_blocked_id, v_rejected_id, v_cancelled_id, v_unknown_id, v_unresolved_id)
+   WHERE id IN (v_ready_id, v_blocked_id, v_rejected_id, v_cancelled_id, v_unknown_id, v_unresolved_id)
       OR id = ANY(v_legacy_ids);
 
   SELECT * INTO v_summary_before_retention
@@ -213,7 +213,7 @@ BEGIN
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM public.communication_outbox
-     WHERE id = v_simulated_id AND status = 'ready_for_provider' AND provider_status IS NULL
+     WHERE id = v_ready_id AND status = 'ready_for_provider' AND provider_status IS NULL
   ) THEN
     RAISE EXCEPTION 'A simulation-success row awaiting provider dispatch was deleted by retention';
   END IF;

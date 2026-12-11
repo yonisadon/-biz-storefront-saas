@@ -662,7 +662,7 @@ export async function failCommunicationDispatchJob(
 }
 
 export type PlatformCommunicationSummaryEventType =
-  | 'created' | 'simulated' | 'provider_accepted' | 'delivered'
+  | 'created' | 'provider_accepted' | 'delivered'
   | 'failed' | 'provider_failed' | 'provider_unknown' | 'provider_unknown_resolved' | 'blocked' | 'cancelled' | 'retry'
   | 'quota_reserved' | 'quota_consumed' | 'quota_released'
   | 'provider_reserved' | 'provider_released' | 'provider_billed'
@@ -687,7 +687,7 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
 ): Promise<boolean> {
   if (!input.eventKey.trim() || input.eventKey.length > 256) throw new Error('communication_summary_event_key_invalid');
   const countEvents = new Set<PlatformCommunicationSummaryEventType>([
-    'created', 'simulated', 'provider_accepted', 'delivered', 'failed', 'provider_failed', 'provider_unknown', 'provider_unknown_resolved', 'blocked', 'cancelled',
+    'created', 'provider_accepted', 'delivered', 'failed', 'provider_failed', 'provider_unknown', 'provider_unknown_resolved', 'blocked', 'cancelled',
     'retry', 'queue_pending', 'queue_processing', 'queue_completed', 'queue_failed',
     'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending', 'queue_cancelled_completed', 'queue_cancelled_failed', 'queue_cancelled_blocked', 'queue_requeued', 'queue_retry_pending',
   ]);
@@ -725,7 +725,6 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
       secondaryDirection?: 1 | -1;
     }> = {
       created: { counter: 'created_count' },
-      simulated: { counter: 'simulated_count' },
       provider_accepted: { counter: 'provider_accepted_count' },
       delivered: { counter: 'delivered_count' },
       failed: { counter: 'failed_count' },
