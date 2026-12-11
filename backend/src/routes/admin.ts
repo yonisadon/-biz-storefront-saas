@@ -708,7 +708,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         mode: 'simulation',
         provider_delivery_available: false,
         simulated_count: channels.reduce((sum, row) => sum + row.simulated_count, 0),
-        simulated_units_used: channels.reduce((sum, row) => sum + row.simulation_units_used, 0),
         pending_count: channels.reduce((sum, row) => sum + row.pending_count, 0),
         blocked_count: channels.reduce((sum, row) => sum + row.blocked_count, 0),
         queue_pending_count: channels.reduce((sum, row) => sum + row.queue_pending_count, 0),
