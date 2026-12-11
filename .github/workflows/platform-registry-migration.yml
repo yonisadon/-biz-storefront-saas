@@ -329,6 +329,19 @@ jobs:
             IF NOT EXISTS (
               SELECT 1 FROM information_schema.columns
                WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_monthly_summaries'
+                 AND column_name = 'queue_blocked_count'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_monthly_summaries'
+                 AND column_name = 'queue_cancelled_count'
+            ) THEN
+              RAISE EXCEPTION 'central queue terminal counters must remain separate from Outbox counts';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
                  AND table_name = 'platform_communication_dispatch_queue'
                  AND column_name = 'provider_status'
             ) THEN
