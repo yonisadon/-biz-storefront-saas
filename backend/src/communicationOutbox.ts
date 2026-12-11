@@ -556,9 +556,9 @@ export async function writeAuthorizedCommunicationBestEffort(
 
 
 /**
- * Cancels still-pending notifications for an appointment when a newer appointment
- * state replaces them. Quota release is transactional and happens only for rows
- * that were still pending_dispatch; already simulated rows cannot be retracted.
+ * Cancels appointment notifications that have not started provider dispatch.
+ * This includes rows whose internal processing succeeded but are still waiting
+ * for a provider response. Quota release is transactional and idempotent.
  */
 export async function supersedePendingAppointmentCommunicationsBestEffort(
   db: DbClient,
@@ -573,7 +573,8 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
                 simulation_units_consumed, provider_quota_units_reserved, provider_units_reserved
            FROM communication_outbox
           WHERE appointment_id = $1
-            AND status IN ('pending_dispatch', 'queued', 'processing')
+            AND status IN ('pending_dispatch', 'queued', 'processing', 'simulated_sent')
+            AND provider_status IS NULL
             AND event_type IN (
               'appointment_confirmation', 'appointment_reminder',
               'appointment_updated', 'appointment_updated_by_business', 'appointment_cancelled'
@@ -588,7 +589,9 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
                 provider_units_reserved = 0,
                 updated_at = now()
            FROM pending p
-          WHERE o.id = p.id AND o.status IN ('pending_dispatch', 'queued', 'processing')
+          WHERE o.id = p.id
+            AND o.status IN ('pending_dispatch', 'queued', 'processing', 'simulated_sent')
+            AND o.provider_status IS NULL
           RETURNING o.id, p.channel, p.period_start, p.simulation_units_consumed,
                     p.provider_quota_units_reserved, p.provider_units_reserved
        ), totals AS (
