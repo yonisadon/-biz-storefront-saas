@@ -636,24 +636,55 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(completedSimulation.rows[0].provider_quota_units_consumed), 0);
         assert.equal(Number(completedSimulation.rows[0].provider_billed_units), 0);
 
+        const acceptedAt = new Date();
         const providerAccepted = await recordCommunicationProviderResponse({
           tenantId: provisionedTenantId,
           communicationId: simulationOutbox.rows[0].id,
           providerName: 'integration-fake-provider',
           providerStatus: 'accepted',
-          responseAt: new Date(),
+          responseAt: acceptedAt,
           source: 'api_response',
           eventId: 'integration-provider-accepted-' + randomUUID(),
         });
         assert.equal(providerAccepted, true, 'a provider response must update the same internally successful Outbox row');
+
+        // A later-arriving but earlier lifecycle stage must not move the provider
+        // state or its timestamp forward and thereby hide a valid sent event.
+        const lateSubmittedAt = new Date(acceptedAt.getTime() + 2_000);
+        const lateSubmitted = await recordCommunicationProviderResponse({
+          tenantId: provisionedTenantId,
+          communicationId: simulationOutbox.rows[0].id,
+          providerName: 'integration-fake-provider',
+          providerStatus: 'submitted',
+          responseAt: lateSubmittedAt,
+          source: 'webhook',
+          eventId: 'integration-provider-late-submitted-' + randomUUID(),
+        });
+        assert.equal(lateSubmitted, true, 'late provider events are recorded even when they cannot regress the current state');
+        const sentAt = new Date(acceptedAt.getTime() + 1_000);
+        const providerSent = await recordCommunicationProviderResponse({
+          tenantId: provisionedTenantId,
+          communicationId: simulationOutbox.rows[0].id,
+          providerName: 'integration-fake-provider',
+          providerStatus: 'sent',
+          responseAt: sentAt,
+          source: 'webhook',
+          eventId: 'integration-provider-sent-' + randomUUID(),
+        });
+        assert.equal(providerSent, true, 'a valid sent progression must still apply after a rejected late submitted event');
+
         const providerFinal = await tenantDb.query(
-          `SELECT status, provider_status, provider_quota_units_reserved, provider_quota_units_consumed
+          `SELECT status, provider_status, provider_response_at,
+                  provider_quota_units_reserved, provider_quota_units_consumed
              FROM public.communication_outbox WHERE id = $1`,
           [simulationOutbox.rows[0].id],
         );
         assert.equal(providerFinal.rows[0].status, 'simulated_sent',
           'provider response must not overwrite the internal processing status');
-        assert.equal(providerFinal.rows[0].provider_status, 'accepted');
+        assert.equal(providerFinal.rows[0].provider_status, 'sent',
+          'a later valid provider progression must apply after a newer but regressive event was ignored');
+        assert.equal(new Date(providerFinal.rows[0].provider_response_at).getTime(), sentAt.getTime(),
+          'the provider response timestamp must remain tied to the latest valid lifecycle transition');
         assert.equal(Number(providerFinal.rows[0].provider_quota_units_reserved), 0);
         assert.equal(Number(providerFinal.rows[0].provider_quota_units_consumed), 1);
 
@@ -663,7 +694,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisionedTenantId, simulationOutbox.rows[0].id],
         );
         assert.equal(centralSimulation.rows[0].status, 'completed');
-        assert.equal(centralSimulation.rows[0].provider_status, 'accepted',
+        assert.equal(centralSimulation.rows[0].provider_status, 'sent',
           'provider acceptance must be mirrored without replacing the internal completed status');
         assert.equal(Number(centralSimulation.rows[0].attempt_count), 1);
         const simulationUsage = await tenantDb.query(
