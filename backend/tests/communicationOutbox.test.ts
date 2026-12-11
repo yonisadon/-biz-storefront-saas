@@ -87,9 +87,8 @@ test('Outbox encrypts SMS data, records pending dispatch and reserves exact segm
   assert.ok(calls[3].sql.includes('provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved'));
   assert.match(calls[3].sql, /<= \$3/);
   assert.deepEqual(calls[3].values, ['sms', 1, 10]);
-  assert.match(calls[4].sql, /SET simulation_units_consumed = \$1/);
-  assert.equal(calls[4].values[0], 1);
-  assert.equal(calls[5].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
+  assert.equal(calls[4].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
+  assert.equal(calls.some((call) => call.sql.includes('SET simulation_units_consumed')), false);
   assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', calls[2].values[4] as string), '+972501234567');
   assert.equal(decryptCommunicationPii('tenant-a', 'message_text', calls[2].values[5] as string), 'תור 02/12 16:00');
   assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[2].values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
@@ -154,7 +153,7 @@ test('invalid phone is blocked, while multi-segment SMS is allowed only within q
   assert.equal(multiSegment.calls[2].values[8], 2);
   assert.equal(multiSegment.calls[2].values[11], 2);
   assert.deepEqual(multiSegment.calls[3].values, ['sms', 2, 10]);
-  assert.equal(multiSegment.calls[4].values[0], 2);
+  assert.equal(multiSegment.calls[4].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
 
   const insufficient = fakeDb();
   const insufficientSaved = await writeCommunicationOutbox(insufficient.db, 'tenant-a', smsInput({
