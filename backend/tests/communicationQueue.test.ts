@@ -286,6 +286,18 @@ test('superseding a failed or blocked pre-provider job removes its old queue gau
   }
 });
 
+test('manual queue requeue moves one job from failed back to pending', async () => {
+  const { client, calls } = fakeSummaryClient();
+  await recordPlatformCommunicationSummaryEventWithClient(client, {
+    tenantId: 'tenant-a', eventKey: 'job-a:manual-requeue', periodStart: '2026-12-01',
+    channel: 'sms', eventType: 'queue_requeued',
+  });
+  const failed = calls.find((call) => call.sql.includes('SET queue_failed_count'));
+  assert.deepEqual(failed?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+  const pending = calls.find((call) => call.sql.includes('SET queue_pending_count'));
+  assert.deepEqual(pending?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
+});
+
 test('central queue failure summary updates queue gauge and retains error diagnostics', async () => {
   const { client, calls } = fakeSummaryClient();
   await recordPlatformCommunicationSummaryEventWithClient(client, {
