@@ -1,13 +1,14 @@
 -- Replace the active simulation-success state with an explicit provider-ready state.
 -- Preserve provider_status and historical quota accounting exactly as recorded.
+ALTER TABLE public.communication_outbox
+  DROP CONSTRAINT IF EXISTS communication_outbox_status_check;
+
 UPDATE public.communication_outbox
    SET status = CASE WHEN status = 'simulated_sent' THEN 'ready_for_provider' ELSE status END,
        delivery_mode = CASE WHEN delivery_mode = 'simulation' THEN 'provider' ELSE delivery_mode END,
        updated_at = now()
  WHERE status = 'simulated_sent' OR delivery_mode = 'simulation';
 
-ALTER TABLE public.communication_outbox
-  DROP CONSTRAINT IF EXISTS communication_outbox_status_check;
 ALTER TABLE public.communication_outbox
   ADD CONSTRAINT communication_outbox_status_check
   CHECK (status IN (
