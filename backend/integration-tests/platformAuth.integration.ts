@@ -474,7 +474,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(quotaSecurity.rowCount, 1);
         assert.equal(quotaSecurity.rows[0].relrowsecurity, true);
         assert.equal(quotaSecurity.rows[0].relforcerowsecurity, true,
-          'simulation quota counters must retain forced tenant RLS');
+          'BTime quota counters must retain forced tenant RLS');
 
         const provisionedTenantId = provisioned.id;
         const quotaPool = new Pool({ connectionString: tenantDatabaseUrl.toString(), max: 2 });
@@ -486,13 +486,16 @@ test('platform account lifecycle and independent marketing consents', async () =
               await client.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
               const reserved = await client.query(
                 `INSERT INTO public.communication_quota_counters
-                   (tenant_id, channel, period_start, simulation_units_used)
+                   (tenant_id, channel, period_start, provider_quota_units_reserved)
                  VALUES (app.current_tenant_id(), 'sms', date_trunc('month', now() AT TIME ZONE 'UTC')::date, 1)
                  ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
-                   SET simulation_units_used = communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used,
+                   SET provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
                        updated_at = now()
-                 WHERE communication_quota_counters.simulation_units_used + EXCLUDED.simulation_units_used <= 1
-                 RETURNING simulation_units_used`,
+                 WHERE communication_quota_counters.simulation_units_used
+                     + communication_quota_counters.provider_quota_units_reserved
+                     + communication_quota_counters.provider_quota_units_used
+                     + EXCLUDED.provider_quota_units_reserved <= 1
+                 RETURNING provider_quota_units_reserved`,
               );
               await client.query('COMMIT');
               return reserved.rowCount;
@@ -507,12 +510,12 @@ test('platform account lifecycle and independent marketing consents', async () =
           assert.deepEqual(reservations.sort(), [0, 1],
             'two concurrent reservations for the final unit must never exceed the monthly quota');
           const used = await tenantDb.query(
-            `SELECT simulation_units_used FROM public.communication_quota_counters
+            `SELECT provider_quota_units_reserved FROM public.communication_quota_counters
               WHERE tenant_id = $1 AND channel = 'sms'
                 AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
             [provisionedTenantId],
           );
-          assert.equal(Number(used.rows[0]?.simulation_units_used ?? 0), 1);
+          assert.equal(Number(used.rows[0]?.provider_quota_units_reserved ?? 0), 1);
         } finally {
           await quotaPool.end();
           await tenantDb.query('DELETE FROM public.communication_quota_counters WHERE tenant_id = $1', [provisionedTenantId]);
@@ -1395,7 +1398,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(routeSimulationBooking.statusCode, 201, routeSimulationBooking.body);
         const routeSimulationAppointment = routeSimulationBooking.json() as { id: string };
         const routeSimulationOutboxCreated = await tenantDb.query(
-          `SELECT status, delivery_mode, quota_units, simulation_units_consumed
+          `SELECT status, delivery_mode, quota_units, provider_quota_units_reserved, provider_quota_units_consumed
              FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
             ORDER BY created_at DESC LIMIT 1`,
@@ -1423,7 +1426,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(routeSimulationStatus, 'simulated_sent',
           'seller booking route must immediately relay and simulate the authorized confirmation; last error: ' + routeSimulationError);
         const routeSimulationOutbox = await tenantDb.query(
-          `SELECT delivery_mode, billable_units, simulation_units_consumed, provider_billed_units
+          `SELECT delivery_mode, billable_units, provider_quota_units_reserved, provider_quota_units_consumed,
+                  provider_status, provider_billed_units
              FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
             ORDER BY created_at DESC LIMIT 1`,
@@ -1432,11 +1436,13 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(routeSimulationOutbox.rows[0].delivery_mode, 'simulation');
         assert.ok(Number(routeSimulationOutbox.rows[0].billable_units) > 1,
           'Hebrew confirmation with a management link must be allowed to span multiple SMS segments');
+        assert.equal(routeSimulationOutbox.rows[0].provider_status, null);
         assert.equal(
-          Number(routeSimulationOutbox.rows[0].simulation_units_consumed),
+          Number(routeSimulationOutbox.rows[0].provider_quota_units_reserved),
           Number(routeSimulationOutbox.rows[0].billable_units),
-          'simulation quota must consume the exact measured number of SMS segments',
+          'BTime quota must reserve the exact measured number of SMS segments until provider acceptance',
         );
+        assert.equal(Number(routeSimulationOutbox.rows[0].provider_quota_units_consumed), 0);
         assert.equal(Number(routeSimulationOutbox.rows[0].provider_billed_units), 0);
 
         // Per-action opt-out: manual creation still creates the appointment and
@@ -1707,7 +1713,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(sellerUpdateStatus, 'simulated_sent',
           'seller-initiated appointment update must enqueue and simulate a compact notification');
         const sellerUpdateOutbox = await tenantDb.query(
-          `SELECT billable_units, simulation_units_consumed
+          `SELECT billable_units, provider_quota_units_reserved, provider_quota_units_consumed
              FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_updated_by_business'
             ORDER BY created_at DESC LIMIT 1`,
@@ -1715,7 +1721,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(Number(sellerUpdateOutbox.rows[0].billable_units), 1,
           'compact seller update should fit one Hebrew SMS segment for this fixture');
-        assert.equal(Number(sellerUpdateOutbox.rows[0].simulation_units_consumed), 1);
+        assert.equal(Number(sellerUpdateOutbox.rows[0].provider_quota_units_reserved), 1);
+        assert.equal(Number(sellerUpdateOutbox.rows[0].provider_quota_units_consumed), 0);
 
         // A seller can suppress exactly one update even after the global preference
         // and platform entitlement have allowed earlier messages for this appointment.
