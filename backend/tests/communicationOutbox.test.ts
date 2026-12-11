@@ -98,7 +98,7 @@ test('Outbox encrypts SMS data, records pending dispatch and reserves exact segm
   assert.equal(calls.some((call) => call.sql.includes('communication_monthly_summaries')), false, 'the Outbox trigger is the only tenant summary writer');
   assert.match(calls[0].sql, /customer_communication_preferences/);
   assert.match(calls[2].sql, /'pending_dispatch'/);
-  assert.match(calls[2].sql, /'provider'/);
+  assert.doesNotMatch(calls[2].sql, /delivery_mode|simulation/);
   assert.ok(calls[2].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
   assert.match(calls[2].sql, /provider_quota_units_reserved/);
   assert.equal(calls[2].values[1], 'sms');
@@ -110,7 +110,7 @@ test('Outbox encrypts SMS data, records pending dispatch and reserves exact segm
   assert.match(calls[3].sql, /<= \$3/);
   assert.deepEqual(calls[3].values, ['sms', 1, 10]);
   assert.equal(calls[4].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
-  assert.equal(calls.some((call) => call.sql.includes('SET simulation_units_consumed')), false);
+  assert.equal(calls.some((call) => /simulation_units|delivery_mode/.test(call.sql)), false);
   assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', calls[2].values[4] as string), '+972501234567');
   assert.equal(decryptCommunicationPii('tenant-a', 'message_text', calls[2].values[5] as string), 'תור 02/12 16:00');
   assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[2].values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
@@ -158,7 +158,7 @@ test('quota exhaustion removes the tentative outbox row and consumes no units', 
   assert.equal(calls.some((call) => call.sql.includes('DELETE FROM communication_outbox')), false);
   assert.equal(calls.at(-2)?.sql, 'ROLLBACK TO SAVEPOINT btime_communication_insert_reservation');
   assert.equal(calls.at(-1)?.sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
-  assert.equal(calls.some((call) => call.sql.includes('SET simulation_units_consumed')), false);
+  assert.equal(calls.some((call) => /simulation_units|delivery_mode/.test(call.sql)), false);
 });
 
 test('invalid phone is blocked, while multi-segment SMS is allowed only within quota', async () => {
@@ -214,7 +214,7 @@ function fakeSupersessionDb(options: { failOnUpdate?: boolean } = {}) {
   return { db: db as unknown as pg.PoolClient, calls };
 }
 
-test('appointment supersession cancels unsent messages, including internally prepared rows, and releases quota transactionally', async () => {
+test('appointment supersession cancels unsent messages, including provider-ready rows, and releases quota transactionally', async () => {
   const { db, calls } = fakeSupersessionDb();
   const ids = await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a');
   assert.deepEqual(ids, ['message-old-1', 'message-old-2']);
@@ -223,8 +223,6 @@ test('appointment supersession cancels unsent messages, including internally pre
   assert.match(calls[1].sql, /provider_status IS NULL/);
   assert.match(calls[1].sql, /FOR UPDATE/);
   assert.match(calls[1].sql, /SET status = 'cancelled'/);
-  assert.match(calls[1].sql, /simulation_units_consumed = 0/);
-  assert.match(calls[1].sql, /simulation_units_used = GREATEST\(0, c\.simulation_units_used - totals\.units\)/);
   assert.match(calls[1].sql, /provider_quota_units_reserved = GREATEST\(0, c\.provider_quota_units_reserved - totals\.provider_quota_units\)/);
   assert.match(calls[1].sql, /provider_units_reserved = GREATEST\(0, c\.provider_units_reserved - totals\.provider_units\)/);
   assert.match(calls[1].sql, /provider_quota_units_reserved = 0/);

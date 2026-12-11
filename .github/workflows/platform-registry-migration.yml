@@ -29,6 +29,7 @@ on:
       - 'backend/migrations/022_platform_communication_provider_lifecycle.sql'
       - 'backend/migrations/023_platform_communication_completed_queue_cancellation.sql'
       - 'backend/migrations/024_platform_communication_ready_for_provider.sql'
+      - 'backend/migrations/025_platform_communication_remove_simulation.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
@@ -297,6 +298,18 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/023_platform_communication_completed_queue_cancellation.sql
+      - name: Apply provider-ready delivery mode normalization
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/024_platform_communication_ready_for_provider.sql
+      - name: Remove obsolete simulation fields and summary events
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/025_platform_communication_remove_simulation.sql
+      - name: Re-run simulation cleanup migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/025_platform_communication_remove_simulation.sql
       - name: Verify central queue contains references only and enforces idempotency
         env:
           PGPASSWORD: postgres
@@ -355,6 +368,31 @@ jobs:
                  AND status = 'completed' AND provider_status = 'unknown'
             ) THEN
               RAISE EXCEPTION 'legacy provider-unknown queue state was not normalized into separate statuses';
+            END IF;
+            IF EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'delivery_mode'
+            ) OR EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_monthly_summaries'
+                 AND column_name IN ('simulated_count', 'quota_units_consumed')
+            ) THEN
+              RAISE EXCEPTION 'obsolete simulation columns remain in the platform communication schema';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_monthly_summaries'
+                 AND column_name = 'ready_for_provider_count'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+               WHERE schemaname = 'public'
+                 AND indexname = 'idx_platform_communication_ready_provider_expiry'
+            ) THEN
+              RAISE EXCEPTION 'provider-ready summary or expiry access path is missing';
             END IF;
             IF NOT EXISTS (
               SELECT 1 FROM public.platform_communication_monthly_summaries

@@ -884,8 +884,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
            FROM unnest($1::uuid[], $2::text[], $3::text[])
              AS q(communication_id, queue_status, last_error_code)
        ), pending AS (
-         SELECT o.id, o.channel, o.created_at, o.simulation_units_consumed,
-                o.provider_quota_units_reserved, o.provider_units_reserved,
+         SELECT o.id, o.channel, o.created_at, o.provider_quota_units_reserved, o.provider_units_reserved,
                 q.queue_status, q.last_error_code
            FROM public.communication_outbox o
            JOIN queue_state q ON q.communication_id = o.id
@@ -895,9 +894,6 @@ async function reconcileTenantOutboxFromRegistryQueue(
          UPDATE public.communication_outbox o
             SET status = CASE WHEN p.queue_status = 'completed'
                               THEN 'ready_for_provider' ELSE p.queue_status END,
-                simulation_units_consumed = CASE
-                  WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
-                  ELSE o.simulation_units_consumed END,
                 provider_quota_units_reserved = CASE
                   WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
                   ELSE o.provider_quota_units_reserved END,
@@ -909,14 +905,11 @@ async function reconcileTenantOutboxFromRegistryQueue(
            FROM pending p
           WHERE o.id = p.id
           RETURNING p.channel, p.created_at, p.queue_status,
-                    p.simulation_units_consumed, p.provider_quota_units_reserved,
+                    p.provider_quota_units_reserved,
                     p.provider_units_reserved
        ), released AS (
          SELECT channel,
                 date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
-                COALESCE(sum(simulation_units_consumed) FILTER (
-                  WHERE queue_status IN ('failed', 'blocked', 'cancelled')
-                ), 0)::int AS simulation_units,
                 COALESCE(sum(provider_quota_units_reserved) FILTER (
                   WHERE queue_status IN ('failed', 'blocked', 'cancelled')
                 ), 0)::int AS provider_quota_units,
@@ -927,8 +920,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
           GROUP BY channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date
        ), quota_updated AS (
          UPDATE public.communication_quota_counters c
-            SET simulation_units_used = GREATEST(0, c.simulation_units_used - r.simulation_units),
-                provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - r.provider_quota_units),
+            SET provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - r.provider_quota_units),
                 provider_units_reserved = GREATEST(0, c.provider_units_reserved - r.provider_units),
                 updated_at = now()
            FROM released r
@@ -1602,121 +1594,103 @@ async function blockPendingCommunicationMessage(
   db: pg.PoolClient,
   communicationId: string,
   errorCode: string,
-): Promise<{ simulationUnits: number; providerQuotaUnits: number; providerUnits: number }> {
+): Promise<{ providerQuotaUnits: number; providerUnits: number }> {
   const blocked = await db.query(
     `WITH pending AS (
-       SELECT id, channel, created_at, simulation_units_consumed,
-              provider_quota_units_reserved, provider_units_reserved
+       SELECT id, channel, created_at, provider_quota_units_reserved, provider_units_reserved
          FROM public.communication_outbox
         WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing')
         FOR UPDATE
      ), updated AS (
        UPDATE public.communication_outbox o
           SET status = 'blocked', last_error_code = $2,
-              simulation_units_consumed = 0,
-              provider_quota_units_reserved = 0,
-              provider_units_reserved = 0,
+              provider_quota_units_reserved = 0, provider_units_reserved = 0,
               updated_at = now()
          FROM pending p
         WHERE o.id = p.id
         RETURNING p.channel, p.created_at,
-                  p.simulation_units_consumed AS released_simulation_units,
                   p.provider_quota_units_reserved AS released_provider_quota_units,
                   p.provider_units_reserved AS released_provider_units
      )
-     SELECT channel, created_at, released_simulation_units,
-            released_provider_quota_units, released_provider_units
+     SELECT channel, created_at, released_provider_quota_units, released_provider_units
        FROM updated`,
     [communicationId, errorCode],
   );
   const row = blocked.rows[0] as {
     channel: 'sms' | 'whatsapp'; created_at: Date;
-    released_simulation_units: number; released_provider_quota_units: number;
-    released_provider_units: number;
+    released_provider_quota_units: number; released_provider_units: number;
   } | undefined;
-  if (!row) return { simulationUnits: 0, providerQuotaUnits: 0, providerUnits: 0 };
-  const simulationUnits = Math.max(0, Number(row.released_simulation_units ?? 0));
+  if (!row) return { providerQuotaUnits: 0, providerUnits: 0 };
   const providerQuotaUnits = Math.max(0, Number(row.released_provider_quota_units ?? 0));
   const providerUnits = Math.max(0, Number(row.released_provider_units ?? 0));
-  if (simulationUnits > 0 || providerQuotaUnits > 0 || providerUnits > 0) {
+  if (providerQuotaUnits > 0 || providerUnits > 0) {
     await db.query(
       `UPDATE public.communication_quota_counters
-          SET simulation_units_used = GREATEST(0, simulation_units_used - $3),
-              provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $4),
-              provider_units_reserved = GREATEST(0, provider_units_reserved - $5),
+          SET provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $3),
+              provider_units_reserved = GREATEST(0, provider_units_reserved - $4),
               updated_at = now()
         WHERE tenant_id = app.current_tenant_id()
           AND channel = $1
           AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
-      [row.channel, row.created_at, simulationUnits, providerQuotaUnits, providerUnits],
+      [row.channel, row.created_at, providerQuotaUnits, providerUnits],
     );
   }
-  return { simulationUnits, providerQuotaUnits, providerUnits };
+  return { providerQuotaUnits, providerUnits };
 }
 
 async function markTenantCommunicationFailedBestEffort(
   tenantId: string,
   communicationId: string,
   errorCode: string,
-): Promise<{ simulationUnits: number; providerQuotaUnits: number; providerUnits: number }> {
+): Promise<{ providerQuotaUnits: number; providerUnits: number }> {
   const { withTenant } = await import('./db');
   try {
     return await withTenant(tenantId, async (db) => {
       const result = await db.query(
         `WITH pending AS (
-           SELECT id, channel, created_at, simulation_units_consumed,
-                  provider_quota_units_reserved, provider_units_reserved
+           SELECT id, channel, created_at, provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox
-            WHERE id = $1
-              AND status IN ('pending_dispatch', 'queued', 'processing')
+            WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing')
             FOR UPDATE
          ), failed AS (
            UPDATE public.communication_outbox o
               SET status = 'failed', failed_at = COALESCE(o.failed_at, now()),
-                  last_error_code = $2, simulation_units_consumed = 0,
+                  last_error_code = $2,
                   provider_quota_units_reserved = 0, provider_units_reserved = 0,
                   updated_at = now()
              FROM pending p
             WHERE o.id = p.id
             RETURNING p.channel, p.created_at,
-                      p.simulation_units_consumed AS released_simulation_units,
                       p.provider_quota_units_reserved AS released_provider_quota_units,
                       p.provider_units_reserved AS released_provider_units
          ), quota_updated AS (
            UPDATE public.communication_quota_counters c
-              SET simulation_units_used = GREATEST(0, c.simulation_units_used - failed.released_simulation_units),
-                  provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - failed.released_provider_quota_units),
+              SET provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - failed.released_provider_quota_units),
                   provider_units_reserved = GREATEST(0, c.provider_units_reserved - failed.released_provider_units),
                   updated_at = now()
              FROM failed
             WHERE c.tenant_id = app.current_tenant_id()
               AND c.channel = failed.channel
               AND c.period_start = date_trunc('month', failed.created_at AT TIME ZONE 'UTC')::date
-              AND (failed.released_simulation_units > 0
-                OR failed.released_provider_quota_units > 0
-                OR failed.released_provider_units > 0)
+              AND (failed.released_provider_quota_units > 0 OR failed.released_provider_units > 0)
             RETURNING c.channel
          )
-         SELECT COALESCE(sum(released_simulation_units), 0)::int AS simulation_units,
-                COALESCE(sum(released_provider_quota_units), 0)::int AS provider_quota_units,
+         SELECT COALESCE(sum(released_provider_quota_units), 0)::int AS provider_quota_units,
                 COALESCE(sum(released_provider_units), 0)::int AS provider_units
            FROM failed`,
         [communicationId, errorCode.slice(0, 128)],
       );
       return {
-        simulationUnits: Number(result.rows[0]?.simulation_units ?? 0),
         providerQuotaUnits: Number(result.rows[0]?.provider_quota_units ?? 0),
         providerUnits: Number(result.rows[0]?.provider_units ?? 0),
       };
     });
   } catch (error) {
-    // Keep the central failure visible; a later reconciliation can repair the
-    // tenant row if its database was unavailable during the terminal failure.
     console.error('Could not persist terminal communication failure in tenant Outbox.', {
       tenantId, communicationId,
       error: error instanceof Error ? error.message : 'unknown error',
     });
-    return { simulationUnits: 0, providerQuotaUnits: 0, providerUnits: 0 };
+    return { providerQuotaUnits: 0, providerUnits: 0 };
   }
 }
 
@@ -1779,7 +1753,6 @@ async function prepareCommunicationDispatch(
     );
     if (entitlement.rows[0]?.entitled !== true || entitlement.rows[0]?.subscription_accessible !== true) {
       const released = await blockPendingCommunicationMessage(db, job.communication_id, 'channel_not_entitled');
-      job.released_simulation_units = released.simulationUnits;
       job.released_provider_quota_units = released.providerQuotaUnits;
       job.released_provider_units = released.providerUnits;
       return 'blocked';
@@ -1788,7 +1761,6 @@ async function prepareCommunicationDispatch(
     if (!['pending_dispatch', 'queued', 'processing'].includes(message.status) ||
         message.channel !== job.channel || message.event_type !== job.event_type) {
       const released = await blockPendingCommunicationMessage(db, job.communication_id, 'unsupported_dispatch_state');
-      job.released_simulation_units = released.simulationUnits;
       job.released_provider_quota_units = released.providerQuotaUnits;
       job.released_provider_units = released.providerUnits;
       return 'blocked';
@@ -1806,7 +1778,6 @@ async function prepareCommunicationDispatch(
     const selected = preference.rows[0];
     if (!selected || selected.enabled !== true || selected.channel !== message.channel) {
       const released = await blockPendingCommunicationMessage(db, job.communication_id, 'seller_channel_preference_changed');
-      job.released_simulation_units = released.simulationUnits;
       job.released_provider_quota_units = released.providerQuotaUnits;
       job.released_provider_units = released.providerUnits;
       return 'blocked';
@@ -2010,11 +1981,6 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
       } else if (outcome === 'blocked') {
         await blockCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'communication_blocked');
         await recordCommunicationJobSummaryBestEffort(job, 'queue_blocked', 'blocked');
-        if (Number(job.released_simulation_units) > 0) {
-          await recordCommunicationJobSummaryBestEffort(
-            job, 'simulation_quota_released', 'legacy-simulation-quota-released', Number(job.released_simulation_units),
-          );
-        }
         if (Number(job.released_provider_quota_units) > 0) {
           await recordCommunicationJobSummaryBestEffort(
             job, 'quota_released', 'btime-quota-released', Number(job.released_provider_quota_units),
@@ -2058,9 +2024,6 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         const errorCode = String((error as { code?: string })?.code ?? 'communication_worker_error').slice(0, 128);
         const released = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
-        if (released.simulationUnits > 0) {
-          await recordCommunicationJobSummaryBestEffort(job, 'simulation_quota_released', 'legacy-simulation-quota-released', released.simulationUnits);
-        }
         if (released.providerQuotaUnits > 0) {
           await recordCommunicationJobSummaryBestEffort(job, 'quota_released', 'btime-quota-released', released.providerQuotaUnits);
         }
