@@ -201,7 +201,9 @@ export async function reopenFailedCommunication(
     const reopened = await db.query(
       `UPDATE public.communication_outbox
           SET status = 'pending_dispatch', dispatch_enqueued_at = NULL,
-              provider_quota_units_reserved = $2, simulation_units_consumed = 0, failed_at = NULL,
+              provider_quota_units_reserved = $2,
+              provider_quota_units_reserved_total = provider_quota_units_reserved_total + $2,
+              provider_quota_units_consumed = 0, simulation_units_consumed = 0, failed_at = NULL,
               last_error_code = NULL, updated_at = now()
         WHERE id = $1 AND status IN ('failed', 'pending_dispatch')
         RETURNING id`,
