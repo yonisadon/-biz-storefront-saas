@@ -58,6 +58,9 @@ test('provider mirror updates provider fields without changing internal queue st
   assert.equal(calls.length, 1);
   assert.match(calls[0].sql, /SET provider_name/);
   assert.match(calls[0].sql, /provider_status = CASE/);
+  assert.match(calls[0].sql, /provider_status NOT IN \('delivered', 'failed', 'rejected'\)/);
+  assert.match(calls[0].sql, /CASE \$5::text/);
+  assert.match(calls[0].sql, /GREATEST\(COALESCE\(provider_response_at/);
   assert.doesNotMatch(calls[0].sql, /SET status =/);
   assert.doesNotMatch(calls[0].sql, /last_error_code =/);
   assert.equal(calls[0].values[4], 'accepted');
