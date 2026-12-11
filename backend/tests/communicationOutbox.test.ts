@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
 import { decryptCommunicationPii } from '../src/customerPiiCrypto';
-import { calculateBTimeQuotaRelease, supersedePendingAppointmentCommunicationsBestEffort, writeCommunicationOutbox, type CommunicationInput } from '../src/communicationOutbox';
+import { calculateBTimeQuotaRelease, isProviderStatusProgressionAllowed, supersedePendingAppointmentCommunicationsBestEffort, writeCommunicationOutbox, type CommunicationInput } from '../src/communicationOutbox';
 
 const encryptionKey = '44'.repeat(32);
 
@@ -64,6 +64,18 @@ test('BTime quota remains allocated on acceptance or unknown status and releases
   assert.equal(calculateBTimeQuotaRelease({
     ...base, incomingProviderStatus: 'failed', responseIsNewer: false,
   }), 0, 'an out-of-order provider event must not release quota');
+});
+
+test('provider status progression rejects later but older lifecycle stages', () => {
+  assert.equal(isProviderStatusProgressionAllowed(null, 'submitted'), true);
+  assert.equal(isProviderStatusProgressionAllowed('submitted', 'unknown'), true);
+  assert.equal(isProviderStatusProgressionAllowed('unknown', 'submitted'), false);
+  assert.equal(isProviderStatusProgressionAllowed('accepted', 'unknown'), false);
+  assert.equal(isProviderStatusProgressionAllowed('accepted', 'sent'), true);
+  assert.equal(isProviderStatusProgressionAllowed('accepted', 'failed'), true);
+  assert.equal(isProviderStatusProgressionAllowed('failed', 'delivered'), true);
+  assert.equal(isProviderStatusProgressionAllowed('delivered', 'failed'), false);
+  assert.equal(isProviderStatusProgressionAllowed('delivered', 'delivered'), false);
 });
 
 test('Outbox encrypts SMS data, records pending dispatch and reserves exact segment units', async () => {
