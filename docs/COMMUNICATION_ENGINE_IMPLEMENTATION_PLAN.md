@@ -481,7 +481,7 @@ completed בתור המרכזי פירושו שעבודת העיבוד הפני�
 משתני Runner:
 - `COMMUNICATION_API_URL` — כתובת HTTPS בסיסית של API.
 - `COMMUNICATION_RECOVERY_TOKEN` — סוד אקראי באורך 32 תווים לפחות, זהה גם ב-API.
-- `APP_DATABASE_URL` אינו נדרש על ידי מודול Communication Runner החדש. אם השירות המשולב מפעיל גם CRM cleanup, יש להשאירו רק לצורך רכיב ה-CRM ולוודא זאת בנפרד.
+- `APP_DATABASE_URL` — חיבור Registry read-only המשמש רק ל-Preflight הקל של Runner. הוא אינו משמש לקריאת Tenant DB או תוכן הודעות. ה-API עדיין מבצע readiness/retry לפני עבודת תקשורת.
 - `DATABASE_SSL` — ברירת מחדל false, לפי תצורת החיבור הקיימת.
 - `COMMUNICATION_WORKER_INTERVAL_MS` — ברירת מחדל 600000.
 - `COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS` — ברירת מחדל 1800000.
