@@ -830,6 +830,84 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisionedTenantId],
         );
 
+        // Provider-ready messages with no provider response expire after 24 hours.
+        // The Outbox remains authoritative and the central queue is cancelled in sync.
+        const expiryEventKey = 'integration-provider-ready-expiry-' + randomUUID();
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          const savedExpiryEvent = await writeAuthorizedCommunicationBestEffort(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            {
+              channel: 'sms',
+              appointmentId: noPhoneAppointment.rows[0].id,
+              eventType: 'appointment_confirmation',
+              idempotencyKey: expiryEventKey,
+              language: 'he',
+              recipientPhone: '+972501234567',
+              messageText: 'בדיקת תפוגת הודעה',
+              smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+            },
+          );
+          assert.equal(savedExpiryEvent, true);
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        assert.equal(await relayTenantCommunicationOutbox(provisionedTenantId), 1);
+        const expiryWorkerReady = await runCommunicationWorker();
+        assert.equal(expiryWorkerReady.readyForProvider, 1);
+        const expiryOutboxBefore = await tenantDb.query(
+          `SELECT id, status, provider_status, provider_quota_units_reserved
+             FROM public.communication_outbox WHERE idempotency_key = $1`,
+          [expiryEventKey],
+        );
+        assert.equal(expiryOutboxBefore.rows[0].status, 'ready_for_provider');
+        assert.equal(expiryOutboxBefore.rows[0].provider_status, null);
+        assert.equal(Number(expiryOutboxBefore.rows[0].provider_quota_units_reserved), 1);
+        await tenantDb.query(
+          `UPDATE public.communication_outbox
+              SET updated_at = now() - interval '25 hours'
+            WHERE id = $1`,
+          [expiryOutboxBefore.rows[0].id],
+        );
+        await pool.query(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET updated_at = now() - interval '25 hours'
+            WHERE tenant_id = $1 AND communication_id = $2 AND status = 'completed'`,
+          [provisionedTenantId, expiryOutboxBefore.rows[0].id],
+        );
+        await runCommunicationWorker();
+        const expiryOutboxAfter = await tenantDb.query(
+          `SELECT status, provider_status, provider_quota_units_reserved, provider_quota_units_consumed
+             FROM public.communication_outbox WHERE id = $1`,
+          [expiryOutboxBefore.rows[0].id],
+        );
+        assert.equal(expiryOutboxAfter.rows[0].status, 'expired');
+        assert.equal(expiryOutboxAfter.rows[0].provider_status, null);
+        assert.equal(Number(expiryOutboxAfter.rows[0].provider_quota_units_reserved), 0);
+        assert.equal(Number(expiryOutboxAfter.rows[0].provider_quota_units_consumed), 0);
+        const expiryQueueAfter = await pool.query(
+          `SELECT status, provider_status
+             FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1 AND communication_id = $2`,
+          [provisionedTenantId, expiryOutboxBefore.rows[0].id],
+        );
+        assert.equal(expiryQueueAfter.rows[0].status, 'cancelled');
+        assert.equal(expiryQueueAfter.rows[0].provider_status, null);
+        const expiryQuotaAfter = await tenantDb.query(
+          `SELECT provider_quota_units_reserved, provider_quota_units_used
+             FROM public.communication_quota_counters
+            WHERE tenant_id = $1 AND channel = 'sms'
+              AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
+          [provisionedTenantId],
+        );
+        assert.equal(Number(expiryQuotaAfter.rows[0].provider_quota_units_reserved), 0);
+        assert.equal(Number(expiryQuotaAfter.rows[0].provider_quota_units_used), 1,
+          'expiry releases only the new reservation and preserves the previously accepted unit');
+
         await pool.query(
           `UPDATE public.platform_communication_plan_limits
               SET enabled = $2, monthly_limit = $3, updated_at = now()
