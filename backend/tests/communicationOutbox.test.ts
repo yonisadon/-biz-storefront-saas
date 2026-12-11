@@ -73,7 +73,8 @@ test('provider status progression rejects later but older lifecycle stages', () 
   assert.equal(isProviderStatusProgressionAllowed('accepted', 'unknown'), false);
   assert.equal(isProviderStatusProgressionAllowed('accepted', 'sent'), true);
   assert.equal(isProviderStatusProgressionAllowed('accepted', 'failed'), true);
-  assert.equal(isProviderStatusProgressionAllowed('failed', 'delivered'), true);
+  assert.equal(isProviderStatusProgressionAllowed('failed', 'delivered'), false);
+  assert.equal(isProviderStatusProgressionAllowed('failed', 'rejected'), false);
   assert.equal(isProviderStatusProgressionAllowed('delivered', 'failed'), false);
   assert.equal(isProviderStatusProgressionAllowed('delivered', 'delivered'), false);
 });
