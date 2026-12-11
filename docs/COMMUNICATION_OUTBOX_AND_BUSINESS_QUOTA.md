@@ -39,6 +39,8 @@
 
 שדות התוצאה הנלווים: `provider_name`, `provider_message_id`, `provider_response_code`, `provider_response_at`, `provider_status_source`. אירועי ספק נשמרים גם ב־`communication_provider_event_ledger` כדי למנוע עיבוד כפול ולתמוך באירועים שמגיעים בסדר לא צפוי.
 
+הסטטוס מתקדם באופן חד־כיווני: אירוע מאוחר יותר בדרגה נמוכה יותר (למשל `submitted` אחרי `accepted`) נשמר ביומן האירועים אך אינו מחליף את המצב ואינו מקדם את `provider_response_at`. `failed`, `rejected` ו־`delivered` הם מצבים סופיים שאינם נפתחים מחדש על ידי אירוע מאוחר.
+
 ## דוגמה לרשומה אחת
 
 | שדה | ערך |
