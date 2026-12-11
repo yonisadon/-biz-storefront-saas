@@ -114,48 +114,66 @@ $function$;
 
 REVOKE ALL ON FUNCTION app.refresh_communication_monthly_summary() FROM PUBLIC;
 
-UPDATE public.communication_outbox
-   SET provider_status = COALESCE(provider_status,
-         CASE status
-           WHEN 'accepted' THEN 'accepted'
-           WHEN 'provider_accepted' THEN 'accepted'
-           WHEN 'sent' THEN 'sent'
-           WHEN 'delivered' THEN 'delivered'
-           WHEN 'unknown' THEN 'unknown'
-         END),
-       provider_response_at = COALESCE(provider_response_at, accepted_at, delivered_at, failed_at, updated_at),
-       provider_status_source = COALESCE(provider_status_source, 'reconciliation'),
-       provider_response_code = CASE
-         WHEN status = 'failed' AND provider_status IN ('failed', 'rejected')
-         THEN COALESCE(provider_response_code, last_error_code)
-         ELSE provider_response_code
-       END,
-       accepted_at = CASE
-         WHEN COALESCE(provider_status,
-           CASE status WHEN 'accepted' THEN 'accepted' WHEN 'provider_accepted' THEN 'accepted'
-             WHEN 'sent' THEN 'sent' WHEN 'delivered' THEN 'delivered' END
-         ) IN ('accepted', 'sent', 'delivered')
-         THEN COALESCE(accepted_at, updated_at) ELSE accepted_at END,
-       delivered_at = CASE
-         WHEN COALESCE(provider_status, CASE status WHEN 'delivered' THEN 'delivered' END) = 'delivered'
-         THEN COALESCE(delivered_at, updated_at) ELSE delivered_at END,
-       failed_at = CASE
-         WHEN COALESCE(provider_status,
-           CASE WHEN status = 'failed' AND provider_status IN ('failed', 'rejected') THEN provider_status END
-         ) IN ('failed', 'rejected')
-         THEN COALESCE(failed_at, updated_at) ELSE failed_at END,
-       simulated_at = COALESCE(simulated_at, updated_at),
-       last_error_code = CASE
-         WHEN status IN ('accepted', 'provider_accepted', 'sent', 'delivered', 'unknown')
-           OR (status = 'failed' AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected'))
-         THEN NULL ELSE last_error_code END,
-       status = CASE
-         WHEN status IN ('accepted', 'provider_accepted', 'sent', 'delivered', 'unknown')
-           OR (status = 'failed' AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected'))
-         THEN 'simulated_sent' ELSE status END,
+WITH legacy_provider_failure_counts AS MATERIALIZED (
+  SELECT tenant_id, channel,
+         date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
+         count(*)::int AS failed_count
+    FROM public.communication_outbox
+   WHERE status = 'failed'
+     AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected')
+   GROUP BY tenant_id, channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date
+), normalized AS (
+  UPDATE public.communication_outbox
+     SET provider_status = COALESCE(provider_status,
+           CASE status
+             WHEN 'accepted' THEN 'accepted'
+             WHEN 'provider_accepted' THEN 'accepted'
+             WHEN 'sent' THEN 'sent'
+             WHEN 'delivered' THEN 'delivered'
+             WHEN 'unknown' THEN 'unknown'
+           END),
+         provider_response_at = COALESCE(provider_response_at, accepted_at, delivered_at, failed_at, updated_at),
+         provider_status_source = COALESCE(provider_status_source, 'reconciliation'),
+         provider_response_code = CASE
+           WHEN status = 'failed' AND provider_status IN ('failed', 'rejected')
+           THEN COALESCE(provider_response_code, last_error_code)
+           ELSE provider_response_code
+         END,
+         accepted_at = CASE
+           WHEN COALESCE(provider_status,
+             CASE status WHEN 'accepted' THEN 'accepted' WHEN 'provider_accepted' THEN 'accepted'
+               WHEN 'sent' THEN 'sent' WHEN 'delivered' THEN 'delivered' END
+           ) IN ('accepted', 'sent', 'delivered')
+           THEN COALESCE(accepted_at, updated_at) ELSE accepted_at END,
+         delivered_at = CASE
+           WHEN COALESCE(provider_status, CASE status WHEN 'delivered' THEN 'delivered' END) = 'delivered'
+           THEN COALESCE(delivered_at, updated_at) ELSE delivered_at END,
+         failed_at = CASE
+           WHEN COALESCE(provider_status,
+             CASE WHEN status = 'failed' AND provider_status IN ('failed', 'rejected') THEN provider_status END
+           ) IN ('failed', 'rejected')
+           THEN COALESCE(failed_at, updated_at) ELSE failed_at END,
+         simulated_at = COALESCE(simulated_at, updated_at),
+         last_error_code = CASE
+           WHEN status IN ('accepted', 'provider_accepted', 'sent', 'delivered', 'unknown')
+             OR (status = 'failed' AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected'))
+           THEN NULL ELSE last_error_code END,
+         status = CASE
+           WHEN status IN ('accepted', 'provider_accepted', 'sent', 'delivered', 'unknown')
+             OR (status = 'failed' AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected'))
+           THEN 'simulated_sent' ELSE status END,
+         updated_at = now()
+   WHERE status IN ('accepted', 'provider_accepted', 'sent', 'delivered', 'unknown')
+      OR (status = 'failed' AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected'))
+   RETURNING id
+)
+UPDATE public.communication_monthly_summaries s
+   SET failed_count = GREATEST(0, s.failed_count - legacy.failed_count),
        updated_at = now()
- WHERE status IN ('accepted', 'provider_accepted', 'sent', 'delivered', 'unknown')
-    OR (status = 'failed' AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected'));
+  FROM legacy_provider_failure_counts legacy
+ WHERE s.tenant_id = legacy.tenant_id
+   AND s.channel = legacy.channel
+   AND s.period_start = legacy.period_start;
 
 -- Reconcile any legacy quota allocation that had not yet moved from reserved
 -- to consumed/released. The monthly Outbox trigger updates the business read model.
