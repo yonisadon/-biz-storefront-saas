@@ -91,6 +91,7 @@
 - `provider_quota_units_reserved` ו־`provider_quota_units_consumed` הם מכסת BTime.
 - `provider_units_reserved` ו־`provider_billed_units` הם יחידות/חיוב הספק.
 - `simulation_units_used` ו־`simulation_units_consumed` הם שדות תאימות היסטוריים שעדיין משתתפים בחלק מחישובי המכסה ושחרור ההקצאות. לא מסירים אותם לפני בדיקת יתרות ו־backfill מפורש.
+- השימוש ההיסטורי מופיע בנפרד בתצוגת האדמין ומופחת מהיתרה, כדי שהמסך יתאים לבדיקת המכסה במסד הנתונים. השדות הישנים נשארים עד מיגרציה חד־פעמית שתשמר את כל היתרות ותאפשר להסיר את נתיבי התאימות.
 
 ## ביטול, supersession וניסיונות
 
