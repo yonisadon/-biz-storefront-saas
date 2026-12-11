@@ -830,6 +830,45 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisionedTenantId],
         );
 
+        // Historical appointments remain manageable, but must not create a new customer message.
+        const pastDateEventKey = 'integration-past-appointment-' + randomUUID();
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          await tenantDb.query(
+            `UPDATE public.appointments
+                SET start_at = now() - interval '2 days',
+                    end_at = now() - interval '2 days' + interval '30 minutes'
+              WHERE id = $1`,
+            [noPhoneAppointment.rows[0].id],
+          );
+          const pastDateCommunication = await writeAuthorizedCommunicationBestEffort(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            {
+              channel: 'sms',
+              appointmentId: noPhoneAppointment.rows[0].id,
+              eventType: 'appointment_cancelled',
+              idempotencyKey: pastDateEventKey,
+              language: 'he',
+              recipientPhone: '+972501234567',
+              messageText: 'ביטול תור ישן',
+              smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+            },
+          );
+          assert.equal(pastDateCommunication, false,
+            'a business action on an appointment from a previous local date must not create a customer message');
+          const pastDateOutbox = await tenantDb.query(
+            'SELECT 1 FROM public.communication_outbox WHERE idempotency_key = $1',
+            [pastDateEventKey],
+          );
+          assert.equal(pastDateOutbox.rowCount, 0);
+          await tenantDb.query('ROLLBACK');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+
         // Provider-ready messages with no provider response expire after 24 hours.
         // The Outbox remains authoritative and the central queue is cancelled in sync.
         const expiryEventKey = 'integration-provider-ready-expiry-' + randomUUID();
