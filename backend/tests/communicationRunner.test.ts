@@ -205,3 +205,32 @@ test('Relay preflight checks only due targeted wakeups in the central Registry',
   assert.match(calls[1].sql, /locked_until IS NULL OR locked_until <= now\(\)/);
   assert.doesNotMatch(calls[1].sql, /tenant_database|communication_outbox|recipient_phone|message_text/);
 });
+
+
+test('Each API retry is a fresh request after Registry preflight confirms work', async () => {
+  let requests = 0;
+  const delays: number[] = [];
+  const runner = startCommunicationRunner(config, {
+    ...noTimers,
+    logger,
+    hasDueWork: async () => true,
+    sleep: async (ms) => { delays.push(ms); },
+    fetcher: async () => {
+      requests++;
+      if (requests === 1) return new Response('warming up', { status: 502 });
+      return new Response(JSON.stringify({ ok: true, task: 'worker' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  try {
+    const result = await runner.trigger('worker');
+    assert.equal(result?.ok, true);
+    assert.equal(result?.attempts, 2);
+    assert.equal(requests, 2);
+    assert.deepEqual(delays, [1_000]);
+  } finally {
+    runner.stop();
+  }
+});
