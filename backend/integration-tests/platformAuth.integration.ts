@@ -589,14 +589,17 @@ test('platform account lifecycle and independent marketing consents', async () =
         }
 
         const simulationOutbox = await tenantDb.query(
-          `SELECT id, status, delivery_mode, simulation_units_consumed, provider_billed_units
+          `SELECT id, status, delivery_mode, provider_status, provider_quota_units_reserved,
+                  provider_quota_units_consumed, provider_billed_units
              FROM public.communication_outbox WHERE idempotency_key = $1`,
           [simulationEventKey],
         );
         assert.equal(simulationOutbox.rowCount, 1);
         assert.equal(simulationOutbox.rows[0].status, 'pending_dispatch');
         assert.equal(simulationOutbox.rows[0].delivery_mode, 'simulation');
-        assert.equal(Number(simulationOutbox.rows[0].simulation_units_consumed), 1);
+        assert.equal(simulationOutbox.rows[0].provider_status, null);
+        assert.equal(Number(simulationOutbox.rows[0].provider_quota_units_reserved), 1);
+        assert.equal(Number(simulationOutbox.rows[0].provider_quota_units_consumed), 0);
         assert.equal(Number(simulationOutbox.rows[0].provider_billed_units), 0);
 
         const relayed = await relayTenantCommunicationOutbox(provisionedTenantId);
@@ -604,14 +607,41 @@ test('platform account lifecycle and independent marketing consents', async () =
         const workerResult = await runCommunicationWorker();
         assert.equal(workerResult.simulated, 1, 'worker must finish the event in simulation mode without a provider');
         const completedSimulation = await tenantDb.query(
-          `SELECT status, simulated_at, simulation_units_consumed, provider_billed_units
+          `SELECT status, simulated_at, provider_status, provider_quota_units_reserved,
+                  provider_quota_units_consumed, provider_billed_units
              FROM public.communication_outbox WHERE idempotency_key = $1`,
           [simulationEventKey],
         );
         assert.equal(completedSimulation.rows[0].status, 'simulated_sent');
         assert.ok(completedSimulation.rows[0].simulated_at);
-        assert.equal(Number(completedSimulation.rows[0].simulation_units_consumed), 1);
+        assert.equal(completedSimulation.rows[0].provider_status, null,
+          'simulation success must not be mistaken for provider acceptance');
+        assert.equal(Number(completedSimulation.rows[0].provider_quota_units_reserved), 1);
+        assert.equal(Number(completedSimulation.rows[0].provider_quota_units_consumed), 0);
         assert.equal(Number(completedSimulation.rows[0].provider_billed_units), 0);
+
+        const { recordCommunicationProviderResponse } = await import('../src/communicationOutbox');
+        const providerAccepted = await recordCommunicationProviderResponse({
+          tenantId: provisionedTenantId,
+          communicationId: simulationOutbox.rows[0].id,
+          providerName: 'integration-fake-provider',
+          providerStatus: 'accepted',
+          responseAt: new Date(),
+          source: 'api_response',
+          eventId: 'integration-provider-accepted-' + randomUUID(),
+        });
+        assert.equal(providerAccepted, true, 'a provider response must update the same internally successful Outbox row');
+        const providerFinal = await tenantDb.query(
+          `SELECT status, provider_status, provider_quota_units_reserved, provider_quota_units_consumed
+             FROM public.communication_outbox WHERE id = $1`,
+          [simulationOutbox.rows[0].id],
+        );
+        assert.equal(providerFinal.rows[0].status, 'simulated_sent',
+          'provider response must not overwrite the internal processing status');
+        assert.equal(providerFinal.rows[0].provider_status, 'accepted');
+        assert.equal(Number(providerFinal.rows[0].provider_quota_units_reserved), 0);
+        assert.equal(Number(providerFinal.rows[0].provider_quota_units_consumed), 1);
+
         const centralSimulation = await pool.query(
           `SELECT status, attempt_count FROM public.platform_communication_dispatch_queue
             WHERE tenant_id = $1 AND communication_id = $2`,
@@ -620,16 +650,18 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(centralSimulation.rows[0].status, 'completed');
         assert.equal(Number(centralSimulation.rows[0].attempt_count), 1);
         const simulationUsage = await tenantDb.query(
-          `SELECT simulation_units_used FROM public.communication_quota_counters
+          `SELECT provider_quota_units_reserved, provider_quota_units_used
+             FROM public.communication_quota_counters
             WHERE tenant_id = $1 AND channel = 'sms'
               AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
           [provisionedTenantId],
         );
-        assert.equal(Number(simulationUsage.rows[0]?.simulation_units_used ?? 0), 1,
-          'simulated units must be counted separately from provider-billed usage');
+        assert.equal(Number(simulationUsage.rows[0]?.provider_quota_units_reserved ?? 0), 0);
+        assert.equal(Number(simulationUsage.rows[0]?.provider_quota_units_used ?? 0), 1,
+          'BTime quota becomes consumed only after provider acceptance');
 
         // If a seller disables the event after enqueue but before processing,
-        // the worker must block it and release the reserved simulation unit.
+        // the worker must block it and release the reserved BTime quota.
         const blockedEventKey = 'integration-blocked-' + randomUUID();
         await tenantDb.query('BEGIN');
         try {
@@ -665,20 +697,23 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(blockedWorkerResult.blocked, 1,
           'worker must respect a seller preference changed after the event was queued');
         const blockedOutbox = await tenantDb.query(
-          `SELECT status, simulation_units_consumed
+          `SELECT status, provider_quota_units_reserved
              FROM public.communication_outbox WHERE idempotency_key = $1`,
           [blockedEventKey],
         );
         assert.equal(blockedOutbox.rows[0].status, 'blocked');
-        assert.equal(Number(blockedOutbox.rows[0].simulation_units_consumed), 0);
+        assert.equal(Number(blockedOutbox.rows[0].provider_quota_units_reserved), 0);
         const usageAfterBlock = await tenantDb.query(
-          `SELECT simulation_units_used FROM public.communication_quota_counters
+          `SELECT provider_quota_units_reserved, provider_quota_units_used
+             FROM public.communication_quota_counters
             WHERE tenant_id = $1 AND channel = 'sms'
               AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
           [provisionedTenantId],
         );
-        assert.equal(Number(usageAfterBlock.rows[0]?.simulation_units_used ?? 0), 1,
-          'a message blocked before simulation must release its reserved quota');
+        assert.equal(Number(usageAfterBlock.rows[0]?.provider_quota_units_reserved ?? 0), 0,
+          'a message blocked before provider dispatch must release its reservation');
+        assert.equal(Number(usageAfterBlock.rows[0]?.provider_quota_units_used ?? 0), 1,
+          'the previously accepted provider message remains consumed');
         await tenantDb.query(
           `UPDATE public.customer_communication_preferences
               SET enabled = true, updated_at = now()
