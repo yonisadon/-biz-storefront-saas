@@ -426,8 +426,8 @@ test('platform account lifecycle and independent marketing consents', async () =
 
         const businessUpdateEvent = await tenantDb.query(
           `INSERT INTO public.communication_outbox
-             (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status, delivery_mode, quota_units)
-           VALUES ($1, 'appointment_updated_by_business', 'sms', 'he', 'seller changed appointment', 'GSM-7', 1, true, 'expired', 'provider', 1)
+             (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status, quota_units)
+           VALUES ($1, 'appointment_updated_by_business', 'sms', 'he', 'seller changed appointment', 'GSM-7', 1, true, 'expired', 1)
            RETURNING event_type`,
           [provisioned.id],
         );
@@ -437,18 +437,18 @@ test('platform account lifecycle and independent marketing consents', async () =
         await tenantDb.query(
           `INSERT INTO public.communication_outbox
              (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit,
-              status, delivery_mode, quota_units, idempotency_key)
+              status, quota_units, idempotency_key)
            VALUES ($1, 'appointment_confirmation', 'sms', 'he', 'idempotency integration message',
-                   'GSM-7', 1, true, 'pending_dispatch', 'provider', 1, 'ci-communication-event-key')`,
+                   'GSM-7', 1, true, 'pending_dispatch', 1, 'ci-communication-event-key')`,
           [provisioned.id],
         );
         await assert.rejects(
           tenantDb.query(
             `INSERT INTO public.communication_outbox
                (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit,
-                status, delivery_mode, quota_units, idempotency_key)
+                status, quota_units, idempotency_key)
              VALUES ($1, 'appointment_confirmation', 'sms', 'he', 'duplicate integration message',
-                     'GSM-7', 1, true, 'pending_dispatch', 'provider', 1, 'ci-communication-event-key')`,
+                     'GSM-7', 1, true, 'pending_dispatch', 1, 'ci-communication-event-key')`,
             [provisioned.id],
           ),
           (error: { code?: string }) => error.code === '23505',
@@ -457,9 +457,9 @@ test('platform account lifecycle and independent marketing consents', async () =
         await assert.rejects(
           tenantDb.query(
             `INSERT INTO public.communication_outbox
-               (tenant_id, event_type, channel, language, message_text, status, delivery_mode, quota_units, idempotency_key)
+               (tenant_id, event_type, channel, language, message_text, status, quota_units, idempotency_key)
              VALUES ($1, 'appointment_confirmation', 'whatsapp', 'he', 'cross-channel duplicate',
-                     'pending_dispatch', 'provider', 1, 'ci-communication-event-key')`,
+                     'pending_dispatch', 1, 'ci-communication-event-key')`,
             [provisioned.id],
           ),
           (error: { code?: string }) => error.code === '23505',
@@ -491,7 +491,6 @@ test('platform account lifecycle and independent marketing consents', async () =
                  ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
                    SET provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
                        updated_at = now()
-                 WHERE communication_quota_counters.simulation_units_used
                      + communication_quota_counters.provider_quota_units_reserved
                      + communication_quota_counters.provider_quota_units_used
                      + EXCLUDED.provider_quota_units_reserved <= 1
@@ -592,14 +591,13 @@ test('platform account lifecycle and independent marketing consents', async () =
         }
 
         const providerReadyOutbox = await tenantDb.query(
-          `SELECT id, status, delivery_mode, provider_status, provider_quota_units_reserved,
+          `SELECT id, status, provider_status, provider_quota_units_reserved,
                   provider_quota_units_consumed, provider_billed_units
              FROM public.communication_outbox WHERE idempotency_key = $1`,
           [providerReadyEventKey],
         );
         assert.equal(providerReadyOutbox.rowCount, 1);
         assert.equal(providerReadyOutbox.rows[0].status, 'pending_dispatch');
-        assert.equal(providerReadyOutbox.rows[0].delivery_mode, 'provider');
         assert.equal(providerReadyOutbox.rows[0].provider_status, null);
         assert.equal(Number(providerReadyOutbox.rows[0].provider_quota_units_reserved), 1);
         assert.equal(Number(providerReadyOutbox.rows[0].provider_quota_units_consumed), 0);
@@ -859,10 +857,10 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(channelColumns.rowCount, 1, 'the common outbox must distinguish SMS and WhatsApp channels');
         const historicalChannelRows = await tenantDb.query(
           `INSERT INTO public.communication_outbox
-             (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status, delivery_mode, quota_units)
+             (tenant_id, event_type, channel, language, message_text, encoding, billable_units, fits_single_unit, status, quota_units)
            VALUES
-             ($1, 'appointment_confirmation', 'sms', 'he', 'historical-sms-row', 'UCS-2', 1, true, 'expired', 'provider', 1),
-             ($1, 'appointment_confirmation', 'whatsapp', 'he', 'historical-whatsapp-row', NULL, NULL, NULL, 'expired', 'provider', 1)
+             ($1, 'appointment_confirmation', 'sms', 'he', 'historical-sms-row', 'UCS-2', 1, true, 'expired', 1),
+             ($1, 'appointment_confirmation', 'whatsapp', 'he', 'historical-whatsapp-row', NULL, NULL, NULL, 'expired', 1)
            RETURNING channel`,
           [provisioned.id],
         );
@@ -1439,7 +1437,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(routeBooking.statusCode, 201, routeBooking.body);
         const routeAppointment = routeBooking.json() as { id: string };
         const routeReadyOutboxCreated = await tenantDb.query(
-          `SELECT status, delivery_mode, quota_units, provider_quota_units_reserved, provider_quota_units_consumed
+          `SELECT status, quota_units, provider_quota_units_reserved, provider_quota_units_consumed
              FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
             ORDER BY created_at DESC LIMIT 1`,
@@ -1467,14 +1465,13 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(routeReadyStatus, 'ready_for_provider',
           'seller booking route must immediately relay and prepare the authorized confirmation; last error: ' + routeCommunicationError);
         const routeReadyOutbox = await tenantDb.query(
-          `SELECT delivery_mode, billable_units, provider_quota_units_reserved, provider_quota_units_consumed,
+          `SELECT billable_units, provider_quota_units_reserved, provider_quota_units_consumed,
                   provider_status, provider_billed_units
              FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_confirmation'
             ORDER BY created_at DESC LIMIT 1`,
           [routeAppointment.id],
         );
-        assert.equal(routeReadyOutbox.rows[0].delivery_mode, 'provider');
         assert.ok(Number(routeReadyOutbox.rows[0].billable_units) > 1,
           'Hebrew confirmation with a management link must be allowed to span multiple SMS segments');
         assert.equal(routeReadyOutbox.rows[0].provider_status, null);
@@ -1631,7 +1628,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(rejectedWaitlistResponse.statusCode, 200, rejectedWaitlistResponse.body);
         const rejectionEventKey = 'waitlist:' + rejectedWaitlistId + ':waitlist_rejected';
         const rejectionEvent = await tenantDb.query(
-          `SELECT id, appointment_id, status, delivery_mode, management_url
+          `SELECT id, appointment_id, status, management_url
              FROM public.communication_outbox
             WHERE idempotency_key = $1 AND event_type = 'waitlist_rejected'`,
           [rejectionEventKey],
