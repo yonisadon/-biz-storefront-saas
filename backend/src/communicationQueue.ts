@@ -1825,6 +1825,121 @@ async function prepareCommunicationDispatch(
   });
 }
 
+async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
+  const { queryRegistryWithRetry, withTenant } = await import('./db');
+  const due = await queryRegistryWithRetry(
+    `SELECT id, tenant_id, communication_id, channel, created_at, updated_at, attempt_count
+       FROM public.platform_communication_dispatch_queue
+      WHERE status = 'completed' AND provider_status IS NULL
+        AND updated_at <= now() - interval '24 hours'
+      ORDER BY updated_at, id LIMIT $1`,
+    [Math.max(1, Math.min(500, limit))],
+  );
+  let expiredCount = 0;
+  for (const candidate of due.rows as Array<{
+    id: string; tenant_id: string; communication_id: string;
+    channel: 'sms' | 'whatsapp'; created_at: Date; updated_at: Date; attempt_count: number;
+  }>) {
+    let released: { providerQuotaUnits: number; providerUnits: number } | null = null;
+    try {
+      released = await withTenant(candidate.tenant_id, async (db) => {
+        const selected = await db.query(
+          `SELECT status, last_error_code, channel, created_at, provider_status,
+                  provider_quota_units_reserved, provider_units_reserved
+             FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
+          [candidate.communication_id],
+        );
+        const row = selected.rows[0] as {
+          status: string; last_error_code: string | null; channel: 'sms' | 'whatsapp';
+          created_at: Date; provider_status: string | null;
+          provider_quota_units_reserved: number; provider_units_reserved: number;
+        } | undefined;
+        if (!row) return null;
+        if (row.status === 'expired' && row.last_error_code === 'provider_ready_expired') {
+          return { providerQuotaUnits: 0, providerUnits: 0 };
+        }
+        if (row.status !== 'ready_for_provider' || row.provider_status !== null) return null;
+        const marked = await db.query(
+          `UPDATE public.communication_outbox
+              SET status = 'expired', last_error_code = 'provider_ready_expired',
+                  provider_quota_units_reserved = 0, provider_units_reserved = 0, updated_at = now()
+            WHERE id = $1 AND status = 'ready_for_provider' AND provider_status IS NULL
+              AND updated_at <= now() - interval '24 hours'
+            RETURNING id`,
+          [candidate.communication_id],
+        );
+        if (!marked.rowCount) return null;
+        const providerQuotaUnits = Math.max(0, Number(row.provider_quota_units_reserved ?? 0));
+        const providerUnits = Math.max(0, Number(row.provider_units_reserved ?? 0));
+        if (providerQuotaUnits > 0 || providerUnits > 0) {
+          await db.query(
+            `UPDATE public.communication_quota_counters
+                SET provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $3),
+                    provider_units_reserved = GREATEST(0, provider_units_reserved - $4),
+                    updated_at = now()
+              WHERE tenant_id = app.current_tenant_id()
+                AND channel = $1
+                AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
+            [row.channel, row.created_at, providerQuotaUnits, providerUnits],
+          );
+        }
+        return { providerQuotaUnits, providerUnits };
+      });
+    } catch (error) {
+      console.warn('Provider-ready message expiry deferred because its tenant Outbox could not be updated.', {
+        communicationId: candidate.communication_id,
+        error: error instanceof Error ? error.message : 'unknown error',
+      });
+      continue;
+    }
+    if (!released) continue;
+    const cancelled = await queryRegistryWithRetry(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET status = 'cancelled', last_error_code = 'provider_ready_expired',
+              locked_until = NULL, locked_by = NULL, updated_at = now()
+        WHERE id = $1 AND status = 'completed' AND provider_status IS NULL
+        RETURNING id`,
+      [candidate.id],
+    );
+    if (!cancelled.rowCount) continue;
+    expiredCount++;
+    const periodStart = new Date(candidate.created_at).toISOString().slice(0, 7) + '-01';
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: candidate.tenant_id,
+      eventKey: 'provider-ready-expired:' + candidate.id,
+      periodStart,
+      channel: candidate.channel,
+      eventType: 'queue_cancelled_completed',
+      units: 1,
+      attemptCount: candidate.attempt_count,
+      errorCode: 'provider_ready_expired',
+    }).catch(() => false);
+    if (released.providerQuotaUnits > 0) {
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId: candidate.tenant_id,
+        eventKey: 'provider-ready-expired-quota:' + candidate.id,
+        periodStart,
+        channel: candidate.channel,
+        eventType: 'quota_released',
+        units: released.providerQuotaUnits,
+        errorCode: 'provider_ready_expired',
+      }).catch(() => false);
+    }
+    if (released.providerUnits > 0) {
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId: candidate.tenant_id,
+        eventKey: 'provider-ready-expired-provider-units:' + candidate.id,
+        periodStart,
+        channel: candidate.channel,
+        eventType: 'provider_released',
+        units: released.providerUnits,
+        errorCode: 'provider_ready_expired',
+      }).catch(() => false);
+    }
+  }
+  return expiredCount;
+}
+
 export type CommunicationWorkerResult = {
   claimed: number;
   readyForProvider: number;
@@ -1862,6 +1977,9 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
   if (!schema.rows[0]?.queue_table || !schema.rows[0]?.dispatch_state) {
     return { claimed: 0, readyForProvider: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
   }
+
+  const expiredReadyMessages = await expireStaleProviderReadyMessages();
+  if (expiredReadyMessages > 0) console.info('Expired ' + expiredReadyMessages + ' provider-ready communication(s) older than 24 hours and released their reservations.');
 
   const jobs = await claimCommunicationDispatchJobs(
     COMMUNICATION_WORKER_BATCH_SIZE,
