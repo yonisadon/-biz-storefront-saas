@@ -247,12 +247,16 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/020_platform_communication_summary_provider_unknown_events.sql
       - name: Allow BTime quota consumption summary events
+        env:
+          PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/021_platform_communication_btime_quota_finalization.sql
       - name: Re-run provider unknown summary event migration to verify idempotence
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/020_platform_communication_summary_provider_unknown_events.sql
       - name: Re-run BTime quota finalization migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/021_platform_communication_btime_quota_finalization.sql
       - name: Verify central queue contains references only and enforces idempotency
         env:
