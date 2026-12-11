@@ -239,7 +239,7 @@ export function isProviderStatusProgressionAllowed(
   incoming: CommunicationProviderStatus,
 ): boolean {
   if (!current) return true;
-  if (current === 'delivered') return false;
+  if (['delivered', 'failed', 'rejected'].includes(current)) return false;
   return PROVIDER_STATUS_RANK[incoming] >= PROVIDER_STATUS_RANK[current];
 }
 
@@ -305,7 +305,7 @@ export async function recordCommunicationProviderResponse(input: {
     const row = (await db.query(
       `SELECT id, status, channel, created_at, provider_status, provider_response_at,
               provider_name, provider_message_id, provider_response_code, provider_status_source,
-              quota_units, provider_quota_units_reserved, provider_quota_units_reserved_total, provider_quota_units_consumed,
+              quota_units, provider_quota_units_reserved, provider_quota_units_consumed,
               provider_units_reserved, accepted_at, delivered_at
          FROM public.communication_outbox
         WHERE id = $1
@@ -316,7 +316,7 @@ export async function recordCommunicationProviderResponse(input: {
       provider_status: CommunicationProviderStatus | null; provider_response_at: Date | null;
       provider_name: string | null; provider_message_id: string | null;
       provider_response_code: string | null; provider_status_source: 'api_response' | 'webhook' | 'reconciliation' | null;
-      quota_units: number; provider_quota_units_reserved: number; provider_quota_units_reserved_total: number; provider_quota_units_consumed: number;
+      quota_units: number; provider_quota_units_reserved: number; provider_quota_units_consumed: number;
       provider_units_reserved: number;
       accepted_at: Date | null; delivered_at: Date | null;
     } | undefined;
@@ -374,11 +374,7 @@ export async function recordCommunicationProviderResponse(input: {
       providerReservedRelease = releaseReservation ? reservedProvider : 0;
       const btimeReserved = Math.max(0, Number(row.provider_quota_units_reserved) || 0);
       btimeQuotaConsume = providerStateIsNewer && !wasAccepted && isAccepted
-        ? Math.max(
-            btimeReserved,
-            Math.max(0, Number(row.provider_quota_units_reserved_total ?? 0) -
-              Number(row.provider_quota_units_consumed ?? 0)),
-          )
+        ? btimeReserved
         : 0;
       btimeQuotaRelease = calculateBTimeQuotaRelease({
         currentProviderStatus: row.provider_status,
