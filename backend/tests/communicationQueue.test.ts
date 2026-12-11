@@ -272,7 +272,7 @@ test('blocking a queue job updates only the central queue gauge, not the Outbox 
 test('superseding a failed or blocked pre-provider job removes its old queue gauge', async () => {
   for (const [eventType, counter] of [
     ['queue_cancelled_failed', 'queue_failed_count'],
-    ['queue_cancelled_blocked', 'blocked_count'],
+    ['queue_cancelled_blocked', 'queue_blocked_count'],
   ] as const) {
     const { client, calls } = fakeSummaryClient();
     await recordPlatformCommunicationSummaryEventWithClient(client, {
