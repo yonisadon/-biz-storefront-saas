@@ -1241,14 +1241,6 @@ export async function cancelCommunicationDispatchJobsBestEffort(
           eventType: 'cancelled',
         });
       }
-      await recordPlatformCommunicationSummaryEvent({
-        tenantId,
-        eventKey: 'communication:' + message.id + ':simulation-quota-released',
-        periodStart,
-        channel: message.channel,
-        eventType: 'simulation_quota_released',
-        units: Number(message.quota_units),
-      });
       if (Number(message.provider_quota_units_reserved_total) > 0) {
         await recordPlatformCommunicationSummaryEvent({
           tenantId,
