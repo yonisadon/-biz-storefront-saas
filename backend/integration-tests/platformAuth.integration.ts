@@ -672,6 +672,61 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(simulationUsage.rows[0]?.provider_quota_units_used ?? 0), 1,
           'BTime quota becomes consumed only after provider acceptance');
 
+        const providerFailureEventKey = 'integration-provider-failure-' + randomUUID();
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          const savedProviderFailure = await writeAuthorizedCommunicationBestEffort(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            {
+              channel: 'sms',
+              appointmentId: noPhoneAppointment.rows[0].id,
+              eventType: 'appointment_confirmation',
+              idempotencyKey: providerFailureEventKey,
+              language: 'he',
+              recipientPhone: '+972501234567',
+              messageText: 'בדיקת כשל ספק',
+              smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+            },
+          );
+          assert.equal(savedProviderFailure, true);
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        assert.equal(await relayTenantCommunicationOutbox(provisionedTenantId), 1);
+        const providerFailureWorker = await runCommunicationWorker();
+        assert.equal(providerFailureWorker.simulated, 1);
+        const providerFailureOutbox = await tenantDb.query(
+          `SELECT id, status, provider_quota_units_reserved
+             FROM public.communication_outbox WHERE idempotency_key = $1`,
+          [providerFailureEventKey],
+        );
+        assert.equal(providerFailureOutbox.rows[0].status, 'simulated_sent');
+        assert.equal(Number(providerFailureOutbox.rows[0].provider_quota_units_reserved), 1);
+        const providerRejected = await recordCommunicationProviderResponse({
+          tenantId: provisionedTenantId,
+          communicationId: providerFailureOutbox.rows[0].id,
+          providerName: 'integration-fake-provider',
+          providerStatus: 'rejected',
+          responseAt: new Date(),
+          source: 'api_response',
+          eventId: 'integration-provider-rejected-' + randomUUID(),
+        });
+        assert.equal(providerRejected, true);
+        const rejectedFinal = await tenantDb.query(
+          `SELECT status, provider_status, provider_quota_units_reserved, provider_quota_units_consumed
+             FROM public.communication_outbox WHERE id = $1`,
+          [providerFailureOutbox.rows[0].id],
+        );
+        assert.equal(rejectedFinal.rows[0].status, 'simulated_sent',
+          'provider rejection must not overwrite internal simulation success');
+        assert.equal(rejectedFinal.rows[0].provider_status, 'rejected');
+        assert.equal(Number(rejectedFinal.rows[0].provider_quota_units_reserved), 0);
+        assert.equal(Number(rejectedFinal.rows[0].provider_quota_units_consumed), 0);
+
         // If a seller disables the event after enqueue but before processing,
         // the worker must block it and release the reserved BTime quota.
         const blockedEventKey = 'integration-blocked-' + randomUUID();
