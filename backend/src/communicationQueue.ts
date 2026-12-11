@@ -493,10 +493,119 @@ export async function syncCommunicationProviderStateToRegistryWithClient(
     `UPDATE public.platform_communication_dispatch_queue
         SET provider_name = COALESCE($3, provider_name),
             provider_message_id = COALESCE($4, provider_message_id),
-            provider_status = CASE WHEN provider_response_at IS NULL OR provider_response_at <= $7::timestamptz THEN $5 ELSE provider_status END,
-            provider_response_code = CASE WHEN provider_response_at IS NULL OR provider_response_at <= $7::timestamptz THEN $6 ELSE provider_response_code END,
-            provider_response_at = CASE WHEN provider_response_at IS NULL OR provider_response_at <= $7::timestamptz THEN $7 ELSE provider_response_at END,
-            provider_status_source = CASE WHEN provider_response_at IS NULL OR provider_response_at <= $7::timestamptz THEN $8 ELSE provider_status_source END,
+            provider_status = CASE WHEN
+              provider_status IS NULL OR (
+                provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE $5::text
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE $5::text
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (provider_response_at IS NULL OR provider_response_at <= $7::timestamptz)
+                  )
+                )
+              )
+            THEN $5 ELSE provider_status END,
+            provider_response_code = CASE WHEN
+              provider_status IS NULL OR (
+                provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE $5::text
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE $5::text
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (provider_response_at IS NULL OR provider_response_at <= $7::timestamptz)
+                  )
+                )
+              )
+            THEN $6 ELSE provider_response_code END,
+            provider_response_at = CASE WHEN
+              provider_status IS NULL OR (
+                provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE $5::text
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE $5::text
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (provider_response_at IS NULL OR provider_response_at <= $7::timestamptz)
+                  )
+                )
+              )
+            THEN GREATEST(COALESCE(provider_response_at, $7::timestamptz), $7::timestamptz)
+            ELSE provider_response_at END,
+            provider_status_source = CASE WHEN
+              provider_status IS NULL OR (
+                provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE $5::text
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE $5::text
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (provider_response_at IS NULL OR provider_response_at <= $7::timestamptz)
+                  )
+                )
+              )
+            THEN $8 ELSE provider_status_source END,
             updated_at = now()
       WHERE tenant_id = $1 AND communication_id = $2
       RETURNING id`,
@@ -908,12 +1017,122 @@ async function reconcileRegistryQueueFromTenantOutbox(
             END,
             completed_at = CASE WHEN s.desired_status = 'completed' THEN COALESCE(q.completed_at, now()) ELSE q.completed_at END,
             locked_until = NULL, locked_by = NULL,
-            provider_name = s.provider_name,
-            provider_message_id = s.provider_message_id,
-            provider_status = s.provider_status,
-            provider_response_code = s.provider_response_code,
-            provider_response_at = s.provider_response_at,
-            provider_status_source = s.provider_status_source,
+            provider_name = COALESCE(s.provider_name, q.provider_name),
+            provider_message_id = COALESCE(s.provider_message_id, q.provider_message_id),
+            provider_status = CASE WHEN s.provider_status IS NOT NULL AND (
+              q.provider_status IS NULL OR (
+                q.provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE s.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE q.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE s.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE q.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (q.provider_response_at IS NULL OR q.provider_response_at <= s.provider_response_at)
+                  )
+                )
+              )
+            ) THEN s.provider_status ELSE q.provider_status END,
+            provider_response_code = CASE WHEN s.provider_status IS NOT NULL AND (
+              q.provider_status IS NULL OR (
+                q.provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE s.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE q.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE s.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE q.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (q.provider_response_at IS NULL OR q.provider_response_at <= s.provider_response_at)
+                  )
+                )
+              )
+            ) THEN s.provider_response_code ELSE q.provider_response_code END,
+            provider_response_at = CASE WHEN s.provider_status IS NOT NULL AND (
+              q.provider_status IS NULL OR (
+                q.provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE s.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE q.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE s.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE q.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (q.provider_response_at IS NULL OR q.provider_response_at <= s.provider_response_at)
+                  )
+                )
+              )
+            )
+              THEN GREATEST(COALESCE(q.provider_response_at, s.provider_response_at), s.provider_response_at)
+              ELSE q.provider_response_at END,
+            provider_status_source = CASE WHEN s.provider_status IS NOT NULL AND (
+              q.provider_status IS NULL OR (
+                q.provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE s.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE q.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE s.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE q.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (q.provider_response_at IS NULL OR q.provider_response_at <= s.provider_response_at)
+                  )
+                )
+              )
+            ) THEN s.provider_status_source ELSE q.provider_status_source END,
             updated_at = now()
        FROM unnest(
          $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[],
