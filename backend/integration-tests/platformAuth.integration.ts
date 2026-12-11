@@ -602,6 +602,19 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(simulationOutbox.rows[0].provider_quota_units_consumed), 0);
         assert.equal(Number(simulationOutbox.rows[0].provider_billed_units), 0);
 
+        const { recordCommunicationProviderResponse } = await import('../src/communicationOutbox');
+        const prematureProviderResponse = await recordCommunicationProviderResponse({
+          tenantId: provisionedTenantId,
+          communicationId: simulationOutbox.rows[0].id,
+          providerName: 'integration-fake-provider',
+          providerStatus: 'accepted',
+          responseAt: new Date(),
+          source: 'api_response',
+          eventId: 'integration-premature-provider-event-' + randomUUID(),
+        });
+        assert.equal(prematureProviderResponse, false,
+          'provider response must not be accepted before internal processing succeeds');
+
         const relayed = await relayTenantCommunicationOutbox(provisionedTenantId);
         assert.equal(relayed, 1, 'tenant outbox event must be relayed to the central queue');
         const workerResult = await runCommunicationWorker();
@@ -620,7 +633,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(completedSimulation.rows[0].provider_quota_units_consumed), 0);
         assert.equal(Number(completedSimulation.rows[0].provider_billed_units), 0);
 
-        const { recordCommunicationProviderResponse } = await import('../src/communicationOutbox');
         const providerAccepted = await recordCommunicationProviderResponse({
           tenantId: provisionedTenantId,
           communicationId: simulationOutbox.rows[0].id,
