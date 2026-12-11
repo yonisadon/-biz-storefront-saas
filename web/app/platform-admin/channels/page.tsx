@@ -308,7 +308,7 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרת יחידות מכסה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נוצרו ב-Outbox</span><strong>{createdCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תוצאה לא ידועה — דורשת בירור</span><strong>{unknownCount}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">הודעות שההכנה הפנימית שלהן הושלמה וממתינות לספק</span><strong>{readyForProviderCount}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">הודעות שההכנה הפנימית שלהן הושלמה</span><strong>{readyForProviderCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">התקבלו אצל הספק</span><strong>{providerAccepted}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">אושרו כנמסרות</span><strong>{providerDelivered}</strong></div>
         
@@ -475,7 +475,7 @@ export default function ChannelEntitlementsPage() {
                           <div><h3 className="text-sm font-semibold">SMS</h3>{usageSummary(business, 'sms')}</div>
                           <div><h3 className="text-sm font-semibold">WhatsApp</h3>{usageSummary(business, 'whatsapp')}</div>
                         </div>
-                        <p className="mt-3 text-xs text-slate-500">מוכנות לספק: {usage[business.id].ready_for_provider_count ?? 0} · התקבלו אצל הספק: {usage[business.id].provider_accepted_count ?? 0} · אושרו כנמסרות: {usage[business.id].provider_delivered_count ?? 0}</p>
+                        <p className="mt-3 text-xs text-slate-500">הכנה פנימית הושלמה: {usage[business.id].ready_for_provider_count ?? 0} · התקבלו אצל הספק: {usage[business.id].provider_accepted_count ?? 0} · אושרו כנמסרות: {usage[business.id].provider_delivered_count ?? 0}</p>
                       </>
                     )}
                   </div>
