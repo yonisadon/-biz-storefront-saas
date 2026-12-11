@@ -27,6 +27,7 @@ on:
       - 'backend/migrations/020_platform_communication_summary_provider_unknown_events.sql'
       - 'backend/migrations/021_platform_communication_btime_quota_finalization.sql'
       - 'backend/migrations/022_platform_communication_provider_lifecycle.sql'
+      - 'backend/migrations/023_platform_communication_completed_queue_cancellation.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
@@ -278,6 +279,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/022_platform_communication_provider_lifecycle.sql
+      - name: Apply completed central queue cancellation summary event
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/023_platform_communication_completed_queue_cancellation.sql
+      - name: Re-run completed central queue cancellation summary migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/023_platform_communication_completed_queue_cancellation.sql
       - name: Re-run provider unknown summary event migration to verify idempotence
         env:
           PGPASSWORD: postgres
