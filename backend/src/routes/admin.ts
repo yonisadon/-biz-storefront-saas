@@ -689,7 +689,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         pending_count: Number(row.queue_pending_count ?? 0) + Number(row.queue_processing_count ?? 0),
         blocked_count: Number(row.blocked_count ?? 0),
         provider_billed_units: Number(row.provider_units_billed ?? 0),
-        simulation_units_used: Number(row.quota_units_consumed ?? 0),
         provider_units_reserved: Number(row.provider_units_reserved ?? 0),
         provider_quota_units_reserved: Number(row.provider_quota_units_reserved ?? 0),
         provider_quota_units_consumed: Number(row.provider_quota_units_consumed ?? 0),
