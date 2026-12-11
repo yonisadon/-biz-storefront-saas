@@ -18,8 +18,7 @@ UPDATE public.communication_quota_counters c
        provider_units_reserved = GREATEST(0, c.provider_units_reserved - released.provider_units),
        updated_at = now()
   FROM released
- WHERE c.tenant_id = app.current_tenant_id()
-   AND c.channel = released.channel
+ WHERE c.channel = released.channel
    AND c.period_start = released.period_start;
 
 UPDATE public.communication_outbox
@@ -51,8 +50,7 @@ UPDATE public.communication_quota_counters c
        provider_units_reserved = GREATEST(0, c.provider_units_reserved - accepted.provider_units),
        updated_at = now()
   FROM accepted
- WHERE c.tenant_id = app.current_tenant_id()
-   AND c.channel = accepted.channel
+ WHERE c.channel = accepted.channel
    AND c.period_start = accepted.period_start;
 
 UPDATE public.communication_outbox
