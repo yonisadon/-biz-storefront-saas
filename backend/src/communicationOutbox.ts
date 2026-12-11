@@ -99,10 +99,11 @@ export async function writeCommunicationOutbox(
     `INSERT INTO communication_outbox
        (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
         message_text, management_url, encoding, billable_units, fits_single_unit,
-        status, idempotency_key, delivery_mode, quota_units, provider_quota_units_reserved)
+        status, idempotency_key, delivery_mode, quota_units,
+        provider_quota_units_reserved, provider_quota_units_reserved_total)
      VALUES
        (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        'pending_dispatch', $11, 'simulation', $12, $12)
+        'pending_dispatch', $11, 'simulation', $12, $12, $12)
      ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
      RETURNING id`,
     [
