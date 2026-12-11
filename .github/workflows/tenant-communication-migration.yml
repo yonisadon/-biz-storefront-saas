@@ -17,6 +17,7 @@ on:
       - 'backend/migrations/tenant-045-communication-outbox-access-paths.sql'
       - 'backend/migrations/tenant-046-communication-retention-access-paths.sql'
       - 'backend/migrations/tenant-047-normalize-provider-lifecycle.sql'
+      - 'backend/migrations/tenant-048-ready-for-provider-outbox.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-assertions.sql'
       - 'backend/tests/fixtures/tenant-communication-summary-assertions.sql'
@@ -37,6 +38,7 @@ on:
       - 'backend/migrations/tenant-045-communication-outbox-access-paths.sql'
       - 'backend/migrations/tenant-046-communication-retention-access-paths.sql'
       - 'backend/migrations/tenant-047-normalize-provider-lifecycle.sql'
+      - 'backend/migrations/tenant-048-ready-for-provider-outbox.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-assertions.sql'
       - 'backend/tests/fixtures/tenant-communication-summary-assertions.sql'
@@ -152,6 +154,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-047-normalize-provider-lifecycle.sql
+      - name: Apply provider-ready lifecycle migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-048-ready-for-provider-outbox.sql
       - name: Verify legacy provider states were moved to provider_status
         env:
           PGPASSWORD: postgres
@@ -159,19 +165,19 @@ jobs:
           psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 <<'SQL'
           DO $body$
           BEGIN
-            IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000101' AND status = 'simulated_sent' AND provider_status = 'accepted') THEN
+            IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000101' AND status = 'ready_for_provider' AND provider_status = 'accepted') THEN
               RAISE EXCEPTION 'legacy accepted status was not normalized';
             END IF;
-            IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000103' AND status = 'simulated_sent' AND provider_status = 'sent') THEN
+            IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000103' AND status = 'ready_for_provider' AND provider_status = 'sent') THEN
               RAISE EXCEPTION 'legacy sent status was not normalized';
             END IF;
-            IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000104' AND status = 'simulated_sent' AND provider_status = 'delivered') THEN
+            IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000104' AND status = 'ready_for_provider' AND provider_status = 'delivered') THEN
               RAISE EXCEPTION 'legacy delivered status was not normalized';
             END IF;
-            IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000105' AND status = 'simulated_sent' AND provider_status = 'unknown') THEN
+            IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000105' AND status = 'ready_for_provider' AND provider_status = 'unknown') THEN
               RAISE EXCEPTION 'legacy unknown status was not normalized';
             END IF;
-            IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000106' AND status = 'simulated_sent' AND provider_status = 'failed') THEN
+            IF NOT EXISTS (SELECT 1 FROM public.communication_outbox WHERE id = '00000000-0000-0000-0000-000000000106' AND status = 'ready_for_provider' AND provider_status = 'failed') THEN
               RAISE EXCEPTION 'legacy provider failure was not normalized into the provider lifecycle';
             END IF;
             IF NOT EXISTS (SELECT 1 FROM public.communication_monthly_summaries

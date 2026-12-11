@@ -27,7 +27,7 @@ test('internal worker route authenticates and invokes the existing worker', asyn
   let relayCalls = 0;
   await app.register(createCommunicationRecoveryRoutes({
     token,
-    runWorker: async () => { workerCalls++; return { claimed: 2, simulated: 2 }; },
+    runWorker: async () => { workerCalls++; return { claimed: 2, readyForProvider: 2 }; },
     runRelayWakeups: async () => { relayCalls++; return { claimed: 0 }; },
     runRelaySweep: async () => ({ tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: false, hasMore: false }),
   }), { prefix: '/internal/communication' });
@@ -40,7 +40,7 @@ test('internal worker route authenticates and invokes the existing worker', asyn
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().ok, true);
   assert.equal(response.json().task, 'worker');
-  assert.equal(response.json().result.simulated, 2);
+  assert.equal(response.json().result.readyForProvider, 2);
   assert.equal(workerCalls, 1);
   assert.equal(relayCalls, 0);
   await app.close();

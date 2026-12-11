@@ -103,7 +103,7 @@ export async function writeCommunicationOutbox(
         provider_quota_units_reserved, provider_quota_units_reserved_total)
      VALUES
        (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        'pending_dispatch', $11, 'simulation', $12, $12, $12)
+        'pending_dispatch', $11, 'provider', $12, $12, $12)
      ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
      RETURNING id`,
     [
@@ -336,7 +336,7 @@ export async function recordCommunicationProviderResponse(input: {
     } | undefined;
     if (!row) return null;
     // A supplier response is valid only after BTime completed internal processing.
-    if (row.status !== 'simulated_sent') return null;
+    if (row.status !== 'ready_for_provider') return null;
 
     const periodStart = new Date(row.created_at).toISOString().slice(0, 7) + '-01';
     const ledgerInsert = await db.query(
@@ -652,7 +652,7 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
                 simulation_units_consumed, provider_quota_units_reserved, provider_units_reserved
            FROM communication_outbox
           WHERE appointment_id = $1
-            AND status IN ('pending_dispatch', 'queued', 'processing', 'simulated_sent')
+            AND status IN ('pending_dispatch', 'queued', 'processing', 'ready_for_provider')
             AND provider_status IS NULL
             AND event_type IN (
               'appointment_confirmation', 'appointment_reminder',
@@ -669,7 +669,7 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
                 updated_at = now()
            FROM pending p
           WHERE o.id = p.id
-            AND o.status IN ('pending_dispatch', 'queued', 'processing', 'simulated_sent')
+            AND o.status IN ('pending_dispatch', 'queued', 'processing', 'ready_for_provider')
             AND o.provider_status IS NULL
           RETURNING o.id, p.channel, p.period_start, p.simulation_units_consumed,
                     p.provider_quota_units_reserved, p.provider_units_reserved

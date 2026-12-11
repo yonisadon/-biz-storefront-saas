@@ -72,8 +72,8 @@ test('expired Worker leases cannot create a third internal processing attempt', 
   assert.equal(shouldFinalizeCommunicationDispatchAttempt(2, 'queued'), false);
   assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'processing'), true);
   assert.equal(shouldFinalizeCommunicationDispatchAttempt(4, 'pending_dispatch'), true);
-  assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'simulated_sent'), false,
-    'a simulation already committed in the Outbox must be reconciled as success');
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'ready_for_provider'), false,
+    'an Outbox already prepared for the provider must be reconciled as success');
   assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'failed'), false);
 });
 
@@ -247,7 +247,7 @@ test('central summary event ledger does not apply a duplicate event twice', asyn
 test('cancelling an internally completed job decrements completed and increments cancelled', async () => {
   const { client, calls } = fakeSummaryClient();
   await recordPlatformCommunicationSummaryEventWithClient(client, {
-    tenantId: 'tenant-a', eventKey: 'job-a:superseded-after-simulation', periodStart: '2026-12-01',
+    tenantId: 'tenant-a', eventKey: 'job-a:superseded-after-provider-readiness', periodStart: '2026-12-01',
     channel: 'sms', eventType: 'queue_cancelled_completed',
   });
   const cancelled = calls.find((call) => call.sql.includes('SET queue_cancelled_count'));

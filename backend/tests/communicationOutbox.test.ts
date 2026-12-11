@@ -98,7 +98,7 @@ test('Outbox encrypts SMS data, records pending dispatch and reserves exact segm
   assert.equal(calls.some((call) => call.sql.includes('communication_monthly_summaries')), false, 'the Outbox trigger is the only tenant summary writer');
   assert.match(calls[0].sql, /customer_communication_preferences/);
   assert.match(calls[2].sql, /'pending_dispatch'/);
-  assert.match(calls[2].sql, /'simulation'/);
+  assert.match(calls[2].sql, /'provider'/);
   assert.ok(calls[2].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
   assert.match(calls[2].sql, /provider_quota_units_reserved/);
   assert.equal(calls[2].values[1], 'sms');
@@ -214,12 +214,12 @@ function fakeSupersessionDb(options: { failOnUpdate?: boolean } = {}) {
   return { db: db as unknown as pg.PoolClient, calls };
 }
 
-test('appointment supersession cancels unsent messages, including simulated rows, and releases quota transactionally', async () => {
+test('appointment supersession cancels unsent messages, including internally prepared rows, and releases quota transactionally', async () => {
   const { db, calls } = fakeSupersessionDb();
   const ids = await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a');
   assert.deepEqual(ids, ['message-old-1', 'message-old-2']);
   assert.equal(calls[0].sql, 'SAVEPOINT btime_supersede_appointment_messages');
-  assert.match(calls[1].sql, /status IN \('pending_dispatch', 'queued', 'processing', 'simulated_sent'\)/);
+  assert.match(calls[1].sql, /status IN \('pending_dispatch', 'queued', 'processing', 'ready_for_provider'\)/);
   assert.match(calls[1].sql, /provider_status IS NULL/);
   assert.match(calls[1].sql, /FOR UPDATE/);
   assert.match(calls[1].sql, /SET status = 'cancelled'/);

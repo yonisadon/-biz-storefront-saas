@@ -33,6 +33,7 @@ const migrations = [
   'migrations/021_platform_communication_btime_quota_finalization.sql',
   'migrations/022_platform_communication_provider_lifecycle.sql',
   'migrations/023_platform_communication_completed_queue_cancellation.sql',
+  'migrations/024_platform_communication_ready_for_provider.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {

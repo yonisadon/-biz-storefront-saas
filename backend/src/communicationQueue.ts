@@ -76,7 +76,7 @@ export async function relayTenantCommunicationOutbox(
       const inserted = await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
            (tenant_id, communication_id, channel, event_type, priority, delivery_mode, quota_units)
-         VALUES ($1, $2, $3, $4, $5, 'simulation', $6)
+         VALUES ($1, $2, $3, $4, $5, 'provider', $6)
          ON CONFLICT (tenant_id, communication_id) DO NOTHING
          RETURNING id, updated_at, status`,
         [
@@ -898,7 +898,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
        ), changed AS (
          UPDATE public.communication_outbox o
             SET status = CASE WHEN p.queue_status = 'completed'
-                              THEN 'simulated_sent' ELSE p.queue_status END,
+                              THEN 'ready_for_provider' ELSE p.queue_status END,
                 simulation_units_consumed = CASE
                   WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
                   ELSE o.simulation_units_consumed END,
@@ -964,7 +964,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
     `SELECT id, status, last_error_code, provider_name, provider_message_id,
             provider_status, provider_response_code, provider_response_at, provider_status_source
        FROM public.communication_outbox
-      WHERE status IN ('simulated_sent', 'failed', 'blocked', 'cancelled')
+      WHERE status IN ('ready_for_provider', 'failed', 'blocked', 'cancelled')
         AND updated_at >= COALESCE($1::timestamptz, now() - INTERVAL '20 hours')
       ORDER BY updated_at, id`,
     [since],
@@ -979,7 +979,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
     provider_status_source: 'api_response' | 'webhook' | 'reconciliation' | null;
   }>;
   const desiredStatus = (status: string): 'completed' | 'failed' | 'blocked' | 'cancelled' =>
-    status === 'simulated_sent' ? 'completed' : status as 'failed' | 'blocked' | 'cancelled';
+    status === 'ready_for_provider' ? 'completed' : status as 'failed' | 'blocked' | 'cancelled';
 
   const queueRows = await queryRegistryWithRetry(
     `SELECT communication_id, status, provider_name, provider_message_id, provider_status,
@@ -1454,7 +1454,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
 /**
  * Best-effort cancellation of central dispatch references whose tenant Outbox
  * rows were superseded in the same business transaction. The Worker also checks
- * the tenant row before simulation, so this is an optimization plus queue hygiene.
+ * the tenant row before provider readiness, so this is an optimization plus queue hygiene.
  */
 export async function cancelCommunicationDispatchJobsBestEffort(
   tenantId: string,
@@ -1568,7 +1568,7 @@ export async function dispatchCommunicationOutboxAfterCommit(tenantId: string): 
     const relayed = await relayTenantCommunicationOutbox(tenantId, 25);
     if (relayed > 0) {
       void runCommunicationWorker().catch((error) => {
-        console.warn('Immediate communication simulation worker nudge failed; scheduled worker will recover.', error instanceof Error ? error.message : 'unknown error');
+        console.warn('Immediate communication worker nudge failed; scheduled worker will recover.', error instanceof Error ? error.message : 'unknown error');
       });
     }
     if (relayed >= 25) {
@@ -1746,7 +1746,7 @@ export function shouldFinalizeCommunicationDispatchAttempt(
     ['pending_dispatch', 'queued', 'processing'].includes(outboxStatus);
 }
 
-async function simulateCommunicationDispatch(
+async function prepareCommunicationDispatch(
   job: CommunicationDispatchJob,
 ): Promise<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled'> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
@@ -1761,7 +1761,7 @@ async function simulateCommunicationDispatch(
       id: string; status: string; channel: string; event_type: string;
     } | undefined;
     if (!message) return 'missing';
-    if (message.status === 'simulated_sent') return 'completed';
+    if (message.status === 'ready_for_provider') return 'completed';
     if (message.status === 'cancelled') return 'cancelled';
     if (message.status === 'failed' || message.status === 'expired') return 'failed';
     if (message.status === 'blocked') return 'blocked';
@@ -1828,7 +1828,7 @@ async function simulateCommunicationDispatch(
     // decrypted and no provider or network request is made by this worker.
     await db.query(
       `UPDATE public.communication_outbox
-          SET status = 'simulated_sent', simulated_at = now(), updated_at = now(),
+          SET status = 'ready_for_provider', updated_at = now(),
               last_error_code = NULL
         WHERE id = $1 AND status = 'processing'`,
       [job.communication_id],
@@ -1839,7 +1839,7 @@ async function simulateCommunicationDispatch(
 
 export type CommunicationWorkerResult = {
   claimed: number;
-  simulated: number;
+  readyForProvider: number;
   blocked: number;
   retried: number;
   failed: number;
@@ -1862,7 +1862,7 @@ export function runCommunicationWorker(): Promise<CommunicationWorkerResult> {
 
 async function performCommunicationWorker(): Promise<CommunicationWorkerResult> {
   if (communicationWorkerRunInFlight) {
-    return { claimed: 0, simulated: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
+    return { claimed: 0, readyForProvider: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
   }
   communicationWorkerRunInFlight = true;
   try {
@@ -1872,7 +1872,7 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
             to_regclass('public.platform_communication_relay_state') AS dispatch_state`,
   );
   if (!schema.rows[0]?.queue_table || !schema.rows[0]?.dispatch_state) {
-    return { claimed: 0, simulated: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
+    return { claimed: 0, readyForProvider: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
   }
 
   const jobs = await claimCommunicationDispatchJobs(
@@ -1881,7 +1881,7 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
     COMMUNICATION_WORKER_LEASE_SECONDS,
   );
   const result: CommunicationWorkerResult = {
-    claimed: jobs.length, simulated: 0, blocked: 0, retried: 0, failed: 0, skipped: false,
+    claimed: jobs.length, readyForProvider: 0, blocked: 0, retried: 0, failed: 0, skipped: false,
   };
 
   await Promise.all(jobs.map(async (job) => {
@@ -1889,14 +1889,13 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
       if (job.previous_status === 'pending') {
         await recordCommunicationJobSummaryBestEffort(job, 'queue_processing', 'processing');
       }
-      const outcome = await simulateCommunicationDispatch(job);
+      const outcome = await prepareCommunicationDispatch(job);
       if (outcome === 'completed') {
         const completed = await completeCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
         if (completed) {
-          result.simulated++;
+          result.readyForProvider++;
           await recordCommunicationJobSummaryBestEffort(job, 'queue_completed', 'completed');
         }
-        await recordCommunicationJobSummaryBestEffort(job, 'simulated', 'simulated');
       } else if (outcome === 'cancelled') {
         // Keep central queue diagnostics aligned when a concurrent appointment
         // update/cancel superseded this claimed Tenant Outbox row.
@@ -1971,8 +1970,8 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
 
   if (jobs.length) {
     console.info(
-      'Communication simulation worker claimed ' + result.claimed +
-      ', simulated ' + result.simulated + ', blocked ' + result.blocked +
+      'Communication preparation worker claimed ' + result.claimed +
+      ', ready for provider ' + result.readyForProvider + ', blocked ' + result.blocked +
       ', retried ' + result.retried + ', failed ' + result.failed + '.',
     );
   }

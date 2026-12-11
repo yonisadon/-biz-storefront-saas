@@ -683,6 +683,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         failed_count: Number(row.failed_count ?? 0),
         cancelled_count: Number(row.cancelled_count ?? 0),
         simulated_count: Number(row.simulated_count ?? 0),
+        ready_for_provider_count: Number(row.queue_completed_count ?? 0),
         provider_accepted_count: Number(row.provider_accepted_count ?? 0),
         provider_delivered_count: Number(row.delivered_count ?? 0),
         retry_attempt_count: Number(row.retry_attempt_count ?? 0),
@@ -708,7 +709,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         period_start: periodStart.toISOString(),
         period_end: periodEnd.toISOString(),
         timezone: 'UTC',
-        mode: 'simulation',
+        mode: 'provider_pending',
         provider_delivery_available: false,
         simulated_count: channels.reduce((sum, row) => sum + row.simulated_count, 0),
         pending_count: channels.reduce((sum, row) => sum + row.pending_count, 0),
@@ -732,7 +733,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         return {
           available: false,
           reason: 'central_summary_schema_not_migrated',
-          mode: 'simulation',
+          mode: 'provider_pending',
           provider_delivery_available: false,
         };
       }

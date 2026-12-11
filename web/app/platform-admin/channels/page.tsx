@@ -38,6 +38,7 @@ type UsageChannel = {
   cancelled_count?: number;
   provider_failed_count?: number;
   simulated_count?: number;
+  ready_for_provider_count?: number;
   provider_accepted_count?: number;
   provider_delivered_count?: number;
   retry_attempt_count?: number;
@@ -62,8 +63,9 @@ type CommunicationUsage = {
   period_start?: string;
   period_end?: string;
   timezone?: string;
-  mode?: 'simulation';
+  mode?: 'provider_pending';
   simulated_count?: number;
+  ready_for_provider_count?: number;
   pending_count?: number;
   queue_pending_count?: number;
   queue_processing_count?: number;
@@ -278,7 +280,7 @@ export default function ChannelEntitlementsPage() {
     const outboxFailed = item?.failed_count ?? 0;
     const cancelledCount = item?.cancelled_count ?? 0;
     const providerFailed = item?.provider_failed_count ?? 0;
-    const simulatedCount = item?.simulated_count ?? 0;
+    const readyForProviderCount = item?.ready_for_provider_count ?? 0;
     const providerAccepted = item?.provider_accepted_count ?? 0;
     const providerDelivered = item?.provider_delivered_count ?? 0;
     const providerQuotaReserved = item?.provider_quota_units_reserved ?? 0;
@@ -306,7 +308,7 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg border border-slate-200 bg-white p-3"><span className="block text-slate-500">יתרת יחידות מכסה</span><strong className="text-base">{planEnabled && remaining != null ? remaining.toLocaleString('he-IL') : '—'}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נוצרו ב-Outbox</span><strong>{createdCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">תוצאה לא ידועה — דורשת בירור</span><strong>{unknownCount}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">מספר הודעות שעברו סימולציה</span><strong>{simulatedCount}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">הודעות שההכנה הפנימית שלהן הושלמה וממתינות לספק</span><strong>{readyForProviderCount}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">התקבלו אצל הספק</span><strong>{providerAccepted}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">אושרו כנמסרות</span><strong>{providerDelivered}</strong></div>
         
@@ -473,7 +475,7 @@ export default function ChannelEntitlementsPage() {
                           <div><h3 className="text-sm font-semibold">SMS</h3>{usageSummary(business, 'sms')}</div>
                           <div><h3 className="text-sm font-semibold">WhatsApp</h3>{usageSummary(business, 'whatsapp')}</div>
                         </div>
-                        <p className="mt-3 text-xs text-slate-500">עברו סימולציה: {usage[business.id].simulated_count ?? 0} · התקבלו אצל הספק: {usage[business.id].provider_accepted_count ?? 0} · אושרו כנמסרות: {usage[business.id].provider_delivered_count ?? 0}</p>
+                        <p className="mt-3 text-xs text-slate-500">מוכנות לספק: {usage[business.id].ready_for_provider_count ?? 0} · התקבלו אצל הספק: {usage[business.id].provider_accepted_count ?? 0} · אושרו כנמסרות: {usage[business.id].provider_delivered_count ?? 0}</p>
                       </>
                     )}
                   </div>

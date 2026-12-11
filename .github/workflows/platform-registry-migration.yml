@@ -28,6 +28,7 @@ on:
       - 'backend/migrations/021_platform_communication_btime_quota_finalization.sql'
       - 'backend/migrations/022_platform_communication_provider_lifecycle.sql'
       - 'backend/migrations/023_platform_communication_completed_queue_cancellation.sql'
+      - 'backend/migrations/024_platform_communication_ready_for_provider.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
