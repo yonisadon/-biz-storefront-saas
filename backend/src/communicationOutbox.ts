@@ -135,11 +135,9 @@ export async function writeCommunicationOutbox(
 export async function reopenFailedCommunication(
   tenantId: string,
   communicationId: string,
-  monthlyQuota: number,
 ): Promise<boolean> {
-  // Keep the existing API contract. The central worker will re-check and
-  // reserve current business/platform capacity after this row is re-queued.
-  if (!Number.isInteger(monthlyQuota) || monthlyQuota < 0) return false;
+  // Re-open only the intent. The central worker re-checks entitlement and
+  // reserves current business/platform capacity before provider dispatch.
   const { withTenant } = await import('./db');
   return withTenant(tenantId, async (db) => {
     const row = (await db.query(
