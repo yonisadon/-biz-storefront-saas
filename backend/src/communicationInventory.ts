@@ -14,7 +14,7 @@ type InventoryDeltas = {
 
 export type InventoryMovementInput = {
   accountId: string;
-  eventType: Exclude<InventoryMovementType, 'reserve' | 'consume' | 'release'>;
+  eventType: InventoryMovementType;
   idempotencyKey: string;
   units: number;
   tenantId?: string | null;
@@ -70,6 +70,12 @@ function movementDeltas(input: InventoryMovementInput): InventoryDeltas {
       return { availableDelta: -units, reservedDelta: 0, consumedDelta: 0, purchasedDelta: 0 };
     case 'purchase_reversal':
       return { availableDelta: -units, reservedDelta: 0, consumedDelta: 0, purchasedDelta: -units };
+    case 'reserve':
+      return { availableDelta: -units, reservedDelta: units, consumedDelta: 0, purchasedDelta: 0 };
+    case 'consume':
+      return { availableDelta: 0, reservedDelta: -units, consumedDelta: units, purchasedDelta: 0 };
+    case 'release':
+      return { availableDelta: units, reservedDelta: -units, consumedDelta: 0, purchasedDelta: 0 };
     case 'consumption_adjustment': {
       const consumedDelta = input.consumedDelta;
       if (!Number.isSafeInteger(consumedDelta) || consumedDelta === 0 || Math.abs(consumedDelta) !== units) {
@@ -200,6 +206,8 @@ export async function reserveProviderInventoryWithClient(
          FROM public.platform_communication_provider_inventory_events e
          JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
         WHERE e.tenant_id = $1 AND e.communication_id = $2 AND e.event_type = 'reserve'
+        ORDER BY e.created_at DESC, e.id DESC
+        LIMIT 1
         FOR UPDATE OF e, a`,
       [input.tenantId, input.communicationId],
     );
@@ -207,11 +215,19 @@ export async function reserveProviderInventoryWithClient(
       account_id: string; idempotency_key: string; units: number; settlement_type: string | null;
     } | undefined;
     if (priorReservation) {
-      if (priorReservation.idempotency_key !== key || Number(priorReservation.units) !== units) {
-        throw new Error('provider_inventory_idempotency_conflict');
+      if (priorReservation.settlement_type === 'consume') {
+        return { reserved: false, reason: 'already_settled' };
       }
-      if (priorReservation.settlement_type) return { reserved: false, reason: 'already_settled' };
-      return { reserved: true, duplicate: true, accountId: priorReservation.account_id, units };
+      if (!priorReservation.settlement_type) {
+        if (priorReservation.idempotency_key !== key || Number(priorReservation.units) !== units) {
+          throw new Error('provider_inventory_idempotency_conflict');
+        }
+        return { reserved: true, duplicate: true, accountId: priorReservation.account_id, units };
+      }
+      // A definitive release allows an explicit later retry with a new key.
+      if (priorReservation.idempotency_key === key) {
+        return { reserved: false, reason: 'already_settled' };
+      }
     }
 
     const route = await client.query(
@@ -297,6 +313,9 @@ export async function recordProviderInventoryMovementWithClient(
 ): Promise<{ applied: boolean }> {
   const units = positiveUnits(input.units);
   const key = validateKey(input.idempotencyKey);
+  if (['reserve', 'consume', 'release'].includes(input.eventType)) {
+    throw new Error('provider_inventory_lifecycle_event_managed_internally');
+  }
   if (!input.reason.trim()) throw new Error('provider_inventory_reason_required');
   return inTransaction(client, async () => {
     const account = await client.query(
