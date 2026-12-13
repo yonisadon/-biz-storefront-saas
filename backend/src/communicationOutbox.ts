@@ -410,7 +410,7 @@ export async function recordCommunicationProviderResponse(input: {
                 accepted_at = CASE WHEN $12 AND $9 THEN COALESCE(accepted_at, $6) ELSE accepted_at END,
                 delivered_at = CASE WHEN $12 AND $10 THEN COALESCE(delivered_at, $6) ELSE delivered_at END,
                 failed_at = CASE WHEN $12 AND $11 THEN COALESCE(failed_at, $6) ELSE failed_at END,
-                provider_units_reserved = CASE WHEN $18 THEN 0 ELSE provider_units_reserved END,
+                provider_units_reserved = CASE WHEN $15 OR $18 THEN 0 ELSE provider_units_reserved END,
                 provider_quota_units_reserved = CASE WHEN $13 OR $16 > 0 THEN 0 ELSE provider_quota_units_reserved END,
                 provider_quota_units_consumed = provider_quota_units_consumed + $16,
                 provider_billed_units = provider_billed_units + $14,
