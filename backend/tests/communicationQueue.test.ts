@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, shouldFinalizeCommunicationDispatchAttempt, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
 
 function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number; provider_quota_units_reserved?: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -180,6 +180,27 @@ test('Worker lease exceeds the bounded Tenant DB cold-start readiness retry wind
   assert.equal(COMMUNICATION_WORKER_LEASE_SECONDS, 120);
   assert.ok(COMMUNICATION_WORKER_LEASE_SECONDS > 45,
     'a 45-second lease leaves too little room for six connection attempts plus transaction processing');
+});
+
+test('provider inventory recovery respects supplier billable evidence before releasing reservations', () => {
+  assert.equal(resolveProviderInventoryReconciliation({
+    providerStatus: 'accepted', providerBilledUnits: 2, outboxFound: true,
+  }), 'consume', 'accepted can already be billable for a supplier such as Vibrate');
+  assert.equal(resolveProviderInventoryReconciliation({
+    providerStatus: 'failed', providerBilledUnits: 1, outboxFound: true,
+  }), 'consume', 'a later failure must not release inventory already billed');
+  assert.equal(resolveProviderInventoryReconciliation({
+    providerStatus: 'failed', providerBilledUnits: 0, outboxFound: true,
+  }), 'release', 'a definitive failure can release only with explicit zero-billing evidence');
+  assert.equal(resolveProviderInventoryReconciliation({
+    providerStatus: 'rejected', providerBilledUnits: null, outboxFound: false,
+  }), 'retain', 'missing Tenant evidence is ambiguous and must not release inventory');
+  assert.equal(resolveProviderInventoryReconciliation({
+    providerStatus: 'accepted', providerBilledUnits: 0, outboxFound: true,
+  }), 'retain', 'accepted without billing evidence is not yet a settlement');
+  assert.equal(resolveProviderInventoryReconciliation({
+    providerStatus: 'delivered', providerBilledUnits: 0, outboxFound: false,
+  }), 'consume', 'sent/delivered is sufficient consumption evidence even if Outbox was retained elsewhere');
 });
 
 test('communication retries only transient infrastructure errors with capped exponential backoff', () => {
