@@ -385,7 +385,9 @@ export async function recordProviderInventoryMovementWithClient(
     throw new Error('provider_inventory_lifecycle_event_managed_internally');
   }
   if (!input.reason.trim()) throw new Error('provider_inventory_reason_required');
-  if (!input.actorPlatformAccountId?.trim()) throw new Error('provider_inventory_actor_required');
+  if (!input.actorPlatformAccountId?.trim() && !String(input.metadata?.actor_email ?? '').trim()) {
+    throw new Error('provider_inventory_actor_required');
+  }
   if (input.currency && !/^[A-Z]{3}$/.test(input.currency)) throw new Error('provider_inventory_currency_invalid');
   if (input.amountMinor != null && (!Number.isSafeInteger(input.amountMinor) || input.amountMinor < 0)) throw new Error('provider_inventory_amount_invalid');
   if (input.vatAmountMinor != null && (!Number.isSafeInteger(input.vatAmountMinor) || input.vatAmountMinor < 0)) throw new Error('provider_inventory_vat_invalid');
