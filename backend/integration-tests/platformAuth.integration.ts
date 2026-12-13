@@ -829,6 +829,123 @@ test('platform account lifecycle and independent marketing consents', async () =
           'provider rejection must not mark the internal dispatch job failed');
         assert.equal(centralRejected.rows[0].provider_status, 'rejected');
 
+        // Capacity shortage keeps the eligible intent in the central queue.
+        // When inventory is later added, the same message is retried and prepared.
+        const emptyInventoryAccount = await pool.query(
+          `INSERT INTO public.platform_communication_provider_accounts
+             (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
+           VALUES ($1, 'sms', 'Integration Test Empty SMS account', $2, true, 'btime_sms_segments')
+           RETURNING id`,
+          [inventoryProviderCode, 'empty-' + randomUUID()],
+        );
+        const emptyInventoryAccountId = emptyInventoryAccount.rows[0].id as string;
+        await pool.query(
+          `INSERT INTO public.platform_communication_provider_channel_routes (channel, account_id, enabled)
+           VALUES ('sms', $1, true)
+           ON CONFLICT (channel) DO UPDATE SET account_id = EXCLUDED.account_id, enabled = true`,
+          [emptyInventoryAccountId],
+        );
+        const capacityWaitEventKey = 'integration-capacity-wait-' + randomUUID();
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          const savedCapacityWait = await writeAuthorizedCommunicationBestEffort(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            {
+              channel: 'sms',
+              appointmentId: noPhoneAppointment.rows[0].id,
+              eventType: 'appointment_confirmation',
+              idempotencyKey: capacityWaitEventKey,
+              language: 'he',
+              recipientPhone: '+972501234567',
+              messageText: 'בדיקת המתנה למלאי',
+              smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+            },
+          );
+          assert.equal(savedCapacityWait, true);
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        assert.equal(await relayTenantCommunicationOutbox(provisionedTenantId), 1);
+        const capacityWaitWorker = await runCommunicationWorker();
+        assert.equal(capacityWaitWorker.readyForProvider, 0);
+        const capacityWaitOutbox = await tenantDb.query(
+          `SELECT id, status, provider_quota_units_reserved, provider_units_reserved
+             FROM public.communication_outbox WHERE idempotency_key = $1`,
+          [capacityWaitEventKey],
+        );
+        assert.equal(capacityWaitOutbox.rows[0].status, 'waiting_for_capacity');
+        assert.equal(Number(capacityWaitOutbox.rows[0].provider_quota_units_reserved), 0);
+        assert.equal(Number(capacityWaitOutbox.rows[0].provider_units_reserved), 0);
+        const capacityWaitQueue = await pool.query(
+          `SELECT status, attempt_count, capacity_attempt_count
+             FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1 AND communication_id = $2`,
+          [provisionedTenantId, capacityWaitOutbox.rows[0].id],
+        );
+        assert.equal(capacityWaitQueue.rows[0].status, 'waiting_for_capacity');
+        assert.equal(Number(capacityWaitQueue.rows[0].capacity_attempt_count), 1);
+
+        await pool.query(
+          `INSERT INTO public.platform_communication_provider_inventory_events
+             (account_id, event_type, idempotency_key, units, available_delta, purchased_delta, reason)
+           VALUES ($1, 'opening_balance', $2, 10, 10, 10, 'Capacity became available during integration test')`,
+          [emptyInventoryAccountId, 'capacity-opening-' + randomUUID()],
+        );
+        await pool.query(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET available_at = now()
+            WHERE tenant_id = $1 AND communication_id = $2 AND status = 'waiting_for_capacity'`,
+          [provisionedTenantId, capacityWaitOutbox.rows[0].id],
+        );
+        const capacityReadyWorker = await runCommunicationWorker();
+        assert.equal(capacityReadyWorker.readyForProvider, 1);
+        const capacityReadyOutbox = await tenantDb.query(
+          `SELECT status, provider_quota_units_reserved, provider_units_reserved
+             FROM public.communication_outbox WHERE id = $1`,
+          [capacityWaitOutbox.rows[0].id],
+        );
+        assert.equal(capacityReadyOutbox.rows[0].status, 'ready_for_provider');
+        assert.equal(Number(capacityReadyOutbox.rows[0].provider_quota_units_reserved), 1);
+        assert.equal(Number(capacityReadyOutbox.rows[0].provider_units_reserved), 1);
+        const capacityReadyQueue = await pool.query(
+          `SELECT status, attempt_count, capacity_attempt_count, provider_inventory_reserved_units
+             FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1 AND communication_id = $2`,
+          [provisionedTenantId, capacityWaitOutbox.rows[0].id],
+        );
+        assert.equal(capacityReadyQueue.rows[0].status, 'completed');
+        assert.equal(Number(capacityReadyQueue.rows[0].attempt_count), Number(capacityWaitQueue.rows[0].attempt_count),
+          'capacity retry must not consume a technical retry attempt');
+        assert.equal(Number(capacityReadyQueue.rows[0].capacity_attempt_count), 1);
+        assert.equal(Number(capacityReadyQueue.rows[0].provider_inventory_reserved_units), 1);
+        const capacitySent = await recordCommunicationProviderResponse({
+          tenantId: provisionedTenantId,
+          communicationId: capacityWaitOutbox.rows[0].id,
+          providerName: 'integration-fake-provider',
+          providerStatus: 'sent',
+          responseAt: new Date(),
+          source: 'api_response',
+          eventId: 'integration-capacity-sent-' + randomUUID(),
+        });
+        assert.equal(capacitySent, true);
+        const emptyAccountAfterSend = await pool.query(
+          `SELECT available_units, reserved_units, consumed_units
+             FROM public.platform_communication_provider_accounts WHERE id = $1`,
+          [emptyInventoryAccountId],
+        );
+        assert.equal(Number(emptyAccountAfterSend.rows[0].available_units), 9);
+        assert.equal(Number(emptyAccountAfterSend.rows[0].reserved_units), 0);
+        assert.equal(Number(emptyAccountAfterSend.rows[0].consumed_units), 1);
+        await pool.query(
+          `UPDATE public.platform_communication_provider_channel_routes
+              SET account_id = $1, enabled = true WHERE channel = 'sms'`,
+          [inventoryAccountId],
+        );
+
         // If a seller disables the event after enqueue but before processing,
         // the worker blocks it before reserving either quota.
         const blockedEventKey = 'integration-blocked-' + randomUUID();
