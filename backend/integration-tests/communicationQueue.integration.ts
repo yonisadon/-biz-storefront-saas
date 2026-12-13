@@ -283,18 +283,26 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     const agedCompleted = randomUUID();
     const agedBlocked = randomUUID();
     const unresolvedProviderOutcome = randomUUID();
+    const unsettledInventoryReservation = randomUUID();
     const periodStart = await pool.query(
       "SELECT date_trunc('month', now() AT TIME ZONE 'UTC')::date AS value",
     );
     const period = periodStart.rows[0].value;
     await pool.query(
       `INSERT INTO public.platform_communication_dispatch_queue
-         (tenant_id, communication_id, channel, event_type, status, last_error_code, updated_at)
+         (tenant_id, communication_id, channel, event_type, status, last_error_code,
+          provider_status, provider_account_id, provider_inventory_reserved_units,
+          provider_inventory_reservation_key, updated_at)
        VALUES
-         ($1, $2, 'sms', 'appointment_confirmation', 'completed', NULL, now() - interval '8 days'),
-         ($1, $3, 'sms', 'appointment_confirmation', 'blocked', 'channel_blocked', now() - interval '25 hours'),
-         ($1, $4, 'sms', 'appointment_confirmation', 'failed', 'provider_outcome_unknown', now() - interval '30 days')`,
-      [tenantA, agedCompleted, agedBlocked, unresolvedProviderOutcome],
+         ($1, $2, 'sms', 'appointment_confirmation', 'completed', NULL,
+          NULL, NULL, 0, NULL, now() - interval '8 days'),
+         ($1, $3, 'sms', 'appointment_confirmation', 'blocked', 'channel_blocked',
+          NULL, NULL, 0, NULL, now() - interval '25 hours'),
+         ($1, $4, 'sms', 'appointment_confirmation', 'failed', 'provider_outcome_unknown',
+          'unknown', NULL, 0, NULL, now() - interval '30 days'),
+         ($1, $5, 'sms', 'appointment_confirmation', 'completed', NULL,
+          'failed', $6, 1, 'retention-unsettled-' || $5::text, now() - interval '8 days')`,
+      [tenantA, agedCompleted, agedBlocked, unresolvedProviderOutcome, unsettledInventoryReservation, inventoryAccountId],
     );
     await pool.query(
       `INSERT INTO public.platform_communication_monthly_summaries
@@ -330,6 +338,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
                   AND (status <> 'failed' OR last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
             )
           )
+          AND provider_inventory_reserved_units = 0
         RETURNING communication_id`,
       [tenantA],
     );
@@ -337,6 +346,8 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     assert.ok(expiredIds.has(agedCompleted), 'terminal queue rows are removed after seven days');
     assert.ok(expiredIds.has(agedBlocked), 'blocked queue rows are removed after 24 hours');
     assert.ok(!expiredIds.has(unresolvedProviderOutcome), 'unknown provider outcomes are retained until resolved');
+    assert.ok(!expiredIds.has(unsettledInventoryReservation),
+      'provider queue rows with an unsettled inventory reservation are retained even after the terminal retention window');
 
     const oldLedgerRows = await pool.query(
       `DELETE FROM public.platform_communication_summary_events
