@@ -113,7 +113,7 @@ test('Outbox encrypts SMS data and records eligible intent without reserving quo
   assert.equal(calls[2].values[7], 'UCS-2');
   assert.equal(calls[2].values[8], 1);
   assert.equal(calls[2].values[10], smsInput().idempotencyKey);
-  assert.equal(calls[3].values[11], 1);
+  assert.equal(calls[2].values[11], 1);
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false,
     'quota is reserved later by the central worker');
   assert.equal(calls.some((call) => /simulation_units|delivery_mode/.test(call.sql)), false);
@@ -174,7 +174,7 @@ test('quota exhaustion does not prevent eligible intent from entering Outbox', a
   assert.equal(calls.some((call) => /simulation_units|delivery_mode/.test(call.sql)), false);
 });
 
-test('invalid phone is blocked, while multi-segment SMS is allowed only within quota', async () => {
+test('invalid phone is blocked, while multi-segment SMS intent is retained for central quota checks', async () => {
   const invalid = fakeDb();
   const invalidSaved = await writeCommunicationOutbox(invalid.db, 'tenant-a', smsInput({ recipientPhone: 'not-a-phone' }), 10);
   assert.equal(invalidSaved, false);
@@ -185,17 +185,17 @@ test('invalid phone is blocked, while multi-segment SMS is allowed only within q
     smsLength: { encoding: 'UCS-2', units: 2, singleUnitLimit: 70, fitsSingleUnit: false },
   }), 10);
   assert.equal(multiSegmentSaved, true, 'valid multi-segment messages must not be silently dropped');
-  assert.equal(multiSegment.calls[3].values[8], 2);
-  assert.equal(multiSegment.calls[3].values[11], 2);
-  assert.deepEqual(multiSegment.calls[4].values, ['sms', 2, 10]);
-  assert.equal(multiSegment.calls[5].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
+  assert.equal(multiSegment.calls.length, 3);
+  assert.equal(multiSegment.calls[2].values[8], 2);
+  assert.equal(multiSegment.calls[2].values[11], 2);
+  assert.equal(multiSegment.calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 
   const insufficient = fakeDb();
   const insufficientSaved = await writeCommunicationOutbox(insufficient.db, 'tenant-a', smsInput({
     smsLength: { encoding: 'UCS-2', units: 2, singleUnitLimit: 70, fitsSingleUnit: false },
   }), 1);
-  assert.equal(insufficientSaved, false);
-  assert.equal(insufficient.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
+  assert.equal(insufficientSaved, true, 'central worker decides whether current quota can be reserved');
+  assert.equal(insufficient.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), true);
 });
 
 test('zero BTime quota still records eligible intent for central capacity retry', async () => {
@@ -232,7 +232,7 @@ test('appointment supersession cancels unsent messages, including provider-ready
   const ids = await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a');
   assert.deepEqual(ids, ['message-old-1', 'message-old-2']);
   assert.equal(calls[0].sql, 'SAVEPOINT btime_supersede_appointment_messages');
-  assert.match(calls[1].sql, /status IN \('pending_dispatch', 'queued', 'processing', 'ready_for_provider'\)/);
+  assert.match(calls[1].sql, /status IN \('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity', 'ready_for_provider'\)/);
   assert.match(calls[1].sql, /provider_status IS NULL/);
   assert.match(calls[1].sql, /FOR UPDATE/);
   assert.match(calls[1].sql, /SET status = 'cancelled'/);
