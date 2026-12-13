@@ -787,7 +787,7 @@ export type PlatformCommunicationSummaryEventType =
   | 'created' | 'provider_accepted' | 'delivered'
   | 'failed' | 'provider_failed' | 'provider_unknown' | 'provider_unknown_resolved' | 'blocked' | 'cancelled' | 'retry'
   | 'quota_reserved' | 'quota_consumed' | 'quota_released'
-  | 'provider_reserved' | 'provider_released' | 'provider_billed'
+  | 'provider_reserved' | 'provider_released' | 'provider_consumed' | 'provider_billed'
   | 'queue_pending' | 'queue_processing' | 'queue_completed'
   | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_cancelled_pending' | 'queue_cancelled_completed' | 'queue_cancelled_failed' | 'queue_cancelled_blocked' | 'queue_requeued' | 'queue_retry_pending'
 
@@ -865,6 +865,7 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
       quota_released: { counter: 'provider_quota_units_reserved', direction: -1 },
       provider_reserved: { counter: 'provider_units_reserved' },
       provider_released: { counter: 'provider_units_reserved', direction: -1 },
+      provider_consumed: { counter: 'provider_units_consumed' },
       provider_billed: { counter: 'provider_units_billed' },
       queue_pending: { counter: 'queue_pending_count' },
       queue_processing: { counter: 'queue_processing_count', secondaryCounter: 'queue_pending_count', secondaryDirection: -1 },
@@ -1005,7 +1006,7 @@ async function settleCommunicationAdminInventory(
     eventKey: 'communication:' + job.communication_id + ':provider-inventory:' + (job.provider_inventory_reservation_key ?? 'legacy') + ':' + outcome,
     periodStart,
     channel: job.channel,
-    eventType: outcome === 'consume' ? 'provider_billed' : 'provider_released',
+    eventType: outcome === 'consume' ? 'provider_consumed' : 'provider_released',
     units,
     errorCode: outcome === 'release' ? reason : null,
   });
