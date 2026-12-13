@@ -1099,7 +1099,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
                     p.provider_units_reserved
        ), released AS (
          SELECT channel,
-                date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
+                quota_period_start AS period_start,
                 COALESCE(sum(provider_quota_units_reserved) FILTER (
                   WHERE queue_status IN ('failed', 'blocked', 'cancelled')
                 ), 0)::int AS provider_quota_units,
@@ -1668,7 +1668,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
       const result = await db.query(
         `SELECT id, channel, quota_units,
                 provider_quota_units_reserved_total, provider_units_reserved_total, updated_at,
-                date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start
+                COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS period_start
            FROM public.communication_outbox
           WHERE id = ANY($1::uuid[]) AND status = 'cancelled'`,
         [communicationIds],
@@ -2111,6 +2111,7 @@ async function prepareCommunicationDispatch(
       periodStart, channel: job.channel, eventType: 'provider_reserved', units: inventory.units,
     });
 
+    const quotaPeriodStart = new Date().toISOString().slice(0, 7) + '-01';
     const quotaReservation = await db.query(
       `INSERT INTO public.communication_quota_counters
          (tenant_id, channel, period_start, provider_quota_units_reserved)
@@ -2141,15 +2142,16 @@ async function prepareCommunicationDispatch(
       `UPDATE public.communication_outbox
           SET status = 'ready_for_provider', provider_quota_units_reserved = $2,
               provider_quota_units_reserved_total = provider_quota_units_reserved_total + $2,
+              provider_quota_period_start = $4::date,
               provider_units_reserved = $3,
               provider_units_reserved_total = provider_units_reserved_total + $3,
               last_error_code = NULL, updated_at = now()
         WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity')`,
-      [job.communication_id, quotaUnits, inventory.units],
+      [job.communication_id, quotaUnits, inventory.units, quotaPeriodStart],
     );
     await recordPlatformCommunicationSummaryEvent({
       tenantId: job.tenant_id, eventKey: 'communication:' + message.id + ':quota-reserved',
-      periodStart, channel: job.channel, eventType: 'quota_reserved', units: quotaUnits,
+      periodStart: quotaPeriodStart, channel: job.channel, eventType: 'quota_reserved', units: quotaUnits,
     });
     return 'completed';
   });
@@ -2213,7 +2215,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
                     updated_at = now()
               WHERE tenant_id = app.current_tenant_id()
                 AND channel = $1
-                AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
+                AND period_start = $2::date`,
             [row.channel, row.provider_quota_period_start, providerQuotaUnits, providerUnits],
           );
         }
