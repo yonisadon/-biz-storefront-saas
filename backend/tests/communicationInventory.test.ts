@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculateProviderInventoryDeltas, type InventoryMovementInput } from '../src/communicationInventory';
+import { calculateProviderInventoryDeltas, calculateProviderInventoryUnits, type InventoryMovementInput } from '../src/communicationInventory';
 
 function movement(overrides: Partial<InventoryMovementInput> = {}): InventoryMovementInput {
   return {
@@ -67,4 +67,22 @@ test('consumption correction rejects zero or mismatched signed deltas', () => {
 test('inventory movements reject non-positive or non-integer units', () => {
   assert.throws(() => calculateProviderInventoryDeltas(movement({ units: 0 })), /provider_inventory_units_invalid/);
   assert.throws(() => calculateProviderInventoryDeltas(movement({ units: 1.5 })), /provider_inventory_units_invalid/);
+});
+
+test('admin inventory uses the selected provider unit policy, not BTime quota units blindly', () => {
+  assert.equal(calculateProviderInventoryUnits('btime_sms_segments', 'sms', 3, 500), 3);
+  assert.equal(calculateProviderInventoryUnits('vibrate_256_chars', 'sms', 3, 257), 2);
+  assert.equal(calculateProviderInventoryUnits('vibrate_256_chars', 'sms', 1, 256), 1);
+  assert.equal(calculateProviderInventoryUnits('single_message', 'whatsapp', 1, 900), 1);
+});
+
+test('provider unit policies reject incompatible channels and invalid message lengths', () => {
+  assert.throws(
+    () => calculateProviderInventoryUnits('vibrate_256_chars', 'whatsapp', 1, 20),
+    /provider_inventory_policy_channel_mismatch/,
+  );
+  assert.throws(
+    () => calculateProviderInventoryUnits('vibrate_256_chars', 'sms', 1, 0),
+    /provider_inventory_message_length_invalid/,
+  );
 });
