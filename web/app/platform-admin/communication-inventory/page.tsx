@@ -1,0 +1,427 @@
+'use client';
+
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+
+type Channel = 'sms' | 'whatsapp';
+type UnitPolicy = 'btime_sms_segments' | 'vibrate_256_chars' | 'single_message';
+type Provider = {
+  provider_code: string;
+  display_name: string;
+  adapter_key: string;
+  supported_channels: Channel[];
+  enabled: boolean;
+};
+type Account = {
+  id: string;
+  provider_code: string;
+  provider_name: string;
+  adapter_key: string;
+  channel: Channel;
+  account_label: string;
+  external_account_ref: string;
+  credential_reference: string | null;
+  sender_identity: string | null;
+  enabled: boolean;
+  currency: string;
+  inventory_unit_policy: UnitPolicy;
+  available_units: number;
+  reserved_units: number;
+  consumed_units: number;
+  purchased_units: number;
+  low_inventory_threshold: number;
+  route_selected: boolean;
+  route_enabled: boolean;
+};
+type InventoryEvent = {
+  id: string;
+  provider_code: string;
+  account_label: string;
+  tenant_id: string | null;
+  business_name: string | null;
+  communication_id: string | null;
+  event_type: string;
+  units: number;
+  available_delta: number;
+  reserved_delta: number;
+  consumed_delta: number;
+  purchased_delta: number;
+  external_reference: string | null;
+  invoice_reference: string | null;
+  amount_minor: number | null;
+  vat_amount_minor: number | null;
+  currency: string;
+  reason: string;
+  actor_platform_account_id: string | null;
+  created_at: string;
+};
+type InventoryData = { providers: Provider[]; accounts: Account[]; recent_events: InventoryEvent[] };
+
+const channelLabel: Record<Channel, string> = { sms: 'SMS', whatsapp: 'WhatsApp' };
+const policyLabel: Record<UnitPolicy, string> = {
+  btime_sms_segments: 'יחידות BTime (מקטעי SMS)',
+  vibrate_256_chars: 'Vibrate – עד 256 תווים',
+  single_message: 'הודעה אחת = יחידה אחת',
+};
+const movementLabel: Record<string, string> = {
+  purchase: 'רכישה', opening_balance: 'יתרת פתיחה', credit: 'זיכוי', refund: 'החזר',
+  debit: 'חיוב ידני', purchase_reversal: 'ביטול רכישה', consumption_adjustment: 'התאמת צריכה',
+};
+
+export default function CommunicationInventoryPage() {
+  const [data, setData] = useState<InventoryData>({ providers: [], accounts: [], recent_events: [] });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [movementSaving, setMovementSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [accountForm, setAccountForm] = useState({
+    provider_code: 'btime_internal',
+    channel: 'sms' as Channel,
+    account_label: '',
+    external_account_ref: 'main',
+    credential_reference: '',
+    sender_identity: '',
+    currency: 'ILS',
+    inventory_unit_policy: 'btime_sms_segments' as UnitPolicy,
+    low_inventory_threshold: '0',
+    enabled: true,
+  });
+  const [movementForm, setMovementForm] = useState({
+    account_id: '',
+    event_type: 'purchase' as 'purchase' | 'opening_balance' | 'credit' | 'refund' | 'debit',
+    units: '100',
+    amount_minor: '',
+    vat_amount_minor: '',
+    external_reference: '',
+    invoice_reference: '',
+    reason: '',
+  });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/admin/communication-inventory', {
+        cache: 'no-store', credentials: 'same-origin',
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.message ?? 'טעינת מלאי התקשורת נכשלה.');
+      const next = result as InventoryData;
+      setData(next);
+      setMovementForm((current) => ({
+        ...current,
+        account_id: current.account_id || next.accounts[0]?.id || '',
+      }));
+      if (next.providers.length && !next.providers.some((provider) => provider.provider_code === accountForm.provider_code)) {
+        setAccountForm((current) => ({ ...current, provider_code: next.providers[0].provider_code }));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'טעינת מלאי התקשורת נכשלה.');
+    } finally {
+      setLoading(false);
+    }
+  }, [accountForm.provider_code]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const selectedProvider = data.providers.find((provider) => provider.provider_code === accountForm.provider_code);
+  const availableChannels = selectedProvider?.supported_channels ?? ['sms'];
+  const selectedAccount = data.accounts.find((account) => account.id === movementForm.account_id);
+
+  function changeProvider(providerCode: string) {
+    const provider = data.providers.find((item) => item.provider_code === providerCode);
+    const channel = provider?.supported_channels[0] ?? 'sms';
+    const policy: UnitPolicy = providerCode === 'vibrate' && channel === 'sms'
+      ? 'vibrate_256_chars'
+      : channel === 'whatsapp' ? 'single_message' : 'btime_sms_segments';
+    setAccountForm((current) => ({ ...current, provider_code: providerCode, channel, inventory_unit_policy: policy }));
+  }
+
+  async function createAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/communication-inventory/accounts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          ...accountForm,
+          credential_reference: accountForm.credential_reference.trim() || null,
+          sender_identity: accountForm.sender_identity.trim() || null,
+          low_inventory_threshold: Number(accountForm.low_inventory_threshold),
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.message ?? 'יצירת חשבון הספק נכשלה.');
+      setMessage('חשבון המלאי נוצר. עכשיו אפשר להוסיף יתרת פתיחה ולבחור אותו כנתיב לערוץ.');
+      setMovementForm((current) => ({ ...current, account_id: result.id }));
+      setAccountForm((current) => ({ ...current, account_label: '', external_account_ref: 'main', credential_reference: '', sender_identity: '' }));
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'יצירת חשבון הספק נכשלה.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function setRoute(account: Account) {
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/communication-inventory/routes/' + account.channel, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ account_id: account.id, enabled: true }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.message ?? 'הגדרת נתיב הספק נכשלה.');
+      setMessage('נתיב ' + channelLabel[account.channel] + ' עודכן. הודעות חדשות יישמרו עם החשבון הזה; הודעות שכבר שוריינו לא ינותבו מחדש.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'הגדרת נתיב הספק נכשלה.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveMovement(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const units = Number(movementForm.units);
+    const amount = movementForm.amount_minor.trim() === '' ? null : Number(movementForm.amount_minor);
+    const vat = movementForm.vat_amount_minor.trim() === '' ? null : Number(movementForm.vat_amount_minor);
+    if (!movementForm.account_id || !Number.isSafeInteger(units) || units < 1 ||
+        (amount !== null && (!Number.isSafeInteger(amount) || amount < 0)) ||
+        (vat !== null && (!Number.isSafeInteger(vat) || vat < 0)) || movementForm.reason.trim().length < 3) {
+      setError('יש לבחור חשבון, להזין יחידות חיוביות וסיבה. סכום ומע״מ, אם הוזנו, חייבים להיות מספרים שלמים באגורות.');
+      return;
+    }
+    setMovementSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/communication-inventory/accounts/' + movementForm.account_id + '/movements', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          event_type: movementForm.event_type,
+          idempotency_key: 'admin-inventory:' + movementForm.account_id + ':' + crypto.randomUUID(),
+          units,
+          amount_minor: amount,
+          vat_amount_minor: vat,
+          external_reference: movementForm.external_reference.trim() || null,
+          invoice_reference: movementForm.invoice_reference.trim() || null,
+          currency: selectedAccount?.currency ?? 'ILS',
+          reason: movementForm.reason.trim(),
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.message ?? 'רישום תנועת המלאי נכשל.');
+      setMessage(result?.applied ? 'תנועת המלאי נשמרה ועודכנה ביתרה.' : 'התנועה כבר נרשמה בעבר; לא בוצע חיוב כפול.');
+      setMovementForm((current) => ({ ...current, amount_minor: '', vat_amount_minor: '', external_reference: '', invoice_reference: '', reason: '' }));
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'רישום תנועת המלאי נכשל.');
+    } finally {
+      setMovementSaving(false);
+    }
+  }
+
+  return (
+    <main dir="rtl" className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6">
+      <div className="mx-auto max-w-6xl">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-blue-700">ניהול פלטפורמה</p>
+            <h1 className="mt-1 text-2xl font-bold">ניהול מלאי תקשורת</h1>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
+              ניהול מרכזי של מלאי SMS ו־WhatsApp, חשבונות ספק, נתיבי שליחה ורישום רכישות והתאמות. המלאי אינו שייך לעסק ואינו נמחק כאשר עסק נמחק.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/platform-admin/channels" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">מכסות והרשאות ערוצים</Link>
+            <Link href="/platform-admin" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">חזרה לניהול הפלטפורמה</Link>
+          </div>
+        </div>
+
+        {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        {message && <p role="status" className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
+
+        <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-bold">חשבונות מלאי ונתיבי ערוצים</h2>
+              <p className="mt-1 text-xs leading-5 text-slate-600">לכל ספק וחשבון משנה יש יתרה עצמאית. שינוי נתיב משפיע רק על הודעות חדשות.</p>
+            </div>
+            <button type="button" onClick={() => void load()} disabled={loading} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">רענון נתונים</button>
+          </div>
+          {loading ? <p className="text-sm text-slate-500">טוען נתוני מלאי…</p> : data.accounts.length === 0 ? (
+            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">עדיין לא הוגדרו חשבונות מלאי. אפשר להתחיל מחשבון מלאי פנימי של BTime ולחבר ספק חיצוני בהמשך.</p>
+          ) : (
+            <div className="grid gap-3 lg:grid-cols-2">
+              {data.accounts.map((account) => (
+                <article key={account.id} className="rounded-xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="font-semibold">{account.account_label}</h3>
+                      <p className="mt-1 text-xs text-slate-500">{account.provider_name} · {channelLabel[account.channel]} · {account.external_account_ref}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      <span className={'rounded-full px-2 py-1 text-[11px] ' + (account.enabled && data.providers.find((p) => p.provider_code === account.provider_code)?.enabled ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600')}>
+                        {account.enabled && data.providers.find((p) => p.provider_code === account.provider_code)?.enabled ? 'פעיל' : 'מושבת'}
+                      </span>
+                      {account.route_enabled && <span className="rounded-full bg-blue-50 px-2 py-1 text-[11px] text-blue-800">נתיב פעיל</span>}
+                    </div>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                    <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">זמין</span><strong className="text-base tabular-nums">{Number(account.available_units).toLocaleString('he-IL')}</strong></div>
+                    <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">שמורים</span><strong className="text-base tabular-nums">{Number(account.reserved_units).toLocaleString('he-IL')}</strong></div>
+                    <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נצרכו</span><strong className="text-base tabular-nums">{Number(account.consumed_units).toLocaleString('he-IL')}</strong></div>
+                    <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נרכשו</span><strong className="text-base tabular-nums">{Number(account.purchased_units).toLocaleString('he-IL')}</strong></div>
+                  </div>
+                  <div className="mt-3 space-y-1 text-xs text-slate-600">
+                    <p>מדיניות יחידות: {policyLabel[account.inventory_unit_policy]}</p>
+                    <p>סף התראה: {Number(account.low_inventory_threshold).toLocaleString('he-IL')} · מטבע: {account.currency}</p>
+                    {account.credential_reference && <p>הפניה לסוד: {account.credential_reference}</p>}
+                    {account.sender_identity && <p>זהות שולח: {account.sender_identity}</p>}
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => setMovementForm((current) => ({ ...current, account_id: account.id }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">רישום תנועה לחשבון</button>
+                    {!account.route_enabled && account.enabled && data.providers.find((p) => p.provider_code === account.provider_code)?.enabled && (
+                      <button type="button" onClick={() => void setRoute(account)} disabled={saving} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">הגדר כנתיב {channelLabel[account.channel]}</button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <div className="mb-6 grid gap-6 lg:grid-cols-2">
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+            <h2 className="font-bold">הוספת חשבון ספק / חשבון משנה</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-600">שומרים הפניה לשם הסוד בלבד. אין להזין כאן מפתח API או סיסמה.</p>
+            <form onSubmit={createAccount} className="mt-4 space-y-3">
+              <label className="block text-xs font-medium text-slate-700">ספק
+                <select value={accountForm.provider_code} onChange={(event) => changeProvider(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                  {data.providers.map((provider) => <option key={provider.provider_code} value={provider.provider_code}>{provider.display_name} {provider.enabled ? '' : '(מושבת)'}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-slate-700">ערוץ
+                <select value={accountForm.channel} onChange={(event) => setAccountForm((current) => ({ ...current, channel: event.target.value as Channel }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                  {availableChannels.map((channel) => <option key={channel} value={channel}>{channelLabel[channel]}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-slate-700">שם החשבון
+                <input required maxLength={120} value={accountForm.account_label} onChange={(event) => setAccountForm((current) => ({ ...current, account_label: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" placeholder="לדוגמה: חשבון ראשי" />
+              </label>
+              <label className="block text-xs font-medium text-slate-700">מזהה חשבון אצל הספק
+                <input required maxLength={255} value={accountForm.external_account_ref} onChange={(event) => setAccountForm((current) => ({ ...current, external_account_ref: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+              </label>
+              <label className="block text-xs font-medium text-slate-700">הפניה לשם הסוד (אופציונלי)
+                <input maxLength={128} value={accountForm.credential_reference} onChange={(event) => setAccountForm((current) => ({ ...current, credential_reference: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" placeholder="למשל: VIBRATE_MAIN_TOKEN" />
+              </label>
+              <label className="block text-xs font-medium text-slate-700">זהות שולח (אופציונלי)
+                <input maxLength={120} value={accountForm.sender_identity} onChange={(event) => setAccountForm((current) => ({ ...current, sender_identity: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+              </label>
+              <label className="block text-xs font-medium text-slate-700">מדיניות חישוב יחידות
+                <select value={accountForm.inventory_unit_policy} onChange={(event) => setAccountForm((current) => ({ ...current, inventory_unit_policy: event.target.value as UnitPolicy }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                  <option value="btime_sms_segments">{policyLabel.btime_sms_segments}</option>
+                  <option value="vibrate_256_chars">{policyLabel.vibrate_256_chars}</option>
+                  <option value="single_message">{policyLabel.single_message}</option>
+                </select>
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-medium text-slate-700">מטבע
+                  <input required maxLength={3} value={accountForm.currency} onChange={(event) => setAccountForm((current) => ({ ...current, currency: event.target.value.toUpperCase() }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                </label>
+                <label className="block text-xs font-medium text-slate-700">סף התראת מלאי
+                  <input type="number" min="0" max="1000000000" step="1" value={accountForm.low_inventory_threshold} onChange={(event) => setAccountForm((current) => ({ ...current, low_inventory_threshold: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                </label>
+              </div>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={accountForm.enabled} onChange={(event) => setAccountForm((current) => ({ ...current, enabled: event.target.checked }))} />חשבון פעיל</label>
+              <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'שומר…' : 'יצירת חשבון מלאי'}</button>
+            </form>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+            <h2 className="font-bold">רישום רכישה או התאמת מלאי</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-600">כל פעולה מוסיפה תנועה חדשה ליומן. אין עריכה או מחיקה של היסטוריית מלאי.</p>
+            <form onSubmit={saveMovement} className="mt-4 space-y-3">
+              <label className="block text-xs font-medium text-slate-700">חשבון
+                <select required value={movementForm.account_id} onChange={(event) => setMovementForm((current) => ({ ...current, account_id: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                  <option value="">בחר חשבון</option>
+                  {data.accounts.map((account) => <option key={account.id} value={account.id}>{account.account_label} · {account.provider_name} · {channelLabel[account.channel]}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-slate-700">סוג תנועה
+                <select value={movementForm.event_type} onChange={(event) => setMovementForm((current) => ({ ...current, event_type: event.target.value as typeof current.event_type }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                  {Object.entries(movementLabel).filter(([key]) => key !== 'consumption_adjustment').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-slate-700">יחידות
+                <input required type="number" min="1" max="1000000000" step="1" value={movementForm.units} onChange={(event) => setMovementForm((current) => ({ ...current, units: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-medium text-slate-700">סכום (אגורות)
+                  <input type="number" min="0" step="1" value={movementForm.amount_minor} onChange={(event) => setMovementForm((current) => ({ ...current, amount_minor: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                </label>
+                <label className="block text-xs font-medium text-slate-700">מע״מ (אגורות)
+                  <input type="number" min="0" step="1" value={movementForm.vat_amount_minor} onChange={(event) => setMovementForm((current) => ({ ...current, vat_amount_minor: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                </label>
+              </div>
+              <label className="block text-xs font-medium text-slate-700">אסמכתת רכישה / ספק
+                <input maxLength={255} value={movementForm.external_reference} onChange={(event) => setMovementForm((current) => ({ ...current, external_reference: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+              </label>
+              <label className="block text-xs font-medium text-slate-700">מספר חשבונית
+                <input maxLength={255} value={movementForm.invoice_reference} onChange={(event) => setMovementForm((current) => ({ ...current, invoice_reference: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+              </label>
+              <label className="block text-xs font-medium text-slate-700">סיבה / הערה (חובה)
+                <textarea required minLength={3} maxLength={500} rows={3} value={movementForm.reason} onChange={(event) => setMovementForm((current) => ({ ...current, reason: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <button type="submit" disabled={movementSaving || !data.accounts.length} className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{movementSaving ? 'שומר…' : 'רישום תנועת מלאי'}</button>
+            </form>
+          </section>
+        </div>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <h2 className="font-bold">יומן תנועות אחרונות</h2>
+          <p className="mt-1 text-xs text-slate-600">היסטוריה מרכזית שאינה נמחקת עם מחיקת עסק. מוצגות עד 100 התנועות האחרונות.</p>
+          {data.recent_events.length === 0 ? <p className="mt-3 text-sm text-slate-500">עדיין אין תנועות מלאי.</p> : (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[900px] text-right text-xs">
+                <thead><tr className="border-b border-slate-200 text-slate-500">
+                  <th className="p-2">תאריך</th><th className="p-2">חשבון / ספק</th><th className="p-2">תנועה</th><th className="p-2">יחידות</th><th className="p-2">זמין / שמור / נצרך</th><th className="p-2">סכום / מע״מ</th><th className="p-2">אסמכתאות</th><th className="p-2">סיבה</th><th className="p-2">עסק</th>
+                </tr></thead>
+                <tbody>
+                  {data.recent_events.map((event) => (
+                    <tr key={event.id} className="border-b border-slate-100 align-top">
+                      <td className="whitespace-nowrap p-2">{new Date(event.created_at).toLocaleString('he-IL')}</td>
+                      <td className="p-2">{event.account_label}<span className="block text-slate-500">{event.provider_code}</span></td>
+                      <td className="p-2">{movementLabel[event.event_type] ?? event.event_type}</td>
+                      <td className="p-2 tabular-nums">{Number(event.units).toLocaleString('he-IL')}</td>
+                      <td className="p-2 tabular-nums">{event.available_delta} / {event.reserved_delta} / {event.consumed_delta}</td>
+                      <td className="p-2 tabular-nums">{event.amount_minor == null ? '—' : (Number(event.amount_minor) / 100).toLocaleString('he-IL', { style: 'currency', currency: event.currency })}<span className="block text-slate-500">{event.vat_amount_minor == null ? '' : 'מע״מ ' + (Number(event.vat_amount_minor) / 100).toLocaleString('he-IL', { style: 'currency', currency: event.currency })}</span></td>
+                      <td className="p-2">{event.invoice_reference || event.external_reference || '—'}</td>
+                      <td className="max-w-48 whitespace-normal p-2">{event.reason}</td>
+                      <td className="p-2">{event.business_name || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        <p className="mt-4 text-xs leading-5 text-slate-500">
+          יתרת הספק החיצונית תתווסף להשוואה לאחר חיבור API. היא לא תדרוס את היומן הפנימי. חשבונות ספק וחשבונות משנה נשארים נפרדים, ו־SMS ו־WhatsApp אינם חולקים מלאי.
+        </p>
+      </div>
+    </main>
+  );
+}
