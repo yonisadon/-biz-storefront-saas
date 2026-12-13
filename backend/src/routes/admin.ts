@@ -606,6 +606,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     if (input.inventory_unit_policy === 'vibrate_256_chars' && input.channel !== 'sms') {
       throw new HttpError(400, 'vibrate_unit_policy_requires_sms');
     }
+    if (input.channel === 'whatsapp' && input.inventory_unit_policy !== 'single_message') {
+      throw new HttpError(400, 'whatsapp_requires_separate_message_unit_policy');
+    }
     if (input.provider_code === 'vibrate' && input.channel === 'sms' &&
         input.inventory_unit_policy !== 'vibrate_256_chars') {
       throw new HttpError(400, 'vibrate_sms_requires_vibrate_unit_policy');
