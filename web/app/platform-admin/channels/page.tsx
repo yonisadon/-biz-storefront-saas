@@ -41,6 +41,7 @@ type UsageChannel = {
   retry_attempt_count?: number;
   pending_count?: number;
   provider_units_reserved?: number;
+  provider_units_consumed?: number;
   provider_units_billed?: number;
   provider_quota_units_reserved?: number;
   provider_quota_units_consumed?: number;
@@ -306,7 +307,7 @@ export default function ChannelEntitlementsPage() {
         
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק ששוריינו</span><strong>{providerUnitsReserved}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק שחויבו</span><strong>{providerUnitsBilled}</strong></div>
-        <p className="text-slate-500 sm:col-span-2">מכסת BTime נתפסת בעת יצירת Outbox, הופכת לצריכה לאחר הצלחת הספק, ומשתחררת בכשל סופי. חיוב הספק נשמר בנפרד.</p>
+        <p className="text-slate-500 sm:col-span-2">מכסת BTime ומלאי הספק משוריינים בשלב Worker לאחר בדיקות הזמינות. צריכת מכסת BTime, צריכת מלאי פנימי וחיוב הספק מוצגים בנפרד.</p>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות או בטיפול בתור המרכזי</span><strong>{pending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בטיפול Worker</span><strong>{queueProcessing}</strong></div>
