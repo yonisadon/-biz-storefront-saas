@@ -80,6 +80,8 @@ export default function CommunicationInventoryPage() {
   const [saving, setSaving] = useState(false);
   const [movementSaving, setMovementSaving] = useState(false);
   const [movementIdempotencyKey, setMovementIdempotencyKey] = useState('');
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
+  const [accountEditForm, setAccountEditForm] = useState({ account_label: '', credential_reference: '', sender_identity: '', low_inventory_threshold: '0' });
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [accountForm, setAccountForm] = useState({
@@ -171,6 +173,45 @@ export default function CommunicationInventoryPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'יצירת חשבון הספק נכשלה.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function startEditAccount(account: Account) {
+    setEditingAccountId(account.id);
+    setAccountEditForm({
+      account_label: account.account_label,
+      credential_reference: account.credential_reference ?? '',
+      sender_identity: account.sender_identity ?? '',
+      low_inventory_threshold: String(account.low_inventory_threshold),
+    });
+  }
+
+  async function saveAccountEdit(account: Account) {
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/communication-inventory/accounts/' + account.id, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          ...accountEditForm,
+          credential_reference: accountEditForm.credential_reference.trim() || null,
+          sender_identity: accountEditForm.sender_identity.trim() || null,
+          low_inventory_threshold: Number(accountEditForm.low_inventory_threshold),
+          enabled: account.enabled,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.message ?? 'שמירת פרטי החשבון נכשלה.');
+      setEditingAccountId(null);
+      setMessage('פרטי חשבון המלאי עודכנו.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'שמירת פרטי החשבון נכשלה.');
     } finally {
       setSaving(false);
     }
@@ -398,7 +439,29 @@ export default function CommunicationInventoryPage() {
                     {account.credential_reference && <p>הפניה לסוד: {account.credential_reference}</p>}
                     {account.sender_identity && <p>זהות שולח: {account.sender_identity}</p>}
                   </div>
+                  {editingAccountId === account.id && (
+                    <div className="mt-3 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
+                      <label className="text-xs font-medium text-slate-700">שם החשבון
+                        <input value={accountEditForm.account_label} onChange={(event) => setAccountEditForm((current) => ({ ...current, account_label: event.target.value }))} maxLength={120} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
+                      </label>
+                      <label className="text-xs font-medium text-slate-700">הפניה לשם הסוד
+                        <input value={accountEditForm.credential_reference} onChange={(event) => setAccountEditForm((current) => ({ ...current, credential_reference: event.target.value }))} maxLength={128} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
+                      </label>
+                      <label className="text-xs font-medium text-slate-700">זהות שולח
+                        <input value={accountEditForm.sender_identity} onChange={(event) => setAccountEditForm((current) => ({ ...current, sender_identity: event.target.value }))} maxLength={120} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
+                      </label>
+                      <label className="text-xs font-medium text-slate-700">סף התראת מלאי נמוך
+                        <input type="number" min="0" max="1000000000" step="1" value={accountEditForm.low_inventory_threshold} onChange={(event) => setAccountEditForm((current) => ({ ...current, low_inventory_threshold: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
+                      </label>
+                      <p className="text-xs leading-5 text-slate-500 sm:col-span-2">מזהה החשבון אצל הספק, הערוץ ומדיניות היחידות נשארים קבועים כדי לשמור על רציפות היסטוריית המלאי.</p>
+                      <div className="flex gap-2 sm:col-span-2">
+                        <button type="button" onClick={() => void saveAccountEdit(account)} disabled={saving || !accountEditForm.account_label.trim() || !/^\\d+$/.test(accountEditForm.low_inventory_threshold)} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">שמור פרטים</button>
+                        <button type="button" onClick={() => setEditingAccountId(null)} disabled={saving} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">ביטול</button>
+                      </div>
+                    </div>
+                  )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => startEditAccount(account)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">עריכת פרטי חשבון</button>
                     <button type="button" onClick={() => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, account_id: account.id })); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">רישום תנועה לחשבון</button>
                     {account.enabled ? (
                       <button type="button" onClick={() => void setAccountEnabled(account, false)} disabled={saving} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">השבת חשבון</button>
