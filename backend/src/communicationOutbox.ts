@@ -254,7 +254,7 @@ export async function recordCommunicationProviderResponse(input: {
   responseAt: Date | string;
   source: 'api_response' | 'webhook' | 'reconciliation';
   eventId: string;
-  /** Event-level billed-unit delta. Omit when unknown; pass 0 only when the supplier explicitly confirms no charge. */
+  /** Event-level billed-unit delta. Omit when unknown; pass 0 only when the supplier explicitly confirms this communication attempt was not billed (not merely when the event omits billing data). */
   providerBilledUnits?: number;
   metadata?: Record<string, string | number | boolean | null>;
 }): Promise<boolean> {
