@@ -35,7 +35,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       `INSERT INTO public.platform_communication_provider_inventory_events
          (account_id, tenant_id, event_type, idempotency_key, units,
           available_delta, purchased_delta, reason)
-       VALUES ($1, $2, 'opening_balance', 'queue-retention-opening-' || $2::text, 77, 77, 77,
+       VALUES ($1, $2::uuid, 'opening_balance', 'queue-retention-opening-' || $2::uuid::text, 77, 77, 77,
                'Integration test inventory retained after business deletion')`,
       [inventoryAccountId, tenantA],
     );
