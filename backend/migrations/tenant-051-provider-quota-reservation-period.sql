@@ -84,8 +84,8 @@ BEGIN
       provider_quota_units_consumed, updated_at
     ) VALUES (
       NEW.tenant_id, v_new_period, NEW.channel,
-      v_new_reserved - v_old_reserved,
-      v_new_consumed - v_old_consumed,
+      GREATEST(0, v_new_reserved - v_old_reserved),
+      GREATEST(0, v_new_consumed - v_old_consumed),
       now()
     )
     ON CONFLICT (tenant_id, period_start, channel) DO UPDATE SET
