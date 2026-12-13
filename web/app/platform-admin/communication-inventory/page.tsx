@@ -29,6 +29,10 @@ type Account = {
   reserved_units: number;
   consumed_units: number;
   purchased_units: number;
+  provider_reported_balance_units: number | null;
+  provider_balance_checked_at: string | null;
+  provider_balance_error_code: string | null;
+  provider_balance_source: string | null;
   low_inventory_threshold: number;
   route_selected: boolean;
   route_enabled: boolean;
@@ -334,6 +338,15 @@ export default function CommunicationInventoryPage() {
                     <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נצרכו</span><strong className="text-base tabular-nums">{Number(account.consumed_units).toLocaleString('he-IL')}</strong></div>
                     <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נרכשו</span><strong className="text-base tabular-nums">{Number(account.purchased_units).toLocaleString('he-IL')}</strong></div>
                   </div>
+                  {account.provider_reported_balance_units != null && (
+                    <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                      <p>יתרת ספק מדווחת: <strong className="tabular-nums">{Number(account.provider_reported_balance_units).toLocaleString('he-IL')}</strong></p>
+                      <p>צפי פנימי להשוואה (זמין + שמור): <strong className="tabular-nums">{(Number(account.available_units) + Number(account.reserved_units)).toLocaleString('he-IL')}</strong></p>
+                      <p>פער: <strong className="tabular-nums">{(Number(account.provider_reported_balance_units) - Number(account.available_units) - Number(account.reserved_units)).toLocaleString('he-IL')}</strong></p>
+                      {account.provider_balance_checked_at && <p className="mt-1 text-slate-500">נבדק: {new Date(account.provider_balance_checked_at).toLocaleString('he-IL')}</p>}
+                    </div>
+                  )}
+                  {account.provider_balance_error_code && <p className="mt-2 text-xs text-amber-700">בדיקת יתרת ספק נכשלה: {account.provider_balance_error_code}</p>}
                   <div className="mt-3 space-y-1 text-xs text-slate-600">
                     <p>מדיניות יחידות: {policyLabel[account.inventory_unit_policy]}</p>
                     <p>סף התראה: {Number(account.low_inventory_threshold).toLocaleString('he-IL')} · מטבע: {account.currency}</p>
