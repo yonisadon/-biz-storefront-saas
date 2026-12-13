@@ -1351,7 +1351,6 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
       provider_units_reserved: number; provider_units_billed: number;
     }>;
   });
-  if (!summaries.length) return 0;
   const registry = await connectRegistryReadyWithRetry();
   try {
     await registry.query('BEGIN');
@@ -1405,6 +1404,16 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
         summaries.map((summary) => summary.provider_quota_units_consumed),
         summaries.map((summary) => summary.provider_units_reserved),
         summaries.map((summary) => summary.provider_units_billed)],
+    );
+    await registry.query(
+      `INSERT INTO public.platform_communication_monthly_summaries (tenant_id, period_start, channel)
+       SELECT e.tenant_id, date_trunc('month', e.created_at AT TIME ZONE 'UTC')::date, a.channel
+         FROM public.platform_communication_provider_inventory_events e
+         JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+        WHERE e.tenant_id = $1 AND e.event_type = 'consume'
+        GROUP BY e.tenant_id, date_trunc('month', e.created_at AT TIME ZONE 'UTC')::date, a.channel
+       ON CONFLICT (tenant_id, period_start, channel) DO NOTHING`,
+      [tenantId],
     );
     await registry.query(
       `UPDATE public.platform_communication_monthly_summaries s
