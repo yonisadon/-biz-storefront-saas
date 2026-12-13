@@ -331,7 +331,7 @@ async function reconcileTenantCommunicationInventoryReservations(
   const { queryRegistryWithRetry } = await import('./db');
   const result = await queryRegistryWithRetry(
     `SELECT tenant_id, communication_id, channel, created_at,
-            provider_account_id, provider_inventory_reserved_units, provider_status
+            provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key, provider_status
        FROM public.platform_communication_dispatch_queue
       WHERE tenant_id = $1
         AND provider_inventory_reserved_units > 0
@@ -345,7 +345,7 @@ async function reconcileTenantCommunicationInventoryReservations(
   let settled = 0;
   for (const row of result.rows as Array<Pick<CommunicationDispatchJob,
     'tenant_id' | 'communication_id' | 'channel' | 'created_at' |
-    'provider_account_id' | 'provider_inventory_reserved_units'> & { provider_status: string }>) {
+    'provider_account_id' | 'provider_inventory_reserved_units' | 'provider_inventory_reservation_key'> & { provider_status: string }>) {
     const accepted = ['accepted', 'sent', 'delivered'].includes(row.provider_status);
     await settleCommunicationAdminInventory(
       row,
@@ -475,6 +475,7 @@ export type CommunicationDispatchJob = {
   previous_status: 'pending' | 'processing';
   provider_account_id?: string | null;
   provider_inventory_reserved_units?: number;
+  provider_inventory_reservation_key?: string | null;
   released_provider_quota_units?: number;
   released_provider_units?: number;
 };
@@ -540,7 +541,8 @@ export async function claimCommunicationDispatchJobsWithClient(
           WHERE q.id = p.id
           RETURNING q.id, q.tenant_id, q.communication_id, q.channel,
                     q.event_type, q.priority, q.attempt_count, q.created_at, q.updated_at,
-                    q.provider_account_id, q.provider_inventory_reserved_units, p.previous_status
+                    q.provider_account_id, q.provider_inventory_reserved_units,
+                    q.provider_inventory_reservation_key, p.previous_status
        ),
        cursor_update AS (
          UPDATE public.platform_communication_relay_state
@@ -1008,7 +1010,7 @@ async function recordCommunicationJobSummaryBestEffort(
  * queue rows created before inventory enforcement.
  */
 async function settleCommunicationAdminInventory(
-  job: Pick<CommunicationDispatchJob, 'tenant_id' | 'communication_id' | 'channel' | 'created_at' | 'provider_account_id' | 'provider_inventory_reserved_units'>,
+  job: Pick<CommunicationDispatchJob, 'tenant_id' | 'communication_id' | 'channel' | 'created_at' | 'provider_account_id' | 'provider_inventory_reserved_units' | 'provider_inventory_reservation_key'>,
   outcome: 'consume' | 'release',
   reason: string,
 ): Promise<void> {
@@ -1020,7 +1022,7 @@ async function settleCommunicationAdminInventory(
     accountId,
     tenantId: job.tenant_id,
     communicationId: job.communication_id,
-    idempotencyKey: 'communication:' + job.communication_id + ':provider-inventory:settle:' + outcome,
+    idempotencyKey: (job.provider_inventory_reservation_key ?? ('communication:' + job.communication_id + ':provider-inventory:reserve:legacy')) + ':settle:' + outcome,
     units,
     outcome,
   });
@@ -1053,7 +1055,7 @@ export async function settleCommunicationAdminInventoryForCommunication(
   const { queryRegistryWithRetry } = await import('./db');
   const result = await queryRegistryWithRetry(
     `SELECT tenant_id, communication_id, channel, created_at,
-            provider_account_id, provider_inventory_reserved_units
+            provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key
        FROM public.platform_communication_dispatch_queue
       WHERE tenant_id = $1 AND communication_id = $2`,
     [tenantId, communicationId],
@@ -1680,7 +1682,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     });
     const inventoryCandidates = await queryRegistryWithRetry(
       `SELECT tenant_id, communication_id, channel, created_at,
-              provider_account_id, provider_inventory_reserved_units
+              provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key
          FROM public.platform_communication_dispatch_queue
         WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])
           AND provider_status IS NULL
@@ -2038,7 +2040,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   const due = await queryRegistryWithRetry(
     `SELECT id, tenant_id, communication_id, channel, created_at, updated_at, attempt_count,
-            provider_account_id, provider_inventory_reserved_units
+            provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key
        FROM public.platform_communication_dispatch_queue
       WHERE status = 'completed' AND provider_status IS NULL
         AND updated_at <= now() - interval '24 hours'
