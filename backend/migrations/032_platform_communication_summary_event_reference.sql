@@ -6,7 +6,7 @@ ALTER TABLE public.platform_communication_summary_events
 -- Backfill message IDs encoded in stable event keys. Dispatch keys use the
 -- central queue row ID, so resolve those through the queue while it still exists.
 UPDATE public.platform_communication_summary_events e
-   SET communication_id = substring(e.event_key FROM '^communication:([0-9a-f-]{36}):')::uuid
+   SET communication_id = substring(lower(e.event_key) FROM '^communication:([0-9a-f-]{36}):')::uuid
  WHERE e.communication_id IS NULL
    AND e.event_key ~* '^communication:[0-9a-f-]{36}:';
 
