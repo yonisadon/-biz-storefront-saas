@@ -367,7 +367,7 @@ export async function recordCommunicationProviderResponse(input: {
       providerBilledEver = providerBilledUnits > 0;
       providerBillingConfirmed = Boolean(row.provider_billing_confirmed) || billingEvidenceProvided;
       const reservedProvider = Number(row.provider_units_reserved ?? 0);
-      const releaseReservation = providerStateIsNewer && !wasSent && !providerBilledEver && providerBillingConfirmed && isProviderFailure;
+      const releaseReservation = !wasSent && !providerBilledEver && providerBillingConfirmed && isProviderFailure;
       const consumeReservation = reservedProvider > 0 && (providerBilledEver || isSent);
       const providerUnitsToSettle = releaseReservation || consumeReservation ? reservedProvider : 0;
       providerReservedRelease = releaseReservation ? reservedProvider : 0;
