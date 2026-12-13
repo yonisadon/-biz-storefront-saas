@@ -293,6 +293,42 @@ export async function settleProviderInventoryReservationWithClient(
     const deltas: InventoryDeltas = input.outcome === 'consume'
       ? { availableDelta: 0, reservedDelta: -units, consumedDelta: units, purchasedDelta: 0 }
       : { availableDelta: units, reservedDelta: -units, consumedDelta: 0, purchasedDelta: 0 };
+    const existingSettlement = await readExistingMovement(client, input.accountId, key);
+    if (existingSettlement) {
+      const expected: Record<string, unknown> = {
+        event_type: input.outcome, units, available_delta: deltas.availableDelta,
+        reserved_delta: deltas.reservedDelta, consumed_delta: deltas.consumedDelta,
+        purchased_delta: deltas.purchasedDelta, tenant_id: input.tenantId,
+        communication_id: input.communicationId,
+      };
+      for (const [field, value] of Object.entries(expected)) {
+        if (String(existingSettlement[field] ?? '') !== String(value ?? '')) {
+          throw new Error('provider_inventory_idempotency_conflict');
+        }
+      }
+      return { applied: false };
+    }
+    const activeReservation = await client.query(
+      `SELECT r.units
+         FROM public.platform_communication_provider_inventory_events r
+        WHERE r.account_id = $1 AND r.tenant_id = $2 AND r.communication_id = $3
+          AND r.event_type = 'reserve'
+          AND NOT EXISTS (
+            SELECT 1 FROM public.platform_communication_provider_inventory_events s
+             WHERE s.account_id = r.account_id
+               AND s.tenant_id = r.tenant_id
+               AND s.communication_id = r.communication_id
+               AND s.event_type IN ('consume', 'release')
+               AND s.created_at >= r.created_at
+          )
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT 1
+        FOR UPDATE OF r`,
+      [input.accountId, input.tenantId, input.communicationId],
+    );
+    if (!activeReservation.rowCount || Number(activeReservation.rows[0].units) !== units) {
+      throw new Error('provider_inventory_reservation_not_active');
+    }
     const eventInput: InventoryMovementInput = {
       accountId: input.accountId,
       eventType: input.outcome,
