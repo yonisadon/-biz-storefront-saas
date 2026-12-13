@@ -130,7 +130,7 @@ async function deleteExpiredTenantCommunicationRows(
             )
             OR (
               status = 'ready_for_provider'
-              AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected')
+              AND provider_status IN ('sent', 'delivered', 'failed', 'rejected')
               AND updated_at <= now() - interval '7 days'
             )
           )
@@ -168,6 +168,7 @@ async function deleteExpiredTenantCommunicationRows(
           )
           AND provider_status IS DISTINCT FROM 'unknown'
           AND provider_status IS DISTINCT FROM 'submitted'
+          AND provider_status IS DISTINCT FROM 'accepted'
           AND provider_inventory_reserved_units = 0`,
       [tenantId, candidateIds],
     );
@@ -234,6 +235,7 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
               )
               AND q.provider_status IS DISTINCT FROM 'unknown'
               AND q.provider_status IS DISTINCT FROM 'submitted'
+              AND q.provider_status IS DISTINCT FROM 'accepted'
               AND q.provider_inventory_reserved_units = 0
             ORDER BY q.updated_at, q.communication_id
             LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,
@@ -251,6 +253,7 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
               )
               AND q.provider_status IS DISTINCT FROM 'unknown'
               AND q.provider_status IS DISTINCT FROM 'submitted'
+              AND q.provider_status IS DISTINCT FROM 'accepted'
               AND q.provider_inventory_reserved_units = 0
               AND (q.updated_at, q.communication_id) > ($2::timestamptz, $3::uuid)
             ORDER BY q.updated_at, q.communication_id
