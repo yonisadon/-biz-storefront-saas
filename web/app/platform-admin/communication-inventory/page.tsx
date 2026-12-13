@@ -67,6 +67,7 @@ const policyLabel: Record<UnitPolicy, string> = {
 const movementLabel: Record<string, string> = {
   purchase: 'רכישה', opening_balance: 'יתרת פתיחה', credit: 'זיכוי', refund: 'החזר',
   debit: 'חיוב ידני', purchase_reversal: 'ביטול רכישה', consumption_adjustment: 'התאמת צריכה',
+  reserve: 'שריון להודעה', consume: 'צריכת ספק', release: 'שחרור שריון',
 };
 
 export default function CommunicationInventoryPage() {
