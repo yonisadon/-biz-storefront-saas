@@ -144,6 +144,7 @@ export async function reopenFailedCommunication(
       `SELECT created_at, status, provider_status
          FROM public.communication_outbox
         WHERE id = $1 AND status = 'failed' AND provider_status IS NULL
+          AND provider_quota_units_reserved = 0 AND provider_units_reserved = 0
         FOR UPDATE`,
       [communicationId],
     )).rows[0] as { created_at: Date; status: string; provider_status: CommunicationProviderStatus | null } | undefined;
