@@ -543,6 +543,211 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
+  app.get('/communication-inventory', async () => {
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      const [providers, accounts, events] = await Promise.all([
+        registry.query(
+          `SELECT provider_code, display_name, adapter_key, supported_channels, enabled, created_at, updated_at
+             FROM public.platform_communication_providers
+            ORDER BY display_name, provider_code`,
+        ),
+        registry.query(
+          `SELECT a.id, a.provider_code, p.display_name AS provider_name, p.adapter_key,
+                  a.channel, a.account_label, a.external_account_ref, a.credential_reference,
+                  a.sender_identity, a.enabled, a.currency, a.inventory_unit_policy,
+                  a.available_units, a.reserved_units, a.consumed_units, a.purchased_units,
+                  a.low_inventory_threshold, a.created_at, a.updated_at,
+                  r.enabled AS route_enabled
+             FROM public.platform_communication_provider_accounts a
+             JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code
+             LEFT JOIN public.platform_communication_provider_channel_routes r
+               ON r.account_id = a.id AND r.channel = a.channel
+            ORDER BY a.channel, p.display_name, a.account_label`,
+        ),
+        registry.query(
+          `SELECT e.id, e.account_id, a.provider_code, a.account_label, e.tenant_id,
+                  b.name AS business_name, e.communication_id, e.event_type, e.units,
+                  e.available_delta, e.reserved_delta, e.consumed_delta, e.purchased_delta,
+                  e.external_reference, e.invoice_reference, e.amount_minor, e.vat_amount_minor,
+                  e.currency, e.reason, e.actor_platform_account_id, e.created_at
+             FROM public.platform_communication_provider_inventory_events e
+             JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+             LEFT JOIN public.businesses b ON b.id = e.tenant_id
+            ORDER BY e.created_at DESC, e.id DESC
+            LIMIT 100`,
+        ),
+      ]);
+      return { providers: providers.rows, accounts: accounts.rows, recent_events: events.rows };
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.post('/communication-inventory/accounts', async (req, reply) => {
+    const input = z.object({
+      provider_code: z.string().regex(/^[a-z][a-z0-9_]{1,63}$/),
+      channel: z.enum(['sms', 'whatsapp']),
+      account_label: z.string().trim().min(1).max(120),
+      external_account_ref: z.string().trim().min(1).max(255),
+      credential_reference: z.string().trim().min(1).max(128).nullable().optional(),
+      sender_identity: z.string().trim().max(120).nullable().optional(),
+      currency: z.string().regex(/^[A-Z]{3}$/).default('ILS'),
+      inventory_unit_policy: z.enum(['btime_sms_segments', 'vibrate_256_chars', 'single_message']),
+      low_inventory_threshold: z.number().int().min(0).max(1000000000).default(0),
+      enabled: z.boolean().default(true),
+    }).strict().parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (input.provider_code === 'vibrate' && input.channel === 'sms' &&
+        input.inventory_unit_policy !== 'vibrate_256_chars') {
+      throw new HttpError(400, 'vibrate_sms_requires_vibrate_unit_policy');
+    }
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      const provider = await registry.query(
+        'SELECT supported_channels FROM public.platform_communication_providers WHERE provider_code = $1 FOR UPDATE',
+        [input.provider_code],
+      );
+      if (!provider.rowCount) throw new HttpError(404, 'communication_provider_not_found');
+      if (!(provider.rows[0].supported_channels as string[]).includes(input.channel)) {
+        throw new HttpError(400, 'provider_channel_not_supported');
+      }
+      const inserted = await registry.query(
+        `INSERT INTO public.platform_communication_provider_accounts
+           (provider_code, channel, account_label, external_account_ref, credential_reference,
+            sender_identity, enabled, currency, inventory_unit_policy, low_inventory_threshold)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING id, provider_code, channel, account_label, external_account_ref, enabled,
+                   currency, inventory_unit_policy, available_units, reserved_units,
+                   consumed_units, purchased_units, low_inventory_threshold`,
+        [input.provider_code, input.channel, input.account_label, input.external_account_ref,
+          input.credential_reference ?? null, input.sender_identity ?? null, input.enabled,
+          input.currency, input.inventory_unit_policy, input.low_inventory_threshold],
+      );
+      const actor = await resolveSuperAdminActor(req);
+      await registry.query(
+        `INSERT INTO public.platform_audit_log
+           (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_inventory_account_created', $2::jsonb)`,
+        [actor.email, JSON.stringify({ ...input, account_id: inserted.rows[0].id })],
+      );
+      await registry.query('COMMIT');
+      return reply.code(201).send(inserted.rows[0]);
+    } catch (error) {
+      await registry.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.put('/communication-inventory/routes/:channel', async (req) => {
+    const { channel } = z.object({ channel: z.enum(['sms', 'whatsapp']) }).parse(req.params);
+    const input = z.object({ account_id: z.string().uuid(), enabled: z.boolean() }).strict().parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      const account = await registry.query(
+        `SELECT a.id, a.channel, a.enabled AS account_enabled, p.enabled AS provider_enabled
+           FROM public.platform_communication_provider_accounts a
+           JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code
+          WHERE a.id = $1 FOR UPDATE OF a, p`,
+        [input.account_id],
+      );
+      if (!account.rowCount || account.rows[0].channel !== channel) {
+        throw new HttpError(404, 'communication_provider_account_not_found');
+      }
+      if (input.enabled && (!account.rows[0].account_enabled || !account.rows[0].provider_enabled)) {
+        throw new HttpError(409, 'communication_provider_account_or_provider_disabled');
+      }
+      const saved = await registry.query(
+        `INSERT INTO public.platform_communication_provider_channel_routes (channel, account_id, enabled, updated_at)
+         VALUES ($1, $2, $3, now())
+         ON CONFLICT (channel) DO UPDATE SET account_id = EXCLUDED.account_id,
+           enabled = EXCLUDED.enabled, updated_at = now()
+         RETURNING channel, account_id, enabled, updated_at`,
+        [channel, input.account_id, input.enabled],
+      );
+      const actor = await resolveSuperAdminActor(req);
+      await registry.query(
+        `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_inventory_route_updated', $2::jsonb)`,
+        [actor.email, JSON.stringify({ channel, ...input })],
+      );
+      await registry.query('COMMIT');
+      return saved.rows[0];
+    } catch (error) {
+      await registry.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.post('/communication-inventory/accounts/:id/movements', async (req, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const input = z.object({
+      event_type: z.enum(['purchase', 'opening_balance', 'credit', 'refund', 'debit', 'purchase_reversal', 'consumption_adjustment']),
+      idempotency_key: z.string().trim().min(1).max(256),
+      units: z.number().int().min(1).max(1000000000),
+      external_reference: z.string().trim().max(255).nullable().optional(),
+      invoice_reference: z.string().trim().max(255).nullable().optional(),
+      amount_minor: z.number().int().min(0).max(100000000000).nullable().optional(),
+      vat_amount_minor: z.number().int().min(0).max(100000000000).nullable().optional(),
+      currency: z.string().regex(/^[A-Z]{3}$/).default('ILS'),
+      reason: z.string().trim().min(3).max(500),
+      consumed_delta: z.number().int().min(-1000000000).max(1000000000).optional(),
+    }).strict().superRefine((value, ctx) => {
+      if (value.event_type === 'consumption_adjustment' &&
+          (value.consumed_delta == null || value.consumed_delta === 0 || Math.abs(value.consumed_delta) !== value.units)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'consumption_adjustment_requires_matching_signed_delta' });
+      }
+      if (value.event_type !== 'consumption_adjustment' && value.consumed_delta != null) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'consumed_delta_only_valid_for_consumption_adjustment' });
+      }
+    }).parse(req.body);
+    const actor = await resolveSuperAdminActor(req);
+    const { recordProviderInventoryMovement } = await import('../communicationInventory');
+    const result = await recordProviderInventoryMovement({
+      accountId: id,
+      eventType: input.event_type,
+      idempotencyKey: input.idempotency_key,
+      units: input.units,
+      externalReference: input.external_reference ?? null,
+      invoiceReference: input.invoice_reference ?? null,
+      amountMinor: input.amount_minor ?? null,
+      vatAmountMinor: input.vat_amount_minor ?? null,
+      currency: input.currency,
+      reason: input.reason,
+      actorPlatformAccountId: actor.id,
+      consumedDelta: input.consumed_delta,
+      metadata: { actor_email: actor.email, source: 'platform_admin' },
+    });
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query(
+        `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_inventory_movement_recorded', $2::jsonb)`,
+        [actor.email, JSON.stringify({ account_id: id, ...input, applied: result.applied })],
+      );
+    } finally {
+      await registry.end().catch(() => {});
+    }
+    return reply.code(result.applied ? 201 : 200).send(result);
+  });
+
   app.get('/businesses/:id/communication-allowances', async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
