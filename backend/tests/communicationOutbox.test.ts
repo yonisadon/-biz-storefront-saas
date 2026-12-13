@@ -69,21 +69,24 @@ test('BTime quota remains reserved on acceptance and releases on a definitive pr
   }), 0, 'an out-of-order provider event must not release quota');
 });
 
-test('supplier inventory follows billing evidence separately from BTime quota', () => {
+test('supplier inventory follows explicit billing evidence separately from BTime quota', () => {
   assert.equal(resolveProviderInventorySettlement({
-    providerSentEver: false, providerBilledUnits: 0, providerFailed: false,
-  }), 'retain', 'an accepted but not-yet-billed response keeps supplier inventory reserved');
+    providerSentEver: false, providerBilledUnits: 0, providerBillingConfirmed: false, providerFailed: false,
+  }), 'retain', 'missing billing evidence keeps supplier inventory reserved');
   assert.equal(resolveProviderInventorySettlement({
-    providerSentEver: false, providerBilledUnits: 1, providerFailed: false,
+    providerSentEver: false, providerBilledUnits: 1, providerBillingConfirmed: true, providerFailed: false,
   }), 'consume', 'a provider can bill at acceptance before delivery status arrives');
   assert.equal(resolveProviderInventorySettlement({
-    providerSentEver: false, providerBilledUnits: 1, providerFailed: true,
+    providerSentEver: false, providerBilledUnits: 1, providerBillingConfirmed: true, providerFailed: true,
   }), 'consume', 'a later delivery failure must not release units already billed');
   assert.equal(resolveProviderInventorySettlement({
-    providerSentEver: false, providerBilledUnits: 0, providerFailed: true,
-  }), 'release', 'a confirmed pre-billing failure releases the reservation');
+    providerSentEver: false, providerBilledUnits: 0, providerBillingConfirmed: true, providerFailed: true,
+  }), 'release', 'an explicit zero-billing confirmation plus failure releases the reservation');
   assert.equal(resolveProviderInventorySettlement({
-    providerSentEver: true, providerBilledUnits: 0, providerFailed: true,
+    providerSentEver: false, providerBilledUnits: 0, providerBillingConfirmed: false, providerFailed: true,
+  }), 'retain', 'a failure without explicit billing evidence is ambiguous and keeps the reservation');
+  assert.equal(resolveProviderInventorySettlement({
+    providerSentEver: true, providerBilledUnits: 0, providerBillingConfirmed: false, providerFailed: true,
   }), 'consume', 'a failure after sending does not undo consumed supplier inventory');
 });
 
