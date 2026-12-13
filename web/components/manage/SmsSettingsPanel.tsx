@@ -121,7 +121,7 @@ export default function SmsSettingsPanel({ token }: { token: string }) {
             <div><span className="block text-xs text-ink/55">{language === 'he' ? 'יתרה זמינה' : language === 'ru' ? 'Доступный остаток' : 'Available balance'}</span><strong>{usage.remaining_units.toLocaleString()}</strong></div>
           </div>
           <p className="mt-2 text-xs leading-5 text-ink/60">
-            {language === 'he' ? 'הדוח מציג רק הודעות שאושרו על ידי ספק התקשורת ואת יחידות המכסה שנצרכו בפועל. הודעות סימולציה, חסימות וניסיונות שלא אושרו אינן נכללות.' : language === 'ru' ? 'В отчёте отображаются только сообщения, принятые провайдером, и фактически использованные единицы квоты. Симуляции, блокировки и неподтверждённые попытки не учитываются.' : 'This report includes only messages accepted by the communications provider and quota units actually consumed. Simulations, blocked messages, and unaccepted attempts are excluded.'}
+            {language === 'he' ? 'הדוח מציג רק הודעות שאושרו על ידי ספק התקשורת ואת יחידות המכסה שנצרכו בפועל. הודעות שנחסמו או ניסיונות שלא אושרו אינן נכללות.' : language === 'ru' ? 'В отчёте отображаются только сообщения, принятые провайдером, и фактически использованные единицы квоты. Заблокированные сообщения и неподтверждённые попытки не учитываются.' : 'This report includes only messages accepted by the communications provider and quota units actually consumed. Blocked messages and unaccepted attempts are excluded.'}
           </p>
         </div>
       )}
