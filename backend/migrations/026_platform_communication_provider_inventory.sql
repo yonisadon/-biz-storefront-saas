@@ -123,11 +123,9 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_provider_inventory_even
   )
 );
 
--- A communication may reserve only once, even if the admin changes the
--- channel route between a relay retry and the next attempt.
-CREATE UNIQUE INDEX IF NOT EXISTS uq_platform_communication_inventory_reserve_per_message
-  ON public.platform_communication_provider_inventory_events (tenant_id, communication_id)
-  WHERE event_type = 'reserve' AND tenant_id IS NOT NULL AND communication_id IS NOT NULL;
+-- Reservation retries are serialized by the selected account row and reuse
+-- the latest active reservation for the communication; a released reservation
+-- may be followed by an explicit new attempt with a new idempotency key.
 
 CREATE INDEX IF NOT EXISTS idx_platform_communication_provider_inventory_account_created
   ON public.platform_communication_provider_inventory_events (account_id, created_at DESC, id DESC);
