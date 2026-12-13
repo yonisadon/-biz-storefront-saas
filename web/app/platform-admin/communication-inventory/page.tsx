@@ -278,6 +278,9 @@ export default function CommunicationInventoryPage() {
             <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
               ניהול מרכזי של מלאי SMS ו־WhatsApp, חשבונות ספק, נתיבי שליחה ורישום רכישות והתאמות. המלאי אינו שייך לעסק ואינו נמחק כאשר עסק נמחק.
             </p>
+            <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-500">
+              חשבון BTime Internal מנהל מלאי בלבד: הוא אינו שולח הודעות ואינו מדמה מסירה. עד לחיבור ספק אמיתי, ההודעות יוכנו וימתינו במצב מוכן לספק.
+            </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Link href="/platform-admin/channels" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">מכסות והרשאות ערוצים</Link>
