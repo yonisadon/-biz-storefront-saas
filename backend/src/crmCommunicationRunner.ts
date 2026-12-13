@@ -9,8 +9,8 @@ const CLEANUP_UTC_HOURS = [22, 23] as const;
 
 /**
  * Keep the existing CRM cleanup schedule (22:00 and 23:00 UTC).
- * cleanup-expired-crm.ts retains its local-hour guard, so exactly one of
- * these two runs performs cleanup across daylight-saving changes.
+ * The local-hour guard selects one run only when CRM_CLEANUP_LOCAL_HOUR is
+ * configured; otherwise both scheduled runs perform cleanup.
  */
 export function nextCrmCleanupAt(after: Date): Date {
   const midnight = Date.UTC(
