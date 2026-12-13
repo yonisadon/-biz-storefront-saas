@@ -2111,7 +2111,6 @@ async function prepareCommunicationDispatch(
       periodStart, channel: job.channel, eventType: 'provider_reserved', units: inventory.units,
     });
 
-    const quotaPeriodStart = new Date().toISOString().slice(0, 7) + '-01';
     const quotaReservation = await db.query(
       `INSERT INTO public.communication_quota_counters
          (tenant_id, channel, period_start, provider_quota_units_reserved)
@@ -2124,7 +2123,7 @@ async function prepareCommunicationDispatch(
        WHERE communication_quota_counters.provider_quota_units_reserved
            + communication_quota_counters.provider_quota_units_used
            + EXCLUDED.provider_quota_units_reserved <= $3::integer
-       RETURNING provider_quota_units_reserved`,
+       RETURNING period_start`,
       [job.channel, quotaUnits, monthlyQuota],
     );
     if (!quotaReservation.rowCount) {
@@ -2138,6 +2137,7 @@ async function prepareCommunicationDispatch(
       return 'waiting_for_capacity';
     }
 
+    const quotaPeriodStart = new Date(quotaReservation.rows[0].period_start).toISOString().slice(0, 10);
     await db.query(
       `UPDATE public.communication_outbox
           SET status = 'ready_for_provider', provider_quota_units_reserved = $2,
