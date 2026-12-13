@@ -241,6 +241,14 @@ jobs:
                  NOT LIKE '%provider_quota_period_start%' THEN
               RAISE EXCEPTION 'BTime quota summary trigger does not use the reservation month';
             END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'communication_outbox'
+                 AND column_name = 'provider_quota_units_last_released'
+            ) THEN
+              RAISE EXCEPTION 'tenant Outbox is missing exact quota release accounting';
+            END IF;
           END $body$;
           SQL
       - name: Verify retired simulation columns are absent
