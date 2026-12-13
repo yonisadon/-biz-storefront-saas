@@ -60,7 +60,17 @@ type InventoryEvent = {
   actor_email: string | null;
   created_at: string;
 };
-type InventoryData = { providers: Provider[]; accounts: Account[]; recent_events: InventoryEvent[] };
+type TenantRoute = {
+  tenant_id: string;
+  business_name: string;
+  channel: Channel;
+  account_id: string;
+  account_label: string;
+  provider_code: string;
+  enabled: boolean;
+};
+type Business = { id: string; name: string };
+type InventoryData = { providers: Provider[]; accounts: Account[]; recent_events: InventoryEvent[]; tenant_routes: TenantRoute[]; businesses: Business[] };
 
 const channelLabel: Record<Channel, string> = { sms: 'SMS', whatsapp: 'WhatsApp' };
 const policyLabel: Record<UnitPolicy, string> = {
@@ -75,12 +85,13 @@ const movementLabel: Record<string, string> = {
 };
 
 export default function CommunicationInventoryPage() {
-  const [data, setData] = useState<InventoryData>({ providers: [], accounts: [], recent_events: [] });
+  const [data, setData] = useState<InventoryData>({ providers: [], accounts: [], recent_events: [], tenant_routes: [], businesses: [] });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [movementSaving, setMovementSaving] = useState(false);
   const [movementIdempotencyKey, setMovementIdempotencyKey] = useState('');
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
+  const [tenantRouteForm, setTenantRouteForm] = useState({ tenant_id: '', channel: 'sms' as Channel, account_id: '', enabled: true });
   const [accountEditForm, setAccountEditForm] = useState({ account_label: '', credential_reference: '', sender_identity: '', low_inventory_threshold: '0' });
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -119,6 +130,11 @@ export default function CommunicationInventoryPage() {
       if (!response.ok) throw new Error(result?.message ?? 'טעינת מלאי התקשורת נכשלה.');
       const next = result as InventoryData;
       setData(next);
+      setTenantRouteForm((current) => ({
+        ...current,
+        tenant_id: current.tenant_id || next.businesses[0]?.id || '',
+        account_id: current.account_id || next.accounts.find((account) => account.channel === current.channel)?.id || '',
+      }));
       setMovementForm((current) => ({
         ...current,
         account_id: current.account_id || next.accounts[0]?.id || '',
@@ -286,6 +302,37 @@ export default function CommunicationInventoryPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'הגדרת נתיב הספק נכשלה.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveTenantRoute(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const account = data.accounts.find((item) => item.id === tenantRouteForm.account_id);
+    if (!tenantRouteForm.tenant_id || !account || account.channel !== tenantRouteForm.channel) {
+      setError('יש לבחור עסק וחשבון ספק מאותו ערוץ.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/communication-inventory/tenant-routes/' +
+        tenantRouteForm.tenant_id + '/' + tenantRouteForm.channel, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ account_id: tenantRouteForm.account_id, enabled: tenantRouteForm.enabled }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.message ?? 'שיוך חשבון המשנה לעסק נכשל.');
+      setMessage(tenantRouteForm.enabled
+        ? 'חשבון הספק שויך לעסק. הודעות חדשות של העסק בערוץ זה ישתמשו בחשבון המשויך.'
+        : 'שיוך העסק הושבת. לא תתבצע נפילה לחשבון ברירת המחדל עבור עסק זה.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'שיוך חשבון המשנה לעסק נכשל.');
     } finally {
       setSaving(false);
     }
@@ -479,6 +526,47 @@ export default function CommunicationInventoryPage() {
               ))}
             </div>
           )}
+        </section>
+
+        <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <h2 className="font-bold">שיוך חשבון ספק לעסק</h2>
+          <p className="mt-1 text-xs leading-5 text-slate-600">
+            Vibrate מאפשרת תת־חשבון לכל עסק עם יתרה, מפתח API וזהות שולח משלו. כאן משייכים חשבון קיים לעסק ולערוץ; השיוך העסקי גובר על נתיב ברירת המחדל. שיוך מושבת חוסם שליחה לעסק ואינו מעביר אותה לחשבון של עסק אחר.
+          </p>
+          <form onSubmit={saveTenantRoute} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="text-xs font-medium text-slate-700">עסק
+              <select required value={tenantRouteForm.tenant_id} onChange={(event) => setTenantRouteForm((current) => ({ ...current, tenant_id: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                <option value="">בחר עסק</option>
+                {data.businesses.map((business) => <option key={business.id} value={business.id}>{business.name}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-medium text-slate-700">ערוץ
+              <select value={tenantRouteForm.channel} onChange={(event) => {
+                const channel = event.target.value as Channel;
+                setTenantRouteForm((current) => ({ ...current, channel, account_id: data.accounts.find((account) => account.channel === channel)?.id ?? '' }));
+              }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                <option value="sms">SMS</option><option value="whatsapp">WhatsApp</option>
+              </select>
+            </label>
+            <label className="text-xs font-medium text-slate-700">חשבון ספק / תת־חשבון
+              <select required value={tenantRouteForm.account_id} onChange={(event) => setTenantRouteForm((current) => ({ ...current, account_id: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                <option value="">בחר חשבון</option>
+                {data.accounts.filter((account) => account.channel === tenantRouteForm.channel).map((account) => <option key={account.id} value={account.id}>{account.account_label} · {account.provider_name} · {account.enabled ? 'פעיל' : 'מושבת'}</option>)}
+              </select>
+            </label>
+            <div className="flex flex-col justify-end gap-2">
+              <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={tenantRouteForm.enabled} onChange={(event) => setTenantRouteForm((current) => ({ ...current, enabled: event.target.checked }))} />שיוך פעיל</label>
+              <button type="submit" disabled={saving || !tenantRouteForm.tenant_id || !tenantRouteForm.account_id} className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">שמירת שיוך לעסק</button>
+            </div>
+          </form>
+          <div className="mt-4 overflow-x-auto">
+            {data.tenant_routes.length === 0 ? <p className="text-xs text-slate-500">אין עדיין שיוכים ייעודיים לעסקים. עסקים ללא שיוך משתמשים בנתיב ברירת המחדל של הערוץ.</p> : (
+              <table className="w-full min-w-[620px] text-right text-xs">
+                <thead><tr className="border-b border-slate-200 text-slate-500"><th className="p-2">עסק</th><th className="p-2">ערוץ</th><th className="p-2">חשבון</th><th className="p-2">סטטוס</th></tr></thead>
+                <tbody>{data.tenant_routes.map((route) => <tr key={route.tenant_id + route.channel} className="border-b border-slate-100"><td className="p-2">{route.business_name}</td><td className="p-2">{channelLabel[route.channel]}</td><td className="p-2">{route.account_label} · {route.provider_code}</td><td className="p-2">{route.enabled ? 'פעיל' : 'מושבת (חוסם שליחה)'}</td></tr>)}</tbody>
+              </table>
+            )}
+          </div>
         </section>
 
         <div className="mb-6 grid gap-6 lg:grid-cols-2">
