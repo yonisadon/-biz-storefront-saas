@@ -147,6 +147,8 @@ export async function hasDueCommunicationWork(
           WHERE (
                   (q.status IN ('pending', 'waiting_for_capacity') AND q.available_at <= now())
                OR (q.status = 'processing' AND (q.locked_until IS NULL OR q.locked_until <= now()))
+               OR (q.status = 'completed' AND q.provider_status IS NULL
+                   AND q.updated_at <= now() - interval '24 hours')
                 )
             AND NOT EXISTS (
               SELECT 1
