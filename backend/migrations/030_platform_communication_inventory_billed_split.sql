@@ -31,14 +31,16 @@ ALTER TABLE public.platform_communication_summary_events
 -- append-only inventory ledger and start the actual-billing projection cleanly.
 WITH consumed AS (
   SELECT e.tenant_id,
-         date_trunc('month', e.created_at AT TIME ZONE 'UTC')::date AS period_start,
+         date_trunc('month', q.created_at AT TIME ZONE 'UTC')::date AS period_start,
          a.channel,
          sum(e.units)::int AS units
     FROM public.platform_communication_provider_inventory_events e
     JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+    JOIN public.platform_communication_dispatch_queue q
+      ON q.tenant_id = e.tenant_id AND q.communication_id = e.communication_id
    WHERE e.event_type = 'consume'
      AND e.tenant_id IS NOT NULL
-   GROUP BY e.tenant_id, date_trunc('month', e.created_at AT TIME ZONE 'UTC')::date, a.channel
+   GROUP BY e.tenant_id, date_trunc('month', q.created_at AT TIME ZONE 'UTC')::date, a.channel
 )
 INSERT INTO public.platform_communication_monthly_summaries
   (tenant_id, period_start, channel, provider_units_consumed)
