@@ -730,14 +730,14 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       await registry.query('BEGIN');
       const account = await registry.query(
-        `SELECT a.id, a.provider_code, p.enabled AS provider_enabled
+        `SELECT a.id, a.provider_code, a.enabled AS account_enabled, p.enabled AS provider_enabled
            FROM public.platform_communication_provider_accounts a
            JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code
           WHERE a.id = $1 FOR UPDATE OF a, p`,
         [id],
       );
       if (!account.rowCount) throw new HttpError(404, 'communication_provider_account_not_found');
-      if (input.enabled && !account.rows[0].provider_enabled) {
+      if (input.enabled && !account.rows[0].provider_enabled && !account.rows[0].account_enabled) {
         throw new HttpError(409, 'communication_provider_disabled');
       }
       const saved = await registry.query(
