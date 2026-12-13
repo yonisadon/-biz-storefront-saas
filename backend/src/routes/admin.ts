@@ -674,7 +674,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       await registry.query('BEGIN');
       const provider = await registry.query(
-        'SELECT supported_channels FROM public.platform_communication_providers WHERE provider_code = $1 FOR UPDATE',
+        'SELECT supported_channels, enabled FROM public.platform_communication_providers WHERE provider_code = $1 FOR UPDATE',
         [input.provider_code],
       );
       if (!provider.rowCount) throw new HttpError(404, 'communication_provider_not_found');
@@ -690,7 +690,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                    currency, inventory_unit_policy, available_units, reserved_units,
                    consumed_units, purchased_units, low_inventory_threshold`,
         [input.provider_code, input.channel, input.account_label, input.external_account_ref,
-          input.credential_reference ?? null, input.sender_identity ?? null, input.enabled,
+          input.credential_reference ?? null, input.sender_identity ?? null,
+          input.enabled && provider.rows[0].enabled === true,
           input.currency, input.inventory_unit_policy, input.low_inventory_threshold],
       );
       const actor = await resolveSuperAdminActor(req);
