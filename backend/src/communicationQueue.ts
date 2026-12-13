@@ -2157,7 +2157,7 @@ async function prepareCommunicationDispatch(
       [job.communication_id, quotaUnits, inventory.units, quotaPeriodStart],
     );
     await recordPlatformCommunicationSummaryEvent({
-      tenantId: job.tenant_id, eventKey: 'communication:' + message.id + ':quota-reserved',
+      tenantId: job.tenant_id, eventKey: 'communication:' + message.id + ':quota-reserved:' + attemptVersion,
       periodStart: quotaPeriodStart, channel: job.channel, eventType: 'quota_reserved', units: quotaUnits,
     });
     return 'completed';
