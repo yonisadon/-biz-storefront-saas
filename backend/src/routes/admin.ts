@@ -549,7 +549,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
     try {
-      const [providers, accounts, events] = await Promise.all([
+      const [providers, accounts, events, tenant_routes] = await Promise.all([
         registry.query(
           `SELECT provider_code, display_name, adapter_key, supported_channels, enabled, created_at, updated_at
              FROM public.platform_communication_providers
@@ -584,8 +584,16 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             ORDER BY e.created_at DESC, e.id DESC
             LIMIT 100`,
         ),
+        registry.query(
+          `SELECT r.tenant_id, b.name AS business_name, r.channel, r.account_id,
+                  a.account_label, a.provider_code, r.enabled, r.updated_at
+             FROM public.platform_communication_provider_tenant_routes r
+             JOIN public.businesses b ON b.id = r.tenant_id
+             JOIN public.platform_communication_provider_accounts a ON a.id = r.account_id
+            ORDER BY b.name, r.channel`,
+        ),
       ]);
-      return { providers: providers.rows, accounts: accounts.rows, recent_events: events.rows };
+      return { providers: providers.rows, accounts: accounts.rows, recent_events: events.rows, tenant_routes: tenant_routes.rows };
     } finally {
       await registry.end().catch(() => {});
     }
@@ -810,6 +818,64 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
          VALUES ('super_admin', $1, 'communication_inventory_route_updated', $2::jsonb)`,
         [actor.email, JSON.stringify({ channel, ...input })],
+      );
+      await registry.query('COMMIT');
+      return saved.rows[0];
+    } catch (error) {
+      await registry.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.put('/communication-inventory/tenant-routes/:tenantId/:channel', async (req) => {
+    const { tenantId, channel } = z.object({
+      tenantId: z.string().uuid(),
+      channel: z.enum(['sms', 'whatsapp']),
+    }).parse(req.params);
+    const input = z.object({
+      account_id: z.string().uuid(),
+      enabled: z.boolean(),
+    }).strict().parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      const business = await registry.query(
+        'SELECT id FROM public.businesses WHERE id = $1 FOR UPDATE',
+        [tenantId],
+      );
+      if (!business.rowCount) throw new HttpError(404, 'business_not_found');
+      const account = await registry.query(
+        `SELECT a.id, a.channel, a.enabled AS account_enabled, p.enabled AS provider_enabled
+           FROM public.platform_communication_provider_accounts a
+           JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code
+          WHERE a.id = $1 FOR UPDATE OF a, p`,
+        [input.account_id],
+      );
+      if (!account.rowCount || account.rows[0].channel !== channel) {
+        throw new HttpError(404, 'communication_provider_account_not_found');
+      }
+      if (input.enabled && (!account.rows[0].account_enabled || !account.rows[0].provider_enabled)) {
+        throw new HttpError(409, 'communication_provider_account_or_provider_disabled');
+      }
+      const saved = await registry.query(
+        `INSERT INTO public.platform_communication_provider_tenant_routes
+           (tenant_id, channel, account_id, enabled, updated_at)
+         VALUES ($1, $2, $3, $4, now())
+         ON CONFLICT (tenant_id, channel) DO UPDATE
+           SET account_id = EXCLUDED.account_id, enabled = EXCLUDED.enabled, updated_at = now()
+         RETURNING tenant_id, channel, account_id, enabled, updated_at`,
+        [tenantId, channel, input.account_id, input.enabled],
+      );
+      const actor = await resolveSuperAdminActor(req);
+      await registry.query(
+        `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_inventory_tenant_route_updated', $2::jsonb)`,
+        [actor.email, JSON.stringify({ tenant_id: tenantId, channel, ...input })],
       );
       await registry.query('COMMIT');
       return saved.rows[0];
