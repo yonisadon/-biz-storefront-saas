@@ -802,25 +802,57 @@ test('platform account lifecycle and independent marketing consents', async () =
           eventId: 'integration-provider-rejected-' + randomUUID(),
         });
         assert.equal(providerRejected, true);
-        const rejectedFinal = await tenantDb.query(
-          `SELECT status, provider_status, provider_quota_units_reserved, provider_quota_units_consumed
+        const rejectedWithoutBillingEvidence = await tenantDb.query(
+          `SELECT status, provider_status, provider_quota_units_reserved, provider_quota_units_consumed,
+                  provider_billing_confirmed
              FROM public.communication_outbox WHERE id = $1`,
           [providerFailureOutbox.rows[0].id],
         );
-        assert.equal(rejectedFinal.rows[0].status, 'ready_for_provider',
+        assert.equal(rejectedWithoutBillingEvidence.rows[0].status, 'ready_for_provider',
           'provider rejection must not overwrite internal internal preparation success');
-        assert.equal(rejectedFinal.rows[0].provider_status, 'rejected');
-        assert.equal(Number(rejectedFinal.rows[0].provider_quota_units_reserved), 0);
-        assert.equal(Number(rejectedFinal.rows[0].provider_quota_units_consumed), 0);
+        assert.equal(rejectedWithoutBillingEvidence.rows[0].provider_status, 'rejected');
+        assert.equal(Number(rejectedWithoutBillingEvidence.rows[0].provider_quota_units_reserved), 0,
+          'BTime quota is released on a definitive pre-send failure independently from supplier billing');
+        assert.equal(Number(rejectedWithoutBillingEvidence.rows[0].provider_quota_units_consumed), 0);
+        assert.equal(rejectedWithoutBillingEvidence.rows[0].provider_billing_confirmed, false);
+        const inventoryWithoutBillingEvidence = await pool.query(
+          `SELECT available_units, reserved_units, consumed_units
+             FROM public.platform_communication_provider_accounts WHERE id = $1`,
+          [inventoryAccountId],
+        );
+        assert.equal(Number(inventoryWithoutBillingEvidence.rows[0].reserved_units), 1,
+          'a provider failure without explicit billing evidence must retain admin inventory');
+        assert.equal(Number(inventoryWithoutBillingEvidence.rows[0].consumed_units), 1);
+        assert.equal(Number(inventoryWithoutBillingEvidence.rows[0].available_units), 99);
+
+        const providerNoChargeConfirmed = await recordCommunicationProviderResponse({
+          tenantId: provisionedTenantId,
+          communicationId: providerFailureOutbox.rows[0].id,
+          providerName: 'integration-fake-provider',
+          providerStatus: 'rejected',
+          responseAt: new Date(Date.now() + 1000),
+          source: 'reconciliation',
+          eventId: 'integration-provider-no-charge-' + randomUUID(),
+          providerBilledUnits: 0,
+        });
+        assert.equal(providerNoChargeConfirmed, true);
+        const rejectedFinal = await tenantDb.query(
+          `SELECT status, provider_status, provider_quota_units_reserved, provider_quota_units_consumed,
+                  provider_billing_confirmed
+             FROM public.communication_outbox WHERE id = $1`,
+          [providerFailureOutbox.rows[0].id],
+        );
+        assert.equal(rejectedFinal.rows[0].provider_billing_confirmed, true,
+          'explicit zero-billing evidence is persisted separately from missing evidence');
         const inventoryAfterRejected = await pool.query(
           `SELECT available_units, reserved_units, consumed_units
              FROM public.platform_communication_provider_accounts WHERE id = $1`,
           [inventoryAccountId],
         );
         assert.equal(Number(inventoryAfterRejected.rows[0].reserved_units), 0,
-          'a definitive pre-send rejection releases admin inventory');
+          'explicit zero-billing evidence plus definitive rejection releases admin inventory');
         assert.equal(Number(inventoryAfterRejected.rows[0].consumed_units), 1);
-        assert.equal(Number(inventoryAfterRejected.rows[0].available_units), 99);
+        assert.equal(Number(inventoryAfterRejected.rows[0].available_units), 100);
         const centralRejected = await pool.query(
           `SELECT status, provider_status FROM public.platform_communication_dispatch_queue
             WHERE tenant_id = $1 AND communication_id = $2`,
