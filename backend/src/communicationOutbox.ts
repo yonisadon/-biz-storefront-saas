@@ -316,6 +316,7 @@ export async function recordCommunicationProviderResponse(input: {
 
     let eventBilledUnits = billedUnitsInput;
     let eventStatus = input.providerStatus;
+    let providerBilledEver = Number(row.provider_billed_units ?? 0) > 0;
     let providerReservedRelease = 0;
     let btimeQuotaRelease = 0;
     let btimeQuotaConsume = 0;
@@ -335,6 +336,7 @@ export async function recordCommunicationProviderResponse(input: {
         throw new Error('communication_provider_event_id_conflict');
       }
       eventBilledUnits = Number(existingEvent.provider_billed_units);
+      providerBilledEver = Number(row.provider_billed_units ?? 0) + eventBilledUnits > 0;
       eventStatus = existingEvent.provider_status;
     } else {
       const responseIsNewer = !row.provider_response_at || responseAt >= new Date(row.provider_response_at);
@@ -351,7 +353,7 @@ export async function recordCommunicationProviderResponse(input: {
         Number(row.provider_quota_units_consumed ?? 0) > 0;
       const isDelivered = providerStatus === 'delivered';
       const isProviderFailure = providerStatus === 'failed' || providerStatus === 'rejected';
-      const providerBilledEver = Number(row.provider_billed_units ?? 0) + eventBilledUnits > 0;
+      providerBilledEver = Number(row.provider_billed_units ?? 0) + eventBilledUnits > 0;
       const reservedProvider = Number(row.provider_units_reserved ?? 0);
       const releaseReservation = providerStateIsNewer && !wasSent && !providerBilledEver && isProviderFailure;
       providerReservedRelease = releaseReservation ? reservedProvider : 0;
