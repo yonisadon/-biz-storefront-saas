@@ -448,7 +448,7 @@ async function main() {
       )`;
     const summaryEventsFound = await registry.query(
       'SELECT count(*)::int AS n FROM (SELECT 1 FROM public.platform_communication_summary_events e WHERE ' +
-        summaryEventRetentionWhere + ' ORDER BY created_at, tenant_id, event_key LIMIT ' +
+        summaryEventRetentionWhere + ' ORDER BY e.created_at, e.tenant_id, e.event_key LIMIT ' +
         MAX_PLATFORM_SUMMARY_EVENTS_PER_RUN + ') AS eligible_summary_events',
     );
     let summaryEventsDeleted = 0;
