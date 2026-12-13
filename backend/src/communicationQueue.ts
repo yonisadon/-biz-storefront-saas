@@ -1368,7 +1368,7 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
            $2::date[], $3::text[], $4::integer[], $5::integer[], $6::integer[],
            $7::integer[], $8::integer[], $9::integer[], $10::integer[],
            $11::integer[], $12::integer[], $13::integer[], $14::integer[],
-           $15::integer[]
+           $15::integer[], $16::integer[]
          ) AS s(period_start, channel, created_count, unknown_count, ready_for_provider_count,
                 provider_accepted_count, delivered_count, failed_count, provider_failed_count,
                 blocked_count, cancelled_count, provider_quota_units_reserved,
@@ -1410,12 +1410,18 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
           SET queue_pending_count = q.pending_count,
               queue_processing_count = q.processing_count,
               queue_failed_count = q.failed_count,
+              queue_completed_count = q.completed_count,
+              queue_blocked_count = q.blocked_count,
+              queue_cancelled_count = q.cancelled_count,
               updated_at = now()
          FROM (
            SELECT s2.tenant_id, s2.period_start, s2.channel,
-                  count(q.id) FILTER (WHERE q.status = 'pending')::int AS pending_count,
+                  count(q.id) FILTER (WHERE q.status IN ('pending', 'waiting_for_capacity'))::int AS pending_count,
                   count(q.id) FILTER (WHERE q.status = 'processing')::int AS processing_count,
-                  count(q.id) FILTER (WHERE q.status = 'failed')::int AS failed_count
+                  count(q.id) FILTER (WHERE q.status = 'failed')::int AS failed_count,
+                  count(q.id) FILTER (WHERE q.status = 'completed')::int AS completed_count,
+                  count(q.id) FILTER (WHERE q.status = 'blocked')::int AS blocked_count,
+                  count(q.id) FILTER (WHERE q.status = 'cancelled')::int AS cancelled_count
              FROM public.platform_communication_monthly_summaries s2
              LEFT JOIN public.platform_communication_dispatch_queue q
                ON q.tenant_id = s2.tenant_id
