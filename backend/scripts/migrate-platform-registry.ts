@@ -35,6 +35,7 @@ const migrations = [
   'migrations/023_platform_communication_completed_queue_cancellation.sql',
   'migrations/024_platform_communication_ready_for_provider.sql',
   'migrations/025_platform_communication_remove_simulation.sql',
+  'migrations/026_platform_communication_provider_inventory.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
