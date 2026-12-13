@@ -164,6 +164,11 @@ CREATE INDEX IF NOT EXISTS idx_platform_communication_provider_inventory_provide
 
 -- Worker preflight's per-tenant active-job exclusion is supported by this
 -- partial index; it avoids repeatedly scanning every processing row by tenant.
+CREATE INDEX IF NOT EXISTS idx_platform_communication_inventory_pending_settlement
+  ON public.platform_communication_dispatch_queue (tenant_id, updated_at, communication_id)
+  WHERE provider_inventory_reserved_units > 0
+    AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected');
+
 CREATE INDEX IF NOT EXISTS idx_platform_communication_queue_processing_tenant_lease
   ON public.platform_communication_dispatch_queue (tenant_id, locked_until)
   WHERE status = 'processing';
