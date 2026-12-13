@@ -20,6 +20,7 @@ on:
       - 'backend/migrations/tenant-048-ready-for-provider-outbox.sql'
       - 'backend/migrations/tenant-049-remove-communication-simulation.sql'
       - 'backend/migrations/tenant-050-communication-capacity-waiting.sql'
+      - 'backend/migrations/tenant-051-provider-quota-reservation-period.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-assertions.sql'
       - 'backend/tests/fixtures/tenant-communication-summary-assertions.sql'
@@ -204,11 +205,11 @@ jobs:
       - name: Apply tenant Outbox capacity waiting migration
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-050-communication-capacity-waiting.sql
+        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-050-communication-capacity-waiting.sql && psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-051-provider-quota-reservation-period.sql
       - name: Re-run tenant capacity waiting migration to verify idempotence
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-050-communication-capacity-waiting.sql
+        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-050-communication-capacity-waiting.sql && psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-051-provider-quota-reservation-period.sql
       - name: Verify tenant Outbox allows capacity waiting
         env:
           PGPASSWORD: postgres
@@ -227,6 +228,18 @@ jobs:
             IF pg_get_functiondef('app.refresh_communication_monthly_summary()'::regprocedure)
                  NOT LIKE '%waiting_for_capacity%' THEN
               RAISE EXCEPTION 'tenant monthly pending summary does not include waiting_for_capacity';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'communication_outbox'
+                 AND column_name = 'provider_quota_period_start'
+            ) THEN
+              RAISE EXCEPTION 'tenant Outbox is missing the persisted BTime quota reservation month';
+            END IF;
+            IF pg_get_functiondef('app.refresh_communication_provider_quota_summary()'::regprocedure)
+                 NOT LIKE '%provider_quota_period_start%' THEN
+              RAISE EXCEPTION 'BTime quota summary trigger does not use the reservation month';
             END IF;
           END $body$;
           SQL
