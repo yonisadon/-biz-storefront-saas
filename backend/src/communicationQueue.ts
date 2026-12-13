@@ -406,8 +406,12 @@ export type CommunicationDispatchJob = {
   created_at: Date;
   updated_at: Date;
   previous_status: 'pending' | 'processing';
+  provider_account_id?: string | null;
+  provider_inventory_reserved_units?: number;
   released_provider_quota_units?: number;
   released_provider_units?: number;
+  provider_account_id?: string | null;
+  provider_inventory_reserved_units?: number;
 };
 
 /**
@@ -470,7 +474,8 @@ export async function claimCommunicationDispatchJobsWithClient(
            FROM picked p
           WHERE q.id = p.id
           RETURNING q.id, q.tenant_id, q.communication_id, q.channel,
-                    q.event_type, q.priority, q.attempt_count, q.created_at, q.updated_at, p.previous_status
+                    q.event_type, q.priority, q.attempt_count, q.created_at, q.updated_at,
+                    q.provider_account_id, q.provider_inventory_reserved_units, p.previous_status
        ),
        cursor_update AS (
          UPDATE public.platform_communication_relay_state
