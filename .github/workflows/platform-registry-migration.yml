@@ -30,8 +30,8 @@ on:
       - 'backend/migrations/023_platform_communication_completed_queue_cancellation.sql'
       - 'backend/migrations/024_platform_communication_ready_for_provider.sql'
       - 'backend/migrations/025_platform_communication_remove_simulation.sql'
-      - 'backend/migrations/026_platform_communication_provider_inventory.sql
-          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql'
+      - 'backend/migrations/026_platform_communication_provider_inventory.sql'
+      - 'backend/migrations/027_platform_communication_provider_tenant_routes.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
@@ -317,12 +317,14 @@ jobs:
       - name: Apply provider accounts and inventory ledger migration
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql
       - name: Re-run provider inventory migration to verify idempotence
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql
       - name: Verify central queue contains references only and enforces idempotency
         env:
