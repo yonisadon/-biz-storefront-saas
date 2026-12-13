@@ -3,12 +3,13 @@ import test from 'node:test';
 import type pg from 'pg';
 import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, shouldFinalizeCommunicationDispatchAttempt, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
 
-function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number }>) {
+function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number; provider_quota_units_reserved?: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const db = {
     query: async (sql: string, values: unknown[] = []) => {
       calls.push({ sql, values });
       if (sql.includes('SELECT id, channel, event_type, quota_units')) return { rows, rowCount: rows.length };
+      if (sql.includes("SET status = 'blocked'")) return { rows: [{ channel: 'sms', created_at: new Date('2026-12-01T00:00:00Z') }], rowCount: 1 };
       return { rows: [], rowCount: rows.length };
     },
   };
@@ -110,14 +111,15 @@ test('failed central claim rolls back its transaction', async () => {
 
 test('relay inserts central references before marking tenant outbox rows', async () => {
   const rows = [
-    { id: '00000000-0000-0000-0000-000000000001', channel: 'sms' as const, event_type: 'appointment_confirmation', quota_units: 2 },
-    { id: '00000000-0000-0000-0000-000000000002', channel: 'whatsapp' as const, event_type: 'appointment_cancelled', quota_units: 1 },
+    { id: '00000000-0000-0000-0000-000000000001', channel: 'sms' as const, event_type: 'appointment_confirmation', quota_units: 2, provider_quota_units_reserved: 2 },
+    { id: '00000000-0000-0000-0000-000000000002', channel: 'whatsapp' as const, event_type: 'appointment_cancelled', quota_units: 1, provider_quota_units_reserved: 1 },
   ];
   const { db, calls } = fakeTenantDb(rows);
   const inserted: Array<{ tenantId: string; messageId: string; channel: string; quotaUnits: number }> = [];
 
   const count = await relayPendingCommunicationRows(db, 'tenant-a', async (tenantId, message) => {
     inserted.push({ tenantId, messageId: message.id, channel: message.channel, quotaUnits: message.quota_units });
+    return null;
   });
 
   assert.equal(count, 2);
@@ -129,6 +131,21 @@ test('relay inserts central references before marking tenant outbox rows', async
   assert.match(calls[0].sql, /FOR UPDATE SKIP LOCKED/);
   assert.match(calls[1].sql, /SET status = 'queued', dispatch_enqueued_at = now()/);
   assert.deepEqual(calls[1].values, [rows.map((row) => row.id)]);
+});
+
+test('relay blocks a business Outbox row and releases its BTime reservation when admin inventory is unavailable', async () => {
+  const rows = [
+    { id: '00000000-0000-0000-0000-000000000004', channel: 'sms' as const,
+      event_type: 'appointment_confirmation', quota_units: 2, provider_quota_units_reserved: 2 },
+  ];
+  const { db, calls } = fakeTenantDb(rows);
+  const count = await relayPendingCommunicationRows(db, 'tenant-a', async () => ({
+    blockedReason: 'insufficient_inventory',
+  }));
+  assert.equal(count, 0, 'a blocked message must not be counted as centrally enqueued');
+  assert.ok(calls.some((call) => call.sql.includes("SET status = 'blocked'")));
+  assert.ok(calls.some((call) => call.sql.includes('provider_quota_units_reserved = GREATEST(0')));
+  assert.equal(calls.some((call) => call.sql.includes("SET status = 'queued'")), false);
 });
 
 test('relay leaves tenant rows eligible when the central insert fails', async () => {
@@ -150,6 +167,7 @@ test('relay does not issue central inserts or marker updates when no tenant mess
   let centralInsertCount = 0;
   const count = await relayPendingCommunicationRows(db, 'tenant-a', async () => {
     centralInsertCount++;
+    return null;
   });
   assert.equal(count, 0);
   assert.equal(centralInsertCount, 0);
