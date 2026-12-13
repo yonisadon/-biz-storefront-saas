@@ -324,6 +324,12 @@ async function main() {
               to_regclass('public.platform_communication_summary_events') IS NOT NULL AS has_summary_events,
               to_regclass('public.idx_platform_communication_queue_tenant_terminal_updated') IS NOT NULL AS has_queue_retention_index,
               to_regclass('public.idx_platform_communication_summary_events_created') IS NOT NULL AS has_summary_event_retention_index,
+              EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public'
+                   AND table_name = 'platform_communication_summary_events'
+                   AND column_name = 'communication_id'
+              ) AS has_summary_event_communication_reference,
               has_table_privilege(current_user, to_regclass('public.platform_communication_dispatch_queue'), 'DELETE') AS can_delete_queue,
               has_table_privilege(current_user, to_regclass('public.platform_communication_summary_events'), 'DELETE') AS can_delete_summary_events`,
     );
@@ -331,6 +337,7 @@ async function main() {
         !communicationSchema.rows[0]?.has_summary_events ||
         !communicationSchema.rows[0]?.has_queue_retention_index ||
         !communicationSchema.rows[0]?.has_summary_event_retention_index ||
+        !communicationSchema.rows[0]?.has_summary_event_communication_reference ||
         !communicationSchema.rows[0]?.can_delete_queue ||
         !communicationSchema.rows[0]?.can_delete_summary_events) {
       throw new Error('Communication Registry retention schema is incomplete; refusing cleanup.');
