@@ -211,6 +211,16 @@ export function shouldApplyProviderStatusEvent(
 }
 
 /** Release the single BTime allocation only after a newer definitive provider failure. */
+export function resolveProviderInventorySettlement(input: {
+  providerSentEver: boolean;
+  providerBilledUnits: number;
+  providerFailed: boolean;
+}): 'consume' | 'release' | 'retain' {
+  if (input.providerSentEver || input.providerBilledUnits > 0) return 'consume';
+  if (input.providerFailed) return 'release';
+  return 'retain';
+}
+
 export function calculateBTimeQuotaRelease(input: {
   currentProviderStatus: CommunicationProviderStatus | null;
   acceptedAt: Date | null;
@@ -274,7 +284,7 @@ export async function recordCommunicationProviderResponse(input: {
       `SELECT id, status, channel, created_at, provider_status, provider_response_at,
               provider_name, provider_message_id, provider_response_code, provider_status_source,
               quota_units, provider_quota_units_reserved, provider_quota_units_consumed,
-              provider_units_reserved, accepted_at, delivered_at
+              provider_units_reserved, provider_billed_units, accepted_at, delivered_at
          FROM public.communication_outbox
         WHERE id = $1
         FOR UPDATE`,
@@ -285,7 +295,7 @@ export async function recordCommunicationProviderResponse(input: {
       provider_name: string | null; provider_message_id: string | null;
       provider_response_code: string | null; provider_status_source: 'api_response' | 'webhook' | 'reconciliation' | null;
       quota_units: number; provider_quota_units_reserved: number; provider_quota_units_consumed: number;
-      provider_units_reserved: number;
+      provider_units_reserved: number; provider_billed_units: number;
       accepted_at: Date | null; delivered_at: Date | null;
     } | undefined;
     if (!row) return null;
@@ -341,8 +351,9 @@ export async function recordCommunicationProviderResponse(input: {
         Number(row.provider_quota_units_consumed ?? 0) > 0;
       const isDelivered = providerStatus === 'delivered';
       const isProviderFailure = providerStatus === 'failed' || providerStatus === 'rejected';
+      const providerBilledEver = Number(row.provider_billed_units ?? 0) + eventBilledUnits > 0;
       const reservedProvider = Number(row.provider_units_reserved ?? 0);
-      const releaseReservation = providerStateIsNewer && !wasSent && isProviderFailure;
+      const releaseReservation = providerStateIsNewer && !wasSent && !providerBilledEver && isProviderFailure;
       providerReservedRelease = releaseReservation ? reservedProvider : 0;
       const btimeReserved = Math.max(0, Number(row.provider_quota_units_reserved) || 0);
       btimeQuotaConsume = providerStateIsNewer && !wasSent && isSent
@@ -418,6 +429,7 @@ export async function recordCommunicationProviderResponse(input: {
       channel: row.channel,
       acceptedEver,
       providerSentEver,
+      providerBilledEver,
       deliveredEver,
       providerFailed,
       providerUnknown,
@@ -467,15 +479,22 @@ export async function recordCommunicationProviderResponse(input: {
     }
   }
 
-  if (result.providerSentEver || (result.providerFailed && !result.providerSentEver)) {
+  const inventorySettlement = resolveProviderInventorySettlement({
+    providerSentEver: result.providerSentEver,
+    providerBilledUnits: result.providerBilledEver ? 1 : 0,
+    providerFailed: result.providerFailed,
+  });
+  if (inventorySettlement !== 'retain') {
     const queue = await import('./communicationQueue');
-    const inventoryOutcome = result.providerSentEver ? 'consume' : 'release';
+    const inventoryOutcome = inventorySettlement;
     try {
       await queue.settleCommunicationAdminInventoryForCommunication(
         input.tenantId,
         input.communicationId,
         inventoryOutcome,
-        result.providerSentEver ? 'provider_sent' : 'provider_rejected_before_send',
+        inventoryOutcome === 'consume'
+          ? (result.providerBilledEver ? 'provider_billed' : 'provider_sent')
+          : 'provider_rejected_before_billing',
       );
     } catch (error) {
       console.error('Provider response was saved but platform inventory settlement needs targeted recovery.', {
