@@ -25,14 +25,14 @@ export type InventoryMovementInput = {
   vatAmountMinor?: number | null;
   currency?: string;
   reason: string;
-  actorPlatformAccountId: string;
+  actorPlatformAccountId?: string | null;
   consumedDelta?: number;
   metadata?: Record<string, unknown>;
 };
 
 export type InventoryReservationResult =
   | { reserved: true; duplicate: boolean; accountId: string; units: number }
-  | { reserved: false; reason: 'no_active_provider_route' | 'insufficient_inventory' };
+  | { reserved: false; reason: 'no_active_provider_route' | 'insufficient_inventory' | 'already_settled' };
 
 async function inTransaction<T>(client: pg.PoolClient, operation: () => Promise<T>): Promise<T> {
   await client.query('BEGIN');
@@ -77,6 +77,8 @@ function movementDeltas(input: InventoryMovementInput): InventoryDeltas {
       }
       return { availableDelta: -consumedDelta, reservedDelta: 0, consumedDelta, purchasedDelta: 0 };
     }
+    default:
+      throw new Error('provider_inventory_event_type_invalid');
   }
 }
 
@@ -116,7 +118,7 @@ function assertSameMovement(
     vat_amount_minor: input.vatAmountMinor ?? null,
     currency: input.currency ?? 'ILS',
     reason: input.reason,
-    actor_platform_account_id: input.actorPlatformAccountId,
+    actor_platform_account_id: input.actorPlatformAccountId ?? null,
   };
   for (const [key, value] of Object.entries(expected)) {
     const actual = existing[key];
@@ -152,7 +154,7 @@ async function insertMovement(
       input.eventType, key, input.units, deltas.availableDelta, deltas.reservedDelta,
       deltas.consumedDelta, deltas.purchasedDelta, input.externalReference ?? null,
       input.invoiceReference ?? null, input.amountMinor ?? null, input.vatAmountMinor ?? null,
-      input.currency ?? 'ILS', input.reason, input.actorPlatformAccountId,
+      input.currency ?? 'ILS', input.reason, input.actorPlatformAccountId ?? null,
       JSON.stringify(input.metadata ?? {}),
     ],
   );
@@ -184,6 +186,34 @@ export async function reserveProviderInventoryWithClient(
   const units = positiveUnits(input.units);
   const key = validateKey(input.idempotencyKey);
   return inTransaction(client, async () => {
+    // Resolve an earlier reservation by business/message before looking at the
+    // current route. A route change must never charge a retry to a second account.
+    const prior = await client.query(
+      `SELECT e.account_id, e.idempotency_key, e.units,
+              (SELECT s.event_type
+                 FROM public.platform_communication_provider_inventory_events s
+                WHERE s.account_id = e.account_id
+                  AND s.tenant_id = e.tenant_id
+                  AND s.communication_id = e.communication_id
+                  AND s.event_type IN ('consume', 'release')
+                ORDER BY s.created_at DESC, s.id DESC LIMIT 1) AS settlement_type
+         FROM public.platform_communication_provider_inventory_events e
+         JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+        WHERE e.tenant_id = $1 AND e.communication_id = $2 AND e.event_type = 'reserve'
+        FOR UPDATE OF e, a`,
+      [input.tenantId, input.communicationId],
+    );
+    const priorReservation = prior.rows[0] as {
+      account_id: string; idempotency_key: string; units: number; settlement_type: string | null;
+    } | undefined;
+    if (priorReservation) {
+      if (priorReservation.idempotency_key !== key || Number(priorReservation.units) !== units) {
+        throw new Error('provider_inventory_idempotency_conflict');
+      }
+      if (priorReservation.settlement_type) return { reserved: false, reason: 'already_settled' };
+      return { reserved: true, duplicate: true, accountId: priorReservation.account_id, units };
+    }
+
     const route = await client.query(
       `SELECT a.id, a.available_units
          FROM public.platform_communication_provider_channel_routes r
@@ -198,20 +228,6 @@ export async function reserveProviderInventoryWithClient(
     );
     const account = route.rows[0] as { id: string; available_units: number } | undefined;
     if (!account) return { reserved: false, reason: 'no_active_provider_route' };
-    const existing = await readExistingMovement(client, account.id, key);
-    if (existing) {
-      const expected = {
-        event_type: 'reserve', units, available_delta: -units, reserved_delta: units,
-        consumed_delta: 0, purchased_delta: 0,
-        tenant_id: input.tenantId, communication_id: input.communicationId,
-      };
-      for (const [field, value] of Object.entries(expected)) {
-        if (String(existing[field] ?? '') !== String(value ?? '')) {
-          throw new Error('provider_inventory_idempotency_conflict');
-        }
-      }
-      return { reserved: true, duplicate: true, accountId: account.id, units };
-    }
     if (Number(account.available_units) < units) {
       return { reserved: false, reason: 'insufficient_inventory' };
     }
@@ -268,7 +284,7 @@ export async function settleProviderInventoryReservationWithClient(
       tenantId: input.tenantId,
       communicationId: input.communicationId,
       reason: input.outcome === 'consume' ? 'Provider accepted communication' : 'Provider did not accept communication',
-      actorPlatformAccountId: '00000000-0000-0000-0000-000000000000',
+      actorPlatformAccountId: null,
     };
     const result = await insertMovement(client, eventInput, deltas);
     return { applied: result.inserted };
