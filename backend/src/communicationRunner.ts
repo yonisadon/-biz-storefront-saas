@@ -202,6 +202,10 @@ export function startCommunicationRunner(
   };
 
   const trigger = async (task: CommunicationRunnerTask): Promise<TaskRequestResult | null> => {
+    if (task === 'relay-sweep' && !config.relaySweepEnabled) {
+      logger.info('Communication safety sweep trigger skipped because it is temporarily disabled.');
+      return { ok: true, attempts: 0, status: null, skipped: true };
+    }
     if (inFlight[task]) {
       logger.warn('Communication runner skipped overlapping ' + task + ' trigger.');
       return null;
