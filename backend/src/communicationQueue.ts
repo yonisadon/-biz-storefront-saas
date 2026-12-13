@@ -1963,12 +1963,16 @@ async function prepareCommunicationDispatch(
     // after the appointment day has passed.
     if (message.appointment_id) {
       const dateCheck = await db.query(
-        `SELECT (a.start_at AT TIME ZONE b.timezone)::date >=
-                      (now() AT TIME ZONE b.timezone)::date AS eligible
+        `SELECT CASE
+                  WHEN $2::text IN ('appointment_confirmation', 'appointment_reminder')
+                    THEN a.start_at > now()
+                  ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
+                       (now() AT TIME ZONE b.timezone)::date
+                END AS eligible
            FROM public.appointments a
            JOIN public.businesses b ON b.id = app.current_tenant_id()
           WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-        [message.appointment_id],
+        [message.appointment_id, message.event_type],
       );
       if (dateCheck.rows[0]?.eligible !== true) {
         await db.query(
