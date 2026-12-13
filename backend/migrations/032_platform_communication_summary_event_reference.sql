@@ -27,4 +27,4 @@ CREATE INDEX IF NOT EXISTS idx_platform_communication_summary_events_communicati
   WHERE communication_id IS NOT NULL;
 
 COMMENT ON COLUMN public.platform_communication_summary_events.communication_id IS
-  'Communication Outbox/dispatch reference used to retain idempotency events while the corresponding queue message remains unresolved.';
+  'Communication Outbox/dispatch reference used to retain idempotency events until the corresponding central queue row is removed after communication retention completes.';
