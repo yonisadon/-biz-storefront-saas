@@ -284,7 +284,7 @@ export async function recordCommunicationProviderResponse(input: {
       `SELECT id, status, channel, created_at, provider_status, provider_response_at,
               provider_name, provider_message_id, provider_response_code, provider_status_source,
               quota_units, provider_quota_units_reserved, provider_quota_units_consumed,
-              provider_units_reserved, provider_billed_units, accepted_at, delivered_at
+              provider_quota_period_start, provider_units_reserved, provider_billed_units, accepted_at, delivered_at
          FROM public.communication_outbox
         WHERE id = $1
         FOR UPDATE`,
@@ -295,7 +295,7 @@ export async function recordCommunicationProviderResponse(input: {
       provider_name: string | null; provider_message_id: string | null;
       provider_response_code: string | null; provider_status_source: 'api_response' | 'webhook' | 'reconciliation' | null;
       quota_units: number; provider_quota_units_reserved: number; provider_quota_units_consumed: number;
-      provider_units_reserved: number; provider_billed_units: number;
+      provider_quota_period_start: Date | null; provider_units_reserved: number; provider_billed_units: number;
       accepted_at: Date | null; delivered_at: Date | null;
     } | undefined;
     if (!row) return null;
@@ -303,6 +303,9 @@ export async function recordCommunicationProviderResponse(input: {
     if (row.status !== 'ready_for_provider') return null;
 
     const periodStart = new Date(row.created_at).toISOString().slice(0, 7) + '-01';
+    const quotaPeriodStart = row.provider_quota_period_start
+      ? new Date(row.provider_quota_period_start).toISOString().slice(0, 10)
+      : periodStart;
     const ledgerInsert = await db.query(
       `INSERT INTO public.communication_provider_event_ledger
          (tenant_id, provider_name, provider_event_id, communication_id, channel,
@@ -379,7 +382,7 @@ export async function recordCommunicationProviderResponse(input: {
                   updated_at = now()
             WHERE tenant_id = app.current_tenant_id()
               AND channel = $1 AND period_start = $2::date`,
-          [row.channel, periodStart, btimeQuotaConsume + btimeQuotaRelease, btimeQuotaConsume,
+          [row.channel, quotaPeriodStart, btimeQuotaConsume + btimeQuotaRelease, btimeQuotaConsume,
             providerReservedRelease, eventBilledUnits],
         );
       }
@@ -428,6 +431,7 @@ export async function recordCommunicationProviderResponse(input: {
     const providerFailed = effectiveProviderStatus === 'failed' || effectiveProviderStatus === 'rejected';
     return {
       periodStart,
+      quotaPeriodStart,
       channel: row.channel,
       acceptedEver,
       providerSentEver,
@@ -655,7 +659,7 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
     await db.query('SAVEPOINT ' + savepoint);
     const cancelled = await db.query(
       `WITH pending AS (
-         SELECT id, channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start, provider_quota_units_reserved, provider_units_reserved
+         SELECT id, channel, COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS period_start, provider_quota_units_reserved, provider_units_reserved
            FROM communication_outbox
           WHERE appointment_id = $1
             AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity', 'ready_for_provider')
