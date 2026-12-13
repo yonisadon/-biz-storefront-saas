@@ -1919,14 +1919,15 @@ async function prepareCommunicationDispatch(
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   return withTenant<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled' | 'waiting_for_capacity'>(job.tenant_id, async (db) => {
     const message = (await db.query(
-      `SELECT id, status, channel, event_type, quota_units, message_text, created_at,
+      `SELECT id, appointment_id, status, channel, event_type, quota_units, message_text, created_at,
               provider_status, provider_quota_units_reserved, provider_units_reserved
          FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
       [job.communication_id],
     )).rows[0] as {
-      id: string; status: string; channel: string; event_type: string; quota_units: number;
-      message_text: string; created_at: Date; provider_status: string | null;
-      provider_quota_units_reserved: number; provider_units_reserved: number;
+      id: string; appointment_id: string | null; status: string; channel: string;
+      event_type: string; quota_units: number; message_text: string; created_at: Date;
+      provider_status: string | null; provider_quota_units_reserved: number;
+      provider_units_reserved: number;
     } | undefined;
     if (!message) return 'missing';
     if (message.status === 'ready_for_provider') return 'completed';
@@ -1949,6 +1950,30 @@ async function prepareCommunicationDispatch(
         [job.communication_id],
       );
       return 'failed';
+    }
+
+    // A message can wait for capacity for hours. Re-check its appointment date
+    // immediately before reservation so a stale notification is never sent
+    // after the appointment day has passed.
+    if (message.appointment_id) {
+      const dateCheck = await db.query(
+        `SELECT (a.start_at AT TIME ZONE b.timezone)::date >=
+                      (now() AT TIME ZONE b.timezone)::date AS eligible
+           FROM public.appointments a
+           JOIN public.businesses b ON b.id = app.current_tenant_id()
+          WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
+        [message.appointment_id],
+      );
+      if (dateCheck.rows[0]?.eligible !== true) {
+        await db.query(
+          `UPDATE public.communication_outbox
+              SET status = 'expired', last_error_code = 'appointment_date_passed_before_dispatch',
+                  updated_at = now()
+            WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity')`,
+          [job.communication_id],
+        );
+        return 'failed';
+      }
     }
 
     const eligibility = await queryRegistryWithRetry(
