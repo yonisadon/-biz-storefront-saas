@@ -33,6 +33,7 @@
 - Tenant: tenant-052-provider-billing-evidence.sql מוסיפה הבחנה מפורשת בין אישור חיוב/אי־חיוב לבין היעדר מידע על החיוב.
 - Registry: 029_platform_communication_inventory_sent_settlement.sql מעדכנת את אינדקס התאוששות מלאי הספק.
 - Registry: 030_platform_communication_inventory_billed_split.sql מפרידה בדוחות בין יחידות מלאי פנימי שנצרכו לבין יחידות שהספק דיווח שחויבו.
+- Registry: 031_platform_communication_inventory_message_period.sql שומרת בכל תנועת מלאי את חודש ה־UTC המקורי של ההודעה, כדי ששחזור סיכומי הצריכה לא יהיה תלוי ברשומת התור שנמחקת.
 
 יש להשלים CI ובדיקות על ה־head הסופי לפני מיזוג. אין חיבור ספק, אין מיגרציה ב־Production ואין מיזוג ל־main בשלב הזה.
 
@@ -181,7 +182,7 @@
 
 ### יומן תנועות
 
-יומן `platform_communication_provider_inventory_events` הוא append-only וכולל:
+יומן `platform_communication_provider_inventory_events` הוא append-only, וכל תנועת שריון/צריכה/שחרור הקשורה להודעה שומרת גם `communication_period_start` – חודש ה־UTC של יצירת ההודעה. כך אפשר לשחזר צריכה חודשית גם אחרי שרשומת התור נמחקה. היומן כולל:
 
 - רכישה ויתרת פתיחה.
 - שריון, צריכה ושחרור.
