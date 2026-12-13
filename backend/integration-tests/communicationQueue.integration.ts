@@ -416,6 +416,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
          JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
         WHERE e.tenant_id = $1 AND e.event_type = 'consume'
           AND e.communication_period_start IS NOT NULL
+          AND e.created_at >= now() - interval '90 days'
         GROUP BY e.tenant_id, e.communication_period_start, a.channel
        ON CONFLICT (tenant_id, period_start, channel) DO NOTHING`,
       [tenantA],
