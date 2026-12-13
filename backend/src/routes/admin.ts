@@ -649,6 +649,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(201).send(inserted.rows[0]);
     } catch (error) {
       await registry.query('ROLLBACK').catch(() => {});
+      if ((error as { code?: string })?.code === '23505') {
+        throw new HttpError(409, 'communication_provider_account_already_exists');
+      }
       throw error;
     } finally {
       await registry.end().catch(() => {});
