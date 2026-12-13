@@ -224,6 +224,10 @@ jobs:
             ) THEN
               RAISE EXCEPTION 'tenant Outbox does not allow waiting_for_capacity';
             END IF;
+            IF pg_get_functiondef('app.refresh_communication_monthly_summary()'::regprocedure)
+                 NOT LIKE '%waiting_for_capacity%' THEN
+              RAISE EXCEPTION 'tenant monthly pending summary does not include waiting_for_capacity';
+            END IF;
           END $body$;
           SQL
       - name: Verify retired simulation columns are absent
