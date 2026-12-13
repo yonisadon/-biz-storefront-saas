@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_providers (
 -- until credentials, sender identity and the live adapter are deliberately set up.
 INSERT INTO public.platform_communication_providers
   (provider_code, display_name, adapter_key, supported_channels, enabled)
-VALUES ('vibrate', 'Vibrate', 'vibrate', ARRAY['sms']::text[], false)
+VALUES ('vibrate', 'Vibrate', 'vibrate', ARRAY['sms', 'whatsapp']::text[], false)
 ON CONFLICT (provider_code) DO NOTHING;
 
 -- Internal inventory-only route allows BTime to validate its own stock before
