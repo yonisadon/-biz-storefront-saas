@@ -591,6 +591,59 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
+  app.put('/communication-inventory/providers/:code', async (req) => {
+    const { code } = z.object({ code: z.string().regex(/^[a-z][a-z0-9_]{1,63}$/) }).parse(req.params);
+    const input = z.object({ enabled: z.boolean() }).strict().parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      const provider = await registry.query(
+        `SELECT provider_code, adapter_key, enabled
+           FROM public.platform_communication_providers
+          WHERE provider_code = $1 FOR UPDATE`,
+        [code],
+      );
+      if (!provider.rowCount) throw new HttpError(404, 'communication_provider_not_found');
+      // The internal account is inventory-only. A live provider must not be
+      // enabled until its real adapter has been implemented and verified.
+      if (input.enabled && provider.rows[0].adapter_key !== 'inventory_only') {
+        throw new HttpError(409, 'provider_adapter_not_ready');
+      }
+      const saved = await registry.query(
+        `UPDATE public.platform_communication_providers
+            SET enabled = $2, updated_at = now()
+          WHERE provider_code = $1
+          RETURNING provider_code, display_name, adapter_key, supported_channels, enabled, updated_at`,
+        [code, input.enabled],
+      );
+      if (!input.enabled) {
+        await registry.query(
+          `UPDATE public.platform_communication_provider_channel_routes r
+              SET enabled = false, updated_at = now()
+             FROM public.platform_communication_provider_accounts a
+            WHERE r.account_id = a.id AND a.provider_code = $1`,
+          [code],
+        );
+      }
+      const actor = await resolveSuperAdminActor(req);
+      await registry.query(
+        `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_inventory_provider_updated', $2::jsonb)`,
+        [actor.email, JSON.stringify({ provider_code: code, enabled: input.enabled })],
+      );
+      await registry.query('COMMIT');
+      return saved.rows[0];
+    } catch (error) {
+      await registry.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
   app.post('/communication-inventory/accounts', async (req, reply) => {
     const input = z.object({
       provider_code: z.string().regex(/^[a-z][a-z0-9_]{1,63}$/),
