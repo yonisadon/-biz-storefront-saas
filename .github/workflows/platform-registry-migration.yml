@@ -377,6 +377,14 @@ jobs:
               RAISE EXCEPTION 'monthly summary is missing internal provider inventory consumption';
             END IF;
             IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_provider_inventory_events'
+                 AND column_name = 'communication_period_start'
+            ) THEN
+              RAISE EXCEPTION 'provider inventory ledger is missing durable communication period';
+            END IF;
+            IF NOT EXISTS (
               SELECT 1 FROM pg_constraint
                WHERE conrelid = 'public.platform_communication_summary_events'::regclass
                  AND conname = 'platform_communication_summary_events_event_type_check'
