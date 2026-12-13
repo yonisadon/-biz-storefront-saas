@@ -19,6 +19,7 @@ type PendingCommunication = {
   quota_units: number;
   provider_quota_units_reserved: number;
   message_text: string;
+  reservation_version: string;
   created_at: Date;
 };
 
@@ -40,7 +41,8 @@ export async function relayPendingCommunicationRows(
   limit = MESSAGES_PER_TENANT_PER_TICK,
 ): Promise<RelayBatchResult> {
   const pending = await db.query(
-    `SELECT id, channel, event_type, quota_units, provider_quota_units_reserved, message_text, created_at
+    `SELECT id, channel, event_type, quota_units, provider_quota_units_reserved, message_text,
+            to_char(updated_at, 'YYYYMMDDHH24MISSUS') AS reservation_version, created_at
        FROM public.communication_outbox
       WHERE status = 'pending_dispatch'
         AND dispatch_enqueued_at IS NULL
@@ -114,11 +116,12 @@ export async function relayTenantCommunicationOutbox(
         return { blockedReason: 'communication_message_content_unavailable' };
       }
       const messageLength = Array.from(messageText.trim()).length;
+      const reservationKey = 'communication:' + message.id + ':provider-inventory:reserve:' + message.reservation_version;
       const reservation = await reserveProviderInventory({
         channel: message.channel,
         tenantId: businessId,
         communicationId: message.id,
-        idempotencyKey: 'communication:' + message.id + ':provider-inventory:reserve:1',
+        idempotencyKey: reservationKey,
         btimeQuotaUnits: message.quota_units,
         messageLength,
       });
@@ -127,10 +130,10 @@ export async function relayTenantCommunicationOutbox(
       const inserted = await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
            (tenant_id, communication_id, channel, event_type, priority, quota_units,
-            provider_account_id, provider_inventory_reserved_units)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (tenant_id, communication_id) DO NOTHING
-         RETURNING id, updated_at, status, provider_account_id, provider_inventory_reserved_units`,
+         RETURNING id, updated_at, status, provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key`,
         [
           businessId,
           message.id,
@@ -142,10 +145,12 @@ export async function relayTenantCommunicationOutbox(
           message.quota_units,
           reservation.accountId,
           reservation.units,
+          reservationKey,
         ],
       );
       let existing = inserted.rows[0] ?? (await queryRegistryWithRetry(
-        `SELECT id, updated_at, status, provider_account_id, provider_inventory_reserved_units
+        `SELECT id, updated_at, status, provider_account_id, provider_inventory_reserved_units,
+                provider_inventory_reservation_key
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND communication_id = $2`,
         [businessId, message.id],
@@ -154,16 +159,18 @@ export async function relayTenantCommunicationOutbox(
       if (existing.provider_account_id == null) {
         const attached = await queryRegistryWithRetry(
           `UPDATE public.platform_communication_dispatch_queue
-              SET provider_account_id = $3, provider_inventory_reserved_units = $4, updated_at = now()
+              SET provider_account_id = $3, provider_inventory_reserved_units = $4,
+                  provider_inventory_reservation_key = $5, updated_at = now()
             WHERE id = $1 AND tenant_id = $2 AND provider_account_id IS NULL
               AND status IN ('pending', 'processing')
-            RETURNING id, updated_at, status, provider_account_id, provider_inventory_reserved_units`,
-          [existing.id, businessId, reservation.accountId, reservation.units],
+            RETURNING id, updated_at, status, provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key`,
+          [existing.id, businessId, reservation.accountId, reservation.units, reservationKey],
         );
         if (attached.rows[0]) existing = attached.rows[0];
       }
       if (existing.provider_account_id !== reservation.accountId ||
-          Number(existing.provider_inventory_reserved_units) !== reservation.units) {
+          Number(existing.provider_inventory_reserved_units) !== reservation.units ||
+          existing.provider_inventory_reservation_key !== reservationKey) {
         throw new Error('communication_central_queue_inventory_reservation_mismatch');
       }
       if (!['pending', 'processing'].includes(existing.status)) {
