@@ -304,7 +304,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
          ($1, $5::uuid, 'sms', 'appointment_confirmation', 'completed', NULL,
           'failed', $6, 1, 'retention-unsettled-' || $5::text, now() - interval '8 days'),
          ($1, $7::uuid, 'sms', 'appointment_confirmation', 'completed', NULL,
-          'accepted', NULL, 0, NULL, now() - interval '8 days')`,
+          'accepted', $6, 0, 'retention-accepted-' || $7::text, now() - interval '8 days')`,
       [tenantA, agedCompleted, agedBlocked, unresolvedProviderOutcome, unsettledInventoryReservation, inventoryAccountId, acceptedProviderOutcome],
     );
     await pool.query(
