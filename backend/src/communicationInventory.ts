@@ -259,15 +259,27 @@ export async function reserveProviderInventoryWithClient(
 
     const route = await client.query(
       `SELECT a.id, a.available_units, a.inventory_unit_policy
-         FROM public.platform_communication_provider_channel_routes r
+         FROM (
+           SELECT tr.account_id, tr.enabled
+             FROM public.platform_communication_provider_tenant_routes tr
+            WHERE tr.tenant_id = $2 AND tr.channel = $1
+           UNION ALL
+           SELECT r.account_id, r.enabled
+             FROM public.platform_communication_provider_channel_routes r
+            WHERE r.channel = $1
+              AND NOT EXISTS (
+                SELECT 1 FROM public.platform_communication_provider_tenant_routes tr
+                 WHERE tr.tenant_id = $2 AND tr.channel = $1
+              )
+         ) selected_route
          JOIN public.platform_communication_provider_accounts a
-           ON a.id = r.account_id AND a.channel = r.channel
+           ON a.id = selected_route.account_id AND a.channel = $1
          JOIN public.platform_communication_providers p
            ON p.provider_code = a.provider_code
-        WHERE r.channel = $1 AND r.enabled = true
+        WHERE selected_route.enabled = true
           AND a.enabled = true AND p.enabled = true
-        FOR UPDATE OF r, a, p`,
-      [input.channel],
+        FOR UPDATE OF a, p`,
+      [input.channel, input.tenantId],
     );
     const account = route.rows[0] as {
       id: string; available_units: number; inventory_unit_policy: InventoryUnitPolicy;
