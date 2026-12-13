@@ -678,6 +678,15 @@ test('platform account lifecycle and independent marketing consents', async () =
           eventId: 'integration-provider-accepted-' + randomUUID(),
         });
         assert.equal(providerAccepted, true, 'a provider response must update the same internally successful Outbox row');
+        const afterAccepted = await tenantDb.query(
+          `SELECT provider_quota_units_reserved, provider_quota_units_consumed
+             FROM public.communication_outbox WHERE id = $1`,
+          [providerReadyOutbox.rows[0].id],
+        );
+        assert.equal(Number(afterAccepted.rows[0].provider_quota_units_reserved), 1,
+          'accepted is only acknowledgement; the business reservation remains held');
+        assert.equal(Number(afterAccepted.rows[0].provider_quota_units_consumed), 0,
+          'accepted must not consume business quota');
 
         // A later-arriving but earlier lifecycle stage must not move the provider
         // state or its timestamp forward and thereby hide a valid sent event.
@@ -718,6 +727,15 @@ test('platform account lifecycle and independent marketing consents', async () =
           'the provider response timestamp must remain tied to the latest valid lifecycle transition');
         assert.equal(Number(providerFinal.rows[0].provider_quota_units_reserved), 0);
         assert.equal(Number(providerFinal.rows[0].provider_quota_units_consumed), 1);
+        const inventoryAfterSent = await pool.query(
+          `SELECT available_units, reserved_units, consumed_units
+             FROM public.platform_communication_provider_accounts WHERE id = $1`,
+          [inventoryAccountId],
+        );
+        assert.equal(Number(inventoryAfterSent.rows[0].reserved_units), 0);
+        assert.equal(Number(inventoryAfterSent.rows[0].consumed_units), 1,
+          'admin inventory is consumed only after provider sent/delivered confirmation');
+        assert.equal(Number(inventoryAfterSent.rows[0].available_units), 99);
 
         const centralQueueState = await pool.query(
           `SELECT status, attempt_count, provider_status FROM public.platform_communication_dispatch_queue
@@ -793,6 +811,15 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(rejectedFinal.rows[0].provider_status, 'rejected');
         assert.equal(Number(rejectedFinal.rows[0].provider_quota_units_reserved), 0);
         assert.equal(Number(rejectedFinal.rows[0].provider_quota_units_consumed), 0);
+        const inventoryAfterRejected = await pool.query(
+          `SELECT available_units, reserved_units, consumed_units
+             FROM public.platform_communication_provider_accounts WHERE id = $1`,
+          [inventoryAccountId],
+        );
+        assert.equal(Number(inventoryAfterRejected.rows[0].reserved_units), 0,
+          'a definitive pre-send rejection releases admin inventory');
+        assert.equal(Number(inventoryAfterRejected.rows[0].consumed_units), 1);
+        assert.equal(Number(inventoryAfterRejected.rows[0].available_units), 99);
         const centralRejected = await pool.query(
           `SELECT status, provider_status FROM public.platform_communication_dispatch_queue
             WHERE tenant_id = $1 AND communication_id = $2`,
