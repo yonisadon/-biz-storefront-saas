@@ -74,6 +74,7 @@ export default function CommunicationInventoryPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [movementSaving, setMovementSaving] = useState(false);
+  const [movementIdempotencyKey, setMovementIdempotencyKey] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [accountForm, setAccountForm] = useState({
@@ -233,6 +234,8 @@ export default function CommunicationInventoryPage() {
       return;
     }
     setMovementSaving(true);
+    const idempotencyKey = movementIdempotencyKey || ('admin-inventory:' + movementForm.account_id + ':' + crypto.randomUUID());
+    setMovementIdempotencyKey(idempotencyKey);
     setError('');
     setMessage('');
     try {
@@ -242,7 +245,7 @@ export default function CommunicationInventoryPage() {
         credentials: 'same-origin',
         body: JSON.stringify({
           event_type: movementForm.event_type,
-          idempotency_key: 'admin-inventory:' + movementForm.account_id + ':' + crypto.randomUUID(),
+          idempotency_key: idempotencyKey,
           units,
           amount_minor: amount,
           vat_amount_minor: vat,
@@ -255,6 +258,7 @@ export default function CommunicationInventoryPage() {
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.message ?? 'רישום תנועת המלאי נכשל.');
       setMessage(result?.applied ? 'תנועת המלאי נשמרה ועודכנה ביתרה.' : 'התנועה כבר נרשמה בעבר; לא בוצע חיוב כפול.');
+      setMovementIdempotencyKey('');
       setMovementForm((current) => ({ ...current, amount_minor: '', vat_amount_minor: '', external_reference: '', invoice_reference: '', reason: '' }));
       await load();
     } catch (err) {
@@ -326,7 +330,7 @@ export default function CommunicationInventoryPage() {
                     {account.sender_identity && <p>זהות שולח: {account.sender_identity}</p>}
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={() => setMovementForm((current) => ({ ...current, account_id: account.id }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">רישום תנועה לחשבון</button>
+                    <button type="button" onClick={() => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, account_id: account.id })); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">רישום תנועה לחשבון</button>
                     {account.enabled ? (
                       <button type="button" onClick={() => void setAccountEnabled(account, false)} disabled={saving} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">השבת חשבון</button>
                     ) : data.providers.find((p) => p.provider_code === account.provider_code)?.enabled ? (
@@ -402,35 +406,35 @@ export default function CommunicationInventoryPage() {
             <p className="mt-1 text-xs leading-5 text-slate-600">כל פעולה מוסיפה תנועה חדשה ליומן. אין עריכה או מחיקה של היסטוריית מלאי.</p>
             <form onSubmit={saveMovement} className="mt-4 space-y-3">
               <label className="block text-xs font-medium text-slate-700">חשבון
-                <select required value={movementForm.account_id} onChange={(event) => setMovementForm((current) => ({ ...current, account_id: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                <select required value={movementForm.account_id} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, account_id: event.target.value })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
                   <option value="">בחר חשבון</option>
                   {data.accounts.map((account) => <option key={account.id} value={account.id}>{account.account_label} · {account.provider_name} · {channelLabel[account.channel]}</option>)}
                 </select>
               </label>
               <label className="block text-xs font-medium text-slate-700">סוג תנועה
-                <select value={movementForm.event_type} onChange={(event) => setMovementForm((current) => ({ ...current, event_type: event.target.value as typeof current.event_type }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                <select value={movementForm.event_type} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, event_type: event.target.value as typeof current.event_type })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
                   {Object.entries(movementLabel).filter(([key]) => key !== 'consumption_adjustment').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
               </label>
               <label className="block text-xs font-medium text-slate-700">יחידות
-                <input required type="number" min="1" max="1000000000" step="1" value={movementForm.units} onChange={(event) => setMovementForm((current) => ({ ...current, units: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                <input required type="number" min="1" max="1000000000" step="1" value={movementForm.units} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, units: event.target.value })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
               </label>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-xs font-medium text-slate-700">סכום (אגורות)
-                  <input type="number" min="0" step="1" value={movementForm.amount_minor} onChange={(event) => setMovementForm((current) => ({ ...current, amount_minor: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                  <input type="number" min="0" step="1" value={movementForm.amount_minor} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, amount_minor: event.target.value })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
                 </label>
                 <label className="block text-xs font-medium text-slate-700">מע״מ (אגורות)
-                  <input type="number" min="0" step="1" value={movementForm.vat_amount_minor} onChange={(event) => setMovementForm((current) => ({ ...current, vat_amount_minor: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                  <input type="number" min="0" step="1" value={movementForm.vat_amount_minor} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, vat_amount_minor: event.target.value })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
                 </label>
               </div>
               <label className="block text-xs font-medium text-slate-700">אסמכתת רכישה / ספק
-                <input maxLength={255} value={movementForm.external_reference} onChange={(event) => setMovementForm((current) => ({ ...current, external_reference: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                <input maxLength={255} value={movementForm.external_reference} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, external_reference: event.target.value })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
               </label>
               <label className="block text-xs font-medium text-slate-700">מספר חשבונית
-                <input maxLength={255} value={movementForm.invoice_reference} onChange={(event) => setMovementForm((current) => ({ ...current, invoice_reference: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                <input maxLength={255} value={movementForm.invoice_reference} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, invoice_reference: event.target.value })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
               </label>
               <label className="block text-xs font-medium text-slate-700">סיבה / הערה (חובה)
-                <textarea required minLength={3} maxLength={500} rows={3} value={movementForm.reason} onChange={(event) => setMovementForm((current) => ({ ...current, reason: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <textarea required minLength={3} maxLength={500} rows={3} value={movementForm.reason} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, reason: event.target.value })); }} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
               </label>
               <button type="submit" disabled={movementSaving || !data.accounts.length} className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{movementSaving ? 'שומר…' : 'רישום תנועת מלאי'}</button>
             </form>
