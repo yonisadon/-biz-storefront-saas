@@ -950,36 +950,26 @@ async function settleCommunicationAdminInventory(
   const accountId = job.provider_account_id;
   const units = Math.max(0, Number(job.provider_inventory_reserved_units) || 0);
   if (!accountId || units < 1) return;
-  try {
-    const { settleProviderInventoryReservation } = await import('./communicationInventory');
-    const result = await settleProviderInventoryReservation({
-      accountId,
-      tenantId: job.tenant_id,
-      communicationId: job.communication_id,
-      idempotencyKey: 'communication:' + job.communication_id + ':provider-inventory:settle:' + outcome,
-      units,
-      outcome,
-    });
-    if (!result.applied) return;
-    const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
-    await recordPlatformCommunicationSummaryEvent({
-      tenantId: job.tenant_id,
-      eventKey: 'communication:' + job.communication_id + ':provider-inventory:' + outcome,
-      periodStart,
-      channel: job.channel,
-      eventType: outcome === 'consume' ? 'provider_billed' : 'provider_released',
-      units,
-      errorCode: outcome === 'release' ? reason : null,
-    });
-  } catch (error) {
-    // The ledger is authoritative. Do not make an appointment or queue status
-    // depend on a best-effort secondary settlement; targeted recovery can retry.
-    console.error('Platform communication inventory settlement needs recovery.', {
-      communicationId: job.communication_id,
-      outcome,
-      error: error instanceof Error ? error.message : 'unknown error',
-    });
-  }
+  const { settleProviderInventoryReservation } = await import('./communicationInventory');
+  const result = await settleProviderInventoryReservation({
+    accountId,
+    tenantId: job.tenant_id,
+    communicationId: job.communication_id,
+    idempotencyKey: 'communication:' + job.communication_id + ':provider-inventory:settle:' + outcome,
+    units,
+    outcome,
+  });
+  if (!result.applied) return;
+  const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
+  await recordPlatformCommunicationSummaryEvent({
+    tenantId: job.tenant_id,
+    eventKey: 'communication:' + job.communication_id + ':provider-inventory:' + outcome,
+    periodStart,
+    channel: job.channel,
+    eventType: outcome === 'consume' ? 'provider_billed' : 'provider_released',
+    units,
+    errorCode: outcome === 'release' ? reason : null,
+  });
 }
 
 export type CommunicationRelayResult = {
