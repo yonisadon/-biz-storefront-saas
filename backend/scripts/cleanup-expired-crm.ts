@@ -439,11 +439,6 @@ async function main() {
             FROM public.platform_communication_dispatch_queue q
            WHERE q.tenant_id = e.tenant_id
              AND q.communication_id = e.communication_id
-             AND (
-               q.status IN ('pending', 'processing', 'waiting_for_capacity', 'ready_for_provider')
-               OR q.provider_status IN ('accepted', 'submitted', 'unknown')
-               OR q.provider_inventory_reserved_units > 0
-             )
         )
       )`;
     const summaryEventsFound = await registry.query(
