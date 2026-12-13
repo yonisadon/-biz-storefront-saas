@@ -2320,6 +2320,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: candidate.tenant_id,
       eventKey: 'provider-ready-expired:' + candidate.id,
+      communicationId: candidate.communication_id,
       periodStart,
       channel: candidate.channel,
       eventType: 'queue_cancelled_completed',
@@ -2331,6 +2332,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
       await recordPlatformCommunicationSummaryEvent({
         tenantId: candidate.tenant_id,
         eventKey: 'provider-ready-expired-quota:' + candidate.id,
+      communicationId: candidate.communication_id,
         periodStart,
         channel: candidate.channel,
         eventType: 'quota_released',
@@ -2342,6 +2344,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
       await recordPlatformCommunicationSummaryEvent({
         tenantId: candidate.tenant_id,
         eventKey: 'provider-ready-expired-provider-units:' + candidate.id,
+      communicationId: candidate.communication_id,
         periodStart,
         channel: candidate.channel,
         eventType: 'provider_released',
