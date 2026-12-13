@@ -397,6 +397,38 @@ async function authorizedBySession(req: FastifyRequest): Promise<boolean> {
   }
 }
 
+async function resolveSuperAdminActor(req: FastifyRequest): Promise<{ id: string | null; email: string }> {
+  const raw = String(req.headers.cookie ?? '');
+  const sessionCookie = raw.split(';').map((part) => part.trim()).find((part) => part.startsWith('btime_session='));
+  let token = '';
+  try {
+    token = sessionCookie ? decodeURIComponent(sessionCookie.slice('btime_session='.length)) : '';
+  } catch {
+    token = '';
+  }
+  if (/^[A-Za-z0-9_-]{43}$/.test(token) && env.SUPERADMIN_DATABASE_URL) {
+    let registry: pg.Client | undefined;
+    try {
+      registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+        ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+      });
+      const result = await registry.query(
+        `SELECT u.id, u.email
+           FROM public.platform_sessions s
+           JOIN public.platform_users u ON u.id = s.user_id
+          WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
+            AND u.role = 'super_admin' AND u.disabled_at IS NULL
+          LIMIT 1`,
+        [createHash('sha256').update(token, 'utf8').digest()],
+      );
+      if (result.rows[0]) return { id: result.rows[0].id as string, email: result.rows[0].email as string };
+    } finally {
+      if (registry) await registry.end().catch(() => {});
+    }
+  }
+  return { id: null, email: authorized(req) ? 'super_admin_api_token' : 'super_admin' };
+}
+
 export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('preHandler', async (req) => {
     if (!env.SUPERADMIN_API_TOKEN && !env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'admin_not_configured');
