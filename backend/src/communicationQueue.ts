@@ -472,7 +472,8 @@ export type CommunicationDispatchJob = {
   attempt_count: number;
   created_at: Date;
   updated_at: Date;
-  previous_status: 'pending' | 'processing';
+  previous_status: 'pending' | 'processing' | 'waiting_for_capacity';
+  capacity_attempt_count: number;
   provider_account_id?: string | null;
   provider_inventory_reserved_units?: number;
   provider_inventory_reservation_key?: string | null;
@@ -509,7 +510,7 @@ export async function claimCommunicationDispatchJobsWithClient(
                 ) AS tenant_rank
            FROM public.platform_communication_dispatch_queue q
           WHERE (
-                  (q.status = 'pending' AND q.available_at <= now())
+                  (q.status IN ('pending', 'waiting_for_capacity') AND q.available_at <= now())
                OR (q.status = 'processing' AND (q.locked_until IS NULL OR q.locked_until <= now()))
                 )
             AND NOT EXISTS (
@@ -533,7 +534,7 @@ export async function claimCommunicationDispatchJobsWithClient(
        claimed AS (
          UPDATE public.platform_communication_dispatch_queue q
             SET status = 'processing',
-                attempt_count = q.attempt_count + 1,
+                attempt_count = q.attempt_count + CASE WHEN p.previous_status = 'waiting_for_capacity' THEN 0 ELSE 1 END,
                 locked_until = now() + make_interval(secs => $3::int),
                 locked_by = $4,
                 updated_at = now()
@@ -542,7 +543,7 @@ export async function claimCommunicationDispatchJobsWithClient(
           RETURNING q.id, q.tenant_id, q.communication_id, q.channel,
                     q.event_type, q.priority, q.attempt_count, q.created_at, q.updated_at,
                     q.provider_account_id, q.provider_inventory_reserved_units,
-                    q.provider_inventory_reservation_key, p.previous_status
+                    q.provider_inventory_reservation_key, q.capacity_attempt_count, p.previous_status
        ),
        cursor_update AS (
          UPDATE public.platform_communication_relay_state
@@ -797,6 +798,28 @@ export async function retryCommunicationDispatchJob(
       WHERE id = $1 AND status = 'processing' AND locked_by = $2
       RETURNING id`,
     [jobId, workerId, Math.max(1, Math.min(86_400, delaySeconds)), errorCode.slice(0, 128)],
+  );
+  return result.rowCount === 1;
+}
+
+
+export async function deferCommunicationDispatchForCapacity(
+  jobId: string,
+  workerId: string,
+  errorCode: string,
+  delaySeconds = 600,
+): Promise<boolean> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const result = await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET status = 'waiting_for_capacity',
+            capacity_attempt_count = capacity_attempt_count + 1,
+            available_at = now() + make_interval(secs => $3::int),
+            locked_until = NULL, locked_by = NULL,
+            last_error_code = $4, updated_at = now()
+      WHERE id = $1 AND status = 'processing' AND locked_by = $2
+      RETURNING id`,
+    [jobId, workerId, Math.max(60, Math.min(86_400, delaySeconds)), errorCode.slice(0, 128)],
   );
   return result.rowCount === 1;
 }
@@ -1839,7 +1862,7 @@ async function blockPendingCommunicationMessage(
     `WITH pending AS (
        SELECT id, channel, created_at, provider_quota_units_reserved, provider_units_reserved
          FROM public.communication_outbox
-        WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing')
+        WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity')
         FOR UPDATE
      ), updated AS (
        UPDATE public.communication_outbox o
@@ -1890,7 +1913,7 @@ async function markTenantCommunicationFailedBestEffort(
         `WITH pending AS (
            SELECT id, channel, created_at, provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox
-            WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing')
+            WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity')
             FOR UPDATE
          ), failed AS (
            UPDATE public.communication_outbox o
@@ -2217,6 +2240,13 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
           result.readyForProvider++;
           await recordCommunicationJobSummaryBestEffort(job, 'queue_completed', 'completed');
         }
+      } else if (outcome === 'waiting_for_capacity') {
+        await deferCommunicationDispatchForCapacity(
+          job.id,
+          COMMUNICATION_WORKER_ID,
+          'capacity_unavailable',
+          600,
+        );
       } else if (outcome === 'cancelled') {
         // Release platform inventory before finalizing the central queue state.
         await settleCommunicationAdminInventory(job, 'release', 'appointment_communication_cancelled');
