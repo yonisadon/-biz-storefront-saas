@@ -2252,7 +2252,7 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
 
   await Promise.all(jobs.map(async (job) => {
     try {
-      if (job.previous_status === 'pending') {
+      if (job.previous_status === 'pending' || job.previous_status === 'waiting_for_capacity') {
         await recordCommunicationJobSummaryBestEffort(job, 'queue_processing', 'processing');
       }
       const outcome = await prepareCommunicationDispatch(job);
@@ -2263,12 +2263,19 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
           await recordCommunicationJobSummaryBestEffort(job, 'queue_completed', 'completed');
         }
       } else if (outcome === 'waiting_for_capacity') {
-        await deferCommunicationDispatchForCapacity(
+        const deferred = await deferCommunicationDispatchForCapacity(
           job.id,
           COMMUNICATION_WORKER_ID,
           'capacity_unavailable',
           600,
         );
+        if (deferred) {
+          await recordCommunicationJobSummaryBestEffort(
+            job,
+            'queue_retry_pending',
+            'capacity-wait:' + (Number(job.capacity_attempt_count) + 1),
+          );
+        }
       } else if (outcome === 'cancelled') {
         // Release platform inventory before finalizing the central queue state.
         await settleCommunicationAdminInventory(job, 'release', 'appointment_communication_cancelled');
