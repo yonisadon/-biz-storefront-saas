@@ -45,6 +45,8 @@ test('platform account lifecycle and independent marketing consents', async () =
   ]);
   const Pool = pgModule.default.Pool;
   const pool = new Pool({ connectionString: databaseUrl });
+  let inventoryAccountId: string | null = null;
+  const inventoryProviderCode = 'integration_test_provider';
   const email = `platform-test-${randomUUID()}@example.test`;
   let app: Awaited<ReturnType<typeof buildServer>> | undefined;
   let sessionCookie = '';
@@ -615,6 +617,36 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(prematureProviderResponse, false,
           'provider response must not be accepted before internal processing succeeds');
+
+        // The Relay now requires a centrally configured admin inventory route.
+        await pool.query(
+          `INSERT INTO public.platform_communication_providers
+             (provider_code, display_name, adapter_key, supported_channels, enabled)
+           VALUES ($1, 'Integration Test Provider', 'integration_test', ARRAY['sms']::text[], true)
+           ON CONFLICT (provider_code) DO UPDATE SET enabled = true`,
+          [inventoryProviderCode],
+        );
+        const inventoryAccount = await pool.query(
+          `INSERT INTO public.platform_communication_provider_accounts
+             (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
+           VALUES ($1, 'sms', 'Integration Test SMS account', $2, true, 'btime_sms_segments')
+           RETURNING id`,
+          [inventoryProviderCode, 'test-' + randomUUID()],
+        );
+        inventoryAccountId = inventoryAccount.rows[0].id as string;
+        await pool.query(
+          `INSERT INTO public.platform_communication_provider_channel_routes (channel, account_id, enabled)
+           VALUES ('sms', $1, true)
+           ON CONFLICT (channel) DO UPDATE SET account_id = EXCLUDED.account_id, enabled = true`,
+          [inventoryAccountId],
+        );
+        await pool.query(
+          `INSERT INTO public.platform_communication_provider_inventory_events
+             (account_id, event_type, idempotency_key, units, available_delta, purchased_delta, reason)
+           VALUES ($1, 'opening_balance', 'platform-auth-inventory-opening', 100, 100, 100,
+                   'Integration test opening stock')`,
+          [inventoryAccountId],
+        );
 
         const relayed = await relayTenantCommunicationOutbox(provisionedTenantId);
         assert.equal(relayed, 1, 'tenant outbox event must be relayed to the central queue');
@@ -3145,6 +3177,13 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(rejectedUser.rowCount, 0);
   } finally {
     if (app) await app.close();
+    if (inventoryAccountId) {
+      await pool.query('DELETE FROM public.platform_communication_dispatch_queue WHERE provider_account_id = $1', [inventoryAccountId]).catch(() => {});
+      await pool.query('DELETE FROM public.platform_communication_provider_inventory_events WHERE account_id = $1', [inventoryAccountId]).catch(() => {});
+      await pool.query('DELETE FROM public.platform_communication_provider_channel_routes WHERE account_id = $1', [inventoryAccountId]).catch(() => {});
+      await pool.query('DELETE FROM public.platform_communication_provider_accounts WHERE id = $1', [inventoryAccountId]).catch(() => {});
+      await pool.query('DELETE FROM public.platform_communication_providers WHERE provider_code = $1', [inventoryProviderCode]).catch(() => {});
+    }
     await pool.query('DELETE FROM public.platform_users WHERE email = $1', [email]).catch(() => {});
     await pool.end();
     globalThis.fetch = originalFetch;
