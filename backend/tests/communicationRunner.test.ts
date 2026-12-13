@@ -24,6 +24,13 @@ test('Runner defaults to the approved ten-minute worker cadence', () => {
   assert.equal(parsed.relayWakeupIntervalMs, 1_800_000);
   assert.equal(parsed.relaySweepEnabled, false);
   assert.equal(parsed.relaySweepIntervalMs, 72_000_000);
+  const enabled = parseCommunicationRunnerConfig({
+    COMMUNICATION_API_URL: 'https://btime.example',
+    COMMUNICATION_RECOVERY_TOKEN: 't'.repeat(40),
+    APP_DATABASE_URL: 'postgres://registry.example/registry',
+    COMMUNICATION_RELAY_SWEEP_ENABLED: 'true',
+  } as NodeJS.ProcessEnv);
+  assert.equal(enabled.relaySweepEnabled, true);
 });
 
 const logger = { info() {}, warn() {}, error() {} };
@@ -31,6 +38,23 @@ const noTimers = {
   setIntervalFn: (() => ({} as NodeJS.Timeout)) as typeof setInterval,
   clearIntervalFn: (() => {}) as typeof clearInterval,
 };
+
+test('Disabled safety sweep cannot be triggered manually', async () => {
+  let checks = 0;
+  const runner = startCommunicationRunner(config, {
+    ...noTimers,
+    logger,
+    hasDueWork: async () => { checks++; return true; },
+    fetcher: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+  });
+  try {
+    const result = await runner.trigger('relay-sweep');
+    assert.equal(result?.skipped, true);
+    assert.equal(checks, 0);
+  } finally {
+    runner.stop();
+  }
+});
 
 test('Runner does not wake the API when the central queue has no due work', async () => {
   let requests = 0;
