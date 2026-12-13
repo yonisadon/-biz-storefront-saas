@@ -28,7 +28,7 @@ function fakeRegistryClient(options: {
       if (sql === 'SELECT last_dispatched_tenant_id FROM public.platform_communication_relay_state WHERE id = 1 FOR UPDATE') {
         return { rows: [{ last_dispatched_tenant_id: options.cursor ?? null }], rowCount: 1 };
       }
-      if (sql.includes('WITH ranked AS')) {
+      if (sql.includes('WITH tenant_head AS')) {
         if (options.failClaim) throw new Error('claim_failed');
         return { rows: options.jobs ?? [], rowCount: (options.jobs ?? []).length };
       }
