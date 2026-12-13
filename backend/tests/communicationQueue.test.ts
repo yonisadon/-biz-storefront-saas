@@ -80,7 +80,7 @@ test('expired Worker leases cannot create a third internal processing attempt', 
 
 test('central claim takes one due job per tenant with a lease and fair cursor', async () => {
   const jobs = [
-    { id: 'job-a', tenant_id: 'tenant-a', communication_id: 'message-a', channel: 'sms', event_type: 'appointment_confirmation', priority: 5, attempt_count: 1 },
+    { id: 'job-a', tenant_id: 'tenant-a', communication_id: 'message-a', channel: 'sms', event_type: 'appointment_confirmation', priority: 5, attempt_count: 1, capacity_attempt_count: 0 },
     { id: 'job-b', tenant_id: 'tenant-b', communication_id: 'message-b', channel: 'whatsapp', event_type: 'appointment_cancelled', priority: 20, attempt_count: 1 },
   ];
   const { client, calls } = fakeRegistryClient({ cursor: 'tenant-0', jobs });
@@ -91,7 +91,7 @@ test('central claim takes one due job per tenant with a lease and fair cursor', 
   assert.match(calls[2].sql, /row_number\(\) OVER/);
   assert.match(calls[2].sql, /FOR UPDATE OF q SKIP LOCKED/);
   assert.match(calls[2].sql, /locked_until = now\(\) \+ make_interval/);
-  assert.match(calls[2].sql, /attempt_count = q.attempt_count \+ 1/);
+  assert.match(calls[2].sql, /attempt_count = q.attempt_count \+ CASE WHEN p.previous_status = 'waiting_for_capacity' THEN 0 ELSE 1 END/);
   assert.match(calls[2].sql, /capacity_attempt_count/);
   assert.match(calls[2].sql, /q.status IN \\('pending', 'waiting_for_capacity'\\)/);
   assert.ok(calls[2].sql.includes('last_dispatched_tenant_id'));
