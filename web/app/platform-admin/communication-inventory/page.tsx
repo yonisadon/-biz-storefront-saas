@@ -280,6 +280,9 @@ export default function CommunicationInventoryPage() {
                         {account.enabled && data.providers.find((p) => p.provider_code === account.provider_code)?.enabled ? 'פעיל' : 'מושבת'}
                       </span>
                       {account.route_enabled && <span className="rounded-full bg-blue-50 px-2 py-1 text-[11px] text-blue-800">נתיב פעיל</span>}
+                      {Number(account.low_inventory_threshold) > 0 && Number(account.available_units) <= Number(account.low_inventory_threshold) && (
+                        <span className="rounded-full bg-amber-50 px-2 py-1 text-[11px] text-amber-800">מלאי נמוך</span>
+                      )}
                     </div>
                   </div>
                   <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
@@ -339,9 +342,13 @@ export default function CommunicationInventoryPage() {
               </label>
               <label className="block text-xs font-medium text-slate-700">מדיניות חישוב יחידות
                 <select value={accountForm.inventory_unit_policy} onChange={(event) => setAccountForm((current) => ({ ...current, inventory_unit_policy: event.target.value as UnitPolicy }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                  <option value="btime_sms_segments">{policyLabel.btime_sms_segments}</option>
-                  <option value="vibrate_256_chars">{policyLabel.vibrate_256_chars}</option>
-                  <option value="single_message">{policyLabel.single_message}</option>
+                  {(accountForm.provider_code === 'vibrate'
+                    ? ['vibrate_256_chars']
+                    : accountForm.channel === 'whatsapp'
+                      ? ['single_message', 'btime_sms_segments']
+                      : ['btime_sms_segments', 'single_message']).map((policy) => (
+                    <option key={policy} value={policy}>{policyLabel[policy as UnitPolicy]}</option>
+                  ))}
                 </select>
               </label>
               <div className="grid gap-3 sm:grid-cols-2">
