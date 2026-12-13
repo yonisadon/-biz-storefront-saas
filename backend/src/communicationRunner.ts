@@ -145,7 +145,7 @@ export async function hasDueCommunicationWork(
          SELECT 1
            FROM public.platform_communication_dispatch_queue q
           WHERE (
-                  (q.status = 'pending' AND q.available_at <= now())
+                  (q.status IN ('pending', 'waiting_for_capacity') AND q.available_at <= now())
                OR (q.status = 'processing' AND (q.locked_until IS NULL OR q.locked_until <= now()))
                 )
             AND NOT EXISTS (
