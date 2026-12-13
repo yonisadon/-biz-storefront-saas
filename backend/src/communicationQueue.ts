@@ -993,6 +993,28 @@ async function settleCommunicationAdminInventory(
   });
 }
 
+export async function settleCommunicationAdminInventoryForCommunication(
+  tenantId: string,
+  communicationId: string,
+  outcome: 'consume' | 'release',
+  reason: string,
+): Promise<boolean> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const result = await queryRegistryWithRetry(
+    `SELECT tenant_id, communication_id, channel, created_at,
+            provider_account_id, provider_inventory_reserved_units
+       FROM public.platform_communication_dispatch_queue
+      WHERE tenant_id = $1 AND communication_id = $2`,
+    [tenantId, communicationId],
+  );
+  const row = result.rows[0] as Pick<CommunicationDispatchJob,
+    'tenant_id' | 'communication_id' | 'channel' | 'created_at' |
+    'provider_account_id' | 'provider_inventory_reserved_units'> | undefined;
+  if (!row || !row.provider_account_id || Number(row.provider_inventory_reserved_units) < 1) return false;
+  await settleCommunicationAdminInventory(row, outcome, reason);
+  return true;
+}
+
 export type CommunicationRelayResult = {
   tenantsChecked: number;
   messagesRelayed: number;
