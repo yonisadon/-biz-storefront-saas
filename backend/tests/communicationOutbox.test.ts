@@ -50,7 +50,7 @@ function smsInput(overrides: Partial<CommunicationInput> = {}): CommunicationInp
   };
 }
 
-test('BTime quota remains allocated on acceptance or unknown status and releases only on definitive failure', () => {
+test('BTime quota remains reserved on acceptance and releases on a definitive pre-send failure', () => {
   const base = {
     currentProviderStatus: null,
     acceptedAt: null,
@@ -64,7 +64,10 @@ test('BTime quota remains allocated on acceptance or unknown status and releases
   assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'rejected' }), 3);
   assert.equal(calculateBTimeQuotaRelease({
     ...base, currentProviderStatus: 'accepted', incomingProviderStatus: 'failed',
-  }), 0, 'a failure reported after provider acceptance must not release consumed quota');
+  }), 3, 'accepted is not proof of sending; a later failure releases the reservation');
+  assert.equal(calculateBTimeQuotaRelease({
+    ...base, currentProviderStatus: 'sent', incomingProviderStatus: 'failed',
+  }), 0, 'a failure after confirmed sending must not release consumed quota');
   assert.equal(calculateBTimeQuotaRelease({
     ...base, incomingProviderStatus: 'failed', responseIsNewer: false,
   }), 0, 'an out-of-order provider event must not release quota');
@@ -92,32 +95,31 @@ test('provider state applies forward transitions despite timestamp skew but igno
   assert.equal(shouldApplyProviderStatusEvent('failed', 'delivered', true), false);
 });
 
-test('Outbox encrypts SMS data, records pending dispatch and reserves exact segment units', async () => {
+test('Outbox encrypts SMS data and records eligible intent without reserving quota', async () => {
   process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
   const { db, calls } = fakeDb();
   const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 10);
   assert.equal(saved, true);
-  assert.equal(calls.length, 6);
-  assert.equal(calls[2].sql, 'SAVEPOINT btime_communication_insert_reservation');
+  assert.equal(calls.length, 3);
+  assert.match(calls[2].sql, /INSERT INTO communication_outbox/);
   assert.equal(calls.some((call) => call.sql.includes('communication_monthly_summaries')), false, 'the Outbox trigger is the only tenant summary writer');
   assert.match(calls[1].sql, /customer_communication_preferences/);
-  assert.match(calls[3].sql, /'pending_dispatch'/);
-  assert.doesNotMatch(calls[3].sql, /delivery_mode|simulation/);
-  assert.ok(calls[3].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
-  assert.match(calls[3].sql, /provider_quota_units_reserved/);
-  assert.equal(calls[3].values[1], 'sms');
-  assert.equal(calls[3].values[7], 'UCS-2');
-  assert.equal(calls[3].values[8], 1);
-  assert.equal(calls[3].values[10], smsInput().idempotencyKey);
+  assert.match(calls[2].sql, /'pending_dispatch'/);
+  assert.doesNotMatch(calls[2].sql, /delivery_mode|simulation/);
+  assert.ok(calls[2].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
+  assert.match(calls[2].sql, /provider_quota_units_reserved/);
+  assert.match(calls[2].sql, /'pending_dispatch'.*\$11, \$12, 0, 0/s);
+  assert.equal(calls[2].values[1], 'sms');
+  assert.equal(calls[2].values[7], 'UCS-2');
+  assert.equal(calls[2].values[8], 1);
+  assert.equal(calls[2].values[10], smsInput().idempotencyKey);
   assert.equal(calls[3].values[11], 1);
-  assert.ok(calls[4].sql.includes('provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved'));
-  assert.match(calls[4].sql, /<= \$3/);
-  assert.deepEqual(calls[4].values, ['sms', 1, 10]);
-  assert.equal(calls[5].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
+  assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false,
+    'quota is reserved later by the central worker');
   assert.equal(calls.some((call) => /simulation_units|delivery_mode/.test(call.sql)), false);
-  assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', calls[3].values[4] as string), '+972501234567');
-  assert.equal(decryptCommunicationPii('tenant-a', 'message_text', calls[3].values[5] as string), 'תור 02/12 16:00');
-  assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[3].values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
+  assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', calls[2].values[4] as string), '+972501234567');
+  assert.equal(decryptCommunicationPii('tenant-a', 'message_text', calls[2].values[5] as string), 'תור 02/12 16:00');
+  assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[2].values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
 });
 
 test('WhatsApp Outbox has no SMS segment metadata and consumes one channel unit', async () => {
@@ -130,12 +132,12 @@ test('WhatsApp Outbox has no SMS segment metadata and consumes one channel unit'
     messageText: 'Appointment reminder',
   }), 3);
   assert.equal(saved, true);
-  assert.equal(calls[3].values[1], 'whatsapp');
-  assert.equal(calls[3].values[7], null);
-  assert.equal(calls[3].values[8], null);
-  assert.equal(calls[3].values[9], null);
-  assert.equal(calls[3].values[11], 1);
-  assert.deepEqual(calls[4].values, ['whatsapp', 1, 3]);
+  assert.equal(calls[2].values[1], 'whatsapp');
+  assert.equal(calls[2].values[7], null);
+  assert.equal(calls[2].values[8], null);
+  assert.equal(calls[2].values[9], null);
+  assert.equal(calls[2].values[11], 1);
+  assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
 
 test('a changed channel cannot create a second message for the same event', async () => {
@@ -149,9 +151,8 @@ test('duplicate event idempotency key does not reserve another quota unit', asyn
   const { db, calls } = fakeDb({ duplicate: true });
   const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 10);
   assert.equal(saved, false);
-  assert.equal(calls.length, 5);
-  assert.equal(calls[2].sql, 'SAVEPOINT btime_communication_insert_reservation');
-  assert.equal(calls[4].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
+  assert.equal(calls.length, 3);
+  assert.match(calls[2].sql, /INSERT INTO communication_outbox/);
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
 
@@ -165,13 +166,11 @@ test('past appointment dates do not create messages or reserve quota', async () 
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
 
-test('quota exhaustion removes the tentative outbox row and consumes no units', async () => {
+test('quota exhaustion does not prevent eligible intent from entering Outbox', async () => {
   const { db, calls } = fakeDb({ quotaAvailable: false });
-  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 1);
-  assert.equal(saved, false);
-  assert.equal(calls.some((call) => call.sql.includes('DELETE FROM communication_outbox')), false);
-  assert.equal(calls.at(-2)?.sql, 'ROLLBACK TO SAVEPOINT btime_communication_insert_reservation');
-  assert.equal(calls.at(-1)?.sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 0);
+  assert.equal(saved, true);
+  assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
   assert.equal(calls.some((call) => /simulation_units|delivery_mode/.test(call.sql)), false);
 });
 
@@ -199,11 +198,11 @@ test('invalid phone is blocked, while multi-segment SMS is allowed only within q
   assert.equal(insufficient.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
 });
 
-test('zero BTime quota never creates an outbox row', async () => {
+test('zero BTime quota still records eligible intent for central capacity retry', async () => {
   const { db, calls } = fakeDb();
   const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 0);
-  assert.equal(saved, false);
-  assert.equal(calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
+  assert.equal(saved, true);
+  assert.equal(calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), true);
 });
 
 test('Outbox requires a deterministic event idempotency key', async () => {
