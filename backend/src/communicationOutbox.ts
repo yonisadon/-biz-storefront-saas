@@ -211,14 +211,15 @@ export function shouldApplyProviderStatusEvent(
   return PROVIDER_STATUS_RANK[incoming] > PROVIDER_STATUS_RANK[current] || responseIsNewer;
 }
 
-/** Release the single BTime allocation only after a newer definitive provider failure. */
+/** Settle admin inventory only from positive billing, sent/delivered, or explicit non-billing evidence. */
 export function resolveProviderInventorySettlement(input: {
   providerSentEver: boolean;
   providerBilledUnits: number;
+  providerBillingConfirmed: boolean;
   providerFailed: boolean;
 }): 'consume' | 'release' | 'retain' {
   if (input.providerSentEver || input.providerBilledUnits > 0) return 'consume';
-  if (input.providerFailed) return 'release';
+  if (input.providerFailed && input.providerBillingConfirmed) return 'release';
   return 'retain';
 }
 
@@ -260,6 +261,7 @@ export async function recordCommunicationProviderResponse(input: {
   if (!input.providerName.trim() || input.providerName.length > 64) throw new Error('communication_provider_name_invalid');
   const responseAt = new Date(input.responseAt);
   if (Number.isNaN(responseAt.getTime())) throw new Error('communication_provider_response_time_invalid');
+  const billingEvidenceProvided = input.providerBilledUnits !== undefined;
   const billedUnitsInput = input.providerBilledUnits ?? 0;
   if (!Number.isInteger(billedUnitsInput) || billedUnitsInput < 0) throw new Error('communication_provider_billed_units_invalid');
 
@@ -285,7 +287,7 @@ export async function recordCommunicationProviderResponse(input: {
       `SELECT id, status, channel, created_at, provider_status, provider_response_at,
               provider_name, provider_message_id, provider_response_code, provider_status_source,
               quota_units, provider_quota_units_reserved, provider_quota_units_consumed,
-              provider_quota_period_start, provider_units_reserved, provider_billed_units, accepted_at, delivered_at
+              provider_quota_period_start, provider_units_reserved, provider_billed_units, provider_billing_confirmed, accepted_at, delivered_at
          FROM public.communication_outbox
         WHERE id = $1
         FOR UPDATE`,
@@ -297,7 +299,7 @@ export async function recordCommunicationProviderResponse(input: {
       provider_response_code: string | null; provider_status_source: 'api_response' | 'webhook' | 'reconciliation' | null;
       quota_units: number; provider_quota_units_reserved: number; provider_quota_units_consumed: number;
       provider_quota_period_start: Date | null; provider_units_reserved: number; provider_billed_units: number;
-      accepted_at: Date | null; delivered_at: Date | null;
+      provider_billing_confirmed: boolean; accepted_at: Date | null; delivered_at: Date | null;
     } | undefined;
     if (!row) return null;
     // A supplier response is valid only after BTime completed internal processing.
@@ -310,37 +312,41 @@ export async function recordCommunicationProviderResponse(input: {
     const ledgerInsert = await db.query(
       `INSERT INTO public.communication_provider_event_ledger
          (tenant_id, provider_name, provider_event_id, communication_id, channel,
-          period_start, provider_status, response_at, provider_billed_units)
-       VALUES (app.current_tenant_id(), $1, $2, $3, $4, $5::date, $6, $7, $8)
+          period_start, provider_status, response_at, provider_billed_units, provider_billing_confirmed)
+       VALUES (app.current_tenant_id(), $1, $2, $3, $4, $5::date, $6, $7, $8, $9)
        ON CONFLICT (tenant_id, provider_name, provider_event_id) DO NOTHING
        RETURNING provider_event_id`,
       [input.providerName, input.eventId, input.communicationId, row.channel,
-        periodStart, input.providerStatus, responseAt, billedUnitsInput],
+        periodStart, input.providerStatus, responseAt, billedUnitsInput, billingEvidenceProvided],
     );
 
     let eventBilledUnits = billedUnitsInput;
     let eventStatus = input.providerStatus;
     let providerBilledEver = Number(row.provider_billed_units ?? 0) > 0;
+    let providerBilledUnits = Number(row.provider_billed_units ?? 0);
+    let providerBillingConfirmed = Boolean(row.provider_billing_confirmed);
     let providerReservedRelease = 0;
     let btimeQuotaRelease = 0;
     let btimeQuotaConsume = 0;
     let providerStateIsNewer = false;
     if (!ledgerInsert.rowCount) {
       const existingEvent = (await db.query(
-        `SELECT communication_id, provider_status, response_at, provider_billed_units
+        `SELECT communication_id, provider_status, response_at, provider_billed_units, provider_billing_confirmed
            FROM public.communication_provider_event_ledger
           WHERE tenant_id = app.current_tenant_id()
             AND provider_name = $1 AND provider_event_id = $2`,
         [input.providerName, input.eventId],
       )).rows[0] as {
         communication_id: string; provider_status: CommunicationProviderStatus;
-        response_at: Date; provider_billed_units: number;
+        response_at: Date; provider_billed_units: number; provider_billing_confirmed: boolean;
       } | undefined;
       if (!existingEvent || existingEvent.communication_id !== input.communicationId) {
         throw new Error('communication_provider_event_id_conflict');
       }
       eventBilledUnits = Number(existingEvent.provider_billed_units);
-      providerBilledEver = Number(row.provider_billed_units ?? 0) + eventBilledUnits > 0;
+      providerBilledUnits = Number(row.provider_billed_units ?? 0);
+      providerBilledEver = providerBilledUnits > 0;
+      providerBillingConfirmed = Boolean(row.provider_billing_confirmed) || existingEvent.provider_billing_confirmed;
       eventStatus = existingEvent.provider_status;
     } else {
       const responseIsNewer = !row.provider_response_at || responseAt >= new Date(row.provider_response_at);
@@ -357,9 +363,11 @@ export async function recordCommunicationProviderResponse(input: {
         Number(row.provider_quota_units_consumed ?? 0) > 0;
       const isDelivered = providerStatus === 'delivered';
       const isProviderFailure = providerStatus === 'failed' || providerStatus === 'rejected';
-      providerBilledEver = Number(row.provider_billed_units ?? 0) + eventBilledUnits > 0;
+      providerBilledUnits = Number(row.provider_billed_units ?? 0) + eventBilledUnits;
+      providerBilledEver = providerBilledUnits > 0;
+      providerBillingConfirmed = Boolean(row.provider_billing_confirmed) || billingEvidenceProvided;
       const reservedProvider = Number(row.provider_units_reserved ?? 0);
-      const releaseReservation = providerStateIsNewer && !wasSent && !providerBilledEver && isProviderFailure;
+      const releaseReservation = providerStateIsNewer && !wasSent && !providerBilledEver && providerBillingConfirmed && isProviderFailure;
       providerReservedRelease = releaseReservation ? reservedProvider : 0;
       const btimeReserved = Math.max(0, Number(row.provider_quota_units_reserved) || 0);
       btimeQuotaConsume = providerStateIsNewer && !wasSent && isSent
@@ -404,6 +412,7 @@ export async function recordCommunicationProviderResponse(input: {
                 provider_quota_units_reserved = CASE WHEN $13 OR $16 > 0 THEN 0 ELSE provider_quota_units_reserved END,
                 provider_quota_units_consumed = provider_quota_units_consumed + $16,
                 provider_billed_units = provider_billed_units + $14,
+                provider_billing_confirmed = provider_billing_confirmed OR $17,
                 updated_at = now()
           WHERE id = $1`,
         [
@@ -411,7 +420,7 @@ export async function recordCommunicationProviderResponse(input: {
           providerStatus, input.responseCode?.slice(0, 128) ?? null, responseAt, input.source,
           JSON.stringify(safeMetadata), isAccepted, isDelivered, isProviderFailure,
           providerStateIsNewer, btimeQuotaRelease > 0, eventBilledUnits,
-          releaseReservation, btimeQuotaConsume,
+          releaseReservation, btimeQuotaConsume, billingEvidenceProvided,
         ],
       );
       eventStatus = providerStatus;
@@ -437,6 +446,8 @@ export async function recordCommunicationProviderResponse(input: {
       acceptedEver,
       providerSentEver,
       providerBilledEver,
+      providerBilledUnits,
+      providerBillingConfirmed,
       deliveredEver,
       providerFailed,
       providerUnknown,
@@ -488,7 +499,8 @@ export async function recordCommunicationProviderResponse(input: {
 
   const inventorySettlement = resolveProviderInventorySettlement({
     providerSentEver: result.providerSentEver,
-    providerBilledUnits: result.providerBilledEver ? 1 : 0,
+    providerBilledUnits: result.providerBilledUnits,
+    providerBillingConfirmed: result.providerBillingConfirmed,
     providerFailed: result.providerFailed,
   });
   if (inventorySettlement !== 'retain') {
