@@ -1009,7 +1009,7 @@ async function settleCommunicationAdminInventory(
   const units = Math.max(0, Number(job.provider_inventory_reserved_units) || 0);
   if (!accountId || units < 1) return;
   const { settleProviderInventoryReservation } = await import('./communicationInventory');
-  const result = await settleProviderInventoryReservation({
+  await settleProviderInventoryReservation({
     accountId,
     tenantId: job.tenant_id,
     communicationId: job.communication_id,
