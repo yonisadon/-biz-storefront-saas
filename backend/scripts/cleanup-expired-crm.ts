@@ -135,7 +135,8 @@ async function deleteExpiredTenantCommunicationRows(
             )
           )
           AND provider_status IS DISTINCT FROM 'unknown'
-          AND provider_status IS DISTINCT FROM 'submitted'`;
+          AND provider_status IS DISTINCT FROM 'submitted'
+          AND provider_units_reserved = 0`;
     const batchLimit = Math.min(
       COMMUNICATION_RETENTION_BATCH_SIZE,
       MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT - scanned,
@@ -165,7 +166,8 @@ async function deleteExpiredTenantCommunicationRows(
                 AND (status <> 'completed' OR provider_status IS NOT NULL))
           )
           AND provider_status IS DISTINCT FROM 'unknown'
-          AND provider_status IS DISTINCT FROM 'submitted'`,
+          AND provider_status IS DISTINCT FROM 'submitted'
+          AND provider_inventory_reserved_units = 0`,
       [tenantId, candidateIds],
     );
     const allQueue = await registry.query(
@@ -231,6 +233,7 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
               )
               AND q.provider_status IS DISTINCT FROM 'unknown'
               AND q.provider_status IS DISTINCT FROM 'submitted'
+              AND q.provider_inventory_reserved_units = 0
             ORDER BY q.updated_at, q.communication_id
             LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,
           [tenantId],
@@ -247,6 +250,7 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
               )
               AND q.provider_status IS DISTINCT FROM 'unknown'
               AND q.provider_status IS DISTINCT FROM 'submitted'
+              AND q.provider_inventory_reserved_units = 0
               AND (q.updated_at, q.communication_id) > ($2::timestamptz, $3::uuid)
             ORDER BY q.updated_at, q.communication_id
             LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,
