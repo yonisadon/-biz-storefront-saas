@@ -263,6 +263,7 @@ export function runCommunicationRelayWakeups(): Promise<CommunicationRelayWakeup
 export function resolveProviderInventoryReconciliation(input: {
   providerStatus: string;
   providerBilledUnits: number | null;
+  providerBillingConfirmed: boolean;
   outboxFound: boolean;
 }): 'consume' | 'release' | 'retain' {
   if (['sent', 'delivered'].includes(input.providerStatus) ||
@@ -270,13 +271,12 @@ export function resolveProviderInventoryReconciliation(input: {
     return 'consume';
   }
   // A failure is releasable only when the authoritative Tenant Outbox row
-  // confirms that the supplier did not bill this communication.
+  // carries explicit supplier confirmation that zero units were billed.
   if (['failed', 'rejected'].includes(input.providerStatus) &&
-      input.outboxFound && input.providerBilledUnits === 0) {
+      input.outboxFound && input.providerBillingConfirmed && input.providerBilledUnits === 0) {
     return 'release';
   }
-  // Accepted-but-not-yet-billed and missing/ambiguous Tenant evidence must
-  // retain the reservation. Never infer a refund from a provider status alone.
+  // Accepted, missing billing evidence, and missing Tenant rows remain reserved.
   return 'retain';
 }
 
@@ -300,31 +300,33 @@ async function reconcileTenantCommunicationInventoryReservations(
   );
   if (!result.rowCount) return 0;
 
-  // Provider status is mirrored to Registry, but billable-unit evidence lives
-  // only in the authoritative Tenant Outbox. Read only the candidate IDs.
+  // Provider status is mirrored to Registry, but billing evidence lives only
+  // in the authoritative Tenant Outbox. Read only the candidate IDs.
   const outboxRows = await withTenant(tenantId, async (db) => db.query(
-    `SELECT id, provider_billed_units
+    `SELECT id, provider_billed_units, provider_billing_confirmed
        FROM public.communication_outbox
       WHERE id = ANY($1::uuid[])`,
     [(result.rows as Array<{ communication_id: string }>).map((row) => row.communication_id)],
   ));
-  const billedUnitsByCommunication = new Map(
-    outboxRows.rows.map((row: { id: string; provider_billed_units: number }) =>
-      [row.id, Number(row.provider_billed_units)] as const),
+  const billingEvidenceByCommunication = new Map(
+    outboxRows.rows.map((row: {
+      id: string; provider_billed_units: number; provider_billing_confirmed: boolean;
+    }) => [row.id, {
+      units: Number(row.provider_billed_units),
+      confirmed: Boolean(row.provider_billing_confirmed),
+    }] as const),
   );
 
   let settled = 0;
   for (const row of result.rows as Array<Pick<CommunicationDispatchJob,
     'tenant_id' | 'communication_id' | 'channel' | 'created_at' |
     'provider_account_id' | 'provider_inventory_reserved_units' | 'provider_inventory_reservation_key'> & { provider_status: string }>) {
-    const outboxFound = billedUnitsByCommunication.has(row.communication_id);
-    const providerBilledUnits = outboxFound
-      ? billedUnitsByCommunication.get(row.communication_id)!
-      : null;
+    const evidence = billingEvidenceByCommunication.get(row.communication_id);
     const outcome = resolveProviderInventoryReconciliation({
       providerStatus: row.provider_status,
-      providerBilledUnits,
-      outboxFound,
+      providerBilledUnits: evidence?.units ?? null,
+      providerBillingConfirmed: evidence?.confirmed ?? false,
+      outboxFound: Boolean(evidence),
     });
     if (outcome === 'retain') continue;
 
@@ -332,7 +334,7 @@ async function reconcileTenantCommunicationInventoryReservations(
       row,
       outcome,
       outcome === 'consume'
-        ? (providerBilledUnits && providerBilledUnits > 0 ? 'provider_billed_evidence' : 'provider_sent')
+        ? (evidence && evidence.units > 0 ? 'provider_billed_evidence' : 'provider_sent')
         : 'provider_rejected_confirmed_not_billed',
     );
     settled++;
