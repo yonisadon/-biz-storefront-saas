@@ -17,6 +17,7 @@ const config: CommunicationRunnerConfig = {
   databaseSsl: false,
   workerIntervalMs: 600_000,
   relayWakeupIntervalMs: 1_800_000,
+  relaySweepEnabled: false,
   relaySweepIntervalMs: 72_000_000,
   requestTimeoutMs: 10_000,
 };
@@ -154,7 +155,7 @@ test('runner retries a cold-start gateway failure and succeeds on the next reque
   assert.deepEqual(slept, [1_000]);
 });
 
-test('runner configures the independent worker, targeted relay and safety sweep intervals without an immediate wakeup', async () => {
+test('runner schedules only Worker and targeted Relay Wakeups while safety sweep is disabled', async () => {
   const scheduled: Array<{ callback: () => void; interval: number }> = [];
   const cleared: unknown[] = [];
   const calls: string[] = [];
@@ -173,21 +174,21 @@ test('runner configures the independent worker, targeted relay and safety sweep 
     clearIntervalFn: ((timer: NodeJS.Timeout) => { cleared.push(timer); }) as typeof clearInterval,
   });
 
-  assert.deepEqual(scheduled.map((entry) => entry.interval), [600_000, 1_800_000, 72_000_000]);
+  assert.deepEqual(scheduled.map((entry) => entry.interval), [600_000, 1_800_000]);
   assert.equal(calls.length, 0, 'the runner must wait for the first interval before waking the API');
   scheduled[0].callback();
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(calls.length, 1, 'the worker interval callback must send an API request');
   assert.equal(calls[0], 'https://btime-api.example/internal/communication/worker');
   runner.stop();
-  assert.equal(cleared.length, 3);
+  assert.equal(cleared.length, 2);
 });
 
 test('scheduled safety sweep processes exactly one tenant batch per invocation', async () => {
   const scheduled: Array<{ callback: () => void; interval: number }> = [];
   const urls: string[] = [];
   let batch = 0;
-  const runner = startCommunicationRunner(config, {
+  const runner = startCommunicationRunner({ ...config, relaySweepEnabled: true }, {
     hasDueWork: async () => true,
     fetcher: async (input) => {
       urls.push(String(input));
