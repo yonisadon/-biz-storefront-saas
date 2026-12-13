@@ -464,6 +464,24 @@ jobs:
                    AND idempotency_key = 'smoke-purchase-1') <> 1 THEN
               RAISE EXCEPTION 'provider inventory idempotency key did not prevent a duplicate purchase event';
             END IF;
+            IF (SELECT available_units FROM public.platform_communication_provider_accounts
+                 WHERE id = '00000000-0000-0000-0000-000000000026') <> 100
+               OR (SELECT purchased_units FROM public.platform_communication_provider_accounts
+                 WHERE id = '00000000-0000-0000-0000-000000000026') <> 100 THEN
+              RAISE EXCEPTION 'inventory ledger trigger did not update cached balances exactly once';
+            END IF;
+            BEGIN
+              INSERT INTO public.platform_communication_provider_inventory_events
+                (account_id, event_type, idempotency_key, units, available_delta)
+              VALUES ('00000000-0000-0000-0000-000000000026', 'debit', 'smoke-overdraw-1', 101, -101);
+              RAISE EXCEPTION 'inventory ledger allowed a negative available balance';
+            EXCEPTION WHEN check_violation THEN
+              NULL;
+            END;
+            IF (SELECT available_units FROM public.platform_communication_provider_accounts
+                 WHERE id = '00000000-0000-0000-0000-000000000026') <> 100 THEN
+              RAISE EXCEPTION 'failed overdraw changed the cached inventory balance';
+            END IF;
             IF NOT EXISTS (
               SELECT 1 FROM public.platform_communication_providers
                WHERE provider_code = 'vibrate' AND enabled = false
