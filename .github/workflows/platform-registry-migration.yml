@@ -436,6 +436,49 @@ jobs:
             END IF;
           END $body$;
           SQL
+      - name: Verify provider inventory account isolation and ledger idempotency
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.platform_communication_provider_accounts
+            (id, provider_code, channel, account_label, external_account_ref)
+          VALUES ('00000000-0000-0000-0000-000000000026', 'vibrate', 'sms', 'Vibrate smoke account', 'smoke-main')
+          ON CONFLICT (id) DO NOTHING;
+          INSERT INTO public.platform_communication_provider_inventory_events
+            (account_id, event_type, idempotency_key, units,
+             available_delta, purchased_delta, external_reference)
+          VALUES ('00000000-0000-0000-0000-000000000026', 'purchase', 'smoke-purchase-1', 100,
+                  100, 100, 'smoke-invoice')
+          ON CONFLICT (account_id, idempotency_key) DO NOTHING;
+          INSERT INTO public.platform_communication_provider_inventory_events
+            (account_id, event_type, idempotency_key, units,
+             available_delta, purchased_delta, external_reference)
+          VALUES ('00000000-0000-0000-0000-000000000026', 'purchase', 'smoke-purchase-1', 100,
+                  100, 100, 'smoke-invoice')
+          ON CONFLICT (account_id, idempotency_key) DO NOTHING;
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM public.platform_communication_provider_inventory_events
+                 WHERE account_id = '00000000-0000-0000-0000-000000000026'
+                   AND idempotency_key = 'smoke-purchase-1') <> 1 THEN
+              RAISE EXCEPTION 'provider inventory idempotency key did not prevent a duplicate purchase event';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM public.platform_communication_providers
+               WHERE provider_code = 'vibrate' AND enabled = false
+            ) THEN
+              RAISE EXCEPTION 'Vibrate provider must remain disabled until deliberately configured';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+               WHERE schemaname = 'public'
+                 AND indexname = 'idx_platform_communication_queue_processing_tenant_lease'
+            ) THEN
+              RAISE EXCEPTION 'worker active-job tenant lease index is missing';
+            END IF;
+          END $body$;
+          SQL
       - name: Create a new unfinished business before migration rerun
         env:
           PGPASSWORD: postgres
