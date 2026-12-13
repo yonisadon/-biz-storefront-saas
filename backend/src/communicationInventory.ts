@@ -20,6 +20,7 @@ export type InventoryMovementInput = {
   units: number;
   tenantId?: string | null;
   communicationId?: string | null;
+  communicationPeriodStart?: string | Date | null;
   externalReference?: string | null;
   invoiceReference?: string | null;
   amountMinor?: number | null;
@@ -121,7 +122,7 @@ async function readExistingMovement(
 ): Promise<Record<string, unknown> | undefined> {
   const result = await client.query(
     `SELECT event_type, units, available_delta, reserved_delta, consumed_delta, purchased_delta,
-            tenant_id, communication_id, external_reference, invoice_reference,
+            tenant_id, communication_id, communication_period_start, external_reference, invoice_reference,
             amount_minor, vat_amount_minor, currency, reason, actor_platform_account_id
        FROM public.platform_communication_provider_inventory_events
       WHERE account_id = $1 AND idempotency_key = $2`,
@@ -144,6 +145,7 @@ function assertSameMovement(
     purchased_delta: deltas.purchasedDelta,
     tenant_id: input.tenantId ?? null,
     communication_id: input.communicationId ?? null,
+    communication_period_start: input.communicationPeriodStart ?? null,
     external_reference: input.externalReference ?? null,
     invoice_reference: input.invoiceReference ?? null,
     amount_minor: input.amountMinor ?? null,
@@ -174,16 +176,16 @@ async function insertMovement(
 
   const inserted = await client.query(
     `INSERT INTO public.platform_communication_provider_inventory_events
-       (account_id, tenant_id, communication_id, event_type, idempotency_key, units,
+       (account_id, tenant_id, communication_id, communication_period_start, event_type, idempotency_key, units,
         available_delta, reserved_delta, consumed_delta, purchased_delta,
         external_reference, invoice_reference, amount_minor, vat_amount_minor,
         currency, reason, actor_platform_account_id, metadata)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb)
      ON CONFLICT (account_id, idempotency_key) DO NOTHING
      RETURNING id`,
     [
       input.accountId, input.tenantId ?? null, input.communicationId ?? null,
-      input.eventType, key, input.units, deltas.availableDelta, deltas.reservedDelta,
+      input.communicationPeriodStart ?? null, input.eventType, key, input.units, deltas.availableDelta, deltas.reservedDelta,
       deltas.consumedDelta, deltas.purchasedDelta, input.externalReference ?? null,
       input.invoiceReference ?? null, input.amountMinor ?? null, input.vatAmountMinor ?? null,
       input.currency ?? 'ILS', input.reason, input.actorPlatformAccountId ?? null,
