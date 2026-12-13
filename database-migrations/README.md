@@ -112,3 +112,8 @@ The current runtime no longer has a simulation/dry-run delivery mode. SMS and Wh
 - `docs/CENTRAL_COMMUNICATION_QUEUE_AND_RECOVERY.md` – central queue, Relay, Runner, Worker, synchronization and recovery.
 
 For existing databases, migrations `tenant-047` through `tenant-049` normalize old provider/internal statuses, convert `simulated_sent` to `ready_for_provider`, and remove simulation columns and counters. Registry migrations `022` through `025` normalize the central provider-status mirror and remove the old simulation summary fields/events. The migration files that mention old values remain intentionally so older databases can be upgraded; those values are not part of the active runtime schema.
+
+
+## ספקי תקשורת ומלאי ספק
+
+- Registry migration `026_platform_communication_provider_inventory.sql` מוסיפה קטלוג ספקים, חשבונות ספק נפרדים (כולל חשבונות משנה), בחירת חשבון לפי ערוץ ויומן תנועות מלאי מצטבר עם מפתח Idempotency. Vibrate נרשם כספק ראשון אפשרי אך נשאר כבוי עד להשלמת חיבור ואימות פרטי החשבון. טוקני API אינם נשמרים במסד הנתונים; נשמרת רק הפניה לשם סוד מנוהל. המלאי של SMS ו־WhatsApp מופרד לפי ערוץ וחשבון. המיגרציה מוסיפה גם אינדקס חלקי ל־Worker על עבודות פעילות לפי עסק ו־Lease. המיגרציה נרשמת ב־Registry migration runner ומופעלת רק דרך workflow הידני לאחר אישור גיבוי.
