@@ -343,6 +343,12 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       assert.equal(retentionReservation.reserved, true,
         'retention fixture must reserve provider inventory through the production reservation path');
       if (retentionReservation.reserved) {
+        await pool.query(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET provider_inventory_reserved_units = $3
+            WHERE tenant_id = $1 AND communication_id = $2`,
+          [tenantA, agedCompleted, retentionReservation.units],
+        );
         const retentionConsumption = await settleProviderInventoryReservationWithClient(retentionInventoryClient, {
           accountId: retentionReservation.accountId,
           tenantId: tenantA,
@@ -353,6 +359,12 @@ test('central communication queue claims fairly, leases jobs and recovers expire
         });
         assert.equal(retentionConsumption.applied, true,
           'retention fixture must consume provider inventory through the production settlement path');
+        await pool.query(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET provider_inventory_reserved_units = 0
+            WHERE tenant_id = $1 AND communication_id = $2`,
+          [tenantA, agedCompleted],
+        );
       }
     } finally {
       retentionInventoryClient.release();
