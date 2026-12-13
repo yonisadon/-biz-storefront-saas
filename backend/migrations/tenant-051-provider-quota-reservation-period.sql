@@ -6,6 +6,16 @@ ALTER TABLE public.communication_outbox
   ADD COLUMN IF NOT EXISTS provider_quota_period_start date;
 
 ALTER TABLE public.communication_outbox
+  ADD COLUMN IF NOT EXISTS provider_quota_units_last_released integer NOT NULL DEFAULT 0;
+
+ALTER TABLE public.communication_outbox
+  DROP CONSTRAINT IF EXISTS communication_outbox_provider_quota_units_last_released_check;
+
+ALTER TABLE public.communication_outbox
+  ADD CONSTRAINT communication_outbox_provider_quota_units_last_released_check
+  CHECK (provider_quota_units_last_released >= 0);
+
+ALTER TABLE public.communication_outbox
   DROP CONSTRAINT IF EXISTS communication_outbox_provider_quota_period_start_check;
 
 ALTER TABLE public.communication_outbox
