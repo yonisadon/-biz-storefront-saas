@@ -43,6 +43,8 @@ on:
       - 'backend/migrations/tenant-047-normalize-provider-lifecycle.sql'
       - 'backend/migrations/tenant-048-ready-for-provider-outbox.sql'
       - 'backend/migrations/tenant-049-remove-communication-simulation.sql'
+      - 'backend/migrations/tenant-050-communication-capacity-waiting.sql'
+      - 'backend/migrations/tenant-051-provider-quota-reservation-period.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-assertions.sql'
       - 'backend/tests/fixtures/tenant-communication-summary-assertions.sql'
