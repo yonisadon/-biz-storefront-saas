@@ -804,7 +804,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(providerRejected, true);
         const rejectedWithoutBillingEvidence = await tenantDb.query(
           `SELECT status, provider_status, provider_quota_units_reserved, provider_quota_units_consumed,
-                  provider_billing_confirmed
+                  provider_units_reserved, provider_billing_confirmed
              FROM public.communication_outbox WHERE id = $1`,
           [providerFailureOutbox.rows[0].id],
         );
