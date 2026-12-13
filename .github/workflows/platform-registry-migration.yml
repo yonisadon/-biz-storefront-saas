@@ -358,6 +358,13 @@ jobs:
             IF NOT EXISTS (
               SELECT 1 FROM pg_indexes
                WHERE schemaname = 'public'
+                 AND indexname = 'idx_platform_communication_queue_tenant_head'
+            ) THEN
+              RAISE EXCEPTION 'central queue is missing the per-tenant FIFO head index';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+               WHERE schemaname = 'public'
                  AND indexname = 'idx_platform_communication_inventory_pending_settlement'
                  AND indexdef LIKE '%sent%'
                  AND indexdef LIKE '%delivered%'
