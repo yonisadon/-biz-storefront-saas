@@ -246,10 +246,13 @@ function fakeSummaryClient(inserted = true) {
 
 test('central summary event ledger applies unknown and reservation deltas transactionally', async () => {
   const unknown = fakeSummaryClient();
+  const communicationId = '00000000-0000-4000-8000-000000000001';
   assert.equal(await recordPlatformCommunicationSummaryEventWithClient(unknown.client, {
-    tenantId: 'tenant-a', eventKey: 'message-a:unknown', periodStart: '2026-12-01',
+    tenantId: 'tenant-a', eventKey: 'communication:' + communicationId + ':unknown', periodStart: '2026-12-01',
     channel: 'sms', eventType: 'provider_unknown',
   }), true);
+  assert.equal(unknown.calls[1].values[2], communicationId,
+    'communication-prefixed event keys persist their communication reference for retention');
   const unknownUpdate = unknown.calls.find((call) => call.sql.includes('SET unknown_count'));
   assert.deepEqual(unknownUpdate?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
   assert.equal(unknown.calls.at(-1)?.sql, 'COMMIT');
