@@ -53,6 +53,7 @@ type InventoryEvent = {
   currency: string;
   reason: string;
   actor_platform_account_id: string | null;
+  actor_email: string | null;
   created_at: string;
 };
 type InventoryData = { providers: Provider[]; accounts: Account[]; recent_events: InventoryEvent[] };
@@ -168,7 +169,7 @@ export default function CommunicationInventoryPage() {
     }
   }
 
-  async function setRoute(account: Account) {
+  async function setRoute(account: Account, enabled: boolean) {
     setSaving(true);
     setError('');
     setMessage('');
@@ -177,11 +178,13 @@ export default function CommunicationInventoryPage() {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ account_id: account.id, enabled: true }),
+        body: JSON.stringify({ account_id: account.id, enabled }),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.message ?? 'הגדרת נתיב הספק נכשלה.');
-      setMessage('נתיב ' + channelLabel[account.channel] + ' עודכן. הודעות חדשות יישמרו עם החשבון הזה; הודעות שכבר שוריינו לא ינותבו מחדש.');
+      setMessage(enabled
+        ? 'נתיב ' + channelLabel[account.channel] + ' עודכן. הודעות חדשות יישמרו עם החשבון הזה; הודעות שכבר שוריינו לא ינותבו מחדש.'
+        : 'נתיב ' + channelLabel[account.channel] + ' הושבת. הודעות חדשות לא ישתמשו בו.');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'הגדרת נתיב הספק נכשלה.');
@@ -294,7 +297,10 @@ export default function CommunicationInventoryPage() {
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <button type="button" onClick={() => setMovementForm((current) => ({ ...current, account_id: account.id }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">רישום תנועה לחשבון</button>
                     {!account.route_enabled && account.enabled && data.providers.find((p) => p.provider_code === account.provider_code)?.enabled && (
-                      <button type="button" onClick={() => void setRoute(account)} disabled={saving} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">הגדר כנתיב {channelLabel[account.channel]}</button>
+                      <button type="button" onClick={() => void setRoute(account, true)} disabled={saving} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">הגדר כנתיב {channelLabel[account.channel]}</button>
+                    )}
+                    {account.route_enabled && (
+                      <button type="button" onClick={() => void setRoute(account, false)} disabled={saving} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">השבת נתיב {channelLabel[account.channel]}</button>
                     )}
                   </div>
                 </article>
@@ -314,7 +320,8 @@ export default function CommunicationInventoryPage() {
                 </select>
               </label>
               <label className="block text-xs font-medium text-slate-700">ערוץ
-                <select value={accountForm.channel} onChange={(event) => setAccountForm((current) => ({ ...current, channel: event.target.value as Channel }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                <select value={accountForm.channel} onChange={(event) => setAccountForm((current) => ({ ...current, channel: event.target.value as Channel,
+                  inventory_unit_policy: event.target.value === 'whatsapp' ? 'single_message' : (current.provider_code === 'vibrate' ? 'vibrate_256_chars' : 'btime_sms_segments') }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
                   {availableChannels.map((channel) => <option key={channel} value={channel}>{channelLabel[channel]}</option>)}
                 </select>
               </label>
@@ -410,7 +417,7 @@ export default function CommunicationInventoryPage() {
                       <td className="p-2 tabular-nums">{event.amount_minor == null ? '—' : (Number(event.amount_minor) / 100).toLocaleString('he-IL', { style: 'currency', currency: event.currency })}<span className="block text-slate-500">{event.vat_amount_minor == null ? '' : 'מע״מ ' + (Number(event.vat_amount_minor) / 100).toLocaleString('he-IL', { style: 'currency', currency: event.currency })}</span></td>
                       <td className="p-2">{event.invoice_reference || event.external_reference || '—'}</td>
                       <td className="max-w-48 whitespace-normal p-2">{event.reason}</td>
-                      <td className="p-2">{event.business_name || '—'}</td>
+                      <td className="p-2">{event.business_name || event.tenant_id || '—'}<span className="block text-slate-500">{event.actor_email || event.actor_platform_account_id || ''}</span></td>
                     </tr>
                   ))}
                 </tbody>
