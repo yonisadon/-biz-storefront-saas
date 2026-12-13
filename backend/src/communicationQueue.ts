@@ -851,6 +851,7 @@ export type PlatformCommunicationSummaryEventType =
 export type PlatformCommunicationSummaryEventInput = {
   tenantId: string;
   eventKey: string;
+  communicationId?: string | null;
   periodStart: string;
   channel: 'sms' | 'whatsapp';
   eventType: PlatformCommunicationSummaryEventType;
@@ -872,15 +873,18 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
   const units = input.units ?? (countEvents.has(input.eventType) ? 1 : 0);
   if (!Number.isInteger(units) || units < 0) throw new Error('communication_summary_event_units_invalid');
 
+  const communicationId = input.communicationId ??
+    (/^communication:([0-9a-f-]{36}):/i.exec(input.eventKey)?.[1] ?? null);
+
   try {
     await client.query('BEGIN');
     const inserted = await client.query(
       `INSERT INTO public.platform_communication_summary_events
-         (tenant_id, event_key, period_start, channel, event_type, units, attempt_count, error_code)
-       VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)
+         (tenant_id, event_key, communication_id, period_start, channel, event_type, units, attempt_count, error_code)
+       VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9)
        ON CONFLICT (tenant_id, event_key) DO NOTHING
        RETURNING event_key`,
-      [input.tenantId, input.eventKey, input.periodStart, input.channel, input.eventType, units,
+      [input.tenantId, input.eventKey, communicationId, input.periodStart, input.channel, input.eventType, units,
         Math.max(0, Math.trunc(input.attemptCount ?? 0)), input.errorCode?.slice(0, 128) ?? null],
     );
     if (!inserted.rowCount) {
