@@ -263,8 +263,11 @@ export async function recordCommunicationProviderResponse(input: {
   const responseAt = new Date(input.responseAt);
   if (Number.isNaN(responseAt.getTime())) throw new Error('communication_provider_response_time_invalid');
   const billingEvidenceProvided = input.providerBilledUnits !== undefined;
-  const billedUnitsInput = input.providerBilledUnits ?? 0;
-  if (!Number.isInteger(billedUnitsInput) || billedUnitsInput < 0) throw new Error('communication_provider_billed_units_invalid');
+  if (billingEvidenceProvided &&
+      (!Number.isInteger(input.providerBilledUnits) || Number(input.providerBilledUnits) < 0)) {
+    throw new Error('communication_provider_billed_units_invalid');
+  }
+  const billedUnitsInput = billingEvidenceProvided ? Number(input.providerBilledUnits) : 0;
 
   const allowedMetadata = new Set([
     'provider_status', 'provider_error_code', 'provider_message_type',
