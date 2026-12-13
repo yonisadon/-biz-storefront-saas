@@ -126,6 +126,9 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/022_platform_communication_provider_lifecycle.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/020_platform_communication_summary_provider_unknown_events.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/021_platform_communication_btime_quota_finalization.sql
+          # Provider account inventory columns are needed by the current Worker claim shape.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
       - name: Test fair central communication queue claims and lease recovery
         working-directory: backend
         env:
