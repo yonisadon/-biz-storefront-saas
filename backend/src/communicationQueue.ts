@@ -16,10 +16,11 @@ type PendingCommunication = {
   channel: 'sms' | 'whatsapp';
   event_type: string;
   quota_units: number;
+  provider_quota_units_reserved: number;
   created_at: Date;
 };
 
-type RelayInsert = (tenantId: string, message: PendingCommunication) => Promise<void>;
+type RelayInsert = (tenantId: string, message: PendingCommunication) => Promise<string | null>;
 
 /**
  * Relays tenant-local outbox references into the central registry queue.
@@ -36,7 +37,7 @@ export async function relayPendingCommunicationRows(
   limit = MESSAGES_PER_TENANT_PER_TICK,
 ): Promise<number> {
   const pending = await db.query(
-    `SELECT id, channel, event_type, quota_units, created_at
+    `SELECT id, channel, event_type, quota_units, provider_quota_units_reserved, created_at
        FROM public.communication_outbox
       WHERE status = 'pending_dispatch'
         AND dispatch_enqueued_at IS NULL
@@ -48,20 +49,69 @@ export async function relayPendingCommunicationRows(
   const rows = pending.rows as PendingCommunication[];
   if (!rows.length) return 0;
 
+  const relayedIds: string[] = [];
   for (const message of rows) {
-    await insertCentral(tenantId, message);
+    const blockedReason = await insertCentral(tenantId, message);
+    if (blockedReason) {
+      const blocked = await db.query(
+        `UPDATE public.communication_outbox
+            SET status = 'blocked', last_error_code = $2,
+                provider_quota_units_reserved = 0, updated_at = now()
+          WHERE id = $1 AND status = 'pending_dispatch' AND dispatch_enqueued_at IS NULL
+          RETURNING channel, created_at`,
+        [message.id, blockedReason.slice(0, 128)],
+      );
+      if (blocked.rowCount) {
+        const blockedRow = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; created_at: Date };
+        const releasedUnits = Math.max(0, Number(message.provider_quota_units_reserved) || 0);
+        if (releasedUnits > 0) {
+          await db.query(
+            `UPDATE public.communication_quota_counters
+                SET provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $3),
+                    updated_at = now()
+              WHERE tenant_id = app.current_tenant_id()
+                AND channel = $1
+                AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
+            [blockedRow.channel, blockedRow.created_at, releasedUnits],
+          );
+        }
+        const periodStart = new Date(blockedRow.created_at).toISOString().slice(0, 7) + '-01';
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':admin-inventory-blocked',
+          periodStart,
+          channel: blockedRow.channel,
+          eventType: 'blocked',
+          errorCode: blockedReason,
+        });
+        if (releasedUnits > 0) {
+          await recordPlatformCommunicationSummaryEvent({
+            tenantId,
+            eventKey: 'communication:' + message.id + ':admin-inventory-quota-released',
+            periodStart,
+            channel: blockedRow.channel,
+            eventType: 'quota_released',
+            units: releasedUnits,
+            errorCode: blockedReason,
+          });
+        }
+      }
+      continue;
+    }
+    relayedIds.push(message.id);
   }
 
-  const ids = rows.map((row) => row.id);
-  await db.query(
+  if (!relayedIds.length) return 0;
+  const updated = await db.query(
     `UPDATE public.communication_outbox
         SET status = 'queued', dispatch_enqueued_at = now(), updated_at = now()
       WHERE id = ANY($1::uuid[])
         AND status = 'pending_dispatch'
-        AND dispatch_enqueued_at IS NULL`,
-    [ids],
+        AND dispatch_enqueued_at IS NULL
+      RETURNING id`,
+    [relayedIds],
   );
-  return rows.length;
+  return updated.rowCount ?? 0;
 }
 
 export async function relayTenantCommunicationOutbox(
