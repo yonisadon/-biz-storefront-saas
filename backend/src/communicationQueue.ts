@@ -77,7 +77,7 @@ export async function relayPendingCommunicationRows(
                     updated_at = now()
               WHERE tenant_id = app.current_tenant_id()
                 AND channel = $1
-                AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
+                AND period_start = $2::date`,
             [blockedRow.channel, blockedRow.created_at, releasedUnits],
           );
         }
@@ -944,7 +944,7 @@ async function recordCommunicationJobSummaryBestEffort(
     const { withTenant } = await import('./db');
     const periodStart = await withTenant(job.tenant_id, async (db) => {
       const row = (await db.query(
-        `SELECT date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start
+        `SELECT quota_period_start AS period_start
            FROM public.communication_outbox WHERE id = $1`,
         [job.communication_id],
       )).rows[0] as { period_start: Date } | undefined;
@@ -1072,7 +1072,9 @@ async function reconcileTenantOutboxFromRegistryQueue(
            FROM unnest($1::uuid[], $2::text[], $3::text[])
              AS q(communication_id, queue_status, last_error_code)
        ), pending AS (
-         SELECT o.id, o.channel, o.created_at, o.provider_quota_units_reserved, o.provider_units_reserved,
+         SELECT o.id, o.channel, o.created_at,
+                COALESCE(o.provider_quota_period_start, date_trunc('month', o.created_at AT TIME ZONE 'UTC')::date) AS quota_period_start,
+                o.provider_quota_units_reserved, o.provider_units_reserved,
                 q.queue_status, q.last_error_code
            FROM public.communication_outbox o
            JOIN queue_state q ON q.communication_id = o.id
@@ -1092,7 +1094,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
                 updated_at = now()
            FROM pending p
           WHERE o.id = p.id
-          RETURNING p.channel, p.created_at, p.queue_status,
+          RETURNING p.channel, p.quota_period_start, p.queue_status,
                     p.provider_quota_units_reserved,
                     p.provider_units_reserved
        ), released AS (
@@ -1105,7 +1107,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
                   WHERE queue_status IN ('failed', 'blocked', 'cancelled')
                 ), 0)::int AS provider_units
            FROM changed
-          GROUP BY channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date
+          GROUP BY channel, quota_period_start
        ), quota_updated AS (
          UPDATE public.communication_quota_counters c
             SET provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - r.provider_quota_units),
@@ -1834,7 +1836,7 @@ async function blockPendingCommunicationMessage(
 ): Promise<{ providerQuotaUnits: number; providerUnits: number }> {
   const blocked = await db.query(
     `WITH pending AS (
-       SELECT id, channel, created_at, provider_quota_units_reserved, provider_units_reserved
+       SELECT id, channel, COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS quota_period_start, provider_quota_units_reserved, provider_units_reserved
          FROM public.communication_outbox
         WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity')
         FOR UPDATE
@@ -1845,16 +1847,16 @@ async function blockPendingCommunicationMessage(
               updated_at = now()
          FROM pending p
         WHERE o.id = p.id
-        RETURNING p.channel, p.created_at,
+        RETURNING p.channel, p.quota_period_start,
                   p.provider_quota_units_reserved AS released_provider_quota_units,
                   p.provider_units_reserved AS released_provider_units
      )
-     SELECT channel, created_at, released_provider_quota_units, released_provider_units
+     SELECT channel, quota_period_start, released_provider_quota_units, released_provider_units
        FROM updated`,
     [communicationId, errorCode],
   );
   const row = blocked.rows[0] as {
-    channel: 'sms' | 'whatsapp'; created_at: Date;
+    channel: 'sms' | 'whatsapp'; quota_period_start: Date;
     released_provider_quota_units: number; released_provider_units: number;
   } | undefined;
   if (!row) return { providerQuotaUnits: 0, providerUnits: 0 };
@@ -1868,8 +1870,8 @@ async function blockPendingCommunicationMessage(
               updated_at = now()
         WHERE tenant_id = app.current_tenant_id()
           AND channel = $1
-          AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
-      [row.channel, row.created_at, providerQuotaUnits, providerUnits],
+          AND period_start = $2::date`,
+      [row.channel, row.quota_period_start, providerQuotaUnits, providerUnits],
     );
   }
   return { providerQuotaUnits, providerUnits };
@@ -1885,7 +1887,7 @@ async function markTenantCommunicationFailedBestEffort(
     return await withTenant(tenantId, async (db) => {
       const result = await db.query(
         `WITH pending AS (
-           SELECT id, channel, created_at, provider_quota_units_reserved, provider_units_reserved
+           SELECT id, channel, COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS quota_period_start, provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox
             WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity')
             FOR UPDATE
@@ -1897,7 +1899,7 @@ async function markTenantCommunicationFailedBestEffort(
                   updated_at = now()
              FROM pending p
             WHERE o.id = p.id
-            RETURNING p.channel, p.created_at,
+            RETURNING p.channel, p.quota_period_start,
                       p.provider_quota_units_reserved AS released_provider_quota_units,
                       p.provider_units_reserved AS released_provider_units
          ), quota_updated AS (
@@ -1908,7 +1910,7 @@ async function markTenantCommunicationFailedBestEffort(
              FROM failed
             WHERE c.tenant_id = app.current_tenant_id()
               AND c.channel = failed.channel
-              AND c.period_start = date_trunc('month', failed.created_at AT TIME ZONE 'UTC')::date
+              AND c.period_start = failed.quota_period_start
               AND (failed.released_provider_quota_units > 0 OR failed.released_provider_units > 0)
             RETURNING c.channel
          )
@@ -2176,13 +2178,14 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
       released = await withTenant(candidate.tenant_id, async (db) => {
         const selected = await db.query(
           `SELECT status, last_error_code, channel, created_at, provider_status,
+                  COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS provider_quota_period_start,
                   provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
           [candidate.communication_id],
         );
         const row = selected.rows[0] as {
           status: string; last_error_code: string | null; channel: 'sms' | 'whatsapp';
-          created_at: Date; provider_status: string | null;
+          created_at: Date; provider_status: string | null; provider_quota_period_start: Date;
           provider_quota_units_reserved: number; provider_units_reserved: number;
         } | undefined;
         if (!row) return null;
@@ -2211,7 +2214,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
               WHERE tenant_id = app.current_tenant_id()
                 AND channel = $1
                 AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
-            [row.channel, row.created_at, providerQuotaUnits, providerUnits],
+            [row.channel, row.provider_quota_period_start, providerQuotaUnits, providerUnits],
           );
         }
         return { providerQuotaUnits, providerUnits };
