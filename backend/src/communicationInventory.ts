@@ -78,7 +78,7 @@ export function calculateProviderInventoryDeltas(input: InventoryMovementInput):
       return { availableDelta: units, reservedDelta: -units, consumedDelta: 0, purchasedDelta: 0 };
     case 'consumption_adjustment': {
       const consumedDelta = input.consumedDelta;
-      if (!Number.isSafeInteger(consumedDelta) || consumedDelta === 0 || Math.abs(consumedDelta) !== units) {
+      if (typeof consumedDelta !== 'number' || !Number.isSafeInteger(consumedDelta) || consumedDelta === 0 || Math.abs(consumedDelta) !== units) {
         throw new Error('provider_inventory_consumption_adjustment_invalid');
       }
       return { availableDelta: -consumedDelta, reservedDelta: 0, consumedDelta, purchasedDelta: 0 };
@@ -318,6 +318,10 @@ export async function recordProviderInventoryMovementWithClient(
     throw new Error('provider_inventory_lifecycle_event_managed_internally');
   }
   if (!input.reason.trim()) throw new Error('provider_inventory_reason_required');
+  if (!input.actorPlatformAccountId?.trim()) throw new Error('provider_inventory_actor_required');
+  if (input.currency && !/^[A-Z]{3}$/.test(input.currency)) throw new Error('provider_inventory_currency_invalid');
+  if (input.amountMinor != null && (!Number.isSafeInteger(input.amountMinor) || input.amountMinor < 0)) throw new Error('provider_inventory_amount_invalid');
+  if (input.vatAmountMinor != null && (!Number.isSafeInteger(input.vatAmountMinor) || input.vatAmountMinor < 0)) throw new Error('provider_inventory_vat_invalid');
   return inTransaction(client, async () => {
     const account = await client.query(
       'SELECT id FROM public.platform_communication_provider_accounts WHERE id = $1 FOR UPDATE',
