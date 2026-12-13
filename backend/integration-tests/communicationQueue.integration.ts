@@ -164,6 +164,12 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       assert.equal(nextTenantABatch[0].tenant_id, tenantA);
       assert.equal(nextTenantABatch[0].communication_id, tenantAJob1 === firstBatch.find((job) => job.tenant_id === tenantA)!.communication_id ? tenantAJob2 : tenantAJob1);
 
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'completed', locked_by = NULL, locked_until = NULL
+          WHERE tenant_id = $1 AND communication_id = $2`,
+        [tenantB, tenantBJob1],
+      );
       const capacityWaitId = randomUUID();
       await pool.query(
         `INSERT INTO public.platform_communication_dispatch_queue
