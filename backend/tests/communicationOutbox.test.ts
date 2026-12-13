@@ -10,7 +10,6 @@ function fakeDb(options: {
   selectedChannel?: 'sms' | 'whatsapp';
   enabled?: boolean;
   duplicate?: boolean;
-  quotaAvailable?: boolean;
   appointmentDateCurrentOrFuture?: boolean;
 } = {}) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -25,9 +24,6 @@ function fakeDb(options: {
       }
       if (sql.includes('INSERT INTO communication_outbox')) {
         return { rows: options.duplicate ? [] : [{ id: 'outbox-message-1' }], rowCount: options.duplicate ? 0 : 1 };
-      }
-      if (sql.includes('INSERT INTO communication_quota_counters')) {
-        return { rows: options.quotaAvailable === false ? [] : [{ provider_quota_units_reserved: Number(values[1] ?? 1) }], rowCount: options.quotaAvailable === false ? 0 : 1 };
       }
       return { rows: [], rowCount: 1 };
     },
@@ -60,8 +56,8 @@ test('BTime quota remains reserved on acceptance and releases on a definitive pr
   assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'submitted' }), 0);
   assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'unknown' }), 0);
   assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'accepted' }), 0);
-  assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'failed' }));
-  assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'rejected' }));
+  assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'failed' }), 3);
+  assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'rejected' }), 3);
   assert.equal(calculateBTimeQuotaRelease({
     ...base, currentProviderStatus: 'accepted', incomingProviderStatus: 'failed',
   }), 3, 'accepted is not proof of sending; a later failure releases the reservation');
