@@ -48,9 +48,26 @@ ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
   SET provider_units_consumed = EXCLUDED.provider_units_consumed,
       updated_at = now();
 
-UPDATE public.platform_communication_monthly_summaries
-   SET provider_units_billed = 0,
-       updated_at = now();
+CREATE TABLE IF NOT EXISTS public.platform_communication_inventory_billing_split_migration (
+  migration_key text PRIMARY KEY,
+  applied_at timestamptz NOT NULL DEFAULT now()
+);
+
+DO $body$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.platform_communication_inventory_billing_split_migration
+     WHERE migration_key = '030_provider_inventory_billed_split'
+  ) THEN
+    UPDATE public.platform_communication_monthly_summaries
+       SET provider_units_billed = 0,
+           updated_at = now();
+
+    INSERT INTO public.platform_communication_inventory_billing_split_migration (migration_key)
+    VALUES ('030_provider_inventory_billed_split');
+  END IF;
+END
+$body$;
 
 COMMENT ON COLUMN public.platform_communication_monthly_summaries.provider_units_consumed IS
   'Internal provider inventory units consumed, derived from the append-only inventory ledger; distinct from supplier-reported billed units.';
