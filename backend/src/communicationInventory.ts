@@ -201,6 +201,7 @@ export async function reserveProviderInventoryWithClient(
                 WHERE s.account_id = e.account_id
                   AND s.tenant_id = e.tenant_id
                   AND s.communication_id = e.communication_id
+                  AND s.created_at >= e.created_at
                   AND s.event_type IN ('consume', 'release')
                 ORDER BY s.created_at DESC, s.id DESC LIMIT 1) AS settlement_type
          FROM public.platform_communication_provider_inventory_events e
