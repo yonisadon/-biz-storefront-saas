@@ -20,6 +20,11 @@ CREATE INDEX IF NOT EXISTS idx_platform_communication_queue_capacity_due
   ON public.platform_communication_dispatch_queue (available_at, created_at, id)
   WHERE status = 'waiting_for_capacity';
 
+-- Supports the per-tenant FIFO head lookup without scanning every active queue row.
+CREATE INDEX IF NOT EXISTS idx_platform_communication_queue_tenant_head
+  ON public.platform_communication_dispatch_queue (tenant_id, created_at, priority DESC, id)
+  WHERE status IN ('pending', 'waiting_for_capacity', 'processing');
+
 COMMENT ON COLUMN public.platform_communication_dispatch_queue.capacity_attempt_count IS
   'Number of central-worker capacity checks. Separate from attempt_count, which tracks technical processing retries.';
 
