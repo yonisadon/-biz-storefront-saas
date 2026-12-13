@@ -369,7 +369,8 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
         const reconciliationSince = new Date(Date.now() - 24 * 60 * 60 * 1000);
         await reconcileTenantOutboxFromRegistryQueue(tenantId, reconciliationSince);
         await reconcileRegistryQueueFromTenantOutbox(tenantId, reconciliationSince);
-        await reconcileTenantCommunicationInventoryReservations(tenantId, reconciliationSince);
+        const inventorySettled = await reconcileTenantCommunicationInventoryReservations(tenantId, reconciliationSince);
+        if (inventorySettled >= 100) await enqueueCommunicationRelayWakeup(tenantId);
         const relayed = await relayTenantCommunicationOutbox(tenantId, 100);
         result.tenantsRelayed++;
         result.messagesRelayed += relayed;
