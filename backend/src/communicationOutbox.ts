@@ -62,9 +62,9 @@ async function isAppointmentCommunicationDateEligible(db: DbClient, appointmentI
 }
 
 /**
- * Persists one communication Outbox row and atomically reserves BTime quota.
- * The reservation is finalized only after provider success, or released after
- * a definitive internal/provider failure. This function performs no network I/O.
+ * Persists one eligible communication intent in the tenant Outbox.
+ * Quota availability and both quota reservations are handled by the central
+ * dispatch worker immediately before provider dispatch.
  */
 export async function writeCommunicationOutbox(
   db: DbClient,
@@ -146,57 +146,36 @@ export async function reopenFailedCommunication(
   communicationId: string,
   monthlyQuota: number,
 ): Promise<boolean> {
+  // Keep the existing API contract. The central worker will re-check and
+  // reserve current business/platform capacity after this row is re-queued.
   if (!Number.isInteger(monthlyQuota) || monthlyQuota < 0) return false;
   const { withTenant } = await import('./db');
   return withTenant(tenantId, async (db) => {
     const row = (await db.query(
-      `SELECT channel, quota_units, created_at, status, provider_status, provider_quota_units_reserved
+      `SELECT created_at, status, provider_status
          FROM public.communication_outbox
-        WHERE id = $1 AND status IN ('failed', 'queued', 'pending_dispatch')
-          AND provider_status IS NULL
+        WHERE id = $1 AND status = 'failed' AND provider_status IS NULL
         FOR UPDATE`,
       [communicationId],
-    )).rows[0] as { channel: CommunicationChannel; quota_units: number; created_at: Date; status: string; provider_status: CommunicationProviderStatus | null; provider_quota_units_reserved: number } | undefined;
+    )).rows[0] as { created_at: Date; status: string; provider_status: CommunicationProviderStatus | null } | undefined;
     if (!row) return false;
 
     const createdAt = new Date(row.created_at);
     const currentPeriod = new Date();
     if (createdAt.getUTCFullYear() !== currentPeriod.getUTCFullYear() ||
         createdAt.getUTCMonth() !== currentPeriod.getUTCMonth()) return false;
-    if (['queued', 'pending_dispatch'].includes(row.status) && Number(row.provider_quota_units_reserved) > 0) return true;
-
-    const units = Math.max(1, Number(row.quota_units) || 1);
-    const reservation = await db.query(
-      `INSERT INTO public.communication_quota_counters
-         (tenant_id, channel, period_start, provider_quota_units_reserved)
-       SELECT app.current_tenant_id(), $1,
-              date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date, $3
-        WHERE $4 >= $3
-       ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
-         SET provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
-             updated_at = now()
-       WHERE communication_quota_counters.provider_quota_units_reserved
-           + communication_quota_counters.provider_quota_units_used
-           + EXCLUDED.provider_quota_units_reserved <= $4::integer
-       RETURNING provider_quota_units_reserved`,
-      [row.channel, row.created_at, units, monthlyQuota],
-    );
-    if (!reservation.rowCount) return false;
 
     const reopened = await db.query(
       `UPDATE public.communication_outbox
           SET status = 'pending_dispatch', dispatch_enqueued_at = NULL,
-              provider_quota_units_reserved = $2,
-              provider_quota_units_reserved_total = $2,
+              provider_quota_units_reserved = 0, provider_units_reserved = 0,
               provider_quota_units_consumed = 0, failed_at = NULL,
               last_error_code = NULL, updated_at = now()
-        WHERE id = $1 AND status IN ('failed', 'pending_dispatch')
-          AND provider_status IS NULL
+        WHERE id = $1 AND status = 'failed' AND provider_status IS NULL
         RETURNING id`,
-      [communicationId, units],
+      [communicationId],
     );
-    if (!reopened.rowCount) throw new Error('communication_manual_retry_outbox_update_failed');
-    return true;
+    return reopened.rowCount === 1;
   });
 }
 
@@ -668,7 +647,7 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
          SELECT id, channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start, provider_quota_units_reserved, provider_units_reserved
            FROM communication_outbox
           WHERE appointment_id = $1
-            AND status IN ('pending_dispatch', 'queued', 'processing', 'ready_for_provider')
+            AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity', 'ready_for_provider')
             AND provider_status IS NULL
             AND event_type IN (
               'appointment_confirmation', 'appointment_reminder',
@@ -684,7 +663,7 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
                 updated_at = now()
            FROM pending p
           WHERE o.id = p.id
-            AND o.status IN ('pending_dispatch', 'queued', 'processing', 'ready_for_provider')
+            AND o.status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity', 'ready_for_provider')
             AND o.provider_status IS NULL
           RETURNING o.id, p.channel, p.period_start,
                     p.provider_quota_units_reserved, p.provider_units_reserved
