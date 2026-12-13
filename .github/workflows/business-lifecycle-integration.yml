@@ -129,15 +129,18 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/023_platform_communication_completed_queue_cancellation.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/024_platform_communication_ready_for_provider.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/025_platform_communication_remove_simulation.sql
-          # Provider account inventory columns are needed by the current Worker claim shape.
-          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
-          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql
+          # Apply provider inventory, routing, capacity waiting and settlement migrations.
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/028_platform_communication_capacity_waiting.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/029_platform_communication_inventory_sent_settlement.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/030_platform_communication_inventory_billed_split.sql
+          # Re-run the same migrations to verify idempotence.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/028_platform_communication_capacity_waiting.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/029_platform_communication_inventory_sent_settlement.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/030_platform_communication_inventory_billed_split.sql
       - name: Test fair central communication queue claims and lease recovery
         working-directory: backend
         env:
