@@ -29,6 +29,11 @@ type Account = {
   reserved_units: number;
   consumed_units: number;
   purchased_units: number;
+  ledger_available_units?: number;
+  ledger_reserved_units?: number;
+  ledger_consumed_units?: number;
+  ledger_purchased_units?: number;
+  inventory_ledger_matches?: boolean;
   provider_reported_balance_units: number | null;
   provider_balance_checked_at: string | null;
   provider_balance_error_code: string | null;
@@ -491,7 +496,14 @@ export default function CommunicationInventoryPage() {
                     <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">שמורים</span><strong className="text-base tabular-nums">{Number(account.reserved_units).toLocaleString('he-IL')}</strong></div>
                     <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נצרכו</span><strong className="text-base tabular-nums">{Number(account.consumed_units).toLocaleString('he-IL')}</strong></div>
                     <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">נרכשו</span><strong className="text-base tabular-nums">{Number(account.purchased_units).toLocaleString('he-IL')}</strong></div>
+                    <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">התאמת יומן פנימי</span><strong className="text-base">{account.inventory_ledger_matches === true ? 'תואם' : account.inventory_ledger_matches === false ? 'נדרשת בדיקה' : 'לא נבדק'}</strong></div>
                   </div>
+                  {account.inventory_ledger_matches === false && (
+                    <div className="mt-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
+                      <strong>נמצאה אי־התאמה בין המונים ליומן התנועות.</strong>
+                      <p>לפי היומן — זמין: {Number(account.ledger_available_units ?? 0).toLocaleString('he-IL')}, שמור: {Number(account.ledger_reserved_units ?? 0).toLocaleString('he-IL')}, נצרך: {Number(account.ledger_consumed_units ?? 0).toLocaleString('he-IL')}, נרכש: {Number(account.ledger_purchased_units ?? 0).toLocaleString('he-IL')}.</p>
+                    </div>
+                  )}
                   {account.provider_reported_balance_units != null && (
                     <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
                       <p>יתרת ספק מדווחת: <strong className="tabular-nums">{Number(account.provider_reported_balance_units).toLocaleString('he-IL')}</strong></p>
