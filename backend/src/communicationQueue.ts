@@ -2051,7 +2051,10 @@ async function prepareCommunicationDispatch(
     await db.query(
       `UPDATE public.communication_outbox
           SET status = 'ready_for_provider', provider_quota_units_reserved = $2,
-              provider_units_reserved = $3, last_error_code = NULL, updated_at = now()
+              provider_quota_units_reserved_total = provider_quota_units_reserved_total + $2,
+              provider_units_reserved = $3,
+              provider_units_reserved_total = provider_units_reserved_total + $3,
+              last_error_code = NULL, updated_at = now()
         WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity')`,
       [job.communication_id, quotaUnits, inventory.units],
     );
