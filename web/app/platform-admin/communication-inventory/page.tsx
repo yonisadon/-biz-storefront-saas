@@ -260,7 +260,7 @@ export default function CommunicationInventoryPage() {
           invoice_reference: movementForm.invoice_reference.trim() || null,
           currency: selectedAccount?.currency ?? 'ILS',
           reason: movementForm.reason.trim(),
-          consumed_delta: consumedDelta,
+          consumed_delta: consumedDelta ?? undefined,
         }),
       });
       const result = await response.json().catch(() => null);
@@ -423,7 +423,7 @@ export default function CommunicationInventoryPage() {
                 </select>
               </label>
               <label className="block text-xs font-medium text-slate-700">סוג תנועה
-                <select value={movementForm.event_type} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, event_type: event.target.value as typeof current.event_type })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                <select value={movementForm.event_type} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, event_type: event.target.value as typeof current.event_type, consumed_delta: '' })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
                   {Object.entries(movementLabel).filter(([key]) => !['reserve', 'consume', 'release'].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
               </label>
