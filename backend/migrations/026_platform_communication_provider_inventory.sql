@@ -62,6 +62,14 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_provider_accounts (
 ALTER TABLE public.platform_communication_provider_accounts
   ALTER COLUMN inventory_unit_policy DROP DEFAULT;
 
+ALTER TABLE public.platform_communication_provider_accounts
+  ADD COLUMN IF NOT EXISTS provider_reported_balance_units bigint
+    CHECK (provider_reported_balance_units IS NULL OR provider_reported_balance_units >= 0),
+  ADD COLUMN IF NOT EXISTS provider_balance_checked_at timestamptz,
+  ADD COLUMN IF NOT EXISTS provider_balance_error_code text,
+  ADD COLUMN IF NOT EXISTS provider_balance_source text
+    CHECK (provider_balance_source IS NULL OR provider_balance_source IN ('provider_api', 'manual'));
+
 -- Keep the selected provider account and its reserved units with the central
 -- dispatch record. Route changes apply only to future communications.
 ALTER TABLE public.platform_communication_dispatch_queue
