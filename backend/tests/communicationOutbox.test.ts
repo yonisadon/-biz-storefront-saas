@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
 import { decryptCommunicationPii } from '../src/customerPiiCrypto';
-import { calculateBTimeQuotaRelease, isProviderStatusProgressionAllowed, shouldApplyProviderStatusEvent, supersedePendingAppointmentCommunicationsBestEffort, writeCommunicationOutbox, type CommunicationInput } from '../src/communicationOutbox';
+import { calculateBTimeQuotaRelease, resolveProviderInventorySettlement, isProviderStatusProgressionAllowed, shouldApplyProviderStatusEvent, supersedePendingAppointmentCommunicationsBestEffort, writeCommunicationOutbox, type CommunicationInput } from '../src/communicationOutbox';
 
 const encryptionKey = '44'.repeat(32);
 
@@ -67,6 +67,24 @@ test('BTime quota remains reserved on acceptance and releases on a definitive pr
   assert.equal(calculateBTimeQuotaRelease({
     ...base, incomingProviderStatus: 'failed', responseIsNewer: false,
   }), 0, 'an out-of-order provider event must not release quota');
+});
+
+test('supplier inventory follows billing evidence separately from BTime quota', () => {
+  assert.equal(resolveProviderInventorySettlement({
+    providerSentEver: false, providerBilledUnits: 0, providerFailed: false,
+  }), 'retain', 'an accepted but not-yet-billed response keeps supplier inventory reserved');
+  assert.equal(resolveProviderInventorySettlement({
+    providerSentEver: false, providerBilledUnits: 1, providerFailed: false,
+  }), 'consume', 'a provider can bill at acceptance before delivery status arrives');
+  assert.equal(resolveProviderInventorySettlement({
+    providerSentEver: false, providerBilledUnits: 1, providerFailed: true,
+  }), 'consume', 'a later delivery failure must not release units already billed');
+  assert.equal(resolveProviderInventorySettlement({
+    providerSentEver: false, providerBilledUnits: 0, providerFailed: true,
+  }), 'release', 'a confirmed pre-billing failure releases the reservation');
+  assert.equal(resolveProviderInventorySettlement({
+    providerSentEver: true, providerBilledUnits: 0, providerFailed: true,
+  }), 'consume', 'a failure after sending does not undo consumed supplier inventory');
 });
 
 test('provider status progression rejects later but older lifecycle stages', () => {
