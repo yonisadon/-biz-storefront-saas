@@ -77,6 +77,20 @@ test('central communication queue claims fairly, leases jobs and recovers expire
           outcome: 'release',
         });
         assert.equal(released.applied, true, 'integration test reservation must be released exactly once');
+        const periodEvidence = await pool.query(
+          `SELECT event_type, communication_period_start
+             FROM public.platform_communication_provider_inventory_events
+            WHERE tenant_id = $1 AND communication_id = $2
+              AND event_type IN ('reserve', 'release')
+            ORDER BY created_at, id`,
+          [tenantA, routeTestCommunicationId],
+        );
+        assert.equal(periodEvidence.rowCount, 2, 'reservation and release movements must both be written');
+        assert.ok(periodEvidence.rows[0].communication_period_start,
+          'inventory reservation must persist the communication cohort month');
+        assert.equal(String(periodEvidence.rows[0].communication_period_start),
+          String(periodEvidence.rows[1].communication_period_start),
+          'settlement must inherit the original reservation month');
       }
     } finally {
       inventoryClient.release();
