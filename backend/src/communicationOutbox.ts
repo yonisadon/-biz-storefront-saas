@@ -79,8 +79,8 @@ export async function writeCommunicationOutbox(
   if (input.channel === 'sms' && !input.smsLength) {
     throw new Error('sms_length_metadata_required');
   }
-  // SMS may legitimately span multiple segments. Quota is measured in actual
-  // billable segments; block only when the tenant lacks enough remaining units.
+  // SMS may legitimately span multiple segments. Quota availability is checked
+  // by the central worker immediately before provider dispatch, not at Outbox creation.
   if (input.channel === 'whatsapp' && input.smsLength) {
     throw new Error('whatsapp_must_not_use_sms_length_metadata');
   }
@@ -94,7 +94,7 @@ export async function writeCommunicationOutbox(
   if (!recipientPhone) return false;
 
   const units = input.channel === 'sms' ? input.smsLength!.units : 1;
-  if (!Number.isInteger(units) || units < 1 || units > monthlyQuota) return false;
+  if (!Number.isInteger(units) || units < 1) return false;
 
   const preferenceEventType = input.eventType === 'appointment_updated_by_business'
     ? 'appointment_updated'
@@ -108,11 +108,8 @@ export async function writeCommunicationOutbox(
   const selected = preference.rows[0];
   if (!selected || selected.enabled !== true || selected.channel !== input.channel) return false;
 
-  // A nested savepoint also rolls back the summary-trigger effects if the
-  // concurrent quota check loses the race. Deleting the row would leave a
-  // false created_count in the monthly read model.
-  const reservationSavepoint = 'btime_communication_insert_reservation';
-  await db.query('SAVEPOINT ' + reservationSavepoint);
+  // The Outbox records eligible intent. Both business and platform inventory
+  // are reserved later by the central worker in one guarded dispatch step.
   const inserted = await db.query(
     `INSERT INTO communication_outbox
        (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
@@ -121,7 +118,7 @@ export async function writeCommunicationOutbox(
         provider_quota_units_reserved, provider_quota_units_reserved_total)
      VALUES
        (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        'pending_dispatch', $11, $12, $12, $12)
+        'pending_dispatch', $11, $12, 0, 0)
      ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
      RETURNING id`,
     [
@@ -140,37 +137,8 @@ export async function writeCommunicationOutbox(
     ],
   );
   const outboxId = inserted.rows[0]?.id as string | undefined;
-  // Duplicate API/browser retries must not consume another unit.
-  if (!outboxId) {
-    await db.query('RELEASE SAVEPOINT ' + reservationSavepoint);
-    return false;
-  }
-
-  const reservation = await db.query(
-    `INSERT INTO communication_quota_counters
-       (tenant_id, channel, period_start, provider_quota_units_reserved)
-     SELECT app.current_tenant_id(), $1::text,
-            date_trunc('month', now() AT TIME ZONE 'UTC')::date, $2::integer
-      WHERE $3::integer >= $2::integer
-     ON CONFLICT (tenant_id, channel, period_start) DO UPDATE
-       SET provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved,
-           updated_at = now()
-     WHERE communication_quota_counters.provider_quota_units_reserved
-         + communication_quota_counters.provider_quota_units_used
-         + EXCLUDED.provider_quota_units_reserved <= $3::integer
-     RETURNING provider_quota_units_reserved`,
-    [input.channel, units, monthlyQuota],
-  );
-
-  if (!reservation.rowCount) {
-    // Roll back the Outbox INSERT and its monthly-summary trigger together.
-    await db.query('ROLLBACK TO SAVEPOINT ' + reservationSavepoint);
-    await db.query('RELEASE SAVEPOINT ' + reservationSavepoint);
-    return false;
-  }
-
-  await db.query('RELEASE SAVEPOINT ' + reservationSavepoint);
-  return true;
+  // Duplicate API/browser retries must not create a second Outbox row.
+  return Boolean(outboxId);
 }
 
 export async function reopenFailedCommunication(
@@ -281,11 +249,12 @@ export function calculateBTimeQuotaRelease(input: {
   responseIsNewer: boolean;
   allocatedUnits: number;
 }): number {
-  const wasAccepted = Boolean(input.acceptedAt) ||
-    ['accepted', 'sent', 'delivered'].includes(input.currentProviderStatus ?? '');
+  // Acceptance is only provider acknowledgement. The reservation is consumed
+  // only after an actual sent/delivered status; failures before that release it.
+  const wasSent = ['sent', 'delivered'].includes(input.currentProviderStatus ?? '');
   const definitiveFailure = input.incomingProviderStatus === 'failed' ||
     input.incomingProviderStatus === 'rejected';
-  if (!input.responseIsNewer || wasAccepted || !definitiveFailure) return 0;
+  if (!input.responseIsNewer || wasSent || !definitiveFailure) return 0;
   return Math.max(0, Number(input.allocatedUnits) || 0);
 }
 
@@ -398,13 +367,16 @@ export async function recordCommunicationProviderResponse(input: {
       const wasAccepted = Boolean(row.accepted_at) ||
         acceptedStatuses.has(row.provider_status ?? 'submitted');
       const isAccepted = acceptedStatuses.has(providerStatus);
+      const isSent = providerStatus === 'sent' || providerStatus === 'delivered';
+      const wasSent = ['sent', 'delivered'].includes(row.provider_status ?? '') ||
+        Number(row.provider_quota_units_consumed ?? 0) > 0;
       const isDelivered = providerStatus === 'delivered';
       const isProviderFailure = providerStatus === 'failed' || providerStatus === 'rejected';
       const reservedProvider = Number(row.provider_units_reserved ?? 0);
-      const releaseReservation = providerStateIsNewer && !wasAccepted && (isAccepted || isProviderFailure);
+      const releaseReservation = providerStateIsNewer && !wasSent && isProviderFailure;
       providerReservedRelease = releaseReservation ? reservedProvider : 0;
       const btimeReserved = Math.max(0, Number(row.provider_quota_units_reserved) || 0);
-      btimeQuotaConsume = providerStateIsNewer && !wasAccepted && isAccepted
+      btimeQuotaConsume = providerStateIsNewer && !wasSent && isSent
         ? btimeReserved
         : 0;
       btimeQuotaRelease = calculateBTimeQuotaRelease({
@@ -464,6 +436,8 @@ export async function recordCommunicationProviderResponse(input: {
     const effectiveProviderStatus = eventApplied ? eventStatus : row.provider_status;
     const acceptedEver = Boolean(row.accepted_at)
       || (eventApplied && ['accepted', 'sent', 'delivered'].includes(eventStatus));
+    const providerSentEver = ['sent', 'delivered'].includes(row.provider_status ?? '')
+      || (eventApplied && ['sent', 'delivered'].includes(eventStatus));
     const deliveredEver = Boolean(row.delivered_at)
       || (eventApplied && eventStatus === 'delivered');
     const wasUnknown = row.provider_status === 'unknown';
@@ -474,6 +448,7 @@ export async function recordCommunicationProviderResponse(input: {
       periodStart,
       channel: row.channel,
       acceptedEver,
+      providerSentEver,
       deliveredEver,
       providerFailed,
       providerUnknown,
@@ -523,15 +498,15 @@ export async function recordCommunicationProviderResponse(input: {
     }
   }
 
-  if (result.acceptedEver || (result.providerFailed && !result.acceptedEver)) {
+  if (result.providerSentEver || (result.providerFailed && !result.providerSentEver)) {
     const queue = await import('./communicationQueue');
-    const inventoryOutcome = result.acceptedEver ? 'consume' : 'release';
+    const inventoryOutcome = result.providerSentEver ? 'consume' : 'release';
     try {
       await queue.settleCommunicationAdminInventoryForCommunication(
         input.tenantId,
         input.communicationId,
         inventoryOutcome,
-        result.acceptedEver ? 'provider_accepted' : 'provider_rejected_before_acceptance',
+        result.providerSentEver ? 'provider_sent' : 'provider_rejected_before_send',
       );
     } catch (error) {
       console.error('Provider response was saved but platform inventory settlement needs targeted recovery.', {
