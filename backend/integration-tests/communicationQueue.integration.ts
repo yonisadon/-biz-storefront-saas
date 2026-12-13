@@ -300,7 +300,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
           NULL, NULL, 0, NULL, now() - interval '25 hours'),
          ($1, $4, 'sms', 'appointment_confirmation', 'failed', 'provider_outcome_unknown',
           'unknown', NULL, 0, NULL, now() - interval '30 days'),
-         ($1, $5, 'sms', 'appointment_confirmation', 'completed', NULL,
+         ($1, $5::uuid, 'sms', 'appointment_confirmation', 'completed', NULL,
           'failed', $6, 1, 'retention-unsettled-' || $5::text, now() - interval '8 days')`,
       [tenantA, agedCompleted, agedBlocked, unresolvedProviderOutcome, unsettledInventoryReservation, inventoryAccountId],
     );
