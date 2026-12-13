@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_providers (
 INSERT INTO public.platform_communication_providers
   (provider_code, display_name, adapter_key, supported_channels, enabled)
 VALUES ('vibrate', 'Vibrate', 'vibrate', ARRAY['sms', 'whatsapp']::text[], false)
-ON CONFLICT (provider_code) DO NOTHING;
+ON CONFLICT (provider_code) DO UPDATE
+  SET supported_channels = EXCLUDED.supported_channels;
 
 -- Internal inventory-only route allows BTime to validate its own stock before
 -- a live provider is connected. It does not send messages or simulate delivery.
