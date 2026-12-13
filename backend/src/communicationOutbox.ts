@@ -381,7 +381,7 @@ export async function recordCommunicationProviderResponse(input: {
         allocatedUnits: btimeReserved,
       });
 
-      if (btimeQuotaConsume > 0 || btimeQuotaRelease > 0 || providerReservedRelease > 0 || eventBilledUnits > 0) {
+      if (btimeQuotaConsume > 0 || btimeQuotaRelease > 0 || providerReservedRelease > 0 || eventBilledUnits > 0 || billingEvidenceProvided) {
         await db.query(
           `UPDATE public.communication_quota_counters
               SET provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $3),
