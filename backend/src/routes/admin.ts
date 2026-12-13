@@ -1216,13 +1216,15 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     });
     let requeuedCount = 0;
     const channelCounts: Record<string, number> = {};
-    const requeuedSummaryEvents: Array<{ queueId: string; communicationId: string; quotaUnits: number; channel: 'sms' | 'whatsapp'; periodStart: string; updatedAt: Date }> = [];
+    const requeuedSummaryEvents: Array<{ queueId: string; communicationId: string; channel: 'sms' | 'whatsapp'; periodStart: string; updatedAt: Date }> = [];
     try {
       await registry.query('BEGIN');
       const candidates = await registry.query(
-`SELECT id, communication_id, channel, quota_units, created_at
+`SELECT id, communication_id, channel, created_at
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND status = 'failed'
+            AND provider_status IS NULL
+            AND provider_inventory_reserved_units = 0
             AND last_error_code = ANY($2::text[])
             AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC')
           ORDER BY updated_at, created_at
@@ -1232,48 +1234,28 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       );
 
       const { reopenFailedCommunication } = await import('../communicationOutbox');
-      for (const job of candidates.rows as Array<{ id: string; communication_id: string; channel: 'sms' | 'whatsapp'; quota_units: number; created_at: Date }>) {
-        const allowance = await registry.query(
-          `SELECT
-             COALESCE(CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END, 0)
-               + COALESCE((
-                   SELECT sum(a.quantity_delta)
-                     FROM public.platform_business_communication_allowances a
-                    WHERE a.tenant_id = b.id AND a.channel = $2
-                      AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date
-                 ), 0) AS effective_limit,
-             COALESCE(e.enabled, false) AS entitled,
-             app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
-           FROM public.businesses b
-           LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
-           LEFT JOIN public.platform_communication_plan_limits l
-             ON l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = $2
-           LEFT JOIN public.platform_channel_entitlements e
-             ON e.tenant_id = b.id AND e.channel = $2
-          WHERE b.id = $1 AND b.status = 'active'`,
-          [id, job.channel],
-        );
-        const allowanceRow = allowance.rows[0];
-        if (!allowanceRow || allowanceRow.entitled !== true || allowanceRow.subscription_accessible !== true) continue;
-        const monthlyQuota = Math.max(0, Number(allowanceRow.effective_limit ?? 0));
-        const reopened = await reopenFailedCommunication(id, job.communication_id, monthlyQuota);
+      for (const job of candidates.rows as Array<{ id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date }>) {
+        const reopened = await reopenFailedCommunication(id, job.communication_id);
         if (!reopened) continue;
 
         const queued = await registry.query(
           `UPDATE public.platform_communication_dispatch_queue
-              SET status = 'pending', attempt_count = 0, available_at = now(),
-                  locked_until = NULL, locked_by = NULL, last_error_code = NULL, updated_at = now()
+              SET status = 'pending', attempt_count = 0,
+                  capacity_attempt_count = capacity_attempt_count + 1,
+                  available_at = now(), locked_until = NULL, locked_by = NULL,
+                  provider_account_id = NULL, provider_inventory_reserved_units = 0,
+                  provider_inventory_reservation_key = NULL,
+                  last_error_code = NULL, updated_at = now()
             WHERE id = $1 AND tenant_id = $2 AND status = 'failed'
+              AND provider_status IS NULL AND provider_inventory_reserved_units = 0
             RETURNING id, updated_at`,
           [job.id, id],
-        );
-        if (!queued.rowCount) continue;
+        );        if (!queued.rowCount) continue;
         requeuedCount++;
         channelCounts[job.channel] = (channelCounts[job.channel] ?? 0) + 1;
         requeuedSummaryEvents.push({
           queueId: job.id,
           communicationId: job.communication_id,
-          quotaUnits: Number(job.quota_units),
           channel: job.channel,
           periodStart: new Date(job.created_at).toISOString().slice(0, 7) + '-01',
           updatedAt: queued.rows[0].updated_at as Date,
@@ -1298,16 +1280,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             eventType: 'queue_requeued',
           }).catch((error) => {
             console.warn('Admin communication retry summary update failed.', error instanceof Error ? error.message : 'unknown error');
-          });
-          await recordPlatformCommunicationSummaryEvent({
-            tenantId: id,
-            eventKey: 'communication:' + event.communicationId + ':quota-reserved:manual-retry:' + event.updatedAt.getTime(),
-            periodStart: event.periodStart,
-            channel: event.channel,
-            eventType: 'quota_reserved',
-            units: event.quotaUnits,
-          }).catch((error) => {
-            console.warn('Admin BTime quota reservation summary update failed.', error instanceof Error ? error.message : 'unknown error');
           });
         }
         await dispatchCommunicationOutboxAfterCommit(id);
