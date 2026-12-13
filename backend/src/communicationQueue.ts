@@ -1744,16 +1744,9 @@ export async function cancelCommunicationDispatchJobsBestEffort(
           units: Number(message.provider_quota_units_reserved_total),
         });
       }
-      if (Number(message.provider_units_reserved_total) > 0) {
-        await recordPlatformCommunicationSummaryEvent({
-          tenantId,
-          eventKey: 'communication:' + message.id + ':supplier-units-released:' + new Date(message.updated_at).getTime(),
-          periodStart,
-          channel: message.channel,
-          eventType: 'provider_released',
-          units: Number(message.provider_units_reserved_total),
-        });
-      }
+      // Supplier inventory release is recorded from the central reservation ledger
+      // by settleCommunicationAdminInventory above. Do not release the Outbox
+      // cumulative total again here; it can include earlier attempts.
     }
     for (const job of cancelled.rows as Array<{
       id: string; communication_id: string; channel: 'sms' | 'whatsapp';
