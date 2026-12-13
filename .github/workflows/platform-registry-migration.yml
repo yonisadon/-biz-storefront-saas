@@ -32,6 +32,8 @@ on:
       - 'backend/migrations/025_platform_communication_remove_simulation.sql'
       - 'backend/migrations/026_platform_communication_provider_inventory.sql'
       - 'backend/migrations/027_platform_communication_provider_tenant_routes.sql'
+      - 'backend/migrations/028_platform_communication_capacity_waiting.sql'
+      - 'backend/migrations/029_platform_communication_inventory_sent_settlement.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
@@ -320,12 +322,50 @@ jobs:
         run: |
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/028_platform_communication_capacity_waiting.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/029_platform_communication_inventory_sent_settlement.sql
       - name: Re-run provider inventory migration to verify idempotence
         env:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/028_platform_communication_capacity_waiting.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/029_platform_communication_inventory_sent_settlement.sql
+      - name: Verify central capacity wait lifecycle and provider sent settlement
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+               WHERE conrelid = 'public.platform_communication_dispatch_queue'::regclass
+                 AND conname = 'platform_communication_dispatch_queue_status_check'
+                 AND pg_get_constraintdef(oid) LIKE '%waiting_for_capacity%'
+            ) THEN
+              RAISE EXCEPTION 'central queue does not allow waiting_for_capacity';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'capacity_attempt_count'
+            ) THEN
+              RAISE EXCEPTION 'central queue is missing the separate capacity attempt counter';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+               WHERE schemaname = 'public'
+                 AND indexname = 'idx_platform_communication_inventory_pending_settlement'
+                 AND indexdef LIKE '%sent%'
+                 AND indexdef LIKE '%delivered%'
+            ) THEN
+              RAISE EXCEPTION 'provider inventory reconciliation index is not limited to sent/delivered/failure outcomes';
+            END IF;
+          END $body$;
+          SQL
       - name: Verify central queue contains references only and enforces idempotency
         env:
           PGPASSWORD: postgres
