@@ -150,6 +150,39 @@ GRANT SELECT ON public.platform_communication_provider_accounts TO app_superadmi
 GRANT SELECT ON public.platform_communication_provider_channel_routes TO app_superadmin;
 GRANT SELECT ON public.platform_communication_provider_inventory_events TO app_superadmin;
 
+-- Keep the cached balances transactionally consistent with the append-only ledger.
+-- A ledger insert is the only supported way to move inventory; this trigger
+-- rejects any movement that would make a balance negative.
+CREATE OR REPLACE FUNCTION app.apply_platform_communication_inventory_delta()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+  UPDATE public.platform_communication_provider_accounts
+     SET available_units = available_units + NEW.available_delta,
+         reserved_units = reserved_units + NEW.reserved_delta,
+         consumed_units = consumed_units + NEW.consumed_delta,
+         purchased_units = purchased_units + NEW.purchased_delta,
+         updated_at = now()
+   WHERE id = NEW.account_id
+     AND available_units + NEW.available_delta >= 0
+     AND reserved_units + NEW.reserved_delta >= 0
+     AND consumed_units + NEW.consumed_delta >= 0
+     AND purchased_units + NEW.purchased_delta >= 0;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'provider_inventory_balance_would_be_negative'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_platform_communication_inventory_apply_delta
+  ON public.platform_communication_provider_inventory_events;
+CREATE TRIGGER trg_platform_communication_inventory_apply_delta
+AFTER INSERT ON public.platform_communication_provider_inventory_events
+FOR EACH ROW EXECUTE FUNCTION app.apply_platform_communication_inventory_delta();
+
 COMMENT ON TABLE public.platform_communication_providers IS
   'Provider adapter registry. Provider activation is independent from account credentials and channel routing.';
 COMMENT ON TABLE public.platform_communication_provider_accounts IS
