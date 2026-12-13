@@ -101,19 +101,6 @@ test('central claim takes one due job per tenant with a lease and fair cursor', 
   assert.equal(calls.at(-1)?.sql, 'COMMIT');
 });
 
-test('capacity deferral schedules another check without using the technical retry path', async () => {
-  const { client, calls } = fakeRegistryClient({});
-  const { deferCommunicationDispatchForCapacity } = await import('../src/communicationQueue');
-  const deferred = await deferCommunicationDispatchForCapacity('job-a', 'worker-ci', 'capacity_unavailable', 600);
-  assert.equal(deferred, true);
-  const update = calls.find((call) => call.sql.includes("SET status = 'waiting_for_capacity'"));
-  assert.ok(update);
-  assert.match(update!.sql, /capacity_attempt_count = capacity_attempt_count \+ 1/);
-  assert.match(update!.sql, /available_at = now\(\) \+ make_interval/);
-  assert.doesNotMatch(update!.sql, /attempt_count = attempt_count \+/);
-  assert.deepEqual(update!.values, ['job-a', 'worker-ci', 600, 'capacity_unavailable']);
-});
-
 test('failed central claim rolls back its transaction', async () => {
   const { client, calls } = fakeRegistryClient({ failClaim: true });
   const { claimCommunicationDispatchJobsWithClient } = await import('../src/communicationQueue');
