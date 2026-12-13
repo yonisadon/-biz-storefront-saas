@@ -284,6 +284,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     const agedBlocked = randomUUID();
     const unresolvedProviderOutcome = randomUUID();
     const unsettledInventoryReservation = randomUUID();
+    const acceptedProviderOutcome = randomUUID();
     const periodStart = await pool.query(
       "SELECT date_trunc('month', now() AT TIME ZONE 'UTC')::date AS value",
     );
@@ -301,8 +302,10 @@ test('central communication queue claims fairly, leases jobs and recovers expire
          ($1, $4, 'sms', 'appointment_confirmation', 'failed', 'provider_outcome_unknown',
           'unknown', NULL, 0, NULL, now() - interval '30 days'),
          ($1, $5::uuid, 'sms', 'appointment_confirmation', 'completed', NULL,
-          'failed', $6, 1, 'retention-unsettled-' || $5::text, now() - interval '8 days')`,
-      [tenantA, agedCompleted, agedBlocked, unresolvedProviderOutcome, unsettledInventoryReservation, inventoryAccountId],
+          'failed', $6, 1, 'retention-unsettled-' || $5::text, now() - interval '8 days'),
+         ($1, $7::uuid, 'sms', 'appointment_confirmation', 'completed', NULL,
+          'accepted', NULL, 0, NULL, now() - interval '8 days')`,
+      [tenantA, agedCompleted, agedBlocked, unresolvedProviderOutcome, unsettledInventoryReservation, inventoryAccountId, acceptedProviderOutcome],
     );
     await pool.query(
       `INSERT INTO public.platform_communication_monthly_summaries
@@ -338,6 +341,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
                   AND (status <> 'failed' OR last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
             )
           )
+          AND provider_status IS DISTINCT FROM 'accepted'
           AND provider_inventory_reserved_units = 0
         RETURNING communication_id`,
       [tenantA],
@@ -348,6 +352,8 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     assert.ok(!expiredIds.has(unresolvedProviderOutcome), 'unknown provider outcomes are retained until resolved');
     assert.ok(!expiredIds.has(unsettledInventoryReservation),
       'provider queue rows with an unsettled inventory reservation are retained even after the terminal retention window');
+    assert.ok(!expiredIds.has(acceptedProviderOutcome),
+      'accepted provider outcomes are retained until delivery reconciliation resolves them');
 
     const oldLedgerRows = await pool.query(
       `DELETE FROM public.platform_communication_summary_events
