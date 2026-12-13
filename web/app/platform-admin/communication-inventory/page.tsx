@@ -169,6 +169,34 @@ export default function CommunicationInventoryPage() {
     }
   }
 
+  async function setAccountEnabled(account: Account, enabled: boolean) {
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/communication-inventory/accounts/' + account.id, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          account_label: account.account_label,
+          credential_reference: account.credential_reference,
+          sender_identity: account.sender_identity,
+          enabled,
+          low_inventory_threshold: Number(account.low_inventory_threshold),
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.message ?? 'עדכון חשבון המלאי נכשל.');
+      setMessage(enabled ? 'חשבון המלאי הופעל. יש להגדיר נתיב אם רוצים להשתמש בו.' : 'חשבון המלאי הושבת והנתיב שלו כובה.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'עדכון חשבון המלאי נכשל.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function setRoute(account: Account, enabled: boolean) {
     setSaving(true);
     setError('');
@@ -299,6 +327,11 @@ export default function CommunicationInventoryPage() {
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <button type="button" onClick={() => setMovementForm((current) => ({ ...current, account_id: account.id }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">רישום תנועה לחשבון</button>
+                    {account.enabled ? (
+                      <button type="button" onClick={() => void setAccountEnabled(account, false)} disabled={saving} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">השבת חשבון</button>
+                    ) : data.providers.find((p) => p.provider_code === account.provider_code)?.enabled ? (
+                      <button type="button" onClick={() => void setAccountEnabled(account, true)} disabled={saving} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">הפעל חשבון</button>
+                    ) : null}
                     {!account.route_enabled && account.enabled && data.providers.find((p) => p.provider_code === account.provider_code)?.enabled && (
                       <button type="button" onClick={() => void setRoute(account, true)} disabled={saving} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">הגדר כנתיב {channelLabel[account.channel]}</button>
                     )}
