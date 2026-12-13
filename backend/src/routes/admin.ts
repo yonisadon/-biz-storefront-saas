@@ -1250,7 +1250,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               AND provider_status IS NULL AND provider_inventory_reserved_units = 0
             RETURNING id, updated_at`,
           [job.id, id],
-        );        if (!queued.rowCount) continue;
+        );
+        if (!queued.rowCount) continue;
         requeuedCount++;
         channelCounts[job.channel] = (channelCounts[job.channel] ?? 0) + 1;
         requeuedSummaryEvents.push({
