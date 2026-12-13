@@ -47,6 +47,12 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       [inventoryAccountId, tenantA],
     );
     const routeTestCommunicationId = randomUUID();
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending')`,
+      [tenantA, routeTestCommunicationId],
+    );
     const inventoryClient = await pool.connect();
     try {
       const reservation = await reserveProviderInventoryWithClient(inventoryClient, {
