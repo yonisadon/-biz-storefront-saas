@@ -388,7 +388,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
          (tenant_id, event_key, communication_id, period_start, channel, event_type, units, created_at)
        VALUES
          ($1, 'retention-test:old', $3, $2::date, 'sms', 'created', 1, now() - interval '91 days'),
-         ($1, 'retention-test:unresolved-old', $4, $2::date, 'provider_unknown', 1, now() - interval '91 days')
+         ($1, 'retention-test:unresolved-old', $4, $2::date, 'sms', 'provider_unknown', 1, now() - interval '91 days')
        RETURNING event_key`,
       [tenantA, period, agedCompleted, unresolvedProviderOutcome],
     );
