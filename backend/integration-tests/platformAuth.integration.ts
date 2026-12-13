@@ -1217,6 +1217,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           'customer-cancelled CRM inquiries must use the configured closed-record retention period');
         assert.match(retentionCleanup, /provider_units_reserved = 0/,
           'Outbox rows with unsettled provider inventory must not be deleted by retention');
+        assert.match(retentionCleanup, /provider_quota_units_reserved = 0/,
+          'Outbox rows with outstanding BTime quota reservations must not be deleted by retention');
         assert.match(retentionCleanup, /provider_inventory_reserved_units = 0/,
           'central queue rows with unsettled provider inventory must not be deleted by retention');
         await tenantDb.query(readFileSync('migrations/tenant-026-communication-outbox-and-customer-cancelled-crm.sql', 'utf8'));
