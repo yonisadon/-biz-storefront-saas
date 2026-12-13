@@ -943,7 +943,7 @@ async function recordCommunicationJobSummaryBestEffort(
  * queue rows created before inventory enforcement.
  */
 async function settleCommunicationAdminInventory(
-  job: CommunicationDispatchJob,
+  job: Pick<CommunicationDispatchJob, 'tenant_id' | 'communication_id' | 'channel' | 'created_at' | 'provider_account_id' | 'provider_inventory_reserved_units'>,
   outcome: 'consume' | 'release',
   reason: string,
 ): Promise<void> {
