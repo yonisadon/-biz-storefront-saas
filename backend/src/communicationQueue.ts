@@ -144,6 +144,7 @@ export async function relayTenantCommunicationOutbox(
         await recordPlatformCommunicationSummaryEvent({
           tenantId: businessId,
           eventKey: 'dispatch:' + existing.id + ':pending:' + new Date(existing.updated_at).getTime(),
+          communicationId: message.id,
           periodStart, channel: message.channel, eventType: 'queue_pending',
         });
       }
@@ -1014,6 +1015,7 @@ async function recordCommunicationJobSummaryBestEffort(
     await recordPlatformCommunicationSummaryEvent({
       tenantId: job.tenant_id,
       eventKey: 'dispatch:' + job.id + ':attempt:' + job.attempt_count + ':lease:' + new Date(job.updated_at).getTime() + ':' + eventSuffix,
+      communicationId: job.communication_id,
       periodStart,
       channel: job.channel,
       eventType,
@@ -1835,6 +1837,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
       await recordPlatformCommunicationSummaryEvent({
         tenantId,
         eventKey: 'dispatch:' + job.id + ':superseded',
+        communicationId: job.communication_id,
         periodStart,
         channel: job.channel,
         eventType: job.previous_status === 'pending' ? 'queue_cancelled_pending'
