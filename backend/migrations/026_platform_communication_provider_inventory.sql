@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_provider_accounts (
     CHECK (sender_identity IS NULL OR length(sender_identity) <= 120),
   enabled boolean NOT NULL DEFAULT false,
   currency char(3) NOT NULL DEFAULT 'ILS',
+  inventory_unit_policy text NOT NULL DEFAULT 'btime_sms_segments'
+    CHECK (inventory_unit_policy IN ('btime_sms_segments', 'vibrate_256_chars', 'single_message')),
   available_units bigint NOT NULL DEFAULT 0 CHECK (available_units >= 0),
   reserved_units bigint NOT NULL DEFAULT 0 CHECK (reserved_units >= 0),
   consumed_units bigint NOT NULL DEFAULT 0 CHECK (consumed_units >= 0),
