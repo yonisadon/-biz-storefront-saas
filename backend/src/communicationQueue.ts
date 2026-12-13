@@ -1465,13 +1465,13 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
     );
     await registry.query(
       `INSERT INTO public.platform_communication_monthly_summaries (tenant_id, period_start, channel)
-       SELECT e.tenant_id, date_trunc('month', q.created_at AT TIME ZONE 'UTC')::date, a.channel
+       SELECT e.tenant_id, e.communication_period_start, a.channel
          FROM public.platform_communication_provider_inventory_events e
          JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
-         JOIN public.platform_communication_dispatch_queue q
-           ON q.tenant_id = e.tenant_id AND q.communication_id = e.communication_id
-        WHERE e.tenant_id = $1 AND e.event_type = 'consume'
-        GROUP BY e.tenant_id, date_trunc('month', q.created_at AT TIME ZONE 'UTC')::date, a.channel
+        WHERE e.tenant_id = $1
+          AND e.event_type = 'consume'
+          AND e.communication_period_start IS NOT NULL
+        GROUP BY e.tenant_id, e.communication_period_start, a.channel
        ON CONFLICT (tenant_id, period_start, channel) DO NOTHING`,
       [tenantId],
     );
@@ -1481,23 +1481,13 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
                 SELECT sum(e.units)::int
                   FROM public.platform_communication_provider_inventory_events e
                   JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
-                  JOIN public.platform_communication_dispatch_queue q
-                    ON q.tenant_id = e.tenant_id AND q.communication_id = e.communication_id
                  WHERE e.tenant_id = s.tenant_id
-                   AND q.tenant_id = s.tenant_id
+                   AND e.communication_period_start = s.period_start
                    AND a.channel = s.channel
                    AND e.event_type = 'consume'
-                   AND q.created_at >= (s.period_start::timestamp AT TIME ZONE 'UTC')
-                   AND q.created_at < ((s.period_start + INTERVAL '1 month')::timestamp AT TIME ZONE 'UTC')
               ), 0),
               updated_at = now()
-        WHERE s.tenant_id = $1
-          AND EXISTS (
-            SELECT 1 FROM public.platform_communication_dispatch_queue q
-             WHERE q.tenant_id = s.tenant_id AND q.channel = s.channel
-               AND q.created_at >= (s.period_start::timestamp AT TIME ZONE 'UTC')
-               AND q.created_at < ((s.period_start + INTERVAL '1 month')::timestamp AT TIME ZONE 'UTC')
-          )`,
+        WHERE s.tenant_id = $1`,
       [tenantId],
     );
     await registry.query(
