@@ -19,35 +19,27 @@ export interface CommunicationInput {
   smsLength?: SmsLength;
 }
 
-async function resolveMonthlyQuota(tenantId: string, channel: CommunicationChannel): Promise<number | null> {
+async function hasCommunicationEntitlement(tenantId: string, channel: CommunicationChannel): Promise<boolean> {
   try {
     const { queryRegistryWithRetry } = await import('./db');
     const result = await queryRegistryWithRetry(
       `SELECT
          COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
                     WHERE e.tenant_id = b.id AND e.channel = $2), false) AS entitled,
-         (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END
-                      FROM public.platform_communication_plan_limits l
-                     WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = $2), 0)
-          + COALESCE((SELECT sum(a.quantity_delta) FROM public.platform_business_communication_allowances a
-                       WHERE a.tenant_id = b.id AND a.channel = $2
-                         AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)) AS effective_limit,
          app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
        FROM public.businesses b
-       LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
       WHERE b.id = $1 AND b.status = 'active'`,
       [tenantId, channel],
     );
     const row = result.rows[0];
-    if (row?.entitled !== true || row.subscription_accessible !== true) return null;
-    return Math.max(0, Number(row.effective_limit ?? 0));
+    return row?.entitled === true && row.subscription_accessible === true;
   } catch {
-    // Communication authorization is optional; registry failures never block bookings.
-    return null;
+    // Communication authorization is optional; Registry failures never block bookings.
+    return false;
   }
 }
 
-/** Check the appointment's local calendar date before waking the platform Registry for quota lookup. */
+/** Check the appointment's local calendar date before the platform entitlement lookup. */
 async function isAppointmentCommunicationDateEligible(db: DbClient, appointmentId: string | null): Promise<boolean> {
   if (!appointmentId) return true;
   const appointmentDate = await db.query(
@@ -70,7 +62,6 @@ export async function writeCommunicationOutbox(
   db: DbClient,
   tenantId: string,
   input: CommunicationInput,
-  monthlyQuota: number,
   appointmentDateAlreadyValidated = false,
 ): Promise<boolean> {
   if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 256) {
@@ -606,18 +597,18 @@ export async function writeAuthorizedCommunicationBestEffort(
     return false;
   }
   try {
-    // Reject past-date appointments before the Registry quota lookup so a
+    // Reject past-date appointments before the Registry entitlement lookup so a
     // historical calendar action does not cause an unnecessary platform wakeup.
     if (!(await isAppointmentCommunicationDateEligible(db, input.appointmentId))) {
       await db.query('RELEASE SAVEPOINT ' + savepoint);
       return false;
     }
-    const monthlyQuota = await resolveMonthlyQuota(tenantId, input.channel);
-    if (monthlyQuota === null) {
+    const entitled = await hasCommunicationEntitlement(tenantId, input.channel);
+    if (!entitled) {
       await db.query('RELEASE SAVEPOINT ' + savepoint);
       return false;
     }
-    const saved = await writeCommunicationOutbox(db, tenantId, input, monthlyQuota, true);
+    const saved = await writeCommunicationOutbox(db, tenantId, input, true);
     await db.query('RELEASE SAVEPOINT ' + savepoint);
     return saved;
   } catch (error) {
