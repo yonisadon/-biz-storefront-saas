@@ -890,6 +890,40 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
+  app.delete('/communication-inventory/tenant-routes/:tenantId/:channel', async (req) => {
+    const { tenantId, channel } = z.object({
+      tenantId: z.string().uuid(),
+      channel: z.enum(['sms', 'whatsapp']),
+    }).parse(req.params);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      const removed = await registry.query(
+        `DELETE FROM public.platform_communication_provider_tenant_routes
+          WHERE tenant_id = $1 AND channel = $2
+          RETURNING tenant_id, channel, account_id`,
+        [tenantId, channel],
+      );
+      if (!removed.rowCount) throw new HttpError(404, 'communication_provider_tenant_route_not_found');
+      const actor = await resolveSuperAdminActor(req);
+      await registry.query(
+        `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_inventory_tenant_route_removed', $2::jsonb)`,
+        [actor.email, JSON.stringify({ ...removed.rows[0] })],
+      );
+      await registry.query('COMMIT');
+      return { removed: true, ...removed.rows[0] };
+    } catch (error) {
+      await registry.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
   app.post('/communication-inventory/accounts/:id/movements', async (req, reply) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const input = z.object({
