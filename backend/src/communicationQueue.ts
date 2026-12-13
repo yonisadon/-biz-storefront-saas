@@ -972,7 +972,6 @@ async function settleCommunicationAdminInventory(
         AND provider_inventory_reserved_units = $4`,
     [job.tenant_id, job.communication_id, accountId, units],
   );
-  if (!result.applied) return;
   const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
   await recordPlatformCommunicationSummaryEvent({
     tenantId: job.tenant_id,
