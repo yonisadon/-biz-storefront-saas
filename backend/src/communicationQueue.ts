@@ -1062,7 +1062,7 @@ export async function settleCommunicationAdminInventoryForCommunication(
   );
   const row = result.rows[0] as Pick<CommunicationDispatchJob,
     'tenant_id' | 'communication_id' | 'channel' | 'created_at' |
-    'provider_account_id' | 'provider_inventory_reserved_units'> | undefined;
+    'provider_account_id' | 'provider_inventory_reserved_units' | 'provider_inventory_reservation_key'> | undefined;
   if (!row || !row.provider_account_id || Number(row.provider_inventory_reserved_units) < 1) return false;
   await settleCommunicationAdminInventory(row, outcome, reason);
   return true;
@@ -1694,7 +1694,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     for (const candidate of inventoryCandidates.rows) {
       await settleCommunicationAdminInventory(candidate as Pick<CommunicationDispatchJob,
         'tenant_id' | 'communication_id' | 'channel' | 'created_at' |
-        'provider_account_id' | 'provider_inventory_reserved_units'>,
+        'provider_account_id' | 'provider_inventory_reserved_units' | 'provider_inventory_reservation_key'>,
         'release', 'superseded_by_newer_appointment_event');
     }
 
@@ -2052,6 +2052,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
     id: string; tenant_id: string; communication_id: string;
     channel: 'sms' | 'whatsapp'; created_at: Date; updated_at: Date; attempt_count: number;
     provider_account_id: string | null; provider_inventory_reserved_units: number;
+    provider_inventory_reservation_key: string | null;
   }>) {
     let released: { providerQuotaUnits: number; providerUnits: number } | null = null;
     try {
