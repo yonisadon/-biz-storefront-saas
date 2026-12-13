@@ -30,8 +30,8 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   await app.register(googleCalendarManageRoutes);
 
   // Seller-facing usage is intentionally limited to provider-accepted messages and
-  // BTime quota actually consumed. Simulation, blocked, failed, and reservation
-  // diagnostics remain internal and are available only in the platform admin view.
+  // BTime quota actually consumed. Blocked, failed, and reservation diagnostics
+  // remain internal and are available only in the platform admin view.
   app.get('/sms/usage', async (req) => {
     const now = new Date();
     const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
