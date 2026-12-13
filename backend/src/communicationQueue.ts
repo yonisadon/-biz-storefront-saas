@@ -1667,7 +1667,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     const messages = await withTenant(tenantId, async (db) => {
       const result = await db.query(
         `SELECT id, channel, quota_units,
-                provider_quota_units_reserved_total, provider_units_reserved_total, updated_at,
+                provider_quota_units_last_released, provider_quota_units_reserved_total, provider_units_reserved_total, updated_at,
                 COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS period_start
            FROM public.communication_outbox
           WHERE id = ANY($1::uuid[]) AND status = 'cancelled'`,
@@ -1675,7 +1675,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
       );
       return result.rows as Array<{
         id: string; channel: 'sms' | 'whatsapp';
-        quota_units: number; provider_quota_units_reserved_total: number;
+        quota_units: number; provider_quota_units_last_released: number; provider_quota_units_reserved_total: number;
         provider_units_reserved_total: number; updated_at: Date; period_start: Date;
       }>;
     });
@@ -1734,14 +1734,14 @@ export async function cancelCommunicationDispatchJobsBestEffort(
         channel: message.channel,
         eventType: 'cancelled',
       });
-      if (Number(message.provider_quota_units_reserved_total) > 0) {
+      if (Number(message.provider_quota_units_last_released) > 0) {
         await recordPlatformCommunicationSummaryEvent({
           tenantId,
           eventKey: 'communication:' + message.id + ':provider-quota-released:' + new Date(message.updated_at).getTime(),
           periodStart,
           channel: message.channel,
           eventType: 'quota_released',
-          units: Number(message.provider_quota_units_reserved_total),
+          units: Number(message.provider_quota_units_last_released),
         });
       }
       // Supplier inventory release is recorded from the central reservation ledger
@@ -2134,6 +2134,7 @@ async function prepareCommunicationDispatch(
     await db.query(
       `UPDATE public.communication_outbox
           SET status = 'ready_for_provider', provider_quota_units_reserved = $2,
+              provider_quota_units_last_released = 0,
               provider_quota_units_reserved_total = provider_quota_units_reserved_total + $2,
               provider_quota_period_start = $4::date,
               provider_units_reserved = $3,
