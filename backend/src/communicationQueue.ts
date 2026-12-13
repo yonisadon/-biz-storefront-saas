@@ -272,7 +272,7 @@ async function reconcileTenantCommunicationInventoryReservations(
       WHERE tenant_id = $1
         AND provider_inventory_reserved_units > 0
         AND provider_account_id IS NOT NULL
-        AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected')
+        AND provider_status IN ('sent', 'delivered', 'failed', 'rejected')
         AND updated_at >= $2
       ORDER BY updated_at, communication_id
       LIMIT 100`,
@@ -282,11 +282,11 @@ async function reconcileTenantCommunicationInventoryReservations(
   for (const row of result.rows as Array<Pick<CommunicationDispatchJob,
     'tenant_id' | 'communication_id' | 'channel' | 'created_at' |
     'provider_account_id' | 'provider_inventory_reserved_units' | 'provider_inventory_reservation_key'> & { provider_status: string }>) {
-    const accepted = ['accepted', 'sent', 'delivered'].includes(row.provider_status);
+    const providerSent = ['sent', 'delivered'].includes(row.provider_status);
     await settleCommunicationAdminInventory(
       row,
-      accepted ? 'consume' : 'release',
-      accepted ? 'provider_accepted' : 'provider_rejected_before_acceptance',
+      providerSent ? 'consume' : 'release',
+      providerSent ? 'provider_sent' : 'provider_rejected_before_send',
     );
     settled++;
   }
