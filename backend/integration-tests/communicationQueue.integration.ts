@@ -32,6 +32,12 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     );
     inventoryAccountId = inventoryAccount.rows[0].id as string;
     await pool.query(
+      `INSERT INTO public.platform_communication_provider_tenant_routes
+         (tenant_id, channel, account_id, enabled)
+       VALUES ($1, 'sms', $2, true)`,
+      [tenantA, inventoryAccountId],
+    );
+    await pool.query(
       `INSERT INTO public.platform_communication_provider_inventory_events
          (account_id, tenant_id, event_type, idempotency_key, units,
           available_delta, purchased_delta, reason)
@@ -268,6 +274,14 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     assert.equal(Number(orphanWakeups.rows[0].count), 0,
       'business deletion must cascade its targeted relay wakeup');
     if (inventoryAccountId) {
+      const deletedTenantRoute = await pool.query(
+        `SELECT count(*)::int AS count
+           FROM public.platform_communication_provider_tenant_routes
+          WHERE tenant_id = $1 AND channel = 'sms'`,
+        [tenantA],
+      );
+      assert.equal(Number(deletedTenantRoute.rows[0].count), 0,
+        'deleting a business must remove its provider sub-account route');
       const retainedInventory = await pool.query(
         `SELECT e.tenant_id, e.units, a.available_units
            FROM public.platform_communication_provider_inventory_events e
