@@ -35,6 +35,8 @@ on:
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
       - 'backend/src/communicationRunner.ts'
+      - 'backend/src/communicationInventory.ts'
+      - 'backend/tests/communicationInventory.test.ts'
       - 'backend/src/routes/communicationRecovery.ts'
       - 'backend/tests/communicationRecovery.test.ts'
       - 'backend/tests/communicationQueue.test.ts'
