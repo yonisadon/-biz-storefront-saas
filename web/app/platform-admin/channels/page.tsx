@@ -341,7 +341,10 @@ export default function ChannelEntitlementsPage() {
             <h1 className="mt-1 text-2xl font-bold">ערוצי תקשורת, מכסות ושימוש</h1>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">מגדירים אילו ערוצים כל חבילה כוללת, מה המכסה החודשית, ולאילו עסקים ניתנה הרשאה. העדפת המוכר בתוך העסק אינה יכולה לעקוף הרשאת פלטפורמה.</p>
           </div>
-          <Link href="/platform-admin" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">חזרה לניהול הפלטפורמה</Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/platform-admin/communication-inventory" className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white">ניהול מלאי תקשורת</Link>
+            <Link href="/platform-admin" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">חזרה לניהול הפלטפורמה</Link>
+          </div>
         </div>
 
         <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
