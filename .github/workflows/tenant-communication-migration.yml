@@ -21,6 +21,7 @@ on:
       - 'backend/migrations/tenant-049-remove-communication-simulation.sql'
       - 'backend/migrations/tenant-050-communication-capacity-waiting.sql'
       - 'backend/migrations/tenant-051-provider-quota-reservation-period.sql'
+      - 'backend/migrations/tenant-052-provider-billing-evidence.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-assertions.sql'
       - 'backend/tests/fixtures/tenant-communication-summary-assertions.sql'
@@ -45,6 +46,7 @@ on:
       - 'backend/migrations/tenant-049-remove-communication-simulation.sql'
       - 'backend/migrations/tenant-050-communication-capacity-waiting.sql'
       - 'backend/migrations/tenant-051-provider-quota-reservation-period.sql'
+      - 'backend/migrations/tenant-052-provider-billing-evidence.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-assertions.sql'
       - 'backend/tests/fixtures/tenant-communication-summary-assertions.sql'
@@ -207,11 +209,11 @@ jobs:
       - name: Apply tenant Outbox capacity waiting migration
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-050-communication-capacity-waiting.sql && psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-051-provider-quota-reservation-period.sql
+        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-050-communication-capacity-waiting.sql && psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-051-provider-quota-reservation-period.sql && psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-052-provider-billing-evidence.sql
       - name: Re-run tenant capacity waiting migration to verify idempotence
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-050-communication-capacity-waiting.sql && psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-051-provider-quota-reservation-period.sql
+        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-050-communication-capacity-waiting.sql && psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-051-provider-quota-reservation-period.sql && psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-052-provider-billing-evidence.sql
       - name: Verify tenant Outbox allows capacity waiting
         env:
           PGPASSWORD: postgres
@@ -250,6 +252,19 @@ jobs:
                  AND column_name = 'provider_quota_units_last_released'
             ) THEN
               RAISE EXCEPTION 'tenant Outbox is missing exact quota release accounting';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'communication_outbox'
+                 AND column_name = 'provider_billing_confirmed'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'communication_provider_event_ledger'
+                 AND column_name = 'provider_billing_confirmed'
+            ) THEN
+              RAISE EXCEPTION 'tenant provider billing evidence fields are missing';
             END IF;
           END $body$;
           SQL
