@@ -34,6 +34,7 @@ on:
       - 'backend/migrations/027_platform_communication_provider_tenant_routes.sql'
       - 'backend/migrations/028_platform_communication_capacity_waiting.sql'
       - 'backend/migrations/029_platform_communication_inventory_sent_settlement.sql'
+      - 'backend/migrations/030_platform_communication_inventory_billed_split.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
@@ -324,6 +325,7 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/028_platform_communication_capacity_waiting.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/029_platform_communication_inventory_sent_settlement.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/030_platform_communication_inventory_billed_split.sql
       - name: Re-run provider inventory migration to verify idempotence
         env:
           PGPASSWORD: postgres
@@ -332,6 +334,7 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/028_platform_communication_capacity_waiting.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/029_platform_communication_inventory_sent_settlement.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/030_platform_communication_inventory_billed_split.sql
       - name: Verify central capacity wait lifecycle and provider sent settlement
         env:
           PGPASSWORD: postgres
@@ -361,6 +364,22 @@ jobs:
                  AND indexname = 'idx_platform_communication_queue_tenant_head'
             ) THEN
               RAISE EXCEPTION 'central queue is missing the per-tenant FIFO head index';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_monthly_summaries'
+                 AND column_name = 'provider_units_consumed'
+            ) THEN
+              RAISE EXCEPTION 'monthly summary is missing internal provider inventory consumption';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+               WHERE conrelid = 'public.platform_communication_summary_events'::regclass
+                 AND conname = 'platform_communication_summary_events_event_type_check'
+                 AND pg_get_constraintdef(oid) LIKE '%provider_consumed%'
+            ) THEN
+              RAISE EXCEPTION 'summary event type provider_consumed is not allowed';
             END IF;
             IF NOT EXISTS (
               SELECT 1 FROM pg_indexes
