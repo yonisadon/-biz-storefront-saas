@@ -164,6 +164,44 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       assert.equal(nextTenantABatch[0].tenant_id, tenantA);
       assert.equal(nextTenantABatch[0].communication_id, tenantAJob1 === firstBatch.find((job) => job.tenant_id === tenantA)!.communication_id ? tenantAJob2 : tenantAJob1);
 
+      const capacityWaitId = randomUUID();
+      await pool.query(
+        `INSERT INTO public.platform_communication_dispatch_queue
+           (tenant_id, communication_id, channel, event_type, status, attempt_count,
+            capacity_attempt_count, available_at)
+         VALUES ($1, $2, 'sms', 'appointment_confirmation', 'waiting_for_capacity',
+                 1, 2, now() - interval '1 second')`,
+        [tenantB, capacityWaitId],
+      );
+      const capacityClaim = await claimCommunicationDispatchJobsWithClient(client, 1, 'capacity-worker', 30);
+      assert.equal(capacityClaim.length, 1);
+      assert.equal(capacityClaim[0].communication_id, capacityWaitId);
+      assert.equal(capacityClaim[0].previous_status, 'waiting_for_capacity');
+      assert.equal(capacityClaim[0].attempt_count, 1,
+        'capacity waits must not consume technical retry attempts');
+      assert.equal(capacityClaim[0].capacity_attempt_count, 2,
+        'capacity wait count is maintained separately from technical attempts');
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'waiting_for_capacity',
+                capacity_attempt_count = capacity_attempt_count + 1,
+                available_at = now() + interval '10 minutes',
+                locked_by = NULL, locked_until = NULL
+          WHERE id = $1 AND status = 'processing' AND locked_by = 'capacity-worker'`,
+        [capacityClaim[0].id],
+      );
+      const deferredCapacity = await pool.query(
+        `SELECT status, attempt_count, capacity_attempt_count,
+                available_at > now() AS scheduled_in_future
+           FROM public.platform_communication_dispatch_queue WHERE id = $1`,
+        [capacityClaim[0].id],
+      );
+      assert.equal(deferredCapacity.rows[0].status, 'waiting_for_capacity');
+      assert.equal(Number(deferredCapacity.rows[0].attempt_count), 1);
+      assert.equal(Number(deferredCapacity.rows[0].capacity_attempt_count), 3);
+      assert.equal(deferredCapacity.rows[0].scheduled_in_future, true,
+        'capacity retry must be delayed through available_at, not polled every minute');
+
       await pool.query(
         `UPDATE public.platform_communication_dispatch_queue
             SET status = 'failed', attempt_count = 5, last_error_code = 'ECONNRESET'
