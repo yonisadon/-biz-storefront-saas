@@ -378,7 +378,7 @@ export default function CommunicationInventoryPage() {
                   {(accountForm.provider_code === 'vibrate'
                     ? ['vibrate_256_chars']
                     : accountForm.channel === 'whatsapp'
-                      ? ['single_message', 'btime_sms_segments']
+                      ? ['single_message']
                       : ['btime_sms_segments', 'single_message']).map((policy) => (
                     <option key={policy} value={policy}>{policyLabel[policy as UnitPolicy]}</option>
                   ))}
