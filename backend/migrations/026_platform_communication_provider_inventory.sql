@@ -57,7 +57,9 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_provider_accounts (
 ALTER TABLE public.platform_communication_dispatch_queue
   ADD COLUMN IF NOT EXISTS provider_account_id uuid,
   ADD COLUMN IF NOT EXISTS provider_inventory_reserved_units bigint NOT NULL DEFAULT 0
-    CHECK (provider_inventory_reserved_units >= 0);
+    CHECK (provider_inventory_reserved_units >= 0),
+  ADD COLUMN IF NOT EXISTS provider_inventory_reservation_key text
+    CHECK (provider_inventory_reservation_key IS NULL OR length(provider_inventory_reservation_key) BETWEEN 1 AND 256);
 
 DO $body$
 BEGIN
@@ -68,7 +70,10 @@ BEGIN
   ) THEN
     ALTER TABLE public.platform_communication_dispatch_queue
       ADD CONSTRAINT platform_communication_dispatch_queue_inventory_account_check
-      CHECK (provider_account_id IS NOT NULL OR provider_inventory_reserved_units = 0);
+      CHECK (
+        (provider_account_id IS NULL AND provider_inventory_reserved_units = 0 AND provider_inventory_reservation_key IS NULL)
+        OR (provider_account_id IS NOT NULL AND provider_inventory_reservation_key IS NOT NULL)
+      );
   END IF;
 END;
 $body$;
