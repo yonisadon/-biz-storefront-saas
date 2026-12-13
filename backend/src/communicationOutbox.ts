@@ -523,6 +523,26 @@ export async function recordCommunicationProviderResponse(input: {
     }
   }
 
+  if (result.acceptedEver || (result.providerFailed && !result.acceptedEver)) {
+    const queue = await import('./communicationQueue');
+    const inventoryOutcome = result.acceptedEver ? 'consume' : 'release';
+    try {
+      await queue.settleCommunicationAdminInventoryForCommunication(
+        input.tenantId,
+        input.communicationId,
+        inventoryOutcome,
+        result.acceptedEver ? 'provider_accepted' : 'provider_rejected_before_acceptance',
+      );
+    } catch (error) {
+      console.error('Provider response was saved but platform inventory settlement needs targeted recovery.', {
+        tenantId: input.tenantId,
+        communicationId: input.communicationId,
+        error: error instanceof Error ? error.message : 'unknown error',
+      });
+      await queue.enqueueCommunicationRelayWakeup(input.tenantId).catch(() => {});
+    }
+  }
+
   const { recordPlatformCommunicationSummaryEvent } = await import('./communicationQueue');
   if (result.acceptedEver) {
     await recordPlatformCommunicationSummaryEvent({
