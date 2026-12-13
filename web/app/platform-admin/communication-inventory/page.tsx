@@ -338,6 +338,27 @@ export default function CommunicationInventoryPage() {
     }
   }
 
+  async function removeTenantRoute(route: TenantRoute) {
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/communication-inventory/tenant-routes/' +
+        route.tenant_id + '/' + route.channel, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.message ?? 'הסרת שיוך חשבון הספק נכשלה.');
+      setMessage('השיוך הוסר. העסק יחזור להשתמש בנתיב ברירת המחדל של הערוץ, אם הוגדר כזה.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'הסרת שיוך חשבון הספק נכשלה.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function saveMovement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const units = Number(movementForm.units);
@@ -562,8 +583,8 @@ export default function CommunicationInventoryPage() {
           <div className="mt-4 overflow-x-auto">
             {data.tenant_routes.length === 0 ? <p className="text-xs text-slate-500">אין עדיין שיוכים ייעודיים לעסקים. עסקים ללא שיוך משתמשים בנתיב ברירת המחדל של הערוץ.</p> : (
               <table className="w-full min-w-[620px] text-right text-xs">
-                <thead><tr className="border-b border-slate-200 text-slate-500"><th className="p-2">עסק</th><th className="p-2">ערוץ</th><th className="p-2">חשבון</th><th className="p-2">סטטוס</th></tr></thead>
-                <tbody>{data.tenant_routes.map((route) => <tr key={route.tenant_id + route.channel} className="border-b border-slate-100"><td className="p-2">{route.business_name}</td><td className="p-2">{channelLabel[route.channel]}</td><td className="p-2">{route.account_label} · {route.provider_code}</td><td className="p-2">{route.enabled ? 'פעיל' : 'מושבת (חוסם שליחה)'}</td></tr>)}</tbody>
+                <thead><tr className="border-b border-slate-200 text-slate-500"><th className="p-2">עסק</th><th className="p-2">ערוץ</th><th className="p-2">חשבון</th><th className="p-2">סטטוס</th><th className="p-2">פעולה</th></tr></thead>
+                <tbody>{data.tenant_routes.map((route) => <tr key={route.tenant_id + route.channel} className="border-b border-slate-100"><td className="p-2">{route.business_name}</td><td className="p-2">{channelLabel[route.channel]}</td><td className="p-2">{route.account_label} · {route.provider_code}</td><td className="p-2">{route.enabled ? 'פעיל' : 'מושבת (חוסם שליחה)'}</td><td className="p-2"><button type="button" onClick={() => void removeTenantRoute(route)} disabled={saving} className="rounded-lg border border-slate-300 px-2 py-1 text-xs disabled:opacity-50">הסר שיוך</button></td></tr>)}</tbody>
               </table>
             )}
           </div>
