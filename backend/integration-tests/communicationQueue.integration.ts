@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import pg from 'pg';
 import { claimCommunicationDispatchJobsWithClient } from '../src/communicationQueue';
+import { reserveProviderInventoryWithClient, settleProviderInventoryReservationWithClient } from '../src/communicationInventory';
 
 test('central communication queue claims fairly, leases jobs and recovers expired leases', async () => {
   const connectionString = process.env.APP_DATABASE_URL;
@@ -45,6 +46,35 @@ test('central communication queue claims fairly, leases jobs and recovers expire
                'Integration test inventory retained after business deletion')`,
       [inventoryAccountId, tenantA],
     );
+    const routeTestCommunicationId = randomUUID();
+    const inventoryClient = await pool.connect();
+    try {
+      const reservation = await reserveProviderInventoryWithClient(inventoryClient, {
+        channel: 'sms',
+        tenantId: tenantA,
+        communicationId: routeTestCommunicationId,
+        idempotencyKey: 'tenant-route-reserve-' + routeTestCommunicationId,
+        btimeQuotaUnits: 1,
+        messageLength: 120,
+      });
+      assert.equal(reservation.reserved, true,
+        'the tenant-specific provider sub-account route must be used for this business');
+      if (reservation.reserved) {
+        assert.equal(reservation.accountId, inventoryAccountId,
+          'the reservation must use the exact account assigned to the business');
+        const released = await settleProviderInventoryReservationWithClient(inventoryClient, {
+          accountId: reservation.accountId,
+          tenantId: tenantA,
+          communicationId: routeTestCommunicationId,
+          idempotencyKey: 'tenant-route-release-' + routeTestCommunicationId,
+          units: reservation.units,
+          outcome: 'release',
+        });
+        assert.equal(released.applied, true, 'integration test reservation must be released exactly once');
+      }
+    } finally {
+      inventoryClient.release();
+    }
     await pool.query(
       `UPDATE public.platform_communication_relay_state
           SET last_tenant_id = NULL, last_dispatched_tenant_id = NULL
