@@ -29,6 +29,7 @@
 
 - Registry: 028_platform_communication_capacity_waiting.sql מוסיפה מצב המתנה ומונה ניסיונות מכסה לתור המרכזי.
 - Tenant: tenant-050-communication-capacity-waiting.sql מאפשרת waiting_for_capacity ב־Outbox.
+- Tenant: tenant-051-provider-quota-reservation-period.sql שומרת על ההודעה את חודש ה־UTC שבו המכסה שוריינה, כדי ששחרור או צריכה אחרי מעבר חודש יעדכנו את החודש הנכון.
 - Registry: 029_platform_communication_inventory_sent_settlement.sql מעדכנת את אינדקס התאוששות מלאי הספק.
 - Registry: 030_platform_communication_inventory_billed_split.sql מפרידה בדוחות בין יחידות מלאי פנימי שנצרכו לבין יחידות שהספק דיווח שחויבו.
 
@@ -119,6 +120,7 @@
 1. Outbox יוצר כוונת הודעה ללא שריון.
 2. Worker מרכזי בודק את המכסה החודשית של העסק.
 3. אם יש יתרה, הוא משריין אותה ב־communication_quota_counters באמצעות UPSERT מותנה שמונע שריון כפול.
+4. חודש השריון נשמר גם ב־`provider_quota_period_start` ב־Outbox. אם ההודעה נוצרה בסוף חודש ומגיעה לשליחה בחודש הבא, הצריכה או השחרור עדיין נספרים בחודש שבו בוצע השריון.
 4. אם אין יתרה, ההודעה עוברת ל־waiting_for_capacity; אין חיוב ואין שריון.
 5. `sent` או `delivered` מעבירים את מכסת BTime משריון לצריכה. כשל סופי לפני שליחה משחרר אותה. מלאי הספק מתחשב בנפרד בראיית חיוב של הספק, שעשויה להופיע כבר ב־`accepted`.
 6. ביטול או החלפת הודעה משחררים שריון פעיל בלבד; הודעה שכבר נשלחה אינה מבוטלת חשבונאית.
