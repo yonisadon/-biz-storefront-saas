@@ -366,7 +366,7 @@ export async function settleProviderInventoryReservationWithClient(
       return { applied: false };
     }
     const activeReservation = await client.query(
-      `SELECT r.units
+      `SELECT r.units, r.communication_period_start
          FROM public.platform_communication_provider_inventory_events r
         WHERE r.account_id = $1 AND r.tenant_id = $2 AND r.communication_id = $3
           AND r.event_type = 'reserve'
@@ -386,6 +386,8 @@ export async function settleProviderInventoryReservationWithClient(
     if (!activeReservation.rowCount || Number(activeReservation.rows[0].units) !== units) {
       throw new Error('provider_inventory_reservation_not_active');
     }
+    const communicationPeriodStart = activeReservation.rows[0].communication_period_start as string | null;
+    if (!communicationPeriodStart) throw new Error('provider_inventory_communication_period_missing');
     const eventInput: InventoryMovementInput = {
       accountId: input.accountId,
       eventType: input.outcome,
@@ -393,6 +395,7 @@ export async function settleProviderInventoryReservationWithClient(
       units,
       tenantId: input.tenantId,
       communicationId: input.communicationId,
+      communicationPeriodStart,
       reason: input.outcome === 'consume' ? 'Provider accepted communication' : 'Provider did not accept communication',
       actorPlatformAccountId: null,
     };
