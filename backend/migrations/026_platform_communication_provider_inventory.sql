@@ -63,6 +63,20 @@ DO $body$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
+     WHERE conname = 'platform_communication_dispatch_queue_inventory_account_check'
+       AND conrelid = 'public.platform_communication_dispatch_queue'::regclass
+  ) THEN
+    ALTER TABLE public.platform_communication_dispatch_queue
+      ADD CONSTRAINT platform_communication_dispatch_queue_inventory_account_check
+      CHECK (provider_account_id IS NOT NULL OR provider_inventory_reserved_units = 0);
+  END IF;
+END;
+$body$;
+
+DO $body$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
      WHERE conname = 'platform_communication_dispatch_queue_provider_account_fk'
        AND conrelid = 'public.platform_communication_dispatch_queue'::regclass
   ) THEN
