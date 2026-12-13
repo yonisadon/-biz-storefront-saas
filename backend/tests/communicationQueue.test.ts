@@ -92,6 +92,8 @@ test('central claim takes one due job per tenant with a lease and fair cursor', 
   assert.match(calls[2].sql, /FOR UPDATE OF q SKIP LOCKED/);
   assert.match(calls[2].sql, /locked_until = now\(\) \+ make_interval/);
   assert.match(calls[2].sql, /attempt_count = q.attempt_count \+ 1/);
+  assert.match(calls[2].sql, /capacity_attempt_count/);
+  assert.match(calls[2].sql, /q.status IN \\('pending', 'waiting_for_capacity'\\)/);
   assert.ok(calls[2].sql.includes('last_dispatched_tenant_id'));
   assert.ok(calls[2].sql.includes("active.status = 'processing'"));
   assert.ok(calls[2].sql.includes('active.locked_until > now()'));
@@ -133,20 +135,17 @@ test('relay inserts central references before marking tenant outbox rows', async
   assert.deepEqual(calls[1].values, [rows.map((row) => row.id)]);
 });
 
-test('relay blocks a business Outbox row and releases its BTime reservation when admin inventory is unavailable', async () => {
+test('relay queues eligible Outbox intent without checking or reserving quota', async () => {
   const rows = [
     { id: '00000000-0000-0000-0000-000000000004', channel: 'sms' as const,
-      event_type: 'appointment_confirmation', quota_units: 2, provider_quota_units_reserved: 2 },
+      event_type: 'appointment_confirmation', quota_units: 2, provider_quota_units_reserved: 0 },
   ];
   const { db, calls } = fakeTenantDb(rows);
-  const count = await relayPendingCommunicationRows(db, 'tenant-a', async () => ({
-    blockedReason: 'insufficient_inventory',
-  }));
-  assert.equal(count.relayed, 0, 'a blocked message must not be counted as centrally enqueued');
-  assert.equal(count.blocked.length, 1);
-  assert.ok(calls.some((call) => call.sql.includes("SET status = 'blocked'")));
-  assert.ok(calls.some((call) => call.sql.includes('provider_quota_units_reserved = GREATEST(0')));
-  assert.equal(calls.some((call) => call.sql.includes("SET status = 'queued'")), false);
+  const count = await relayPendingCommunicationRows(db, 'tenant-a', async () => null);
+  assert.equal(count.relayed, 1);
+  assert.equal(count.blocked.length, 0);
+  assert.ok(calls.some((call) => call.sql.includes("SET status = 'queued'")));
+  assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
 
 test('relay leaves tenant rows eligible when the central insert fails', async () => {
