@@ -100,16 +100,14 @@ The rollback files under `database-migrations/rollback` belong to the retired in
 - Registry migration `023_platform_communication_completed_queue_cancellation.sql` adds distinct queue cancellation summary events and separate `queue_blocked_count` / `queue_cancelled_count` columns. Queue gauges remain independent from the tenant Outbox `blocked_count` / `cancelled_count`, so one message is not counted twice.
 - Tenant migration `tenant-047-normalize-provider-lifecycle.sql` moves legacy provider outcomes (`accepted`, `provider_accepted`, `sent`, `delivered`, `unknown`) out of the internal Outbox status column into `provider_status`. It also normalizes old provider failures without overwriting internal success, reconciles legacy quota reservations, updates the monthly summary trigger, and narrows the internal status constraint to actual internal lifecycle states.
 - `tenant-046` remains a historical migration that expanded the terminal index for old values. Migration `tenant-047` runs after it and narrows the index once the old statuses have been normalized.
-- The detailed Hebrew lifecycle specifications are `docs/COMMUNICATION_OUTBOX_AND_BUSINESS_QUOTA.md` and `docs/CENTRAL_COMMUNICATION_QUEUE_AND_RECOVERY.md`. `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` is the shared overview and event-policy entry point.
+- The complete Hebrew communication lifecycle, Outbox, business quota, admin inventory, central queue and recovery specification is consolidated in `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md`.
 
 
 ## Current communication lifecycle
 
 The current runtime no longer has a simulation/dry-run delivery mode. SMS and WhatsApp share one Outbox per business and one central dispatch queue. The authoritative Hebrew documentation is:
 
-- `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` – shared rules and event policy.
-- `docs/COMMUNICATION_OUTBOX_AND_BUSINESS_QUOTA.md` – Outbox statuses, provider statuses and business quota.
-- `docs/CENTRAL_COMMUNICATION_QUEUE_AND_RECOVERY.md` – central queue, Relay, Runner, Worker, synchronization and recovery.
+- `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` – the single consolidated Hebrew specification for the complete communication engine.
 
 For existing databases, migrations `tenant-047` through `tenant-049` normalize old provider/internal statuses, convert `simulated_sent` to `ready_for_provider`, and remove simulation columns and counters. Registry migrations `022` through `025` normalize the central provider-status mirror and remove the old simulation summary fields/events. The migration files that mention old values remain intentionally so older databases can be upgraded; those values are not part of the active runtime schema.
 
