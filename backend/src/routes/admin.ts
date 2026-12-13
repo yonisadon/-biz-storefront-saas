@@ -1285,6 +1285,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           await recordPlatformCommunicationSummaryEvent({
             tenantId: id,
             eventKey: 'dispatch:' + event.queueId + ':manual-retry:' + event.updatedAt.getTime(),
+            communicationId: event.communicationId,
             periodStart: event.periodStart,
             channel: event.channel,
             eventType: 'queue_requeued',
