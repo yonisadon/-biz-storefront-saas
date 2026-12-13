@@ -2100,11 +2100,14 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
           await recordCommunicationJobSummaryBestEffort(job, 'queue_completed', 'completed');
         }
       } else if (outcome === 'cancelled') {
+        // Release platform inventory before finalizing the central queue state.
+        await settleCommunicationAdminInventory(job, 'release', 'appointment_communication_cancelled');
         // Keep central queue diagnostics aligned when a concurrent appointment
         // update/cancel superseded this claimed Tenant Outbox row.
         await cancelClaimedCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
         await recordCommunicationJobSummaryBestEffort(job, 'queue_cancelled', 'cancelled');
       } else if (outcome === 'blocked') {
+        await settleCommunicationAdminInventory(job, 'release', 'communication_blocked');
         await blockCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'communication_blocked');
         await recordCommunicationJobSummaryBestEffort(job, 'queue_blocked', 'blocked');
         if (Number(job.released_provider_quota_units) > 0) {
@@ -2119,11 +2122,13 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         }
         result.blocked++;
       } else if (outcome === 'failed') {
+        await settleCommunicationAdminInventory(job, 'release', 'tenant_outbox_message_already_failed');
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'tenant_outbox_message_already_failed');
         await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
         await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, { attemptCount: job.attempt_count, errorCode: 'tenant_outbox_message_already_failed' });
         result.failed++;
       } else {
+        await settleCommunicationAdminInventory(job, 'release', 'tenant_outbox_message_missing');
         await failCommunicationDispatchJob(
           job.id,
           COMMUNICATION_WORKER_ID,
@@ -2148,6 +2153,7 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         }
       } else {
         const errorCode = String((error as { code?: string })?.code ?? 'communication_worker_error').slice(0, 128);
+        await settleCommunicationAdminInventory(job, 'release', errorCode);
         const released = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
         if (released.providerQuotaUnits > 0) {
