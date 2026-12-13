@@ -330,18 +330,33 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       [tenantA, agedCompleted],
     );
     const period = periodStart.rows[0].value;
-    await pool.query(
-      `INSERT INTO public.platform_communication_provider_inventory_events
-         (account_id, tenant_id, communication_id, communication_period_start,
-          event_type, idempotency_key, units, available_delta, reserved_delta,
-          consumed_delta, purchased_delta, reason)
-       VALUES
-         ($1, $2, $3, $4::date, 'reserve', 'retention-reserve-' || $3::text,
-          1, -1, 1, 0, 0, 'Retention reconciliation integration reserve'),
-         ($1, $2, $3, $4::date, 'consume', 'retention-consume-' || $3::text,
-          1, 0, -1, 1, 0, 'Retention reconciliation integration consume')`,
-      [inventoryAccountId, tenantA, agedCompleted, period],
-    );
+    const retentionInventoryClient = await pool.connect();
+    try {
+      const retentionReservation = await reserveProviderInventoryWithClient(retentionInventoryClient, {
+        channel: 'sms',
+        tenantId: tenantA,
+        communicationId: agedCompleted,
+        idempotencyKey: 'retention-reserve-' + agedCompleted,
+        btimeQuotaUnits: 1,
+        messageLength: 120,
+      });
+      assert.equal(retentionReservation.reserved, true,
+        'retention fixture must reserve provider inventory through the production reservation path');
+      if (retentionReservation.reserved) {
+        const retentionConsumption = await settleProviderInventoryReservationWithClient(retentionInventoryClient, {
+          accountId: retentionReservation.accountId,
+          tenantId: tenantA,
+          communicationId: agedCompleted,
+          idempotencyKey: 'retention-consume-' + agedCompleted,
+          units: retentionReservation.units,
+          outcome: 'consume',
+        });
+        assert.equal(retentionConsumption.applied, true,
+          'retention fixture must consume provider inventory through the production settlement path');
+      }
+    } finally {
+      retentionInventoryClient.release();
+    }
     await pool.query(
       `INSERT INTO public.platform_communication_monthly_summaries
          (tenant_id, period_start, channel, provider_accepted_count, provider_quota_units_consumed)
