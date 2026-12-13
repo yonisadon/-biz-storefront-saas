@@ -40,6 +40,8 @@ const migrations = [
   'migrations/028_platform_communication_capacity_waiting.sql',
   'migrations/029_platform_communication_inventory_sent_settlement.sql',
   'migrations/030_platform_communication_inventory_billed_split.sql',
+  'migrations/031_platform_communication_inventory_message_period.sql',
+  'migrations/032_platform_communication_summary_event_reference.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
