@@ -1,6 +1,7 @@
 import type pg from 'pg';
 
 export type CommunicationInventoryChannel = 'sms' | 'whatsapp';
+export type InventoryUnitPolicy = 'btime_sms_segments' | 'vibrate_256_chars' | 'single_message';
 export type InventoryMovementType =
   | 'purchase' | 'opening_balance' | 'reserve' | 'consume' | 'release'
   | 'credit' | 'refund' | 'debit' | 'purchase_reversal' | 'consumption_adjustment';
@@ -55,6 +56,31 @@ function validateKey(key: string): string {
   const normalized = key.trim();
   if (!normalized || normalized.length > 256) throw new Error('provider_inventory_idempotency_key_invalid');
   return normalized;
+}
+
+export function calculateProviderInventoryUnits(
+  policy: InventoryUnitPolicy,
+  channel: CommunicationInventoryChannel,
+  btimeQuotaUnits: number,
+  messageLength: number,
+): number {
+  if (!Number.isSafeInteger(btimeQuotaUnits) || btimeQuotaUnits < 1) {
+    throw new Error('provider_inventory_btime_units_invalid');
+  }
+  if (!Number.isSafeInteger(messageLength) || messageLength < 1) {
+    throw new Error('provider_inventory_message_length_invalid');
+  }
+  switch (policy) {
+    case 'btime_sms_segments':
+      return channel === 'sms' ? btimeQuotaUnits : 1;
+    case 'vibrate_256_chars':
+      if (channel !== 'sms') throw new Error('provider_inventory_policy_channel_mismatch');
+      return Math.max(1, Math.ceil(messageLength / 256));
+    case 'single_message':
+      return 1;
+    default:
+      throw new Error('provider_inventory_unit_policy_invalid');
+  }
 }
 
 export function calculateProviderInventoryDeltas(input: InventoryMovementInput): InventoryDeltas {
@@ -186,10 +212,10 @@ export async function reserveProviderInventoryWithClient(
     tenantId: string;
     communicationId: string;
     idempotencyKey: string;
-    units: number;
+    btimeQuotaUnits: number;
+    messageLength: number;
   },
 ): Promise<InventoryReservationResult> {
-  const units = positiveUnits(input.units);
   const key = validateKey(input.idempotencyKey);
   return inTransaction(client, async () => {
     // Resolve an earlier reservation by business/message before looking at the
@@ -223,7 +249,7 @@ export async function reserveProviderInventoryWithClient(
         if (priorReservation.idempotency_key !== key || Number(priorReservation.units) !== units) {
           throw new Error('provider_inventory_idempotency_conflict');
         }
-        return { reserved: true, duplicate: true, accountId: priorReservation.account_id, units };
+        return { reserved: true, duplicate: true, accountId: priorReservation.account_id, units: Number(priorReservation.units) };
       }
       // A definitive release allows an explicit later retry with a new key.
       if (priorReservation.idempotency_key === key) {
@@ -232,7 +258,7 @@ export async function reserveProviderInventoryWithClient(
     }
 
     const route = await client.query(
-      `SELECT a.id, a.available_units
+      `SELECT a.id, a.available_units, a.inventory_unit_policy
          FROM public.platform_communication_provider_channel_routes r
          JOIN public.platform_communication_provider_accounts a
            ON a.id = r.account_id AND a.channel = r.channel
@@ -243,8 +269,13 @@ export async function reserveProviderInventoryWithClient(
         FOR UPDATE OF r, a, p`,
       [input.channel],
     );
-    const account = route.rows[0] as { id: string; available_units: number } | undefined;
+    const account = route.rows[0] as {
+      id: string; available_units: number; inventory_unit_policy: InventoryUnitPolicy;
+    } | undefined;
     if (!account) return { reserved: false, reason: 'no_active_provider_route' };
+    const units = calculateProviderInventoryUnits(
+      account.inventory_unit_policy, input.channel, input.btimeQuotaUnits, input.messageLength,
+    );
     if (Number(account.available_units) < units) {
       return { reserved: false, reason: 'insufficient_inventory' };
     }
