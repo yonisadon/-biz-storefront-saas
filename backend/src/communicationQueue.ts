@@ -1002,7 +1002,7 @@ async function settleCommunicationAdminInventory(
   const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
   await recordPlatformCommunicationSummaryEvent({
     tenantId: job.tenant_id,
-    eventKey: 'communication:' + job.communication_id + ':provider-inventory:' + outcome,
+    eventKey: 'communication:' + job.communication_id + ':provider-inventory:' + (job.provider_inventory_reservation_key ?? 'legacy') + ':' + outcome,
     periodStart,
     channel: job.channel,
     eventType: outcome === 'consume' ? 'provider_billed' : 'provider_released',
