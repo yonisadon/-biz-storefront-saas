@@ -123,12 +123,23 @@ export async function relayTenantCommunicationOutbox(
     db,
     tenantId,
     async (businessId, message) => {
+      const { reserveProviderInventory } = await import('./communicationInventory');
+      const reservation = await reserveProviderInventory({
+        channel: message.channel,
+        tenantId: businessId,
+        communicationId: message.id,
+        idempotencyKey: 'communication:' + message.id + ':provider-inventory:reserve:1',
+        units: message.quota_units,
+      });
+      if (!reservation.reserved) return reservation.reason;
+
       const inserted = await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
-           (tenant_id, communication_id, channel, event_type, priority, quota_units)
-         VALUES ($1, $2, $3, $4, $5, $6)
+           (tenant_id, communication_id, channel, event_type, priority, quota_units,
+            provider_account_id, provider_inventory_reserved_units)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $6)
          ON CONFLICT (tenant_id, communication_id) DO NOTHING
-         RETURNING id, updated_at, status`,
+         RETURNING id, updated_at, status, provider_account_id, provider_inventory_reserved_units`,
         [
           businessId,
           message.id,
@@ -138,15 +149,31 @@ export async function relayTenantCommunicationOutbox(
             : message.event_type === 'appointment_updated' || message.event_type === 'appointment_updated_by_business' ? 10
               : message.event_type === 'appointment_confirmation' ? 5 : 1,
           message.quota_units,
+          reservation.accountId,
         ],
       );
-      const existing = inserted.rows[0] ?? (await queryRegistryWithRetry(
-        `SELECT id, updated_at, status
+      let existing = inserted.rows[0] ?? (await queryRegistryWithRetry(
+        `SELECT id, updated_at, status, provider_account_id, provider_inventory_reserved_units
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND communication_id = $2`,
         [businessId, message.id],
       )).rows[0];
       if (!existing) throw new Error('communication_central_queue_row_missing_after_relay');
+      if (existing.provider_account_id == null) {
+        const attached = await queryRegistryWithRetry(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET provider_account_id = $3, provider_inventory_reserved_units = $4, updated_at = now()
+            WHERE id = $1 AND tenant_id = $2 AND provider_account_id IS NULL
+              AND status IN ('pending', 'processing')
+            RETURNING id, updated_at, status, provider_account_id, provider_inventory_reserved_units`,
+          [existing.id, businessId, reservation.accountId, message.quota_units],
+        );
+        if (attached.rows[0]) existing = attached.rows[0];
+      }
+      if (existing.provider_account_id !== reservation.accountId ||
+          Number(existing.provider_inventory_reserved_units) !== message.quota_units) {
+        throw new Error('communication_central_queue_inventory_reservation_mismatch');
+      }
       if (!['pending', 'processing'].includes(existing.status)) {
         // A terminal central row must be reconciled against the Tenant Outbox
         // before any retry. Relay is not an automatic retry mechanism.
@@ -168,6 +195,14 @@ export async function relayTenantCommunicationOutbox(
         eventType: 'quota_reserved',
         units: message.quota_units,
       });
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId: businessId,
+        eventKey: 'communication:' + message.id + ':provider-inventory-reserved',
+        periodStart,
+        channel: message.channel,
+        eventType: 'provider_reserved',
+        units: message.quota_units,
+      });
       if (existing.status === 'pending') {
         await recordPlatformCommunicationSummaryEvent({
           tenantId: businessId,
@@ -177,6 +212,7 @@ export async function relayTenantCommunicationOutbox(
           eventType: 'queue_pending',
         });
       }
+      return null;
     },
     limit,
   ));
