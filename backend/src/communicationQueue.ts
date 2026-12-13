@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import { randomUUID } from 'node:crypto';
+import { decryptCommunicationPii } from './customerPiiCrypto';
 
 const RELAY_LOCK_NAMESPACE = 74123;
 const RELAY_LOCK_KEY = 93004;
@@ -17,6 +18,7 @@ type PendingCommunication = {
   event_type: string;
   quota_units: number;
   provider_quota_units_reserved: number;
+  message_text: string;
   created_at: Date;
 };
 
@@ -37,7 +39,7 @@ export async function relayPendingCommunicationRows(
   limit = MESSAGES_PER_TENANT_PER_TICK,
 ): Promise<number> {
   const pending = await db.query(
-    `SELECT id, channel, event_type, quota_units, provider_quota_units_reserved, created_at
+    `SELECT id, channel, event_type, quota_units, provider_quota_units_reserved, message_text, created_at
        FROM public.communication_outbox
       WHERE status = 'pending_dispatch'
         AND dispatch_enqueued_at IS NULL
@@ -105,12 +107,18 @@ export async function relayTenantCommunicationOutbox(
     tenantId,
     async (businessId, message) => {
       const { reserveProviderInventory } = await import('./communicationInventory');
+      const messageText = decryptCommunicationPii(businessId, 'message_text', message.message_text);
+      if (!messageText?.trim()) {
+        return { blockedReason: 'communication_message_content_unavailable' };
+      }
+      const messageLength = Array.from(messageText.trim()).length;
       const reservation = await reserveProviderInventory({
         channel: message.channel,
         tenantId: businessId,
         communicationId: message.id,
         idempotencyKey: 'communication:' + message.id + ':provider-inventory:reserve:1',
-        units: message.quota_units,
+        btimeQuotaUnits: message.quota_units,
+        messageLength,
       });
       if (!reservation.reserved) {
         return {
@@ -144,7 +152,7 @@ export async function relayTenantCommunicationOutbox(
         `INSERT INTO public.platform_communication_dispatch_queue
            (tenant_id, communication_id, channel, event_type, priority, quota_units,
             provider_account_id, provider_inventory_reserved_units)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $6)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (tenant_id, communication_id) DO NOTHING
          RETURNING id, updated_at, status, provider_account_id, provider_inventory_reserved_units`,
         [
@@ -157,6 +165,7 @@ export async function relayTenantCommunicationOutbox(
               : message.event_type === 'appointment_confirmation' ? 5 : 1,
           message.quota_units,
           reservation.accountId,
+          reservation.units,
         ],
       );
       let existing = inserted.rows[0] ?? (await queryRegistryWithRetry(
@@ -173,12 +182,12 @@ export async function relayTenantCommunicationOutbox(
             WHERE id = $1 AND tenant_id = $2 AND provider_account_id IS NULL
               AND status IN ('pending', 'processing')
             RETURNING id, updated_at, status, provider_account_id, provider_inventory_reserved_units`,
-          [existing.id, businessId, reservation.accountId, message.quota_units],
+          [existing.id, businessId, reservation.accountId, reservation.units],
         );
         if (attached.rows[0]) existing = attached.rows[0];
       }
       if (existing.provider_account_id !== reservation.accountId ||
-          Number(existing.provider_inventory_reserved_units) !== message.quota_units) {
+          Number(existing.provider_inventory_reserved_units) !== reservation.units) {
         throw new Error('communication_central_queue_inventory_reservation_mismatch');
       }
       if (!['pending', 'processing'].includes(existing.status)) {
@@ -208,7 +217,7 @@ export async function relayTenantCommunicationOutbox(
         periodStart,
         channel: message.channel,
         eventType: 'provider_reserved',
-        units: message.quota_units,
+        units: reservation.units,
       });
       if (existing.status === 'pending') {
         await recordPlatformCommunicationSummaryEvent({
