@@ -14,6 +14,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
   const tenantAJob2 = randomUUID();
   const tenantBJob1 = randomUUID();
   const ids = [tenantA, tenantB];
+  let inventoryAccountId: string | null = null;
 
   try {
     await pool.query(
@@ -21,6 +22,22 @@ test('central communication queue claims fairly, leases jobs and recovers expire
        VALUES ($1, $2, 'Communication Queue Integration A'),
               ($3, $4, 'Communication Queue Integration B')`,
       [tenantA, 'queue-a-' + tenantA.slice(0, 8), tenantB, 'queue-b-' + tenantB.slice(0, 8)],
+    );
+    const inventoryAccount = await pool.query(
+      `INSERT INTO public.platform_communication_provider_accounts
+         (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
+       VALUES ('btime_internal', 'sms', 'Queue deletion retention test', $1, true, 'btime_sms_segments')
+       RETURNING id`,
+      ['queue-test-' + randomUUID()],
+    );
+    inventoryAccountId = inventoryAccount.rows[0].id as string;
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_inventory_events
+         (account_id, tenant_id, event_type, idempotency_key, units,
+          available_delta, purchased_delta, reason)
+       VALUES ($1, $2, 'opening_balance', 'queue-retention-opening-' || $2::text, 77, 77, 77,
+               'Integration test inventory retained after business deletion')`,
+      [inventoryAccountId, tenantA],
     );
     await pool.query(
       `UPDATE public.platform_communication_relay_state
@@ -250,6 +267,23 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     );
     assert.equal(Number(orphanWakeups.rows[0].count), 0,
       'business deletion must cascade its targeted relay wakeup');
+    if (inventoryAccountId) {
+      const retainedInventory = await pool.query(
+        `SELECT e.tenant_id, e.units, a.available_units
+           FROM public.platform_communication_provider_inventory_events e
+           JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+          WHERE e.account_id = $1 AND e.event_type = 'opening_balance'`,
+        [inventoryAccountId],
+      );
+      assert.equal(retainedInventory.rowCount, 1,
+        'admin inventory ledger must survive deletion of the business referenced by a movement');
+      assert.equal(retainedInventory.rows[0].tenant_id, tenantA,
+        'the historical tenant reference remains available for audit after business deletion');
+      assert.equal(Number(retainedInventory.rows[0].available_units), 77,
+        'the independent provider account balance must survive business deletion');
+      await pool.query('DELETE FROM public.platform_communication_provider_inventory_events WHERE account_id = $1', [inventoryAccountId]);
+      await pool.query('DELETE FROM public.platform_communication_provider_accounts WHERE id = $1', [inventoryAccountId]);
+    }
     await pool.query(
       `UPDATE public.platform_communication_relay_state
           SET last_dispatched_tenant_id = NULL
