@@ -208,6 +208,35 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       assert.equal(deferredCapacity.rows[0].scheduled_in_future, true,
         'capacity retry must be delayed through available_at, not polled every minute');
 
+      const newerPendingId = randomUUID();
+      await pool.query(
+        `INSERT INTO public.platform_communication_dispatch_queue
+           (tenant_id, communication_id, channel, event_type, status, available_at)
+         VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending', now())`,
+        [tenantB, newerPendingId],
+      );
+      const blockedByOlderWait = await claimCommunicationDispatchJobsWithClient(client, 1, 'fifo-worker', 30);
+      assert.equal(blockedByOlderWait.length, 0,
+        'a newer message for the same business must not bypass an older capacity-waiting message');
+
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET available_at = now() - interval '1 second'
+          WHERE id = $1 AND status = 'waiting_for_capacity'`,
+        [capacityClaim[0].id],
+      );
+      const fifoClaim = await claimCommunicationDispatchJobsWithClient(client, 1, 'fifo-worker', 30);
+      assert.equal(fifoClaim.length, 1);
+      assert.equal(fifoClaim[0].communication_id, capacityWaitId,
+        'when capacity retry becomes due, the older message is claimed before the newer pending message');
+
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'completed', locked_by = NULL, locked_until = NULL
+          WHERE id = $1`,
+        [fifoClaim[0].id],
+      );
+
       await pool.query(
         `UPDATE public.platform_communication_dispatch_queue
             SET status = 'failed', attempt_count = 5, last_error_code = 'ECONNRESET'
