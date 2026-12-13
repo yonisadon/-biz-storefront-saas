@@ -937,6 +937,51 @@ async function recordCommunicationJobSummaryBestEffort(
   }
 }
 
+/**
+ * Settles the platform-owned inventory reservation independently from the
+ * business monthly quota. Missing account metadata is expected for legacy
+ * queue rows created before inventory enforcement.
+ */
+async function settleCommunicationAdminInventory(
+  job: CommunicationDispatchJob,
+  outcome: 'consume' | 'release',
+  reason: string,
+): Promise<void> {
+  const accountId = job.provider_account_id;
+  const units = Math.max(0, Number(job.provider_inventory_reserved_units) || 0);
+  if (!accountId || units < 1) return;
+  try {
+    const { settleProviderInventoryReservation } = await import('./communicationInventory');
+    const result = await settleProviderInventoryReservation({
+      accountId,
+      tenantId: job.tenant_id,
+      communicationId: job.communication_id,
+      idempotencyKey: 'communication:' + job.communication_id + ':provider-inventory:settle:' + outcome,
+      units,
+      outcome,
+    });
+    if (!result.applied) return;
+    const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: job.tenant_id,
+      eventKey: 'communication:' + job.communication_id + ':provider-inventory:' + outcome,
+      periodStart,
+      channel: job.channel,
+      eventType: outcome === 'consume' ? 'provider_billed' : 'provider_released',
+      units,
+      errorCode: outcome === 'release' ? reason : null,
+    });
+  } catch (error) {
+    // The ledger is authoritative. Do not make an appointment or queue status
+    // depend on a best-effort secondary settlement; targeted recovery can retry.
+    console.error('Platform communication inventory settlement needs recovery.', {
+      communicationId: job.communication_id,
+      outcome,
+      error: error instanceof Error ? error.message : 'unknown error',
+    });
+  }
+}
+
 export type CommunicationRelayResult = {
   tenantsChecked: number;
   messagesRelayed: number;
