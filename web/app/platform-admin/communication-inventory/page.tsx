@@ -167,7 +167,7 @@ export default function CommunicationInventoryPage() {
       });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.message ?? 'יצירת חשבון הספק נכשלה.');
-      setMessage('חשבון המלאי נוצר. עכשיו אפשר להוסיף יתרת פתיחה ולבחור אותו כנתיב לערוץ.');
+      setMessage('חשבון המלאי נוצר. ספק מושבת ייצור חשבון מושבת; לאחר הפעלת הספק אפשר להפעיל את החשבון, להזין יתרת פתיחה ולהגדיר נתיב.');
       setMovementForm((current) => ({ ...current, account_id: result.id }));
       setAccountForm((current) => ({ ...current, account_label: '', external_account_ref: 'main', credential_reference: '', sender_identity: '' }));
       await load();
