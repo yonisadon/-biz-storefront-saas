@@ -312,7 +312,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
           provider_inventory_reservation_key, updated_at)
        VALUES
          ($1, $2, 'sms', 'appointment_confirmation', 'completed', NULL,
-          'delivered', $6, 0, 'retention-completed-' || $2::text, now() - interval '8 days'),
+          'delivered', $6, 0, 'retention-reserve-' || $2::text, now() - interval '8 days'),
          ($1, $3, 'sms', 'appointment_confirmation', 'blocked', 'channel_blocked',
           NULL, NULL, 0, NULL, now() - interval '25 hours'),
          ($1, $4, 'sms', 'appointment_confirmation', 'failed', 'provider_outcome_unknown',
