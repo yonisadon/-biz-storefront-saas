@@ -455,7 +455,7 @@ export default function CommunicationInventoryPage() {
                       </label>
                       <p className="text-xs leading-5 text-slate-500 sm:col-span-2">מזהה החשבון אצל הספק, הערוץ ומדיניות היחידות נשארים קבועים כדי לשמור על רציפות היסטוריית המלאי.</p>
                       <div className="flex gap-2 sm:col-span-2">
-                        <button type="button" onClick={() => void saveAccountEdit(account)} disabled={saving || !accountEditForm.account_label.trim() || !/^\\d+$/.test(accountEditForm.low_inventory_threshold)} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">שמור פרטים</button>
+                        <button type="button" onClick={() => void saveAccountEdit(account)} disabled={saving || !accountEditForm.account_label.trim() || !/^\d+$/.test(accountEditForm.low_inventory_threshold)} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">שמור פרטים</button>
                         <button type="button" onClick={() => setEditingAccountId(null)} disabled={saving} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">ביטול</button>
                       </div>
                     </div>
