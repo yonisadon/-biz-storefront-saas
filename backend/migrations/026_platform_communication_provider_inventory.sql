@@ -50,6 +50,28 @@ CREATE TABLE IF NOT EXISTS public.platform_communication_provider_accounts (
   UNIQUE (id, channel)
 );
 
+-- Keep the selected provider account and its reserved units with the central
+-- dispatch record. Route changes apply only to future communications.
+ALTER TABLE public.platform_communication_dispatch_queue
+  ADD COLUMN IF NOT EXISTS provider_account_id uuid,
+  ADD COLUMN IF NOT EXISTS provider_inventory_reserved_units bigint NOT NULL DEFAULT 0
+    CHECK (provider_inventory_reserved_units >= 0);
+
+DO $body$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conname = 'platform_communication_dispatch_queue_provider_account_fk'
+       AND conrelid = 'public.platform_communication_dispatch_queue'::regclass
+  ) THEN
+    ALTER TABLE public.platform_communication_dispatch_queue
+      ADD CONSTRAINT platform_communication_dispatch_queue_provider_account_fk
+      FOREIGN KEY (provider_account_id)
+      REFERENCES public.platform_communication_provider_accounts(id) ON DELETE RESTRICT;
+  END IF;
+END;
+$body$;
+
 CREATE TABLE IF NOT EXISTS public.platform_communication_provider_channel_routes (
   channel text PRIMARY KEY CHECK (channel IN ('sms', 'whatsapp')),
   account_id uuid NOT NULL,
