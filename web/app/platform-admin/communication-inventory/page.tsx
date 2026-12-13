@@ -92,13 +92,14 @@ export default function CommunicationInventoryPage() {
   });
   const [movementForm, setMovementForm] = useState({
     account_id: '',
-    event_type: 'purchase' as 'purchase' | 'opening_balance' | 'credit' | 'refund' | 'debit',
+    event_type: 'purchase' as 'purchase' | 'opening_balance' | 'credit' | 'refund' | 'debit' | 'purchase_reversal' | 'consumption_adjustment',
     units: '100',
     amount_minor: '',
     vat_amount_minor: '',
     external_reference: '',
     invoice_reference: '',
     reason: '',
+    consumed_delta: '',
   });
 
   const load = useCallback(async () => {
@@ -228,9 +229,14 @@ export default function CommunicationInventoryPage() {
     const units = Number(movementForm.units);
     const amount = movementForm.amount_minor.trim() === '' ? null : Number(movementForm.amount_minor);
     const vat = movementForm.vat_amount_minor.trim() === '' ? null : Number(movementForm.vat_amount_minor);
+    const consumedDelta = movementForm.consumed_delta.trim() === '' ? null : Number(movementForm.consumed_delta);
     if (!movementForm.account_id || !Number.isSafeInteger(units) || units < 1 ||
         (amount !== null && (!Number.isSafeInteger(amount) || amount < 0)) ||
-        (vat !== null && (!Number.isSafeInteger(vat) || vat < 0)) || movementForm.reason.trim().length < 3) {
+        (vat !== null && (!Number.isSafeInteger(vat) || vat < 0)) ||
+        (movementForm.event_type === 'consumption_adjustment' &&
+          (consumedDelta === null || !Number.isSafeInteger(consumedDelta) || consumedDelta === 0 || Math.abs(consumedDelta) !== units)) ||
+        (movementForm.event_type !== 'consumption_adjustment' && consumedDelta !== null) ||
+        movementForm.reason.trim().length < 3) {
       setError('יש לבחור חשבון, להזין יחידות חיוביות וסיבה. סכום ומע״מ, אם הוזנו, חייבים להיות מספרים שלמים באגורות.');
       return;
     }
@@ -254,13 +260,14 @@ export default function CommunicationInventoryPage() {
           invoice_reference: movementForm.invoice_reference.trim() || null,
           currency: selectedAccount?.currency ?? 'ILS',
           reason: movementForm.reason.trim(),
+          consumed_delta: consumedDelta,
         }),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.message ?? 'רישום תנועת המלאי נכשל.');
       setMessage(result?.applied ? 'תנועת המלאי נשמרה ועודכנה ביתרה.' : 'התנועה כבר נרשמה בעבר; לא בוצע חיוב כפול.');
       setMovementIdempotencyKey('');
-      setMovementForm((current) => ({ ...current, amount_minor: '', vat_amount_minor: '', external_reference: '', invoice_reference: '', reason: '' }));
+      setMovementForm((current) => ({ ...current, amount_minor: '', vat_amount_minor: '', external_reference: '', invoice_reference: '', reason: '', consumed_delta: '' }));
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'רישום תנועת המלאי נכשל.');
@@ -417,7 +424,7 @@ export default function CommunicationInventoryPage() {
               </label>
               <label className="block text-xs font-medium text-slate-700">סוג תנועה
                 <select value={movementForm.event_type} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, event_type: event.target.value as typeof current.event_type })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                  {Object.entries(movementLabel).filter(([key]) => key !== 'consumption_adjustment').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                  {Object.entries(movementLabel).filter(([key]) => !['reserve', 'consume', 'release'].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
               </label>
               <label className="block text-xs font-medium text-slate-700">יחידות
@@ -437,6 +444,11 @@ export default function CommunicationInventoryPage() {
               <label className="block text-xs font-medium text-slate-700">מספר חשבונית
                 <input maxLength={255} value={movementForm.invoice_reference} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, invoice_reference: event.target.value })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
               </label>
+              {movementForm.event_type === 'consumption_adjustment' && (
+                <label className="block text-xs font-medium text-slate-700">שינוי בצריכה (מספר חתום)
+                  <input required type="number" step="1" value={movementForm.consumed_delta} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, consumed_delta: event.target.value })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" placeholder="חיובי להגדלת צריכה, שלילי להפחתתה" />
+                </label>
+              )}
               <label className="block text-xs font-medium text-slate-700">סיבה / הערה (חובה)
                 <textarea required minLength={3} maxLength={500} rows={3} value={movementForm.reason} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, reason: event.target.value })); }} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
               </label>
