@@ -786,7 +786,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const providerFailureWorker = await runCommunicationWorker();
         assert.equal(providerFailureWorker.readyForProvider, 1);
         const providerFailureOutbox = await tenantDb.query(
-          `SELECT id, status, provider_quota_units_reserved
+          `SELECT id, status, provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox WHERE idempotency_key = $1`,
           [providerFailureEventKey],
         );
@@ -813,6 +813,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(rejectedWithoutBillingEvidence.rows[0].provider_status, 'rejected');
         assert.equal(Number(rejectedWithoutBillingEvidence.rows[0].provider_quota_units_reserved), 0,
           'BTime quota is released on a definitive pre-send failure independently from supplier billing');
+        assert.equal(Number(rejectedWithoutBillingEvidence.rows[0].provider_units_reserved), 1,
+          'admin inventory remains reserved while supplier billing is unknown');
         assert.equal(Number(rejectedWithoutBillingEvidence.rows[0].provider_quota_units_consumed), 0);
         assert.equal(rejectedWithoutBillingEvidence.rows[0].provider_billing_confirmed, false);
         const inventoryWithoutBillingEvidence = await pool.query(
@@ -844,6 +846,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(rejectedFinal.rows[0].provider_billing_confirmed, true,
           'explicit zero-billing evidence is persisted separately from missing evidence');
+        assert.equal(Number(rejectedFinal.rows[0].provider_units_reserved), 0,
+          'the tenant reservation projection is cleared when the supplier confirms no billing');
         const inventoryAfterRejected = await pool.query(
           `SELECT available_units, reserved_units, consumed_units
              FROM public.platform_communication_provider_accounts WHERE id = $1`,
@@ -1211,6 +1215,10 @@ test('platform account lifecycle and independent marketing consents', async () =
         const retentionCleanup = readFileSync('scripts/cleanup-expired-crm.ts', 'utf8');
         assert.match(retentionCleanup, /status IN \('rejected','cancelled','completed','customer_cancelled'\)/,
           'customer-cancelled CRM inquiries must use the configured closed-record retention period');
+        assert.match(retentionCleanup, /provider_units_reserved = 0/,
+          'Outbox rows with unsettled provider inventory must not be deleted by retention');
+        assert.match(retentionCleanup, /provider_inventory_reserved_units = 0/,
+          'central queue rows with unsettled provider inventory must not be deleted by retention');
         await tenantDb.query(readFileSync('migrations/tenant-026-communication-outbox-and-customer-cancelled-crm.sql', 'utf8'));
         const rerunCommunicationMigration = await tenantDb.query(
           "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'communication_outbox' AND column_name = 'channel'",
