@@ -560,6 +560,14 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                   a.channel, a.account_label, a.external_account_ref, a.credential_reference,
                   a.sender_identity, a.enabled, a.currency, a.inventory_unit_policy,
                   a.available_units, a.reserved_units, a.consumed_units, a.purchased_units,
+                  COALESCE((SELECT sum(e.available_delta) FROM public.platform_communication_provider_inventory_events e WHERE e.account_id = a.id), 0) AS ledger_available_units,
+                  COALESCE((SELECT sum(e.reserved_delta) FROM public.platform_communication_provider_inventory_events e WHERE e.account_id = a.id), 0) AS ledger_reserved_units,
+                  COALESCE((SELECT sum(e.consumed_delta) FROM public.platform_communication_provider_inventory_events e WHERE e.account_id = a.id), 0) AS ledger_consumed_units,
+                  COALESCE((SELECT sum(e.purchased_delta) FROM public.platform_communication_provider_inventory_events e WHERE e.account_id = a.id), 0) AS ledger_purchased_units,
+                  (a.available_units = COALESCE((SELECT sum(e.available_delta) FROM public.platform_communication_provider_inventory_events e WHERE e.account_id = a.id), 0)
+                   AND a.reserved_units = COALESCE((SELECT sum(e.reserved_delta) FROM public.platform_communication_provider_inventory_events e WHERE e.account_id = a.id), 0)
+                   AND a.consumed_units = COALESCE((SELECT sum(e.consumed_delta) FROM public.platform_communication_provider_inventory_events e WHERE e.account_id = a.id), 0)
+                   AND a.purchased_units = COALESCE((SELECT sum(e.purchased_delta) FROM public.platform_communication_provider_inventory_events e WHERE e.account_id = a.id), 0)) AS inventory_ledger_matches,
                   a.provider_reported_balance_units, a.provider_balance_checked_at,
                   a.provider_balance_error_code, a.provider_balance_source,
                   a.low_inventory_threshold, a.created_at, a.updated_at,
