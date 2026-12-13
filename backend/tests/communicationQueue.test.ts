@@ -122,7 +122,7 @@ test('relay inserts central references before marking tenant outbox rows', async
     return null;
   });
 
-  assert.equal(count, 2);
+  assert.equal(count.relayed, 2);
   assert.deepEqual(inserted, [
     { tenantId: 'tenant-a', messageId: rows[0].id, channel: 'sms', quotaUnits: 2 },
     { tenantId: 'tenant-a', messageId: rows[1].id, channel: 'whatsapp', quotaUnits: 1 },
@@ -142,7 +142,8 @@ test('relay blocks a business Outbox row and releases its BTime reservation when
   const count = await relayPendingCommunicationRows(db, 'tenant-a', async () => ({
     blockedReason: 'insufficient_inventory',
   }));
-  assert.equal(count, 0, 'a blocked message must not be counted as centrally enqueued');
+  assert.equal(count.relayed, 0, 'a blocked message must not be counted as centrally enqueued');
+  assert.equal(count.blocked.length, 1);
   assert.ok(calls.some((call) => call.sql.includes("SET status = 'blocked'")));
   assert.ok(calls.some((call) => call.sql.includes('provider_quota_units_reserved = GREATEST(0')));
   assert.equal(calls.some((call) => call.sql.includes("SET status = 'queued'")), false);
@@ -169,7 +170,8 @@ test('relay does not issue central inserts or marker updates when no tenant mess
     centralInsertCount++;
     return null;
   });
-  assert.equal(count, 0);
+  assert.equal(count.relayed, 0);
+  assert.equal(count.blocked.length, 0);
   assert.equal(centralInsertCount, 0);
   assert.equal(calls.length, 1);
 });
