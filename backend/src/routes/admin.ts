@@ -549,7 +549,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
     try {
-      const [providers, accounts, events, tenant_routes] = await Promise.all([
+      const [providers, accounts, events, tenant_routes, businesses] = await Promise.all([
         registry.query(
           `SELECT provider_code, display_name, adapter_key, supported_channels, enabled, created_at, updated_at
              FROM public.platform_communication_providers
@@ -592,8 +592,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
              JOIN public.platform_communication_provider_accounts a ON a.id = r.account_id
             ORDER BY b.name, r.channel`,
         ),
+        registry.query(
+          `SELECT id, name FROM public.businesses WHERE status = 'active' ORDER BY name`,
+        ),
       ]);
-      return { providers: providers.rows, accounts: accounts.rows, recent_events: events.rows, tenant_routes: tenant_routes.rows };
+      return { providers: providers.rows, accounts: accounts.rows, recent_events: events.rows, tenant_routes: tenant_routes.rows, businesses: businesses.rows };
     } finally {
       await registry.end().catch(() => {});
     }
