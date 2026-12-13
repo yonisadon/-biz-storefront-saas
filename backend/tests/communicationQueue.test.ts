@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, shouldFinalizeCommunicationDispatchAttempt, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
 
-function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; delivery_mode: 'preview' | 'simulation' | 'provider'; quota_units: number }>) {
+function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const db = {
     query: async (sql: string, values: unknown[] = []) => {
       calls.push({ sql, values });
-      if (sql.includes('SELECT id, channel, event_type, delivery_mode, quota_units')) return { rows, rowCount: rows.length };
+      if (sql.includes('SELECT id, channel, event_type, quota_units')) return { rows, rowCount: rows.length };
       return { rows: [], rowCount: rows.length };
     },
   };
@@ -37,6 +37,45 @@ function fakeRegistryClient(options: {
   };
   return { client: client as unknown as pg.PoolClient, calls };
 }
+
+
+test('provider mirror updates provider fields without changing internal queue status', async () => {
+  const calls: Array<{ sql: string; values: unknown[] }> = [];
+  const client = {
+    query: async (sql: string, values: unknown[] = []) => {
+      calls.push({ sql, values });
+      return { rows: [{ id: 'job-a' }], rowCount: 1 };
+    },
+    release: () => {},
+  } as unknown as pg.PoolClient;
+  const mirrored = await syncCommunicationProviderStateToRegistryWithClient(client, {
+    tenantId: 'tenant-a', communicationId: 'message-a', providerName: 'fake-provider',
+    providerMessageId: 'provider-message-1', providerStatus: 'accepted',
+    providerResponseCode: 'OK', providerResponseAt: new Date('2026-12-11T08:00:00.000Z'),
+    providerStatusSource: 'api_response',
+  });
+  assert.equal(mirrored, true);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /SET provider_name/);
+  assert.match(calls[0].sql, /provider_status = CASE/);
+  assert.match(calls[0].sql, /provider_status NOT IN \('delivered', 'failed', 'rejected'\)/);
+  assert.match(calls[0].sql, /CASE \$5::text/);
+  assert.match(calls[0].sql, /GREATEST\(COALESCE\(provider_response_at/);
+  assert.doesNotMatch(calls[0].sql, /SET status =/);
+  assert.doesNotMatch(calls[0].sql, /last_error_code =/);
+  assert.equal(calls[0].values[4], 'accepted');
+  assert.equal(calls[0].values[7], 'api_response');
+});
+
+test('expired Worker leases cannot create a third internal processing attempt', () => {
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(1, 'processing'), false);
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(2, 'queued'), false);
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'processing'), true);
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(4, 'pending_dispatch'), true);
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'ready_for_provider'), false,
+    'an Outbox already prepared for the provider must be reconciled as success');
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'failed'), false);
+});
 
 test('central claim takes one due job per tenant with a lease and fair cursor', async () => {
   const jobs = [
@@ -71,20 +110,20 @@ test('failed central claim rolls back its transaction', async () => {
 
 test('relay inserts central references before marking tenant outbox rows', async () => {
   const rows = [
-    { id: '00000000-0000-0000-0000-000000000001', channel: 'sms' as const, event_type: 'appointment_confirmation', delivery_mode: 'simulation' as const, quota_units: 2 },
-    { id: '00000000-0000-0000-0000-000000000002', channel: 'whatsapp' as const, event_type: 'appointment_cancelled', delivery_mode: 'simulation' as const, quota_units: 1 },
+    { id: '00000000-0000-0000-0000-000000000001', channel: 'sms' as const, event_type: 'appointment_confirmation', quota_units: 2 },
+    { id: '00000000-0000-0000-0000-000000000002', channel: 'whatsapp' as const, event_type: 'appointment_cancelled', quota_units: 1 },
   ];
   const { db, calls } = fakeTenantDb(rows);
-  const inserted: Array<{ tenantId: string; messageId: string; channel: string; deliveryMode: string; quotaUnits: number }> = [];
+  const inserted: Array<{ tenantId: string; messageId: string; channel: string; quotaUnits: number }> = [];
 
   const count = await relayPendingCommunicationRows(db, 'tenant-a', async (tenantId, message) => {
-    inserted.push({ tenantId, messageId: message.id, channel: message.channel, deliveryMode: message.delivery_mode, quotaUnits: message.quota_units });
+    inserted.push({ tenantId, messageId: message.id, channel: message.channel, quotaUnits: message.quota_units });
   });
 
   assert.equal(count, 2);
   assert.deepEqual(inserted, [
-    { tenantId: 'tenant-a', messageId: rows[0].id, channel: 'sms', deliveryMode: 'simulation', quotaUnits: 2 },
-    { tenantId: 'tenant-a', messageId: rows[1].id, channel: 'whatsapp', deliveryMode: 'simulation', quotaUnits: 1 },
+    { tenantId: 'tenant-a', messageId: rows[0].id, channel: 'sms', quotaUnits: 2 },
+    { tenantId: 'tenant-a', messageId: rows[1].id, channel: 'whatsapp', quotaUnits: 1 },
   ]);
   assert.match(calls[0].sql, /status = 'pending_dispatch'/);
   assert.match(calls[0].sql, /FOR UPDATE SKIP LOCKED/);
@@ -94,7 +133,7 @@ test('relay inserts central references before marking tenant outbox rows', async
 
 test('relay leaves tenant rows eligible when the central insert fails', async () => {
   const rows = [
-    { id: '00000000-0000-0000-0000-000000000003', channel: 'sms' as const, event_type: 'appointment_updated', delivery_mode: 'simulation' as const, quota_units: 1 },
+    { id: '00000000-0000-0000-0000-000000000003', channel: 'sms' as const, event_type: 'appointment_updated', quota_units: 1 },
   ];
   const { db, calls } = fakeTenantDb(rows);
   await assert.rejects(
@@ -205,6 +244,60 @@ test('central summary event ledger does not apply a duplicate event twice', asyn
   assert.equal(calls.at(-1)?.sql, 'COMMIT');
 });
 
+test('cancelling an internally completed job decrements completed and increments cancelled', async () => {
+  const { client, calls } = fakeSummaryClient();
+  await recordPlatformCommunicationSummaryEventWithClient(client, {
+    tenantId: 'tenant-a', eventKey: 'job-a:superseded-after-provider-readiness', periodStart: '2026-12-01',
+    channel: 'sms', eventType: 'queue_cancelled_completed',
+  });
+  const cancelled = calls.find((call) => call.sql.includes('SET queue_cancelled_count'));
+  assert.deepEqual(cancelled?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
+  const completed = calls.find((call) => call.sql.includes('SET queue_completed_count'));
+  assert.deepEqual(completed?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+});
+
+test('blocking a queue job updates only the central queue gauge, not the Outbox count', async () => {
+  const { client, calls } = fakeSummaryClient();
+  await recordPlatformCommunicationSummaryEventWithClient(client, {
+    tenantId: 'tenant-a', eventKey: 'job-a:blocked', periodStart: '2026-12-01',
+    channel: 'sms', eventType: 'queue_blocked',
+  });
+  const queueBlocked = calls.find((call) => call.sql.includes('SET queue_blocked_count'));
+  assert.deepEqual(queueBlocked?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
+  const processing = calls.find((call) => call.sql.includes('SET queue_processing_count'));
+  assert.deepEqual(processing?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+  assert.equal(calls.some((call) => call.sql.includes('SET blocked_count')), false);
+});
+
+test('superseding a failed or blocked pre-provider job removes its old queue gauge', async () => {
+  for (const [eventType, counter] of [
+    ['queue_cancelled_failed', 'queue_failed_count'],
+    ['queue_cancelled_blocked', 'queue_blocked_count'],
+  ] as const) {
+    const { client, calls } = fakeSummaryClient();
+    await recordPlatformCommunicationSummaryEventWithClient(client, {
+      tenantId: 'tenant-a', eventKey: 'job-a:' + eventType, periodStart: '2026-12-01',
+      channel: 'sms', eventType,
+    });
+    const cancelled = calls.find((call) => call.sql.includes('SET queue_cancelled_count'));
+    assert.deepEqual(cancelled?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
+    const prior = calls.find((call) => call.sql.includes('SET ' + counter));
+    assert.deepEqual(prior?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+  }
+});
+
+test('manual queue requeue moves one job from failed back to pending', async () => {
+  const { client, calls } = fakeSummaryClient();
+  await recordPlatformCommunicationSummaryEventWithClient(client, {
+    tenantId: 'tenant-a', eventKey: 'job-a:manual-requeue', periodStart: '2026-12-01',
+    channel: 'sms', eventType: 'queue_requeued',
+  });
+  const failed = calls.find((call) => call.sql.includes('SET queue_failed_count'));
+  assert.deepEqual(failed?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
+  const pending = calls.find((call) => call.sql.includes('SET queue_pending_count'));
+  assert.deepEqual(pending?.values, ['tenant-a', '2026-12-01', 'sms', 1]);
+});
+
 test('central queue failure summary updates queue gauge and retains error diagnostics', async () => {
   const { client, calls } = fakeSummaryClient();
   await recordPlatformCommunicationSummaryEventWithClient(client, {
@@ -217,4 +310,5 @@ test('central queue failure summary updates queue gauge and retains error diagno
   assert.deepEqual(processingUpdate?.values, ['tenant-a', '2026-12-01', 'sms', -1]);
   assert.ok(calls.some((call) => call.sql.includes('max_failed_attempts')));
 });
+
 

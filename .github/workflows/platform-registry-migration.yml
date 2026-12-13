@@ -25,6 +25,11 @@ on:
       - 'backend/migrations/018_platform_communication_relay_wakeups.sql'
       - 'backend/migrations/019_platform_communication_monthly_summaries.sql'
       - 'backend/migrations/020_platform_communication_summary_provider_unknown_events.sql'
+      - 'backend/migrations/021_platform_communication_btime_quota_finalization.sql'
+      - 'backend/migrations/022_platform_communication_provider_lifecycle.sql'
+      - 'backend/migrations/023_platform_communication_completed_queue_cancellation.sql'
+      - 'backend/migrations/024_platform_communication_ready_for_provider.sql'
+      - 'backend/migrations/025_platform_communication_remove_simulation.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
@@ -245,10 +250,66 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/020_platform_communication_summary_provider_unknown_events.sql
+      - name: Allow BTime quota consumption summary events
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/021_platform_communication_btime_quota_finalization.sql
+      - name: Seed legacy provider-unknown queue state for normalization
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.businesses (id, slug, name)
+          VALUES ('00000000-0000-0000-0000-000000000018', 'provider-unknown-migration', 'Provider Unknown Migration')
+          ON CONFLICT (id) DO NOTHING;
+          INSERT INTO public.platform_communication_monthly_summaries
+            (tenant_id, period_start, channel, queue_failed_count)
+          VALUES ('00000000-0000-0000-0000-000000000018',
+                  date_trunc('month', now() AT TIME ZONE 'UTC')::date, 'sms', 1)
+          ON CONFLICT (tenant_id, period_start, channel) DO UPDATE SET queue_failed_count = 1;
+          INSERT INTO public.platform_communication_dispatch_queue
+            (tenant_id, communication_id, channel, event_type, status, last_error_code)
+          VALUES ('00000000-0000-0000-0000-000000000018',
+                  '00000000-0000-0000-0000-000000000019', 'sms', 'appointment_confirmation',
+                  'failed', 'provider_outcome_unknown');
+          SQL
+      - name: Apply central provider lifecycle mirror migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/022_platform_communication_provider_lifecycle.sql
+      - name: Re-run central provider lifecycle mirror migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/022_platform_communication_provider_lifecycle.sql
+
       - name: Re-run provider unknown summary event migration to verify idempotence
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/020_platform_communication_summary_provider_unknown_events.sql
+      - name: Re-run BTime quota finalization migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/021_platform_communication_btime_quota_finalization.sql
+      - name: Apply completed central queue cancellation summary event
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/023_platform_communication_completed_queue_cancellation.sql
+      - name: Re-run completed central queue cancellation summary migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/023_platform_communication_completed_queue_cancellation.sql
+      - name: Apply provider-ready delivery mode normalization
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/024_platform_communication_ready_for_provider.sql
+      - name: Remove obsolete simulation fields and summary events
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/025_platform_communication_remove_simulation.sql
+      - name: Re-run simulation cleanup migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/025_platform_communication_remove_simulation.sql
       - name: Verify central queue contains references only and enforces idempotency
         env:
           PGPASSWORD: postgres
@@ -261,7 +322,7 @@ jobs:
             (tenant_id, communication_id, channel, event_type)
           VALUES ('00000000-0000-0000-0000-000000000016',
                   '00000000-0000-0000-0000-000000000017', 'sms', 'appointment_confirmation');
-          DO $$
+          DO $body$
           BEGIN
             IF NOT EXISTS (
               SELECT 1 FROM information_schema.columns
@@ -280,6 +341,76 @@ jobs:
               RAISE EXCEPTION 'central communication queue must not contain customer PII or message content';
             END IF;
             IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_monthly_summaries'
+                 AND column_name = 'queue_blocked_count'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_monthly_summaries'
+                 AND column_name = 'queue_cancelled_count'
+            ) THEN
+              RAISE EXCEPTION 'central queue terminal counters must remain separate from Outbox counts';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'provider_status'
+            ) THEN
+              RAISE EXCEPTION 'central communication queue is missing its provider lifecycle mirror';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM public.platform_communication_dispatch_queue
+               WHERE tenant_id = '00000000-0000-0000-0000-000000000018'
+                 AND communication_id = '00000000-0000-0000-0000-000000000019'
+                 AND status = 'completed' AND provider_status = 'unknown'
+            ) THEN
+              RAISE EXCEPTION 'legacy provider-unknown queue state was not normalized into separate statuses';
+            END IF;
+            IF EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'delivery_mode'
+            ) OR EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_monthly_summaries'
+                 AND column_name IN ('simulated_count', 'quota_units_consumed')
+            ) THEN
+              RAISE EXCEPTION 'obsolete simulation columns remain in the platform communication schema';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_monthly_summaries'
+                 AND column_name = 'ready_for_provider_count'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+               WHERE schemaname = 'public'
+                 AND indexname = 'idx_platform_communication_ready_provider_expiry'
+            ) THEN
+              RAISE EXCEPTION 'provider-ready summary or expiry access path is missing';
+            END IF;
+            IF EXISTS (
+              SELECT 1
+                FROM pg_constraint c
+               WHERE c.conrelid = 'public.platform_communication_summary_events'::regclass
+                 AND c.conname = 'platform_communication_summary_events_event_type_check'
+                 AND pg_get_constraintdef(c.oid) ILIKE '%simulation%'
+            ) THEN
+              RAISE EXCEPTION 'retired simulation summary event types remain allowed';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM public.platform_communication_monthly_summaries
+               WHERE tenant_id = '00000000-0000-0000-0000-000000000018'
+                 AND channel = 'sms' AND queue_failed_count = 0 AND queue_completed_count = 1
+            ) THEN
+              RAISE EXCEPTION 'central queue monthly summary was not reconciled after provider-unknown normalization';
+            END IF;
+            IF NOT EXISTS (
               SELECT 1 FROM information_schema.tables
                WHERE table_schema = 'public'
                  AND table_name = 'platform_communication_relay_wakeups'
@@ -294,7 +425,7 @@ jobs:
             ) THEN
               RAISE EXCEPTION 'communication wakeup registry must not contain customer PII or message content';
             END IF;
-          END $$;
+          END $body$;
           SQL
       - name: Create a new unfinished business before migration rerun
         env:

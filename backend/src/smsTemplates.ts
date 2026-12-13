@@ -81,8 +81,8 @@ export function buildAppointmentSms(event: SmsEvent, details: AppointmentSmsDeta
 
 /**
  * WhatsApp uses the same event/language content model but does not use SMS
- * segment accounting. This is preview-only content: production delivery must
- * use the approved Meta message-template rules for the selected conversation.
+ * segment accounting. When a provider is connected, its adapter will apply
+ * the approved Meta message-template rules for the selected conversation.
  */
 export function buildAppointmentWhatsApp(event: SmsEvent, details: AppointmentSmsDetails): { text: string } {
   return { text: copy[details.language][event](details) };

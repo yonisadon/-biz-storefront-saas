@@ -15,7 +15,6 @@ type PendingCommunication = {
   id: string;
   channel: 'sms' | 'whatsapp';
   event_type: string;
-  delivery_mode: 'preview' | 'simulation' | 'provider';
   quota_units: number;
   created_at: Date;
 };
@@ -37,7 +36,7 @@ export async function relayPendingCommunicationRows(
   limit = MESSAGES_PER_TENANT_PER_TICK,
 ): Promise<number> {
   const pending = await db.query(
-    `SELECT id, channel, event_type, delivery_mode, quota_units, created_at
+    `SELECT id, channel, event_type, quota_units, created_at
        FROM public.communication_outbox
       WHERE status = 'pending_dispatch'
         AND dispatch_enqueued_at IS NULL
@@ -76,8 +75,8 @@ export async function relayTenantCommunicationOutbox(
     async (businessId, message) => {
       const inserted = await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
-           (tenant_id, communication_id, channel, event_type, priority, delivery_mode, quota_units)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+           (tenant_id, communication_id, channel, event_type, priority, quota_units)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (tenant_id, communication_id) DO NOTHING
          RETURNING id, updated_at, status`,
         [
@@ -88,7 +87,6 @@ export async function relayTenantCommunicationOutbox(
           message.event_type === 'appointment_cancelled' ? 20
             : message.event_type === 'appointment_updated' || message.event_type === 'appointment_updated_by_business' ? 10
               : message.event_type === 'appointment_confirmation' ? 5 : 1,
-          message.delivery_mode,
           message.quota_units,
         ],
       );
@@ -112,6 +110,14 @@ export async function relayTenantCommunicationOutbox(
         channel: message.channel,
         eventType: 'created',
       });
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId: businessId,
+        eventKey: 'communication:' + message.id + ':quota-reserved',
+        periodStart,
+        channel: message.channel,
+        eventType: 'quota_reserved',
+        units: message.quota_units,
+      });
       if (existing.status === 'pending') {
         await recordPlatformCommunicationSummaryEvent({
           tenantId: businessId,
@@ -119,16 +125,6 @@ export async function relayTenantCommunicationOutbox(
           periodStart,
           channel: message.channel,
           eventType: 'queue_pending',
-        });
-      }
-      if (message.delivery_mode === 'simulation') {
-        await recordPlatformCommunicationSummaryEvent({
-          tenantId: businessId,
-          eventKey: 'dispatch:' + existing.id + ':simulation-quota:' + new Date(existing.updated_at).getTime(),
-          periodStart,
-          channel: message.channel,
-          eventType: 'simulation_quota_consumed',
-          units: message.quota_units,
         });
       }
     },
@@ -324,7 +320,6 @@ export type CommunicationDispatchJob = {
   created_at: Date;
   updated_at: Date;
   previous_status: 'pending' | 'processing';
-  released_simulation_units?: number;
   released_provider_quota_units?: number;
   released_provider_units?: number;
 };
@@ -480,6 +475,154 @@ export async function completeCommunicationDispatchJob(
   return result.rowCount === 1;
 }
 
+
+export type CommunicationProviderMirrorInput = {
+  tenantId: string; communicationId: string; providerName: string | null;
+  providerMessageId: string | null;
+  providerStatus: 'submitted' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'unknown';
+  providerResponseCode: string | null; providerResponseAt: Date;
+  providerStatusSource: 'api_response' | 'webhook' | 'reconciliation';
+};
+
+/** Mirror the authoritative Tenant Outbox provider state without changing queue.status. */
+export async function syncCommunicationProviderStateToRegistryWithClient(
+  client: pg.PoolClient, input: CommunicationProviderMirrorInput,
+): Promise<boolean> {
+  const result = await client.query(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET provider_name = COALESCE($3, provider_name),
+            provider_message_id = COALESCE($4, provider_message_id),
+            provider_status = CASE WHEN
+              provider_status IS NULL OR (
+                provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE $5::text
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE $5::text
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (provider_response_at IS NULL OR provider_response_at <= $7::timestamptz)
+                  )
+                )
+              )
+            THEN $5 ELSE provider_status END,
+            provider_response_code = CASE WHEN
+              provider_status IS NULL OR (
+                provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE $5::text
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE $5::text
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (provider_response_at IS NULL OR provider_response_at <= $7::timestamptz)
+                  )
+                )
+              )
+            THEN $6 ELSE provider_response_code END,
+            provider_response_at = CASE WHEN
+              provider_status IS NULL OR (
+                provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE $5::text
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE $5::text
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (provider_response_at IS NULL OR provider_response_at <= $7::timestamptz)
+                  )
+                )
+              )
+            THEN GREATEST(COALESCE(provider_response_at, $7::timestamptz), $7::timestamptz)
+            ELSE provider_response_at END,
+            provider_status_source = CASE WHEN
+              provider_status IS NULL OR (
+                provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE $5::text
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE $5::text
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (provider_response_at IS NULL OR provider_response_at <= $7::timestamptz)
+                  )
+                )
+              )
+            THEN $8 ELSE provider_status_source END,
+            updated_at = now()
+      WHERE tenant_id = $1 AND communication_id = $2
+      RETURNING id`,
+    [input.tenantId, input.communicationId, input.providerName, input.providerMessageId,
+      input.providerStatus, input.providerResponseCode, input.providerResponseAt, input.providerStatusSource],
+  );
+  return result.rowCount === 1;
+}
+
+export async function syncCommunicationProviderStateToRegistry(
+  input: CommunicationProviderMirrorInput,
+): Promise<boolean> {
+  const { connectRegistryReadyWithRetry } = await import('./db');
+  const client = await connectRegistryReadyWithRetry();
+  try { return await syncCommunicationProviderStateToRegistryWithClient(client, input); }
+  finally { client.release(); }
+}
+
 export async function retryCommunicationDispatchJob(
   jobId: string,
   workerId: string,
@@ -518,13 +661,13 @@ export async function failCommunicationDispatchJob(
 }
 
 export type PlatformCommunicationSummaryEventType =
-  | 'created' | 'simulated' | 'provider_accepted' | 'delivered'
+  | 'created' | 'provider_accepted' | 'delivered'
   | 'failed' | 'provider_failed' | 'provider_unknown' | 'provider_unknown_resolved' | 'blocked' | 'cancelled' | 'retry'
-  | 'quota_reserved' | 'quota_released'
+  | 'quota_reserved' | 'quota_consumed' | 'quota_released'
   | 'provider_reserved' | 'provider_released' | 'provider_billed'
   | 'queue_pending' | 'queue_processing' | 'queue_completed'
-  | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_cancelled_pending' | 'queue_requeued' | 'queue_retry_pending'
-  | 'simulation_quota_consumed' | 'simulation_quota_released';
+  | 'queue_failed' | 'queue_blocked' | 'queue_cancelled' | 'queue_cancelled_pending' | 'queue_cancelled_completed' | 'queue_cancelled_failed' | 'queue_cancelled_blocked' | 'queue_requeued' | 'queue_retry_pending'
+
 
 export type PlatformCommunicationSummaryEventInput = {
   tenantId: string;
@@ -543,9 +686,9 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
 ): Promise<boolean> {
   if (!input.eventKey.trim() || input.eventKey.length > 256) throw new Error('communication_summary_event_key_invalid');
   const countEvents = new Set<PlatformCommunicationSummaryEventType>([
-    'created', 'simulated', 'delivered', 'failed', 'provider_failed', 'provider_unknown', 'provider_unknown_resolved', 'blocked', 'cancelled',
+    'created', 'provider_accepted', 'delivered', 'failed', 'provider_failed', 'provider_unknown', 'provider_unknown_resolved', 'blocked', 'cancelled',
     'retry', 'queue_pending', 'queue_processing', 'queue_completed', 'queue_failed',
-    'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending', 'queue_requeued', 'queue_retry_pending',
+    'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending', 'queue_cancelled_completed', 'queue_cancelled_failed', 'queue_cancelled_blocked', 'queue_requeued', 'queue_retry_pending',
   ]);
   const units = input.units ?? (countEvents.has(input.eventType) ? 1 : 0);
   if (!Number.isInteger(units) || units < 0) throw new Error('communication_summary_event_units_invalid');
@@ -576,14 +719,12 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
 
     const deltas: Record<PlatformCommunicationSummaryEventType, {
       counter: string;
-      unitsCounter?: string;
       direction?: 1 | -1;
       secondaryCounter?: string;
       secondaryDirection?: 1 | -1;
     }> = {
       created: { counter: 'created_count' },
-      simulated: { counter: 'simulated_count' },
-      provider_accepted: { counter: 'provider_accepted_count', unitsCounter: 'provider_quota_units_consumed' },
+      provider_accepted: { counter: 'provider_accepted_count' },
       delivered: { counter: 'delivered_count' },
       failed: { counter: 'failed_count' },
       provider_failed: { counter: 'provider_failed_count' },
@@ -593,6 +734,11 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
       cancelled: { counter: 'cancelled_count' },
       retry: { counter: 'retry_attempt_count' },
       quota_reserved: { counter: 'provider_quota_units_reserved' },
+      quota_consumed: {
+        counter: 'provider_quota_units_consumed',
+        secondaryCounter: 'provider_quota_units_reserved',
+        secondaryDirection: -1,
+      },
       quota_released: { counter: 'provider_quota_units_reserved', direction: -1 },
       provider_reserved: { counter: 'provider_units_reserved' },
       provider_released: { counter: 'provider_units_reserved', direction: -1 },
@@ -601,18 +747,18 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
       queue_processing: { counter: 'queue_processing_count', secondaryCounter: 'queue_pending_count', secondaryDirection: -1 },
       queue_completed: { counter: 'queue_completed_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
       queue_failed: { counter: 'queue_failed_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
-      queue_blocked: { counter: 'blocked_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
-      queue_cancelled: { counter: 'cancelled_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
-      queue_cancelled_pending: { counter: 'cancelled_count', secondaryCounter: 'queue_pending_count', secondaryDirection: -1 },
-      queue_requeued: { counter: 'queue_failed_count', direction: -1 },
+      queue_blocked: { counter: 'queue_blocked_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
+      queue_cancelled: { counter: 'queue_cancelled_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
+      queue_cancelled_pending: { counter: 'queue_cancelled_count', secondaryCounter: 'queue_pending_count', secondaryDirection: -1 },
+      queue_cancelled_completed: { counter: 'queue_cancelled_count', secondaryCounter: 'queue_completed_count', secondaryDirection: -1 },
+      queue_cancelled_failed: { counter: 'queue_cancelled_count', secondaryCounter: 'queue_failed_count', secondaryDirection: -1 },
+      queue_cancelled_blocked: { counter: 'queue_cancelled_count', secondaryCounter: 'queue_blocked_count', secondaryDirection: -1 },
+      queue_requeued: { counter: 'queue_failed_count', direction: -1, secondaryCounter: 'queue_pending_count', secondaryDirection: 1 },
       queue_retry_pending: { counter: 'queue_pending_count', secondaryCounter: 'queue_processing_count', secondaryDirection: -1 },
-      simulation_quota_consumed: { counter: 'quota_units_consumed' },
-      simulation_quota_released: { counter: 'quota_units_consumed', direction: -1 },
     };
     const delta = deltas[input.eventType];
     const direction = delta.direction ?? 1;
-    const counterDelta = delta.unitsCounter ? 1 : units;
-    const unitDelta = delta.unitsCounter ? units : 0;
+    const counterDelta = units;
     await client.query(
       `UPDATE public.platform_communication_monthly_summaries
           SET ${delta.counter} = GREATEST(0, ${delta.counter} + $4),
@@ -620,15 +766,6 @@ export async function recordPlatformCommunicationSummaryEventWithClient(
         WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
       [input.tenantId, input.periodStart, input.channel, direction * counterDelta],
     );
-    if (delta.unitsCounter && unitDelta > 0) {
-      await client.query(
-        `UPDATE public.platform_communication_monthly_summaries
-            SET ${delta.unitsCounter} = GREATEST(0, ${delta.unitsCounter} + $4),
-                updated_at = now()
-          WHERE tenant_id = $1 AND period_start = $2::date AND channel = $3`,
-        [input.tenantId, input.periodStart, input.channel, unitDelta],
-      );
-    }
     if (delta.secondaryCounter) {
       await client.query(
         `UPDATE public.platform_communication_monthly_summaries
@@ -724,7 +861,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
 ): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   const terminalQueueRows = await queryRegistryWithRetry(
-    `SELECT communication_id, status, last_error_code, delivery_mode
+    `SELECT communication_id, status, last_error_code
        FROM public.platform_communication_dispatch_queue
       WHERE tenant_id = $1
         AND status IN ('completed', 'failed', 'blocked', 'cancelled')
@@ -738,52 +875,41 @@ async function reconcileTenantOutboxFromRegistryQueue(
     communication_id: string;
     status: 'completed' | 'failed' | 'blocked' | 'cancelled';
     last_error_code: string | null;
-    delivery_mode: 'simulation' | 'provider';
   }>;
 
   return withTenant(tenantId, async (db) => {
     const result = await db.query(
       `WITH queue_state AS (
          SELECT *
-           FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[])
-             AS q(communication_id, queue_status, last_error_code, delivery_mode)
+           FROM unnest($1::uuid[], $2::text[], $3::text[])
+             AS q(communication_id, queue_status, last_error_code)
        ), pending AS (
-         SELECT o.id, o.channel, o.created_at, o.simulation_units_consumed,
-                o.provider_quota_units_reserved, o.provider_units_reserved,
+         SELECT o.id, o.channel, o.created_at, o.provider_quota_units_reserved, o.provider_units_reserved,
                 q.queue_status, q.last_error_code
            FROM public.communication_outbox o
            JOIN queue_state q ON q.communication_id = o.id
           WHERE o.status IN ('pending_dispatch', 'queued', 'processing')
-            AND (q.queue_status <> 'completed' OR o.delivery_mode = 'simulation')
           FOR UPDATE OF o
        ), changed AS (
          UPDATE public.communication_outbox o
             SET status = CASE WHEN p.queue_status = 'completed'
-                              THEN 'simulated_sent' ELSE p.queue_status END,
-                simulation_units_consumed = CASE
-                  WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
-                  ELSE o.simulation_units_consumed END,
+                              THEN 'ready_for_provider' ELSE p.queue_status END,
                 provider_quota_units_reserved = CASE
                   WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
                   ELSE o.provider_quota_units_reserved END,
                 provider_units_reserved = CASE
                   WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
                   ELSE o.provider_units_reserved END,
-                simulated_at = CASE WHEN p.queue_status = 'completed'
-                                     THEN COALESCE(o.simulated_at, now()) ELSE o.simulated_at END,
                 last_error_code = COALESCE(o.last_error_code, p.last_error_code),
                 updated_at = now()
            FROM pending p
           WHERE o.id = p.id
           RETURNING p.channel, p.created_at, p.queue_status,
-                    p.simulation_units_consumed, p.provider_quota_units_reserved,
+                    p.provider_quota_units_reserved,
                     p.provider_units_reserved
        ), released AS (
          SELECT channel,
                 date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
-                COALESCE(sum(simulation_units_consumed) FILTER (
-                  WHERE queue_status IN ('failed', 'blocked', 'cancelled')
-                ), 0)::int AS simulation_units,
                 COALESCE(sum(provider_quota_units_reserved) FILTER (
                   WHERE queue_status IN ('failed', 'blocked', 'cancelled')
                 ), 0)::int AS provider_quota_units,
@@ -794,8 +920,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
           GROUP BY channel, date_trunc('month', created_at AT TIME ZONE 'UTC')::date
        ), quota_updated AS (
          UPDATE public.communication_quota_counters c
-            SET simulation_units_used = GREATEST(0, c.simulation_units_used - r.simulation_units),
-                provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - r.provider_quota_units),
+            SET provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - r.provider_quota_units),
                 provider_units_reserved = GREATEST(0, c.provider_units_reserved - r.provider_units),
                 updated_at = now()
            FROM released r
@@ -809,7 +934,6 @@ async function reconcileTenantOutboxFromRegistryQueue(
         rows.map((row) => row.communication_id),
         rows.map((row) => row.status),
         rows.map((row) => row.last_error_code),
-        rows.map((row) => row.delivery_mode),
       ],
     );
     return Number(result.rows[0]?.reconciled_count ?? 0);
@@ -821,13 +945,12 @@ async function reconcileRegistryQueueFromTenantOutbox(
   since: Date | null,
 ): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
-  // Outbox 'sent' is retained here only to reconcile historical rows. New
-  // provider responses map to Outbox 'provider_accepted'; provider 'sent' lives
-  // in the separate provider_status field. Central Queue never uses 'sent'.
+  // Tenant Outbox is authoritative. Mirror its internal lifecycle and provider snapshot separately.
   const terminalOutbox = await withTenant(tenantId, async (db) => db.query(
-    `SELECT id, status, last_error_code
+    `SELECT id, status, last_error_code, provider_name, provider_message_id,
+            provider_status, provider_response_code, provider_response_at, provider_status_source
        FROM public.communication_outbox
-      WHERE status IN ('simulated_sent', 'provider_accepted', 'sent', 'delivered', 'failed', 'blocked', 'cancelled')
+      WHERE status IN ('ready_for_provider', 'failed', 'blocked', 'cancelled')
         AND updated_at >= COALESCE($1::timestamptz, now() - INTERVAL '20 hours')
       ORDER BY updated_at, id`,
     [since],
@@ -835,37 +958,42 @@ async function reconcileRegistryQueueFromTenantOutbox(
   if (!terminalOutbox.rowCount) return 0;
 
   const rows = terminalOutbox.rows as Array<{
-    id: string;
-    status: 'simulated_sent' | 'provider_accepted' | 'sent' | 'delivered' | 'failed' | 'blocked' | 'cancelled';
-    last_error_code: string | null;
+    id: string; status: string; last_error_code: string | null;
+    provider_name: string | null; provider_message_id: string | null;
+    provider_status: 'submitted' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'unknown' | null;
+    provider_response_code: string | null; provider_response_at: Date | null;
+    provider_status_source: 'api_response' | 'webhook' | 'reconciliation' | null;
   }>;
   const desiredStatus = (status: string): 'completed' | 'failed' | 'blocked' | 'cancelled' =>
-    ['simulated_sent', 'provider_accepted', 'sent', 'delivered'].includes(status)
-      ? 'completed'
-      : status as 'failed' | 'blocked' | 'cancelled';
+    status === 'ready_for_provider' ? 'completed' : status as 'failed' | 'blocked' | 'cancelled';
 
   const queueRows = await queryRegistryWithRetry(
-    `SELECT communication_id, status
+    `SELECT communication_id, status, provider_name, provider_message_id, provider_status,
+            provider_response_code, provider_response_at, provider_status_source
        FROM public.platform_communication_dispatch_queue
-      WHERE tenant_id = $1
-        AND communication_id = ANY($2::uuid[])
-        AND status IN ('completed', 'failed', 'blocked', 'cancelled')`,
+      WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])`,
     [tenantId, rows.map((row) => row.id)],
   );
-  const queueStatusById = new Map(
-    (queueRows.rows as Array<{ communication_id: string; status: string }>)
-      .map((row) => [row.communication_id, row.status]),
-  );
-  const mismatches = rows
-    .map((row) => ({
-      communicationId: row.id,
-      desiredStatus: desiredStatus(row.status),
-      lastErrorCode: row.last_error_code,
-    }))
-    .filter((row) => {
-      const currentStatus = queueStatusById.get(row.communicationId);
-      return currentStatus !== undefined && currentStatus !== row.desiredStatus;
-    });
+  const queueById = new Map((queueRows.rows as Array<{
+    communication_id: string; status: string; provider_name: string | null;
+    provider_message_id: string | null; provider_status: string | null;
+    provider_response_code: string | null; provider_response_at: Date | null;
+    provider_status_source: string | null;
+  }>).map((row) => [row.communication_id, row]));
+  const mismatches = rows.map((row) => ({
+    ...row, desiredStatus: desiredStatus(row.status), current: queueById.get(row.id),
+  })).filter((row) => {
+    if (!row.current) return false;
+    const currentAt = row.current.provider_response_at ? new Date(row.current.provider_response_at).getTime() : null;
+    const desiredAt = row.provider_response_at ? new Date(row.provider_response_at).getTime() : null;
+    return row.current.status !== row.desiredStatus
+      || row.current.provider_name !== row.provider_name
+      || row.current.provider_message_id !== row.provider_message_id
+      || row.current.provider_status !== row.provider_status
+      || row.current.provider_response_code !== row.provider_response_code
+      || currentAt !== desiredAt
+      || row.current.provider_status_source !== row.provider_status_source;
+  });
   if (!mismatches.length) return 0;
 
   const updated = await queryRegistryWithRetry(
@@ -875,19 +1003,141 @@ async function reconcileRegistryQueueFromTenantOutbox(
               WHEN s.desired_status IN ('completed', 'cancelled') THEN NULL
               ELSE COALESCE(s.last_error_code, q.last_error_code)
             END,
+            completed_at = CASE WHEN s.desired_status = 'completed' THEN COALESCE(q.completed_at, now()) ELSE q.completed_at END,
+            locked_until = NULL, locked_by = NULL,
+            provider_name = COALESCE(s.provider_name, q.provider_name),
+            provider_message_id = COALESCE(s.provider_message_id, q.provider_message_id),
+            provider_status = CASE WHEN s.provider_status IS NOT NULL AND (
+              q.provider_status IS NULL OR (
+                q.provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE s.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE q.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE s.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE q.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (q.provider_response_at IS NULL OR q.provider_response_at <= s.provider_response_at)
+                  )
+                )
+              )
+            ) THEN s.provider_status ELSE q.provider_status END,
+            provider_response_code = CASE WHEN s.provider_status IS NOT NULL AND (
+              q.provider_status IS NULL OR (
+                q.provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE s.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE q.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE s.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE q.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (q.provider_response_at IS NULL OR q.provider_response_at <= s.provider_response_at)
+                  )
+                )
+              )
+            ) THEN s.provider_response_code ELSE q.provider_response_code END,
+            provider_response_at = CASE WHEN s.provider_status IS NOT NULL AND (
+              q.provider_status IS NULL OR (
+                q.provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE s.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE q.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE s.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE q.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (q.provider_response_at IS NULL OR q.provider_response_at <= s.provider_response_at)
+                  )
+                )
+              )
+            )
+              THEN GREATEST(COALESCE(q.provider_response_at, s.provider_response_at), s.provider_response_at)
+              ELSE q.provider_response_at END,
+            provider_status_source = CASE WHEN s.provider_status IS NOT NULL AND (
+              q.provider_status IS NULL OR (
+                q.provider_status NOT IN ('delivered', 'failed', 'rejected')
+                AND (
+                  CASE s.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  >
+                  CASE q.provider_status
+                    WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                    WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                    WHEN 'delivered' THEN 6 ELSE 0 END
+                  OR (
+                    CASE s.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    =
+                    CASE q.provider_status
+                      WHEN 'submitted' THEN 1 WHEN 'unknown' THEN 2 WHEN 'accepted' THEN 3
+                      WHEN 'sent' THEN 4 WHEN 'failed' THEN 5 WHEN 'rejected' THEN 5
+                      WHEN 'delivered' THEN 6 ELSE 0 END
+                    AND (q.provider_response_at IS NULL OR q.provider_response_at <= s.provider_response_at)
+                  )
+                )
+              )
+            ) THEN s.provider_status_source ELSE q.provider_status_source END,
             updated_at = now()
-       FROM unnest($2::uuid[], $3::text[], $4::text[])
-         AS s(communication_id, desired_status, last_error_code)
+       FROM unnest(
+         $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[],
+         $7::text[], $8::text[], $9::timestamptz[], $10::text[]
+       ) AS s(communication_id, desired_status, last_error_code, provider_name,
+              provider_message_id, provider_status, provider_response_code,
+              provider_response_at, provider_status_source)
       WHERE q.tenant_id = $1
         AND q.communication_id = s.communication_id
-        AND q.status IN ('completed', 'failed', 'blocked', 'cancelled')
-        AND q.status <> s.desired_status
+        AND q.status IN ('pending', 'processing', 'completed', 'failed', 'blocked', 'cancelled')
       RETURNING q.id`,
     [
-      tenantId,
-      mismatches.map((row) => row.communicationId),
-      mismatches.map((row) => row.desiredStatus),
-      mismatches.map((row) => row.lastErrorCode),
+      tenantId, mismatches.map((r) => r.id), mismatches.map((r) => r.desiredStatus),
+      mismatches.map((r) => r.last_error_code), mismatches.map((r) => r.provider_name),
+      mismatches.map((r) => r.provider_message_id), mismatches.map((r) => r.provider_status),
+      mismatches.map((r) => r.provider_response_code), mismatches.map((r) => r.provider_response_at),
+      mismatches.map((r) => r.provider_status_source),
     ],
   );
   return updated.rowCount ?? 0;
@@ -897,60 +1147,55 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
   const { withTenant, connectRegistryReadyWithRetry } = await import('./db');
   const summaries = await withTenant(tenantId, async (db) => {
     const result = await db.query(
-      `SELECT period_start, channel, created_count, unknown_count, simulated_count, provider_accepted_count,
-              delivered_count, failed_count, provider_failed_count, blocked_count, cancelled_count,
-              quota_units_consumed, provider_quota_units_reserved, provider_quota_units_consumed,
-              provider_units_reserved, provider_units_billed
+      `SELECT period_start, channel, created_count, unknown_count, ready_for_provider_count,
+              provider_accepted_count, delivered_count, failed_count, provider_failed_count,
+              blocked_count, cancelled_count, provider_quota_units_reserved,
+              provider_quota_units_consumed, provider_units_reserved, provider_units_billed
          FROM public.communication_monthly_summaries
         ORDER BY period_start, channel`,
     );
     return result.rows as Array<{
       period_start: Date; channel: 'sms' | 'whatsapp';
-      created_count: number; unknown_count: number; simulated_count: number; provider_accepted_count: number;
-      delivered_count: number; failed_count: number; provider_failed_count: number;
-      blocked_count: number; cancelled_count: number; quota_units_consumed: number;
+      created_count: number; unknown_count: number; ready_for_provider_count: number;
+      provider_accepted_count: number; delivered_count: number; failed_count: number;
+      provider_failed_count: number; blocked_count: number; cancelled_count: number;
       provider_quota_units_reserved: number; provider_quota_units_consumed: number;
       provider_units_reserved: number; provider_units_billed: number;
     }>;
   });
   if (!summaries.length) return 0;
-
   const registry = await connectRegistryReadyWithRetry();
   try {
     await registry.query('BEGIN');
     await registry.query(
       `INSERT INTO public.platform_communication_monthly_summaries
-         (tenant_id, period_start, channel, created_count, unknown_count, simulated_count,
+         (tenant_id, period_start, channel, created_count, unknown_count, ready_for_provider_count,
           provider_accepted_count, delivered_count, failed_count, provider_failed_count,
-          blocked_count, cancelled_count, quota_units_consumed,
-          provider_quota_units_reserved, provider_quota_units_consumed,
-          provider_units_reserved, provider_units_billed)
-       SELECT $1, s.period_start, s.channel, s.created_count, s.unknown_count, s.simulated_count,
+          blocked_count, cancelled_count, provider_quota_units_reserved,
+          provider_quota_units_consumed, provider_units_reserved, provider_units_billed)
+       SELECT $1, s.period_start, s.channel, s.created_count, s.unknown_count, s.ready_for_provider_count,
               s.provider_accepted_count, s.delivered_count, s.failed_count, s.provider_failed_count,
-              s.blocked_count, s.cancelled_count, s.quota_units_consumed,
-              s.provider_quota_units_reserved, s.provider_quota_units_consumed,
-              s.provider_units_reserved, s.provider_units_billed
+              s.blocked_count, s.cancelled_count, s.provider_quota_units_reserved,
+              s.provider_quota_units_consumed, s.provider_units_reserved, s.provider_units_billed
          FROM unnest(
            $2::date[], $3::text[], $4::integer[], $5::integer[], $6::integer[],
            $7::integer[], $8::integer[], $9::integer[], $10::integer[],
            $11::integer[], $12::integer[], $13::integer[], $14::integer[],
-           $15::integer[], $16::integer[], $17::integer[]
-         ) AS s(period_start, channel, created_count, unknown_count, simulated_count,
+           $15::integer[]
+         ) AS s(period_start, channel, created_count, unknown_count, ready_for_provider_count,
                 provider_accepted_count, delivered_count, failed_count, provider_failed_count,
-                blocked_count, cancelled_count, quota_units_consumed,
-                provider_quota_units_reserved, provider_quota_units_consumed,
-                provider_units_reserved, provider_units_billed)
+                blocked_count, cancelled_count, provider_quota_units_reserved,
+                provider_quota_units_consumed, provider_units_reserved, provider_units_billed)
        ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
          SET created_count = EXCLUDED.created_count,
              unknown_count = EXCLUDED.unknown_count,
-             simulated_count = EXCLUDED.simulated_count,
+             ready_for_provider_count = EXCLUDED.ready_for_provider_count,
              provider_accepted_count = EXCLUDED.provider_accepted_count,
              delivered_count = EXCLUDED.delivered_count,
              failed_count = EXCLUDED.failed_count,
              provider_failed_count = EXCLUDED.provider_failed_count,
              blocked_count = EXCLUDED.blocked_count,
              cancelled_count = EXCLUDED.cancelled_count,
-             quota_units_consumed = EXCLUDED.quota_units_consumed,
              provider_quota_units_reserved = EXCLUDED.provider_quota_units_reserved,
              provider_quota_units_consumed = EXCLUDED.provider_quota_units_consumed,
              provider_units_reserved = EXCLUDED.provider_units_reserved,
@@ -961,14 +1206,13 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
         summaries.map((summary) => summary.channel),
         summaries.map((summary) => summary.created_count),
         summaries.map((summary) => summary.unknown_count),
-        summaries.map((summary) => summary.simulated_count),
+        summaries.map((summary) => summary.ready_for_provider_count),
         summaries.map((summary) => summary.provider_accepted_count),
         summaries.map((summary) => summary.delivered_count),
         summaries.map((summary) => summary.failed_count),
         summaries.map((summary) => summary.provider_failed_count),
         summaries.map((summary) => summary.blocked_count),
         summaries.map((summary) => summary.cancelled_count),
-        summaries.map((summary) => summary.quota_units_consumed),
         summaries.map((summary) => summary.provider_quota_units_reserved),
         summaries.map((summary) => summary.provider_quota_units_consumed),
         summaries.map((summary) => summary.provider_units_reserved),
@@ -1190,7 +1434,7 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
 /**
  * Best-effort cancellation of central dispatch references whose tenant Outbox
  * rows were superseded in the same business transaction. The Worker also checks
- * the tenant row before simulation, so this is an optimization plus queue hygiene.
+ * the tenant row before provider readiness, so this is an optimization plus queue hygiene.
  */
 export async function cancelCommunicationDispatchJobsBestEffort(
   tenantId: string,
@@ -1201,7 +1445,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     const { queryRegistryWithRetry, withTenant } = await import('./db');
     const messages = await withTenant(tenantId, async (db) => {
       const result = await db.query(
-        `SELECT id, channel, delivery_mode, quota_units,
+        `SELECT id, channel, quota_units,
                 provider_quota_units_reserved_total, provider_units_reserved_total, updated_at,
                 date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start
            FROM public.communication_outbox
@@ -1209,7 +1453,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
         [communicationIds],
       );
       return result.rows as Array<{
-        id: string; channel: 'sms' | 'whatsapp'; delivery_mode: 'preview' | 'simulation' | 'provider';
+        id: string; channel: 'sms' | 'whatsapp';
         quota_units: number; provider_quota_units_reserved_total: number;
         provider_units_reserved_total: number; updated_at: Date; period_start: Date;
       }>;
@@ -1220,7 +1464,8 @@ export async function cancelCommunicationDispatchJobsBestEffort(
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1
             AND communication_id = ANY($2::uuid[])
-            AND status IN ('pending', 'processing')
+            AND provider_status IS NULL
+            AND status IN ('pending', 'processing', 'completed', 'failed', 'blocked')
           FOR UPDATE
        )
        UPDATE public.platform_communication_dispatch_queue q
@@ -1231,9 +1476,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
         RETURNING q.id, p.communication_id, p.channel, p.status AS previous_status, p.created_at`,
       [tenantId, communicationIds],
     );
-    const queueCancelledIds = new Set(
-      (cancelled.rows as Array<{ communication_id: string }>).map((job) => job.communication_id),
-    );
+
     // Count Outbox creation/cancellation even when the immediate Relay had not
     // yet created a central queue row. Relay uses the same idempotency key.
     for (const message of messages) {
@@ -1245,26 +1488,14 @@ export async function cancelCommunicationDispatchJobsBestEffort(
         channel: message.channel,
         eventType: 'created',
       });
-      if (!queueCancelledIds.has(message.id)) {
-        await recordPlatformCommunicationSummaryEvent({
-          tenantId,
-          eventKey: 'communication:' + message.id + ':cancelled',
-          periodStart,
-          channel: message.channel,
-          eventType: 'cancelled',
-        });
-      }
-      if (message.delivery_mode === 'simulation') {
-        await recordPlatformCommunicationSummaryEvent({
-          tenantId,
-          eventKey: 'communication:' + message.id + ':simulation-quota-released',
-          periodStart,
-          channel: message.channel,
-          eventType: 'simulation_quota_released',
-          units: Number(message.quota_units),
-        });
-      }
-      if (message.delivery_mode === 'provider' && Number(message.provider_quota_units_reserved_total) > 0) {
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId,
+        eventKey: 'communication:' + message.id + ':cancelled',
+        periodStart,
+        channel: message.channel,
+        eventType: 'cancelled',
+      });
+      if (Number(message.provider_quota_units_reserved_total) > 0) {
         await recordPlatformCommunicationSummaryEvent({
           tenantId,
           eventKey: 'communication:' + message.id + ':provider-quota-released:' + new Date(message.updated_at).getTime(),
@@ -1274,7 +1505,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
           units: Number(message.provider_quota_units_reserved_total),
         });
       }
-      if (message.delivery_mode === 'provider' && Number(message.provider_units_reserved_total) > 0) {
+      if (Number(message.provider_units_reserved_total) > 0) {
         await recordPlatformCommunicationSummaryEvent({
           tenantId,
           eventKey: 'communication:' + message.id + ':supplier-units-released:' + new Date(message.updated_at).getTime(),
@@ -1287,7 +1518,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     }
     for (const job of cancelled.rows as Array<{
       id: string; communication_id: string; channel: 'sms' | 'whatsapp';
-      previous_status: 'pending' | 'processing'; created_at: Date;
+      previous_status: 'pending' | 'processing' | 'completed' | 'failed' | 'blocked'; created_at: Date;
     }>) {
       const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
       await recordPlatformCommunicationSummaryEvent({
@@ -1295,7 +1526,10 @@ export async function cancelCommunicationDispatchJobsBestEffort(
         eventKey: 'dispatch:' + job.id + ':superseded',
         periodStart,
         channel: job.channel,
-        eventType: job.previous_status === 'pending' ? 'queue_cancelled_pending' : 'queue_cancelled',
+        eventType: job.previous_status === 'pending' ? 'queue_cancelled_pending'
+          : job.previous_status === 'completed' ? 'queue_cancelled_completed'
+            : job.previous_status === 'failed' ? 'queue_cancelled_failed'
+              : job.previous_status === 'blocked' ? 'queue_cancelled_blocked' : 'queue_cancelled',
       });
     }
   } catch (error) {
@@ -1314,7 +1548,7 @@ export async function dispatchCommunicationOutboxAfterCommit(tenantId: string): 
     const relayed = await relayTenantCommunicationOutbox(tenantId, 25);
     if (relayed > 0) {
       void runCommunicationWorker().catch((error) => {
-        console.warn('Immediate communication simulation worker nudge failed; scheduled worker will recover.', error instanceof Error ? error.message : 'unknown error');
+        console.warn('Immediate communication worker nudge failed; scheduled worker will recover.', error instanceof Error ? error.message : 'unknown error');
       });
     }
     if (relayed >= 25) {
@@ -1360,144 +1594,145 @@ async function blockPendingCommunicationMessage(
   db: pg.PoolClient,
   communicationId: string,
   errorCode: string,
-): Promise<{ simulationUnits: number; providerQuotaUnits: number; providerUnits: number }> {
+): Promise<{ providerQuotaUnits: number; providerUnits: number }> {
   const blocked = await db.query(
     `WITH pending AS (
-       SELECT id, channel, created_at, simulation_units_consumed,
-              provider_quota_units_reserved, provider_units_reserved
+       SELECT id, channel, created_at, provider_quota_units_reserved, provider_units_reserved
          FROM public.communication_outbox
         WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing')
         FOR UPDATE
      ), updated AS (
        UPDATE public.communication_outbox o
           SET status = 'blocked', last_error_code = $2,
-              simulation_units_consumed = 0,
-              provider_quota_units_reserved = 0,
-              provider_units_reserved = 0,
+              provider_quota_units_reserved = 0, provider_units_reserved = 0,
               updated_at = now()
          FROM pending p
         WHERE o.id = p.id
         RETURNING p.channel, p.created_at,
-                  p.simulation_units_consumed AS released_simulation_units,
                   p.provider_quota_units_reserved AS released_provider_quota_units,
                   p.provider_units_reserved AS released_provider_units
      )
-     SELECT channel, created_at, released_simulation_units,
-            released_provider_quota_units, released_provider_units
+     SELECT channel, created_at, released_provider_quota_units, released_provider_units
        FROM updated`,
     [communicationId, errorCode],
   );
   const row = blocked.rows[0] as {
     channel: 'sms' | 'whatsapp'; created_at: Date;
-    released_simulation_units: number; released_provider_quota_units: number;
-    released_provider_units: number;
+    released_provider_quota_units: number; released_provider_units: number;
   } | undefined;
-  if (!row) return { simulationUnits: 0, providerQuotaUnits: 0, providerUnits: 0 };
-  const simulationUnits = Math.max(0, Number(row.released_simulation_units ?? 0));
+  if (!row) return { providerQuotaUnits: 0, providerUnits: 0 };
   const providerQuotaUnits = Math.max(0, Number(row.released_provider_quota_units ?? 0));
   const providerUnits = Math.max(0, Number(row.released_provider_units ?? 0));
-  if (simulationUnits > 0 || providerQuotaUnits > 0 || providerUnits > 0) {
+  if (providerQuotaUnits > 0 || providerUnits > 0) {
     await db.query(
       `UPDATE public.communication_quota_counters
-          SET simulation_units_used = GREATEST(0, simulation_units_used - $3),
-              provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $4),
-              provider_units_reserved = GREATEST(0, provider_units_reserved - $5),
+          SET provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $3),
+              provider_units_reserved = GREATEST(0, provider_units_reserved - $4),
               updated_at = now()
         WHERE tenant_id = app.current_tenant_id()
           AND channel = $1
           AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
-      [row.channel, row.created_at, simulationUnits, providerQuotaUnits, providerUnits],
+      [row.channel, row.created_at, providerQuotaUnits, providerUnits],
     );
   }
-  return { simulationUnits, providerQuotaUnits, providerUnits };
+  return { providerQuotaUnits, providerUnits };
 }
 
 async function markTenantCommunicationFailedBestEffort(
   tenantId: string,
   communicationId: string,
   errorCode: string,
-): Promise<{ simulationUnits: number; providerQuotaUnits: number; providerUnits: number }> {
+): Promise<{ providerQuotaUnits: number; providerUnits: number }> {
   const { withTenant } = await import('./db');
   try {
     return await withTenant(tenantId, async (db) => {
       const result = await db.query(
         `WITH pending AS (
-           SELECT id, channel, created_at, simulation_units_consumed,
-                  provider_quota_units_reserved, provider_units_reserved
+           SELECT id, channel, created_at, provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox
-            WHERE id = $1
-              AND status IN ('pending_dispatch', 'queued', 'processing')
+            WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing')
             FOR UPDATE
          ), failed AS (
            UPDATE public.communication_outbox o
               SET status = 'failed', failed_at = COALESCE(o.failed_at, now()),
-                  last_error_code = $2, simulation_units_consumed = 0,
+                  last_error_code = $2,
                   provider_quota_units_reserved = 0, provider_units_reserved = 0,
                   updated_at = now()
              FROM pending p
             WHERE o.id = p.id
             RETURNING p.channel, p.created_at,
-                      p.simulation_units_consumed AS released_simulation_units,
                       p.provider_quota_units_reserved AS released_provider_quota_units,
                       p.provider_units_reserved AS released_provider_units
          ), quota_updated AS (
            UPDATE public.communication_quota_counters c
-              SET simulation_units_used = GREATEST(0, c.simulation_units_used - failed.released_simulation_units),
-                  provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - failed.released_provider_quota_units),
+              SET provider_quota_units_reserved = GREATEST(0, c.provider_quota_units_reserved - failed.released_provider_quota_units),
                   provider_units_reserved = GREATEST(0, c.provider_units_reserved - failed.released_provider_units),
                   updated_at = now()
              FROM failed
             WHERE c.tenant_id = app.current_tenant_id()
               AND c.channel = failed.channel
               AND c.period_start = date_trunc('month', failed.created_at AT TIME ZONE 'UTC')::date
-              AND (failed.released_simulation_units > 0
-                OR failed.released_provider_quota_units > 0
-                OR failed.released_provider_units > 0)
+              AND (failed.released_provider_quota_units > 0 OR failed.released_provider_units > 0)
             RETURNING c.channel
          )
-         SELECT COALESCE(sum(released_simulation_units), 0)::int AS simulation_units,
-                COALESCE(sum(released_provider_quota_units), 0)::int AS provider_quota_units,
+         SELECT COALESCE(sum(released_provider_quota_units), 0)::int AS provider_quota_units,
                 COALESCE(sum(released_provider_units), 0)::int AS provider_units
            FROM failed`,
         [communicationId, errorCode.slice(0, 128)],
       );
       return {
-        simulationUnits: Number(result.rows[0]?.simulation_units ?? 0),
         providerQuotaUnits: Number(result.rows[0]?.provider_quota_units ?? 0),
         providerUnits: Number(result.rows[0]?.provider_units ?? 0),
       };
     });
   } catch (error) {
-    // Keep the central failure visible; a later reconciliation can repair the
-    // tenant row if its database was unavailable during the terminal failure.
     console.error('Could not persist terminal communication failure in tenant Outbox.', {
       tenantId, communicationId,
       error: error instanceof Error ? error.message : 'unknown error',
     });
-    return { simulationUnits: 0, providerQuotaUnits: 0, providerUnits: 0 };
+    return { providerQuotaUnits: 0, providerUnits: 0 };
   }
 }
 
-async function simulateCommunicationDispatch(
+/**
+ * attempt_count is persisted when a lease is claimed. A third claim can occur
+ * only after the initial attempt and its one retry were both interrupted.
+ * In that case, finalize an active Outbox as failed instead of processing it
+ * for a third time. Already-finalized Outbox states are handled first below.
+ */
+export function shouldFinalizeCommunicationDispatchAttempt(
+  attemptCount: number,
+  outboxStatus: string,
+): boolean {
+  return attemptCount > 2 &&
+    ['pending_dispatch', 'queued', 'processing'].includes(outboxStatus);
+}
+
+async function prepareCommunicationDispatch(
   job: CommunicationDispatchJob,
-): Promise<'completed' | 'blocked' | 'failed' | 'unknown' | 'missing' | 'cancelled'> {
+): Promise<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled'> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
-  return withTenant<'completed' | 'blocked' | 'failed' | 'unknown' | 'missing' | 'cancelled'>(job.tenant_id, async (db) => {
+  return withTenant<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled'>(job.tenant_id, async (db) => {
     const message = (await db.query(
-      `SELECT id, status, delivery_mode, channel, event_type
+      `SELECT id, status, channel, event_type
          FROM public.communication_outbox
         WHERE id = $1
         FOR UPDATE`,
       [job.communication_id],
     )).rows[0] as {
-      id: string; status: string; delivery_mode: string; channel: string; event_type: string;
+      id: string; status: string; channel: string; event_type: string;
     } | undefined;
     if (!message) return 'missing';
-    if (message.status === 'simulated_sent') return 'completed';
+    if (message.status === 'ready_for_provider') return 'completed';
     if (message.status === 'cancelled') return 'cancelled';
-    if (message.status === 'unknown') return 'unknown';
     if (message.status === 'failed' || message.status === 'expired') return 'failed';
     if (message.status === 'blocked') return 'blocked';
+    if (shouldFinalizeCommunicationDispatchAttempt(job.attempt_count, message.status)) {
+      throw Object.assign(
+        new Error('communication_worker_attempts_exhausted'),
+        { code: 'communication_worker_attempts_exhausted' },
+      );
+    }
     if (message.status !== 'processing') {
       await db.query(
         `UPDATE public.communication_outbox
@@ -1518,16 +1753,14 @@ async function simulateCommunicationDispatch(
     );
     if (entitlement.rows[0]?.entitled !== true || entitlement.rows[0]?.subscription_accessible !== true) {
       const released = await blockPendingCommunicationMessage(db, job.communication_id, 'channel_not_entitled');
-      job.released_simulation_units = released.simulationUnits;
       job.released_provider_quota_units = released.providerQuotaUnits;
       job.released_provider_units = released.providerUnits;
       return 'blocked';
     }
 
-    if (!['pending_dispatch', 'queued', 'processing'].includes(message.status) || message.delivery_mode !== 'simulation' ||
+    if (!['pending_dispatch', 'queued', 'processing'].includes(message.status) ||
         message.channel !== job.channel || message.event_type !== job.event_type) {
       const released = await blockPendingCommunicationMessage(db, job.communication_id, 'unsupported_dispatch_state');
-      job.released_simulation_units = released.simulationUnits;
       job.released_provider_quota_units = released.providerQuotaUnits;
       job.released_provider_units = released.providerUnits;
       return 'blocked';
@@ -1545,17 +1778,16 @@ async function simulateCommunicationDispatch(
     const selected = preference.rows[0];
     if (!selected || selected.enabled !== true || selected.channel !== message.channel) {
       const released = await blockPendingCommunicationMessage(db, job.communication_id, 'seller_channel_preference_changed');
-      job.released_simulation_units = released.simulationUnits;
       job.released_provider_quota_units = released.providerQuotaUnits;
       job.released_provider_units = released.providerUnits;
       return 'blocked';
     }
 
-    // Simulation is the only adapter enabled in this phase. No phone/body is
-    // decrypted and no provider or network request is made by this worker.
+    // No provider is connected in this phase. Validate the internal dispatch
+    // conditions and park the Outbox row for a real provider; never fake a send.
     await db.query(
       `UPDATE public.communication_outbox
-          SET status = 'simulated_sent', simulated_at = now(), updated_at = now(),
+          SET status = 'ready_for_provider', updated_at = now(),
               last_error_code = NULL
         WHERE id = $1 AND status = 'processing'`,
       [job.communication_id],
@@ -1564,9 +1796,124 @@ async function simulateCommunicationDispatch(
   });
 }
 
+async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
+  const { queryRegistryWithRetry, withTenant } = await import('./db');
+  const due = await queryRegistryWithRetry(
+    `SELECT id, tenant_id, communication_id, channel, created_at, updated_at, attempt_count
+       FROM public.platform_communication_dispatch_queue
+      WHERE status = 'completed' AND provider_status IS NULL
+        AND updated_at <= now() - interval '24 hours'
+      ORDER BY updated_at, id LIMIT $1`,
+    [Math.max(1, Math.min(500, limit))],
+  );
+  let expiredCount = 0;
+  for (const candidate of due.rows as Array<{
+    id: string; tenant_id: string; communication_id: string;
+    channel: 'sms' | 'whatsapp'; created_at: Date; updated_at: Date; attempt_count: number;
+  }>) {
+    let released: { providerQuotaUnits: number; providerUnits: number } | null = null;
+    try {
+      released = await withTenant(candidate.tenant_id, async (db) => {
+        const selected = await db.query(
+          `SELECT status, last_error_code, channel, created_at, provider_status,
+                  provider_quota_units_reserved, provider_units_reserved
+             FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
+          [candidate.communication_id],
+        );
+        const row = selected.rows[0] as {
+          status: string; last_error_code: string | null; channel: 'sms' | 'whatsapp';
+          created_at: Date; provider_status: string | null;
+          provider_quota_units_reserved: number; provider_units_reserved: number;
+        } | undefined;
+        if (!row) return null;
+        if (row.status === 'expired' && row.last_error_code === 'provider_ready_expired') {
+          return { providerQuotaUnits: 0, providerUnits: 0 };
+        }
+        if (row.status !== 'ready_for_provider' || row.provider_status !== null) return null;
+        const marked = await db.query(
+          `UPDATE public.communication_outbox
+              SET status = 'expired', last_error_code = 'provider_ready_expired',
+                  provider_quota_units_reserved = 0, provider_units_reserved = 0, updated_at = now()
+            WHERE id = $1 AND status = 'ready_for_provider' AND provider_status IS NULL
+              AND updated_at <= now() - interval '24 hours'
+            RETURNING id`,
+          [candidate.communication_id],
+        );
+        if (!marked.rowCount) return null;
+        const providerQuotaUnits = Math.max(0, Number(row.provider_quota_units_reserved ?? 0));
+        const providerUnits = Math.max(0, Number(row.provider_units_reserved ?? 0));
+        if (providerQuotaUnits > 0 || providerUnits > 0) {
+          await db.query(
+            `UPDATE public.communication_quota_counters
+                SET provider_quota_units_reserved = GREATEST(0, provider_quota_units_reserved - $3),
+                    provider_units_reserved = GREATEST(0, provider_units_reserved - $4),
+                    updated_at = now()
+              WHERE tenant_id = app.current_tenant_id()
+                AND channel = $1
+                AND period_start = date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date`,
+            [row.channel, row.created_at, providerQuotaUnits, providerUnits],
+          );
+        }
+        return { providerQuotaUnits, providerUnits };
+      });
+    } catch (error) {
+      console.warn('Provider-ready message expiry deferred because its tenant Outbox could not be updated.', {
+        communicationId: candidate.communication_id,
+        error: error instanceof Error ? error.message : 'unknown error',
+      });
+      continue;
+    }
+    if (!released) continue;
+    const cancelled = await queryRegistryWithRetry(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET status = 'cancelled', last_error_code = 'provider_ready_expired',
+              locked_until = NULL, locked_by = NULL, updated_at = now()
+        WHERE id = $1 AND status = 'completed' AND provider_status IS NULL
+        RETURNING id`,
+      [candidate.id],
+    );
+    if (!cancelled.rowCount) continue;
+    expiredCount++;
+    const periodStart = new Date(candidate.created_at).toISOString().slice(0, 7) + '-01';
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: candidate.tenant_id,
+      eventKey: 'provider-ready-expired:' + candidate.id,
+      periodStart,
+      channel: candidate.channel,
+      eventType: 'queue_cancelled_completed',
+      units: 1,
+      attemptCount: candidate.attempt_count,
+      errorCode: 'provider_ready_expired',
+    }).catch(() => false);
+    if (released.providerQuotaUnits > 0) {
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId: candidate.tenant_id,
+        eventKey: 'provider-ready-expired-quota:' + candidate.id,
+        periodStart,
+        channel: candidate.channel,
+        eventType: 'quota_released',
+        units: released.providerQuotaUnits,
+        errorCode: 'provider_ready_expired',
+      }).catch(() => false);
+    }
+    if (released.providerUnits > 0) {
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId: candidate.tenant_id,
+        eventKey: 'provider-ready-expired-provider-units:' + candidate.id,
+        periodStart,
+        channel: candidate.channel,
+        eventType: 'provider_released',
+        units: released.providerUnits,
+        errorCode: 'provider_ready_expired',
+      }).catch(() => false);
+    }
+  }
+  return expiredCount;
+}
+
 export type CommunicationWorkerResult = {
   claimed: number;
-  simulated: number;
+  readyForProvider: number;
   blocked: number;
   retried: number;
   failed: number;
@@ -1589,7 +1936,7 @@ export function runCommunicationWorker(): Promise<CommunicationWorkerResult> {
 
 async function performCommunicationWorker(): Promise<CommunicationWorkerResult> {
   if (communicationWorkerRunInFlight) {
-    return { claimed: 0, simulated: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
+    return { claimed: 0, readyForProvider: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
   }
   communicationWorkerRunInFlight = true;
   try {
@@ -1599,8 +1946,11 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
             to_regclass('public.platform_communication_relay_state') AS dispatch_state`,
   );
   if (!schema.rows[0]?.queue_table || !schema.rows[0]?.dispatch_state) {
-    return { claimed: 0, simulated: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
+    return { claimed: 0, readyForProvider: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
   }
+
+  const expiredReadyMessages = await expireStaleProviderReadyMessages();
+  if (expiredReadyMessages > 0) console.info('Expired ' + expiredReadyMessages + ' provider-ready communication(s) older than 24 hours and released their reservations.');
 
   const jobs = await claimCommunicationDispatchJobs(
     COMMUNICATION_WORKER_BATCH_SIZE,
@@ -1608,7 +1958,7 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
     COMMUNICATION_WORKER_LEASE_SECONDS,
   );
   const result: CommunicationWorkerResult = {
-    claimed: jobs.length, simulated: 0, blocked: 0, retried: 0, failed: 0, skipped: false,
+    claimed: jobs.length, readyForProvider: 0, blocked: 0, retried: 0, failed: 0, skipped: false,
   };
 
   await Promise.all(jobs.map(async (job) => {
@@ -1616,14 +1966,13 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
       if (job.previous_status === 'pending') {
         await recordCommunicationJobSummaryBestEffort(job, 'queue_processing', 'processing');
       }
-      const outcome = await simulateCommunicationDispatch(job);
+      const outcome = await prepareCommunicationDispatch(job);
       if (outcome === 'completed') {
         const completed = await completeCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
         if (completed) {
-          result.simulated++;
+          result.readyForProvider++;
           await recordCommunicationJobSummaryBestEffort(job, 'queue_completed', 'completed');
         }
-        await recordCommunicationJobSummaryBestEffort(job, 'simulated', 'simulated');
       } else if (outcome === 'cancelled') {
         // Keep central queue diagnostics aligned when a concurrent appointment
         // update/cancel superseded this claimed Tenant Outbox row.
@@ -1632,14 +1981,9 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
       } else if (outcome === 'blocked') {
         await blockCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'communication_blocked');
         await recordCommunicationJobSummaryBestEffort(job, 'queue_blocked', 'blocked');
-        if (Number(job.released_simulation_units) > 0) {
-          await recordCommunicationJobSummaryBestEffort(
-            job, 'simulation_quota_released', 'simulation-quota-released', Number(job.released_simulation_units),
-          );
-        }
         if (Number(job.released_provider_quota_units) > 0) {
           await recordCommunicationJobSummaryBestEffort(
-            job, 'quota_released', 'provider-quota-released', Number(job.released_provider_quota_units),
+            job, 'quota_released', 'btime-quota-released', Number(job.released_provider_quota_units),
           );
         }
         if (Number(job.released_provider_units) > 0) {
@@ -1648,14 +1992,6 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
           );
         }
         result.blocked++;
-      } else if (outcome === 'unknown') {
-        // Provider outcome is ambiguous. Stop this dispatch job without
-        // changing the Tenant Outbox to failed or releasing its reservation.
-        await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'provider_outcome_unknown');
-        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, {
-          attemptCount: job.attempt_count, errorCode: 'provider_outcome_unknown',
-        });
-        result.failed++;
       } else if (outcome === 'failed') {
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'tenant_outbox_message_already_failed');
         await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
@@ -1688,11 +2024,8 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
         const errorCode = String((error as { code?: string })?.code ?? 'communication_worker_error').slice(0, 128);
         const released = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
-        if (released.simulationUnits > 0) {
-          await recordCommunicationJobSummaryBestEffort(job, 'simulation_quota_released', 'simulation-quota-released', released.simulationUnits);
-        }
         if (released.providerQuotaUnits > 0) {
-          await recordCommunicationJobSummaryBestEffort(job, 'quota_released', 'provider-quota-released', released.providerQuotaUnits);
+          await recordCommunicationJobSummaryBestEffort(job, 'quota_released', 'btime-quota-released', released.providerQuotaUnits);
         }
         if (released.providerUnits > 0) {
           await recordCommunicationJobSummaryBestEffort(job, 'provider_released', 'supplier-units-released', released.providerUnits);
@@ -1706,8 +2039,8 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
 
   if (jobs.length) {
     console.info(
-      'Communication simulation worker claimed ' + result.claimed +
-      ', simulated ' + result.simulated + ', blocked ' + result.blocked +
+      'Communication preparation worker claimed ' + result.claimed +
+      ', ready for provider ' + result.readyForProvider + ', blocked ' + result.blocked +
       ', retried ' + result.retried + ', failed ' + result.failed + '.',
     );
   }

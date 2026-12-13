@@ -572,7 +572,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           try {
             await tenant.connect();
             const used = await tenant.query(
-              `SELECT COALESCE(SUM(simulation_units_used + provider_quota_units_reserved + provider_quota_units_used), 0)::int AS units
+              `SELECT COALESCE(SUM(provider_quota_units_reserved + provider_quota_units_used), 0)::int AS units
                  FROM public.communication_quota_counters
                 WHERE tenant_id = $1 AND channel = $2 AND period_start = $3`,
               [id, input.channel, periodStart],
@@ -665,11 +665,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
       const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
       const result = await registry.query(
-        `SELECT channel, created_count, unknown_count, simulated_count, provider_accepted_count,
+        `SELECT channel, created_count, unknown_count, ready_for_provider_count, provider_accepted_count,
                 delivered_count, failed_count, provider_failed_count, blocked_count, cancelled_count,
-                retry_attempt_count, quota_units_consumed, provider_units_reserved, provider_units_billed,
+                retry_attempt_count, provider_units_reserved, provider_units_billed,
                 provider_quota_units_reserved, provider_quota_units_consumed, queue_pending_count, queue_processing_count,
-                queue_failed_count, queue_completed_count, max_failed_attempts,
+                queue_failed_count, queue_completed_count, queue_blocked_count, queue_cancelled_count, max_failed_attempts,
                 failed_error_codes
            FROM public.platform_communication_monthly_summaries
           WHERE tenant_id = $1 AND period_start = $2
@@ -682,14 +682,13 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         unknown_count: Number(row.unknown_count ?? 0),
         failed_count: Number(row.failed_count ?? 0),
         cancelled_count: Number(row.cancelled_count ?? 0),
-        simulated_count: Number(row.simulated_count ?? 0),
+        ready_for_provider_count: Number(row.ready_for_provider_count ?? 0),
         provider_accepted_count: Number(row.provider_accepted_count ?? 0),
         provider_delivered_count: Number(row.delivered_count ?? 0),
         retry_attempt_count: Number(row.retry_attempt_count ?? 0),
         pending_count: Number(row.queue_pending_count ?? 0) + Number(row.queue_processing_count ?? 0),
         blocked_count: Number(row.blocked_count ?? 0),
         provider_billed_units: Number(row.provider_units_billed ?? 0),
-        simulation_units_used: Number(row.quota_units_consumed ?? 0),
         provider_units_reserved: Number(row.provider_units_reserved ?? 0),
         provider_quota_units_reserved: Number(row.provider_quota_units_reserved ?? 0),
         provider_quota_units_consumed: Number(row.provider_quota_units_consumed ?? 0),
@@ -698,6 +697,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         queue_processing_count: Number(row.queue_processing_count ?? 0),
         queue_failed_count: Number(row.queue_failed_count ?? 0),
         queue_completed_count: Number(row.queue_completed_count ?? 0),
+        queue_blocked_count: Number(row.queue_blocked_count ?? 0),
+        queue_cancelled_count: Number(row.queue_cancelled_count ?? 0),
         max_failed_attempts: Number(row.max_failed_attempts ?? 0),
         failed_error_codes: row.failed_error_codes ?? [],
         provider_failed_count: Number(row.provider_failed_count ?? 0),
@@ -706,16 +707,16 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         period_start: periodStart.toISOString(),
         period_end: periodEnd.toISOString(),
         timezone: 'UTC',
-        mode: 'simulation',
+        mode: 'provider_pending',
         provider_delivery_available: false,
-        simulated_count: channels.reduce((sum, row) => sum + row.simulated_count, 0),
-        simulated_units_used: channels.reduce((sum, row) => sum + row.simulation_units_used, 0),
         pending_count: channels.reduce((sum, row) => sum + row.pending_count, 0),
         blocked_count: channels.reduce((sum, row) => sum + row.blocked_count, 0),
         queue_pending_count: channels.reduce((sum, row) => sum + row.queue_pending_count, 0),
         queue_processing_count: channels.reduce((sum, row) => sum + row.queue_processing_count, 0),
         queue_failed_count: channels.reduce((sum, row) => sum + row.queue_failed_count, 0),
         queue_completed_count: channels.reduce((sum, row) => sum + row.queue_completed_count, 0),
+        queue_blocked_count: channels.reduce((sum, row) => sum + row.queue_blocked_count, 0),
+        queue_cancelled_count: channels.reduce((sum, row) => sum + row.queue_cancelled_count, 0),
         provider_accepted_count: channels.reduce((sum, row) => sum + row.provider_accepted_count, 0),
         provider_delivered_count: channels.reduce((sum, row) => sum + row.provider_delivered_count, 0),
         provider_billed_units: channels.reduce((sum, row) => sum + row.provider_units_billed, 0),
@@ -729,7 +730,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         return {
           available: false,
           reason: 'central_summary_schema_not_migrated',
-          mode: 'simulation',
+          mode: 'provider_pending',
           provider_delivery_available: false,
         };
       }
@@ -747,11 +748,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     });
     let requeuedCount = 0;
     const channelCounts: Record<string, number> = {};
-    const requeuedSummaryEvents: Array<{ queueId: string; channel: 'sms' | 'whatsapp'; periodStart: string; updatedAt: Date }> = [];
+    const requeuedSummaryEvents: Array<{ queueId: string; communicationId: string; quotaUnits: number; channel: 'sms' | 'whatsapp'; periodStart: string; updatedAt: Date }> = [];
     try {
       await registry.query('BEGIN');
       const candidates = await registry.query(
-        `SELECT id, communication_id, channel, created_at
+`SELECT id, communication_id, channel, quota_units, created_at
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND status = 'failed'
             AND last_error_code = ANY($2::text[])
@@ -762,8 +763,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         [id, RETRYABLE_COMMUNICATION_QUEUE_ERRORS],
       );
 
-      const { reopenFailedSimulationCommunication } = await import('../communicationOutbox');
-      for (const job of candidates.rows as Array<{ id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date }>) {
+      const { reopenFailedCommunication } = await import('../communicationOutbox');
+      for (const job of candidates.rows as Array<{ id: string; communication_id: string; channel: 'sms' | 'whatsapp'; quota_units: number; created_at: Date }>) {
         const allowance = await registry.query(
           `SELECT
              COALESCE(CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END, 0)
@@ -787,7 +788,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         const allowanceRow = allowance.rows[0];
         if (!allowanceRow || allowanceRow.entitled !== true || allowanceRow.subscription_accessible !== true) continue;
         const monthlyQuota = Math.max(0, Number(allowanceRow.effective_limit ?? 0));
-        const reopened = await reopenFailedSimulationCommunication(id, job.communication_id, monthlyQuota);
+        const reopened = await reopenFailedCommunication(id, job.communication_id, monthlyQuota);
         if (!reopened) continue;
 
         const queued = await registry.query(
@@ -803,6 +804,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         channelCounts[job.channel] = (channelCounts[job.channel] ?? 0) + 1;
         requeuedSummaryEvents.push({
           queueId: job.id,
+          communicationId: job.communication_id,
+          quotaUnits: Number(job.quota_units),
           channel: job.channel,
           periodStart: new Date(job.created_at).toISOString().slice(0, 7) + '-01',
           updatedAt: queued.rows[0].updated_at as Date,
@@ -827,6 +830,16 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             eventType: 'queue_requeued',
           }).catch((error) => {
             console.warn('Admin communication retry summary update failed.', error instanceof Error ? error.message : 'unknown error');
+          });
+          await recordPlatformCommunicationSummaryEvent({
+            tenantId: id,
+            eventKey: 'communication:' + event.communicationId + ':quota-reserved:manual-retry:' + event.updatedAt.getTime(),
+            periodStart: event.periodStart,
+            channel: event.channel,
+            eventType: 'quota_reserved',
+            units: event.quotaUnits,
+          }).catch((error) => {
+            console.warn('Admin BTime quota reservation summary update failed.', error instanceof Error ? error.message : 'unknown error');
           });
         }
         await dispatchCommunicationOutboxAfterCommit(id);

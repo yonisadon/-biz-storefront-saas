@@ -240,9 +240,9 @@ async function main() {
               AND ((table_name = 'leads' AND column_name IN ('idempotency_key', 'retention_closed_at', 'retention_opened_at'))
                 OR (table_name = 'appointments' AND column_name IN ('lead_id', 'start_at', 'end_at', 'status', 'source', 'status_changed_at', 'customer_language'))
                 OR (table_name = 'waitlist_entries' AND column_name IN ('preferred_time', 'appointment_id', 'lead_id', 'customer_language'))
-                OR (table_name = 'communication_outbox' AND column_name IN ('channel', 'idempotency_key', 'delivery_mode', 'quota_units', 'simulation_units_consumed', 'provider_billed_units', 'dispatch_enqueued_at'))
+                OR (table_name = 'communication_outbox' AND column_name IN ('channel', 'idempotency_key', 'quota_units', 'provider_billed_units', 'dispatch_enqueued_at'))
                 OR (table_name = 'customer_communication_preferences' AND column_name IN ('event_type', 'channel', 'enabled'))
-                OR (table_name = 'communication_quota_counters' AND column_name IN ('channel', 'period_start', 'simulation_units_used', 'provider_units_reserved', 'provider_units_billed'))
+                OR (table_name = 'communication_quota_counters' AND column_name IN ('channel', 'period_start', 'provider_quota_units_reserved', 'provider_quota_units_used', 'provider_units_reserved', 'provider_units_billed'))
                 OR (table_name = 'appointment_blocks' AND column_name IN ('start_at', 'end_at')))`,
         );
         const present = new Set(requiredColumns.rows.map((row) => `${row.table_name}.${row.column_name}`));
@@ -252,19 +252,30 @@ async function main() {
           'appointments.status', 'appointments.source', 'appointments.status_changed_at', 'appointments.customer_language',
           'waitlist_entries.preferred_time', 'waitlist_entries.appointment_id', 'waitlist_entries.lead_id', 'waitlist_entries.customer_language',
           'communication_outbox.channel', 'communication_outbox.idempotency_key',
-          'communication_outbox.delivery_mode', 'communication_outbox.quota_units',
-          'communication_outbox.simulation_units_consumed', 'communication_outbox.provider_billed_units',
+          'communication_outbox.quota_units', 'communication_outbox.provider_billed_units',
           'communication_outbox.dispatch_enqueued_at',
           'customer_communication_preferences.event_type', 'customer_communication_preferences.channel',
           'customer_communication_preferences.enabled',
           'communication_quota_counters.channel', 'communication_quota_counters.period_start',
-          'communication_quota_counters.simulation_units_used', 'communication_quota_counters.provider_units_reserved',
+          'communication_quota_counters.provider_quota_units_reserved', 'communication_quota_counters.provider_quota_units_used',
+          'communication_quota_counters.provider_units_reserved',
           'communication_quota_counters.provider_units_billed',
           'appointment_blocks.start_at', 'appointment_blocks.end_at',
         ]) {
           if (!present.has(required)) throw new Error(`Postflight failed for ${tenant.database_name}: missing ${required}.`);
         }
 
+        const retiredCommunicationColumns = await db.query(
+          `SELECT table_name, column_name
+             FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND ((table_name = 'communication_outbox' AND column_name IN ('delivery_mode', 'simulation_units_consumed', 'simulated_at'))
+                OR (table_name = 'communication_quota_counters' AND column_name = 'simulation_units_used')
+                OR (table_name = 'communication_monthly_summaries' AND column_name IN ('simulated_count', 'quota_units_consumed')))`,
+        );
+        if (retiredCommunicationColumns.rowCount) {
+          throw new Error(`Postflight failed for ${tenant.database_name}: retired communication simulation columns remain: ${retiredCommunicationColumns.rows.map((row) => `${row.table_name}.${row.column_name}`).join(', ')}.`);
+        }
         const communicationOutboxStatusConstraint = await db.query(
           `SELECT pg_get_constraintdef(oid) AS definition
              FROM pg_constraint
@@ -273,8 +284,11 @@ async function main() {
         );
         const communicationOutboxStatusDefinition = String(communicationOutboxStatusConstraint.rows[0]?.definition ?? '');
         if (!communicationOutboxStatusDefinition.includes('pending_dispatch') ||
-            !communicationOutboxStatusDefinition.includes('delivered') ||
-            !communicationOutboxStatusDefinition.includes('failed')) {
+            !communicationOutboxStatusDefinition.includes('ready_for_provider') ||
+            !communicationOutboxStatusDefinition.includes('expired') ||
+            !communicationOutboxStatusDefinition.includes('failed') ||
+            communicationOutboxStatusDefinition.includes('simulated_sent') ||
+            communicationOutboxStatusDefinition.includes('provider_accepted')) {
           throw new Error(`Postflight failed for ${tenant.database_name}: communication Outbox lifecycle status constraint is missing or incomplete.`);
         }
         const retiredBookingColumns = await db.query(

@@ -27,7 +27,7 @@ test('internal worker route authenticates and invokes the existing worker', asyn
   let relayCalls = 0;
   await app.register(createCommunicationRecoveryRoutes({
     token,
-    runWorker: async () => { workerCalls++; return { claimed: 2, simulated: 2 }; },
+    runWorker: async () => { workerCalls++; return { claimed: 2, readyForProvider: 2 }; },
     runRelayWakeups: async () => { relayCalls++; return { claimed: 0 }; },
     runRelaySweep: async () => ({ tenantsChecked: 0, messagesRelayed: 0, failures: 0, skipped: false, hasMore: false }),
   }), { prefix: '/internal/communication' });
@@ -40,7 +40,7 @@ test('internal worker route authenticates and invokes the existing worker', asyn
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().ok, true);
   assert.equal(response.json().task, 'worker');
-  assert.equal(response.json().result.simulated, 2);
+  assert.equal(response.json().result.readyForProvider, 2);
   assert.equal(workerCalls, 1);
   assert.equal(relayCalls, 0);
   await app.close();
@@ -159,13 +159,13 @@ test('runner configures the independent worker, targeted relay and safety sweep 
   const cleared: unknown[] = [];
   const calls: string[] = [];
   const runner = startCommunicationRunner(config, {
+    hasDueWork: async () => true,
     fetcher: async (input) => {
       calls.push(String(input));
       return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
     },
     sleep: async () => {},
     logger: { info: () => {}, warn: () => {}, error: () => {} },
-    hasDueWork: async () => true,
     setIntervalFn: ((callback: () => void, interval: number) => {
       scheduled.push({ callback, interval });
       return { interval } as unknown as NodeJS.Timeout;
@@ -188,6 +188,7 @@ test('scheduled safety sweep processes exactly one tenant batch per invocation',
   const urls: string[] = [];
   let batch = 0;
   const runner = startCommunicationRunner(config, {
+    hasDueWork: async () => true,
     fetcher: async (input) => {
       urls.push(String(input));
       batch++;
@@ -200,7 +201,6 @@ test('scheduled safety sweep processes exactly one tenant batch per invocation',
     },
     sleep: async () => {},
     logger: { info: () => {}, warn: () => {}, error: () => {} },
-    hasDueWork: async () => true,
     setIntervalFn: ((callback: () => void, interval: number) => {
       scheduled.push({ callback, interval });
       return { interval } as unknown as NodeJS.Timeout;
@@ -262,10 +262,10 @@ test('runner coalesces overlapping triggers for the same task', async () => {
   let resolveFetch!: (response: Response) => void;
   const pendingResponse = new Promise<Response>((resolve) => { resolveFetch = resolve; });
   const runner = startCommunicationRunner(config, {
+    hasDueWork: async () => true,
     fetcher: async () => pendingResponse,
     sleep: async () => {},
     logger: { info: () => {}, warn: () => {}, error: () => {} },
-    hasDueWork: async () => true,
     setIntervalFn: (() => ({}) as unknown as NodeJS.Timeout) as typeof setInterval,
     clearIntervalFn: (() => {}) as typeof clearInterval,
   });
