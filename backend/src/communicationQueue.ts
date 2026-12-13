@@ -437,22 +437,28 @@ export async function claimCommunicationDispatchJobsWithClient(
     if (!cursor.rows[0]) throw new Error('communication_dispatch_state_missing');
     const lastTenantId = cursor.rows[0].last_dispatched_tenant_id ?? null;
     const result = await client.query(
-      `WITH ranked AS (
-         SELECT q.id, q.tenant_id,
-                row_number() OVER (
-                  PARTITION BY q.tenant_id
-                  ORDER BY CASE WHEN q.status = 'processing' THEN 0 ELSE 1 END,
-                           q.priority DESC, q.available_at, q.created_at
-                ) AS tenant_rank
+      `WITH tenant_head AS (
+         -- Keep FIFO within a business, including a capacity-waiting head row
+         -- whose next available_at is still in the future. A newer message
+         -- must not consume stock ahead of that older waiting message.
+         SELECT DISTINCT ON (q.tenant_id)
+                q.id, q.tenant_id, q.status, q.available_at, q.locked_until,
+                q.created_at, q.priority
            FROM public.platform_communication_dispatch_queue q
+          WHERE q.status IN ('pending', 'waiting_for_capacity', 'processing')
+          ORDER BY q.tenant_id, q.created_at, q.priority DESC, q.id
+       ),
+       ranked AS (
+         SELECT h.id, h.tenant_id, 1 AS tenant_rank
+           FROM tenant_head h
           WHERE (
-                  (q.status IN ('pending', 'waiting_for_capacity') AND q.available_at <= now())
-               OR (q.status = 'processing' AND (q.locked_until IS NULL OR q.locked_until <= now()))
+                  (h.status IN ('pending', 'waiting_for_capacity') AND h.available_at <= now())
+               OR (h.status = 'processing' AND (h.locked_until IS NULL OR h.locked_until <= now()))
                 )
             AND NOT EXISTS (
               SELECT 1
                 FROM public.platform_communication_dispatch_queue active
-               WHERE active.tenant_id = q.tenant_id
+               WHERE active.tenant_id = h.tenant_id
                  AND active.status = 'processing'
                  AND active.locked_until > now()
             )
