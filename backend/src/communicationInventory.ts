@@ -246,7 +246,7 @@ export async function reserveProviderInventoryWithClient(
         return { reserved: false, reason: 'already_settled' };
       }
       if (!priorReservation.settlement_type) {
-        if (priorReservation.idempotency_key !== key || Number(priorReservation.units) !== units) {
+        if (priorReservation.idempotency_key !== key) {
           throw new Error('provider_inventory_idempotency_conflict');
         }
         return { reserved: true, duplicate: true, accountId: priorReservation.account_id, units: Number(priorReservation.units) };
