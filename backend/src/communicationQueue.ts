@@ -308,6 +308,39 @@ export function runCommunicationRelayWakeups(): Promise<CommunicationRelayWakeup
   return currentRun;
 }
 
+async function reconcileTenantCommunicationInventoryReservations(
+  tenantId: string,
+  since: Date,
+): Promise<number> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const result = await queryRegistryWithRetry(
+    `SELECT tenant_id, communication_id, channel, created_at,
+            provider_account_id, provider_inventory_reserved_units, provider_status
+       FROM public.platform_communication_dispatch_queue
+      WHERE tenant_id = $1
+        AND provider_inventory_reserved_units > 0
+        AND provider_account_id IS NOT NULL
+        AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected')
+        AND updated_at >= $2
+      ORDER BY updated_at, communication_id
+      LIMIT 100`,
+    [tenantId, since],
+  );
+  let settled = 0;
+  for (const row of result.rows as Array<Pick<CommunicationDispatchJob,
+    'tenant_id' | 'communication_id' | 'channel' | 'created_at' |
+    'provider_account_id' | 'provider_inventory_reserved_units'> & { provider_status: string }>) {
+    const accepted = ['accepted', 'sent', 'delivered'].includes(row.provider_status);
+    await settleCommunicationAdminInventory(
+      row,
+      accepted ? 'consume' : 'release',
+      accepted ? 'provider_accepted' : 'provider_rejected_before_acceptance',
+    );
+    settled++;
+  }
+  return settled;
+}
+
 async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWakeupResult> {
   if (communicationRelayWakeupsInFlight) {
     return { claimed: 0, tenantsRelayed: 0, messagesRelayed: 0, failures: 0, skipped: true };
@@ -336,6 +369,7 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
         const reconciliationSince = new Date(Date.now() - 24 * 60 * 60 * 1000);
         await reconcileTenantOutboxFromRegistryQueue(tenantId, reconciliationSince);
         await reconcileRegistryQueueFromTenantOutbox(tenantId, reconciliationSince);
+        await reconcileTenantCommunicationInventoryReservations(tenantId, reconciliationSince);
         const relayed = await relayTenantCommunicationOutbox(tenantId, 100);
         result.tenantsRelayed++;
         result.messagesRelayed += relayed;
