@@ -1408,6 +1408,22 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
     );
     await registry.query(
       `UPDATE public.platform_communication_monthly_summaries s
+          SET provider_units_consumed = COALESCE((
+                SELECT sum(e.units)::int
+                  FROM public.platform_communication_provider_inventory_events e
+                  JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+                 WHERE e.tenant_id = s.tenant_id
+                   AND a.channel = s.channel
+                   AND e.event_type = 'consume'
+                   AND e.created_at >= (s.period_start::timestamp AT TIME ZONE 'UTC')
+                   AND e.created_at < ((s.period_start + INTERVAL '1 month')::timestamp AT TIME ZONE 'UTC')
+              ), 0),
+              updated_at = now()
+        WHERE s.tenant_id = $1`,
+      [tenantId],
+    );
+    await registry.query(
+      `UPDATE public.platform_communication_monthly_summaries s
           SET queue_pending_count = q.pending_count,
               queue_processing_count = q.processing_count,
               queue_failed_count = q.failed_count,
