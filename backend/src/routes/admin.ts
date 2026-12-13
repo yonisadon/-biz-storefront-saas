@@ -561,11 +561,12 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                   a.sender_identity, a.enabled, a.currency, a.inventory_unit_policy,
                   a.available_units, a.reserved_units, a.consumed_units, a.purchased_units,
                   a.low_inventory_threshold, a.created_at, a.updated_at,
-                  r.enabled AS route_enabled
+                  (r.account_id = a.id) AS route_selected,
+                  (r.account_id = a.id AND r.enabled) AS route_enabled
              FROM public.platform_communication_provider_accounts a
              JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code
              LEFT JOIN public.platform_communication_provider_channel_routes r
-               ON r.account_id = a.id AND r.channel = a.channel
+               ON r.channel = a.channel
             ORDER BY a.channel, p.display_name, a.account_label`,
         ),
         registry.query(
