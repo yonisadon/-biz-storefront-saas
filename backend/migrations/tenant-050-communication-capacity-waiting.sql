@@ -1,6 +1,5 @@
 -- Tenant Outbox can retain an eligible message while the central queue
 -- waits for either the business quota or platform inventory to become available.
-BEGIN;
 
 ALTER TABLE public.communication_outbox
   DROP CONSTRAINT IF EXISTS communication_outbox_status_check;
@@ -37,4 +36,3 @@ COMMENT ON CONSTRAINT communication_outbox_status_check
   ON public.communication_outbox IS
   'Internal Outbox lifecycle. waiting_for_capacity means eligible intent retained without quota or provider inventory reservation.';
 
-COMMIT;
