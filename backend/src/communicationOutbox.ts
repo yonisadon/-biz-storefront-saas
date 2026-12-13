@@ -159,7 +159,8 @@ export async function reopenFailedCommunication(
       `UPDATE public.communication_outbox
           SET status = 'pending_dispatch', dispatch_enqueued_at = NULL,
               provider_quota_units_reserved = 0, provider_units_reserved = 0,
-              provider_quota_units_consumed = 0, failed_at = NULL,
+              provider_quota_units_consumed = 0, provider_quota_period_start = NULL,
+              provider_quota_units_last_released = 0, failed_at = NULL,
               last_error_code = NULL, updated_at = now()
         WHERE id = $1 AND status = 'failed' AND provider_status IS NULL
         RETURNING id`,
@@ -674,6 +675,7 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
             SET status = 'cancelled',
                 last_error_code = 'superseded_by_newer_appointment_event',
                 provider_quota_units_reserved = 0,
+                provider_quota_units_last_released = p.provider_quota_units_reserved,
                 provider_units_reserved = 0,
                 updated_at = now()
            FROM pending p
