@@ -20,7 +20,7 @@ type PendingCommunication = {
   created_at: Date;
 };
 
-type RelayInsert = (tenantId: string, message: PendingCommunication) => Promise<string | null>;
+type RelayInsert = (tenantId: string, message: PendingCommunication) => Promise<{ blockedReason: string; afterBlocked?: () => Promise<void> } | null>;
 
 /**
  * Relays tenant-local outbox references into the central registry queue.
@@ -51,15 +51,15 @@ export async function relayPendingCommunicationRows(
 
   const relayedIds: string[] = [];
   for (const message of rows) {
-    const blockedReason = await insertCentral(tenantId, message);
-    if (blockedReason) {
+    const insertResult = await insertCentral(tenantId, message);
+    if (insertResult?.blockedReason) {
       const blocked = await db.query(
         `UPDATE public.communication_outbox
             SET status = 'blocked', last_error_code = $2,
                 provider_quota_units_reserved = 0, updated_at = now()
           WHERE id = $1 AND status = 'pending_dispatch' AND dispatch_enqueued_at IS NULL
           RETURNING channel, created_at`,
-        [message.id, blockedReason.slice(0, 128)],
+        [message.id, insertResult.blockedReason.slice(0, 128)],
       );
       if (blocked.rowCount) {
         const blockedRow = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; created_at: Date };
@@ -75,26 +75,7 @@ export async function relayPendingCommunicationRows(
             [blockedRow.channel, blockedRow.created_at, releasedUnits],
           );
         }
-        const periodStart = new Date(blockedRow.created_at).toISOString().slice(0, 7) + '-01';
-        await recordPlatformCommunicationSummaryEvent({
-          tenantId,
-          eventKey: 'communication:' + message.id + ':admin-inventory-blocked',
-          periodStart,
-          channel: blockedRow.channel,
-          eventType: 'blocked',
-          errorCode: blockedReason,
-        });
-        if (releasedUnits > 0) {
-          await recordPlatformCommunicationSummaryEvent({
-            tenantId,
-            eventKey: 'communication:' + message.id + ':admin-inventory-quota-released',
-            periodStart,
-            channel: blockedRow.channel,
-            eventType: 'quota_released',
-            units: releasedUnits,
-            errorCode: blockedReason,
-          });
-        }
+        await insertResult.afterBlocked?.();
       }
       continue;
     }
