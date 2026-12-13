@@ -1,0 +1,316 @@
+import type pg from 'pg';
+
+export type CommunicationInventoryChannel = 'sms' | 'whatsapp';
+export type InventoryMovementType =
+  | 'purchase' | 'opening_balance' | 'reserve' | 'consume' | 'release'
+  | 'credit' | 'refund' | 'debit' | 'purchase_reversal' | 'consumption_adjustment';
+
+type InventoryDeltas = {
+  availableDelta: number;
+  reservedDelta: number;
+  consumedDelta: number;
+  purchasedDelta: number;
+};
+
+export type InventoryMovementInput = {
+  accountId: string;
+  eventType: Exclude<InventoryMovementType, 'reserve' | 'consume' | 'release'>;
+  idempotencyKey: string;
+  units: number;
+  tenantId?: string | null;
+  communicationId?: string | null;
+  externalReference?: string | null;
+  invoiceReference?: string | null;
+  amountMinor?: number | null;
+  vatAmountMinor?: number | null;
+  currency?: string;
+  reason: string;
+  actorPlatformAccountId: string;
+  consumedDelta?: number;
+  metadata?: Record<string, unknown>;
+};
+
+export type InventoryReservationResult =
+  | { reserved: true; duplicate: boolean; accountId: string; units: number }
+  | { reserved: false; reason: 'no_active_provider_route' | 'insufficient_inventory' };
+
+async function inTransaction<T>(client: pg.PoolClient, operation: () => Promise<T>): Promise<T> {
+  await client.query('BEGIN');
+  try {
+    const result = await operation();
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  }
+}
+
+function positiveUnits(units: number): number {
+  if (!Number.isSafeInteger(units) || units <= 0) throw new Error('provider_inventory_units_invalid');
+  return units;
+}
+
+function validateKey(key: string): string {
+  const normalized = key.trim();
+  if (!normalized || normalized.length > 256) throw new Error('provider_inventory_idempotency_key_invalid');
+  return normalized;
+}
+
+function movementDeltas(input: InventoryMovementInput): InventoryDeltas {
+  const units = positiveUnits(input.units);
+  switch (input.eventType) {
+    case 'purchase':
+    case 'opening_balance':
+      return { availableDelta: units, reservedDelta: 0, consumedDelta: 0, purchasedDelta: units };
+    case 'credit':
+    case 'refund':
+      return { availableDelta: units, reservedDelta: 0, consumedDelta: 0, purchasedDelta: 0 };
+    case 'debit':
+      return { availableDelta: -units, reservedDelta: 0, consumedDelta: 0, purchasedDelta: 0 };
+    case 'purchase_reversal':
+      return { availableDelta: -units, reservedDelta: 0, consumedDelta: 0, purchasedDelta: -units };
+    case 'consumption_adjustment': {
+      const consumedDelta = input.consumedDelta;
+      if (!Number.isSafeInteger(consumedDelta) || consumedDelta === 0 || Math.abs(consumedDelta) !== units) {
+        throw new Error('provider_inventory_consumption_adjustment_invalid');
+      }
+      return { availableDelta: -consumedDelta, reservedDelta: 0, consumedDelta, purchasedDelta: 0 };
+    }
+  }
+}
+
+async function readExistingMovement(
+  client: pg.PoolClient,
+  accountId: string,
+  idempotencyKey: string,
+): Promise<Record<string, unknown> | undefined> {
+  const result = await client.query(
+    `SELECT event_type, units, available_delta, reserved_delta, consumed_delta, purchased_delta,
+            tenant_id, communication_id, external_reference, invoice_reference,
+            amount_minor, vat_amount_minor, currency, reason, actor_platform_account_id
+       FROM public.platform_communication_provider_inventory_events
+      WHERE account_id = $1 AND idempotency_key = $2`,
+    [accountId, idempotencyKey],
+  );
+  return result.rows[0] as Record<string, unknown> | undefined;
+}
+
+function assertSameMovement(
+  existing: Record<string, unknown>,
+  input: InventoryMovementInput,
+  deltas: InventoryDeltas,
+): void {
+  const expected: Record<string, unknown> = {
+    event_type: input.eventType,
+    units: input.units,
+    available_delta: deltas.availableDelta,
+    reserved_delta: deltas.reservedDelta,
+    consumed_delta: deltas.consumedDelta,
+    purchased_delta: deltas.purchasedDelta,
+    tenant_id: input.tenantId ?? null,
+    communication_id: input.communicationId ?? null,
+    external_reference: input.externalReference ?? null,
+    invoice_reference: input.invoiceReference ?? null,
+    amount_minor: input.amountMinor ?? null,
+    vat_amount_minor: input.vatAmountMinor ?? null,
+    currency: input.currency ?? 'ILS',
+    reason: input.reason,
+    actor_platform_account_id: input.actorPlatformAccountId,
+  };
+  for (const [key, value] of Object.entries(expected)) {
+    const actual = existing[key];
+    if (String(actual ?? '') !== String(value ?? '')) {
+      throw new Error('provider_inventory_idempotency_conflict');
+    }
+  }
+}
+
+async function insertMovement(
+  client: pg.PoolClient,
+  input: InventoryMovementInput,
+  deltas: InventoryDeltas,
+): Promise<{ inserted: boolean }> {
+  const key = validateKey(input.idempotencyKey);
+  const existing = await readExistingMovement(client, input.accountId, key);
+  if (existing) {
+    assertSameMovement(existing, input, deltas);
+    return { inserted: false };
+  }
+
+  const inserted = await client.query(
+    `INSERT INTO public.platform_communication_provider_inventory_events
+       (account_id, tenant_id, communication_id, event_type, idempotency_key, units,
+        available_delta, reserved_delta, consumed_delta, purchased_delta,
+        external_reference, invoice_reference, amount_minor, vat_amount_minor,
+        currency, reason, actor_platform_account_id, metadata)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb)
+     ON CONFLICT (account_id, idempotency_key) DO NOTHING
+     RETURNING id`,
+    [
+      input.accountId, input.tenantId ?? null, input.communicationId ?? null,
+      input.eventType, key, input.units, deltas.availableDelta, deltas.reservedDelta,
+      deltas.consumedDelta, deltas.purchasedDelta, input.externalReference ?? null,
+      input.invoiceReference ?? null, input.amountMinor ?? null, input.vatAmountMinor ?? null,
+      input.currency ?? 'ILS', input.reason, input.actorPlatformAccountId,
+      JSON.stringify(input.metadata ?? {}),
+    ],
+  );
+  if (inserted.rowCount) return { inserted: true };
+
+  // A concurrent duplicate may have won after the initial lookup.
+  const concurrent = await readExistingMovement(client, input.accountId, key);
+  if (!concurrent) throw new Error('provider_inventory_event_missing_after_conflict');
+  assertSameMovement(concurrent, input, deltas);
+  return { inserted: false };
+}
+
+/**
+ * Atomically reserves inventory from the admin-selected active account for a
+ * channel. The account row is locked before checking balance and inserting the
+ * ledger event; the database trigger applies the balance deltas in this same
+ * transaction and rejects negative balances.
+ */
+export async function reserveProviderInventoryWithClient(
+  client: pg.PoolClient,
+  input: {
+    channel: CommunicationInventoryChannel;
+    tenantId: string;
+    communicationId: string;
+    idempotencyKey: string;
+    units: number;
+  },
+): Promise<InventoryReservationResult> {
+  const units = positiveUnits(input.units);
+  const key = validateKey(input.idempotencyKey);
+  return inTransaction(client, async () => {
+    const route = await client.query(
+      `SELECT a.id, a.available_units
+         FROM public.platform_communication_provider_channel_routes r
+         JOIN public.platform_communication_provider_accounts a
+           ON a.id = r.account_id AND a.channel = r.channel
+         JOIN public.platform_communication_providers p
+           ON p.provider_code = a.provider_code
+        WHERE r.channel = $1 AND r.enabled = true
+          AND a.enabled = true AND p.enabled = true
+        FOR UPDATE OF r, a, p`,
+      [input.channel],
+    );
+    const account = route.rows[0] as { id: string; available_units: number } | undefined;
+    if (!account) return { reserved: false, reason: 'no_active_provider_route' };
+    const existing = await readExistingMovement(client, account.id, key);
+    if (existing) {
+      const expected = {
+        event_type: 'reserve', units, available_delta: -units, reserved_delta: units,
+        consumed_delta: 0, purchased_delta: 0,
+        tenant_id: input.tenantId, communication_id: input.communicationId,
+      };
+      for (const [field, value] of Object.entries(expected)) {
+        if (String(existing[field] ?? '') !== String(value ?? '')) {
+          throw new Error('provider_inventory_idempotency_conflict');
+        }
+      }
+      return { reserved: true, duplicate: true, accountId: account.id, units };
+    }
+    if (Number(account.available_units) < units) {
+      return { reserved: false, reason: 'insufficient_inventory' };
+    }
+    const inserted = await client.query(
+      `INSERT INTO public.platform_communication_provider_inventory_events
+         (account_id, tenant_id, communication_id, event_type, idempotency_key, units,
+          available_delta, reserved_delta, consumed_delta, purchased_delta, reason)
+       VALUES ($1, $2, $3, 'reserve', $4, $5, $6, $5, 0, 0, 'Reserved for queued communication')
+       ON CONFLICT (account_id, idempotency_key) DO NOTHING
+       RETURNING id`,
+      [account.id, input.tenantId, input.communicationId, key, units, -units],
+    );
+    if (!inserted.rowCount) {
+      const concurrent = await readExistingMovement(client, account.id, key);
+      if (!concurrent || concurrent.event_type !== 'reserve' ||
+          Number(concurrent.units) !== units ||
+          concurrent.tenant_id !== input.tenantId ||
+          concurrent.communication_id !== input.communicationId) {
+        throw new Error('provider_inventory_idempotency_conflict');
+      }
+      return { reserved: true, duplicate: true, accountId: account.id, units };
+    }
+    return { reserved: true, duplicate: false, accountId: account.id, units };
+  });
+}
+
+export async function settleProviderInventoryReservationWithClient(
+  client: pg.PoolClient,
+  input: {
+    accountId: string;
+    tenantId: string;
+    communicationId: string;
+    idempotencyKey: string;
+    units: number;
+    outcome: 'consume' | 'release';
+  },
+): Promise<{ applied: boolean }> {
+  const units = positiveUnits(input.units);
+  const key = validateKey(input.idempotencyKey);
+  return inTransaction(client, async () => {
+    const account = await client.query(
+      'SELECT id FROM public.platform_communication_provider_accounts WHERE id = $1 FOR UPDATE',
+      [input.accountId],
+    );
+    if (!account.rowCount) throw new Error('provider_inventory_account_not_found');
+    const deltas: InventoryDeltas = input.outcome === 'consume'
+      ? { availableDelta: 0, reservedDelta: -units, consumedDelta: units, purchasedDelta: 0 }
+      : { availableDelta: units, reservedDelta: -units, consumedDelta: 0, purchasedDelta: 0 };
+    const eventInput: InventoryMovementInput = {
+      accountId: input.accountId,
+      eventType: input.outcome,
+      idempotencyKey: key,
+      units,
+      tenantId: input.tenantId,
+      communicationId: input.communicationId,
+      reason: input.outcome === 'consume' ? 'Provider accepted communication' : 'Provider did not accept communication',
+      actorPlatformAccountId: '00000000-0000-0000-0000-000000000000',
+    };
+    const result = await insertMovement(client, eventInput, deltas);
+    return { applied: result.inserted };
+  });
+}
+
+export async function recordProviderInventoryMovementWithClient(
+  client: pg.PoolClient,
+  input: InventoryMovementInput,
+): Promise<{ applied: boolean }> {
+  const units = positiveUnits(input.units);
+  const key = validateKey(input.idempotencyKey);
+  if (!input.reason.trim()) throw new Error('provider_inventory_reason_required');
+  return inTransaction(client, async () => {
+    const account = await client.query(
+      'SELECT id FROM public.platform_communication_provider_accounts WHERE id = $1 FOR UPDATE',
+      [input.accountId],
+    );
+    if (!account.rowCount) throw new Error('provider_inventory_account_not_found');
+    const deltas = movementDeltas({ ...input, units });
+    const result = await insertMovement(client, { ...input, units, idempotencyKey: key }, deltas);
+    return { applied: result.inserted };
+  });
+}
+
+export async function reserveProviderInventory(input: Parameters<typeof reserveProviderInventoryWithClient>[1]) {
+  const { connectRegistryReadyWithRetry } = await import('./db');
+  const client = await connectRegistryReadyWithRetry();
+  try { return await reserveProviderInventoryWithClient(client, input); }
+  finally { client.release(); }
+}
+
+export async function settleProviderInventoryReservation(input: Parameters<typeof settleProviderInventoryReservationWithClient>[1]) {
+  const { connectRegistryReadyWithRetry } = await import('./db');
+  const client = await connectRegistryReadyWithRetry();
+  try { return await settleProviderInventoryReservationWithClient(client, input); }
+  finally { client.release(); }
+}
+
+export async function recordProviderInventoryMovement(input: InventoryMovementInput) {
+  const { connectRegistryReadyWithRetry } = await import('./db');
+  const client = await connectRegistryReadyWithRetry();
+  try { return await recordProviderInventoryMovementWithClient(client, input); }
+  finally { client.release(); }
+}
