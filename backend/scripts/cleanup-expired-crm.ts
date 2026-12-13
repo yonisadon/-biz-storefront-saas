@@ -424,9 +424,23 @@ async function main() {
     }
     console.log('Retention cleanup preflight passed for ' + tenants.length + ' active tenant database(s).');
 
-    const summaryEventRetentionWhere = `created_at <= now() - interval '90 days'`;
+    const summaryEventRetentionWhere = `e.created_at <= now() - interval '90 days'
+      AND (
+        e.communication_id IS NULL
+        OR NOT EXISTS (
+          SELECT 1
+            FROM public.platform_communication_dispatch_queue q
+           WHERE q.tenant_id = e.tenant_id
+             AND q.communication_id = e.communication_id
+             AND (
+               q.status IN ('pending', 'processing', 'waiting_for_capacity', 'ready_for_provider')
+               OR q.provider_status IN ('accepted', 'submitted', 'unknown')
+               OR q.provider_inventory_reserved_units > 0
+             )
+        )
+      )`;
     const summaryEventsFound = await registry.query(
-      'SELECT count(*)::int AS n FROM (SELECT 1 FROM public.platform_communication_summary_events WHERE ' +
+      'SELECT count(*)::int AS n FROM (SELECT 1 FROM public.platform_communication_summary_events e WHERE ' +
         summaryEventRetentionWhere + ' ORDER BY created_at, tenant_id, event_key LIMIT ' +
         MAX_PLATFORM_SUMMARY_EVENTS_PER_RUN + ') AS eligible_summary_events',
     );
@@ -439,10 +453,10 @@ async function main() {
         );
         const deletedEvents = await registry.query(
           `WITH expired AS (
-             SELECT tenant_id, event_key
-               FROM public.platform_communication_summary_events
+             SELECT e.tenant_id, e.event_key
+               FROM public.platform_communication_summary_events e
               WHERE ${summaryEventRetentionWhere}
-              ORDER BY created_at, tenant_id, event_key
+              ORDER BY e.created_at, e.tenant_id, e.event_key
               LIMIT ${remainingBatch}
            )
            DELETE FROM public.platform_communication_summary_events e
