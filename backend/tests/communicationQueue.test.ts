@@ -182,27 +182,30 @@ test('Worker lease exceeds the bounded Tenant DB cold-start readiness retry wind
     'a 45-second lease leaves too little room for six connection attempts plus transaction processing');
 });
 
-test('provider inventory recovery respects explicit supplier billing evidence before releasing reservations', () => {
+test('provider inventory recovery respects sent history and explicit supplier billing evidence', () => {
   assert.equal(resolveProviderInventoryReconciliation({
-    providerStatus: 'accepted', providerBilledUnits: 2, providerBillingConfirmed: true, outboxFound: true,
+    providerStatus: 'accepted', providerBilledUnits: 2, providerBillingConfirmed: true, providerSentEver: false, outboxFound: true,
   }), 'consume', 'accepted can already be billable for a supplier such as Vibrate');
   assert.equal(resolveProviderInventoryReconciliation({
-    providerStatus: 'failed', providerBilledUnits: 1, providerBillingConfirmed: true, outboxFound: true,
+    providerStatus: 'failed', providerBilledUnits: 1, providerBillingConfirmed: true, providerSentEver: false, outboxFound: true,
   }), 'consume', 'a later failure must not release inventory already billed');
   assert.equal(resolveProviderInventoryReconciliation({
-    providerStatus: 'failed', providerBilledUnits: 0, providerBillingConfirmed: true, outboxFound: true,
+    providerStatus: 'failed', providerBilledUnits: 0, providerBillingConfirmed: true, providerSentEver: false, outboxFound: true,
   }), 'release', 'a definitive failure can release only with explicit zero-billing evidence');
   assert.equal(resolveProviderInventoryReconciliation({
-    providerStatus: 'failed', providerBilledUnits: 0, providerBillingConfirmed: false, outboxFound: true,
+    providerStatus: 'failed', providerBilledUnits: 0, providerBillingConfirmed: false, providerSentEver: false, outboxFound: true,
   }), 'retain', 'zero units without an explicit billing decision is unknown, not proof of no charge');
   assert.equal(resolveProviderInventoryReconciliation({
-    providerStatus: 'rejected', providerBilledUnits: null, providerBillingConfirmed: false, outboxFound: false,
+    providerStatus: 'failed', providerBilledUnits: 0, providerBillingConfirmed: false, providerSentEver: true, outboxFound: true,
+  }), 'consume', 'a prior sent/delivered event remains consumption evidence after a later failure');
+  assert.equal(resolveProviderInventoryReconciliation({
+    providerStatus: 'rejected', providerBilledUnits: null, providerBillingConfirmed: false, providerSentEver: false, outboxFound: false,
   }), 'retain', 'missing Tenant evidence is ambiguous and must not release inventory');
   assert.equal(resolveProviderInventoryReconciliation({
-    providerStatus: 'accepted', providerBilledUnits: 0, providerBillingConfirmed: false, outboxFound: true,
+    providerStatus: 'accepted', providerBilledUnits: 0, providerBillingConfirmed: false, providerSentEver: false, outboxFound: true,
   }), 'retain', 'accepted without billing evidence is not yet a settlement');
   assert.equal(resolveProviderInventoryReconciliation({
-    providerStatus: 'delivered', providerBilledUnits: 0, providerBillingConfirmed: false, outboxFound: false,
+    providerStatus: 'delivered', providerBilledUnits: 0, providerBillingConfirmed: false, providerSentEver: false, outboxFound: false,
   }), 'consume', 'sent/delivered is sufficient consumption evidence even if Outbox was retained elsewhere');
 });
 
