@@ -8,6 +8,7 @@ const RunnerEnvironment = z.object({
   DATABASE_SSL: z.enum(['true', 'false']).default('false'),
   COMMUNICATION_WORKER_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(600_000),
   COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(1_800_000),
+  COMMUNICATION_RELAY_SWEEP_ENABLED: z.enum(['true', 'false']).default('false'),
   COMMUNICATION_RELAY_SWEEP_INTERVAL_MS: z.coerce.number().int().min(60_000).max(172_800_000).default(72_000_000),
   COMMUNICATION_RUNNER_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(120_000).default(60_000),
 });
@@ -19,6 +20,7 @@ export type CommunicationRunnerConfig = {
   databaseSsl: boolean;
   workerIntervalMs: number;
   relayWakeupIntervalMs: number;
+  relaySweepEnabled: boolean;
   relaySweepIntervalMs: number;
   requestTimeoutMs: number;
 };
@@ -34,6 +36,7 @@ export function parseCommunicationRunnerConfig(
     databaseSsl: parsed.DATABASE_SSL === 'true',
     workerIntervalMs: parsed.COMMUNICATION_WORKER_INTERVAL_MS,
     relayWakeupIntervalMs: parsed.COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS,
+    relaySweepEnabled: parsed.COMMUNICATION_RELAY_SWEEP_ENABLED === 'true',
     relaySweepIntervalMs: parsed.COMMUNICATION_RELAY_SWEEP_INTERVAL_MS,
     requestTimeoutMs: parsed.COMMUNICATION_RUNNER_REQUEST_TIMEOUT_MS,
   };
@@ -269,19 +272,25 @@ export function startCommunicationRunner(
   const clear = dependencies.clearIntervalFn ?? clearInterval;
   const workerTimer = schedule(() => { void trigger('worker'); }, config.workerIntervalMs);
   const relayTimer = schedule(() => { void trigger('relay-wakeups'); }, config.relayWakeupIntervalMs);
-  const sweepTimer = schedule(() => { void trigger('relay-sweep'); }, config.relaySweepIntervalMs);
-  logger.info('Communication safety sweep scheduled every ' + config.relaySweepIntervalMs + 'ms.');
+  const sweepTimer = config.relaySweepEnabled
+    ? schedule(() => { void trigger('relay-sweep'); }, config.relaySweepIntervalMs)
+    : null;
+  if (config.relaySweepEnabled) {
+    logger.info('Communication safety sweep scheduled every ' + config.relaySweepIntervalMs + 'ms.');
+  } else {
+    logger.info('Communication safety sweep is temporarily disabled by configuration; targeted Relay Wakeups remain active.');
+  }
 
   logger.info('BTime communication runner started. Worker interval: ' + config.workerIntervalMs +
     'ms; targeted Relay Wakeup interval: ' + config.relayWakeupIntervalMs +
-    'ms; full safety sweep interval: ' + config.relaySweepIntervalMs +
-    'ms. All tasks perform an indexed Registry preflight and wake the API only when due work is confirmed; transient Registry connection failures receive bounded retries, then the task is deferred.');
+    'ms; full safety sweep: ' + (config.relaySweepEnabled ? 'enabled every ' + config.relaySweepIntervalMs + 'ms' : 'temporarily disabled') +
+    '. All enabled tasks perform an indexed Registry preflight and wake the API only when due work is confirmed; transient Registry connection failures receive bounded retries, then the task is deferred.');
 
   return {
     stop: () => {
       clear(workerTimer);
       clear(relayTimer);
-      clear(sweepTimer);
+      if (sweepTimer) clear(sweepTimer);
       if (registry) void registry.end().catch((error) => logger.warn('Communication runner Registry pool close failed: ' + (error instanceof Error ? error.message : 'unknown error') + '.'));
       logger.info('BTime communication runner stopped.');
     },
