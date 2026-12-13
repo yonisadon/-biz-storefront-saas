@@ -417,8 +417,6 @@ export type CommunicationDispatchJob = {
   provider_inventory_reserved_units?: number;
   released_provider_quota_units?: number;
   released_provider_units?: number;
-  provider_account_id?: string | null;
-  provider_inventory_reserved_units?: number;
 };
 
 /**
