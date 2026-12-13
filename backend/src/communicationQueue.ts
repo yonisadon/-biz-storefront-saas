@@ -2049,6 +2049,30 @@ async function prepareCommunicationDispatch(
       return 'blocked';
     }
 
+    // Persist the central reservation reference immediately after the inventory
+    // reserve. If the Tenant transaction later rolls back, the retry can reuse
+    // this idempotent reservation, and terminal failure can still release it.
+    job.provider_account_id = inventory.accountId;
+    job.provider_inventory_reserved_units = inventory.units;
+    job.provider_inventory_reservation_key = reservationKey;
+    const centralReservation = await queryRegistryWithRetry(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET provider_account_id = $3, provider_inventory_reserved_units = $4,
+              provider_inventory_reservation_key = $5, last_error_code = NULL, updated_at = now()
+        WHERE id = $1 AND tenant_id = $2 AND status = 'processing'
+          AND locked_by = $6
+        RETURNING id`,
+      [job.id, job.tenant_id, inventory.accountId, inventory.units, reservationKey, COMMUNICATION_WORKER_ID],
+    );
+    if (!centralReservation.rowCount) throw new Error('communication_central_queue_inventory_attach_failed');
+
+    const periodStart = new Date(message.created_at).toISOString().slice(0, 7) + '-01';
+    await recordPlatformCommunicationSummaryEvent({
+      tenantId: job.tenant_id,
+      eventKey: 'communication:' + message.id + ':provider-inventory-reserved:' + attemptVersion,
+      periodStart, channel: job.channel, eventType: 'provider_reserved', units: inventory.units,
+    });
+
     const quotaReservation = await db.query(
       `INSERT INTO public.communication_quota_counters
          (tenant_id, channel, period_start, provider_quota_units_reserved)
@@ -2065,11 +2089,7 @@ async function prepareCommunicationDispatch(
       [job.channel, quotaUnits, monthlyQuota],
     );
     if (!quotaReservation.rowCount) {
-      await settleProviderInventoryReservation({
-        accountId: inventory.accountId, tenantId: job.tenant_id, communicationId: message.id,
-        idempotencyKey: 'communication:' + message.id + ':provider-inventory:release:' + attemptVersion,
-        units: inventory.units, outcome: 'release',
-      });
+      await settleCommunicationAdminInventory(job, 'release', 'business_quota_unavailable');
       await db.query(
         `UPDATE public.communication_outbox
             SET status = 'waiting_for_capacity', last_error_code = 'business_quota_unavailable', updated_at = now()
@@ -2089,24 +2109,9 @@ async function prepareCommunicationDispatch(
         WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity')`,
       [job.communication_id, quotaUnits, inventory.units],
     );
-    const central = await queryRegistryWithRetry(
-      `UPDATE public.platform_communication_dispatch_queue
-          SET provider_account_id = $3, provider_inventory_reserved_units = $4,
-              provider_inventory_reservation_key = $5, last_error_code = NULL, updated_at = now()
-        WHERE id = $1 AND tenant_id = $2 AND status = 'processing' RETURNING id`,
-      [job.id, job.tenant_id, inventory.accountId, inventory.units, reservationKey],
-    );
-    if (!central.rowCount) throw new Error('communication_central_queue_inventory_attach_failed');
-
-    const periodStart = new Date(message.created_at).toISOString().slice(0, 7) + '-01';
     await recordPlatformCommunicationSummaryEvent({
       tenantId: job.tenant_id, eventKey: 'communication:' + message.id + ':quota-reserved',
       periodStart, channel: job.channel, eventType: 'quota_reserved', units: quotaUnits,
-    });
-    await recordPlatformCommunicationSummaryEvent({
-      tenantId: job.tenant_id,
-      eventKey: 'communication:' + message.id + ':provider-inventory-reserved:' + attemptVersion,
-      periodStart, channel: job.channel, eventType: 'provider_reserved', units: inventory.units,
     });
     return 'completed';
   });
