@@ -379,18 +379,20 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     );
     await pool.query(
       `INSERT INTO public.platform_communication_summary_events
-         (tenant_id, event_key, period_start, channel, event_type, units)
-       VALUES ($1, 'retention-test:unknown', $2::date, 'sms', 'provider_unknown', 1)`,
-      [tenantA, period],
+         (tenant_id, event_key, communication_id, period_start, channel, event_type, units)
+       VALUES ($1, 'retention-test:unknown', $3, $2::date, 'sms', 'provider_unknown', 1)`,
+      [tenantA, period, unresolvedProviderOutcome],
     );
     const retainedEvent = await pool.query(
       `INSERT INTO public.platform_communication_summary_events
-         (tenant_id, event_key, period_start, channel, event_type, units, created_at)
-       VALUES ($1, 'retention-test:old', $2::date, 'sms', 'created', 1, now() - interval '91 days')
+         (tenant_id, event_key, communication_id, period_start, channel, event_type, units, created_at)
+       VALUES
+         ($1, 'retention-test:old', $3, $2::date, 'sms', 'created', 1, now() - interval '91 days'),
+         ($1, 'retention-test:unresolved-old', $4, $2::date, 'provider_unknown', 1, now() - interval '91 days')
        RETURNING event_key`,
-      [tenantA, period],
+      [tenantA, period, agedCompleted, unresolvedProviderOutcome],
     );
-    assert.equal(retainedEvent.rowCount, 1, 'the platform ledger accepts normalized provider unknown events');
+    assert.equal(retainedEvent.rowCount, 2, 'the platform ledger accepts old events tied to resolved and unresolved messages');
 
     const expiredQueueRows = await pool.query(
       `DELETE FROM public.platform_communication_dispatch_queue
@@ -418,13 +420,30 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       'accepted provider outcomes are retained until delivery reconciliation resolves them');
 
     const oldLedgerRows = await pool.query(
-      `DELETE FROM public.platform_communication_summary_events
-        WHERE tenant_id = $1 AND created_at <= now() - interval '90 days'
-        RETURNING event_key`,
+      `DELETE FROM public.platform_communication_summary_events e
+        WHERE e.tenant_id = $1
+          AND e.created_at <= now() - interval '90 days'
+          AND (
+            e.communication_id IS NULL
+            OR NOT EXISTS (
+              SELECT 1
+                FROM public.platform_communication_dispatch_queue q
+               WHERE q.tenant_id = e.tenant_id
+                 AND q.communication_id = e.communication_id
+                 AND (
+                   q.status IN ('pending', 'processing', 'waiting_for_capacity', 'ready_for_provider')
+                   OR q.provider_status IN ('accepted', 'submitted', 'unknown')
+                   OR q.provider_inventory_reserved_units > 0
+                 )
+            )
+          )
+        RETURNING e.event_key`,
       [tenantA],
     );
     assert.ok(oldLedgerRows.rows.some((row: { event_key: string }) => row.event_key === 'retention-test:old'),
-      'old idempotency ledger events are removed after 90 days');
+      'old idempotency ledger events for resolved messages are removed after 90 days');
+    assert.ok(!oldLedgerRows.rows.some((row: { event_key: string }) => row.event_key === 'retention-test:unresolved-old'),
+      'idempotency events remain while their communication is unresolved');
 
     const retainedSummary = await pool.query(
       `SELECT provider_accepted_count, provider_quota_units_consumed, provider_units_consumed
