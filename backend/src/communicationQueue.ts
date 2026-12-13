@@ -944,7 +944,7 @@ async function recordCommunicationJobSummaryBestEffort(
     const { withTenant } = await import('./db');
     const periodStart = await withTenant(job.tenant_id, async (db) => {
       const row = (await db.query(
-        `SELECT quota_period_start AS period_start
+        `SELECT date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start
            FROM public.communication_outbox WHERE id = $1`,
         [job.communication_id],
       )).rows[0] as { period_start: Date } | undefined;
@@ -1409,11 +1409,13 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
     );
     await registry.query(
       `INSERT INTO public.platform_communication_monthly_summaries (tenant_id, period_start, channel)
-       SELECT e.tenant_id, date_trunc('month', e.created_at AT TIME ZONE 'UTC')::date, a.channel
+       SELECT e.tenant_id, date_trunc('month', q.created_at AT TIME ZONE 'UTC')::date, a.channel
          FROM public.platform_communication_provider_inventory_events e
          JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+         JOIN public.platform_communication_dispatch_queue q
+           ON q.tenant_id = e.tenant_id AND q.communication_id = e.communication_id
         WHERE e.tenant_id = $1 AND e.event_type = 'consume'
-        GROUP BY e.tenant_id, date_trunc('month', e.created_at AT TIME ZONE 'UTC')::date, a.channel
+        GROUP BY e.tenant_id, date_trunc('month', q.created_at AT TIME ZONE 'UTC')::date, a.channel
        ON CONFLICT (tenant_id, period_start, channel) DO NOTHING`,
       [tenantId],
     );
@@ -1423,14 +1425,23 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
                 SELECT sum(e.units)::int
                   FROM public.platform_communication_provider_inventory_events e
                   JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+                  JOIN public.platform_communication_dispatch_queue q
+                    ON q.tenant_id = e.tenant_id AND q.communication_id = e.communication_id
                  WHERE e.tenant_id = s.tenant_id
+                   AND q.tenant_id = s.tenant_id
                    AND a.channel = s.channel
                    AND e.event_type = 'consume'
-                   AND e.created_at >= (s.period_start::timestamp AT TIME ZONE 'UTC')
-                   AND e.created_at < ((s.period_start + INTERVAL '1 month')::timestamp AT TIME ZONE 'UTC')
+                   AND q.created_at >= (s.period_start::timestamp AT TIME ZONE 'UTC')
+                   AND q.created_at < ((s.period_start + INTERVAL '1 month')::timestamp AT TIME ZONE 'UTC')
               ), 0),
               updated_at = now()
-        WHERE s.tenant_id = $1`,
+        WHERE s.tenant_id = $1
+          AND EXISTS (
+            SELECT 1 FROM public.platform_communication_dispatch_queue q
+             WHERE q.tenant_id = s.tenant_id AND q.channel = s.channel
+               AND q.created_at >= (s.period_start::timestamp AT TIME ZONE 'UTC')
+               AND q.created_at < ((s.period_start + INTERVAL '1 month')::timestamp AT TIME ZONE 'UTC')
+          )`,
       [tenantId],
     );
     await registry.query(
@@ -1667,16 +1678,17 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     const messages = await withTenant(tenantId, async (db) => {
       const result = await db.query(
         `SELECT id, channel, quota_units,
-                provider_quota_units_last_released, provider_quota_units_reserved_total, provider_units_reserved_total, updated_at,
-                COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS period_start
+                provider_quota_units_last_released, updated_at,
+                date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS message_period_start,
+                COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS quota_period_start
            FROM public.communication_outbox
           WHERE id = ANY($1::uuid[]) AND status = 'cancelled'`,
         [communicationIds],
       );
       return result.rows as Array<{
         id: string; channel: 'sms' | 'whatsapp';
-        quota_units: number; provider_quota_units_last_released: number; provider_quota_units_reserved_total: number;
-        provider_units_reserved_total: number; updated_at: Date; period_start: Date;
+        quota_units: number; provider_quota_units_last_released: number;
+        updated_at: Date; message_period_start: Date; quota_period_start: Date;
       }>;
     });
     const inventoryCandidates = await queryRegistryWithRetry(
@@ -1719,7 +1731,8 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     // Count Outbox creation/cancellation even when the immediate Relay had not
     // yet created a central queue row. Relay uses the same idempotency key.
     for (const message of messages) {
-      const periodStart = new Date(message.period_start).toISOString().slice(0, 10);
+      const periodStart = new Date(message.message_period_start).toISOString().slice(0, 10);
+      const quotaPeriodStart = new Date(message.quota_period_start).toISOString().slice(0, 10);
       await recordPlatformCommunicationSummaryEvent({
         tenantId,
         eventKey: 'communication:' + message.id + ':created',
@@ -1738,7 +1751,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
         await recordPlatformCommunicationSummaryEvent({
           tenantId,
           eventKey: 'communication:' + message.id + ':provider-quota-released:' + new Date(message.updated_at).getTime(),
-          periodStart,
+          periodStart: quotaPeriodStart,
           channel: message.channel,
           eventType: 'quota_released',
           units: Number(message.provider_quota_units_last_released),
