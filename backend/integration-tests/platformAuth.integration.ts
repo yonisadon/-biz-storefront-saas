@@ -585,7 +585,7 @@ test('platform account lifecycle and independent marketing consents', async () =
               smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
             },
           );
-          assert.equal(savedCommunication, true, 'authorized communication must reserve quota and persist an Outbox event');
+          assert.equal(savedCommunication, true, 'authorized communication must persist an Outbox intent without reserving quota');
           await tenantDb.query('COMMIT');
         } catch (error) {
           await tenantDb.query('ROLLBACK').catch(() => {});
@@ -601,7 +601,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(providerReadyOutbox.rowCount, 1);
         assert.equal(providerReadyOutbox.rows[0].status, 'pending_dispatch');
         assert.equal(providerReadyOutbox.rows[0].provider_status, null);
-        assert.equal(Number(providerReadyOutbox.rows[0].provider_quota_units_reserved), 1);
+        assert.equal(Number(providerReadyOutbox.rows[0].provider_quota_units_reserved), 0,
+          'Outbox creation must not reserve business quota before the central Worker runs');
         assert.equal(Number(providerReadyOutbox.rows[0].provider_quota_units_consumed), 0);
         assert.equal(Number(providerReadyOutbox.rows[0].provider_billed_units), 0);
 
@@ -618,7 +619,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(prematureProviderResponse, false,
           'provider response must not be accepted before internal processing succeeds');
 
-        // The Relay now requires a centrally configured admin inventory route.
+        // The central Worker requires a centrally configured admin inventory route; Relay only creates the reference.
         await pool.query(
           `INSERT INTO public.platform_communication_providers
              (provider_code, display_name, adapter_key, supported_channels, enabled)
@@ -736,7 +737,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(Number(providerUsage.rows[0]?.provider_quota_units_reserved ?? 0), 0);
         assert.equal(Number(providerUsage.rows[0]?.provider_quota_units_used ?? 0), 1,
-          'BTime quota becomes consumed only after provider acceptance');
+          'BTime quota becomes consumed only after provider sent/delivered confirmation');
 
         const providerFailureEventKey = 'integration-provider-failure-' + randomUUID();
         await tenantDb.query('BEGIN');
@@ -802,7 +803,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(centralRejected.rows[0].provider_status, 'rejected');
 
         // If a seller disables the event after enqueue but before processing,
-        // the worker must block it and release the reserved BTime quota.
+        // the worker blocks it before reserving either quota.
         const blockedEventKey = 'integration-blocked-' + randomUUID();
         await tenantDb.query('BEGIN');
         try {
@@ -977,7 +978,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(Number(expiryQuotaAfter.rows[0].provider_quota_units_reserved), 0);
         assert.equal(Number(expiryQuotaAfter.rows[0].provider_quota_units_used), 1,
-          'expiry releases only the new reservation and preserves the previously accepted unit');
+          'expiry releases only the new reservation and preserves the previously sent unit');
 
         await pool.query(
           `UPDATE public.platform_communication_plan_limits
@@ -1612,7 +1613,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
         assert.equal(routeReadyStatus, 'ready_for_provider',
-          'seller booking route must immediately relay and prepare the authorized confirmation; last error: ' + routeCommunicationError);
+          'seller booking route must relay and prepare the authorized confirmation; last error: ' + routeCommunicationError);
         const routeReadyOutbox = await tenantDb.query(
           `SELECT billable_units, provider_quota_units_reserved, provider_quota_units_consumed,
                   provider_status, provider_billed_units
@@ -1627,7 +1628,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(
           Number(routeReadyOutbox.rows[0].provider_quota_units_reserved),
           Number(routeReadyOutbox.rows[0].billable_units),
-          'BTime quota must reserve the exact measured number of SMS segments until provider acceptance',
+          'BTime quota must reserve the exact measured number of SMS segments until provider sent/delivered confirmation',
         );
         assert.equal(Number(routeReadyOutbox.rows[0].provider_quota_units_consumed), 0);
         assert.equal(Number(routeReadyOutbox.rows[0].provider_billed_units), 0);
@@ -1898,7 +1899,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
         assert.equal(sellerUpdateStatus, 'ready_for_provider',
-          'seller-initiated appointment update must enqueue and simulate a compact notification');
+          'seller-initiated appointment update must enqueue and prepare a compact notification');
         const sellerUpdateOutbox = await tenantDb.query(
           `SELECT billable_units, provider_quota_units_reserved, provider_quota_units_consumed
              FROM public.communication_outbox
