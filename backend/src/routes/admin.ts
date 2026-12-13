@@ -574,7 +574,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                   b.name AS business_name, e.communication_id, e.event_type, e.units,
                   e.available_delta, e.reserved_delta, e.consumed_delta, e.purchased_delta,
                   e.external_reference, e.invoice_reference, e.amount_minor, e.vat_amount_minor,
-                  e.currency, e.reason, e.actor_platform_account_id, e.created_at
+                  e.currency, e.reason, e.actor_platform_account_id,
+                  e.metadata->>'actor_email' AS actor_email, e.created_at
              FROM public.platform_communication_provider_inventory_events e
              JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
              LEFT JOIN public.businesses b ON b.id = e.tenant_id
@@ -602,6 +603,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       enabled: z.boolean().default(true),
     }).strict().parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (input.inventory_unit_policy === 'vibrate_256_chars' && input.channel !== 'sms') {
+      throw new HttpError(400, 'vibrate_unit_policy_requires_sms');
+    }
     if (input.provider_code === 'vibrate' && input.channel === 'sms' &&
         input.inventory_unit_policy !== 'vibrate_256_chars') {
       throw new HttpError(400, 'vibrate_sms_requires_vibrate_unit_policy');
