@@ -22,7 +22,8 @@ type PendingCommunication = {
   created_at: Date;
 };
 
-type RelayInsert = (tenantId: string, message: PendingCommunication) => Promise<{ blockedReason: string; afterBlocked?: () => Promise<void> } | null>;
+type RelayInsert = (tenantId: string, message: PendingCommunication) => Promise<{ blockedReason: string } | null>;
+type RelayBatchResult = { relayed: number; blocked: Array<PendingCommunication & { blockedReason: string }> };
 
 /**
  * Relays tenant-local outbox references into the central registry queue.
@@ -37,7 +38,7 @@ export async function relayPendingCommunicationRows(
   tenantId: string,
   insertCentral: RelayInsert,
   limit = MESSAGES_PER_TENANT_PER_TICK,
-): Promise<number> {
+): Promise<RelayBatchResult> {
   const pending = await db.query(
     `SELECT id, channel, event_type, quota_units, provider_quota_units_reserved, message_text, created_at
        FROM public.communication_outbox
@@ -49,9 +50,10 @@ export async function relayPendingCommunicationRows(
     [Math.max(1, Math.min(100, limit))],
   );
   const rows = pending.rows as PendingCommunication[];
-  if (!rows.length) return 0;
+  if (!rows.length) return { relayed: 0, blocked: [] };
 
   const relayedIds: string[] = [];
+  const blockedRows: Array<PendingCommunication & { blockedReason: string }> = [];
   for (const message of rows) {
     const insertResult = await insertCentral(tenantId, message);
     if (insertResult?.blockedReason) {
@@ -77,14 +79,14 @@ export async function relayPendingCommunicationRows(
             [blockedRow.channel, blockedRow.created_at, releasedUnits],
           );
         }
-        await insertResult.afterBlocked?.();
+        blockedRows.push({ ...message, blockedReason: insertResult.blockedReason });
       }
       continue;
     }
     relayedIds.push(message.id);
   }
 
-  if (!relayedIds.length) return 0;
+  if (!relayedIds.length) return { relayed: 0, blocked: blockedRows };
   const updated = await db.query(
     `UPDATE public.communication_outbox
         SET status = 'queued', dispatch_enqueued_at = now(), updated_at = now()
@@ -94,7 +96,7 @@ export async function relayPendingCommunicationRows(
       RETURNING id`,
     [relayedIds],
   );
-  return updated.rowCount ?? 0;
+  return { relayed: updated.rowCount ?? 0, blocked: blockedRows };
 }
 
 export async function relayTenantCommunicationOutbox(
@@ -102,7 +104,7 @@ export async function relayTenantCommunicationOutbox(
   limit = MESSAGES_PER_TENANT_PER_TICK,
 ): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
-  return withTenant(tenantId, async (db) => relayPendingCommunicationRows(
+  const relayResult = await withTenant(tenantId, async (db) => relayPendingCommunicationRows(
     db,
     tenantId,
     async (businessId, message) => {
@@ -232,6 +234,39 @@ export async function relayTenantCommunicationOutbox(
     },
     limit,
   ));
+  // The tenant transaction has committed before the central admin projection
+  // records blocked outcomes; a rolled-back Outbox change cannot create a false
+  // admin blocked count.
+  for (const message of relayResult.blocked) {
+    const periodStart = new Date(message.created_at).toISOString().slice(0, 7) + '-01';
+    try {
+      await recordPlatformCommunicationSummaryEvent({
+        tenantId,
+        eventKey: 'communication:' + message.id + ':admin-inventory-blocked',
+        periodStart,
+        channel: message.channel,
+        eventType: 'blocked',
+        errorCode: message.blockedReason,
+      });
+      if (message.provider_quota_units_reserved > 0) {
+        await recordPlatformCommunicationSummaryEvent({
+          tenantId,
+          eventKey: 'communication:' + message.id + ':admin-inventory-quota-released',
+          periodStart,
+          channel: message.channel,
+          eventType: 'quota_released',
+          units: message.provider_quota_units_reserved,
+          errorCode: message.blockedReason,
+        });
+      }
+    } catch (error) {
+      console.warn('Admin communication inventory block summary deferred; Tenant Outbox state remains authoritative.', {
+        tenantId, communicationId: message.id,
+        error: error instanceof Error ? error.message : 'unknown error',
+      });
+    }
+  }
+  return relayResult.relayed;
 }
 
 /**
