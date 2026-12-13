@@ -264,9 +264,10 @@ export function resolveProviderInventoryReconciliation(input: {
   providerStatus: string;
   providerBilledUnits: number | null;
   providerBillingConfirmed: boolean;
+  providerSentEver: boolean;
   outboxFound: boolean;
 }): 'consume' | 'release' | 'retain' {
-  if (['sent', 'delivered'].includes(input.providerStatus) ||
+  if (input.providerSentEver || ['sent', 'delivered'].includes(input.providerStatus) ||
       (input.providerBilledUnits !== null && input.providerBilledUnits > 0)) {
     return 'consume';
   }
@@ -303,7 +304,7 @@ async function reconcileTenantCommunicationInventoryReservations(
   // Provider status is mirrored to Registry, but billing evidence lives only
   // in the authoritative Tenant Outbox. Read only the candidate IDs.
   const outboxRows = await withTenant(tenantId, async (db) => db.query(
-    `SELECT id, provider_billed_units, provider_billing_confirmed
+    `SELECT id, provider_billed_units, provider_billing_confirmed, provider_quota_units_consumed
        FROM public.communication_outbox
       WHERE id = ANY($1::uuid[])`,
     [(result.rows as Array<{ communication_id: string }>).map((row) => row.communication_id)],
@@ -311,9 +312,11 @@ async function reconcileTenantCommunicationInventoryReservations(
   const billingEvidenceByCommunication = new Map(
     outboxRows.rows.map((row: {
       id: string; provider_billed_units: number; provider_billing_confirmed: boolean;
+      provider_quota_units_consumed: number;
     }) => [row.id, {
       units: Number(row.provider_billed_units),
       confirmed: Boolean(row.provider_billing_confirmed),
+      sentEver: Number(row.provider_quota_units_consumed) > 0,
     }] as const),
   );
 
@@ -326,6 +329,7 @@ async function reconcileTenantCommunicationInventoryReservations(
       providerStatus: row.provider_status,
       providerBilledUnits: evidence?.units ?? null,
       providerBillingConfirmed: evidence?.confirmed ?? false,
+      providerSentEver: evidence?.sentEver ?? false,
       outboxFound: Boolean(evidence),
     });
     if (outcome === 'retain') continue;
