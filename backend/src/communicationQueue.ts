@@ -323,6 +323,9 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
         await reconcileRegistryQueueFromTenantOutbox(tenantId, reconciliationSince);
         const inventorySettled = await reconcileTenantCommunicationInventoryReservations(tenantId, reconciliationSince);
         if (inventorySettled >= 100) await enqueueCommunicationRelayWakeup(tenantId);
+        // A targeted wakeup is also a bounded opportunity to repair monthly
+        // projections from the tenant summary and the central inventory ledger.
+        await syncTenantCommunicationMonthlySummariesBestEffort(tenantId);
         const relayed = await relayTenantCommunicationOutbox(tenantId, 100);
         result.tenantsRelayed++;
         result.messagesRelayed += relayed;
