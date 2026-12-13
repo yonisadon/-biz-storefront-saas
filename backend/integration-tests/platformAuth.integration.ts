@@ -46,6 +46,7 @@ test('platform account lifecycle and independent marketing consents', async () =
   const Pool = pgModule.default.Pool;
   const pool = new Pool({ connectionString: databaseUrl });
   let inventoryAccountId: string | null = null;
+  let emptyInventoryAccountId: string | null = null;
   const inventoryProviderCode = 'integration_test_provider';
   const email = `platform-test-${randomUUID()}@example.test`;
   let app: Awaited<ReturnType<typeof buildServer>> | undefined;
@@ -838,7 +839,7 @@ test('platform account lifecycle and independent marketing consents', async () =
            RETURNING id`,
           [inventoryProviderCode, 'empty-' + randomUUID()],
         );
-        const emptyInventoryAccountId = emptyInventoryAccount.rows[0].id as string;
+        emptyInventoryAccountId = emptyInventoryAccount.rows[0].id as string;
         await pool.query(
           `INSERT INTO public.platform_communication_provider_channel_routes (channel, account_id, enabled)
            VALUES ('sms', $1, true)
@@ -3322,6 +3323,12 @@ test('platform account lifecycle and independent marketing consents', async () =
     assert.equal(rejectedUser.rowCount, 0);
   } finally {
     if (app) await app.close();
+    if (emptyInventoryAccountId) {
+      await pool.query('DELETE FROM public.platform_communication_dispatch_queue WHERE provider_account_id = $1', [emptyInventoryAccountId]).catch(() => {});
+      await pool.query('DELETE FROM public.platform_communication_provider_inventory_events WHERE account_id = $1', [emptyInventoryAccountId]).catch(() => {});
+      await pool.query('DELETE FROM public.platform_communication_provider_channel_routes WHERE account_id = $1', [emptyInventoryAccountId]).catch(() => {});
+      await pool.query('DELETE FROM public.platform_communication_provider_accounts WHERE id = $1', [emptyInventoryAccountId]).catch(() => {});
+    }
     if (inventoryAccountId) {
       await pool.query('DELETE FROM public.platform_communication_dispatch_queue WHERE provider_account_id = $1', [inventoryAccountId]).catch(() => {});
       await pool.query('DELETE FROM public.platform_communication_provider_inventory_events WHERE account_id = $1', [inventoryAccountId]).catch(() => {});
