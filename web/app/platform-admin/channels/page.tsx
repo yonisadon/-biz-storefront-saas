@@ -282,6 +282,7 @@ export default function ChannelEntitlementsPage() {
     const providerQuotaUsed = item?.provider_quota_units_consumed ?? 0;
     const retryAttempts = item?.retry_attempt_count ?? 0;
     const providerUnitsReserved = item?.provider_units_reserved ?? 0;
+    const providerUnitsConsumed = item?.provider_units_consumed ?? 0;
     const providerUnitsBilled = item?.provider_units_billed ?? 0;
     const pending = item?.pending_count ?? 0;
     const queuePending = item?.queue_pending_count ?? 0;
@@ -306,7 +307,8 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">אושרו כנמסרות</span><strong>{providerDelivered}</strong></div>
         
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק ששוריינו</span><strong>{providerUnitsReserved}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק שחויבו</span><strong>{providerUnitsBilled}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות מלאי ספק שנצרכו</span><strong>{providerUnitsConsumed}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות שחויבו בפועל על ידי הספק</span><strong>{providerUnitsBilled}</strong></div>
         <p className="text-slate-500 sm:col-span-2">מכסת BTime ומלאי הספק משוריינים בשלב Worker לאחר בדיקות הזמינות. צריכת מכסת BTime, צריכת מלאי פנימי וחיוב הספק מוצגים בנפרד.</p>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות או בטיפול בתור המרכזי</span><strong>{pending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
