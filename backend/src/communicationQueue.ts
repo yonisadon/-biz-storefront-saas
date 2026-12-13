@@ -964,6 +964,14 @@ async function settleCommunicationAdminInventory(
     units,
     outcome,
   });
+  const { queryRegistryWithRetry } = await import('./db');
+  await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET provider_inventory_reserved_units = 0, updated_at = now()
+      WHERE tenant_id = $1 AND communication_id = $2 AND provider_account_id = $3
+        AND provider_inventory_reserved_units = $4`,
+    [job.tenant_id, job.communication_id, accountId, units],
+  );
   if (!result.applied) return;
   const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
   await recordPlatformCommunicationSummaryEvent({
