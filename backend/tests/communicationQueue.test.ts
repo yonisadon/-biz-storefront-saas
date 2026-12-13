@@ -81,7 +81,7 @@ test('expired Worker leases cannot create a third internal processing attempt', 
 test('central claim takes one due job per tenant with a lease and fair cursor', async () => {
   const jobs = [
     { id: 'job-a', tenant_id: 'tenant-a', communication_id: 'message-a', channel: 'sms', event_type: 'appointment_confirmation', priority: 5, attempt_count: 1, capacity_attempt_count: 0 },
-    { id: 'job-b', tenant_id: 'tenant-b', communication_id: 'message-b', channel: 'whatsapp', event_type: 'appointment_cancelled', priority: 20, attempt_count: 1 },
+    { id: 'job-b', tenant_id: 'tenant-b', communication_id: 'message-b', channel: 'whatsapp', event_type: 'appointment_cancelled', priority: 20, attempt_count: 1, capacity_attempt_count: 0 },
   ];
   const { client, calls } = fakeRegistryClient({ cursor: 'tenant-0', jobs });
   const claimed = await claimCommunicationDispatchJobsWithClient(client, 20, 'worker-ci', 45);
@@ -93,12 +93,25 @@ test('central claim takes one due job per tenant with a lease and fair cursor', 
   assert.match(calls[2].sql, /locked_until = now\(\) \+ make_interval/);
   assert.match(calls[2].sql, /attempt_count = q.attempt_count \+ CASE WHEN p.previous_status = 'waiting_for_capacity' THEN 0 ELSE 1 END/);
   assert.match(calls[2].sql, /capacity_attempt_count/);
-  assert.match(calls[2].sql, /q.status IN \\('pending', 'waiting_for_capacity'\\)/);
+  assert.match(calls[2].sql, /q.status IN \('pending', 'waiting_for_capacity'\)/);
   assert.ok(calls[2].sql.includes('last_dispatched_tenant_id'));
   assert.ok(calls[2].sql.includes("active.status = 'processing'"));
   assert.ok(calls[2].sql.includes('active.locked_until > now()'));
   assert.deepEqual(calls[2].values, [20, 'tenant-0', 45, 'worker-ci']);
   assert.equal(calls.at(-1)?.sql, 'COMMIT');
+});
+
+test('capacity deferral schedules another check without using the technical retry path', async () => {
+  const { client, calls } = fakeRegistryClient({});
+  const { deferCommunicationDispatchForCapacity } = await import('../src/communicationQueue');
+  const deferred = await deferCommunicationDispatchForCapacity('job-a', 'worker-ci', 'capacity_unavailable', 600);
+  assert.equal(deferred, true);
+  const update = calls.find((call) => call.sql.includes("SET status = 'waiting_for_capacity'"));
+  assert.ok(update);
+  assert.match(update!.sql, /capacity_attempt_count = capacity_attempt_count \+ 1/);
+  assert.match(update!.sql, /available_at = now\(\) \+ make_interval/);
+  assert.doesNotMatch(update!.sql, /attempt_count = attempt_count \+/);
+  assert.deepEqual(update!.values, ['job-a', 'worker-ci', 600, 'capacity_unavailable']);
 });
 
 test('failed central claim rolls back its transaction', async () => {
