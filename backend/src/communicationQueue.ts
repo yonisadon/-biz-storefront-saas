@@ -1943,7 +1943,8 @@ async function prepareCommunicationDispatch(
 async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   const due = await queryRegistryWithRetry(
-    `SELECT id, tenant_id, communication_id, channel, created_at, updated_at, attempt_count
+    `SELECT id, tenant_id, communication_id, channel, created_at, updated_at, attempt_count,
+            provider_account_id, provider_inventory_reserved_units
        FROM public.platform_communication_dispatch_queue
       WHERE status = 'completed' AND provider_status IS NULL
         AND updated_at <= now() - interval '24 hours'
@@ -1954,6 +1955,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
   for (const candidate of due.rows as Array<{
     id: string; tenant_id: string; communication_id: string;
     channel: 'sms' | 'whatsapp'; created_at: Date; updated_at: Date; attempt_count: number;
+    provider_account_id: string | null; provider_inventory_reserved_units: number;
   }>) {
     let released: { providerQuotaUnits: number; providerUnits: number } | null = null;
     try {
@@ -2008,6 +2010,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
       continue;
     }
     if (!released) continue;
+    await settleCommunicationAdminInventory(candidate, 'release', 'provider_ready_expired');
     const cancelled = await queryRegistryWithRetry(
       `UPDATE public.platform_communication_dispatch_queue
           SET status = 'cancelled', last_error_code = 'provider_ready_expired',
