@@ -1584,6 +1584,24 @@ export async function cancelCommunicationDispatchJobsBestEffort(
         provider_units_reserved_total: number; updated_at: Date; period_start: Date;
       }>;
     });
+    const inventoryCandidates = await queryRegistryWithRetry(
+      `SELECT tenant_id, communication_id, channel, created_at,
+              provider_account_id, provider_inventory_reserved_units
+         FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])
+          AND provider_status IS NULL
+          AND status IN ('pending', 'processing', 'completed', 'failed', 'blocked')
+          AND provider_account_id IS NOT NULL
+          AND provider_inventory_reserved_units > 0`,
+      [tenantId, communicationIds],
+    );
+    for (const candidate of inventoryCandidates.rows) {
+      await settleCommunicationAdminInventory(candidate as Pick<CommunicationDispatchJob,
+        'tenant_id' | 'communication_id' | 'channel' | 'created_at' |
+        'provider_account_id' | 'provider_inventory_reserved_units'>,
+        'release', 'superseded_by_newer_appointment_event');
+    }
+
     const cancelled = await queryRegistryWithRetry(
       `WITH picked AS (
          SELECT id, communication_id, channel, status, created_at
