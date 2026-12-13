@@ -223,7 +223,7 @@ export async function reserveProviderInventoryWithClient(
     // Resolve an earlier reservation by business/message before looking at the
     // current route. A route change must never charge a retry to a second account.
     const prior = await client.query(
-      `SELECT e.account_id, e.idempotency_key, e.units,
+      `SELECT e.account_id, e.idempotency_key, e.units, e.communication_period_start,
               (SELECT s.event_type
                  FROM public.platform_communication_provider_inventory_events s
                 WHERE s.account_id = e.account_id
@@ -241,7 +241,7 @@ export async function reserveProviderInventoryWithClient(
       [input.tenantId, input.communicationId],
     );
     const priorReservation = prior.rows[0] as {
-      account_id: string; idempotency_key: string; units: number; settlement_type: string | null;
+      account_id: string; idempotency_key: string; units: number; communication_period_start: string | null; settlement_type: string | null;
     } | undefined;
     if (priorReservation) {
       if (priorReservation.settlement_type === 'consume') {
@@ -258,6 +258,17 @@ export async function reserveProviderInventoryWithClient(
         return { reserved: false, reason: 'already_settled' };
       }
     }
+
+    const communicationPeriod = await client.query(
+      `SELECT date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS communication_period_start
+         FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1 AND communication_id = $2`,
+      [input.tenantId, input.communicationId],
+    );
+    if (!communicationPeriod.rowCount || !communicationPeriod.rows[0].communication_period_start) {
+      throw new Error('provider_inventory_communication_period_missing');
+    }
+    const communicationPeriodStart = communicationPeriod.rows[0].communication_period_start as string;
 
     const route = await client.query(
       `SELECT a.id, a.available_units, a.inventory_unit_policy
@@ -295,19 +306,20 @@ export async function reserveProviderInventoryWithClient(
     }
     const inserted = await client.query(
       `INSERT INTO public.platform_communication_provider_inventory_events
-         (account_id, tenant_id, communication_id, event_type, idempotency_key, units,
+         (account_id, tenant_id, communication_id, communication_period_start, event_type, idempotency_key, units,
           available_delta, reserved_delta, consumed_delta, purchased_delta, reason)
-       VALUES ($1, $2, $3, 'reserve', $4, $5, $6, $5, 0, 0, 'Reserved for queued communication')
+       VALUES ($1, $2, $3, $4, 'reserve', $5, $6, $7, $6, 0, 0, 'Reserved for queued communication')
        ON CONFLICT (account_id, idempotency_key) DO NOTHING
        RETURNING id`,
-      [account.id, input.tenantId, input.communicationId, key, units, -units],
+      [account.id, input.tenantId, input.communicationId, communicationPeriodStart, key, units, -units],
     );
     if (!inserted.rowCount) {
       const concurrent = await readExistingMovement(client, account.id, key);
       if (!concurrent || concurrent.event_type !== 'reserve' ||
           Number(concurrent.units) !== units ||
           concurrent.tenant_id !== input.tenantId ||
-          concurrent.communication_id !== input.communicationId) {
+          concurrent.communication_id !== input.communicationId ||
+          String(concurrent.communication_period_start ?? '') !== communicationPeriodStart) {
         throw new Error('provider_inventory_idempotency_conflict');
       }
       return { reserved: true, duplicate: true, accountId: account.id, units };
