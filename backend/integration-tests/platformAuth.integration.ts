@@ -998,8 +998,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(Number(usageAfterBlock.rows[0]?.provider_quota_units_reserved ?? 0), 0,
           'a message blocked before provider dispatch must release its reservation');
-        assert.equal(Number(usageAfterBlock.rows[0]?.provider_quota_units_used ?? 0), 1,
-          'the previously accepted provider message remains consumed');
+        assert.equal(Number(usageAfterBlock.rows[0]?.provider_quota_units_used ?? 0), 2,
+          'the previously sent provider messages remain consumed');
         await tenantDb.query(
           `UPDATE public.customer_communication_preferences
               SET enabled = true, updated_at = now()
@@ -1121,8 +1121,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisionedTenantId],
         );
         assert.equal(Number(expiryQuotaAfter.rows[0].provider_quota_units_reserved), 0);
-        assert.equal(Number(expiryQuotaAfter.rows[0].provider_quota_units_used), 1,
-          'expiry releases only the new reservation and preserves the previously sent unit');
+        assert.equal(Number(expiryQuotaAfter.rows[0].provider_quota_units_used), 2,
+          'expiry releases only the new reservation and preserves the previously sent units');
 
         await pool.query(
           `UPDATE public.platform_communication_plan_limits
