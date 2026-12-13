@@ -57,7 +57,7 @@ function validateKey(key: string): string {
   return normalized;
 }
 
-function movementDeltas(input: InventoryMovementInput): InventoryDeltas {
+export function calculateProviderInventoryDeltas(input: InventoryMovementInput): InventoryDeltas {
   const units = positiveUnits(input.units);
   switch (input.eventType) {
     case 'purchase':
@@ -324,7 +324,7 @@ export async function recordProviderInventoryMovementWithClient(
       [input.accountId],
     );
     if (!account.rowCount) throw new Error('provider_inventory_account_not_found');
-    const deltas = movementDeltas({ ...input, units });
+    const deltas = calculateProviderInventoryDeltas({ ...input, units });
     const result = await insertMovement(client, { ...input, units, idempotencyKey: key }, deltas);
     return { applied: result.inserted };
   });
