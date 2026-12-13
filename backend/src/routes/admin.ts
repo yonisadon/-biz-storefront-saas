@@ -652,6 +652,67 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
+  app.put('/communication-inventory/accounts/:id', async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const input = z.object({
+      account_label: z.string().trim().min(1).max(120),
+      credential_reference: z.string().trim().min(1).max(128).nullable(),
+      sender_identity: z.string().trim().max(120).nullable(),
+      enabled: z.boolean(),
+      low_inventory_threshold: z.number().int().min(0).max(1000000000),
+    }).strict().parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      const account = await registry.query(
+        `SELECT a.id, a.provider_code, p.enabled AS provider_enabled
+           FROM public.platform_communication_provider_accounts a
+           JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code
+          WHERE a.id = $1 FOR UPDATE OF a, p`,
+        [id],
+      );
+      if (!account.rowCount) throw new HttpError(404, 'communication_provider_account_not_found');
+      if (input.enabled && !account.rows[0].provider_enabled) {
+        throw new HttpError(409, 'communication_provider_disabled');
+      }
+      const saved = await registry.query(
+        `UPDATE public.platform_communication_provider_accounts
+            SET account_label = $2, credential_reference = $3, sender_identity = $4,
+                enabled = $5, low_inventory_threshold = $6, updated_at = now()
+          WHERE id = $1
+          RETURNING id, provider_code, channel, account_label, external_account_ref,
+                    credential_reference, sender_identity, enabled, currency, inventory_unit_policy,
+                    available_units, reserved_units, consumed_units, purchased_units, low_inventory_threshold`,
+        [id, input.account_label, input.credential_reference, input.sender_identity,
+          input.enabled, input.low_inventory_threshold],
+      );
+      if (!input.enabled) {
+        await registry.query(
+          `UPDATE public.platform_communication_provider_channel_routes
+              SET enabled = false, updated_at = now()
+            WHERE account_id = $1`,
+          [id],
+        );
+      }
+      const actor = await resolveSuperAdminActor(req);
+      await registry.query(
+        `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_inventory_account_updated', $2::jsonb)`,
+        [actor.email, JSON.stringify({ account_id: id, ...input })],
+      );
+      await registry.query('COMMIT');
+      return saved.rows[0];
+    } catch (error) {
+      await registry.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
   app.put('/communication-inventory/routes/:channel', async (req) => {
     const { channel } = z.object({ channel: z.enum(['sms', 'whatsapp']) }).parse(req.params);
     const input = z.object({ account_id: z.string().uuid(), enabled: z.boolean() }).strict().parse(req.body);
