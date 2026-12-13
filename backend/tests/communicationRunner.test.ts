@@ -9,6 +9,7 @@ const config: CommunicationRunnerConfig = {
   databaseSsl: false,
   workerIntervalMs: 600_000,
   relayWakeupIntervalMs: 1_800_000,
+  relaySweepEnabled: false,
   relaySweepIntervalMs: 72_000_000,
   requestTimeoutMs: 5_000,
 };
@@ -21,6 +22,7 @@ test('Runner defaults to the approved ten-minute worker cadence', () => {
   } as NodeJS.ProcessEnv);
   assert.equal(parsed.workerIntervalMs, 600_000);
   assert.equal(parsed.relayWakeupIntervalMs, 1_800_000);
+  assert.equal(parsed.relaySweepEnabled, false);
   assert.equal(parsed.relaySweepIntervalMs, 72_000_000);
 });
 
