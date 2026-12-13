@@ -422,7 +422,16 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       [tenantA],
     );
     await pool.query(
-      `UPDATE public.platform_communication_monthly_summaries s
+      `WITH affected_periods AS (
+         SELECT DISTINCT e.tenant_id, e.communication_period_start, a.channel
+           FROM public.platform_communication_provider_inventory_events e
+           JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+          WHERE e.tenant_id = $1
+            AND e.event_type = 'consume'
+            AND e.communication_period_start IS NOT NULL
+            AND e.created_at >= now() - interval '90 days'
+       )
+       UPDATE public.platform_communication_monthly_summaries s
           SET provider_units_consumed = COALESCE((
                 SELECT sum(e.units)::int
                   FROM public.platform_communication_provider_inventory_events e
@@ -432,7 +441,10 @@ test('central communication queue claims fairly, leases jobs and recovers expire
                    AND a.channel = s.channel
                    AND e.event_type = 'consume'
               ), 0)
-        WHERE s.tenant_id = $1`,
+         FROM affected_periods p
+        WHERE s.tenant_id = p.tenant_id
+          AND s.period_start = p.communication_period_start
+          AND s.channel = p.channel`,
       [tenantA],
     );
     const reconciledSummary = await pool.query(
