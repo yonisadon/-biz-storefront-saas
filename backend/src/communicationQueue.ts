@@ -112,7 +112,33 @@ export async function relayTenantCommunicationOutbox(
         idempotencyKey: 'communication:' + message.id + ':provider-inventory:reserve:1',
         units: message.quota_units,
       });
-      if (!reservation.reserved) return reservation.reason;
+      if (!reservation.reserved) {
+        return {
+          blockedReason: reservation.reason,
+          afterBlocked: async () => {
+            const periodStart = new Date(message.created_at).toISOString().slice(0, 7) + '-01';
+            await recordPlatformCommunicationSummaryEvent({
+              tenantId: businessId,
+              eventKey: 'communication:' + message.id + ':admin-inventory-blocked',
+              periodStart,
+              channel: message.channel,
+              eventType: 'blocked',
+              errorCode: reservation.reason,
+            });
+            if (message.provider_quota_units_reserved > 0) {
+              await recordPlatformCommunicationSummaryEvent({
+                tenantId: businessId,
+                eventKey: 'communication:' + message.id + ':admin-inventory-quota-released',
+                periodStart,
+                channel: message.channel,
+                eventType: 'quota_released',
+                units: message.provider_quota_units_reserved,
+                errorCode: reservation.reason,
+              });
+            }
+          },
+        };
+      }
 
       const inserted = await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
