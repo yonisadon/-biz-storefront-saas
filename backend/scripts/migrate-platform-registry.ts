@@ -37,6 +37,8 @@ const migrations = [
   'migrations/025_platform_communication_remove_simulation.sql',
   'migrations/026_platform_communication_provider_inventory.sql',
   'migrations/027_platform_communication_provider_tenant_routes.sql',
+  'migrations/028_platform_communication_capacity_waiting.sql',
+  'migrations/029_platform_communication_inventory_sent_settlement.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
