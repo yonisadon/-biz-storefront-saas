@@ -136,7 +136,8 @@ async function deleteExpiredTenantCommunicationRows(
           )
           AND provider_status IS DISTINCT FROM 'unknown'
           AND provider_status IS DISTINCT FROM 'submitted'
-          AND provider_units_reserved = 0`;
+          AND provider_units_reserved = 0
+          AND provider_quota_units_reserved = 0`;
     const batchLimit = Math.min(
       COMMUNICATION_RETENTION_BATCH_SIZE,
       MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT - scanned,
