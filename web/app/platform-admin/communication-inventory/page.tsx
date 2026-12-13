@@ -176,6 +176,28 @@ export default function CommunicationInventoryPage() {
     }
   }
 
+  async function setProviderEnabled(provider: Provider, enabled: boolean) {
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/communication-inventory/providers/' + provider.provider_code, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ enabled }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.message ?? 'עדכון הספק נכשל.');
+      setMessage(enabled ? 'הספק הופעל.' : 'הספק הושבת וכל נתיבי הערוצים שלו כובו.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'עדכון הספק נכשל.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function setAccountEnabled(account: Account, enabled: boolean) {
     setSaving(true);
     setError('');
@@ -302,6 +324,29 @@ export default function CommunicationInventoryPage() {
 
         {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {message && <p role="status" className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
+
+        <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <h2 className="font-bold">ספקים זמינים</h2>
+          <p className="mt-1 text-xs leading-5 text-slate-600">הפעלת ספק חיצוני תתאפשר רק לאחר מימוש ובדיקת מתאם השליחה האמיתי שלו. כרגע BTime Internal זמין לניהול מלאי בלבד.</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {data.providers.map((provider) => (
+              <div key={provider.provider_code} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3">
+                <div>
+                  <p className="text-sm font-semibold">{provider.display_name}</p>
+                  <p className="text-xs text-slate-500">{provider.supported_channels.map((channel) => channelLabel[channel]).join(' · ')} · {provider.adapter_key}</p>
+                  <p className="mt-1 text-xs">{provider.enabled ? 'פעיל' : 'מושבת'}</p>
+                </div>
+                {provider.adapter_key === 'inventory_only' ? (
+                  <button type="button" onClick={() => void setProviderEnabled(provider, !provider.enabled)} disabled={saving} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold disabled:opacity-50">
+                    {provider.enabled ? 'השבת ספק' : 'הפעל ספק'}
+                  </button>
+                ) : (
+                  <span className="text-xs text-slate-500">ממתין למתאם ספק אמיתי</span>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
 
         <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
