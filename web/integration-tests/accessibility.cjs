@@ -8,6 +8,7 @@ const routes = [
   '/platform-legal',
   '/platform-admin',
   '/platform-admin/retention',
+  '/platform-admin/communication-inventory',
 ];
 
 (async () => {
