@@ -25,6 +25,13 @@ INSERT INTO public.platform_communication_providers
 VALUES ('vibrate', 'Vibrate', 'vibrate', ARRAY['sms']::text[], false)
 ON CONFLICT (provider_code) DO NOTHING;
 
+-- Internal inventory-only route allows BTime to validate its own stock before
+-- a live provider is connected. It does not send messages or simulate delivery.
+INSERT INTO public.platform_communication_providers
+  (provider_code, display_name, adapter_key, supported_channels, enabled)
+VALUES ('btime_internal', 'BTime Internal Inventory', 'inventory_only', ARRAY['sms', 'whatsapp']::text[], true)
+ON CONFLICT (provider_code) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS public.platform_communication_provider_accounts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   provider_code text NOT NULL
