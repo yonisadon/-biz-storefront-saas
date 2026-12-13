@@ -260,11 +260,31 @@ export function runCommunicationRelayWakeups(): Promise<CommunicationRelayWakeup
   return currentRun;
 }
 
+export function resolveProviderInventoryReconciliation(input: {
+  providerStatus: string;
+  providerBilledUnits: number | null;
+  outboxFound: boolean;
+}): 'consume' | 'release' | 'retain' {
+  if (['sent', 'delivered'].includes(input.providerStatus) ||
+      (input.providerBilledUnits !== null && input.providerBilledUnits > 0)) {
+    return 'consume';
+  }
+  // A failure is releasable only when the authoritative Tenant Outbox row
+  // confirms that the supplier did not bill this communication.
+  if (['failed', 'rejected'].includes(input.providerStatus) &&
+      input.outboxFound && input.providerBilledUnits === 0) {
+    return 'release';
+  }
+  // Accepted-but-not-yet-billed and missing/ambiguous Tenant evidence must
+  // retain the reservation. Never infer a refund from a provider status alone.
+  return 'retain';
+}
+
 async function reconcileTenantCommunicationInventoryReservations(
   tenantId: string,
   since: Date,
 ): Promise<number> {
-  const { queryRegistryWithRetry } = await import('./db');
+  const { queryRegistryWithRetry, withTenant } = await import('./db');
   const result = await queryRegistryWithRetry(
     `SELECT tenant_id, communication_id, channel, created_at,
             provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key, provider_status
@@ -272,21 +292,48 @@ async function reconcileTenantCommunicationInventoryReservations(
       WHERE tenant_id = $1
         AND provider_inventory_reserved_units > 0
         AND provider_account_id IS NOT NULL
-        AND provider_status IN ('sent', 'delivered', 'failed', 'rejected')
+        AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected')
         AND updated_at >= $2
       ORDER BY updated_at, communication_id
       LIMIT 100`,
     [tenantId, since],
   );
+  if (!result.rowCount) return 0;
+
+  // Provider status is mirrored to Registry, but billable-unit evidence lives
+  // only in the authoritative Tenant Outbox. Read only the candidate IDs.
+  const outboxRows = await withTenant(tenantId, async (db) => db.query(
+    `SELECT id, provider_billed_units
+       FROM public.communication_outbox
+      WHERE id = ANY($1::uuid[])`,
+    [(result.rows as Array<{ communication_id: string }>).map((row) => row.communication_id)],
+  ));
+  const billedUnitsByCommunication = new Map(
+    outboxRows.rows.map((row: { id: string; provider_billed_units: number }) =>
+      [row.id, Number(row.provider_billed_units)] as const),
+  );
+
   let settled = 0;
   for (const row of result.rows as Array<Pick<CommunicationDispatchJob,
     'tenant_id' | 'communication_id' | 'channel' | 'created_at' |
     'provider_account_id' | 'provider_inventory_reserved_units' | 'provider_inventory_reservation_key'> & { provider_status: string }>) {
-    const providerSent = ['sent', 'delivered'].includes(row.provider_status);
+    const outboxFound = billedUnitsByCommunication.has(row.communication_id);
+    const providerBilledUnits = outboxFound
+      ? billedUnitsByCommunication.get(row.communication_id)!
+      : null;
+    const outcome = resolveProviderInventoryReconciliation({
+      providerStatus: row.provider_status,
+      providerBilledUnits,
+      outboxFound,
+    });
+    if (outcome === 'retain') continue;
+
     await settleCommunicationAdminInventory(
       row,
-      providerSent ? 'consume' : 'release',
-      providerSent ? 'provider_sent' : 'provider_rejected_before_send',
+      outcome,
+      outcome === 'consume'
+        ? (providerBilledUnits && providerBilledUnits > 0 ? 'provider_billed_evidence' : 'provider_sent')
+        : 'provider_rejected_confirmed_not_billed',
     );
     settled++;
   }
