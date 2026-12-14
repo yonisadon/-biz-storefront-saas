@@ -94,6 +94,7 @@ test('tenant Outbox terminal and expired states map to the correct central queue
 test('unknown provider requests are not replayed after appointment expiry when runId is missing', () => {
   assert.equal(shouldSuppressUnknownProviderReplay(null, false), true);
   assert.equal(shouldSuppressUnknownProviderReplay(null, null), true);
+  assert.equal(shouldSuppressUnknownProviderReplay('   ', false), true);
   assert.equal(shouldSuppressUnknownProviderReplay(null, true), false);
   assert.equal(shouldSuppressUnknownProviderReplay('vibrate-run-1', false), false,
     'a known runId is queried read-only even after the appointment time passes');
