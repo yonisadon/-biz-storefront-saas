@@ -261,6 +261,24 @@ jobs:
               SELECT 1 FROM information_schema.columns
                WHERE table_schema = 'public'
                  AND table_name = 'communication_outbox'
+                 AND column_name = 'provider_run_id'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'communication_outbox'
+                 AND column_name = 'provider_refunded_units'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'communication_quota_counters'
+                 AND column_name = 'provider_units_refunded'
+            ) THEN
+              RAISE EXCEPTION 'tenant provider run-id or refund accounting fields are missing';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'communication_outbox'
                  AND column_name = 'provider_billing_confirmed'
             ) OR NOT EXISTS (
               SELECT 1 FROM information_schema.columns
