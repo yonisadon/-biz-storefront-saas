@@ -2946,6 +2946,19 @@ async function markUnknownVibrateReconciliationError(
   );
 }
 
+async function markUnknownVibrateManualReview(job: UnknownVibrateCommunication, errorCode: string): Promise<void> {
+  const { queryRegistryWithRetry } = await import('./db');
+  await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET provider_reconcile_last_error_code = $3,
+            provider_reconcile_manual_review_at = now(),
+            provider_reconcile_after_at = NULL,
+            locked_until = NULL, locked_by = NULL, updated_at = now()
+      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4 AND provider_status = 'unknown'`,
+    [job.id, job.tenant_id, errorCode.slice(0, 128), PROVIDER_DISPATCH_WORKER_ID],
+  );
+}
+
 async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommunication): Promise<boolean> {
   const tokenReference = job.credential_reference?.trim() ?? '';
   const validReference = /^[A-Z][A-Z0-9_]{1,127}$/.test(tokenReference);
@@ -2957,15 +2970,30 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
 
   const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
-    `SELECT status, channel, recipient_phone_encrypted, message_text
-       FROM public.communication_outbox WHERE id = $1`,
+    `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text,
+            CASE
+              WHEN o.appointment_id IS NULL THEN true
+              WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
+              ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
+                   (now() AT TIME ZONE b.timezone)::date
+            END AS appointment_eligible
+       FROM public.communication_outbox o
+       LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
+       LEFT JOIN public.businesses b ON b.id = app.current_tenant_id()
+      WHERE o.id = $1`,
     [job.communication_id],
   ));
   const message = selected.rows[0] as {
-    status: string; channel: string; recipient_phone_encrypted: string; message_text: string;
+    status: string; channel: string; recipient_phone_encrypted: string; message_text: string; appointment_eligible: boolean | null;
   } | undefined;
   if (!message || message.status !== 'ready_for_provider' || message.channel !== 'sms') {
     await markUnknownVibrateReconciliationError(job, 'unknown_outbox_message_unavailable');
+    return false;
+  }
+  if (!job.provider_run_id && message.appointment_eligible !== true) {
+    // Replaying without a runId can create a new send if the original request never reached Vibrate.
+    // Once the appointment is no longer eligible, stop automatic replay and keep the case for review.
+    await markUnknownVibrateManualReview(job, 'provider_idempotency_replay_suppressed_expired_appointment');
     return false;
   }
 
