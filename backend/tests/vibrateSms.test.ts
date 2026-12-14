@@ -154,6 +154,47 @@ test('Vibrate delivery-status query uses the existing runId and never sends', as
   assert.equal(result.nonDeliveredMessages?.[0]?.status, 'sent');
 });
 
+test('Vibrate message history lookup returns failed error codes for refund reconciliation', async () => {
+  const { getVibrateSmsMessages, getVibrateSmsFailureCode, isRefundableVibrateSmsFailureCode } = await import('../src/vibrateSms');
+  let requestedUrl = '';
+  const messages = await getVibrateSmsMessages('test-token', 'run-456', {
+    fetcher: async (input, init) => {
+      requestedUrl = String(input);
+      assert.equal(init?.method, 'GET');
+      return new Response(JSON.stringify({
+        success: true,
+        data: {
+          messages: [{
+            id: 'message-456',
+            runId: 'run-456',
+            status: 'failed',
+            statusHistory: [
+              { state: 'queued', occurredAt: '2026-12-14T10:00:00.000Z' },
+              { state: 'failed', occurredAt: '2026-12-14T10:00:01.000Z', errorCodes: ['SMPP_NO_RESPONSE'] },
+            ],
+          }],
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    },
+  });
+  assert.equal(requestedUrl, VIBRATE_API_BASE_URL + '/sms/messages?runId=run-456&page=1&limit=10');
+  assert.equal(messages[0]?.id, 'message-456');
+  const code = getVibrateSmsFailureCode(messages[0]);
+  assert.equal(code, 'SMPP_NO_RESPONSE');
+  assert.equal(isRefundableVibrateSmsFailureCode(code), true);
+  assert.equal(isRefundableVibrateSmsFailureCode('SMS_CANCELLED'), true);
+  assert.equal(isRefundableVibrateSmsFailureCode('SMS_GATEWAY_ERROR'), true);
+  assert.equal(isRefundableVibrateSmsFailureCode('EXPIRED'), false);
+  assert.equal(isRefundableVibrateSmsFailureCode('UNDELIV'), false);
+});
+
+test('Vibrate message history lookup rejects a malformed messages payload', async () => {
+  const { getVibrateSmsMessages } = await import('../src/vibrateSms');
+  await assert.rejects(getVibrateSmsMessages('test-token', 'run-456', {
+    fetcher: async () => new Response(JSON.stringify({ success: true, data: { messages: null } }), { status: 200 }),
+  }), (error: unknown) => error instanceof VibrateApiError && error.code === 'VIBRATE_MESSAGES_RESPONSE_INVALID');
+});
+
 test('Vibrate balance query rejects malformed balances and provider errors', async () => {
   const { getVibrateSmsBalance } = await import('../src/vibrateSms');
   await assert.rejects(getVibrateSmsBalance('test-token', {
