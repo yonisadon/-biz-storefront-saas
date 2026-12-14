@@ -64,6 +64,8 @@ export async function writeCommunicationOutbox(
   input: CommunicationInput,
   appointmentDateAlreadyValidated = false,
 ): Promise<boolean> {
+  // WhatsApp is intentionally unavailable until its provider adapter is implemented.
+  if (input.channel !== 'sms') return false;
   if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 256) {
     throw new Error('communication_idempotency_key_required');
   }
@@ -791,6 +793,7 @@ export async function writeAuthorizedCommunicationBestEffort(
   tenantId: string,
   input: CommunicationInput,
 ): Promise<boolean> {
+  if (input.channel !== 'sms') return false;
   const savepoint = 'btime_communication_outbox';
   try {
     await db.query('SAVEPOINT ' + savepoint);
