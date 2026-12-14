@@ -551,7 +551,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       const [providers, accounts, events, tenant_routes, businesses] = await Promise.all([
         registry.query(
-          `SELECT provider_code, display_name, adapter_key, supported_channels, enabled, created_at, updated_at
+          `SELECT provider_code, display_name, adapter_key,
+                  CASE WHEN provider_code = 'vibrate' THEN ARRAY['sms']::text[] ELSE supported_channels END AS supported_channels,
+                  enabled, created_at, updated_at
              FROM public.platform_communication_providers
             WHERE adapter_key <> 'inventory_only'
             ORDER BY display_name, provider_code`,
@@ -700,6 +702,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     }).strict().parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     if (input.provider_code === 'btime_internal') throw new HttpError(409, 'internal_inventory_is_not_a_communication_provider');
+    if (input.provider_code === 'vibrate' && input.channel !== 'sms') throw new HttpError(400, 'vibrate_sms_only');
     if (input.inventory_unit_policy === 'vibrate_256_chars' && input.channel !== 'sms') {
       throw new HttpError(400, 'vibrate_unit_policy_requires_sms');
     }
