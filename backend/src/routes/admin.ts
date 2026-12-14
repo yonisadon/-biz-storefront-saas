@@ -690,7 +690,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.post('/communication-inventory/accounts', async (req, reply) => {
     const input = z.object({
       provider_code: z.string().regex(/^[a-z][a-z0-9_]{1,63}$/),
-      channel: z.enum(['sms', 'whatsapp']),
+      channel: z.literal('sms'),
       account_label: z.string().trim().min(1).max(120),
       external_account_ref: z.string().trim().min(1).max(255),
       credential_reference: z.string().trim().min(1).max(128).nullable().optional(),
@@ -830,7 +830,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.put('/communication-inventory/routes/:channel', async (req) => {
-    const { channel } = z.object({ channel: z.enum(['sms', 'whatsapp']) }).parse(req.params);
+    const { channel } = z.object({ channel: z.literal('sms') }).parse(req.params);
     const input = z.object({ account_id: z.string().uuid(), enabled: z.boolean() }).strict().parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
@@ -878,7 +878,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.put('/communication-inventory/tenant-routes/:tenantId/:channel', async (req) => {
     const { tenantId, channel } = z.object({
       tenantId: z.string().uuid(),
-      channel: z.enum(['sms', 'whatsapp']),
+      channel: z.literal('sms'),
     }).parse(req.params);
     const input = z.object({
       account_id: z.string().uuid(),
