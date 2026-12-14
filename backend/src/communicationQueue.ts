@@ -644,6 +644,22 @@ export async function completeCommunicationDispatchJob(
 
 export type CentralQueueReconciledStatus = 'completed' | 'failed' | 'blocked' | 'cancelled';
 
+export type TenantOutboxReconciledStatus = 'ready_for_provider' | 'failed' | 'blocked' | 'cancelled' | 'expired';
+
+/** Map a terminal central state back without losing the Outbox expiry distinction. */
+export function mapCentralQueueStatusToTenantOutbox(
+  status: string,
+  lastErrorCode: string | null,
+): TenantOutboxReconciledStatus | null {
+  if (status === 'completed') return 'ready_for_provider';
+  if (status === 'failed' && ['waiting_for_capacity_expired', 'appointment_date_passed_before_dispatch'].includes(lastErrorCode ?? '')) {
+    return 'expired';
+  }
+  if (status === 'cancelled' && lastErrorCode === 'provider_ready_expired') return 'expired';
+  if (status === 'failed' || status === 'blocked' || status === 'cancelled') return status;
+  return null;
+}
+
 /** Tenant Outbox is authoritative. Expiry has two central meanings depending on where it expired. */
 export function mapTenantOutboxStatusToCentralQueue(
   status: string,
@@ -1153,6 +1169,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
     status: 'completed' | 'failed' | 'blocked' | 'cancelled';
     last_error_code: string | null;
   }>;
+  const desiredOutboxStatuses = rows.map((row) => mapCentralQueueStatusToTenantOutbox(row.status, row.last_error_code));
 
   return withTenant(tenantId, async (db) => {
     const result = await db.query(
