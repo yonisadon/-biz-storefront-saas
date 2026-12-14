@@ -3218,7 +3218,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
                 provider_reconcile_manual_review_at = NULL,
                 locked_until = NULL, locked_by = NULL, updated_at = now()
           WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`,
-        [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID, delaySeconds, wasUnknown ? (replayedUnknownWithoutRunId ? 0 : 1) : null],
+        [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID, delaySeconds, wasUnknown ? (replayedUnknownWithoutRunId ? 0 : 1) : status === 'sent' && job.provider_status === 'accepted' ? 1 : null],
       );
     } else {
       await queryRegistryWithRetry(
