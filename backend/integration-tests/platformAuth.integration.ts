@@ -669,10 +669,12 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(providerReadyMessage.rows[0].provider_billed_units), 0);
 
         const acceptedAt = new Date();
+        const providerRunId = 'integration-run-' + randomUUID();
         const providerAccepted = await recordCommunicationProviderResponse({
           tenantId: provisionedTenantId,
           communicationId: providerReadyOutbox.rows[0].id,
           providerName: 'integration-fake-provider',
+          providerRunId,
           providerStatus: 'accepted',
           responseAt: acceptedAt,
           source: 'api_response',
@@ -680,7 +682,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(providerAccepted, true, 'a provider response must update the same internally successful Outbox row');
         const afterAccepted = await tenantDb.query(
-          `SELECT provider_quota_units_reserved, provider_quota_units_consumed
+          `SELECT provider_quota_units_reserved, provider_quota_units_consumed, provider_run_id
              FROM public.communication_outbox WHERE id = $1`,
           [providerReadyOutbox.rows[0].id],
         );
@@ -688,6 +690,15 @@ test('platform account lifecycle and independent marketing consents', async () =
           'accepted is only acknowledgement; the business reservation remains held');
         assert.equal(Number(afterAccepted.rows[0].provider_quota_units_consumed), 0,
           'accepted must not consume business quota');
+        assert.equal(afterAccepted.rows[0].provider_run_id, providerRunId,
+          'the provider batch/run id is stored separately from the individual provider message id');
+        const acceptedQueueRun = await pool.query(
+          `SELECT provider_run_id FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1 AND communication_id = $2`,
+          [provisionedTenantId, providerReadyOutbox.rows[0].id],
+        );
+        assert.equal(acceptedQueueRun.rows[0].provider_run_id, providerRunId,
+          'the provider run id is mirrored to the central queue for webhook correlation');
 
         // A later-arriving but earlier lifecycle stage must not move the provider
         // state or its timestamp forward and thereby hide a valid sent event.
