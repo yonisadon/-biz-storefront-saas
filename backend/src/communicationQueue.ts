@@ -642,6 +642,10 @@ export async function completeCommunicationDispatchJob(
 }
 
 
+export function shouldSuppressUnknownProviderReplay(providerRunId: string | null, appointmentEligible: boolean | null): boolean {
+  return !providerRunId && appointmentEligible !== true;
+}
+
 export type CentralQueueReconciledStatus = 'completed' | 'failed' | 'blocked' | 'cancelled';
 
 export type TenantOutboxReconciledStatus = 'ready_for_provider' | 'failed' | 'blocked' | 'cancelled' | 'expired';
@@ -2990,7 +2994,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
     await markUnknownVibrateReconciliationError(job, 'unknown_outbox_message_unavailable');
     return false;
   }
-  if (!job.provider_run_id && message.appointment_eligible !== true) {
+  if (shouldSuppressUnknownProviderReplay(job.provider_run_id, message.appointment_eligible)) {
     // Replaying without a runId can create a new send if the original request never reached Vibrate.
     // Once the appointment is no longer eligible, stop automatic replay and keep the case for review.
     await markUnknownVibrateManualReview(job, 'provider_idempotency_replay_suppressed_expired_appointment');
