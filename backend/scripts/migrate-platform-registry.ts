@@ -42,6 +42,7 @@ const migrations = [
   'migrations/030_platform_communication_inventory_billed_split.sql',
   'migrations/031_platform_communication_inventory_message_period.sql',
   'migrations/032_platform_communication_summary_event_reference.sql',
+  'migrations/033_platform_communication_provider_run_id.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
