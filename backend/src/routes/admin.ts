@@ -702,15 +702,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     }).strict().parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     if (input.provider_code === 'btime_internal') throw new HttpError(409, 'internal_inventory_is_not_a_communication_provider');
-    if (input.provider_code === 'vibrate' && input.channel !== 'sms') throw new HttpError(400, 'vibrate_sms_only');
-    if (input.inventory_unit_policy === 'vibrate_256_chars' && input.channel !== 'sms') {
-      throw new HttpError(400, 'vibrate_unit_policy_requires_sms');
-    }
-    if (input.channel === 'whatsapp' && input.inventory_unit_policy !== 'single_message') {
-      throw new HttpError(400, 'whatsapp_requires_separate_message_unit_policy');
-    }
-    if (input.provider_code === 'vibrate' && input.channel === 'sms' &&
-        input.inventory_unit_policy !== 'vibrate_256_chars') {
+    if (input.provider_code === 'vibrate' && input.inventory_unit_policy !== 'vibrate_256_chars') {
       throw new HttpError(400, 'vibrate_sms_requires_vibrate_unit_policy');
     }
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
