@@ -642,6 +642,19 @@ export async function completeCommunicationDispatchJob(
 }
 
 
+export type CentralQueueReconciledStatus = 'completed' | 'failed' | 'blocked' | 'cancelled';
+
+/** Tenant Outbox is authoritative. Expiry has two central meanings depending on where it expired. */
+export function mapTenantOutboxStatusToCentralQueue(
+  status: string,
+  lastErrorCode: string | null,
+): CentralQueueReconciledStatus | null {
+  if (status === 'ready_for_provider') return 'completed';
+  if (status === 'expired') return lastErrorCode === 'provider_ready_expired' ? 'cancelled' : 'failed';
+  if (status === 'failed' || status === 'blocked' || status === 'cancelled') return status;
+  return null;
+}
+
 export type CommunicationProviderMirrorInput = {
   tenantId: string; communicationId: string; providerName: string | null;
   providerMessageId: string | null;
@@ -1230,9 +1243,6 @@ async function reconcileRegistryQueueFromTenantOutbox(
     provider_response_code: string | null; provider_response_at: Date | null;
     provider_status_source: 'api_response' | 'webhook' | 'reconciliation' | null;
   }>;
-  const desiredStatus = (status: string): 'completed' | 'failed' | 'blocked' | 'cancelled' =>
-    status === 'ready_for_provider' ? 'completed' : status as 'failed' | 'blocked' | 'cancelled';
-
   const queueRows = await queryRegistryWithRetry(
     `SELECT communication_id, status, provider_name, provider_message_id, provider_run_id, provider_status,
             provider_response_code, provider_response_at, provider_status_source
@@ -1247,7 +1257,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
     provider_status_source: string | null;
   }>).map((row) => [row.communication_id, row]));
   const mismatches = rows.map((row) => ({
-    ...row, desiredStatus: desiredStatus(row.status), current: queueById.get(row.id),
+    ...row, desiredStatus: mapTenantOutboxStatusToCentralQueue(row.status, row.last_error_code), current: queueById.get(row.id),
   })).filter((row) => {
     if (!row.current) return false;
     const currentAt = row.current.provider_response_at ? new Date(row.current.provider_response_at).getTime() : null;
