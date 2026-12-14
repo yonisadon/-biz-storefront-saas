@@ -3042,10 +3042,10 @@ async function markProviderFailureBillingReview(
 async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommunication): Promise<boolean> {
   const tokenReference = job.credential_reference?.trim() ?? '';
   const validReference = /^[A-Z][A-Z0-9_]{1,127}$/.test(tokenReference);
-  const token = validReference ? process.env[tokenReference] : undefined;
+  const token = String(validReference ? process.env[tokenReference] ?? '' : '').trim();
   if (!canReconcileProviderStatus({
     providerCode: job.provider_code,
-    hasCredential: Boolean(token?.trim()),
+    hasCredential: Boolean(token),
     hasRunId: Boolean(job.provider_run_id?.trim()),
     providerEnabled: job.provider_enabled,
     accountEnabled: job.account_enabled,
