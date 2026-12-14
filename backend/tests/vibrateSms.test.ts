@@ -128,6 +128,9 @@ test('Vibrate account balance query reads smsAmount without sending anything', a
   assert.equal(requestedUrl, VIBRATE_API_BASE_URL + '/user/info');
   assert.equal(requestedMethod, 'GET');
   assert.deepEqual(result, { smsAmount: 38 });
+  await assert.rejects(getVibrateSmsBalance('test-token', {
+    fetcher: async () => new Response(JSON.stringify({ success: true, data: { smsAmount: null } }), { status: 200 }),
+  }), (error: unknown) => error instanceof VibrateApiError && error.code === 'VIBRATE_BALANCE_RESPONSE_INVALID');
 });
 
 test('Vibrate delivery-status query uses the existing runId and never sends', async () => {

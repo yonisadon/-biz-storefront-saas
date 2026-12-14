@@ -2407,6 +2407,7 @@ async function claimVibrateSmsDispatchJobs(limit = PROVIDER_DISPATCH_BATCH_SIZE)
             )
             AND (q.locked_until IS NULL OR q.locked_until <= now())
             AND q.updated_at > now() - interval '24 hours'
+             AND q.available_at <= now()
           ORDER BY q.completed_at NULLS FIRST, q.created_at, q.id
           LIMIT $1
           FOR UPDATE OF q SKIP LOCKED
@@ -2423,7 +2424,7 @@ async function claimVibrateSmsDispatchJobs(limit = PROVIDER_DISPATCH_BATCH_SIZE)
        RETURNING q.id, q.tenant_id, q.communication_id, q.provider_account_id,
                  a.provider_code, a.enabled AS account_enabled,
                  COALESCE(provider.enabled, false) AS provider_enabled,
-                 a.credential_reference, a.sender_identity`,
+                 a.credential_reference, a.sender_identity, q.provider_inventory_reserved_units`,
       [Math.max(1, Math.min(50, limit)), PROVIDER_DISPATCH_LEASE_SECONDS, PROVIDER_DISPATCH_WORKER_ID],
     );
     await client.query('COMMIT');
