@@ -278,7 +278,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       const [reservationOutcome, debitOutcome] = await Promise.all([
         reserveProviderInventoryWithClient(adminRaceClients[0], {
           channel: 'sms', tenantId: tenantC, communicationId: adminRaceCommunicationId,
-          idempotencyKey: 'queue-admin-race-reserve', btimeQuotaUnits: 4, messageLength: 100,
+          idempotencyKey: 'queue-admin-race-reserve', btimeQuotaUnits: 4, messageLength: 769,
         }).then((value) => ({ ok: true as const, value })),
         recordProviderInventoryMovementWithClient(adminRaceClients[1], {
           accountId: adminRaceAccountId, eventType: 'debit', idempotencyKey: 'queue-admin-race-debit',
