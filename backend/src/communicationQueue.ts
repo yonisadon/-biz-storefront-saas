@@ -2399,6 +2399,10 @@ async function claimVibrateSmsDispatchJobs(limit = PROVIDER_DISPATCH_BATCH_SIZE)
             AND q.provider_status IS NULL
             AND q.channel = 'sms'
             AND q.provider_account_id IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM public.platform_communication_provider_accounts routed
+               WHERE routed.id = q.provider_account_id AND routed.provider_code = 'vibrate'
+            )
             AND (q.locked_until IS NULL OR q.locked_until <= now())
             AND q.updated_at > now() - interval '24 hours'
           ORDER BY q.completed_at NULLS FIRST, q.created_at, q.id
