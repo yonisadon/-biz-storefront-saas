@@ -40,6 +40,7 @@ on:
       - 'backend/migrations/033_platform_communication_provider_run_id.sql'
       - 'backend/migrations/034_platform_communication_provider_refunds.sql'
       - 'backend/migrations/035_platform_communication_unknown_reconciliation.sql'
+      - 'backend/migrations/036_platform_communication_external_provider_model.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
@@ -336,6 +337,25 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/033_platform_communication_provider_run_id.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/034_platform_communication_provider_refunds.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/035_platform_communication_unknown_reconciliation.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/036_platform_communication_external_provider_model.sql
+      - name: Verify external provider model
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          BEGIN
+            IF EXISTS (SELECT 1 FROM public.platform_communication_providers WHERE adapter_key = 'inventory_only' AND enabled) THEN
+              RAISE EXCEPTION 'internal inventory pseudo-provider must be disabled';
+            END IF;
+            IF EXISTS (SELECT 1 FROM public.platform_communication_provider_channel_routes r JOIN public.platform_communication_provider_accounts a ON a.id = r.account_id JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code WHERE p.adapter_key = 'inventory_only' AND r.enabled) THEN
+              RAISE EXCEPTION 'internal inventory routes must be disabled';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM public.platform_communication_providers WHERE provider_code = 'vibrate' AND enabled = false AND supported_channels = ARRAY['sms']::text[]) THEN
+              RAISE EXCEPTION 'Vibrate must remain disabled and SMS-only until explicitly configured';
+            END IF;
+          END $body$;
+          SQL
       - name: Verify targeted provider Unknown reconciliation schema
         env:
           PGPASSWORD: postgres
@@ -371,6 +391,10 @@ jobs:
             END IF;
           END $body$;
           SQL
+      - name: Re-run external provider model migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/036_platform_communication_external_provider_model.sql
       - name: Re-run provider inventory migration to verify idempotence
         env:
           PGPASSWORD: postgres
