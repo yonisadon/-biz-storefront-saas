@@ -139,7 +139,7 @@ test('Outbox encrypts SMS data and records eligible intent without reserving quo
   assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[2].values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
 });
 
-test('WhatsApp Outbox has no SMS segment metadata and consumes one channel unit', async () => {
+test('WhatsApp Outbox creation is disabled until a provider adapter is implemented', async () => {
   const { db, calls } = fakeDb({ selectedChannel: 'whatsapp' });
   const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput({
     channel: 'whatsapp',
@@ -148,13 +148,8 @@ test('WhatsApp Outbox has no SMS segment metadata and consumes one channel unit'
     smsLength: undefined,
     messageText: 'Appointment reminder',
   }));
-  assert.equal(saved, true);
-  assert.equal(calls[2].values[1], 'whatsapp');
-  assert.equal(calls[2].values[7], null);
-  assert.equal(calls[2].values[8], null);
-  assert.equal(calls[2].values[9], null);
-  assert.equal(calls[2].values[11], 1);
-  assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
+  assert.equal(saved, false);
+  assert.equal(calls.length, 0, 'unsupported channel must stop before reading preferences or inserting Outbox');
 });
 
 test('a changed channel cannot create a second message for the same event', async () => {
