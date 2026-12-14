@@ -60,6 +60,9 @@ export async function sendVibrateSms(
   const recipient = requireText(input.recipient, 'vibrate_sms_recipient_missing', 64);
   const message = requireText(input.message, 'vibrate_sms_message_empty', Number.MAX_SAFE_INTEGER);
   const idempotencyKey = requireText(input.idempotencyKey, 'vibrate_sms_idempotency_key_invalid', 255);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+    throw new Error('vibrate_sms_idempotency_key_invalid');
+  }
 
   const fetcher = dependencies.fetcher ?? fetch;
   let response: Response;
