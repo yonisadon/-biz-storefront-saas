@@ -443,6 +443,12 @@ export async function recordCommunicationProviderResponse(input: {
       || (eventApplied && ['sent', 'delivered'].includes(eventStatus));
     const deliveredEver = Boolean(row.delivered_at)
       || (eventApplied && eventStatus === 'delivered');
+    const acceptedAt = row.accepted_at ?? (acceptedEver
+      ? (eventApplied && ['accepted', 'sent', 'delivered'].includes(eventStatus) ? responseAt : row.provider_response_at ?? responseAt)
+      : null);
+    const deliveredAt = row.delivered_at ?? (deliveredEver
+      ? (eventApplied && eventStatus === 'delivered' ? responseAt : row.provider_response_at ?? responseAt)
+      : null);
     const wasUnknown = row.provider_status === 'unknown';
     const providerUnknown = eventApplied && !wasUnknown && eventStatus === 'unknown';
     const providerUnknownResolved = eventApplied && wasUnknown && eventStatus !== 'unknown';
@@ -451,6 +457,8 @@ export async function recordCommunicationProviderResponse(input: {
       periodStart,
       quotaPeriodStart,
       responsePeriodStart: responseAt.toISOString().slice(0, 7) + '-01',
+      acceptedPeriodStart: acceptedAt ? acceptedAt.toISOString().slice(0, 7) + '-01' : periodStart,
+      deliveredPeriodStart: deliveredAt ? deliveredAt.toISOString().slice(0, 7) + '-01' : periodStart,
       channel: row.channel,
       acceptedEver,
       providerSentEver,
