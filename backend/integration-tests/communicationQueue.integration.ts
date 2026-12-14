@@ -16,6 +16,8 @@ test('central communication queue claims fairly, leases jobs and recovers expire
   const tenantBJob1 = randomUUID();
   const ids = [tenantA, tenantB];
   let inventoryAccountId: string | null = null;
+  let testError: unknown = null;
+  let cleanupError: unknown = null;
 
   try {
     await pool.query(
@@ -381,13 +383,14 @@ test('central communication queue claims fairly, leases jobs and recovers expire
           'consuming a reservation must clear reserved inventory');
         assert.equal(Number(afterRetentionConsume.rows[0].consumed_units), 1,
           'consuming a reservation must increment consumed inventory exactly once');
-        const inventoryBeforeQueueRetention = await pool.query(
-          `SELECT event_type, communication_id, available_delta, reserved_delta, consumed_delta
+        const consumedLedgerEvent = await pool.query(
+          `SELECT count(*)::int AS count
              FROM public.platform_communication_provider_inventory_events
-            WHERE account_id = $1 ORDER BY created_at, id`,
-          [inventoryAccountId],
+            WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3 AND event_type = 'consume'`,
+          [inventoryAccountId, tenantA, agedCompleted],
         );
-        console.log('Inventory ledger before queue retention:', inventoryBeforeQueueRetention.rows);
+        assert.equal(Number(consumedLedgerEvent.rows[0].count), 1,
+          'provider inventory consumption must be durable in the append-only ledger');
         await pool.query(
           `UPDATE public.platform_communication_dispatch_queue
               SET provider_inventory_reserved_units = 0
@@ -524,8 +527,11 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     );
     assert.equal(Number(reconciledSummary.rows[0]?.provider_units_consumed), 1,
       'inventory consumption can be reconciled from its own ledger after the queue row has been deleted');
+  } catch (error) {
+    testError = error;
   } finally {
-    await pool.query(
+    try {
+      await pool.query(
       'DELETE FROM public.platform_communication_summary_events WHERE tenant_id = ANY($1::uuid[])',
       [ids],
     );
@@ -537,14 +543,16 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       'DELETE FROM public.businesses WHERE id = ANY($1::uuid[])',
       [ids],
     );
-    const retainedInventoryEvents = await pool.query(
-      `SELECT event_type, units, available_delta, reserved_delta, consumed_delta, tenant_id
-         FROM public.platform_communication_provider_inventory_events
-        WHERE account_id = $1
-        ORDER BY created_at, id`,
-      [inventoryAccountId],
-    );
-    console.log('Inventory ledger after business deletion:', retainedInventoryEvents.rows);
+    if (inventoryAccountId) {
+      const retainedConsume = await pool.query(
+        `SELECT count(*)::int AS count
+           FROM public.platform_communication_provider_inventory_events
+          WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3 AND event_type = 'consume'`,
+        [inventoryAccountId, tenantA, agedCompleted],
+      );
+      assert.equal(Number(retainedConsume.rows[0].count), 1,
+        'the inventory consumption ledger survives queue and business deletion');
+    }
     const orphanWakeups = await pool.query(
       'SELECT count(*)::int AS count FROM public.platform_communication_relay_wakeups WHERE tenant_id = ANY($1::uuid[])',
       [ids],
@@ -581,6 +589,11 @@ test('central communication queue claims fairly, leases jobs and recovers expire
           SET last_dispatched_tenant_id = NULL
         WHERE id = 1`,
     );
+    } catch (error) {
+      cleanupError = error;
+    }
     await pool.end();
   }
+  if (testError) throw testError;
+  if (cleanupError) throw cleanupError;
 });
