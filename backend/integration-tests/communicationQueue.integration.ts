@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import pg from 'pg';
 import { claimCommunicationDispatchJobsWithClient } from '../src/communicationQueue';
-import { reserveProviderInventoryWithClient, settleProviderInventoryReservationWithClient } from '../src/communicationInventory';
+import { recordProviderInventoryMovementWithClient, reserveProviderInventoryWithClient, settleProviderInventoryReservationWithClient } from '../src/communicationInventory';
 
 test('central communication queue claims fairly, leases jobs and recovers expired leases', async () => {
   const connectionString = process.env.APP_DATABASE_URL;
