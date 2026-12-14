@@ -69,24 +69,19 @@ export async function writeCommunicationOutbox(
   if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 256) {
     throw new Error('communication_idempotency_key_required');
   }
-  if (input.channel === 'sms' && !input.smsLength) {
+  if (!input.smsLength) {
     throw new Error('sms_length_metadata_required');
   }
   // SMS may legitimately span multiple segments. Quota availability is checked
   // by the central worker immediately before provider dispatch, not at Outbox creation.
-  if (input.channel === 'whatsapp' && input.smsLength) {
-    throw new Error('whatsapp_must_not_use_sms_length_metadata');
-  }
 
   // Historical appointments remain manageable, but never generate new customer messages.
   if (!appointmentDateAlreadyValidated && !(await isAppointmentCommunicationDateEligible(db, input.appointmentId))) return false;
 
-  const recipientPhone = input.channel === 'sms'
-    ? normalizeILPhone(input.recipientPhone)
-    : input.recipientPhone.trim();
+  const recipientPhone = normalizeILPhone(input.recipientPhone);
   if (!recipientPhone) return false;
 
-  const units = input.channel === 'sms' ? input.smsLength!.units : 1;
+  const units = input.smsLength!.units;
   if (!Number.isInteger(units) || units < 1) return false;
 
   const preferenceEventType = input.eventType === 'appointment_updated_by_business'
