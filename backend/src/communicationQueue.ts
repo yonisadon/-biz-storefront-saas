@@ -2291,7 +2291,7 @@ async function prepareCommunicationDispatch(
   });
 }
 
-async function expireStaleProviderReadyMessages(
+export async function expireStaleProviderReadyMessages(
   limit = 100,
   forceCommunicationIds: string[] = [],
   expiryReason: 'provider_ready_expired' | 'appointment_date_passed_before_provider_dispatch' | 'appointment_reference_missing_before_provider_dispatch' = 'provider_ready_expired',
