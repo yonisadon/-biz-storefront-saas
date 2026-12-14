@@ -3155,6 +3155,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
               providerMessageId: messageId,
               eventId: 'vibrate-api-reconcile:' + runId + ':' + messageId + ':' + failureCode,
               responseAt: new Date(),
+              source: 'reconciliation',
             });
           } catch {
             await markProviderFailureBillingReview(job, 'provider_refund_reconciliation_failed');
