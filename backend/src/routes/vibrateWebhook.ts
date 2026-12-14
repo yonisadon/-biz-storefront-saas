@@ -1,5 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
+import { isRefundableVibrateSmsFailureCode } from '../vibrateSms';
+export { isRefundableVibrateSmsFailureCode } from '../vibrateSms';
 
 export type VibrateSmsWebhookStatus = 'sent' | 'delivered' | 'failed';
 
@@ -39,13 +41,6 @@ type VibrateWebhookDependencies = {
     metadata: Record<string, string | number | boolean | null>;
   }) => Promise<boolean>;
 };
-
-export function isRefundableVibrateSmsFailureCode(code: string | null | undefined): boolean {
-  const normalized = code?.trim().toUpperCase() ?? '';
-  return normalized.startsWith('SMPP_') ||
-    normalized === 'SMS_CANCELLED' ||
-    normalized === 'SMS_GATEWAY_ERROR';
-}
 
 export function vibrateWebhookSignature(secret: string, timestamp: string, rawBody: Buffer | string): string {
   return 'sha256=' + createHmac('sha256', secret)
