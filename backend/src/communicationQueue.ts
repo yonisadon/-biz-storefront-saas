@@ -2636,7 +2636,7 @@ async function processVibrateAccountBatch(
       const balance = await getVibrateSmsBalance(token);
       remainingBalance = balance.smsAmount;
       await registry.query(
-        \`UPDATE public.platform_communication_provider_accounts
+        `UPDATE public.platform_communication_provider_accounts
             SET provider_reported_balance_units = $2,
                 provider_balance_checked_at = now(),
                 provider_balance_error_code = CASE
@@ -2645,18 +2645,18 @@ async function processVibrateAccountBatch(
                 END,
                 provider_balance_source = 'provider_api',
                 updated_at = now()
-          WHERE id = $1\`,
+          WHERE id = $1`,
         [accountId, remainingBalance],
       );
     } catch (error) {
       const errorCode = error instanceof VibrateApiError ? error.code : 'provider_balance_query_failed';
       await registry.query(
-        \`UPDATE public.platform_communication_provider_accounts
+        `UPDATE public.platform_communication_provider_accounts
             SET provider_balance_checked_at = now(),
                 provider_balance_error_code = $2,
                 provider_balance_source = 'provider_api',
                 updated_at = now()
-          WHERE id = $1\`,
+          WHERE id = $1`,
         [accountId, errorCode.slice(0, 128)],
       );
       await Promise.all(jobs.map((job) => deferProviderReadyJob(job.id, 'provider_balance_query_failed')));
@@ -2760,7 +2760,7 @@ async function claimUnknownVibrateCommunications(limit = 10): Promise<UnknownVib
   try {
     await client.query('BEGIN');
     const claimed = await client.query(
-      \`WITH picked AS (
+      `WITH picked AS (
          SELECT q.id, q.provider_reconcile_attempt_count
            FROM public.platform_communication_dispatch_queue q
           WHERE q.status = 'completed'
@@ -2797,7 +2797,7 @@ async function claimUnknownVibrateCommunications(limit = 10): Promise<UnknownVib
                  COALESCE(provider.enabled, false) AS provider_enabled,
                  a.credential_reference, a.sender_identity,
                  q.provider_inventory_reserved_units, q.provider_run_id,
-                 q.provider_reconcile_attempt_count, q.provider_response_at\`,
+                 q.provider_reconcile_attempt_count, q.provider_response_at`,
       [Math.max(1, Math.min(30, limit)), PROVIDER_DISPATCH_LEASE_SECONDS, PROVIDER_DISPATCH_WORKER_ID],
     );
     await client.query('COMMIT');
@@ -2816,14 +2816,14 @@ async function markUnknownVibrateReconciliationError(
 ): Promise<void> {
   const { queryRegistryWithRetry } = await import('./db');
   await queryRegistryWithRetry(
-    \`UPDATE public.platform_communication_dispatch_queue
+    `UPDATE public.platform_communication_dispatch_queue
         SET provider_reconcile_last_error_code = $3,
             provider_reconcile_manual_review_at = CASE WHEN provider_reconcile_attempt_count >= 2 THEN now() ELSE NULL END,
             provider_reconcile_after_at = CASE WHEN provider_reconcile_attempt_count >= 2 THEN NULL
               WHEN provider_reconcile_attempt_count = 1 THEN now() + interval '10 minutes'
               ELSE now() + interval '2 minutes' END,
             locked_until = NULL, locked_by = NULL, updated_at = now()
-      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4\`,
+      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4`,
     [job.id, job.tenant_id, errorCode.slice(0, 128), PROVIDER_DISPATCH_WORKER_ID],
   );
 }
@@ -2839,8 +2839,8 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
 
   const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
-    \`SELECT status, channel, recipient_phone_encrypted, message_text
-       FROM public.communication_outbox WHERE id = $1\`,
+    `SELECT status, channel, recipient_phone_encrypted, message_text
+       FROM public.communication_outbox WHERE id = $1`,
     [job.communication_id],
   ));
   const message = selected.rows[0] as {
@@ -2913,12 +2913,12 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
     if (!saved) throw new Error('communication_provider_reconciliation_not_persisted');
     const { queryRegistryWithRetry } = await import('./db');
     await queryRegistryWithRetry(
-      \`UPDATE public.platform_communication_dispatch_queue
+      `UPDATE public.platform_communication_dispatch_queue
           SET provider_reconcile_after_at = NULL,
               provider_reconcile_last_error_code = NULL,
               provider_reconcile_manual_review_at = NULL,
               locked_until = NULL, locked_by = NULL, updated_at = now()
-        WHERE id = $1 AND tenant_id = $2 AND locked_by = $3\`,
+        WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`,
       [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID],
     );
     return true;
