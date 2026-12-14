@@ -1269,11 +1269,16 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         provider_status: string | null; provider_run_id: string | null;
         provider_response_at: Date | null; provider_reconcile_attempt_count: number;
       };
-      if (current.provider_status !== 'unknown') {
+      if (current.provider_status !== 'unknown' && current.provider_status !== 'accepted') {
         throw new HttpError(409, 'communication_provider_reconciliation_not_needed');
       }
+      if (current.provider_status === 'accepted' && !current.provider_run_id) {
+        throw new HttpError(409, 'communication_provider_run_id_missing',
+          'הספק כבר אישר את ההודעה, אך מזהה Run חסר. לא נבצע שליחה חוזרת; נדרשת בדיקה ידנית מול הספק.');
+      }
       const unknownAt = current.provider_response_at ? new Date(current.provider_response_at).getTime() : 0;
-      if (!current.provider_run_id && (!unknownAt || Date.now() - unknownAt >= 20 * 60 * 60 * 1000)) {
+      if (current.provider_status === 'unknown' && !current.provider_run_id &&
+          (!unknownAt || Date.now() - unknownAt >= 20 * 60 * 60 * 1000)) {
         throw new HttpError(409, 'communication_provider_idempotency_window_expired',
           'אין מזהה Run, וחלון הבטיחות של מפתח Idempotency הסתיים. לא נבצע ניסיון שליחה נוסף שעלול ליצור כפילות.');
       }
