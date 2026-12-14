@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, mapCentralQueueStatusToTenantOutbox, mapTenantOutboxStatusToCentralQueue, shouldSuppressUnknownProviderReplay, shouldReplayUnknownProviderRequest, canReconcileProviderStatus, mapVibrateRunStatus, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, mapCentralQueueStatusToTenantOutbox, mapTenantOutboxStatusToCentralQueue, shouldSuppressUnknownProviderReplay, shouldReplayUnknownProviderRequest, providerStatusReconciliationDelaySeconds, canReconcileProviderStatus, mapVibrateRunStatus, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
 
 function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number; provider_quota_units_reserved?: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -107,6 +107,15 @@ test('only unknown sends without a runId may replay; accepted runs are never res
   assert.equal(shouldReplayUnknownProviderRequest('unknown', 'run-1'), false);
   assert.equal(shouldReplayUnknownProviderRequest('accepted', null), false);
   assert.equal(shouldReplayUnknownProviderRequest('accepted', 'run-1'), false);
+  assert.equal(shouldReplayUnknownProviderRequest('sent', null), false);
+});
+
+test('accepted and sent runs are checked through the provider validity window without broad polling', () => {
+  assert.equal(providerStatusReconciliationDelaySeconds('unknown', 1), 600);
+  assert.equal(providerStatusReconciliationDelaySeconds('unknown', 2), null);
+  assert.equal(providerStatusReconciliationDelaySeconds('accepted', 1), 30 * 60);
+  assert.equal(providerStatusReconciliationDelaySeconds('sent', 2), 24 * 60 * 60);
+  assert.equal(providerStatusReconciliationDelaySeconds('accepted', 3), null);
 });
 
 test('known provider runs remain reconcilable after the account or route is disabled', () => {
