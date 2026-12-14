@@ -47,12 +47,15 @@ async function isAppointmentCommunicationDateEligible(
 ): Promise<boolean> {
   if (!appointmentId) return true;
   const appointmentDate = await db.query(
-    `SELECT (a.start_at AT TIME ZONE b.timezone)::date >=
-                  (now() AT TIME ZONE b.timezone)::date AS communication_date_is_current_or_future
+    `SELECT CASE
+                  WHEN $2::text IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
+                  ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
+                       (now() AT TIME ZONE b.timezone)::date
+                END AS communication_date_is_current_or_future
        FROM appointments a
        JOIN businesses b ON b.id = app.current_tenant_id()
       WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-    [appointmentId],
+    [appointmentId, eventType],
   );
   return appointmentDate.rows[0]?.communication_date_is_current_or_future === true;
 }
@@ -811,7 +814,7 @@ export async function writeAuthorizedCommunicationBestEffort(
   try {
     // Reject past-date appointments before the Registry entitlement lookup so a
     // historical calendar action does not cause an unnecessary platform wakeup.
-    if (!(await isAppointmentCommunicationDateEligible(db, input.appointmentId))) {
+    if (!(await isAppointmentCommunicationDateEligible(db, input.appointmentId, input.eventType))) {
       await db.query('RELEASE SAVEPOINT ' + savepoint);
       return false;
     }
