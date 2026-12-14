@@ -23,6 +23,14 @@ test('central communication queue claims fairly, leases jobs and recovers expire
   let cleanupError: unknown = null;
 
   try {
+    // The migration deliberately leaves Vibrate disabled. Enable it only in
+    // this disposable integration-test database so inventory routing can be
+    // exercised without credentials, network calls or real provider sends.
+    await pool.query(
+      `UPDATE public.platform_communication_providers
+          SET enabled = true, supported_channels = ARRAY['sms']::text[]
+        WHERE provider_code = 'vibrate'`,
+    );
     await pool.query(
       `INSERT INTO public.businesses (id, slug, name)
        VALUES ($1, $2, 'Communication Queue Integration A'),
@@ -33,7 +41,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     const inventoryAccount = await pool.query(
       `INSERT INTO public.platform_communication_provider_accounts
          (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
-       VALUES ('btime_internal', 'sms', 'Queue deletion retention test', $1, true, 'btime_sms_segments')
+       VALUES ('vibrate', 'sms', 'Queue deletion retention test', $1, true, 'vibrate_256_chars')
        RETURNING id`,
       ['queue-test-' + randomUUID()],
     );
@@ -112,7 +120,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     const raceAccount = await pool.query(
       `INSERT INTO public.platform_communication_provider_accounts
          (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
-       VALUES ('btime_internal', 'sms', 'Concurrent inventory race test', $1, true, 'btime_sms_segments')
+       VALUES ('vibrate', 'sms', 'Concurrent inventory race test', $1, true, 'vibrate_256_chars')
        RETURNING id`,
       ['queue-race-' + randomUUID()],
     );
@@ -237,7 +245,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     const adminRaceAccount = await pool.query(
       `INSERT INTO public.platform_communication_provider_accounts
          (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
-       VALUES ('btime_internal', 'sms', 'Admin debit vs worker reservation race', $1, true, 'btime_sms_segments')
+       VALUES ('vibrate', 'sms', 'Admin debit vs worker reservation race', $1, true, 'vibrate_256_chars')
        RETURNING id`,
       ['queue-admin-race-' + randomUUID()],
     );
