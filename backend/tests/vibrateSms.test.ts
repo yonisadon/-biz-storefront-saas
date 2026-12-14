@@ -16,7 +16,7 @@ const baseInput = {
 };
 
 test('Vibrate billing counts trimmed Unicode code points in blocks of 256', () => {
-  assert.equal(calculateVibrateSmsUnits(' א '.repeat(128)), 1);
+  assert.equal(calculateVibrateSmsUnits('א '.repeat(128)), 1);
   assert.equal(calculateVibrateSmsUnits('א'.repeat(256)), 1);
   assert.equal(calculateVibrateSmsUnits('א'.repeat(257)), 2);
   assert.equal(calculateVibrateSmsUnits('😀'.repeat(257)), 2);
