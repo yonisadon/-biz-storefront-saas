@@ -2516,7 +2516,7 @@ async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'
     return 'rejected';
   }
 
-  const idempotencyKey = 'btime-communication-' + job.communication_id;
+  const idempotencyKey = job.communication_id;
   try {
     const accepted = await sendVibrateSms({
       token,
