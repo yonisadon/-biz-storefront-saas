@@ -1229,7 +1229,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
     `SELECT id, status, last_error_code, provider_name, provider_message_id, provider_run_id,
             provider_status, provider_response_code, provider_response_at, provider_status_source
        FROM public.communication_outbox
-      WHERE status IN ('ready_for_provider', 'failed', 'blocked', 'cancelled')
+      WHERE status IN ('ready_for_provider', 'failed', 'blocked', 'cancelled', 'expired')
         AND updated_at >= COALESCE($1::timestamptz, now() - INTERVAL '20 hours')
       ORDER BY updated_at, id`,
     [since],
@@ -1277,7 +1277,8 @@ async function reconcileRegistryQueueFromTenantOutbox(
     `UPDATE public.platform_communication_dispatch_queue q
         SET status = s.desired_status,
             last_error_code = CASE
-              WHEN s.desired_status IN ('completed', 'cancelled') THEN NULL
+              WHEN s.desired_status = 'completed' THEN NULL
+               WHEN s.desired_status = 'cancelled' AND s.last_error_code IS NULL THEN NULL
               ELSE COALESCE(s.last_error_code, q.last_error_code)
             END,
             completed_at = CASE WHEN s.desired_status = 'completed' THEN COALESCE(q.completed_at, now()) ELSE q.completed_at END,
@@ -1408,7 +1409,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
               provider_response_at, provider_status_source, provider_run_id)
       WHERE q.tenant_id = $1
         AND q.communication_id = s.communication_id
-        AND q.status IN ('pending', 'processing', 'completed', 'failed', 'blocked', 'cancelled')
+        AND q.status IN ('pending', 'processing', 'waiting_for_capacity', 'completed', 'failed', 'blocked', 'cancelled')
       RETURNING q.id`,
     [
       tenantId, mismatches.map((r) => r.id), mismatches.map((r) => r.desiredStatus),
