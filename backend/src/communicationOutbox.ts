@@ -39,13 +39,13 @@ async function hasCommunicationEntitlement(tenantId: string, channel: Communicat
   }
 }
 
-/** Check the appointment's local calendar date before the platform entitlement lookup. */
+/** Validate appointment presence and event-specific time before platform entitlement lookup. */
 async function isAppointmentCommunicationDateEligible(
   db: DbClient,
   appointmentId: string | null,
   eventType: CommunicationInput['eventType'],
 ): Promise<boolean> {
-  if (!appointmentId) return true;
+  if (!appointmentId) return eventType === 'waitlist_rejected';
   const appointmentDate = await db.query(
     `SELECT CASE
                   WHEN $2::text IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
