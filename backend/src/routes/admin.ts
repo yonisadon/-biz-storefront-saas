@@ -2300,6 +2300,38 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       if (!databaseName && request.tenant_id) {
         databaseName = await getTenantDatabase(registry, request.tenant_id);
       }
+      if (request.tenant_id) {
+        // Check before revoking external integrations or touching storage.
+        // The central queue cascades on business deletion, so unresolved
+        // provider outcomes and inventory reservations must be settled first.
+        // The central queue cascades when its business row is deleted. Never
+        // allow that cascade to erase an unresolved provider outcome or an
+        // inventory reservation that would otherwise remain stranded.
+        const unsettledCommunication = await registry.query(
+          `SELECT count(*)::int AS count,
+                  COALESCE(sum(provider_inventory_reserved_units), 0)::bigint AS reserved_units
+             FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1
+              AND (provider_inventory_reserved_units > 0
+                OR provider_status IN ('submitted', 'accepted', 'queued', 'in_progress', 'sent', 'unknown')
+                OR status = 'processing'
+                OR locked_until > now()
+                OR provider_reconcile_after_at IS NOT NULL)`,
+          [request.tenant_id],
+        );
+        const unsettledCount = Number(unsettledCommunication.rows[0]?.count ?? 0);
+        if (unsettledCount > 0) {
+          const reservedUnits = Number(unsettledCommunication.rows[0]?.reserved_units ?? 0);
+          throw new HttpError(
+            409,
+            'business_communication_unsettled',
+            'מחיקת העסק נעצרה: קיימות ' + unsettledCount +
+              ' הודעות שעדיין בתהליך או ממתינות להכרעת הספק' +
+              (reservedUnits > 0 ? ' (' + reservedUnits + ' יחידות מלאי עדיין משוריינות).' : '.') +
+              ' יש להשלים בירור ולסגור את השריונות לפני המחיקה.',
+          );
+        }
+      }
       if (databaseName) {
         // A failed provisioning rollback may have left a Registry mapping after
         // successfully dropping the tenant DB. Treat that as an empty tenant,
@@ -2374,33 +2406,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           throw new HttpError(409, 'tenant_database_mapping_mismatch', 'מיפוי מסד הנתונים אינו תואם לעסק; המחיקה נעצרה.');
         }
 
-        // The central queue cascades when its business row is deleted. Never
-        // allow that cascade to erase an unresolved provider outcome or an
-        // inventory reservation that would otherwise remain stranded.
-        const unsettledCommunication = await registry.query(
-          `SELECT count(*)::int AS count,
-                  COALESCE(sum(provider_inventory_reserved_units), 0)::bigint AS reserved_units
-             FROM public.platform_communication_dispatch_queue
-            WHERE tenant_id = $1
-              AND (provider_inventory_reserved_units > 0
-                OR provider_status IN ('submitted', 'accepted', 'queued', 'in_progress', 'sent', 'unknown')
-                OR status = 'processing'
-                OR locked_until > now()
-                OR provider_reconcile_after_at IS NOT NULL)`,
-          [request.tenant_id],
-        );
-        const unsettledCount = Number(unsettledCommunication.rows[0]?.count ?? 0);
-        if (unsettledCount > 0) {
-          const reservedUnits = Number(unsettledCommunication.rows[0]?.reserved_units ?? 0);
-          throw new HttpError(
-            409,
-            'business_communication_unsettled',
-            'מחיקת העסק נעצרה: קיימות ' + unsettledCount +
-              ' הודעות שעדיין בתהליך או ממתינות להכרעת הספק' +
-              (reservedUnits > 0 ? ' (' + reservedUnits + ' יחידות מלאי עדיין משוריינות).' : '.') +
-              ' יש להשלים בירור ולסגור את השריונות לפני המחיקה.',
-          );
-        }
       }
 
       for (let offset = 0; offset < storageKeys.length; offset += 1000) {
