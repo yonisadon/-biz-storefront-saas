@@ -646,6 +646,10 @@ export function shouldSuppressUnknownProviderReplay(providerRunId: string | null
   return !providerRunId?.trim() && appointmentEligible !== true;
 }
 
+export function shouldReplayUnknownProviderRequest(providerStatus: 'unknown' | 'accepted', providerRunId: string | null): boolean {
+  return providerStatus === 'unknown' && !providerRunId?.trim();
+}
+
 export type VibrateRunStatusReport = {
   allDelivered: boolean;
   deliveryTimes?: Array<{ messageId?: string; status?: string }>;
@@ -3016,7 +3020,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
   }
 
   const wasAccepted = job.provider_status === 'accepted';
-  if (wasAccepted && !job.provider_run_id) {
+  if (!job.provider_run_id && !shouldReplayUnknownProviderRequest(job.provider_status, job.provider_run_id)) {
     await markUnknownVibrateManualReview(job, 'accepted_provider_run_id_missing');
     return false;
   }
