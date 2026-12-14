@@ -131,6 +131,37 @@ test('central communication queue claims fairly, leases jobs and recovers expire
                'Single unit for concurrent reservation integration test')`,
       [raceInventoryAccountId, tenantB],
     );
+    const immutableMovement = await pool.query(
+      `SELECT id FROM public.platform_communication_provider_inventory_events
+        WHERE account_id = $1 AND idempotency_key = 'queue-race-opening-' || $2::uuid::text`,
+      [raceInventoryAccountId, tenantB],
+    );
+    assert.equal(immutableMovement.rowCount, 1);
+    await assert.rejects(
+      pool.query(
+        `UPDATE public.platform_communication_provider_inventory_events
+            SET reason = 'attempted history rewrite' WHERE id = $1`,
+        [immutableMovement.rows[0].id],
+      ),
+      /platform_communication_inventory_ledger_immutable/,
+      'inventory history must reject UPDATE even when the cached balance would not change',
+    );
+    await assert.rejects(
+      pool.query(
+        `DELETE FROM public.platform_communication_provider_inventory_events WHERE id = $1`,
+        [immutableMovement.rows[0].id],
+      ),
+      /platform_communication_inventory_ledger_immutable/,
+      'inventory history must reject DELETE',
+    );
+    const immutableMovementAfter = await pool.query(
+      `SELECT reason FROM public.platform_communication_provider_inventory_events WHERE id = $1`,
+      [immutableMovement.rows[0].id],
+    );
+    assert.equal(immutableMovementAfter.rows[0].reason,
+      'Single unit for concurrent reservation integration test',
+      'failed attempts to rewrite history must leave the original movement intact');
+
     const raceCommunicationIds = [randomUUID(), randomUUID()];
     await pool.query(
       `INSERT INTO public.platform_communication_dispatch_queue
