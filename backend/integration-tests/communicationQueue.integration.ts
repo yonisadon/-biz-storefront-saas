@@ -931,6 +931,19 @@ test('central communication queue claims fairly, leases jobs and recovers expire
         'the historical tenant reference remains available for audit after business deletion');
       assert.equal(Number(retainedInventory.rows[0].available_units), 76,
         'the independent provider account balance must survive business deletion after one consumed unit');
+      await assert.rejects(
+        pool.query('DELETE FROM public.platform_communication_provider_accounts WHERE id = $1', [inventoryAccountId]),
+        /foreign key constraint|violates foreign key/i,
+        'an account referenced by immutable inventory history must not be deleted',
+      );
+      const retainedAfterAccountDeleteAttempt = await pool.query(
+        `SELECT count(*)::int AS count
+           FROM public.platform_communication_provider_inventory_events
+          WHERE account_id = $1 AND tenant_id = $2`,
+        [inventoryAccountId, tenantA],
+      );
+      assert.ok(Number(retainedAfterAccountDeleteAttempt.rows[0].count) > 0,
+        'the provider account and its inventory history must remain available for audit');
       // Keep the ledger and account after proving they survive business deletion.
     }
     await pool.query(
