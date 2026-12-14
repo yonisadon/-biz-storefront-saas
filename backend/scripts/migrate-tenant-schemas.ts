@@ -211,6 +211,32 @@ async function main() {
         if (!post.appointments || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs || !post.customer_appointment_access || !post.communication_outbox || !post.customer_communication_preferences || !post.communication_quota_counters) {
           throw new Error(`Postflight failed for ${tenant.database_name}: expected booking/custom-domain/product-image tables are missing.`);
         }
+        const providerAccountingColumns = await db.query(
+          `SELECT table_name, column_name
+             FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND (table_name, column_name) IN (
+                ('communication_outbox', 'provider_run_id'),
+                ('communication_outbox', 'provider_refunded_units'),
+                ('communication_quota_counters', 'provider_units_refunded'),
+                ('communication_monthly_summaries', 'provider_units_refunded'),
+                ('communication_provider_event_ledger', 'provider_refunded_units')
+              )`,
+        );
+        const providerAccountingColumnNames = new Set(
+          providerAccountingColumns.rows.map((row) => `${row.table_name}.${row.column_name}`),
+        );
+        for (const required of [
+          'communication_outbox.provider_run_id',
+          'communication_outbox.provider_refunded_units',
+          'communication_quota_counters.provider_units_refunded',
+          'communication_monthly_summaries.provider_units_refunded',
+          'communication_provider_event_ledger.provider_refunded_units',
+        ]) {
+          if (!providerAccountingColumnNames.has(required)) {
+            throw new Error(`Postflight failed for ${tenant.database_name}: missing provider accounting column ${required}.`);
+          }
+        }
         const productDetailsColumn = await db.query(
           `SELECT data_type, is_nullable
              FROM information_schema.columns
