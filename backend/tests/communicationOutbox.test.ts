@@ -122,6 +122,8 @@ test('Outbox encrypts SMS data and records eligible intent without reserving quo
   assert.equal(calls.some((call) => call.sql.includes('communication_monthly_summaries')), false, 'the Outbox trigger is the only tenant summary writer');
   assert.match(calls[1].sql, /customer_communication_preferences/);
   assert.match(calls[2].sql, /'pending_dispatch'/);
+  assert.match(calls[2].sql, /appointment_start_at_snapshot/);
+  assert.match(calls[2].sql, /SELECT a\.start_at FROM public\.appointments/);
   assert.doesNotMatch(calls[2].sql, /delivery_mode|simulation/);
   assert.ok(calls[2].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
   assert.match(calls[2].sql, /provider_quota_units_reserved/);
