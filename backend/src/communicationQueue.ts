@@ -2124,11 +2124,11 @@ async function prepareCommunicationDispatch(
 
     if (message.event_type !== 'waitlist_rejected') {
       const dateCheck = await db.query(
-        `SELECT COALESCE(a.start_at, $3::timestamptz) > now() AS eligible
+        `SELECT COALESCE(a.start_at, $2::timestamptz) > now() AS eligible
            FROM (SELECT 1) seed
            LEFT JOIN public.appointments a
              ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-        [message.appointment_id, message.event_type, message.appointment_start_at_snapshot],
+        [message.appointment_id, message.appointment_start_at_snapshot],
       );
       if (dateCheck.rows[0]?.eligible !== true) {
         await db.query(
