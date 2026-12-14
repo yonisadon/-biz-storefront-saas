@@ -718,11 +718,11 @@ export async function recordCommunicationProviderRefund(input: {
         : new Date(row.created_at).toISOString().slice(0, 7) + '-01';
       const quotaUpdate = await db.query(
         `UPDATE public.communication_quota_counters
-            SET provider_units_refunded = provider_units_refunded + $4,
+            SET provider_units_refunded = provider_units_refunded + $3,
                 updated_at = now()
           WHERE tenant_id = app.current_tenant_id()
             AND channel = $1 AND period_start = $2::date`,
-        [row.channel, quotaPeriodStart, input.communicationId, refundUnits],
+        [row.channel, quotaPeriodStart, refundUnits],
       );
       if (quotaUpdate.rowCount !== 1) throw new Error('communication_provider_refund_quota_counter_missing');
     }
