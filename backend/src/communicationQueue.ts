@@ -656,7 +656,7 @@ export function mapCentralQueueStatusToTenantOutbox(
   lastErrorCode: string | null,
 ): TenantOutboxReconciledStatus | null {
   if (status === 'completed') return 'ready_for_provider';
-  if (status === 'failed' && ['waiting_for_capacity_expired', 'appointment_date_passed_before_dispatch'].includes(lastErrorCode ?? '')) {
+  if (status === 'failed' && ['waiting_for_capacity_expired', 'appointment_date_passed_before_dispatch', 'appointment_reference_missing_before_dispatch'].includes(lastErrorCode ?? '')) {
     return 'expired';
   }
   if (status === 'cancelled' && lastErrorCode === 'provider_ready_expired') return 'expired';
@@ -2113,6 +2113,16 @@ async function prepareCommunicationDispatch(
     // A message can wait for capacity for hours. Re-check its appointment date
     // immediately before reservation so a stale notification is never sent
     // after the appointment day has passed.
+    if (!message.appointment_id && message.event_type !== 'waitlist_rejected') {
+      await db.query(
+        `UPDATE public.communication_outbox
+            SET status = 'expired', last_error_code = 'appointment_reference_missing_before_dispatch', updated_at = now()
+          WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity')`,
+        [job.communication_id],
+      );
+      return 'failed';
+    }
+
     if (message.appointment_id) {
       const dateCheck = await db.query(
         `SELECT CASE
