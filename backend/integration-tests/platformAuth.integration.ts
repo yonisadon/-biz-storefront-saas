@@ -1291,8 +1291,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           throw error;
         }
 
-        // Provider-ready messages with no provider response expire after 24 hours.
-        // The Outbox remains authoritative and the central queue is cancelled in sync.
+        // Provider-ready messages with no provider response expire 24 hours after preparation,
+        // even if later provider retries refresh updated_at. The Outbox and central queue stay in sync.
         const expiryEventKey = 'integration-provider-ready-expiry-' + randomUUID();
         await tenantDb.query('BEGIN');
         try {
@@ -1328,12 +1328,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(expiryOutboxBefore.rows[0].status, 'ready_for_provider');
         assert.equal(expiryOutboxBefore.rows[0].provider_status, null);
         assert.equal(Number(expiryOutboxBefore.rows[0].provider_quota_units_reserved), 1);
-        await tenantDb.query(
-          `UPDATE public.communication_outbox
-              SET updated_at = now() - interval '25 hours'
-            WHERE id = $1`,
-          [expiryOutboxBefore.rows[0].id],
-        );
         await pool.query(
           `UPDATE public.platform_communication_dispatch_queue
               SET updated_at = now() - interval '25 hours'
