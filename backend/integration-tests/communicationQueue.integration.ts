@@ -16,6 +16,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
   const tenantBJob1 = randomUUID();
   const ids = [tenantA, tenantB];
   let inventoryAccountId: string | null = null;
+  let raceInventoryAccountId: string | null = null;
   let retainedCommunicationId: string | null = null;
   let testError: unknown = null;
   let cleanupError: unknown = null;
@@ -104,6 +105,99 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     } finally {
       inventoryClient.release();
     }
+    // Two independent Workers racing for the final unit must serialize on the
+    // provider account row. Exactly one communication may reserve that unit.
+    const raceAccount = await pool.query(
+      `INSERT INTO public.platform_communication_provider_accounts
+         (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
+       VALUES ('btime_internal', 'sms', 'Concurrent inventory race test', $1, true, 'btime_sms_segments')
+       RETURNING id`,
+      ['queue-race-' + randomUUID()],
+    );
+    raceInventoryAccountId = raceAccount.rows[0].id as string;
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_tenant_routes
+         (tenant_id, channel, account_id, enabled)
+       VALUES ($1, 'sms', $2, true)`,
+      [tenantB, raceInventoryAccountId],
+    );
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_inventory_events
+         (account_id, tenant_id, event_type, idempotency_key, units,
+          available_delta, purchased_delta, reason)
+       VALUES ($1, $2, 'opening_balance', 'queue-race-opening-' || $2::text, 1, 1, 1,
+               'Single unit for concurrent reservation integration test')`,
+      [raceInventoryAccountId, tenantB],
+    );
+    const raceCommunicationIds = [randomUUID(), randomUUID()];
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending'),
+              ($1, $3, 'sms', 'appointment_confirmation', 'pending')`,
+      [tenantB, ...raceCommunicationIds],
+    );
+    const raceClients = await Promise.all([pool.connect(), pool.connect()]);
+    let raceResults: Awaited<ReturnType<typeof reserveProviderInventoryWithClient>>[];
+    try {
+      raceResults = await Promise.all(raceClients.map((client, index) =>
+        reserveProviderInventoryWithClient(client, {
+          channel: 'sms',
+          tenantId: tenantB,
+          communicationId: raceCommunicationIds[index],
+          idempotencyKey: 'queue-race-reserve-' + raceCommunicationIds[index],
+          btimeQuotaUnits: 1,
+          messageLength: 100,
+        }),
+      ));
+    } finally {
+      raceClients.forEach((client) => client.release());
+    }
+    assert.equal(raceResults.filter((result) => result.reserved).length, 1,
+      'only one concurrent communication may reserve the final provider inventory unit');
+    assert.equal(raceResults.filter((result) => !result.reserved && result.reason === 'insufficient_inventory').length, 1,
+      'the losing concurrent reservation must receive insufficient_inventory');
+    const raceBalance = await pool.query(
+      `SELECT available_units, reserved_units, consumed_units
+         FROM public.platform_communication_provider_accounts WHERE id = $1`,
+      [raceInventoryAccountId],
+    );
+    assert.equal(Number(raceBalance.rows[0].available_units), 0,
+      'concurrent reservation must not make available inventory negative');
+    assert.equal(Number(raceBalance.rows[0].reserved_units), 1,
+      'the single available unit must be reserved exactly once');
+    const raceMovements = await pool.query(
+      `SELECT count(*)::int AS count
+         FROM public.platform_communication_provider_inventory_events
+        WHERE account_id = $1 AND event_type = 'reserve'`,
+      [raceInventoryAccountId],
+    );
+    assert.equal(Number(raceMovements.rows[0].count), 1,
+      'the concurrent race must append exactly one reservation movement');
+
+    // The database trigger is a final guard even if an internal caller attempts
+    // to bypass the reservation service and append a negative-balance movement.
+    await assert.rejects(
+      pool.query(
+        `INSERT INTO public.platform_communication_provider_inventory_events
+           (account_id, tenant_id, event_type, idempotency_key, units,
+            available_delta, reason)
+         VALUES ($1, $2, 'debit', 'queue-race-negative-guard', 1, -1,
+                 'Must be rejected because no available inventory remains')`,
+        [raceInventoryAccountId, tenantB],
+      ),
+      /provider_inventory_balance_would_be_negative|check constraint/i,
+    );
+    const afterNegativeGuard = await pool.query(
+      `SELECT available_units, reserved_units
+         FROM public.platform_communication_provider_accounts WHERE id = $1`,
+      [raceInventoryAccountId],
+    );
+    assert.equal(Number(afterNegativeGuard.rows[0].available_units), 0,
+      'rejected negative movement must leave available inventory unchanged');
+    assert.equal(Number(afterNegativeGuard.rows[0].reserved_units), 1,
+      'rejected negative movement must leave the active reservation unchanged');
+
     await pool.query(
       `UPDATE public.platform_communication_relay_state
           SET last_tenant_id = NULL, last_dispatched_tenant_id = NULL
@@ -569,6 +663,10 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       'DELETE FROM public.businesses WHERE id = ANY($1::uuid[])',
       [ids],
     );
+    if (raceInventoryAccountId) {
+      await pool.query('DELETE FROM public.platform_communication_provider_inventory_events WHERE account_id = $1', [raceInventoryAccountId]);
+      await pool.query('DELETE FROM public.platform_communication_provider_accounts WHERE id = $1', [raceInventoryAccountId]);
+    }
     if (inventoryAccountId) {
       const retainedConsume = await pool.query(
         `SELECT count(*)::int AS count
