@@ -2295,7 +2295,7 @@ async function prepareCommunicationDispatch(
 async function expireStaleProviderReadyMessages(
   limit = 100,
   forceCommunicationIds: string[] = [],
-  expiryReason: 'provider_ready_expired' | 'appointment_date_passed_before_provider_dispatch' = 'provider_ready_expired',
+  expiryReason: 'provider_ready_expired' | 'appointment_date_passed_before_provider_dispatch' | 'appointment_reference_missing_before_provider_dispatch' = 'provider_ready_expired',
 ): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   const due = await queryRegistryWithRetry(
@@ -2337,6 +2337,9 @@ async function expireStaleProviderReadyMessages(
             quotaPeriodStart: new Date(row.provider_quota_period_start).toISOString().slice(0, 10) };
         }
         if (row.status !== 'ready_for_provider' || row.provider_status !== null) return null;
+        if (expiryReason === 'appointment_reference_missing_before_provider_dispatch') {
+          if (row.appointment_id || row.event_type === 'waitlist_rejected') return null;
+        }
         if (expiryReason === 'appointment_date_passed_before_provider_dispatch') {
           if (!row.appointment_id) return null;
           const dateCheck = await db.query(
@@ -2566,7 +2569,7 @@ async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunicatio
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
     `SELECT o.status, o.channel, o.provider_status,
             CASE
-              WHEN o.appointment_id IS NULL THEN true
+              WHEN o.appointment_id IS NULL THEN o.event_type = 'waitlist_rejected'
               WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
               ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
                    (now() AT TIME ZONE b.timezone)::date
@@ -2588,7 +2591,7 @@ async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunicatio
 async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'accepted' | 'rejected' | 'unknown' | 'skipped'> {
   const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
-    `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text, o.provider_status,
+    `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text, o.provider_status, o.appointment_id, o.event_type,
             CASE
               WHEN o.appointment_id IS NULL THEN true
               WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
@@ -2603,13 +2606,15 @@ async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'
   ));
   const message = selected.rows[0] as {
     status: string; channel: string; recipient_phone_encrypted: string;
-    message_text: string; provider_status: string | null; appointment_eligible: boolean | null;
+    message_text: string; provider_status: string | null; appointment_id: string | null; event_type: string; appointment_eligible: boolean | null;
   } | undefined;
   if (!message || message.status !== 'ready_for_provider' || message.channel !== 'sms' || message.provider_status) {
     return 'skipped';
   }
   if (message.appointment_eligible !== true) {
-    await expireStaleProviderReadyMessages(1, [job.id], 'appointment_date_passed_before_provider_dispatch');
+    await expireStaleProviderReadyMessages(1, [job.id], !message.appointment_id && message.event_type !== 'waitlist_rejected'
+      ? 'appointment_reference_missing_before_provider_dispatch'
+      : 'appointment_date_passed_before_provider_dispatch');
     return 'skipped';
   }
 
