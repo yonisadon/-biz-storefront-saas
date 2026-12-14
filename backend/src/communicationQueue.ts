@@ -176,7 +176,9 @@ export async function relayTenantCommunicationOutbox(
         await recordPlatformCommunicationSummaryEvent({
           tenantId,
           eventKey: 'communication:' + message.id + ':admin-inventory-quota-released',
-          periodStart,
+          periodStart: message.provider_quota_period_start
+            ? new Date(message.provider_quota_period_start).toISOString().slice(0, 10)
+            : periodStart,
           channel: message.channel,
           eventType: 'quota_released',
           units: message.provider_quota_units_reserved,
@@ -1014,11 +1016,14 @@ async function recordCommunicationJobSummaryBestEffort(
     const { withTenant } = await import('./db');
     const periodStart = await withTenant(job.tenant_id, async (db) => {
       const row = (await db.query(
-        `SELECT date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start
-           FROM public.communication_outbox WHERE id = $1`,
+        `SELECT date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS message_period_start,
+                 COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS quota_period_start
+            FROM public.communication_outbox WHERE id = $1`,
         [job.communication_id],
-      )).rows[0] as { period_start: Date } | undefined;
-      return row?.period_start ? new Date(row.period_start).toISOString().slice(0, 10) : null;
+      )).rows[0] as { message_period_start: Date; quota_period_start: Date } | undefined;
+      const period = eventType === 'quota_reserved' || eventType === 'quota_consumed' || eventType === 'quota_released'
+        ? row?.quota_period_start : row?.message_period_start;
+      return period ? new Date(period).toISOString().slice(0, 10) : null;
     }) ?? (job.created_at ? new Date(job.created_at).toISOString().slice(0, 7) + '-01' : null);
     if (!periodStart) return;
     await recordPlatformCommunicationSummaryEvent({
@@ -1960,7 +1965,7 @@ async function blockPendingCommunicationMessage(
       [row.channel, row.quota_period_start, providerQuotaUnits, providerUnits],
     );
   }
-  return { providerQuotaUnits, providerUnits };
+  return { providerQuotaUnits, providerUnits, quotaPeriodStart: new Date(row.provider_quota_period_start).toISOString().slice(0, 10) };
 }
 
 async function markTenantCommunicationFailedBestEffort(
@@ -2262,7 +2267,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
     provider_account_id: string | null; provider_inventory_reserved_units: number;
     provider_inventory_reservation_key: string | null;
   }>) {
-    let released: { providerQuotaUnits: number; providerUnits: number } | null = null;
+    let released: { providerQuotaUnits: number; providerUnits: number; quotaPeriodStart: string } | null = null;
     try {
       released = await withTenant(candidate.tenant_id, async (db) => {
         const selected = await db.query(
@@ -2344,7 +2349,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
         tenantId: candidate.tenant_id,
         eventKey: 'provider-ready-expired-quota:' + candidate.id,
       communicationId: candidate.communication_id,
-        periodStart,
+        periodStart: released.quotaPeriodStart,
         channel: candidate.channel,
         eventType: 'quota_released',
         units: released.providerQuotaUnits,
