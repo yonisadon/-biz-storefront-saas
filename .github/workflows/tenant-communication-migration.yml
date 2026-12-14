@@ -49,6 +49,8 @@ on:
       - 'backend/migrations/tenant-050-communication-capacity-waiting.sql'
       - 'backend/migrations/tenant-051-provider-quota-reservation-period.sql'
       - 'backend/migrations/tenant-052-provider-billing-evidence.sql'
+      - 'backend/migrations/tenant-053-provider-run-id.sql'
+      - 'backend/migrations/tenant-054-provider-refund-accounting.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-assertions.sql'
       - 'backend/tests/fixtures/tenant-communication-summary-assertions.sql'
