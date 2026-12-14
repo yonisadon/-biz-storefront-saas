@@ -110,3 +110,53 @@ test('Vibrate adapter rejects missing credentials, sender, recipient and idempot
   await assert.rejects(sendVibrateSms({ ...baseInput, idempotencyKey: ' ' }, { fetcher }), /vibrate_sms_idempotency_key_invalid/);
   assert.equal(calls, 0);
 });
+
+
+test('Vibrate account balance query reads smsAmount without sending anything', async () => {
+  const { getVibrateSmsBalance } = await import('../src/vibrateSms');
+  let requestedUrl = '';
+  let requestedMethod = '';
+  const result = await getVibrateSmsBalance('test-token', {
+    fetcher: async (input, init) => {
+      requestedUrl = String(input);
+      requestedMethod = String(init?.method);
+      return new Response(JSON.stringify({
+        success: true, data: { smsAmount: 38 },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    },
+  });
+  assert.equal(requestedUrl, VIBRATE_API_BASE_URL + '/user/info');
+  assert.equal(requestedMethod, 'GET');
+  assert.deepEqual(result, { smsAmount: 38 });
+});
+
+test('Vibrate delivery-status query uses the existing runId and never sends', async () => {
+  const { getVibrateSmsRunStatus } = await import('../src/vibrateSms');
+  let requestedUrl = '';
+  const result = await getVibrateSmsRunStatus('test-token', 'run/123', {
+    fetcher: async (input, init) => {
+      requestedUrl = String(input);
+      assert.equal(init?.method, 'GET');
+      return new Response(JSON.stringify({
+        success: true,
+        data: {
+          runId: 'run/123', allDelivered: false,
+          summary: { total: 1, delivered: 0, pending: 1 },
+          nonDeliveredMessages: [{ messageId: 'msg-1', status: 'sent' }],
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    },
+  });
+  assert.equal(requestedUrl, VIBRATE_API_BASE_URL + '/sms/run/run%2F123/delivery-status');
+  assert.equal(result.nonDeliveredMessages?.[0]?.status, 'sent');
+});
+
+test('Vibrate balance query rejects malformed balances and provider errors', async () => {
+  const { getVibrateSmsBalance } = await import('../src/vibrateSms');
+  await assert.rejects(getVibrateSmsBalance('test-token', {
+    fetcher: async () => new Response(JSON.stringify({ success: true, data: { smsAmount: 'many' } }), { status: 200 }),
+  }), /VIBRATE_BALANCE_RESPONSE_INVALID/);
+  await assert.rejects(getVibrateSmsBalance('test-token', {
+    fetcher: async () => new Response(JSON.stringify({ success: false, code: 'ACCESS_TOKEN_INVALID' }), { status: 403 }),
+  }), /VIBRATE_QUERY_FAILED/);
+});

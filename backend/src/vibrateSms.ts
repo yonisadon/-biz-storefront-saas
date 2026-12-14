@@ -129,3 +129,77 @@ export async function sendVibrateSms(
     providerBilledUnits: calculateVibrateSmsUnits(message),
   };
 }
+
+
+export type VibrateSmsBalance = { smsAmount: number };
+
+export type VibrateSmsRunStatus = {
+  runId: string;
+  allDelivered: boolean;
+  summary: { total: number; delivered: number; pending: number };
+  deliveryTimes?: Array<{ messageId: string; status: string; deliveredAt?: string }>;
+  nonDeliveredMessages?: Array<{ messageId: string; status: string; lastUpdated?: string }>;
+};
+
+async function vibrateGet<T>(
+  path: string,
+  tokenValue: string,
+  dependencies: { fetcher?: typeof fetch } = {},
+): Promise<T> {
+  const token = requireText(tokenValue, 'vibrate_api_token_missing', 4096);
+  const fetcher = dependencies.fetcher ?? fetch;
+  let response: Response;
+  try {
+    response = await fetcher(VIBRATE_API_BASE_URL + path, {
+      method: 'GET',
+      headers: { Authorization: token, Accept: 'application/json' },
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (error) {
+    throw new VibrateApiError(
+      error instanceof Error ? error.message.slice(0, 300) : 'Vibrate query failed',
+      null, 'VIBRATE_QUERY_NETWORK_ERROR', null, 'unknown',
+    );
+  }
+  const payload = await response.json().catch(() => null) as {
+    success?: unknown; data?: unknown; code?: unknown; hints?: unknown; message?: unknown;
+  } | null;
+  if (!response.ok || payload?.success !== true || !payload.data || typeof payload.data !== 'object') {
+    throw new VibrateApiError(
+      typeof payload?.message === 'string' ? payload.message.slice(0, 300) : 'Vibrate query was not successful',
+      response.status,
+      typeof payload?.code === 'string' ? payload.code.slice(0, 128) : 'VIBRATE_QUERY_FAILED',
+      typeof payload?.hints === 'string' ? payload.hints.slice(0, 500) : null,
+      'unknown',
+    );
+  }
+  return payload.data as T;
+}
+
+/** Reads the current SMS balance for exactly the account represented by this token. */
+export async function getVibrateSmsBalance(
+  token: string,
+  dependencies: { fetcher?: typeof fetch } = {},
+): Promise<VibrateSmsBalance> {
+  const data = await vibrateGet<{ smsAmount?: unknown }>('/user/info', token, dependencies);
+  const smsAmount = Number(data.smsAmount);
+  if (!Number.isSafeInteger(smsAmount) || smsAmount < 0) {
+    throw new VibrateApiError('Vibrate returned an invalid SMS balance', 200,
+      'VIBRATE_BALANCE_RESPONSE_INVALID', null, 'unknown');
+  }
+  return { smsAmount };
+}
+
+/** Reads the status of a previously accepted send; this endpoint never sends a message. */
+export async function getVibrateSmsRunStatus(
+  token: string,
+  runId: string,
+  dependencies: { fetcher?: typeof fetch } = {},
+): Promise<VibrateSmsRunStatus> {
+  const safeRunId = requireText(runId, 'vibrate_run_id_missing', 255);
+  return vibrateGet<VibrateSmsRunStatus>(
+    '/sms/run/' + encodeURIComponent(safeRunId) + '/delivery-status',
+    token,
+    dependencies,
+  );
+}
