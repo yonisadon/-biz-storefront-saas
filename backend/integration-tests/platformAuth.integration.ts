@@ -1424,7 +1424,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         await runCommunicationWorker();
         const appointmentTimeOutboxAfter = await tenantDb.query(
           `SELECT status, last_error_code, provider_status,
-                  provider_quota_units_reserved, provider_quota_units_consumed
+                  provider_quota_units_reserved, provider_quota_units_consumed, provider_units_reserved
              FROM public.communication_outbox WHERE id = $1`,
           [appointmentTimeOutboxBefore.rows[0].id],
         );
@@ -1433,12 +1433,23 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(appointmentTimeOutboxAfter.rows[0].provider_status, null);
         assert.equal(Number(appointmentTimeOutboxAfter.rows[0].provider_quota_units_reserved), 0);
         assert.equal(Number(appointmentTimeOutboxAfter.rows[0].provider_quota_units_consumed), 0);
+        assert.equal(Number(appointmentTimeOutboxAfter.rows[0].provider_units_reserved), 0);
         const appointmentTimeQueueAfter = await pool.query(
-          'SELECT status, last_error_code FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = $2',
+          'SELECT status, last_error_code, provider_inventory_reserved_units FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = $2',
           [provisionedTenantId, appointmentTimeOutboxBefore.rows[0].id],
         );
         assert.equal(appointmentTimeQueueAfter.rows[0].status, 'cancelled');
         assert.equal(appointmentTimeQueueAfter.rows[0].last_error_code, 'appointment_date_passed_before_provider_dispatch');
+        assert.equal(Number(appointmentTimeQueueAfter.rows[0].provider_inventory_reserved_units), 0);
+        const appointmentTimeQuotaAfter = await tenantDb.query(
+          `SELECT provider_quota_units_reserved, provider_quota_units_used
+             FROM public.communication_quota_counters
+            WHERE tenant_id = $1 AND channel = 'sms'
+              AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
+          [provisionedTenantId],
+        );
+        assert.equal(Number(appointmentTimeQuotaAfter.rows[0].provider_quota_units_reserved), 0);
+        assert.equal(Number(appointmentTimeQuotaAfter.rows[0].provider_quota_units_used), 2);
 
         await tenantDb.query('BEGIN');
         try {
