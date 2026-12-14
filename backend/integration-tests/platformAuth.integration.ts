@@ -403,6 +403,26 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(communicationLedger.rowCount, 1, 'freshly provisioned tenants must receive the shared communication ledger');
         assert.equal(communicationLedger.rows[0].relrowsecurity, true);
         assert.equal(communicationLedger.rows[0].relforcerowsecurity, true, 'communication history must retain forced tenant RLS');
+        const providerAccountingColumns = await tenantDb.query(
+          `SELECT table_name, column_name
+             FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND (table_name, column_name) IN (
+                ('communication_outbox', 'provider_run_id'),
+                ('communication_outbox', 'provider_refunded_units'),
+                ('communication_quota_counters', 'provider_units_refunded'),
+                ('communication_monthly_summaries', 'provider_units_refunded'),
+                ('communication_provider_event_ledger', 'provider_refunded_units')
+              )`,
+        );
+        assert.equal(providerAccountingColumns.rowCount, 5,
+          'newly provisioned tenants must receive all provider run-id and refund-accounting migrations');
+        const tenantMigrationLedger = await tenantDb.query(
+          `SELECT version FROM public.tenant_schema_migrations
+            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql')`,
+        );
+        assert.equal(tenantMigrationLedger.rowCount, 2,
+          'new tenant provisioning must record the latest communication migrations');
         const genericPreferences = await tenantDb.query(
           `SELECT c.relrowsecurity, c.relforcerowsecurity,
                   count(p.event_type)::int AS preference_count,
