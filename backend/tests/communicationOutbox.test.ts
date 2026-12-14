@@ -180,6 +180,26 @@ test('past appointment dates do not create Outbox messages', async () => {
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
 
+test('appointment event types require an appointment reference; waitlist rejection does not', async () => {
+  const missingAppointment = fakeDb();
+  const missingSaved = await writeCommunicationOutbox(
+    missingAppointment.db,
+    'tenant-a',
+    smsInput({ appointmentId: null, eventType: 'appointment_confirmation' }),
+  );
+  assert.equal(missingSaved, false);
+  assert.equal(missingAppointment.calls.length, 0);
+
+  const waitlist = fakeDb();
+  const waitlistSaved = await writeCommunicationOutbox(
+    waitlist.db,
+    'tenant-a',
+    smsInput({ appointmentId: null, eventType: 'waitlist_rejected' }),
+  );
+  assert.equal(waitlistSaved, true);
+  assert.equal(waitlist.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), true);
+});
+
 test('Outbox does not inspect quota availability before recording eligible intent', async () => {
   const { db, calls } = fakeDb({ quotaAvailable: false });
   const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput());
