@@ -3149,8 +3149,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
       const { queryRegistryWithRetry } = await import('./db');
       await queryRegistryWithRetry(
         `UPDATE public.platform_communication_dispatch_queue
-            SET provider_reconcile_attempt_count = CASE WHEN $5::int IS NULL THEN provider_reconcile_attempt_count ELSE $5::int END,
-                provider_reconcile_after_at = CASE WHEN provider_status IN ('delivered', 'failed', 'rejected') THEN NULL ELSE now() + make_interval(secs => $4::int) END,
+            SET provider_reconcile_after_at = CASE WHEN provider_status IN ('delivered', 'failed', 'rejected') THEN NULL ELSE now() + make_interval(secs => $4::int) END,
                 provider_reconcile_last_error_code = CASE WHEN provider_status IN ('delivered', 'failed', 'rejected') THEN NULL ELSE 'provider_run_still_pending' END,
                 provider_reconcile_manual_review_at = NULL,
                 locked_until = NULL, locked_by = NULL, updated_at = now()
@@ -3209,12 +3208,13 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
       }
       await queryRegistryWithRetry(
         `UPDATE public.platform_communication_dispatch_queue
-            SET provider_reconcile_after_at = CASE WHEN provider_status IN ('delivered', 'failed', 'rejected') THEN NULL ELSE now() + make_interval(secs => $4::int) END,
+            SET provider_reconcile_attempt_count = CASE WHEN $5::int IS NULL THEN provider_reconcile_attempt_count ELSE $5::int END,
+                provider_reconcile_after_at = CASE WHEN provider_status IN ('delivered', 'failed', 'rejected') THEN NULL ELSE now() + make_interval(secs => $4::int) END,
                 provider_reconcile_last_error_code = CASE WHEN provider_status IN ('delivered', 'failed', 'rejected') THEN NULL ELSE 'provider_run_still_pending' END,
                 provider_reconcile_manual_review_at = NULL,
                 locked_until = NULL, locked_by = NULL, updated_at = now()
           WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`,
-        [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID, delaySeconds],
+        [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID, delaySeconds, wasUnknown ? (replayedUnknownWithoutRunId ? 0 : 1) : null],
       );
     } else {
       await queryRegistryWithRetry(
