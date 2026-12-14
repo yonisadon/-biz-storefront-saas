@@ -1168,6 +1168,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
            FROM public.communication_outbox o
            JOIN queue_state q ON q.communication_id = o.id
           WHERE o.status IN ('pending_dispatch', 'queued', 'processing')
+             OR (o.status = 'waiting_for_capacity' AND q.queue_status IN ('failed', 'blocked', 'cancelled'))
           FOR UPDATE OF o
        ), changed AS (
          UPDATE public.communication_outbox o
