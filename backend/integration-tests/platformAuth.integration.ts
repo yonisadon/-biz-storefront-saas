@@ -3425,8 +3425,10 @@ test('platform account lifecycle and independent marketing consents', async () =
 
       const originalFetch = globalThis.fetch;
       let revokedGoogleToken: string | null = null;
+      let googleRevocationCount = 0;
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         if (String(input) === 'https://oauth2.googleapis.com/revoke') {
+          googleRevocationCount++;
           revokedGoogleToken = new URLSearchParams(String(init?.body ?? '')).get('token');
           return new Response(null, { status: 200 });
         }
@@ -3472,6 +3474,8 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(executedDeletion.statusCode, 200);
       assert.equal(revokedGoogleToken, 'integration-refresh-token',
         'business deletion must revoke its Google OAuth refresh token before dropping the tenant database');
+      assert.equal(googleRevocationCount, 1,
+        'a deletion blocked by unresolved communications must not revoke Google Calendar before the business is actually deleted');
       const deletionAudit = await pool.query(
         `SELECT status, tenant_id, database_name, backup_reference, backup_verified_at
            FROM public.business_deletion_requests WHERE id = $1`,
