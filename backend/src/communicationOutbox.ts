@@ -49,8 +49,7 @@ async function isAppointmentCommunicationDateEligible(
   const appointmentDate = await db.query(
     `SELECT CASE
                   WHEN $2::text IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
-                  ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
-                       (now() AT TIME ZONE b.timezone)::date
+                  ELSE a.start_at > now()
                 END AS communication_date_is_current_or_future
        FROM appointments a
        JOIN businesses b ON b.id = app.current_tenant_id()
