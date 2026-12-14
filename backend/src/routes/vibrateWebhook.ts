@@ -61,7 +61,7 @@ export function isValidVibrateWebhookSignature(input: {
   const nowSeconds = (input.nowMs ?? Date.now()) / 1000;
   if (!Number.isFinite(timestampSeconds) || Math.abs(nowSeconds - timestampSeconds) > 300) return false;
   const expected = Buffer.from(vibrateWebhookSignature(input.secret, input.timestamp, input.rawBody));
-  const supplied = Buffer.from(input.signature);
+  const supplied = Buffer.from(input.signature.toLowerCase());
   return expected.length === supplied.length && timingSafeEqual(expected, supplied);
 }
 
@@ -111,9 +111,10 @@ export function createVibrateWebhookRoutes(
       if (event.messageId.startsWith('test_')) return { received: true, test: true, updated: 0 };
 
       if (!event.runId || event.runId.length > 255 ||
-          !['sent', 'delivered', 'failed'].includes(event.status)) {
+          (event.status !== 'sent' && event.status !== 'delivered' && event.status !== 'failed')) {
         return { received: true, updated: 0 };
       }
+      const providerStatus: VibrateSmsWebhookStatus = event.status;
       const occurredAt = new Date(event.occurredAt);
       if (Number.isNaN(occurredAt.getTime())) return reply.code(400).send({ error: 'invalid_event_time' });
 
@@ -132,7 +133,7 @@ export function createVibrateWebhookRoutes(
         providerName: 'vibrate',
         providerMessageId: event.messageId,
         providerRunId: event.runId,
-        providerStatus: event.status,
+        providerStatus,
         responseCode: errorCode,
         responseAt: occurredAt,
         source: 'webhook',
