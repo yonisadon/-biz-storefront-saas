@@ -3,6 +3,10 @@
 -- carries both runId and messageId. This keeps correlation explicit.
 BEGIN;
 
+UPDATE public.platform_communication_providers
+   SET supported_channels = ARRAY['sms']::text[], updated_at = now()
+ WHERE provider_code = 'vibrate';
+
 ALTER TABLE public.platform_communication_dispatch_queue
   ADD COLUMN IF NOT EXISTS provider_run_id text;
 
