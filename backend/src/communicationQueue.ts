@@ -2713,13 +2713,33 @@ async function processVibrateAccountBatch(
       return result;
     }
 
-    const first = jobs[0];
+    const activeJobs: ProviderReadyCommunication[] = [];
+    for (const job of jobs) {
+      try {
+        if (await isProviderReadyAppointmentEligible(job)) {
+          activeJobs.push(job);
+        } else {
+          await expireStaleProviderReadyMessages(1, [job.id], 'appointment_date_passed_before_provider_dispatch');
+          result.skipped++;
+        }
+      } catch (error) {
+        await deferProviderReadyJob(job.id, 'appointment_eligibility_check_failed').catch(() => {});
+        result.skipped++;
+        console.warn('Provider-ready appointment eligibility could not be verified; message was deferred without sending.', {
+          communicationId: job.communication_id,
+          error: error instanceof Error ? error.message : 'unknown error',
+        });
+      }
+    }
+    if (!activeJobs.length) return result;
+
+    const first = activeJobs[0];
     const tokenReference = first.credential_reference?.trim() ?? '';
     const validReference = /^[A-Z][A-Z0-9_]{1,127}$/.test(tokenReference);
     const token = validReference ? process.env[tokenReference] : undefined;
     if (!first.provider_enabled || !first.account_enabled || !validReference || !token?.trim() ||
         !first.sender_identity?.trim() || first.provider_code !== 'vibrate') {
-      for (const job of jobs) {
+      for (const job of activeJobs) {
         const outcome = await dispatchOneVibrateSms(job);
         if (outcome === 'accepted') result.accepted++;
         else if (outcome === 'rejected') result.rejected++;
@@ -2757,18 +2777,18 @@ async function processVibrateAccountBatch(
           WHERE id = $1`,
         [accountId, errorCode.slice(0, 128)],
       );
-      await Promise.all(jobs.map((job) => deferProviderReadyJob(job.id, 'provider_balance_query_failed')));
+      await Promise.all(activeJobs.map((job) => deferProviderReadyJob(job.id, 'provider_balance_query_failed')));
       console.warn('Vibrate balance preflight failed; this account batch remains queued without sending.', {
         accountId, errorCode,
       });
-      result.skipped += jobs.length;
+      result.skipped += activeJobs.length;
       return result;
     }
 
     // The provider's balance is authoritative for what can be sent now.
     // A mismatch with our ledger is visible for reconciliation, but does not
     // block a send if the provider still has enough units for that message.
-    for (const job of jobs) {
+    for (const job of activeJobs) {
       const units = Number(job.provider_inventory_reserved_units);
       if (!Number.isSafeInteger(units) || units < 1 || remainingBalance < units) {
         await deferProviderReadyJob(job.id, 'provider_reported_balance_insufficient');
