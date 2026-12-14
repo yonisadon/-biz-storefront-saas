@@ -2570,8 +2570,7 @@ async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunicatio
             CASE
               WHEN o.appointment_id IS NULL THEN o.event_type IN ('waitlist_rejected', 'appointment_cancelled')
               WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
-              ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
-                   (now() AT TIME ZONE b.timezone)::date
+              ELSE a.start_at > now()
             END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a
@@ -2594,8 +2593,7 @@ async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'
             CASE
               WHEN o.appointment_id IS NULL THEN o.event_type IN ('waitlist_rejected', 'appointment_cancelled')
               WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
-              ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
-                   (now() AT TIME ZONE b.timezone)::date
+              ELSE a.start_at > now()
             END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
@@ -2994,8 +2992,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
             CASE
               WHEN o.appointment_id IS NULL THEN o.event_type IN ('waitlist_rejected', 'appointment_cancelled')
               WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
-              ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
-                   (now() AT TIME ZONE b.timezone)::date
+              ELSE a.start_at > now()
             END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
