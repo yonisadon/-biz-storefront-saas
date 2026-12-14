@@ -541,7 +541,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_accepted',
-      periodStart: result.periodStart,
+      periodStart: result.responsePeriodStart,
       channel: result.channel,
       eventType: 'provider_accepted',
       units: 1,
@@ -551,7 +551,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':delivered',
-      periodStart: result.periodStart,
+      periodStart: result.responsePeriodStart,
       channel: result.channel,
       eventType: 'delivered',
     });
@@ -560,7 +560,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':btime-quota-released:' + result.providerEventKey,
-      periodStart: result.periodStart,
+      periodStart: result.quotaPeriodStart,
       channel: result.channel,
       eventType: 'quota_released',
       units: result.btimeQuotaRelease,
@@ -570,7 +570,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':btime-quota-consumed:' + result.providerEventKey,
-      periodStart: result.periodStart,
+      periodStart: result.quotaPeriodStart,
       channel: result.channel,
       eventType: 'quota_consumed',
       units: result.btimeQuotaConsume,
@@ -590,7 +590,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider-unknown:' + result.providerEventKey,
-      periodStart: result.periodStart,
+      periodStart: result.responsePeriodStart,
       channel: result.channel,
       eventType: 'provider_unknown',
     });
@@ -599,7 +599,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider-unknown-resolved:' + result.providerEventKey,
-      periodStart: result.periodStart,
+      periodStart: result.responsePeriodStart,
       channel: result.channel,
       eventType: 'provider_unknown_resolved',
     });
@@ -608,7 +608,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_failed',
-      periodStart: result.periodStart,
+      periodStart: result.responsePeriodStart,
       channel: result.channel,
       eventType: 'provider_failed',
       errorCode: input.responseCode ?? null,
@@ -618,7 +618,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_billed:' + result.providerEventKey,
-      periodStart: result.periodStart,
+      periodStart: result.responsePeriodStart,
       channel: result.channel,
       eventType: 'provider_billed',
       units: result.eventBilledUnits,
