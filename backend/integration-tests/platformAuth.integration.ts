@@ -825,7 +825,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(inventoryWithoutBillingEvidence.rows[0].reserved_units), 1,
           'a provider failure without explicit billing evidence must retain admin inventory');
         assert.equal(Number(inventoryWithoutBillingEvidence.rows[0].consumed_units), 1);
-        assert.equal(Number(inventoryWithoutBillingEvidence.rows[0].available_units), 99);
+        assert.equal(Number(inventoryWithoutBillingEvidence.rows[0].available_units), 98,
+          'available inventory excludes both the earlier consumed unit and this unresolved reservation');
 
         const providerNoChargeConfirmed = await recordCommunicationProviderResponse({
           tenantId: provisionedTenantId,
