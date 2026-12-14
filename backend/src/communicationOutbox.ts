@@ -730,7 +730,7 @@ export async function recordCommunicationProviderRefund(input: {
 
     return {
       refundUnits,
-      periodStart: new Date(row.created_at).toISOString().slice(0, 7) + '-01',
+      periodStart: responseAt.toISOString().slice(0, 7) + '-01',
       channel: row.channel,
     };
   });
