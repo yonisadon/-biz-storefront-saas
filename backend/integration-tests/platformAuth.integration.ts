@@ -416,13 +416,13 @@ test('platform account lifecycle and independent marketing consents', async () =
               )`,
         );
         assert.equal(providerAccountingColumns.rowCount, 5,
-          'newly provisioned tenants must receive all provider run-id and refund-accounting migrations');
+          'newly provisioned tenants must receive all provider run-id, refund-accounting, SMS-only, and provider-period migrations');
         const tenantMigrationLedger = await tenantDb.query(
           `SELECT version FROM public.tenant_schema_migrations
-            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql')`,
+            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql')`,
         );
-        assert.equal(tenantMigrationLedger.rowCount, 3,
-          'new tenant provisioning must record the latest communication migrations, including SMS-only business settings');
+        assert.equal(tenantMigrationLedger.rowCount, 4,
+          'new tenant provisioning must record the latest communication migrations, including SMS-only settings and provider event periods');
         const genericPreferences = await tenantDb.query(
           `SELECT c.relrowsecurity, c.relforcerowsecurity,
                   count(p.event_type)::int AS preference_count,
