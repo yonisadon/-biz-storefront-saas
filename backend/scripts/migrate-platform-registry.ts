@@ -46,6 +46,7 @@ const migrations = [
   'migrations/034_platform_communication_provider_refunds.sql',
   'migrations/035_platform_communication_unknown_reconciliation.sql',
   'migrations/036_platform_communication_external_provider_model.sql',
+  'migrations/037_platform_communication_inventory_ledger_immutable.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
