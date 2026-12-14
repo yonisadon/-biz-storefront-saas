@@ -38,6 +38,7 @@ CREATE TABLE public.communication_outbox (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
   appointment_id uuid,
+  appointment_start_at_snapshot timestamptz,
   channel text NOT NULL CHECK (channel IN ('sms', 'whatsapp')),
   event_type text NOT NULL,
   language text NOT NULL,
