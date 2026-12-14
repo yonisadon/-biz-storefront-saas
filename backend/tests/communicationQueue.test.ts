@@ -9,7 +9,7 @@ function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; eve
     query: async (sql: string, values: unknown[] = []) => {
       calls.push({ sql, values });
       if (sql.includes('SELECT id, channel, event_type, quota_units')) return { rows, rowCount: rows.length };
-      if (sql.includes("SET status = 'blocked'")) return { rows: [{ channel: 'sms', created_at: new Date('2026-12-01T00:00:00Z') }], rowCount: 1 };
+      if (sql.includes("SET status = 'blocked'")) return { rows: [{ channel: rows[0]?.channel ?? 'sms', quota_period_start: new Date('2026-12-01T00:00:00Z'), created_at: new Date('2026-12-01T00:00:00Z') }], rowCount: 1 };
       return { rows: [], rowCount: rows.length };
     },
   };
@@ -81,7 +81,7 @@ test('expired Worker leases cannot create a third internal processing attempt', 
 test('central claim takes one due job per tenant with a lease and fair cursor', async () => {
   const jobs = [
     { id: 'job-a', tenant_id: 'tenant-a', communication_id: 'message-a', channel: 'sms', event_type: 'appointment_confirmation', priority: 5, attempt_count: 1, capacity_attempt_count: 0 },
-    { id: 'job-b', tenant_id: 'tenant-b', communication_id: 'message-b', channel: 'whatsapp', event_type: 'appointment_cancelled', priority: 20, attempt_count: 1, capacity_attempt_count: 0 },
+    { id: 'job-b', tenant_id: 'tenant-b', communication_id: 'message-b', channel: 'sms', event_type: 'appointment_cancelled', priority: 20, attempt_count: 1, capacity_attempt_count: 0 },
   ];
   const { client, calls } = fakeRegistryClient({ cursor: 'tenant-0', jobs });
   const claimed = await claimCommunicationDispatchJobsWithClient(client, 20, 'worker-ci', 45);
@@ -115,7 +115,7 @@ test('failed central claim rolls back its transaction', async () => {
 test('relay inserts central references before marking tenant outbox rows', async () => {
   const rows = [
     { id: '00000000-0000-0000-0000-000000000001', channel: 'sms' as const, event_type: 'appointment_confirmation', quota_units: 2, provider_quota_units_reserved: 2 },
-    { id: '00000000-0000-0000-0000-000000000002', channel: 'whatsapp' as const, event_type: 'appointment_cancelled', quota_units: 1, provider_quota_units_reserved: 1 },
+    { id: '00000000-0000-0000-0000-000000000002', channel: 'sms' as const, event_type: 'appointment_cancelled', quota_units: 1, provider_quota_units_reserved: 1 },
   ];
   const { db, calls } = fakeTenantDb(rows);
   const inserted: Array<{ tenantId: string; messageId: string; channel: string; quotaUnits: number }> = [];
@@ -128,12 +128,32 @@ test('relay inserts central references before marking tenant outbox rows', async
   assert.equal(count.relayed, 2);
   assert.deepEqual(inserted, [
     { tenantId: 'tenant-a', messageId: rows[0].id, channel: 'sms', quotaUnits: 2 },
-    { tenantId: 'tenant-a', messageId: rows[1].id, channel: 'whatsapp', quotaUnits: 1 },
+    { tenantId: 'tenant-a', messageId: rows[1].id, channel: 'sms', quotaUnits: 1 },
   ]);
   assert.match(calls[0].sql, /status = 'pending_dispatch'/);
   assert.match(calls[0].sql, /FOR UPDATE SKIP LOCKED/);
   assert.match(calls[1].sql, /SET status = 'queued', dispatch_enqueued_at = now()/);
   assert.deepEqual(calls[1].values, [rows.map((row) => row.id)]);
+});
+
+
+test('relay blocks legacy WhatsApp Outbox rows without creating a central queue row', async () => {
+  const rows = [
+    { id: '00000000-0000-0000-0000-000000000005', channel: 'whatsapp' as const,
+      event_type: 'appointment_confirmation', quota_units: 1, provider_quota_units_reserved: 0 },
+  ];
+  const { db, calls } = fakeTenantDb(rows);
+  let centralInsertCount = 0;
+  const result = await relayPendingCommunicationRows(db, 'tenant-a', async () => {
+    centralInsertCount++;
+    return null;
+  });
+  assert.equal(result.relayed, 0);
+  assert.equal(result.blocked.length, 1);
+  assert.equal(result.blocked[0].blockedReason, 'provider_channel_not_supported');
+  assert.equal(centralInsertCount, 0);
+  assert.match(calls[1].sql, /SET status = 'blocked'/);
+  assert.match(calls[1].sql, /provider_quota_period_start/);
 });
 
 test('relay queues eligible Outbox intent without checking or reserving quota', async () => {
