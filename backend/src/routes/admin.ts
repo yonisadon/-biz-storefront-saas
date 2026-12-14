@@ -2304,9 +2304,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         // Check before revoking external integrations or touching storage.
         // The central queue cascades on business deletion, so unresolved
         // provider outcomes and inventory reservations must be settled first.
-        // The central queue cascades when its business row is deleted. Never
-        // allow that cascade to erase an unresolved provider outcome or an
-        // inventory reservation that would otherwise remain stranded.
         const unsettledCommunication = await registry.query(
           `SELECT count(*)::int AS count,
                   COALESCE(sum(provider_inventory_reserved_units), 0)::bigint AS reserved_units
