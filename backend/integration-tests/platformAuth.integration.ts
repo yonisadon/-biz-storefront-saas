@@ -1330,7 +1330,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(expiryOutboxBefore.rows[0].provider_quota_units_reserved), 1);
         await pool.query(
           `UPDATE public.platform_communication_dispatch_queue
-              SET updated_at = now() - interval '25 hours'
+              SET completed_at = now() - interval '25 hours', updated_at = now()
             WHERE tenant_id = $1 AND communication_id = $2 AND status = 'completed'`,
           [provisionedTenantId, expiryOutboxBefore.rows[0].id],
         );
