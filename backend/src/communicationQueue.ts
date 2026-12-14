@@ -19,6 +19,7 @@ type PendingCommunication = {
   event_type: string;
   quota_units: number;
   provider_quota_units_reserved: number;
+  provider_quota_period_start?: Date | null;
   message_text: string;
   reservation_version: string;
   created_at: Date;
@@ -42,7 +43,7 @@ export async function relayPendingCommunicationRows(
   limit = MESSAGES_PER_TENANT_PER_TICK,
 ): Promise<RelayBatchResult> {
   const pending = await db.query(
-    `SELECT id, channel, event_type, quota_units, provider_quota_units_reserved, message_text,
+    `SELECT id, channel, event_type, quota_units, provider_quota_units_reserved, provider_quota_period_start, message_text,
             to_char(updated_at, 'YYYYMMDDHH24MISSUS') AS reservation_version, created_at
        FROM public.communication_outbox
       WHERE status = 'pending_dispatch'
@@ -58,18 +59,22 @@ export async function relayPendingCommunicationRows(
   const relayedIds: string[] = [];
   const blockedRows: Array<PendingCommunication & { blockedReason: string }> = [];
   for (const message of rows) {
-    const insertResult = await insertCentral(tenantId, message);
+    const insertResult = message.channel === 'sms'
+      ? await insertCentral(tenantId, message)
+      : { blockedReason: 'provider_channel_not_supported' };
     if (insertResult?.blockedReason) {
       const blocked = await db.query(
         `UPDATE public.communication_outbox
             SET status = 'blocked', last_error_code = $2,
                 provider_quota_units_reserved = 0, updated_at = now()
           WHERE id = $1 AND status = 'pending_dispatch' AND dispatch_enqueued_at IS NULL
-          RETURNING channel, created_at`,
+          RETURNING channel,
+                    COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS quota_period_start,
+                    created_at`,
         [message.id, insertResult.blockedReason.slice(0, 128)],
       );
       if (blocked.rowCount) {
-        const blockedRow = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; created_at: Date };
+        const blockedRow = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; quota_period_start: Date; created_at: Date };
         const releasedUnits = Math.max(0, Number(message.provider_quota_units_reserved) || 0);
         if (releasedUnits > 0) {
           await db.query(
@@ -79,7 +84,7 @@ export async function relayPendingCommunicationRows(
               WHERE tenant_id = app.current_tenant_id()
                 AND channel = $1
                 AND period_start = $2::date`,
-            [blockedRow.channel, blockedRow.created_at, releasedUnits],
+            [blockedRow.channel, blockedRow.quota_period_start, releasedUnits],
           );
         }
         blockedRows.push({ ...message, blockedReason: insertResult.blockedReason });
