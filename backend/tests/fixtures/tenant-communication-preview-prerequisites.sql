@@ -23,6 +23,19 @@ CREATE TABLE public.businesses (
 INSERT INTO public.businesses (id)
 VALUES ('00000000-0000-0000-0000-000000000001');
 
+CREATE TABLE public.appointments (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+  start_at timestamptz NOT NULL
+);
+
+INSERT INTO public.appointments (id, tenant_id, start_at)
+VALUES (
+  '00000000-0000-0000-0000-000000000002',
+  '00000000-0000-0000-0000-000000000001',
+  '2030-01-02T10:00:00Z'
+);
+
 CREATE TABLE public.customer_sms_settings (
   tenant_id uuid PRIMARY KEY REFERENCES public.businesses(id) ON DELETE CASCADE,
   appointment_confirmation boolean NOT NULL DEFAULT true,
@@ -38,7 +51,6 @@ CREATE TABLE public.communication_outbox (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
   appointment_id uuid,
-  appointment_start_at_snapshot timestamptz,
   channel text NOT NULL CHECK (channel IN ('sms', 'whatsapp')),
   event_type text NOT NULL,
   language text NOT NULL,
