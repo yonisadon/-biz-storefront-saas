@@ -691,7 +691,7 @@ export async function recordCommunicationProviderRefund(input: {
                  'failed', $5, 0, true, $6)
          ON CONFLICT (tenant_id, provider_name, provider_event_id) DO NOTHING`,
         [refundEventId, input.communicationId, row.channel,
-          new Date(row.created_at).toISOString().slice(0, 10).replace(/-\d{2}$/, '-01'),
+          responseAt.toISOString().slice(0, 7) + '-01',
           responseAt, refundUnits],
       );
       const confirmed = await db.query(
