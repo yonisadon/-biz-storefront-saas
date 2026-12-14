@@ -716,10 +716,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       await registry.query('BEGIN');
       const provider = await registry.query(
-        'SELECT supported_channels, enabled FROM public.platform_communication_providers WHERE provider_code = $1 FOR UPDATE',
+        'SELECT supported_channels, enabled, adapter_key FROM public.platform_communication_providers WHERE provider_code = $1 FOR UPDATE',
         [input.provider_code],
       );
       if (!provider.rowCount) throw new HttpError(404, 'communication_provider_not_found');
+      if (provider.rows[0].adapter_key === 'inventory_only') throw new HttpError(409, 'internal_inventory_is_not_a_communication_provider');
       if (!(provider.rows[0].supported_channels as string[]).includes(input.channel)) {
         throw new HttpError(400, 'provider_channel_not_supported');
       }
