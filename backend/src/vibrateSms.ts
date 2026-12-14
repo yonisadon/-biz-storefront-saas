@@ -47,12 +47,6 @@ function requireText(value: string, code: string, maxLength: number): string {
   return normalized;
 }
 
-function readErrorField(value: unknown, key: string): string | null {
-  if (!value || typeof value !== 'object') return null;
-  const field = (value as Record<string, unknown>)[key];
-  return typeof field === 'string' && field.trim() ? field.trim().slice(0, 500) : null;
-}
-
 /**
  * Send one personalized message through Vibrate's idempotent bulk endpoint.
  * The caller must persist the same idempotency key before attempting a retry.
@@ -64,7 +58,7 @@ export async function sendVibrateSms(
   const token = requireText(input.token, 'vibrate_api_token_missing', 4096);
   const sender = requireText(input.sender, 'vibrate_sms_sender_missing', 120);
   const recipient = requireText(input.recipient, 'vibrate_sms_recipient_missing', 64);
-  const message = requireText(input.message, 'vibrate_sms_message_empty', 10000);
+  const message = requireText(input.message, 'vibrate_sms_message_empty', Number.MAX_SAFE_INTEGER);
   const idempotencyKey = requireText(input.idempotencyKey, 'vibrate_sms_idempotency_key_invalid', 255);
 
   const fetcher = dependencies.fetcher ?? fetch;
