@@ -24,6 +24,7 @@ type VibrateWebhookDependencies = {
   secret?: string;
   now?: () => number;
   findCommunication: (runId: string) => Promise<VibrateWebhookCommunication | null>;
+  recordRefund?: (input: { tenantId: string; communicationId: string; providerMessageId: string; eventId: string; responseAt: Date }) => Promise<boolean>;
   recordEvent: (input: {
     tenantId: string;
     communicationId: string;
@@ -38,6 +39,13 @@ type VibrateWebhookDependencies = {
     metadata: Record<string, string | number | boolean | null>;
   }) => Promise<boolean>;
 };
+
+export function isRefundableVibrateSmsFailureCode(code: string | null | undefined): boolean {
+  const normalized = code?.trim().toUpperCase() ?? '';
+  return normalized.startsWith('SMPP_') ||
+    normalized === 'SMS_CANCELLED' ||
+    normalized === 'SMS_GATEWAY_ERROR';
+}
 
 export function vibrateWebhookSignature(secret: string, timestamp: string, rawBody: Buffer | string): string {
   return 'sha256=' + createHmac('sha256', secret)
@@ -141,6 +149,15 @@ export function createVibrateWebhookRoutes(
         },
       });
       if (!saved) return reply.code(503).send({ error: 'communication_update_failed' });
+      if (event.status === 'failed' && isRefundableVibrateSmsFailureCode(errorCode) && dependencies.recordRefund) {
+        await dependencies.recordRefund({
+          tenantId: communication.tenantId,
+          communicationId: communication.communicationId,
+          providerMessageId: event.messageId,
+          eventId: 'vibrate:' + createHash('sha256').update(event.messageId + ':' + event.status).digest('hex'),
+          responseAt: occurredAt,
+        });
+      }
       return { received: true, updated: 1 };
     });
   };
@@ -167,5 +184,9 @@ export const vibrateWebhookRoutes = createVibrateWebhookRoutes({
   recordEvent: async (input) => {
     const { recordCommunicationProviderResponse } = await import('../communicationOutbox');
     return recordCommunicationProviderResponse(input);
+  },
+  recordRefund: async (input) => {
+    const { recordCommunicationProviderRefund } = await import('../communicationOutbox');
+    return recordCommunicationProviderRefund(input);
   },
 });
