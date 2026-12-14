@@ -626,9 +626,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         [code],
       );
       if (!provider.rowCount) throw new HttpError(404, 'communication_provider_not_found');
-      // The internal account is inventory-only. A live provider must not be
-      // enabled until its real adapter has been implemented and verified.
-      if (input.enabled && provider.rows[0].adapter_key !== 'inventory_only') {
+      // Only adapters implemented in this codebase may be enabled. Vibrate
+      // currently supports SMS; WhatsApp remains disabled until its own adapter
+      // and template/number mapping are implemented.
+      if (input.enabled && !['inventory_only', 'vibrate'].includes(String(provider.rows[0].adapter_key))) {
         throw new HttpError(409, 'provider_adapter_not_ready');
       }
       const saved = await registry.query(
