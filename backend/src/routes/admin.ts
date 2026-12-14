@@ -1227,11 +1227,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       await registry.query('BEGIN');
       const selected = await registry.query(
-        \`SELECT provider_status, provider_run_id, provider_response_at,
+        `SELECT provider_status, provider_run_id, provider_response_at,
                 provider_reconcile_attempt_count
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND communication_id = $2
-          FOR UPDATE\`,
+          FOR UPDATE`,
         [tenantId, communicationId],
       );
       if (!selected.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
@@ -1248,19 +1248,19 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           'אין מזהה Run, וחלון הבטיחות של מפתח Idempotency הסתיים. לא נבצע ניסיון שליחה נוסף שעלול ליצור כפילות.');
       }
       await registry.query(
-        \`UPDATE public.platform_communication_dispatch_queue
+        `UPDATE public.platform_communication_dispatch_queue
             SET provider_reconcile_attempt_count = 0,
                 provider_reconcile_after_at = now(),
                 provider_reconcile_last_error_code = NULL,
                 provider_reconcile_manual_review_at = NULL,
                 locked_until = NULL, locked_by = NULL, updated_at = now()
-          WHERE tenant_id = $1 AND communication_id = $2\`,
+          WHERE tenant_id = $1 AND communication_id = $2`,
         [tenantId, communicationId],
       );
       const actor = await resolveSuperAdminActor(req);
       await registry.query(
-        \`INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
-         VALUES ('super_admin', $1, 'communication_queue_manual_reconcile', $2::jsonb)\`,
+        `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_queue_manual_reconcile', $2::jsonb)`,
         [actor.email, JSON.stringify({
           tenant_id: tenantId, communication_id: communicationId,
           previous_reconcile_attempt_count: current.provider_reconcile_attempt_count,
