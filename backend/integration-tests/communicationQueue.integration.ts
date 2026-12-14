@@ -229,6 +229,11 @@ test('central communication queue claims fairly, leases jobs and recovers expire
        VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending')`,
       [tenantB, adminRaceCommunicationId],
     );
+    await pool.query(
+      `UPDATE public.platform_communication_provider_tenant_routes SET enabled = false
+        WHERE tenant_id = $1 AND account_id = $2`,
+      [tenantB, raceInventoryAccountId],
+    );
     const adminRaceClients = await Promise.all([pool.connect(), pool.connect()]);
     let adminRaceReservation: Awaited<ReturnType<typeof reserveProviderInventoryWithClient>> | null = null;
     let adminRaceDebit: { applied: boolean } | null = null;
@@ -289,6 +294,11 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     await pool.query(
       `DELETE FROM public.platform_communication_provider_accounts WHERE id = $1`,
       [adminRaceAccountId],
+    );
+    await pool.query(
+      `UPDATE public.platform_communication_provider_tenant_routes SET enabled = true
+        WHERE tenant_id = $1 AND account_id = $2`,
+      [tenantB, raceInventoryAccountId],
     );
 
     // Verify same-message idempotency under concurrent calls, including
