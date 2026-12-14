@@ -143,6 +143,7 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/036_platform_communication_external_provider_model.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/037_platform_communication_inventory_ledger_immutable.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/038_disable_unsupported_provider_channel_routes.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/039_reconcile_accepted_provider_runs.sql
           # Re-run the same migrations to verify idempotence.
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql
