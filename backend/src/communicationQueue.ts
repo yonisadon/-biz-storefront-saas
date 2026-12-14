@@ -2293,7 +2293,7 @@ async function prepareCommunicationDispatch(
 
 export async function expireStaleProviderReadyMessages(
   limit = 100,
-  forceCommunicationIds: string[] = [],
+  forceQueueIds: string[] = [],
   expiryReason: 'provider_ready_expired' | 'appointment_date_passed_before_provider_dispatch' | 'appointment_reference_missing_before_provider_dispatch' = 'provider_ready_expired',
 ): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
@@ -2305,7 +2305,7 @@ export async function expireStaleProviderReadyMessages(
         AND (COALESCE(completed_at, created_at) <= now() - interval '24 hours' OR id = ANY($2::uuid[]))
         AND ((id = ANY($2::uuid[]) AND locked_by = $3) OR locked_until IS NULL OR locked_until <= now())
       ORDER BY CASE WHEN id = ANY($2::uuid[]) THEN 0 ELSE 1 END, updated_at, id LIMIT $1`,
-    [Math.max(1, Math.min(500, limit)), forceCommunicationIds, PROVIDER_DISPATCH_WORKER_ID],
+    [Math.max(1, Math.min(500, limit)), forceQueueIds, PROVIDER_DISPATCH_WORKER_ID],
   );
   let expiredCount = 0;
   for (const candidate of due.rows as Array<{
@@ -2397,7 +2397,7 @@ export async function expireStaleProviderReadyMessages(
         WHERE id = $1 AND status = 'completed' AND provider_status IS NULL
           AND ((id = ANY($3::uuid[]) AND locked_by = $4) OR locked_until IS NULL OR locked_until <= now())
         RETURNING id`,
-      [candidate.id, expiryReason, forceCommunicationIds, PROVIDER_DISPATCH_WORKER_ID],
+      [candidate.id, expiryReason, forceQueueIds, PROVIDER_DISPATCH_WORKER_ID],
     );
     if (!cancelled.rowCount) continue;
     expiredCount++;
