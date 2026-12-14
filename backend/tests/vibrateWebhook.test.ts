@@ -3,6 +3,7 @@ import test from 'node:test';
 import Fastify from 'fastify';
 import {
   createVibrateWebhookRoutes,
+  isRefundableVibrateSmsFailureCode,
   isValidVibrateWebhookSignature,
   vibrateWebhookSignature,
 } from '../src/routes/vibrateWebhook';
@@ -170,6 +171,63 @@ test('Vibrate webhook asks the provider to retry when the run is not yet correla
       payload: raw,
     });
     assert.equal(response.statusCode, 503);
+  } finally {
+    await app.close();
+  }
+});
+
+
+test('Vibrate refunds only explicit pre-carrier or provider-internal failure codes', () => {
+  for (const code of ['SMPP_THROTTLED', 'SMPP_INVALID_DESTINATION', 'SMPP_QUEUE_FULL', 'SMPP_REJECTED', 'SMPP_NO_RESPONSE', 'SMS_CANCELLED', 'SMS_GATEWAY_ERROR']) {
+    assert.equal(isRefundableVibrateSmsFailureCode(code), true, code);
+  }
+  for (const code of ['UNDELIV', 'EXPIRED', 'REJECTD', 'UNKNOWN_ERROR', null]) {
+    assert.equal(isRefundableVibrateSmsFailureCode(code), false, String(code));
+  }
+});
+
+test('Vibrate webhook invokes refund accounting only for refundable failure codes', async () => {
+  const refundCalls: Array<Record<string, unknown>> = [];
+  const app = Fastify();
+  await app.register(createVibrateWebhookRoutes({
+    secret,
+    now: () => nowMs,
+    findCommunication: async () => ({
+      tenantId: 'tenant-1',
+      communicationId: '00000000-0000-4000-8000-000000000001',
+    }),
+    recordEvent: async () => true,
+    recordRefund: async (input) => { refundCalls.push(input as unknown as Record<string, unknown>); return true; },
+  }), { prefix: '/api/webhooks/vibrate' });
+
+  try {
+    for (const [messageId, code] of [
+      ['vibrate-message-refund', 'SMPP_NO_RESPONSE'],
+      ['vibrate-message-carrier-failure', 'UNDELIV'],
+    ] as const) {
+      const raw = JSON.stringify(event({
+        messageId,
+        status: 'failed',
+        final: true,
+        error: { message: 'delivery failed', code },
+      }));
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/webhooks/vibrate/sms-status',
+        headers: {
+          'content-type': 'application/json',
+          'x-vibrate-event': 'sms.status',
+          'x-vibrate-message-id': messageId,
+          'x-vibrate-timestamp': timestamp,
+          'x-vibrate-signature': vibrateWebhookSignature(secret, timestamp, raw),
+        },
+        payload: raw,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+    assert.equal(refundCalls.length, 1);
+    assert.equal(refundCalls[0].providerMessageId, 'vibrate-message-refund');
+    assert.equal(refundCalls[0].tenantId, 'tenant-1');
   } finally {
     await app.close();
   }
