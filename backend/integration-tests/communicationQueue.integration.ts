@@ -315,18 +315,12 @@ test('central communication queue claims fairly, leases jobs and recovers expire
         WHERE tenant_id = $1 AND communication_id = $2`,
       [tenantC, adminRaceCommunicationId],
     );
-    await pool.query(
-      `DELETE FROM public.platform_communication_provider_inventory_events WHERE account_id = $1`,
-      [adminRaceAccountId],
-    );
+    // Keep inventory ledger fixtures: the ledger is intentionally immutable.
     await pool.query(
       `DELETE FROM public.platform_communication_provider_tenant_routes WHERE account_id = $1`,
       [adminRaceAccountId],
     );
-    await pool.query(
-      `DELETE FROM public.platform_communication_provider_accounts WHERE id = $1`,
-      [adminRaceAccountId],
-    );
+    // Provider account and its historical events remain in this disposable test schema.
 
     // Verify same-message idempotency under concurrent calls, including
     // conflicting attempt keys. Add enough stock so the test detects duplicate
@@ -889,8 +883,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       [ids],
     );
     if (raceInventoryAccountId) {
-      await pool.query('DELETE FROM public.platform_communication_provider_inventory_events WHERE account_id = $1', [raceInventoryAccountId]);
-      await pool.query('DELETE FROM public.platform_communication_provider_accounts WHERE id = $1', [raceInventoryAccountId]);
+      // Keep account and movements; only tenant routes are removed by business cleanup.
     }
     if (inventoryAccountId) {
       const retainedConsume = await pool.query(
@@ -930,8 +923,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
         'the historical tenant reference remains available for audit after business deletion');
       assert.equal(Number(retainedInventory.rows[0].available_units), 76,
         'the independent provider account balance must survive business deletion after one consumed unit');
-      await pool.query('DELETE FROM public.platform_communication_provider_inventory_events WHERE account_id = $1', [inventoryAccountId]);
-      await pool.query('DELETE FROM public.platform_communication_provider_accounts WHERE id = $1', [inventoryAccountId]);
+      // Keep the ledger and account after proving they survive business deletion.
     }
     await pool.query(
       `UPDATE public.platform_communication_relay_state
