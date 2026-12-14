@@ -184,7 +184,7 @@ export async function getVibrateSmsBalance(
   const data = await vibrateGet<{ smsAmount?: unknown }>('/user/info', token, dependencies);
   const rawBalance = data.smsAmount;
   const validBalanceType = typeof rawBalance === 'number' ||
-    (typeof rawBalance === 'string' && /^\\d+$/.test(rawBalance));
+    (typeof rawBalance === 'string' && /^\d+$/.test(rawBalance));
   const smsAmount = validBalanceType ? Number(rawBalance) : Number.NaN;
   if (!Number.isSafeInteger(smsAmount) || smsAmount < 0) {
     throw new VibrateApiError('Vibrate returned an invalid SMS balance', 200,
