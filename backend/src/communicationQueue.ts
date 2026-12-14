@@ -2566,13 +2566,14 @@ async function recordVibrateDispatchOutcome(
   const { queryRegistryWithRetry } = await import('./db');
   await queryRegistryWithRetry(
     `UPDATE public.platform_communication_dispatch_queue
-        SET provider_reconcile_attempt_count = CASE WHEN $3 IN ('unknown', 'accepted') THEN 0 ELSE provider_reconcile_attempt_count END,
+        SET provider_reconcile_attempt_count = CASE WHEN $3 IN ('unknown', 'accepted') AND provider_status NOT IN ('sent', 'delivered', 'failed', 'rejected') THEN 0 ELSE provider_reconcile_attempt_count END,
             provider_reconcile_after_at = CASE
+              WHEN provider_status IN ('sent', 'delivered', 'failed', 'rejected') THEN NULL
               WHEN $3 = 'unknown' THEN now() + interval '2 minutes'
               WHEN $3 = 'accepted' THEN now() + interval '10 minutes'
               ELSE NULL END,
-            provider_reconcile_last_error_code = CASE WHEN $3 = 'unknown' THEN $4 ELSE NULL END,
-            provider_reconcile_manual_review_at = NULL,
+            provider_reconcile_last_error_code = CASE WHEN $3 = 'unknown' AND provider_status NOT IN ('sent', 'delivered', 'failed', 'rejected') THEN $4 ELSE NULL END,
+            provider_reconcile_manual_review_at = CASE WHEN provider_status IN ('sent', 'delivered', 'failed', 'rejected') THEN NULL ELSE NULL END,
             updated_at = now()
       WHERE tenant_id = $1 AND communication_id = $2`,
     [job.tenant_id, job.communication_id, input.status, input.responseCode.slice(0, 128)],
@@ -2970,7 +2971,8 @@ async function markUnknownVibrateReconciliationError(
               WHEN provider_reconcile_attempt_count = 1 THEN now() + interval '10 minutes'
               ELSE now() + interval '2 minutes' END,
             locked_until = NULL, locked_by = NULL, updated_at = now()
-      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4`,
+      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4
+        AND provider_status IN ('unknown', 'accepted')`,
     [job.id, job.tenant_id, errorCode.slice(0, 128), PROVIDER_DISPATCH_WORKER_ID],
   );
 }
@@ -3095,20 +3097,19 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
     if (!saved) throw new Error('communication_provider_reconciliation_not_persisted');
     const { queryRegistryWithRetry } = await import('./db');
     await queryRegistryWithRetry(
-      status === 'accepted'
-        ? `UPDATE public.platform_communication_dispatch_queue
-              SET provider_reconcile_after_at = now() + interval '10 minutes',
-                  provider_reconcile_last_error_code = 'provider_run_still_pending',
-                  provider_reconcile_manual_review_at = NULL,
-                  locked_until = NULL, locked_by = NULL, updated_at = now()
-            WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`
-        : `UPDATE public.platform_communication_dispatch_queue
-              SET provider_reconcile_after_at = NULL,
-                  provider_reconcile_last_error_code = NULL,
-                  provider_reconcile_manual_review_at = NULL,
-                  locked_until = NULL, locked_by = NULL, updated_at = now()
-            WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`,
-      [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID],
+      `UPDATE public.platform_communication_dispatch_queue
+          SET provider_reconcile_after_at = CASE
+                WHEN provider_status IN ('sent', 'delivered', 'failed', 'rejected') THEN NULL
+                WHEN $4 = 'accepted' THEN now() + interval '10 minutes'
+                ELSE NULL END,
+              provider_reconcile_last_error_code = CASE
+                WHEN provider_status IN ('sent', 'delivered', 'failed', 'rejected') THEN NULL
+                WHEN $4 = 'accepted' THEN 'provider_run_still_pending'
+                ELSE NULL END,
+              provider_reconcile_manual_review_at = NULL,
+              locked_until = NULL, locked_by = NULL, updated_at = now()
+        WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`,
+      [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID, status],
     );
     return true;
   } catch (error) {
