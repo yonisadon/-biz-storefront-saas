@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, mapCentralQueueStatusToTenantOutbox, mapTenantOutboxStatusToCentralQueue, shouldSuppressUnknownProviderReplay, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, mapCentralQueueStatusToTenantOutbox, mapTenantOutboxStatusToCentralQueue, shouldSuppressUnknownProviderReplay, shouldReplayUnknownProviderRequest, mapVibrateRunStatus, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
 
 function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number; provider_quota_units_reserved?: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -99,6 +99,22 @@ test('unknown provider requests are not replayed after appointment expiry when r
   assert.equal(shouldSuppressUnknownProviderReplay(null, true), false);
   assert.equal(shouldSuppressUnknownProviderReplay('vibrate-run-1', false), false,
     'a known runId is queried read-only even after the appointment time passes');
+});
+
+test('only unknown sends without a runId may replay; accepted runs are never resent', () => {
+  assert.equal(shouldReplayUnknownProviderRequest('unknown', null), true);
+  assert.equal(shouldReplayUnknownProviderRequest('unknown', 'run-1'), false);
+  assert.equal(shouldReplayUnknownProviderRequest('accepted', null), false);
+  assert.equal(shouldReplayUnknownProviderRequest('accepted', 'run-1'), false);
+});
+
+test('Vibrate run status reconciliation maps queued, sent, delivered and failed states', () => {
+  assert.equal(mapVibrateRunStatus({ allDelivered: false, nonDeliveredMessages: [{ status: 'queued' }] }), 'accepted');
+  assert.equal(mapVibrateRunStatus({ allDelivered: false, nonDeliveredMessages: [{ status: 'in_progress' }] }), 'accepted');
+  assert.equal(mapVibrateRunStatus({ allDelivered: false, nonDeliveredMessages: [{ status: 'sent' }] }), 'sent');
+  assert.equal(mapVibrateRunStatus({ allDelivered: false, nonDeliveredMessages: [{ status: 'failed' }] }), 'failed');
+  assert.equal(mapVibrateRunStatus({ allDelivered: true }), 'delivered');
+  assert.equal(mapVibrateRunStatus({ allDelivered: false }), null);
 });
 
 test('central terminal states preserve Outbox expiry semantics during reconciliation', () => {
