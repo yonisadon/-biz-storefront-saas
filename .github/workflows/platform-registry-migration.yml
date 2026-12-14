@@ -442,6 +442,7 @@ jobs:
                  AND indexname = 'idx_platform_communication_queue_provider_reconciliation'
                  AND indexdef LIKE '%unknown%'
                  AND indexdef LIKE '%accepted%'
+                 AND indexdef LIKE '%sent%'
             ) THEN
               RAISE EXCEPTION 'targeted provider status reconciliation index must include unknown and accepted runs';
             END IF;
