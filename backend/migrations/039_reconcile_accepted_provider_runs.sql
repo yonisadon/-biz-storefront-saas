@@ -1,4 +1,4 @@
--- Accepted SMS runs can remain non-final if the best-effort delivery webhook is lost.
+-- Accepted and sent SMS runs can remain non-final if the best-effort delivery webhook is lost.
 -- Reuse the bounded reconciliation schedule for both unknown and accepted provider states.
 BEGIN;
 
