@@ -567,6 +567,93 @@ test('platform account lifecycle and independent marketing consents', async () =
              FROM public.platform_subscriptions WHERE tenant_id = $1`,
           [provisionedTenantId],
         );
+        // A provider-ready confirmation can become stale while waiting for the supplier.
+        // Revalidate the exact appointment time before any send attempt and release both reservations.
+        const appointmentTimeExpiryKey = 'integration-provider-ready-appointment-expiry-' + randomUUID();
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          const savedAppointmentTimeExpiry = await writeAuthorizedCommunicationBestEffort(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            {
+              channel: 'sms',
+              appointmentId: noPhoneAppointment.rows[0].id,
+              eventType: 'appointment_confirmation',
+              idempotencyKey: appointmentTimeExpiryKey,
+              language: 'he',
+              recipientPhone: '+972501234567',
+              messageText: 'בדיקת תפוגת תור לפני ספק',
+              smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+            },
+          );
+          assert.equal(savedAppointmentTimeExpiry, true);
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        assert.equal(await relayTenantCommunicationOutbox(provisionedTenantId), 1);
+        const appointmentTimeReady = await runCommunicationWorker();
+        assert.equal(appointmentTimeReady.readyForProvider, 1);
+        const appointmentTimeOutboxBefore = await tenantDb.query(
+          'SELECT id, status, provider_quota_units_reserved FROM public.communication_outbox WHERE idempotency_key = $1',
+          [appointmentTimeExpiryKey],
+        );
+        assert.equal(appointmentTimeOutboxBefore.rows[0].status, 'ready_for_provider');
+        assert.equal(Number(appointmentTimeOutboxBefore.rows[0].provider_quota_units_reserved), 1);
+
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          await tenantDb.query(
+            `UPDATE public.appointments
+                SET start_at = now() - interval '1 hour',
+                    end_at = now() - interval '30 minutes'
+              WHERE id = $1`,
+            [noPhoneAppointment.rows[0].id],
+          );
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+
+        await runCommunicationWorker();
+        const appointmentTimeOutboxAfter = await tenantDb.query(
+          `SELECT status, last_error_code, provider_status,
+                  provider_quota_units_reserved, provider_quota_units_consumed
+             FROM public.communication_outbox WHERE id = $1`,
+          [appointmentTimeOutboxBefore.rows[0].id],
+        );
+        assert.equal(appointmentTimeOutboxAfter.rows[0].status, 'expired');
+        assert.equal(appointmentTimeOutboxAfter.rows[0].last_error_code, 'appointment_date_passed_before_provider_dispatch');
+        assert.equal(appointmentTimeOutboxAfter.rows[0].provider_status, null);
+        assert.equal(Number(appointmentTimeOutboxAfter.rows[0].provider_quota_units_reserved), 0);
+        assert.equal(Number(appointmentTimeOutboxAfter.rows[0].provider_quota_units_consumed), 0);
+        const appointmentTimeQueueAfter = await pool.query(
+          'SELECT status, last_error_code FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = $2',
+          [provisionedTenantId, appointmentTimeOutboxBefore.rows[0].id],
+        );
+        assert.equal(appointmentTimeQueueAfter.rows[0].status, 'cancelled');
+        assert.equal(appointmentTimeQueueAfter.rows[0].last_error_code, 'appointment_date_passed_before_provider_dispatch');
+
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          await tenantDb.query(
+            `UPDATE public.appointments
+                SET start_at = now() + interval '2 days',
+                    end_at = now() + interval '2 days 30 minutes'
+              WHERE id = $1`,
+            [noPhoneAppointment.rows[0].id],
+          );
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+
         await pool.query(
           `UPDATE public.platform_communication_plan_limits
               SET enabled = true, monthly_limit = 1000, updated_at = now()
