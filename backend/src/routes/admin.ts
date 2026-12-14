@@ -1054,10 +1054,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       provider_status: z.string().trim().max(40).default(''),
       from: z.string().datetime().optional(),
       to: z.string().datetime().optional(),
+      manual_review_only: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
       page: z.coerce.number().int().min(1).max(10000).default(1),
     }).parse(req.query);
     if (!input.search && !input.tenant_id && !input.status && !input.channel &&
-        !input.provider_status && !input.from && !input.to) {
+        !input.provider_status && !input.from && !input.to && !input.manual_review_only) {
       throw new HttpError(400, 'communication_queue_search_filter_required',
         'יש לבחור לפחות מסנן אחד לפני חיפוש בתור.');
     }
@@ -1071,7 +1072,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       const values = [
         input.search, input.tenant_id ?? null, input.status, input.channel ?? null,
-        input.provider_status, input.from ?? null, input.to ?? null,
+        input.provider_status, input.from ?? null, input.to ?? null, input.manual_review_only,
       ];
       const where = `
         ($1::text = '' OR b.name ILIKE '%' || $1 || '%' OR b.slug ILIKE '%' || $1 || '%'
@@ -1083,7 +1084,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         AND ($4::text IS NULL OR q.channel = $4)
         AND ($5::text = '' OR COALESCE(q.provider_status, '') = $5)
         AND ($6::timestamptz IS NULL OR q.created_at >= $6)
-        AND ($7::timestamptz IS NULL OR q.created_at <= $7)`;
+        AND ($7::timestamptz IS NULL OR q.created_at <= $7)
+        AND (NOT $8::boolean OR q.provider_reconcile_manual_review_at IS NOT NULL)`;
       const count = await registry.query(
         `SELECT count(*)::int AS total
            FROM public.platform_communication_dispatch_queue q
@@ -1109,7 +1111,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
            LEFT JOIN public.platform_communication_provider_accounts a ON a.id = q.provider_account_id
           WHERE ${where}
           ORDER BY q.created_at DESC, q.id DESC
-          LIMIT $8 OFFSET $9`,
+          LIMIT $9 OFFSET $10`,
         [...values, pageSize, offset],
       );
       return {
