@@ -3069,18 +3069,21 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
       }
       const recipient = decryptCommunicationPii(job.tenant_id, 'recipient_phone', message.recipient_phone_encrypted);
       const messageText = decryptCommunicationPii(job.tenant_id, 'message_text', message.message_text);
-      if (!recipient?.trim() || !messageText?.trim() || !job.sender_identity?.trim()) {
+      const sender = job.sender_identity?.trim();
+      if (!recipient?.trim() || !messageText?.trim() || !sender) {
         throw new Error('unknown_message_payload_unavailable');
       }
       const replay = await sendVibrateSms({
-        token, sender: job.sender_identity, recipient, message: messageText,
+        token, sender, recipient, message: messageText,
         idempotencyKey: job.communication_id,
       });
       runId = replay.runId;
       billedUnits = replay.providerBilledUnits;
       status = 'accepted';
     } else {
-      const report = await getVibrateSmsRunStatus(token, runId);
+      const knownRunId = runId;
+      if (!knownRunId) throw new Error('provider_run_id_missing');
+      const report = await getVibrateSmsRunStatus(token, knownRunId);
       const delivery = report.deliveryTimes?.[0];
       const pending = report.nonDeliveredMessages?.[0];
       messageId = delivery?.messageId ?? pending?.messageId ?? null;
