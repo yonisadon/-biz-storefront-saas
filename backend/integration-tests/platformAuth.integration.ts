@@ -412,17 +412,18 @@ test('platform account lifecycle and independent marketing consents', async () =
                 ('communication_outbox', 'provider_refunded_units'),
                 ('communication_quota_counters', 'provider_units_refunded'),
                 ('communication_monthly_summaries', 'provider_units_refunded'),
-                ('communication_provider_event_ledger', 'provider_refunded_units')
+                ('communication_provider_event_ledger', 'provider_refunded_units'),
+                ('communication_outbox', 'appointment_start_at_snapshot')
               )`,
         );
-        assert.equal(providerAccountingColumns.rowCount, 5,
-          'newly provisioned tenants must receive all provider run-id, refund-accounting, SMS-only, and provider-period migrations');
+        assert.equal(providerAccountingColumns.rowCount, 6,
+          'newly provisioned tenants must receive provider accounting and appointment-start snapshot migrations');
         const tenantMigrationLedger = await tenantDb.query(
           `SELECT version FROM public.tenant_schema_migrations
-            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql')`,
+            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql', 'tenant-057-communication-appointment-start-snapshot.sql')`,
         );
-        assert.equal(tenantMigrationLedger.rowCount, 4,
-          'new tenant provisioning must record the latest communication migrations, including SMS-only settings and provider event periods');
+        assert.equal(tenantMigrationLedger.rowCount, 5,
+          'new tenant provisioning must record the latest communication migrations, including appointment-start snapshots');
         const genericPreferences = await tenantDb.query(
           `SELECT c.relrowsecurity, c.relforcerowsecurity,
                   count(p.event_type)::int AS preference_count,
