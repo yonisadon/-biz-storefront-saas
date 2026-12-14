@@ -206,3 +206,59 @@ export async function getVibrateSmsRunStatus(
     dependencies,
   );
 }
+
+export type VibrateSmsMessageHistoryEntry = {
+  state?: string;
+  occurredAt?: string;
+  error?: { code?: string | null; message?: string };
+  errorCodes?: string[] | string;
+};
+
+export type VibrateSmsMessage = {
+  id: string;
+  runId?: string;
+  status?: string;
+  statusHistory?: VibrateSmsMessageHistoryEntry[];
+};
+
+/** Reads the provider message log for one run, including failure error codes. */
+export async function getVibrateSmsMessages(
+  token: string,
+  runId: string,
+  dependencies: { fetcher?: typeof fetch } = {},
+): Promise<VibrateSmsMessage[]> {
+  const safeRunId = requireText(runId, 'vibrate_run_id_missing', 255);
+  const data = await vibrateGet<{ messages?: unknown }>(
+    '/sms/messages?runId=' + encodeURIComponent(safeRunId) + '&page=1&limit=10',
+    token,
+    dependencies,
+  );
+  if (!Array.isArray(data.messages)) {
+    throw new VibrateApiError('Vibrate returned an invalid message list', 200,
+      'VIBRATE_MESSAGES_RESPONSE_INVALID', null, 'unknown');
+  }
+  return data.messages.filter((item): item is VibrateSmsMessage =>
+    Boolean(item && typeof item === 'object' &&
+      typeof (item as { id?: unknown }).id === 'string' &&
+      (item as { id: string }).id.trim()),
+  );
+}
+
+/** Return the error code attached to the latest failed status-history entry, if present. */
+export function getVibrateSmsFailureCode(message: VibrateSmsMessage | null | undefined): string | null {
+  const failed = [...(message?.statusHistory ?? [])].reverse().find((entry) => entry.state === 'failed');
+  if (!failed) return null;
+  const direct = failed.error?.code?.trim();
+  if (direct) return direct.toUpperCase();
+  const codes = Array.isArray(failed.errorCodes)
+    ? failed.errorCodes
+    : typeof failed.errorCodes === 'string' ? [failed.errorCodes] : [];
+  return codes.find((code) => typeof code === 'string' && code.trim())?.trim().toUpperCase() ?? null;
+}
+
+export function isRefundableVibrateSmsFailureCode(code: string | null | undefined): boolean {
+  const normalized = code?.trim().toUpperCase() ?? '';
+  return normalized.startsWith('SMPP_') ||
+    normalized === 'SMS_CANCELLED' ||
+    normalized === 'SMS_GATEWAY_ERROR';
+}
