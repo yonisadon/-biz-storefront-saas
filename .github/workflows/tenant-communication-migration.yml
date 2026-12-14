@@ -318,6 +318,15 @@ jobs:
             ) THEN
               RAISE EXCEPTION 'tenant Outbox appointment start snapshots were not backfilled correctly';
             END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM public.communication_outbox o
+              JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = o.tenant_id
+              WHERE o.idempotency_key = 'tenant-057-backfill-test'
+                AND o.appointment_start_at_snapshot = a.start_at
+            ) THEN
+              RAISE EXCEPTION 'tenant-057 did not backfill the seeded appointment start timestamp';
+            END IF;
+            DELETE FROM public.communication_outbox WHERE idempotency_key = 'tenant-057-backfill-test';
           END $body$;
           SQL
       - name: Verify retired simulation columns are absent
