@@ -144,30 +144,31 @@ REVOKE ALL ON FUNCTION app.shift_communication_provider_event_monthly_counts() F
 -- Rebuild only the two provider-event counters. All other lifecycle counters
 -- remain grouped by message creation month; quota counters remain on the
 -- separately persisted reservation month.
-UPDATE public.communication_monthly_summaries s
-   SET provider_accepted_count = COALESCE((
-         SELECT count(*)::int
-           FROM public.communication_outbox o
-          WHERE o.tenant_id = s.tenant_id
-            AND o.channel = s.channel
-            AND (o.accepted_at IS NOT NULL OR o.status = 'provider_accepted'
-                 OR COALESCE(o.provider_status IN ('accepted', 'sent', 'delivered'), false))
-            AND date_trunc(
-                  'month', COALESCE(o.accepted_at, o.provider_response_at, o.created_at) AT TIME ZONE 'UTC'
-                )::date = s.period_start
-       ), 0),
-       delivered_count = COALESCE((
-         SELECT count(*)::int
-           FROM public.communication_outbox o
-          WHERE o.tenant_id = s.tenant_id
-            AND o.channel = s.channel
-            AND (o.delivered_at IS NOT NULL OR o.status = 'delivered'
-                 OR COALESCE(o.provider_status = 'delivered', false))
-            AND date_trunc(
-                  'month', COALESCE(o.delivered_at, o.provider_response_at, o.created_at) AT TIME ZONE 'UTC'
-                )::date = s.period_start
-       ), 0),
-       updated_at = now();
+UPDATE public.communication_monthly_summaries
+   SET provider_accepted_count = 0, delivered_count = 0, updated_at = now();
+
+WITH provider_periods AS (
+  SELECT tenant_id, channel,
+         date_trunc('month', COALESCE(accepted_at, provider_response_at, created_at) AT TIME ZONE 'UTC')::date AS period_start,
+         count(*) FILTER (WHERE accepted_at IS NOT NULL OR status = 'provider_accepted'
+           OR COALESCE(provider_status IN ('accepted', 'sent', 'delivered'), false))::int AS accepted_count,
+         count(*) FILTER (WHERE delivered_at IS NOT NULL OR status = 'delivered'
+           OR COALESCE(provider_status = 'delivered', false))::int AS delivered_count
+    FROM public.communication_outbox
+   WHERE accepted_at IS NOT NULL OR delivered_at IS NOT NULL
+      OR status IN ('provider_accepted', 'delivered')
+      OR provider_status IN ('accepted', 'sent', 'delivered')
+   GROUP BY tenant_id, channel,
+            date_trunc('month', COALESCE(accepted_at, provider_response_at, created_at) AT TIME ZONE 'UTC')::date
+)
+INSERT INTO public.communication_monthly_summaries
+  (tenant_id, period_start, channel, provider_accepted_count, delivered_count, updated_at)
+SELECT tenant_id, period_start, channel, accepted_count, delivered_count, now()
+  FROM provider_periods
+ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
+  SET provider_accepted_count = EXCLUDED.provider_accepted_count,
+      delivered_count = EXCLUDED.delivered_count,
+      updated_at = now();
 
 COMMENT ON FUNCTION app.shift_communication_provider_event_monthly_counts() IS
   'Moves provider acceptance and delivery counters to the UTC month of accepted_at/delivered_at; message lifecycle and BTime quota retain their own period rules.';
