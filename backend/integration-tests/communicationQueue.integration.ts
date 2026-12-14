@@ -16,6 +16,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
   const tenantBJob1 = randomUUID();
   const ids = [tenantA, tenantB];
   let inventoryAccountId: string | null = null;
+  let retainedCommunicationId: string | null = null;
   let testError: unknown = null;
   let cleanupError: unknown = null;
 
@@ -303,6 +304,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     // Exercise the approved retention windows and prove that message cleanup
     // does not delete the independent monthly summary read model.
     const agedCompleted = randomUUID();
+    retainedCommunicationId = agedCompleted;
     const agedBlocked = randomUUID();
     const unresolvedProviderOutcome = randomUUID();
     const unsettledInventoryReservation = randomUUID();
@@ -548,7 +550,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
         `SELECT count(*)::int AS count
            FROM public.platform_communication_provider_inventory_events
           WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3 AND event_type = 'consume'`,
-        [inventoryAccountId, tenantA, agedCompleted],
+        [inventoryAccountId, tenantA, retainedCommunicationId],
       );
       assert.equal(Number(retainedConsume.rows[0].count), 1,
         'the inventory consumption ledger survives queue and business deletion');
