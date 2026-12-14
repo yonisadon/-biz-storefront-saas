@@ -336,6 +336,41 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/033_platform_communication_provider_run_id.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/034_platform_communication_provider_refunds.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/035_platform_communication_unknown_reconciliation.sql
+      - name: Verify targeted provider Unknown reconciliation schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'provider_reconcile_attempt_count'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'provider_reconcile_after_at'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'provider_reconcile_manual_review_at'
+            ) THEN
+              RAISE EXCEPTION 'provider Unknown reconciliation columns are missing';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+               WHERE schemaname = 'public'
+                 AND indexname = 'idx_platform_communication_queue_unknown_reconciliation'
+                 AND indexdef LIKE '%provider_status = ''unknown''%'
+            ) THEN
+              RAISE EXCEPTION 'targeted Unknown reconciliation index is missing or not filtered';
+            END IF;
+          END $body$;
+          SQL
       - name: Re-run provider inventory migration to verify idempotence
         env:
           PGPASSWORD: postgres
