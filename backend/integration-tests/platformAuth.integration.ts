@@ -3401,6 +3401,28 @@ test('platform account lifecycle and independent marketing consents', async () =
       const databaseBeforeBackup = await pool.query('SELECT 1 FROM pg_database WHERE datname = $1', [manualDatabase]);
       assert.equal(databaseBeforeBackup.rowCount, 1);
 
+      // Deletion must not cascade away an unresolved provider run or strand
+      // supplier inventory. The append-only inventory history must survive.
+      const deletionInventoryMovementKey = 'deletion-history-' + randomUUID();
+      await pool.query(
+        `INSERT INTO public.platform_communication_provider_inventory_events
+           (account_id, tenant_id, event_type, idempotency_key, units,
+            available_delta, purchased_delta, reason)
+         VALUES ($1, $2, 'opening_balance', $3, 1, 1, 1, 'Deletion retention integration test')`,
+        [inventoryAccountId, manualBusinessId, deletionInventoryMovementKey],
+      );
+      const unresolvedCommunicationId = randomUUID();
+      await pool.query(
+        `INSERT INTO public.platform_communication_dispatch_queue
+           (tenant_id, communication_id, channel, event_type, status, provider_status,
+            provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key,
+            provider_run_id, provider_reconcile_after_at)
+         VALUES ($1, $2, 'sms', 'appointment_confirmation', 'completed', 'unknown',
+                 $3, 0, $4, 'deletion-test-run', now())`,
+        [manualBusinessId, unresolvedCommunicationId, inventoryAccountId,
+          'deletion-test-reservation-' + unresolvedCommunicationId],
+      );
+
       const originalFetch = globalThis.fetch;
       let revokedGoogleToken: string | null = null;
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -3410,8 +3432,34 @@ test('platform account lifecycle and independent marketing consents', async () =
         }
         return originalFetch(input, init);
       }) as typeof fetch;
+      let blockedByCommunication: Awaited<ReturnType<typeof app.inject>>;
       let executedDeletion: Awaited<ReturnType<typeof app.inject>>;
       try {
+        blockedByCommunication = await app.inject({
+          method: 'POST',
+          url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { backupVerified: true, backupReference: 'railway-backup-integration-pending' },
+        });
+        assert.equal(blockedByCommunication.statusCode, 409,
+          'business deletion must wait while a provider outcome is unresolved');
+        assert.equal(blockedByCommunication.json().error, 'business_communication_unsettled');
+        const databaseWhileUnsettled = await pool.query(
+          'SELECT 1 FROM pg_database WHERE datname = $1', [manualDatabase],
+        );
+        assert.equal(databaseWhileUnsettled.rowCount, 1,
+          'unresolved provider communication must prevent dropping the tenant database');
+        const retainedQueueRow = await pool.query(
+          'SELECT 1 FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = $2',
+          [manualBusinessId, unresolvedCommunicationId],
+        );
+        assert.equal(retainedQueueRow.rowCount, 1,
+          'unresolved provider reconciliation must remain available until it is resolved');
+        await pool.query(
+          'DELETE FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = $2',
+          [manualBusinessId, unresolvedCommunicationId],
+        );
+
         executedDeletion = await app.inject({
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
@@ -3438,6 +3486,13 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(databaseAfterDeletion.rowCount, 0);
       const businessAfterDeletion = await pool.query('SELECT 1 FROM public.businesses WHERE id = $1', [manualBusinessId]);
       assert.equal(businessAfterDeletion.rowCount, 0);
+      const retainedInventoryHistory = await pool.query(
+        `SELECT 1 FROM public.platform_communication_provider_inventory_events
+          WHERE account_id = $1 AND tenant_id = $2 AND idempotency_key = $3`,
+        [inventoryAccountId, manualBusinessId, deletionInventoryMovementKey],
+      );
+      assert.equal(retainedInventoryHistory.rowCount, 1,
+        'business deletion must retain append-only platform provider inventory history');
       const registryResourcesAfter = await pool.query(
         'SELECT ' +
         '(SELECT count(*)::int FROM app.tenant_databases WHERE tenant_id = $1) AS tenant_mapping, ' +
