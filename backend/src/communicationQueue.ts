@@ -2294,8 +2294,9 @@ async function expireStaleProviderReadyMessages(
        FROM public.platform_communication_dispatch_queue
       WHERE status = 'completed' AND provider_status IS NULL
         AND (updated_at <= now() - interval '24 hours' OR id = ANY($2::uuid[]))
+        AND ((id = ANY($2::uuid[]) AND locked_by = $3) OR locked_until IS NULL OR locked_until <= now())
       ORDER BY CASE WHEN id = ANY($2::uuid[]) THEN 0 ELSE 1 END, updated_at, id LIMIT $1`,
-    [Math.max(1, Math.min(500, limit)), forceCommunicationIds],
+    [Math.max(1, Math.min(500, limit)), forceCommunicationIds, PROVIDER_DISPATCH_WORKER_ID],
   );
   let expiredCount = 0;
   for (const candidate of due.rows as Array<{
@@ -2382,8 +2383,9 @@ async function expireStaleProviderReadyMessages(
           SET status = 'cancelled', last_error_code = $2,
               locked_until = NULL, locked_by = NULL, updated_at = now()
         WHERE id = $1 AND status = 'completed' AND provider_status IS NULL
+          AND ((id = ANY($3::uuid[]) AND locked_by = $4) OR locked_until IS NULL OR locked_until <= now())
         RETURNING id`,
-      [candidate.id, expiryReason],
+      [candidate.id, expiryReason, forceCommunicationIds, PROVIDER_DISPATCH_WORKER_ID],
     );
     if (!cancelled.rowCount) continue;
     expiredCount++;
