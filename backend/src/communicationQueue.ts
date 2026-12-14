@@ -2109,7 +2109,7 @@ async function prepareCommunicationDispatch(
          FROM public.businesses b
          LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
          LEFT JOIN public.platform_channel_entitlements e ON e.tenant_id = b.id AND e.channel = $2
-        WHERE b.id = $1 AND b.status = 'active'`,
+        WHERE b.id = $1`,
       [job.tenant_id, job.channel],
     );
     if (eligibility.rows[0]?.entitled !== true || eligibility.rows[0]?.subscription_accessible !== true) {
