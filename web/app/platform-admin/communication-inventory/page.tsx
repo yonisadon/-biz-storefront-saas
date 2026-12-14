@@ -101,16 +101,16 @@ export default function CommunicationInventoryPage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [accountForm, setAccountForm] = useState({
-    provider_code: 'btime_internal',
+    provider_code: 'vibrate',
     channel: 'sms' as Channel,
     account_label: '',
     external_account_ref: 'main',
     credential_reference: '',
     sender_identity: '',
     currency: 'ILS',
-    inventory_unit_policy: 'btime_sms_segments' as UnitPolicy,
+    inventory_unit_policy: 'vibrate_256_chars' as UnitPolicy,
     low_inventory_threshold: '0',
-    enabled: true,
+    enabled: false,
   });
   const [movementForm, setMovementForm] = useState({
     account_id: '',
@@ -188,7 +188,7 @@ export default function CommunicationInventoryPage() {
       });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.message ?? 'יצירת חשבון הספק נכשלה.');
-      setMessage('חשבון המלאי נוצר. ספק מושבת ייצור חשבון מושבת; לאחר הפעלת הספק אפשר להפעיל את החשבון, להזין יתרת פתיחה ולהגדיר נתיב.');
+      setMessage('חשבון הספק נוצר כשהוא מושבת. יצירת החשבון אינה מחברת או מפעילה שליחה; לאחר הגדרת פרטי הספק והפעלתו אפשר להפעיל את החשבון, לרשום רכישה ולהגדיר לאיזה עסק הוא שייך.');
       setMovementForm((current) => ({ ...current, account_id: result.id }));
       setAccountForm((current) => ({ ...current, account_label: '', external_account_ref: 'main', credential_reference: '', sender_identity: '' }));
       await load();
@@ -441,23 +441,21 @@ export default function CommunicationInventoryPage() {
         {message && <p role="status" className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
 
         <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-          <h2 className="font-bold">ספקים זמינים</h2>
-          <p className="mt-1 text-xs leading-5 text-slate-600">הפעלת ספק חיצוני תתאפשר רק לאחר מימוש ובדיקת מתאם השליחה האמיתי שלו. כרגע BTime Internal זמין לניהול מלאי בלבד.</p>
+          <h2 className="font-bold">ספק תקשורת חיצוני</h2>
+          <p className="mt-1 text-xs leading-5 text-slate-600">הספק המיועד לחיבור הוא Vibrate. BTime מנהלת בנפרד את התור, ההרשאות והמכסות של העסקים; כאן מנהלים רק חשבונות אמיתיים אצל ספק התקשורת. כרגע אין חיבור פעיל ואין שליחה אמיתית.</p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {data.providers.map((provider) => (
+            {data.providers.filter((provider) => provider.adapter_key !== 'inventory_only').map((provider) => (
               <div key={provider.provider_code} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3">
                 <div>
                   <p className="text-sm font-semibold">{provider.display_name}</p>
                   <p className="text-xs text-slate-500">{provider.supported_channels.map((channel) => channelLabel[channel]).join(' · ')} · {provider.adapter_key}</p>
                   <p className="mt-1 text-xs">{provider.enabled ? 'פעיל' : 'מושבת'}</p>
                 </div>
-                {provider.adapter_key === 'inventory_only' ? (
-                  <button type="button" onClick={() => void setProviderEnabled(provider, !provider.enabled)} disabled={saving} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold disabled:opacity-50">
-                    {provider.enabled ? 'השבת ספק' : 'הפעל ספק'}
+                {provider.provider_code === 'vibrate' ? (
+                  <button type="button" onClick={() => void setProviderEnabled(provider, !provider.enabled)} disabled={saving || (!provider.enabled && !data.accounts.some((account) => account.provider_code === provider.provider_code && account.credential_reference?.trim() && account.sender_identity?.trim()))} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold disabled:opacity-50">
+                    {provider.enabled ? 'השבת ספק' : 'הפעל לאחר הגדרת חשבון'}
                   </button>
-                ) : (
-                  <span className="text-xs text-slate-500">ממתין למתאם ספק אמיתי</span>
-                )}
+                ) : <span className="text-xs text-slate-500">לא זמין כרגע</span>}
               </div>
             ))}
           </div>
@@ -466,13 +464,13 @@ export default function CommunicationInventoryPage() {
         <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="font-bold">חשבונות מלאי ונתיבי ערוצים</h2>
-              <p className="mt-1 text-xs leading-5 text-slate-600">לכל ספק וחשבון משנה יש יתרה עצמאית. שינוי נתיב משפיע רק על הודעות חדשות.</p>
+              <h2 className="font-bold">חשבונות אצל Vibrate</h2>
+              <p className="mt-1 text-xs leading-5 text-slate-600">כל רשומה כאן היא חשבון אמיתי אצל ספק התקשורת. לדוגמה: חשבון BTime המרכזי, או חשבון נפרד של עסק שמתחבר ומשלם ישירות לספק. שיוך החשבון לעסק נעשה באזור הנתיבים.</p>
             </div>
             <button type="button" onClick={() => void load()} disabled={loading} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">רענון נתונים</button>
           </div>
           {loading ? <p className="text-sm text-slate-500">טוען נתוני מלאי…</p> : data.accounts.length === 0 ? (
-            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">עדיין לא הוגדרו חשבונות מלאי. אפשר להתחיל מחשבון מלאי פנימי של BTime ולחבר ספק חיצוני בהמשך.</p>
+            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">עדיין לא הוגדר חשבון אצל Vibrate. אין צורך ליצור חשבון פנימי של BTime.</p>
           ) : (
             <div className="grid gap-3 lg:grid-cols-2">
               {data.accounts.map((account) => (
@@ -605,8 +603,8 @@ export default function CommunicationInventoryPage() {
 
         <div className="mb-6 grid gap-6 lg:grid-cols-2">
           <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-            <h2 className="font-bold">הוספת חשבון ספק / חשבון משנה</h2>
-            <p className="mt-1 text-xs leading-5 text-slate-600">שומרים הפניה לשם הסוד בלבד. אין להזין כאן מפתח API או סיסמה.</p>
+            <h2 className="font-bold">הוספת חשבון אצל Vibrate</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-600">יוצרים כאן רשומה שמייצגת חשבון קיים אצל Vibrate. זה לא פותח חשבון אצל הספק ולא מבצע רכישה. אפשר ליצור חשבון מרכזי של BTime או חשבון נפרד של עסק. לא מזינים כאן סיסמה או מפתח API עצמו.</p>
             <form onSubmit={createAccount} className="mt-4 space-y-3">
               <label className="block text-xs font-medium text-slate-700">ספק
                 <select value={accountForm.provider_code} onChange={(event) => changeProvider(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
@@ -619,19 +617,23 @@ export default function CommunicationInventoryPage() {
                   {availableChannels.map((channel) => <option key={channel} value={channel}>{channelLabel[channel]}</option>)}
                 </select>
               </label>
-              <label className="block text-xs font-medium text-slate-700">שם החשבון
-                <input required maxLength={120} value={accountForm.account_label} onChange={(event) => setAccountForm((current) => ({ ...current, account_label: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" placeholder="לדוגמה: חשבון ראשי" />
+              <label className="block text-xs font-medium text-slate-700">שם לזיהוי אצלנו
+                <input required maxLength={120} value={accountForm.account_label} onChange={(event) => setAccountForm((current) => ({ ...current, account_label: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" placeholder="לדוגמה: חשבון SMS מרכזי של BTime" />
+                <span className="mt-1 block font-normal text-slate-500">שם פנימי בלבד, כדי שנזהה את החשבון ברשימה.</span>
               </label>
-              <label className="block text-xs font-medium text-slate-700">מזהה חשבון אצל הספק
-                <input required maxLength={255} value={accountForm.external_account_ref} onChange={(event) => setAccountForm((current) => ({ ...current, external_account_ref: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+              <label className="block text-xs font-medium text-slate-700">מזהה החשבון אצל Vibrate
+                <input required maxLength={255} value={accountForm.external_account_ref} onChange={(event) => setAccountForm((current) => ({ ...current, external_account_ref: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" placeholder="אם אין מזהה נפרד, השאר main" />
+                <span className="mt-1 block font-normal text-slate-500">מזהה שקיבלת מהספק. אם מדובר בחשבון API יחיד, main הוא מזהה פנימי לצורך זיהוי החשבון אצלנו.</span>
               </label>
-              <label className="block text-xs font-medium text-slate-700">הפניה לשם הסוד (אופציונלי)
-                <input maxLength={128} value={accountForm.credential_reference} onChange={(event) => setAccountForm((current) => ({ ...current, credential_reference: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" placeholder="למשל: VIBRATE_MAIN_TOKEN" />
+              <label className="block text-xs font-medium text-slate-700">שם הסוד ב-Railway (רק שם, לא הערך)
+                <input maxLength={128} value={accountForm.credential_reference} onChange={(event) => setAccountForm((current) => ({ ...current, credential_reference: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" placeholder="למשל: VIBRATE_API_TOKEN" />
+                <span className="mt-1 block font-normal text-slate-500">השם המדויק של משתנה הסביבה שבו יישמר מפתח ה-API. את המפתח עצמו מגדירים ב-Railway.</span>
               </label>
-              <label className="block text-xs font-medium text-slate-700">זהות שולח (אופציונלי)
-                <input maxLength={120} value={accountForm.sender_identity} onChange={(event) => setAccountForm((current) => ({ ...current, sender_identity: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+              <label className="block text-xs font-medium text-slate-700">זהות שולח שאושרה אצל Vibrate
+                <input maxLength={120} value={accountForm.sender_identity} onChange={(event) => setAccountForm((current) => ({ ...current, sender_identity: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" placeholder="שם/מזהה השולח המאושר" />
+                <span className="mt-1 block font-normal text-slate-500">ממלאים רק לאחר שהספק אישר את זהות השולח.</span>
               </label>
-              <label className="block text-xs font-medium text-slate-700">מדיניות חישוב יחידות
+              <label className="block text-xs font-medium text-slate-700">איך Vibrate מחשבת יחידות SMS
                 <select value={accountForm.inventory_unit_policy} onChange={(event) => setAccountForm((current) => ({ ...current, inventory_unit_policy: event.target.value as UnitPolicy }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
                   {(accountForm.provider_code === 'vibrate'
                     ? ['vibrate_256_chars']
@@ -646,18 +648,18 @@ export default function CommunicationInventoryPage() {
                 <label className="block text-xs font-medium text-slate-700">מטבע
                   <input required maxLength={3} value={accountForm.currency} onChange={(event) => setAccountForm((current) => ({ ...current, currency: event.target.value.toUpperCase() }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
                 </label>
-                <label className="block text-xs font-medium text-slate-700">סף התראת מלאי
+                <label className="block text-xs font-medium text-slate-700">התרעה כשנותרו פחות מ־(יחידות)
                   <input type="number" min="0" max="1000000000" step="1" value={accountForm.low_inventory_threshold} onChange={(event) => setAccountForm((current) => ({ ...current, low_inventory_threshold: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
                 </label>
               </div>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={accountForm.enabled} onChange={(event) => setAccountForm((current) => ({ ...current, enabled: event.target.checked }))} />חשבון פעיל</label>
+              <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">החשבון ייווצר במצב מושבת. יצירתו לא מפעילה ספק, לא רוכשת מלאי ולא מאפשרת שליחה.</p>
               <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'שומר…' : 'יצירת חשבון מלאי'}</button>
             </form>
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-            <h2 className="font-bold">רישום רכישה או התאמת מלאי</h2>
-            <p className="mt-1 text-xs leading-5 text-slate-600">כל פעולה מוסיפה תנועה חדשה ליומן. אין עריכה או מחיקה של היסטוריית מלאי.</p>
+            <h2 className="font-bold">רישום רכישה או תיקון יתרה אצל Vibrate</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-600">רושמים רק רכישה שבוצעה בפועל או תיקון שאומת מול הספק. כל פעולה מתועדת ביומן ולא ניתן לערוך או למחוק את ההיסטוריה.</p>
             <form onSubmit={saveMovement} className="mt-4 space-y-3">
               <label className="block text-xs font-medium text-slate-700">חשבון
                 <select required value={movementForm.account_id} onChange={(event) => { setMovementIdempotencyKey(''); setMovementForm((current) => ({ ...current, account_id: event.target.value })); }} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
@@ -701,8 +703,8 @@ export default function CommunicationInventoryPage() {
         </div>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-          <h2 className="font-bold">יומן תנועות אחרונות</h2>
-          <p className="mt-1 text-xs text-slate-600">היסטוריה מרכזית שאינה נמחקת עם מחיקת עסק. מוצגות עד 100 התנועות האחרונות.</p>
+          <h2 className="font-bold">היסטוריית רכישות ותנועות אצל הספק</h2>
+          <p className="mt-1 text-xs text-slate-600">רישום מרכזי של רכישות, התאמות, שריונים, צריכות וזיכויים. ההיסטוריה נשמרת גם אם עסק נמחק. מוצגות עד 100 התנועות האחרונות.</p>
           {data.recent_events.length === 0 ? <p className="mt-3 text-sm text-slate-500">עדיין אין תנועות מלאי.</p> : (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full min-w-[900px] text-right text-xs">
@@ -729,7 +731,7 @@ export default function CommunicationInventoryPage() {
           )}
         </section>
         <p className="mt-4 text-xs leading-5 text-slate-500">
-          יתרת הספק החיצונית תתווסף להשוואה לאחר חיבור API. היא לא תדרוס את היומן הפנימי. חשבונות ספק וחשבונות משנה נשארים נפרדים, ו־SMS ו־WhatsApp אינם חולקים מלאי.
+          היתרה שמדווחת על ידי Vibrate משמשת להשוואה בלבד ואינה מתקנת אוטומטית את הרישום הפנימי. כל חשבון ספק מנהל יתרה נפרדת.
         </p>
       </div>
     </main>
