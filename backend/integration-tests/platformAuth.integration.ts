@@ -879,6 +879,140 @@ test('platform account lifecycle and independent marketing consents', async () =
           'provider rejection must not mark the internal dispatch job failed');
         assert.equal(centralRejected.rows[0].provider_status, 'rejected');
 
+        // A provider-confirmed pre-carrier failure returns supplier credits.
+        const providerRefundEventKey = 'integration-provider-refund-' + randomUUID();
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          const savedProviderRefund = await writeAuthorizedCommunicationBestEffort(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            {
+              channel: 'sms',
+              appointmentId: noPhoneAppointment.rows[0].id,
+              eventType: 'appointment_confirmation',
+              idempotencyKey: providerRefundEventKey,
+              language: 'he',
+              recipientPhone: '+972501234567',
+              messageText: 'בדיקת זיכוי ספק',
+              smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+            },
+          );
+          assert.equal(savedProviderRefund, true);
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        assert.equal(await relayTenantCommunicationOutbox(provisionedTenantId), 1);
+        const providerRefundWorker = await runCommunicationWorker();
+        assert.equal(providerRefundWorker.readyForProvider, 1);
+        const providerRefundOutbox = await tenantDb.query(
+          `SELECT id FROM public.communication_outbox WHERE idempotency_key = $1`,
+          [providerRefundEventKey],
+        );
+        const refundCommunicationId = String(providerRefundOutbox.rows[0].id);
+        const refundRunId = 'integration-vibrate-refund-run-' + randomUUID();
+        const refundAcceptedAt = new Date();
+        assert.equal(await recordCommunicationProviderResponse({
+          tenantId: provisionedTenantId,
+          communicationId: refundCommunicationId,
+          providerName: 'vibrate',
+          providerRunId: refundRunId,
+          providerStatus: 'accepted',
+          responseAt: refundAcceptedAt,
+          source: 'api_response',
+          eventId: 'integration-vibrate-refund-accepted-' + randomUUID(),
+          providerBilledUnits: 1,
+        }), true);
+        const refundMessageId = 'integration-vibrate-message-' + randomUUID();
+        const refundFailedAt = new Date(refundAcceptedAt.getTime() + 1000);
+        const refundFailureEventId = 'vibrate:' + createHash('sha256')
+          .update(refundMessageId + ':failed').digest('hex');
+        assert.equal(await recordCommunicationProviderResponse({
+          tenantId: provisionedTenantId,
+          communicationId: refundCommunicationId,
+          providerName: 'vibrate',
+          providerMessageId: refundMessageId,
+          providerRunId: refundRunId,
+          providerStatus: 'failed',
+          responseCode: 'SMPP_NO_RESPONSE',
+          responseAt: refundFailedAt,
+          source: 'webhook',
+          eventId: refundFailureEventId,
+        }), true);
+        const { recordCommunicationProviderRefund } = await import('../src/communicationOutbox');
+        assert.equal(await recordCommunicationProviderRefund({
+          tenantId: provisionedTenantId,
+          communicationId: refundCommunicationId,
+          providerMessageId: refundMessageId,
+          eventId: refundFailureEventId,
+          responseAt: refundFailedAt,
+        }), true);
+        assert.equal(await recordCommunicationProviderRefund({
+          tenantId: provisionedTenantId,
+          communicationId: refundCommunicationId,
+          providerMessageId: refundMessageId,
+          eventId: refundFailureEventId,
+          responseAt: refundFailedAt,
+        }), true, 'replaying the same refund event must remain idempotent');
+        const refundedOutbox = await tenantDb.query(
+          `SELECT provider_billed_units, provider_refunded_units,
+                  provider_quota_units_reserved, provider_quota_units_consumed
+             FROM public.communication_outbox WHERE id = $1`,
+          [refundCommunicationId],
+        );
+        assert.equal(Number(refundedOutbox.rows[0].provider_billed_units), 1);
+        assert.equal(Number(refundedOutbox.rows[0].provider_refunded_units), 1);
+        assert.equal(Number(refundedOutbox.rows[0].provider_quota_units_reserved), 0);
+        assert.equal(Number(refundedOutbox.rows[0].provider_quota_units_consumed), 0,
+          'a pre-carrier failure releases the BTime quota reservation');
+        const refundedQuota = await tenantDb.query(
+          `SELECT provider_units_billed, provider_units_refunded
+             FROM public.communication_quota_counters
+            WHERE tenant_id = $1 AND channel = 'sms'
+              AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
+          [provisionedTenantId],
+        );
+        assert.equal(Number(refundedQuota.rows[0].provider_units_billed), 1);
+        assert.equal(Number(refundedQuota.rows[0].provider_units_refunded), 1);
+        const tenantRefundSummary = await tenantDb.query(
+          `SELECT provider_units_billed, provider_units_refunded
+             FROM public.communication_monthly_summaries
+            WHERE tenant_id = $1 AND channel = 'sms'
+              AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
+          [provisionedTenantId],
+        );
+        assert.equal(Number(tenantRefundSummary.rows[0].provider_units_billed), 1);
+        assert.equal(Number(tenantRefundSummary.rows[0].provider_units_refunded), 1);
+        const inventoryAfterRefund = await pool.query(
+          `SELECT available_units, reserved_units, consumed_units
+             FROM public.platform_communication_provider_accounts WHERE id = $1`,
+          [inventoryAccountId],
+        );
+        assert.equal(Number(inventoryAfterRefund.rows[0].available_units), 99,
+          'supplier refund returns one unit to the available provider inventory');
+        assert.equal(Number(inventoryAfterRefund.rows[0].reserved_units), 0);
+        assert.equal(Number(inventoryAfterRefund.rows[0].consumed_units), 2,
+          'gross historical consumption remains auditable after the supplier credit');
+        const refundMovementCount = await pool.query(
+          `SELECT count(*)::int AS count
+             FROM public.platform_communication_provider_inventory_events
+            WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3
+              AND event_type = 'refund'`,
+          [inventoryAccountId, provisionedTenantId, refundCommunicationId],
+        );
+        assert.equal(Number(refundMovementCount.rows[0].count), 1,
+          'the supplier refund is recorded once in the append-only inventory ledger');
+        const centralRefundSummary = await pool.query(
+          `SELECT provider_units_refunded
+             FROM public.platform_communication_monthly_summaries
+            WHERE tenant_id = $1 AND channel = 'sms'
+              AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
+          [provisionedTenantId],
+        );
+        assert.equal(Number(centralRefundSummary.rows[0].provider_units_refunded), 1);
+
         // Capacity shortage keeps the eligible intent in the central queue.
         // When inventory is later added, the same message is retried and prepared.
         const emptyInventoryAccount = await pool.query(
