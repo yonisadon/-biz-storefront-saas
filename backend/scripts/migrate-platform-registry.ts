@@ -45,6 +45,7 @@ const migrations = [
   'migrations/033_platform_communication_provider_run_id.sql',
   'migrations/034_platform_communication_provider_refunds.sql',
   'migrations/035_platform_communication_unknown_reconciliation.sql',
+  'migrations/036_platform_communication_external_provider_model.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
