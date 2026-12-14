@@ -650,6 +650,18 @@ export function shouldReplayUnknownProviderRequest(providerStatus: 'unknown' | '
   return providerStatus === 'unknown' && !providerRunId?.trim();
 }
 
+export function canReconcileProviderStatus(input: {
+  providerCode: string;
+  hasCredential: boolean;
+  hasRunId: boolean;
+  providerEnabled: boolean;
+  accountEnabled: boolean;
+}): boolean {
+  if (input.providerCode !== 'vibrate' || !input.hasCredential) return false;
+  // A known runId is read-only status lookup; disabling the route must not stop settlement.
+  return input.hasRunId || (input.providerEnabled && input.accountEnabled);
+}
+
 export type VibrateRunStatusReport = {
   allDelivered: boolean;
   deliveryTimes?: Array<{ messageId?: string; status?: string }>;
@@ -2994,7 +3006,13 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
   const tokenReference = job.credential_reference?.trim() ?? '';
   const validReference = /^[A-Z][A-Z0-9_]{1,127}$/.test(tokenReference);
   const token = validReference ? process.env[tokenReference] : undefined;
-  if (!token?.trim() || !job.provider_enabled || !job.account_enabled || job.provider_code !== 'vibrate') {
+  if (!canReconcileProviderStatus({
+    providerCode: job.provider_code,
+    hasCredential: Boolean(token?.trim()),
+    hasRunId: Boolean(job.provider_run_id?.trim()),
+    providerEnabled: job.provider_enabled,
+    accountEnabled: job.account_enabled,
+  })) {
     await markUnknownVibrateReconciliationError(job, 'provider_credential_or_account_unavailable');
     return false;
   }
