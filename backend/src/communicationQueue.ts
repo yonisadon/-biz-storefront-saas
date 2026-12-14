@@ -2112,7 +2112,7 @@ async function prepareCommunicationDispatch(
 
     // A message can wait for capacity for hours. Re-check its event-specific appointment
     // validity immediately before reservation so a stale notification is never sent.
-    if (!message.appointment_id && message.event_type !== 'waitlist_rejected') {
+    if (!message.appointment_id && !['waitlist_rejected', 'appointment_cancelled'].includes(message.event_type)) {
       await db.query(
         `UPDATE public.communication_outbox
             SET status = 'expired', last_error_code = 'appointment_reference_missing_before_dispatch', updated_at = now()
@@ -2337,7 +2337,7 @@ export async function expireStaleProviderReadyMessages(
         }
         if (row.status !== 'ready_for_provider' || row.provider_status !== null) return null;
         if (expiryReason === 'appointment_reference_missing_before_provider_dispatch') {
-          if (row.appointment_id || row.event_type === 'waitlist_rejected') return null;
+          if (row.appointment_id || ['waitlist_rejected', 'appointment_cancelled'].includes(row.event_type)) return null;
         }
         if (expiryReason === 'appointment_date_passed_before_provider_dispatch') {
           if (!row.appointment_id) return null;
@@ -2568,7 +2568,7 @@ async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunicatio
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
     `SELECT o.status, o.channel, o.provider_status,
             CASE
-              WHEN o.appointment_id IS NULL THEN o.event_type = 'waitlist_rejected'
+              WHEN o.appointment_id IS NULL THEN o.event_type IN ('waitlist_rejected', 'appointment_cancelled')
               WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
               ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
                    (now() AT TIME ZONE b.timezone)::date
@@ -2611,7 +2611,7 @@ async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'
     return 'skipped';
   }
   if (message.appointment_eligible !== true) {
-    await expireStaleProviderReadyMessages(1, [job.id], !message.appointment_id && message.event_type !== 'waitlist_rejected'
+    await expireStaleProviderReadyMessages(1, [job.id], !message.appointment_id && !['waitlist_rejected', 'appointment_cancelled'].includes(message.event_type)
       ? 'appointment_reference_missing_before_provider_dispatch'
       : 'appointment_date_passed_before_provider_dispatch');
     return 'skipped';
