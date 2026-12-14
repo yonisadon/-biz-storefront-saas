@@ -2545,18 +2545,55 @@ async function recordVibrateDispatchOutcome(
   );
 }
 
+async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunication): Promise<boolean> {
+  const { withTenant } = await import('./db');
+  const selected = await withTenant(job.tenant_id, async (db) => db.query(
+    `SELECT o.status, o.channel, o.provider_status,
+            CASE
+              WHEN o.appointment_id IS NULL THEN true
+              WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
+              ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
+                   (now() AT TIME ZONE b.timezone)::date
+            END AS appointment_eligible
+       FROM public.communication_outbox o
+       LEFT JOIN public.appointments a
+         ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
+       LEFT JOIN public.businesses b ON b.id = app.current_tenant_id()
+      WHERE o.id = $1`,
+    [job.communication_id],
+  ));
+  const row = selected.rows[0] as {
+    status: string; channel: string; provider_status: string | null; appointment_eligible: boolean | null;
+  } | undefined;
+  return Boolean(row && row.status === 'ready_for_provider' && row.channel === 'sms'
+    && row.provider_status === null && row.appointment_eligible === true);
+}
+
 async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'accepted' | 'rejected' | 'unknown' | 'skipped'> {
   const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
-    `SELECT status, channel, recipient_phone_encrypted, message_text, provider_status
-       FROM public.communication_outbox WHERE id = $1`,
+    `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text, o.provider_status,
+            CASE
+              WHEN o.appointment_id IS NULL THEN true
+              WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
+              ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
+                   (now() AT TIME ZONE b.timezone)::date
+            END AS appointment_eligible
+       FROM public.communication_outbox o
+       LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
+       LEFT JOIN public.businesses b ON b.id = app.current_tenant_id()
+      WHERE o.id = $1`,
     [job.communication_id],
   ));
   const message = selected.rows[0] as {
     status: string; channel: string; recipient_phone_encrypted: string;
-    message_text: string; provider_status: string | null;
+    message_text: string; provider_status: string | null; appointment_eligible: boolean | null;
   } | undefined;
   if (!message || message.status !== 'ready_for_provider' || message.channel !== 'sms' || message.provider_status) {
+    return 'skipped';
+  }
+  if (message.appointment_eligible !== true) {
+    await expireStaleProviderReadyMessages(1, [job.id], 'appointment_date_passed_before_provider_dispatch');
     return 'skipped';
   }
 
