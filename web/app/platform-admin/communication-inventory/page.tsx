@@ -431,6 +431,7 @@ export default function CommunicationInventoryPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Link href="/platform-admin/communication-queue" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">תור התקשורת</Link>
             <Link href="/platform-admin/channels" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">מכסות והרשאות ערוצים</Link>
             <Link href="/platform-admin" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">חזרה לניהול הפלטפורמה</Link>
           </div>

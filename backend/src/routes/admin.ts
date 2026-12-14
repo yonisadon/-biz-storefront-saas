@@ -17,6 +17,7 @@ import { resolvePlatformMessageTranslation } from '../platformMessageLocalizatio
 import { decryptGoogleToken, isGoogleCalendarConfigured } from '../googleCalendarService';
 import { createManagementToken, decryptManagementToken, encryptManagementToken, extractManagementTokenFromUrl, managementTokenMatches } from '../managementTokenCrypto';
 import { monthlyAllowanceDelta, monthlyAllowanceTarget, monthlyAllowanceValidationError } from '../communicationQuota';
+import { decryptCommunicationPii } from '../customerPiiCrypto';
 
 const CreateBusiness = z.object({
   name: z.string().trim().min(2).max(120),
@@ -986,6 +987,231 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       await registry.end().catch(() => {});
     }
     return reply.code(result.applied ? 201 : 200).send(result);
+  });
+
+
+  // Central communication queue is deliberately opt-in: no queue data is loaded
+  // until a super-admin submits an explicit search.
+  app.get('/communication-queue', async (req) => {
+    const input = z.object({
+      search: z.string().trim().max(120).default(''),
+      tenant_id: z.string().uuid().optional(),
+      status: z.string().trim().max(40).default(''),
+      channel: z.enum(['sms', 'whatsapp']).optional(),
+      provider_status: z.string().trim().max(40).default(''),
+      from: z.string().datetime().optional(),
+      to: z.string().datetime().optional(),
+      page: z.coerce.number().int().min(1).max(10000).default(1),
+    }).parse(req.query);
+    if (!input.search && !input.tenant_id && !input.status && !input.channel &&
+        !input.provider_status && !input.from && !input.to) {
+      throw new HttpError(400, 'communication_queue_search_filter_required',
+        'יש לבחור לפחות מסנן אחד לפני חיפוש בתור.');
+    }
+    if (input.from && input.to && new Date(input.from) > new Date(input.to)) {
+      throw new HttpError(400, 'communication_queue_invalid_date_range');
+    }
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      const values = [
+        input.search, input.tenant_id ?? null, input.status, input.channel ?? null,
+        input.provider_status, input.from ?? null, input.to ?? null,
+      ];
+      const where = \`
+        ($1::text = '' OR b.name ILIKE '%' || $1 || '%' OR b.slug ILIKE '%' || $1 || '%'
+          OR q.communication_id::text ILIKE '%' || $1 || '%'
+          OR COALESCE(q.last_error_code, '') ILIKE '%' || $1 || '%'
+          OR COALESCE(q.provider_response_code, '') ILIKE '%' || $1 || '%')
+        AND ($2::uuid IS NULL OR q.tenant_id = $2)
+        AND ($3::text = '' OR q.status = $3)
+        AND ($4::text IS NULL OR q.channel = $4)
+        AND ($5::text = '' OR COALESCE(q.provider_status, '') = $5)
+        AND ($6::timestamptz IS NULL OR q.created_at >= $6)
+        AND ($7::timestamptz IS NULL OR q.created_at <= $7)\`;
+      const count = await registry.query(
+        \`SELECT count(*)::int AS total
+           FROM public.platform_communication_dispatch_queue q
+           JOIN public.businesses b ON b.id = q.tenant_id
+          WHERE \${where}\`,
+        values,
+      );
+      const pageSize = 50;
+      const offset = (input.page - 1) * pageSize;
+      const rows = await registry.query(
+        \`SELECT q.id, q.tenant_id, b.name AS business_name, b.slug AS business_slug,
+                q.communication_id, q.channel, q.event_type, q.status, q.attempt_count,
+                q.capacity_attempt_count, q.available_at, q.locked_until, q.locked_by,
+                q.last_error_code, q.provider_name, q.provider_message_id, q.provider_run_id,
+                q.provider_status, q.provider_response_code, q.provider_response_at,
+                q.provider_status_source, q.provider_account_id, a.account_label AS provider_account_label,
+                q.provider_inventory_reserved_units, q.provider_inventory_reservation_key,
+                q.created_at, q.updated_at, q.completed_at
+           FROM public.platform_communication_dispatch_queue q
+           JOIN public.businesses b ON b.id = q.tenant_id
+           LEFT JOIN public.platform_communication_provider_accounts a ON a.id = q.provider_account_id
+          WHERE \${where}
+          ORDER BY q.created_at DESC, q.id DESC
+          LIMIT $8 OFFSET $9\`,
+        [...values, pageSize, offset],
+      );
+      return {
+        rows: rows.rows,
+        page: input.page,
+        page_size: pageSize,
+        total: Number(count.rows[0]?.total ?? 0),
+        total_pages: Math.ceil(Number(count.rows[0]?.total ?? 0) / pageSize),
+      };
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.get('/communication-queue/:tenantId/:communicationId', async (req) => {
+    const { tenantId, communicationId } = z.object({
+      tenantId: z.string().uuid(), communicationId: z.string().uuid(),
+    }).parse(req.params);
+    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) {
+      throw new HttpError(503, 'communication_queue_detail_unavailable');
+    }
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    let tenant: pg.Client | undefined;
+    try {
+      const central = await registry.query(
+        \`SELECT q.*, b.name AS business_name, b.slug AS business_slug,
+                a.provider_code, a.account_label AS provider_account_label,
+                a.available_units AS account_available_units, a.reserved_units AS account_reserved_units,
+                a.provider_reported_balance_units, a.provider_balance_checked_at,
+                a.provider_balance_error_code
+           FROM public.platform_communication_dispatch_queue q
+           JOIN public.businesses b ON b.id = q.tenant_id
+           LEFT JOIN public.platform_communication_provider_accounts a ON a.id = q.provider_account_id
+          WHERE q.tenant_id = $1 AND q.communication_id = $2
+          LIMIT 1\`,
+        [tenantId, communicationId],
+      );
+      if (!central.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
+      const databaseName = await getTenantDatabase(registry, tenantId);
+      tenant = new pg.Client({
+        connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
+        connectionTimeoutMillis: 5000,
+        ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+      });
+      await tenant.connect();
+      const outbox = await tenant.query(
+        \`SELECT id, appointment_id, channel, event_type, language, status,
+                recipient_phone_encrypted, message_text, quota_units,
+                provider_quota_units_reserved, provider_units_reserved,
+                provider_quota_units_consumed, provider_billed_units, provider_billing_confirmed,
+                provider_status, provider_name, provider_message_id, provider_run_id,
+                provider_response_code, provider_status_source, last_error_code,
+                created_at, updated_at, accepted_at, delivered_at, failed_at
+           FROM public.communication_outbox
+          WHERE id = $1\`,
+        [communicationId],
+      );
+      if (!outbox.rowCount) throw new HttpError(404, 'communication_outbox_item_not_found');
+      const item = outbox.rows[0] as Record<string, unknown>;
+      let recipientPhone: string | null = null;
+      let messageText: string | null = null;
+      let piiError: string | null = null;
+      try {
+        const { decryptCommunicationPii } = await import('../customerPiiCrypto');
+        recipientPhone = decryptCommunicationPii(tenantId, 'recipient_phone', String(item.recipient_phone_encrypted ?? ''));
+        messageText = decryptCommunicationPii(tenantId, 'message_text', String(item.message_text ?? ''));
+      } catch {
+        piiError = 'customer_pii_decryption_unavailable';
+      }
+      const inventoryEvents = await registry.query(
+        \`SELECT id, event_type, units, available_delta, reserved_delta, consumed_delta,
+                purchased_delta, reason, external_reference, created_at
+           FROM public.platform_communication_provider_inventory_events
+          WHERE tenant_id = $1 AND communication_id = $2
+          ORDER BY created_at, id\`,
+        [tenantId, communicationId],
+      );
+      const { recipient_phone_encrypted: _phone, message_text: _text, ...safeOutbox } = item;
+      return {
+        central: central.rows[0],
+        outbox: { ...safeOutbox, recipient_phone: recipientPhone, message_text: messageText, pii_error: piiError },
+        inventory_events: inventoryEvents.rows,
+      };
+    } finally {
+      if (tenant) await tenant.end().catch(() => {});
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.post('/communication-queue/:tenantId/:communicationId/retry', async (req) => {
+    const { tenantId, communicationId } = z.object({
+      tenantId: z.string().uuid(), communicationId: z.string().uuid(),
+    }).parse(req.params);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      const row = await registry.query(
+        \`SELECT status, provider_status, provider_run_id, provider_inventory_reserved_units,
+                last_error_code, created_at
+           FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1 AND communication_id = $2
+          FOR UPDATE\`,
+        [tenantId, communicationId],
+      );
+      if (!row.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
+      const current = row.rows[0] as {
+        status: string; provider_status: string | null; provider_run_id: string | null;
+        provider_inventory_reserved_units: number; last_error_code: string | null; created_at: Date;
+      };
+      if (current.status !== 'failed' || current.provider_status !== null ||
+          current.provider_run_id !== null || Number(current.provider_inventory_reserved_units) !== 0) {
+        throw new HttpError(409, 'communication_queue_item_not_safely_retryable',
+          'אפשר לנסות שוב רק לאחר כשל פנימי ודאי, לפני פנייה לספק וללא שריון פתוח.');
+      }
+      const { reopenFailedCommunication } = await import('../communicationOutbox');
+      const reopened = await reopenFailedCommunication(tenantId, communicationId);
+      if (!reopened) {
+        throw new HttpError(409, 'communication_outbox_item_not_reopenable',
+          'רשומת ההודעה אינה ניתנת לפתיחה מחדש. ייתכן שהיא ישנה, כבר טופלה או שיש לה שריון.');
+      }
+      const updated = await registry.query(
+        \`UPDATE public.platform_communication_dispatch_queue
+            SET status = 'pending', attempt_count = 0, capacity_attempt_count = 0,
+                available_at = now(), locked_until = NULL, locked_by = NULL,
+                last_error_code = NULL, completed_at = NULL, updated_at = now()
+          WHERE tenant_id = $1 AND communication_id = $2 AND status = 'failed'
+          RETURNING id\`,
+        [tenantId, communicationId],
+      );
+      if (!updated.rowCount) throw new HttpError(409, 'communication_queue_retry_race');
+      const actor = await resolveSuperAdminActor(req);
+      await registry.query(
+        \`INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_queue_manual_retry', $2::jsonb)\`,
+        [actor.email, JSON.stringify({
+          tenant_id: tenantId, communication_id: communicationId,
+          previous_error_code: current.last_error_code, previous_created_at: current.created_at,
+        })],
+      );
+      await registry.query('COMMIT');
+      void import('../communicationQueue').then(({ runCommunicationWorker }) =>
+        runCommunicationWorker().catch((error) => console.warn(
+          'Manual communication retry worker nudge failed; scheduled worker will recover.',
+          error instanceof Error ? error.message : 'unknown error',
+        )));
+      return { retried: true, message: 'ההודעה הוחזרה לתור ותעבור שוב את כל בדיקות הזכאות והמלאי.' };
+    } catch (error) {
+      await registry.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      await registry.end().catch(() => {});
+    }
   });
 
   app.get('/businesses/:id/communication-allowances', async (req) => {
