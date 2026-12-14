@@ -1269,10 +1269,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         provider_status: string | null; provider_run_id: string | null;
         provider_response_at: Date | null; provider_reconcile_attempt_count: number;
       };
-      if (current.provider_status !== 'unknown' && current.provider_status !== 'accepted') {
+      if (current.provider_status !== 'unknown' && current.provider_status !== 'accepted' && current.provider_status !== 'sent') {
         throw new HttpError(409, 'communication_provider_reconciliation_not_needed');
       }
-      if (current.provider_status === 'accepted' && !current.provider_run_id) {
+      if (current.provider_status !== 'unknown' && !current.provider_run_id) {
         throw new HttpError(409, 'communication_provider_run_id_missing',
           'הספק כבר אישר את ההודעה, אך מזהה Run חסר. לא נבצע שליחה חוזרת; נדרשת בדיקה ידנית מול הספק.');
       }
