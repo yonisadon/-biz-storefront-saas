@@ -631,6 +631,155 @@ export async function recordCommunicationProviderResponse(input: {
 
 
 /**
+ * Apply a provider-confirmed credit refund for a Vibrate SMS that failed before
+ * leaving the provider. Gross billed units remain immutable; refunded units are
+ * tracked separately and credited back to the central provider inventory.
+ */
+export async function recordCommunicationProviderRefund(input: {
+  tenantId: string;
+  communicationId: string;
+  providerMessageId: string;
+  eventId: string;
+  responseAt: Date | string;
+}): Promise<boolean> {
+  if (!input.eventId.trim() || input.eventId.length > 256) throw new Error('communication_provider_refund_event_id_invalid');
+  if (!input.providerMessageId.trim() || input.providerMessageId.length > 255) throw new Error('communication_provider_refund_message_id_invalid');
+  const responseAt = new Date(input.responseAt);
+  if (Number.isNaN(responseAt.getTime())) throw new Error('communication_provider_refund_time_invalid');
+
+  const { withTenant } = await import('./db');
+  const tenantResult = await withTenant(input.tenantId, async (db) => {
+    const row = (await db.query(
+      `SELECT id, status, channel, created_at, provider_status, provider_quota_period_start,
+              provider_billed_units, provider_refunded_units, provider_quota_units_consumed
+         FROM public.communication_outbox
+        WHERE id = $1
+        FOR UPDATE`,
+      [input.communicationId],
+    )).rows[0] as {
+      id: string; status: string; channel: CommunicationChannel; created_at: Date;
+      provider_status: CommunicationProviderStatus | null; provider_quota_period_start: Date | null;
+      provider_billed_units: number; provider_refunded_units: number; provider_quota_units_consumed: number;
+    } | undefined;
+    if (!row || row.status !== 'ready_for_provider' || row.provider_status !== 'failed' ||
+        Number(row.provider_quota_units_consumed) > 0) return null;
+
+    const refundEventId = 'refund:' + createHash('sha256').update(input.eventId).digest('hex');
+    const existing = await db.query(
+      `SELECT communication_id, provider_refunded_units
+         FROM public.communication_provider_event_ledger
+        WHERE tenant_id = app.current_tenant_id()
+          AND provider_name = 'vibrate' AND provider_event_id = $1`,
+      [refundEventId],
+    );
+    let refundUnits = 0;
+    if (existing.rowCount) {
+      if (String(existing.rows[0].communication_id) !== input.communicationId) {
+        throw new Error('communication_provider_refund_event_conflict');
+      }
+      refundUnits = Number(existing.rows[0].provider_refunded_units);
+    } else {
+      refundUnits = Math.max(0, Number(row.provider_billed_units) - Number(row.provider_refunded_units));
+      if (refundUnits <= 0) return null;
+      await db.query(
+        `INSERT INTO public.communication_provider_event_ledger
+           (tenant_id, provider_name, provider_event_id, communication_id, channel,
+            period_start, provider_status, response_at, provider_billed_units,
+            provider_billing_confirmed, provider_refunded_units)
+         VALUES (app.current_tenant_id(), 'vibrate', $1, $2, $3, $4::date,
+                 'failed', $5, 0, true, $6)
+         ON CONFLICT (tenant_id, provider_name, provider_event_id) DO NOTHING`,
+        [refundEventId, input.communicationId, row.channel,
+          new Date(row.created_at).toISOString().slice(0, 10).replace(/-\d{2}$/, '-01'),
+          responseAt, refundUnits],
+      );
+      const confirmed = await db.query(
+        `SELECT communication_id, provider_refunded_units
+           FROM public.communication_provider_event_ledger
+          WHERE tenant_id = app.current_tenant_id()
+            AND provider_name = 'vibrate' AND provider_event_id = $1`,
+        [refundEventId],
+      );
+      if (!confirmed.rowCount || String(confirmed.rows[0].communication_id) !== input.communicationId) {
+        throw new Error('communication_provider_refund_event_missing');
+      }
+      refundUnits = Number(confirmed.rows[0].provider_refunded_units);
+      if (refundUnits <= 0) return null;
+
+      await db.query(
+        `UPDATE public.communication_outbox
+            SET provider_refunded_units = provider_refunded_units + $2,
+                updated_at = now()
+          WHERE id = $1`,
+        [input.communicationId, refundUnits],
+      );
+      const quotaPeriodStart = row.provider_quota_period_start
+        ? new Date(row.provider_quota_period_start).toISOString().slice(0, 10)
+        : new Date(row.created_at).toISOString().slice(0, 7) + '-01';
+      const quotaUpdate = await db.query(
+        `UPDATE public.communication_quota_counters
+            SET provider_units_refunded = provider_units_refunded + $4,
+                updated_at = now()
+          WHERE tenant_id = app.current_tenant_id()
+            AND channel = $1 AND period_start = $2::date`,
+        [row.channel, quotaPeriodStart, input.communicationId, refundUnits],
+      );
+      if (quotaUpdate.rowCount !== 1) throw new Error('communication_provider_refund_quota_counter_missing');
+    }
+
+    return {
+      refundUnits,
+      periodStart: new Date(row.created_at).toISOString().slice(0, 7) + '-01',
+      channel: row.channel,
+    };
+  });
+  if (!tenantResult || tenantResult.refundUnits <= 0) return false;
+
+  const { queryRegistryWithRetry } = await import('./db');
+  const registry = await queryRegistryWithRetry(
+    `SELECT provider_account_id,
+            date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS communication_period_start
+       FROM public.platform_communication_dispatch_queue
+      WHERE tenant_id = $1 AND communication_id = $2 AND provider_name = 'vibrate'
+      LIMIT 1`,
+    [input.tenantId, input.communicationId],
+  );
+  if (registry.rowCount !== 1 || !registry.rows[0].provider_account_id) {
+    throw new Error('communication_provider_refund_inventory_account_missing');
+  }
+
+  const refundKey = createHash('sha256').update(input.eventId).digest('hex');
+  const { recordProviderInventoryMovement } = await import('./communicationInventory');
+  await recordProviderInventoryMovement({
+    accountId: String(registry.rows[0].provider_account_id),
+    eventType: 'refund',
+    idempotencyKey: 'vibrate-refund:' + refundKey,
+    units: tenantResult.refundUnits,
+    tenantId: input.tenantId,
+    communicationId: input.communicationId,
+    communicationPeriodStart: registry.rows[0].communication_period_start,
+    externalReference: input.providerMessageId,
+    reason: 'Vibrate refunded an SMS that failed before leaving the provider',
+    metadata: {
+      actor_email: 'system:vibrate-webhook',
+      provider_message_id: input.providerMessageId,
+    },
+  });
+
+  const queue = await import('./communicationQueue');
+  await queue.recordPlatformCommunicationSummaryEvent({
+    tenantId: input.tenantId,
+    eventKey: 'communication:' + input.communicationId + ':provider-refunded:' + refundKey.slice(0, 24),
+    periodStart: tenantResult.periodStart,
+    channel: tenantResult.channel,
+    eventType: 'provider_refunded',
+    units: tenantResult.refundUnits,
+  });
+  return true;
+}
+
+
+/**
  * Route-level best-effort gate. Platform entitlement/plan/add-on data is read
  * centrally; the tenant counter performs the concurrency-safe reservation.
  */
