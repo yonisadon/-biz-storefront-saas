@@ -2573,7 +2573,7 @@ async function recordVibrateDispatchOutcome(
               WHEN $3 = 'accepted' THEN now() + interval '10 minutes'
               ELSE NULL END,
             provider_reconcile_last_error_code = CASE WHEN $3 = 'unknown' AND provider_status NOT IN ('sent', 'delivered', 'failed', 'rejected') THEN $4 ELSE NULL END,
-            provider_reconcile_manual_review_at = CASE WHEN provider_status IN ('sent', 'delivered', 'failed', 'rejected') THEN NULL ELSE NULL END,
+            provider_reconcile_manual_review_at = NULL,
             updated_at = now()
       WHERE tenant_id = $1 AND communication_id = $2`,
     [job.tenant_id, job.communication_id, input.status, input.responseCode.slice(0, 128)],
@@ -3022,7 +3022,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
   }
 
   const wasAccepted = job.provider_status === 'accepted';
-  if (!job.provider_run_id && !shouldReplayUnknownProviderRequest(job.provider_status, job.provider_run_id)) {
+  if (!job.provider_run_id?.trim() && !shouldReplayUnknownProviderRequest(job.provider_status, job.provider_run_id)) {
     await markUnknownVibrateManualReview(job, 'accepted_provider_run_id_missing');
     return false;
   }
@@ -3036,7 +3036,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
   let status: 'accepted' | 'sent' | 'delivered' | 'failed' | null = null;
   let messageId: string | null = null;
   let billedUnits: number | undefined;
-  let runId = job.provider_run_id;
+  let runId = job.provider_run_id?.trim() || null;
   try {
     if (!runId) {
       // Only an unknown outcome without a runId may replay the original idempotent
