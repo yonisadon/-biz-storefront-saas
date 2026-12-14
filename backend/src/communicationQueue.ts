@@ -643,7 +643,7 @@ export async function completeCommunicationDispatchJob(
 
 
 export function shouldSuppressUnknownProviderReplay(providerRunId: string | null, appointmentEligible: boolean | null): boolean {
-  return !providerRunId && appointmentEligible !== true;
+  return !providerRunId?.trim() && appointmentEligible !== true;
 }
 
 export type CentralQueueReconciledStatus = 'completed' | 'failed' | 'blocked' | 'cancelled';
