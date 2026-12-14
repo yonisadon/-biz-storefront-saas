@@ -235,26 +235,30 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       [tenantB, raceInventoryAccountId],
     );
     const adminRaceClients = await Promise.all([pool.connect(), pool.connect()]);
-    let adminRaceReservation: Awaited<ReturnType<typeof reserveProviderInventoryWithClient>> | null = null;
+    let adminRaceReservation: Awaited<ReturnType<typeof reserveProviderInventoryWithClient>>;
     let adminRaceDebit: { applied: boolean } | null = null;
     let adminRaceDebitError: unknown = null;
     try {
-      const outcomes = await Promise.all([
+      const [reservationOutcome, debitOutcome] = await Promise.all([
         reserveProviderInventoryWithClient(adminRaceClients[0], {
           channel: 'sms', tenantId: tenantB, communicationId: adminRaceCommunicationId,
           idempotencyKey: 'queue-admin-race-reserve', btimeQuotaUnits: 4, messageLength: 100,
-        }).then((value) => { adminRaceReservation = value; }, (error: unknown) => { throw error; }),
+        }).then((value) => ({ ok: true as const, value })),
         recordProviderInventoryMovementWithClient(adminRaceClients[1], {
           accountId: adminRaceAccountId, eventType: 'debit', idempotencyKey: 'queue-admin-race-debit',
           units: 1, reason: 'Concurrent admin stock correction test',
           metadata: { actor_email: 'integration-test@example.invalid' },
-        }).then((value) => { adminRaceDebit = value; }, (error: unknown) => { adminRaceDebitError = error; }),
+        }).then(
+          (value) => ({ ok: true as const, value }),
+          (error: unknown) => ({ ok: false as const, error }),
+        ),
       ]);
-      void outcomes;
+      adminRaceReservation = reservationOutcome.value;
+      if (debitOutcome.ok) adminRaceDebit = debitOutcome.value;
+      else adminRaceDebitError = debitOutcome.error;
     } finally {
       adminRaceClients.forEach((client) => client.release());
     }
-    assert.ok(adminRaceReservation, 'Worker reservation must finish in the admin debit race');
     assert.ok(adminRaceDebit || adminRaceDebitError,
       'admin debit must either apply first or be rejected after the Worker reservation');
     if (adminRaceDebit?.applied) {
