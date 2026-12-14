@@ -2404,7 +2404,7 @@ async function expireStaleProviderReadyMessages(
         channel: candidate.channel,
         eventType: 'quota_released',
         units: released.providerQuotaUnits,
-        errorCode: 'provider_ready_expired',
+        errorCode: expiryReason,
       }).catch(() => false);
     }
     if (released.providerUnits > 0) {
@@ -2416,7 +2416,7 @@ async function expireStaleProviderReadyMessages(
         channel: candidate.channel,
         eventType: 'provider_released',
         units: released.providerUnits,
-        errorCode: 'provider_ready_expired',
+        errorCode: expiryReason,
       }).catch(() => false);
     }
   }
