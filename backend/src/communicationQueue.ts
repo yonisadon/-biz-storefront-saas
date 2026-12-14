@@ -2311,7 +2311,8 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
             [row.channel, row.provider_quota_period_start, providerQuotaUnits, providerUnits],
           );
         }
-        return { providerQuotaUnits, providerUnits };
+        return { providerQuotaUnits, providerUnits,
+           quotaPeriodStart: new Date(row.provider_quota_period_start).toISOString().slice(0, 10) };
       });
     } catch (error) {
       console.warn('Provider-ready message expiry deferred because its tenant Outbox could not be updated.', {
