@@ -76,6 +76,8 @@ The lifecycle-specific rollback `rollback/tenant-031-revoke-cancelled-appointmen
 
 The rollback files under `database-migrations/rollback` belong to the retired initial SMS/WhatsApp preview implementation. They are kept only as historical artifacts and **must not be run against the current schema**: they can delete current communication Outbox and customer-access data. The active lifecycle is upgraded forward through the numbered tenant and Registry migrations; do not roll it back by deleting the current tables.
 
+- Registry migration `036_platform_communication_external_provider_model.sql` retires the legacy `inventory_only` pseudo-provider: it disables that provider and any routes using it without deleting historical accounts or ledger movements. It also limits the implemented Vibrate provider to SMS and keeps it disabled until a real account, secret and sender identity are configured. BTime business quotas remain separate from external provider inventory.
+
 ## Communication settings and quotas
 
 - Tenant migration `backend/migrations/tenant-027-customer-sms-settings.sql` adds four independent customer SMS event preferences with forced tenant RLS. It is applied by the normal tenant migration runner; existing tenant databases require the separately approved tenant migration workflow.
