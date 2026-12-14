@@ -2278,16 +2278,20 @@ async function prepareCommunicationDispatch(
   });
 }
 
-async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
+async function expireStaleProviderReadyMessages(
+  limit = 100,
+  forceCommunicationIds: string[] = [],
+  expiryReason: 'provider_ready_expired' | 'appointment_date_passed_before_provider_dispatch' = 'provider_ready_expired',
+): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   const due = await queryRegistryWithRetry(
     `SELECT id, tenant_id, communication_id, channel, created_at, updated_at, attempt_count,
             provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key
        FROM public.platform_communication_dispatch_queue
       WHERE status = 'completed' AND provider_status IS NULL
-        AND updated_at <= now() - interval '24 hours'
-      ORDER BY updated_at, id LIMIT $1`,
-    [Math.max(1, Math.min(500, limit))],
+        AND (updated_at <= now() - interval '24 hours' OR id = ANY($2::uuid[]))
+      ORDER BY CASE WHEN id = ANY($2::uuid[]) THEN 0 ELSE 1 END, updated_at, id LIMIT $1`,
+    [Math.max(1, Math.min(500, limit)), forceCommunicationIds],
   );
   let expiredCount = 0;
   for (const candidate of due.rows as Array<{
@@ -2300,7 +2304,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
     try {
       released = await withTenant(candidate.tenant_id, async (db) => {
         const selected = await db.query(
-          `SELECT status, last_error_code, channel, created_at, provider_status,
+          `SELECT status, last_error_code, channel, created_at, provider_status, appointment_id, event_type,
                   COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS provider_quota_period_start,
                   provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
@@ -2308,23 +2312,39 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
         );
         const row = selected.rows[0] as {
           status: string; last_error_code: string | null; channel: 'sms' | 'whatsapp';
-          created_at: Date; provider_status: string | null; provider_quota_period_start: Date;
+          created_at: Date; provider_status: string | null; appointment_id: string | null; event_type: string;
+          provider_quota_period_start: Date;
           provider_quota_units_reserved: number; provider_units_reserved: number;
         } | undefined;
         if (!row) return null;
-        if (row.status === 'expired' && row.last_error_code === 'provider_ready_expired') {
+        if (row.status === 'expired' && row.last_error_code === expiryReason) {
           return { providerQuotaUnits: 0, providerUnits: 0,
             quotaPeriodStart: new Date(row.provider_quota_period_start).toISOString().slice(0, 10) };
         }
         if (row.status !== 'ready_for_provider' || row.provider_status !== null) return null;
+        if (expiryReason === 'appointment_date_passed_before_provider_dispatch') {
+          if (!row.appointment_id) return null;
+          const dateCheck = await db.query(
+            `SELECT CASE
+                      WHEN $2::text IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
+                      ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
+                           (now() AT TIME ZONE b.timezone)::date
+                    END AS eligible
+               FROM public.appointments a
+               JOIN public.businesses b ON b.id = app.current_tenant_id()
+              WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
+            [row.appointment_id, row.event_type],
+          );
+          if (dateCheck.rows[0]?.eligible === true) return null;
+        }
         const marked = await db.query(
           `UPDATE public.communication_outbox
-              SET status = 'expired', last_error_code = 'provider_ready_expired',
+              SET status = 'expired', last_error_code = $2,
                   provider_quota_units_reserved = 0, provider_units_reserved = 0, updated_at = now()
             WHERE id = $1 AND status = 'ready_for_provider' AND provider_status IS NULL
-              AND updated_at <= now() - interval '24 hours'
+              AND ($2::text <> 'provider_ready_expired' OR updated_at <= now() - interval '24 hours')
             RETURNING id`,
-          [candidate.communication_id],
+          [candidate.communication_id, expiryReason],
         );
         if (!marked.rowCount) return null;
         const providerQuotaUnits = Math.max(0, Number(row.provider_quota_units_reserved ?? 0));
@@ -2352,33 +2372,33 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
       continue;
     }
     if (!released) continue;
-    await settleCommunicationAdminInventory(candidate, 'release', 'provider_ready_expired');
+    await settleCommunicationAdminInventory(candidate, 'release', expiryReason);
     const cancelled = await queryRegistryWithRetry(
       `UPDATE public.platform_communication_dispatch_queue
-          SET status = 'cancelled', last_error_code = 'provider_ready_expired',
+          SET status = 'cancelled', last_error_code = $2,
               locked_until = NULL, locked_by = NULL, updated_at = now()
         WHERE id = $1 AND status = 'completed' AND provider_status IS NULL
         RETURNING id`,
-      [candidate.id],
+      [candidate.id, expiryReason],
     );
     if (!cancelled.rowCount) continue;
     expiredCount++;
     const periodStart = new Date(candidate.created_at).toISOString().slice(0, 7) + '-01';
     await recordPlatformCommunicationSummaryEvent({
       tenantId: candidate.tenant_id,
-      eventKey: 'provider-ready-expired:' + candidate.id,
+      eventKey: 'provider-ready-expired:' + candidate.id + ':' + expiryReason,
       communicationId: candidate.communication_id,
       periodStart,
       channel: candidate.channel,
       eventType: 'queue_cancelled_completed',
       units: 1,
       attemptCount: candidate.attempt_count,
-      errorCode: 'provider_ready_expired',
+      errorCode: expiryReason,
     }).catch(() => false);
     if (released.providerQuotaUnits > 0) {
       await recordPlatformCommunicationSummaryEvent({
         tenantId: candidate.tenant_id,
-        eventKey: 'provider-ready-expired-quota:' + candidate.id,
+        eventKey: 'provider-ready-expired-quota:' + candidate.id + ':' + expiryReason,
       communicationId: candidate.communication_id,
         periodStart: released.quotaPeriodStart,
         channel: candidate.channel,
@@ -2390,7 +2410,7 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
     if (released.providerUnits > 0) {
       await recordPlatformCommunicationSummaryEvent({
         tenantId: candidate.tenant_id,
-        eventKey: 'provider-ready-expired-provider-units:' + candidate.id,
+        eventKey: 'provider-ready-expired-provider-units:' + candidate.id + ':' + expiryReason,
       communicationId: candidate.communication_id,
         periodStart,
         channel: candidate.channel,
