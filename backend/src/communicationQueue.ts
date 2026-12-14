@@ -2110,9 +2110,8 @@ async function prepareCommunicationDispatch(
       return 'failed';
     }
 
-    // A message can wait for capacity for hours. Re-check its appointment date
-    // immediately before reservation so a stale notification is never sent
-    // after the appointment day has passed.
+    // A message can wait for capacity for hours. Re-check its event-specific appointment
+    // validity immediately before reservation so a stale notification is never sent.
     if (!message.appointment_id && message.event_type !== 'waitlist_rejected') {
       await db.query(
         `UPDATE public.communication_outbox
