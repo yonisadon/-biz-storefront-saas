@@ -2573,6 +2573,18 @@ async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'
 }
 
 
+async function deferProviderReadyJob(jobId: string, errorCode: string): Promise<void> {
+  const { queryRegistryWithRetry } = await import('./db');
+  await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET available_at = now() + interval '10 minutes',
+            last_error_code = $2,
+            updated_at = now()
+      WHERE id = $1 AND status = 'completed' AND provider_status IS NULL`,
+    [jobId, errorCode.slice(0, 128)],
+  );
+}
+
 async function releaseClaimedProviderJobs(jobs: ProviderReadyCommunication[]): Promise<void> {
   await Promise.all(jobs.map((job) =>
     releaseProviderDispatchLease(job.id).catch((error) => {
@@ -2646,6 +2658,7 @@ async function processVibrateAccountBatch(
           WHERE id = $1\`,
         [accountId, errorCode.slice(0, 128)],
       );
+      await Promise.all(jobs.map((job) => deferProviderReadyJob(job.id, 'provider_balance_query_failed')));
       console.warn('Vibrate balance preflight failed; this account batch remains queued without sending.', {
         accountId, errorCode,
       });
@@ -2659,6 +2672,7 @@ async function processVibrateAccountBatch(
     for (const job of jobs) {
       const units = Number(job.provider_inventory_reserved_units);
       if (!Number.isSafeInteger(units) || units < 1 || remainingBalance < units) {
+        await deferProviderReadyJob(job.id, 'provider_reported_balance_insufficient');
         result.skipped++;
         continue;
       }
@@ -2696,7 +2710,7 @@ async function processVibrateAccountBatch(
         [accountId],
       ).catch(() => {});
     }
-    await registry.end().catch(() => {});
+    registry.release();
     await releaseClaimedProviderJobs(jobs);
   }
 }
@@ -2736,6 +2750,7 @@ async function dispatchReadyVibrateSms(): Promise<{ claimed: number; accepted: n
 type UnknownVibrateCommunication = ProviderReadyCommunication & {
   provider_run_id: string | null;
   provider_reconcile_attempt_count: number;
+  provider_response_at: Date | null;
 };
 
 async function claimUnknownVibrateCommunications(limit = 10): Promise<UnknownVibrateCommunication[]> {
@@ -2781,7 +2796,7 @@ async function claimUnknownVibrateCommunications(limit = 10): Promise<UnknownVib
                  COALESCE(provider.enabled, false) AS provider_enabled,
                  a.credential_reference, a.sender_identity,
                  q.provider_inventory_reserved_units, q.provider_run_id,
-                 q.provider_reconcile_attempt_count\`,
+                 q.provider_reconcile_attempt_count, q.provider_response_at\`,
       [Math.max(1, Math.min(30, limit)), PROVIDER_DISPATCH_LEASE_SECONDS, PROVIDER_DISPATCH_WORKER_ID],
     );
     await client.query('COMMIT');
@@ -2841,6 +2856,10 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
   let runId = job.provider_run_id;
   try {
     if (!runId) {
+      const unknownSince = job.provider_response_at ? new Date(job.provider_response_at).getTime() : 0;
+      if (!unknownSince || Date.now() - unknownSince >= 20 * 60 * 60 * 1000) {
+        throw new Error('provider_idempotency_replay_window_expired');
+      }
       // If the 202 response was lost before its runId was persisted, replay the
       // original request with the same message UUID as Idempotency-Key. Vibrate
       // returns the original run rather than creating another send.

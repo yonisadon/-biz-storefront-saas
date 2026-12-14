@@ -155,8 +155,8 @@ test('Vibrate balance query rejects malformed balances and provider errors', asy
   const { getVibrateSmsBalance } = await import('../src/vibrateSms');
   await assert.rejects(getVibrateSmsBalance('test-token', {
     fetcher: async () => new Response(JSON.stringify({ success: true, data: { smsAmount: 'many' } }), { status: 200 }),
-  }), /VIBRATE_BALANCE_RESPONSE_INVALID/);
+  }), (error: unknown) => error instanceof VibrateApiError && error.code === 'VIBRATE_BALANCE_RESPONSE_INVALID');
   await assert.rejects(getVibrateSmsBalance('test-token', {
     fetcher: async () => new Response(JSON.stringify({ success: false, code: 'ACCESS_TOKEN_INVALID' }), { status: 403 }),
-  }), /VIBRATE_QUERY_FAILED/);
+  }), (error: unknown) => error instanceof VibrateApiError && error.code === 'ACCESS_TOKEN_INVALID');
 });
