@@ -1,0 +1,352 @@
+'use client';
+
+import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+
+type QueueRow = {
+  id: string;
+  tenant_id: string;
+  business_name: string;
+  business_slug: string;
+  communication_id: string;
+  channel: 'sms' | 'whatsapp';
+  event_type: string;
+  status: string;
+  attempt_count: number;
+  capacity_attempt_count: number;
+  available_at: string;
+  locked_until: string | null;
+  locked_by: string | null;
+  last_error_code: string | null;
+  provider_name: string | null;
+  provider_message_id: string | null;
+  provider_run_id: string | null;
+  provider_status: string | null;
+  provider_response_code: string | null;
+  provider_response_at: string | null;
+  provider_status_source: string | null;
+  provider_account_id: string | null;
+  provider_account_label: string | null;
+  provider_inventory_reserved_units: number;
+  provider_reconcile_attempt_count: number;
+  provider_reconcile_after_at: string | null;
+  provider_reconcile_last_error_code: string | null;
+  provider_reconcile_manual_review_at: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+};
+type SearchResult = { rows: QueueRow[]; page: number; page_size: number; total: number; total_pages: number };
+type QueueDetail = {
+  central: Record<string, unknown>;
+  outbox: Record<string, unknown> & { recipient_phone: string | null; message_text: string | null; pii_error: string | null };
+  inventory_events: Array<Record<string, unknown>>;
+};
+
+const queueStatusLabels: Record<string, string> = {
+  pending: 'ממתינה', processing: 'בעיבוד', completed: 'הושלמה הכנה',
+  failed: 'נכשלה', cancelled: 'בוטלה',
+};
+const providerStatusLabels: Record<string, string> = {
+  submitted: 'נשלחה לספק', unknown: 'תוצאה לא ידועה', accepted: 'התקבלה אצל הספק',
+  sent: 'נשלחה', delivered: 'נמסרה', failed: 'נכשלה אצל הספק', rejected: 'נדחתה',
+};
+
+function dateLabel(value: unknown) {
+  if (!value) return '—';
+  const date = new Date(String(value));
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('he-IL');
+}
+function statusLabel(value: unknown, labels: Record<string, string>) {
+  const key = String(value ?? '');
+  return labels[key] ?? (key || '—');
+}
+
+export default function CommunicationQueuePage() {
+  const [access, setAccess] = useState<'checking' | 'allowed'>('checking');
+  const [search, setSearch] = useState('');
+  const [businessId, setBusinessId] = useState('');
+  const [status, setStatus] = useState('');
+  const [channel, setChannel] = useState('');
+  const [providerStatus, setProviderStatus] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState<SearchResult | null>(null);
+  const [detail, setDetail] = useState<QueueDetail | null>(null);
+  const [selected, setSelected] = useState<QueueRow | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    async function verify() {
+      try {
+        const response = await fetch('/api/auth/me', { cache: 'no-store', credentials: 'same-origin' });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || data?.user?.role !== 'super_admin') {
+          if (!cancelled) window.location.replace('/login?next=%2Fplatform-admin%2Fcommunication-queue');
+          return;
+        }
+        if (!cancelled) setAccess('allowed');
+      } catch {
+        if (!cancelled) window.location.replace('/login?next=%2Fplatform-admin%2Fcommunication-queue');
+      }
+    }
+    void verify();
+    return () => { cancelled = true; };
+  }, []);
+
+  async function runSearch(event?: FormEvent<HTMLFormElement>, nextPage = 1) {
+    event?.preventDefault();
+    if (!search.trim() && !businessId && !status && !channel && !providerStatus && !from && !to) {
+      setError('יש לבחור לפחות מסנן אחד לפני חיפוש. לא מתבצעת שליפה אוטומטית של התור.');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    setNotice('');
+    setDetail(null);
+    setSelected(null);
+    try {
+      const params = new URLSearchParams();
+      if (search.trim()) params.set('search', search.trim());
+      if (businessId) params.set('tenant_id', businessId);
+      if (status) params.set('status', status);
+      if (channel) params.set('channel', channel);
+      if (providerStatus) params.set('provider_status', providerStatus);
+      if (from) params.set('from', new Date(from).toISOString());
+      if (to) params.set('to', new Date(to).toISOString());
+      params.set('page', String(nextPage));
+      const response = await fetch('/api/admin/communication-queue?' + params.toString(), {
+        cache: 'no-store', credentials: 'same-origin',
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message ?? data?.error ?? 'חיפוש התור נכשל.');
+      setResult(data as SearchResult);
+      setPage(nextPage);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'חיפוש התור נכשל.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function openDetail(row: QueueRow) {
+    setSelected(row);
+    setDetail(null);
+    setDetailLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/admin/communication-queue/' + row.tenant_id + '/' + row.communication_id, {
+        cache: 'no-store', credentials: 'same-origin',
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message ?? data?.error ?? 'טעינת פרטי ההודעה נכשלה.');
+      setDetail(data as QueueDetail);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'טעינת פרטי ההודעה נכשלה.');
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  async function reconcile(row: QueueRow) {
+    if (!window.confirm('לבקש בירור נוסף מול Vibrate? הפעולה לא תיצור שליחה חדשה אלא תברר את התוצאה הקיימת.')) return;
+    setActionLoading(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/admin/communication-queue/' + row.tenant_id + '/' + row.communication_id + '/reconcile', {
+        method: 'POST', credentials: 'same-origin',
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message ?? data?.error ?? 'בקשת הבירור נכשלה.');
+      setNotice(data?.message ?? 'בקשת בירור נרשמה.');
+      await runSearch(undefined, page);
+      await openDetail(row);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'בקשת הבירור נכשלה.');
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  async function retry(row: QueueRow) {
+    if (!window.confirm('להחזיר את ההודעה לתור? היא תעבור מחדש את כל בדיקות ההרשאות והמלאי.')) return;
+    setActionLoading(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/admin/communication-queue/' + row.tenant_id + '/' + row.communication_id + '/retry', {
+        method: 'POST', credentials: 'same-origin',
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message ?? data?.error ?? 'הניסיון החוזר נכשל.');
+      setNotice(data?.message ?? 'ההודעה הוחזרה לתור.');
+      await runSearch(undefined, page);
+      await openDetail(row);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'הניסיון החוזר נכשל.');
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  if (access !== 'allowed') {
+    return <main dir="rtl" className="min-h-screen bg-slate-50 p-8 text-slate-600">בודק הרשאות…</main>;
+  }
+
+  return (
+    <main dir="rtl" className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6">
+      <div className="mx-auto max-w-7xl">
+        <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-blue-700">ניהול פלטפורמה</p>
+            <h1 className="mt-1 text-2xl font-bold">תור התקשורת המרכזי</h1>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
+              חיפוש ממוקד בהודעות של כל העסקים או של עסק מסוים. המסך אינו טוען את התור בכניסה; נתונים נשלפים רק לאחר חיפוש מפורש.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Link href="/platform-admin/communication-inventory" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">מלאי ספק</Link>
+            <Link href="/platform-admin" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">ניהול הפלטפורמה</Link>
+          </div>
+        </header>
+
+        {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        {notice && <p role="status" className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
+
+        <form onSubmit={(event) => void runSearch(event, 1)} className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="text-xs font-semibold text-slate-600">
+              חיפוש חופשי
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="שם עסק, מזהה הודעה או קוד שגיאה" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              מזהה עסק
+              <input value={businessId} onChange={(event) => setBusinessId(event.target.value)} placeholder="UUID של העסק" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              סטטוס התור הפנימי
+              <select value={status} onChange={(event) => setStatus(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal">
+                <option value="">כל הסטטוסים</option><option value="pending">ממתינה</option><option value="processing">בעיבוד</option><option value="waiting_for_capacity">ממתינה למלאי</option><option value="completed">הכנה הושלמה</option><option value="blocked">נחסמה</option><option value="failed">נכשלה</option><option value="cancelled">בוטלה</option>
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              ערוץ
+              <select value={channel} onChange={(event) => setChannel(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal">
+                <option value="">כל הערוצים</option><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option>
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              סטטוס אצל הספק
+              <select value={providerStatus} onChange={(event) => setProviderStatus(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal">
+                <option value="">כל הסטטוסים</option><option value="unknown">תוצאה לא ידועה</option><option value="accepted">התקבלה</option><option value="sent">נשלחה</option><option value="delivered">נמסרה</option><option value="failed">נכשלה</option><option value="rejected">נדחתה</option>
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              מתאריך
+              <input type="datetime-local" value={from} onChange={(event) => setFrom(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              עד תאריך
+              <input type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+            </label>
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button type="submit" disabled={loading} className="rounded-xl bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{loading ? 'מחפש…' : 'חיפוש בתור'}</button>
+            <button type="button" onClick={() => { setSearch(''); setBusinessId(''); setStatus(''); setChannel(''); setProviderStatus(''); setFrom(''); setTo(''); setResult(null); setDetail(null); setSelected(null); setError(''); }} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold">ניקוי מסננים</button>
+            {result && <span className="text-xs text-slate-500">נמצאו {result.total.toLocaleString('he-IL')} רשומות · עמוד {result.page} מתוך {Math.max(1, result.total_pages)}</span>}
+          </div>
+        </form>
+
+        {result && (
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            {result.rows.length === 0 ? <p className="p-5 text-sm text-slate-500">לא נמצאו הודעות לפי המסננים שנבחרו.</p> : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[1050px] text-right text-xs">
+                  <thead className="bg-slate-100 text-slate-600"><tr>
+                    <th className="p-3">עסק</th><th className="p-3">ערוץ / אירוע</th><th className="p-3">תור פנימי</th><th className="p-3">ספק</th><th className="p-3">ניסיונות</th><th className="p-3">שריון ספק</th><th className="p-3">שגיאה אחרונה</th><th className="p-3">נוצרה</th><th className="p-3">פרטים</th>
+                  </tr></thead>
+                  <tbody>
+                    {result.rows.map((row) => (
+                      <tr key={row.id} className={'border-t border-slate-100 ' + (selected?.id === row.id ? 'bg-blue-50' : '')}>
+                        <td className="p-3"><strong>{row.business_name}</strong><span className="block text-slate-500">{row.business_slug}</span></td>
+                        <td className="p-3">{row.channel.toUpperCase()}<span className="block text-slate-500">{row.event_type}</span></td>
+                        <td className="p-3">{statusLabel(row.status, queueStatusLabels)}<span className="block text-slate-500">{row.last_error_code ?? '—'}</span></td>
+                        <td className="p-3">{statusLabel(row.provider_status, providerStatusLabels)}<span className="block text-slate-500">{row.provider_account_label ?? row.provider_name ?? '—'}</span></td>
+                        <td className="p-3 tabular-nums">{row.attempt_count} / קיבולת {row.capacity_attempt_count}<span className="block text-slate-500">בירור ספק: {row.provider_reconcile_attempt_count ?? 0}/2</span></td>
+                        <td className="p-3 tabular-nums">{Number(row.provider_inventory_reserved_units ?? 0).toLocaleString('he-IL')}</td>
+                        <td className="p-3">{row.provider_response_code ?? row.last_error_code ?? '—'}</td>
+                        <td className="p-3">{dateLabel(row.created_at)}</td>
+                        <td className="p-3"><button type="button" onClick={() => void openDetail(row)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">פתיחה</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {result.total_pages > 1 && <div className="flex items-center justify-between border-t border-slate-200 p-3 text-xs">
+              <button type="button" disabled={page <= 1 || loading} onClick={() => void runSearch(undefined, page - 1)} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">הקודם</button>
+              <span>עמוד {page} מתוך {result.total_pages}</span>
+              <button type="button" disabled={page >= result.total_pages || loading} onClick={() => void runSearch(undefined, page + 1)} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">הבא</button>
+            </div>}
+          </section>
+        )}
+
+        {selected && (
+          <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div><h2 className="text-lg font-bold">פרטי הודעה</h2><p className="mt-1 text-xs text-slate-500">{selected.business_name} · {selected.communication_id}</p></div>
+              <div className="flex flex-wrap gap-2">
+                {selected.provider_status === 'unknown' &&
+                  (Boolean(selected.provider_run_id) || Boolean(selected.provider_response_at && Date.now() - new Date(selected.provider_response_at).getTime() < 20 * 60 * 60 * 1000)) && (
+                  <button type="button" disabled={actionLoading} onClick={() => void reconcile(selected)} className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">בירור נוסף מול הספק</button>
+                )}
+                {selected.status === 'failed' && !selected.provider_status && Number(selected.provider_inventory_reserved_units) === 0 && (
+                  <button type="button" disabled={actionLoading} onClick={() => void retry(selected)} className="rounded-lg bg-blue-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">ניסיון חוזר בטוח</button>
+                )}
+                <button type="button" onClick={() => void openDetail(selected)} disabled={detailLoading} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">רענון פרטים</button>
+              </div>
+            </div>
+            {detailLoading ? <p className="mt-4 text-sm text-slate-500">טוען פרטים…</p> : detail && (
+              <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                <div className="space-y-3 text-sm">
+                  <h3 className="font-semibold">נתוני ההודעה</h3>
+                  <p><span className="text-slate-500">נמען:</span> {detail.outbox.recipient_phone ?? 'לא זמין'}</p>
+                  <p><span className="text-slate-500">טקסט:</span></p>
+                  <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm">{detail.outbox.message_text ?? 'תוכן ההודעה אינו זמין לפענוח.'}</pre>
+                  <p><span className="text-slate-500">סטטוס Outbox:</span> {String(detail.outbox.status ?? '—')}</p>
+                  <p><span className="text-slate-500">קוד שגיאה:</span> {String(detail.outbox.last_error_code ?? '—')}</p>
+                  {detail.outbox.pii_error && <p className="text-xs text-amber-700">לא ניתן לפענח פרטי לקוח כרגע.</p>}
+                </div>
+                <div className="space-y-3 text-sm">
+                  <h3 className="font-semibold">מחזור חיי הספק והמלאי</h3>
+                  <p>סטטוס ספק: {statusLabel(detail.outbox.provider_status, providerStatusLabels)}</p>
+                  <p>מזהה Run: {String(detail.outbox.provider_run_id ?? '—')}</p>
+                  <p>מזהה הודעת ספק: {String(detail.outbox.provider_message_id ?? '—')}</p>
+                  <p>יחידות מכסת BTime שמורות: {String(detail.outbox.provider_quota_units_reserved ?? 0)}</p>
+                  <p>יחידות ספק שמורות: {String(detail.outbox.provider_units_reserved ?? 0)}</p>
+                  <p>יחידות ספק שחויבו לפי דיווח: {String(detail.outbox.provider_billed_units ?? 0)}</p>
+                  <p>אישור חיוב: {detail.outbox.provider_billing_confirmed ? 'כן' : 'לא'}</p>
+                  <p>יתרה מדווחת אצל הספק: {String(detail.central.provider_reported_balance_units ?? 'לא נבדקה')}</p>
+                  <h3 className="pt-2 font-semibold">יומן תנועות מלאי</h3>
+                  {detail.inventory_events.length === 0 ? <p className="text-slate-500">לא נמצאו תנועות מקושרות.</p> : detail.inventory_events.map((event, index) => (
+                    <div key={String(event.id ?? index)} className="rounded-lg bg-slate-50 p-3 text-xs">
+                      <strong>{String(event.event_type)}</strong> · {String(event.units)} יחידות · {dateLabel(event.created_at)}
+                      <p className="mt-1 text-slate-500">{String(event.reason ?? '')}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    </main>
+  );
+}

@@ -9,6 +9,7 @@ const config: CommunicationRunnerConfig = {
   databaseSsl: false,
   workerIntervalMs: 600_000,
   relayWakeupIntervalMs: 1_800_000,
+  relaySweepEnabled: false,
   relaySweepIntervalMs: 72_000_000,
   requestTimeoutMs: 5_000,
 };
@@ -21,7 +22,15 @@ test('Runner defaults to the approved ten-minute worker cadence', () => {
   } as NodeJS.ProcessEnv);
   assert.equal(parsed.workerIntervalMs, 600_000);
   assert.equal(parsed.relayWakeupIntervalMs, 1_800_000);
+  assert.equal(parsed.relaySweepEnabled, false);
   assert.equal(parsed.relaySweepIntervalMs, 72_000_000);
+  const enabled = parseCommunicationRunnerConfig({
+    COMMUNICATION_API_URL: 'https://btime.example',
+    COMMUNICATION_RECOVERY_TOKEN: 't'.repeat(40),
+    APP_DATABASE_URL: 'postgres://registry.example/registry',
+    COMMUNICATION_RELAY_SWEEP_ENABLED: 'true',
+  } as NodeJS.ProcessEnv);
+  assert.equal(enabled.relaySweepEnabled, true);
 });
 
 const logger = { info() {}, warn() {}, error() {} };
@@ -29,6 +38,23 @@ const noTimers = {
   setIntervalFn: (() => ({} as NodeJS.Timeout)) as typeof setInterval,
   clearIntervalFn: (() => {}) as typeof clearInterval,
 };
+
+test('Disabled safety sweep cannot be triggered manually', async () => {
+  let checks = 0;
+  const runner = startCommunicationRunner(config, {
+    ...noTimers,
+    logger,
+    hasDueWork: async () => { checks++; return true; },
+    fetcher: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+  });
+  try {
+    const result = await runner.trigger('relay-sweep');
+    assert.equal(result?.skipped, true);
+    assert.equal(checks, 0);
+  } finally {
+    runner.stop();
+  }
+});
 
 test('Runner does not wake the API when the central queue has no due work', async () => {
   let requests = 0;
@@ -151,8 +177,10 @@ test('Worker preflight checks only due central dispatch jobs and expired leases'
   assert.equal(hasWork, false);
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[0].values, ['public.platform_communication_dispatch_queue', 'public.platform_communication_relay_state']);
-  assert.match(calls[1].sql, /q\.status = 'pending' AND q\.available_at <= now\(\)/);
+  assert.match(calls[1].sql, /q\.status IN \('pending', 'waiting_for_capacity'\) AND q\.available_at <= now\(\)/);
   assert.match(calls[1].sql, /q\.status = 'processing' AND \(q\.locked_until IS NULL OR q\.locked_until <= now\(\)\)/);
+  assert.match(calls[1].sql, /q\.status = 'completed' AND q\.provider_status IS NULL/);
+  assert.match(calls[1].sql, /q\.updated_at <= now\(\) - interval '24 hours'/);
   assert.match(calls[1].sql, /NOT EXISTS/);
   assert.match(calls[1].sql, /active\.tenant_id = q\.tenant_id/);
   assert.match(calls[1].sql, /active\.locked_until > now\(\)/);

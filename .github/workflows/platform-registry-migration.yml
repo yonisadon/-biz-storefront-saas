@@ -30,10 +30,22 @@ on:
       - 'backend/migrations/023_platform_communication_completed_queue_cancellation.sql'
       - 'backend/migrations/024_platform_communication_ready_for_provider.sql'
       - 'backend/migrations/025_platform_communication_remove_simulation.sql'
+      - 'backend/migrations/026_platform_communication_provider_inventory.sql'
+      - 'backend/migrations/027_platform_communication_provider_tenant_routes.sql'
+      - 'backend/migrations/028_platform_communication_capacity_waiting.sql'
+      - 'backend/migrations/029_platform_communication_inventory_sent_settlement.sql'
+      - 'backend/migrations/030_platform_communication_inventory_billed_split.sql'
+      - 'backend/migrations/031_platform_communication_inventory_message_period.sql'
+      - 'backend/migrations/032_platform_communication_summary_event_reference.sql'
+      - 'backend/migrations/033_platform_communication_provider_run_id.sql'
+      - 'backend/migrations/034_platform_communication_provider_refunds.sql'
+      - 'backend/migrations/035_platform_communication_unknown_reconciliation.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
       - 'backend/src/communicationRunner.ts'
+      - 'backend/src/communicationInventory.ts'
+      - 'backend/tests/communicationInventory.test.ts'
       - 'backend/src/routes/communicationRecovery.ts'
       - 'backend/tests/communicationRecovery.test.ts'
       - 'backend/tests/communicationQueue.test.ts'
@@ -310,6 +322,142 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/025_platform_communication_remove_simulation.sql
+      - name: Apply provider accounts and inventory ledger migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/028_platform_communication_capacity_waiting.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/029_platform_communication_inventory_sent_settlement.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/030_platform_communication_inventory_billed_split.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/031_platform_communication_inventory_message_period.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/032_platform_communication_summary_event_reference.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/033_platform_communication_provider_run_id.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/034_platform_communication_provider_refunds.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/035_platform_communication_unknown_reconciliation.sql
+      - name: Verify targeted provider Unknown reconciliation schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'provider_reconcile_attempt_count'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'provider_reconcile_after_at'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'provider_reconcile_manual_review_at'
+            ) THEN
+              RAISE EXCEPTION 'provider Unknown reconciliation columns are missing';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+               WHERE schemaname = 'public'
+                 AND indexname = 'idx_platform_communication_queue_unknown_reconciliation'
+                 AND indexdef LIKE '%provider_status = ''unknown''%'
+            ) THEN
+              RAISE EXCEPTION 'targeted Unknown reconciliation index is missing or not filtered';
+            END IF;
+          END $body$;
+          SQL
+      - name: Re-run provider inventory migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/026_platform_communication_provider_inventory.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/027_platform_communication_provider_tenant_routes.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/028_platform_communication_capacity_waiting.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/029_platform_communication_inventory_sent_settlement.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/030_platform_communication_inventory_billed_split.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/031_platform_communication_inventory_message_period.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/032_platform_communication_summary_event_reference.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/033_platform_communication_provider_run_id.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/034_platform_communication_provider_refunds.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/035_platform_communication_unknown_reconciliation.sql
+      - name: Verify central capacity wait lifecycle and provider sent settlement
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+               WHERE conrelid = 'public.platform_communication_dispatch_queue'::regclass
+                 AND conname = 'platform_communication_dispatch_queue_status_check'
+                 AND pg_get_constraintdef(oid) LIKE '%waiting_for_capacity%'
+            ) THEN
+              RAISE EXCEPTION 'central queue does not allow waiting_for_capacity';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_dispatch_queue'
+                 AND column_name = 'capacity_attempt_count'
+            ) THEN
+              RAISE EXCEPTION 'central queue is missing the separate capacity attempt counter';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+               WHERE schemaname = 'public'
+                 AND indexname = 'idx_platform_communication_queue_tenant_head'
+            ) THEN
+              RAISE EXCEPTION 'central queue is missing the per-tenant FIFO head index';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_monthly_summaries'
+                 AND column_name = 'provider_units_consumed'
+            ) THEN
+              RAISE EXCEPTION 'monthly summary is missing internal provider inventory consumption';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_provider_inventory_events'
+                 AND column_name = 'communication_period_start'
+            ) THEN
+              RAISE EXCEPTION 'provider inventory ledger is missing durable communication period';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'platform_communication_summary_events'
+                 AND column_name = 'communication_id'
+            ) THEN
+              RAISE EXCEPTION 'summary idempotency ledger is missing communication reference';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+               WHERE conrelid = 'public.platform_communication_summary_events'::regclass
+                 AND conname = 'platform_communication_summary_events_event_type_check'
+                 AND pg_get_constraintdef(oid) LIKE '%provider_consumed%'
+            ) THEN
+              RAISE EXCEPTION 'summary event type provider_consumed is not allowed';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+               WHERE schemaname = 'public'
+                 AND indexname = 'idx_platform_communication_inventory_pending_settlement'
+                 AND indexdef LIKE '%sent%'
+                 AND indexdef LIKE '%delivered%'
+            ) THEN
+              RAISE EXCEPTION 'provider inventory reconciliation index is not limited to sent/delivered/failure outcomes';
+            END IF;
+          END $body$;
+          SQL
       - name: Verify central queue contains references only and enforces idempotency
         env:
           PGPASSWORD: postgres
@@ -424,6 +572,67 @@ jobs:
                  AND column_name IN ('recipient_phone', 'recipient_phone_encrypted', 'message_text', 'payload')
             ) THEN
               RAISE EXCEPTION 'communication wakeup registry must not contain customer PII or message content';
+            END IF;
+          END $body$;
+          SQL
+      - name: Verify provider inventory account isolation and ledger idempotency
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.platform_communication_provider_accounts
+            (id, provider_code, channel, account_label, external_account_ref, inventory_unit_policy)
+          VALUES ('00000000-0000-0000-0000-000000000026', 'vibrate', 'sms', 'Vibrate smoke account', 'smoke-main', 'vibrate_256_chars')
+          ON CONFLICT (id) DO NOTHING;
+          INSERT INTO public.platform_communication_provider_inventory_events
+            (account_id, event_type, idempotency_key, units,
+             available_delta, purchased_delta, external_reference)
+          VALUES ('00000000-0000-0000-0000-000000000026', 'purchase', 'smoke-purchase-1', 100,
+                  100, 100, 'smoke-invoice')
+          ON CONFLICT (account_id, idempotency_key) DO NOTHING;
+          INSERT INTO public.platform_communication_provider_inventory_events
+            (account_id, event_type, idempotency_key, units,
+             available_delta, purchased_delta, external_reference)
+          VALUES ('00000000-0000-0000-0000-000000000026', 'purchase', 'smoke-purchase-1', 100,
+                  100, 100, 'smoke-invoice')
+          ON CONFLICT (account_id, idempotency_key) DO NOTHING;
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM public.platform_communication_provider_inventory_events
+                 WHERE account_id = '00000000-0000-0000-0000-000000000026'
+                   AND idempotency_key = 'smoke-purchase-1') <> 1 THEN
+              RAISE EXCEPTION 'provider inventory idempotency key did not prevent a duplicate purchase event';
+            END IF;
+            IF (SELECT available_units FROM public.platform_communication_provider_accounts
+                 WHERE id = '00000000-0000-0000-0000-000000000026') <> 100
+               OR (SELECT purchased_units FROM public.platform_communication_provider_accounts
+                 WHERE id = '00000000-0000-0000-0000-000000000026') <> 100 THEN
+              RAISE EXCEPTION 'inventory ledger trigger did not update cached balances exactly once';
+            END IF;
+            BEGIN
+              INSERT INTO public.platform_communication_provider_inventory_events
+                (account_id, event_type, idempotency_key, units, available_delta)
+              VALUES ('00000000-0000-0000-0000-000000000026', 'debit', 'smoke-overdraw-1', 101, -101);
+              RAISE EXCEPTION 'inventory ledger allowed a negative available balance';
+            EXCEPTION WHEN check_violation THEN
+              NULL;
+            END;
+            IF (SELECT available_units FROM public.platform_communication_provider_accounts
+                 WHERE id = '00000000-0000-0000-0000-000000000026') <> 100 THEN
+              RAISE EXCEPTION 'failed overdraw changed the cached inventory balance';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM public.platform_communication_providers
+               WHERE provider_code = 'vibrate' AND enabled = false
+            ) THEN
+              RAISE EXCEPTION 'Vibrate provider must remain disabled until deliberately configured';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+               WHERE schemaname = 'public'
+                 AND indexname = 'idx_platform_communication_queue_processing_tenant_lease'
+            ) THEN
+              RAISE EXCEPTION 'worker active-job tenant lease index is missing';
             END IF;
           END $body$;
           SQL

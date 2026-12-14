@@ -130,12 +130,14 @@ async function deleteExpiredTenantCommunicationRows(
             )
             OR (
               status = 'ready_for_provider'
-              AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected')
+              AND provider_status IN ('sent', 'delivered', 'failed', 'rejected')
               AND updated_at <= now() - interval '7 days'
             )
           )
           AND provider_status IS DISTINCT FROM 'unknown'
-          AND provider_status IS DISTINCT FROM 'submitted'`;
+          AND provider_status IS DISTINCT FROM 'submitted'
+          AND provider_units_reserved = 0
+          AND provider_quota_units_reserved = 0`;
     const batchLimit = Math.min(
       COMMUNICATION_RETENTION_BATCH_SIZE,
       MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT - scanned,
@@ -165,7 +167,9 @@ async function deleteExpiredTenantCommunicationRows(
                 AND (status <> 'completed' OR provider_status IS NOT NULL))
           )
           AND provider_status IS DISTINCT FROM 'unknown'
-          AND provider_status IS DISTINCT FROM 'submitted'`,
+          AND provider_status IS DISTINCT FROM 'submitted'
+          AND provider_status IS DISTINCT FROM 'accepted'
+          AND provider_inventory_reserved_units = 0`,
       [tenantId, candidateIds],
     );
     const allQueue = await registry.query(
@@ -231,6 +235,8 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
               )
               AND q.provider_status IS DISTINCT FROM 'unknown'
               AND q.provider_status IS DISTINCT FROM 'submitted'
+              AND q.provider_status IS DISTINCT FROM 'accepted'
+              AND q.provider_inventory_reserved_units = 0
             ORDER BY q.updated_at, q.communication_id
             LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,
           [tenantId],
@@ -247,6 +253,8 @@ async function deleteExpiredOrphanedCommunicationQueueRows(
               )
               AND q.provider_status IS DISTINCT FROM 'unknown'
               AND q.provider_status IS DISTINCT FROM 'submitted'
+              AND q.provider_status IS DISTINCT FROM 'accepted'
+              AND q.provider_inventory_reserved_units = 0
               AND (q.updated_at, q.communication_id) > ($2::timestamptz, $3::uuid)
             ORDER BY q.updated_at, q.communication_id
             LIMIT ${COMMUNICATION_RETENTION_BATCH_SIZE}`,
@@ -316,6 +324,12 @@ async function main() {
               to_regclass('public.platform_communication_summary_events') IS NOT NULL AS has_summary_events,
               to_regclass('public.idx_platform_communication_queue_tenant_terminal_updated') IS NOT NULL AS has_queue_retention_index,
               to_regclass('public.idx_platform_communication_summary_events_created') IS NOT NULL AS has_summary_event_retention_index,
+              EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public'
+                   AND table_name = 'platform_communication_summary_events'
+                   AND column_name = 'communication_id'
+              ) AS has_summary_event_communication_reference,
               has_table_privilege(current_user, to_regclass('public.platform_communication_dispatch_queue'), 'DELETE') AS can_delete_queue,
               has_table_privilege(current_user, to_regclass('public.platform_communication_summary_events'), 'DELETE') AS can_delete_summary_events`,
     );
@@ -323,6 +337,7 @@ async function main() {
         !communicationSchema.rows[0]?.has_summary_events ||
         !communicationSchema.rows[0]?.has_queue_retention_index ||
         !communicationSchema.rows[0]?.has_summary_event_retention_index ||
+        !communicationSchema.rows[0]?.has_summary_event_communication_reference ||
         !communicationSchema.rows[0]?.can_delete_queue ||
         !communicationSchema.rows[0]?.can_delete_summary_events) {
       throw new Error('Communication Registry retention schema is incomplete; refusing cleanup.');
@@ -416,10 +431,19 @@ async function main() {
     }
     console.log('Retention cleanup preflight passed for ' + tenants.length + ' active tenant database(s).');
 
-    const summaryEventRetentionWhere = `created_at <= now() - interval '90 days'`;
+    const summaryEventRetentionWhere = `e.created_at <= now() - interval '90 days'
+      AND (
+        e.communication_id IS NULL
+        OR NOT EXISTS (
+          SELECT 1
+            FROM public.platform_communication_dispatch_queue q
+           WHERE q.tenant_id = e.tenant_id
+             AND q.communication_id = e.communication_id
+        )
+      )`;
     const summaryEventsFound = await registry.query(
-      'SELECT count(*)::int AS n FROM (SELECT 1 FROM public.platform_communication_summary_events WHERE ' +
-        summaryEventRetentionWhere + ' ORDER BY created_at, tenant_id, event_key LIMIT ' +
+      'SELECT count(*)::int AS n FROM (SELECT 1 FROM public.platform_communication_summary_events e WHERE ' +
+        summaryEventRetentionWhere + ' ORDER BY e.created_at, e.tenant_id, e.event_key LIMIT ' +
         MAX_PLATFORM_SUMMARY_EVENTS_PER_RUN + ') AS eligible_summary_events',
     );
     let summaryEventsDeleted = 0;
@@ -431,10 +455,10 @@ async function main() {
         );
         const deletedEvents = await registry.query(
           `WITH expired AS (
-             SELECT tenant_id, event_key
-               FROM public.platform_communication_summary_events
+             SELECT e.tenant_id, e.event_key
+               FROM public.platform_communication_summary_events e
               WHERE ${summaryEventRetentionWhere}
-              ORDER BY created_at, tenant_id, event_key
+              ORDER BY e.created_at, e.tenant_id, e.event_key
               LIMIT ${remainingBatch}
            )
            DELETE FROM public.platform_communication_summary_events e

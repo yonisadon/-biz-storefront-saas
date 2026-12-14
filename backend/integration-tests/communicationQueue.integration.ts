@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import pg from 'pg';
 import { claimCommunicationDispatchJobsWithClient } from '../src/communicationQueue';
+import { reserveProviderInventoryWithClient, settleProviderInventoryReservationWithClient } from '../src/communicationInventory';
 
 test('central communication queue claims fairly, leases jobs and recovers expired leases', async () => {
   const connectionString = process.env.APP_DATABASE_URL;
@@ -14,6 +15,10 @@ test('central communication queue claims fairly, leases jobs and recovers expire
   const tenantAJob2 = randomUUID();
   const tenantBJob1 = randomUUID();
   const ids = [tenantA, tenantB];
+  let inventoryAccountId: string | null = null;
+  let retainedCommunicationId: string | null = null;
+  let testError: unknown = null;
+  let cleanupError: unknown = null;
 
   try {
     await pool.query(
@@ -22,6 +27,83 @@ test('central communication queue claims fairly, leases jobs and recovers expire
               ($3, $4, 'Communication Queue Integration B')`,
       [tenantA, 'queue-a-' + tenantA.slice(0, 8), tenantB, 'queue-b-' + tenantB.slice(0, 8)],
     );
+    const inventoryAccount = await pool.query(
+      `INSERT INTO public.platform_communication_provider_accounts
+         (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
+       VALUES ('btime_internal', 'sms', 'Queue deletion retention test', $1, true, 'btime_sms_segments')
+       RETURNING id`,
+      ['queue-test-' + randomUUID()],
+    );
+    inventoryAccountId = inventoryAccount.rows[0].id as string;
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_tenant_routes
+         (tenant_id, channel, account_id, enabled)
+       VALUES ($1, 'sms', $2, true)`,
+      [tenantA, inventoryAccountId],
+    );
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_inventory_events
+         (account_id, tenant_id, event_type, idempotency_key, units,
+          available_delta, purchased_delta, reason)
+       VALUES ($1, $2::uuid, 'opening_balance', 'queue-retention-opening-' || $2::uuid::text, 77, 77, 77,
+               'Integration test inventory retained after business deletion')`,
+      [inventoryAccountId, tenantA],
+    );
+    const routeTestCommunicationId = randomUUID();
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending')`,
+      [tenantA, routeTestCommunicationId],
+    );
+    const inventoryClient = await pool.connect();
+    try {
+      const reservation = await reserveProviderInventoryWithClient(inventoryClient, {
+        channel: 'sms',
+        tenantId: tenantA,
+        communicationId: routeTestCommunicationId,
+        idempotencyKey: 'tenant-route-reserve-' + routeTestCommunicationId,
+        btimeQuotaUnits: 1,
+        messageLength: 120,
+      });
+      assert.equal(reservation.reserved, true,
+        'the tenant-specific provider sub-account route must be used for this business');
+      if (reservation.reserved) {
+        assert.equal(reservation.accountId, inventoryAccountId,
+          'the reservation must use the exact account assigned to the business');
+        const released = await settleProviderInventoryReservationWithClient(inventoryClient, {
+          accountId: reservation.accountId,
+          tenantId: tenantA,
+          communicationId: routeTestCommunicationId,
+          idempotencyKey: 'tenant-route-release-' + routeTestCommunicationId,
+          units: reservation.units,
+          outcome: 'release',
+        });
+        assert.equal(released.applied, true, 'integration test reservation must be released exactly once');
+        const periodEvidence = await pool.query(
+          `SELECT event_type, communication_period_start
+             FROM public.platform_communication_provider_inventory_events
+            WHERE tenant_id = $1 AND communication_id = $2
+              AND event_type IN ('reserve', 'release')
+            ORDER BY created_at, id`,
+          [tenantA, routeTestCommunicationId],
+        );
+        assert.equal(periodEvidence.rowCount, 2, 'reservation and release movements must both be written');
+        assert.ok(periodEvidence.rows[0].communication_period_start,
+          'inventory reservation must persist the communication cohort month');
+        assert.equal(String(periodEvidence.rows[0].communication_period_start),
+          String(periodEvidence.rows[1].communication_period_start),
+          'settlement must inherit the original reservation month');
+      }
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'completed', completed_at = now()
+          WHERE tenant_id = $1 AND communication_id = $2`,
+        [tenantA, routeTestCommunicationId],
+      );
+    } finally {
+      inventoryClient.release();
+    }
     await pool.query(
       `UPDATE public.platform_communication_relay_state
           SET last_tenant_id = NULL, last_dispatched_tenant_id = NULL
@@ -56,8 +138,8 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       `INSERT INTO public.platform_communication_dispatch_queue
          (tenant_id, communication_id, channel, event_type, priority)
        VALUES
-         ($1, $3, 'sms', 'appointment_confirmation', 5),
-         ($1, $4, 'sms', 'appointment_updated', 10),
+         ($1, $3::uuid, 'sms', 'appointment_confirmation', 5),
+         ($1, $4::uuid, 'sms', 'appointment_updated', 10),
          ($2, $5, 'whatsapp', 'appointment_cancelled', 20)`,
       [tenantA, tenantB, tenantAJob1, tenantAJob2, tenantBJob1],
     );
@@ -113,6 +195,79 @@ test('central communication queue claims fairly, leases jobs and recovers expire
 
       await pool.query(
         `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'completed', locked_by = NULL, locked_until = NULL
+          WHERE tenant_id = $1 AND communication_id = $2`,
+        [tenantB, tenantBJob1],
+      );
+      const capacityWaitId = randomUUID();
+      await pool.query(
+        `INSERT INTO public.platform_communication_dispatch_queue
+           (tenant_id, communication_id, channel, event_type, status, attempt_count,
+            capacity_attempt_count, available_at)
+         VALUES ($1, $2, 'sms', 'appointment_confirmation', 'waiting_for_capacity',
+                 1, 2, now() - interval '1 second')`,
+        [tenantB, capacityWaitId],
+      );
+      const capacityClaim = await claimCommunicationDispatchJobsWithClient(client, 1, 'capacity-worker', 30);
+      assert.equal(capacityClaim.length, 1);
+      assert.equal(capacityClaim[0].communication_id, capacityWaitId);
+      assert.equal(capacityClaim[0].previous_status, 'waiting_for_capacity');
+      assert.equal(capacityClaim[0].attempt_count, 1,
+        'capacity waits must not consume technical retry attempts');
+      assert.equal(capacityClaim[0].capacity_attempt_count, 2,
+        'capacity wait count is maintained separately from technical attempts');
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'waiting_for_capacity',
+                capacity_attempt_count = capacity_attempt_count + 1,
+                available_at = now() + interval '10 minutes',
+                locked_by = NULL, locked_until = NULL
+          WHERE id = $1 AND status = 'processing' AND locked_by = 'capacity-worker'`,
+        [capacityClaim[0].id],
+      );
+      const deferredCapacity = await pool.query(
+        `SELECT status, attempt_count, capacity_attempt_count,
+                available_at > now() AS scheduled_in_future
+           FROM public.platform_communication_dispatch_queue WHERE id = $1`,
+        [capacityClaim[0].id],
+      );
+      assert.equal(deferredCapacity.rows[0].status, 'waiting_for_capacity');
+      assert.equal(Number(deferredCapacity.rows[0].attempt_count), 1);
+      assert.equal(Number(deferredCapacity.rows[0].capacity_attempt_count), 3);
+      assert.equal(deferredCapacity.rows[0].scheduled_in_future, true,
+        'capacity retry must be delayed through available_at, not polled every minute');
+
+      const newerPendingId = randomUUID();
+      await pool.query(
+        `INSERT INTO public.platform_communication_dispatch_queue
+           (tenant_id, communication_id, channel, event_type, status, available_at)
+         VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending', now())`,
+        [tenantB, newerPendingId],
+      );
+      const blockedByOlderWait = await claimCommunicationDispatchJobsWithClient(client, 1, 'fifo-worker', 30);
+      assert.equal(blockedByOlderWait.length, 0,
+        'a newer message for the same business must not bypass an older capacity-waiting message');
+
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET available_at = now() - interval '1 second'
+          WHERE id = $1 AND status = 'waiting_for_capacity'`,
+        [capacityClaim[0].id],
+      );
+      const fifoClaim = await claimCommunicationDispatchJobsWithClient(client, 1, 'fifo-worker', 30);
+      assert.equal(fifoClaim.length, 1);
+      assert.equal(fifoClaim[0].communication_id, capacityWaitId,
+        'when capacity retry becomes due, the older message is claimed before the newer pending message');
+
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'completed', locked_by = NULL, locked_until = NULL
+          WHERE id = $1`,
+        [fifoClaim[0].id],
+      );
+
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
             SET status = 'failed', attempt_count = 5, last_error_code = 'ECONNRESET'
           WHERE id = $1`,
         [nextTenantABatch[0].id],
@@ -155,21 +310,105 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     // Exercise the approved retention windows and prove that message cleanup
     // does not delete the independent monthly summary read model.
     const agedCompleted = randomUUID();
+    retainedCommunicationId = agedCompleted;
     const agedBlocked = randomUUID();
     const unresolvedProviderOutcome = randomUUID();
-    const periodStart = await pool.query(
-      "SELECT date_trunc('month', now() AT TIME ZONE 'UTC')::date AS value",
-    );
-    const period = periodStart.rows[0].value;
+    const unsettledInventoryReservation = randomUUID();
+    const acceptedProviderOutcome = randomUUID();
     await pool.query(
       `INSERT INTO public.platform_communication_dispatch_queue
-         (tenant_id, communication_id, channel, event_type, status, last_error_code, updated_at)
+         (tenant_id, communication_id, channel, event_type, status, last_error_code,
+          provider_status, provider_account_id, provider_inventory_reserved_units,
+          provider_inventory_reservation_key, updated_at)
        VALUES
-         ($1, $2, 'sms', 'appointment_confirmation', 'completed', NULL, now() - interval '8 days'),
-         ($1, $3, 'sms', 'appointment_confirmation', 'blocked', 'channel_blocked', now() - interval '25 hours'),
-         ($1, $4, 'sms', 'appointment_confirmation', 'failed', 'provider_outcome_unknown', now() - interval '30 days')`,
-      [tenantA, agedCompleted, agedBlocked, unresolvedProviderOutcome],
+         ($1, $2::uuid, 'sms', 'appointment_confirmation', 'completed', NULL,
+          'delivered', $6, 0, 'retention-reserve-' || $2::uuid::text, now() - interval '8 days'),
+         ($1, $3, 'sms', 'appointment_confirmation', 'blocked', 'channel_blocked',
+          NULL, NULL, 0, NULL, now() - interval '25 hours'),
+         ($1, $4, 'sms', 'appointment_confirmation', 'failed', 'provider_outcome_unknown',
+          'unknown', NULL, 0, NULL, now() - interval '30 days'),
+         ($1, $5::uuid, 'sms', 'appointment_confirmation', 'completed', NULL,
+          'failed', $6, 1, 'retention-unsettled-' || $5::uuid::text, now() - interval '8 days'),
+         ($1, $7::uuid, 'sms', 'appointment_confirmation', 'completed', NULL,
+          'accepted', $6, 0, 'retention-accepted-' || $7::uuid::text, now() - interval '8 days')`,
+      [tenantA, agedCompleted, agedBlocked, unresolvedProviderOutcome, unsettledInventoryReservation, inventoryAccountId, acceptedProviderOutcome],
     );
+    const periodStart = await pool.query(
+      `SELECT date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS value
+         FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1 AND communication_id = $2`,
+      [tenantA, agedCompleted],
+    );
+    const period = periodStart.rows[0].value;
+    const retentionInventoryClient = await pool.connect();
+    try {
+      const retentionReservation = await reserveProviderInventoryWithClient(retentionInventoryClient, {
+        channel: 'sms',
+        tenantId: tenantA,
+        communicationId: agedCompleted,
+        idempotencyKey: 'retention-reserve-' + agedCompleted,
+        btimeQuotaUnits: 1,
+        messageLength: 120,
+      });
+      assert.equal(retentionReservation.reserved, true,
+        'retention fixture must reserve provider inventory through the production reservation path');
+      if (retentionReservation.reserved) {
+        assert.equal(retentionReservation.accountId, inventoryAccountId,
+          'retention settlement must use the business-routed provider account');
+        const afterRetentionReserve = await pool.query(
+          `SELECT available_units, reserved_units, consumed_units
+             FROM public.platform_communication_provider_accounts WHERE id = $1`,
+          [inventoryAccountId],
+        );
+        assert.equal(Number(afterRetentionReserve.rows[0].available_units), 76,
+          'a provider inventory reservation must reduce available units immediately');
+        assert.equal(Number(afterRetentionReserve.rows[0].reserved_units), 1,
+          'a provider inventory reservation must increase reserved units immediately');
+        await pool.query(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET provider_inventory_reserved_units = $3
+            WHERE tenant_id = $1 AND communication_id = $2`,
+          [tenantA, agedCompleted, retentionReservation.units],
+        );
+        const retentionConsumption = await settleProviderInventoryReservationWithClient(retentionInventoryClient, {
+          accountId: retentionReservation.accountId,
+          tenantId: tenantA,
+          communicationId: agedCompleted,
+          idempotencyKey: 'retention-consume-' + agedCompleted,
+          units: retentionReservation.units,
+          outcome: 'consume',
+        });
+        assert.equal(retentionConsumption.applied, true,
+          'retention fixture must consume provider inventory through the production settlement path');
+        const afterRetentionConsume = await pool.query(
+          `SELECT available_units, reserved_units, consumed_units
+             FROM public.platform_communication_provider_accounts WHERE id = $1`,
+          [inventoryAccountId],
+        );
+        assert.equal(Number(afterRetentionConsume.rows[0].available_units), 76,
+          'consuming a reservation must not restore available inventory');
+        assert.equal(Number(afterRetentionConsume.rows[0].reserved_units), 0,
+          'consuming a reservation must clear reserved inventory');
+        assert.equal(Number(afterRetentionConsume.rows[0].consumed_units), 1,
+          'consuming a reservation must increment consumed inventory exactly once');
+        const consumedLedgerEvent = await pool.query(
+          `SELECT count(*)::int AS count
+             FROM public.platform_communication_provider_inventory_events
+            WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3 AND event_type = 'consume'`,
+          [inventoryAccountId, tenantA, agedCompleted],
+        );
+        assert.equal(Number(consumedLedgerEvent.rows[0].count), 1,
+          'provider inventory consumption must be durable in the append-only ledger');
+        await pool.query(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET provider_inventory_reserved_units = 0
+            WHERE tenant_id = $1 AND communication_id = $2`,
+          [tenantA, agedCompleted],
+        );
+      }
+    } finally {
+      retentionInventoryClient.release();
+    }
     await pool.query(
       `INSERT INTO public.platform_communication_monthly_summaries
          (tenant_id, period_start, channel, provider_accepted_count, provider_quota_units_consumed)
@@ -180,18 +419,20 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     );
     await pool.query(
       `INSERT INTO public.platform_communication_summary_events
-         (tenant_id, event_key, period_start, channel, event_type, units)
-       VALUES ($1, 'retention-test:unknown', $2::date, 'sms', 'provider_unknown', 1)`,
-      [tenantA, period],
+         (tenant_id, event_key, communication_id, period_start, channel, event_type, units)
+       VALUES ($1, 'retention-test:unknown', $3, $2::date, 'sms', 'provider_unknown', 1)`,
+      [tenantA, period, unresolvedProviderOutcome],
     );
     const retainedEvent = await pool.query(
       `INSERT INTO public.platform_communication_summary_events
-         (tenant_id, event_key, period_start, channel, event_type, units, created_at)
-       VALUES ($1, 'retention-test:old', $2::date, 'sms', 'created', 1, now() - interval '91 days')
+         (tenant_id, event_key, communication_id, period_start, channel, event_type, units, created_at)
+       VALUES
+         ($1, 'retention-test:old', $3, $2::date, 'sms', 'created', 1, now() - interval '91 days'),
+         ($1, 'retention-test:unresolved-old', $4, $2::date, 'sms', 'provider_unknown', 1, now() - interval '91 days')
        RETURNING event_key`,
-      [tenantA, period],
+      [tenantA, period, agedCompleted, unresolvedProviderOutcome],
     );
-    assert.equal(retainedEvent.rowCount, 1, 'the platform ledger accepts normalized provider unknown events');
+    assert.equal(retainedEvent.rowCount, 2, 'the platform ledger accepts old events tied to resolved and unresolved messages');
 
     const expiredQueueRows = await pool.query(
       `DELETE FROM public.platform_communication_dispatch_queue
@@ -204,6 +445,8 @@ test('central communication queue claims fairly, leases jobs and recovers expire
                   AND (status <> 'failed' OR last_error_code IS DISTINCT FROM 'provider_outcome_unknown'))
             )
           )
+          AND provider_status IS DISTINCT FROM 'accepted'
+          AND provider_inventory_reserved_units = 0
         RETURNING communication_id`,
       [tenantA],
     );
@@ -211,18 +454,34 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     assert.ok(expiredIds.has(agedCompleted), 'terminal queue rows are removed after seven days');
     assert.ok(expiredIds.has(agedBlocked), 'blocked queue rows are removed after 24 hours');
     assert.ok(!expiredIds.has(unresolvedProviderOutcome), 'unknown provider outcomes are retained until resolved');
+    assert.ok(!expiredIds.has(unsettledInventoryReservation),
+      'provider queue rows with an unsettled inventory reservation are retained even after the terminal retention window');
+    assert.ok(!expiredIds.has(acceptedProviderOutcome),
+      'accepted provider outcomes are retained until delivery reconciliation resolves them');
 
     const oldLedgerRows = await pool.query(
-      `DELETE FROM public.platform_communication_summary_events
-        WHERE tenant_id = $1 AND created_at <= now() - interval '90 days'
-        RETURNING event_key`,
+      `DELETE FROM public.platform_communication_summary_events e
+        WHERE e.tenant_id = $1
+          AND e.created_at <= now() - interval '90 days'
+          AND (
+            e.communication_id IS NULL
+            OR NOT EXISTS (
+              SELECT 1
+                FROM public.platform_communication_dispatch_queue q
+               WHERE q.tenant_id = e.tenant_id
+                 AND q.communication_id = e.communication_id
+            )
+          )
+        RETURNING e.event_key`,
       [tenantA],
     );
     assert.ok(oldLedgerRows.rows.some((row: { event_key: string }) => row.event_key === 'retention-test:old'),
-      'old idempotency ledger events are removed after 90 days');
+      'old idempotency ledger events for resolved messages are removed after 90 days');
+    assert.ok(!oldLedgerRows.rows.some((row: { event_key: string }) => row.event_key === 'retention-test:unresolved-old'),
+      'idempotency events remain while their communication is unresolved');
 
     const retainedSummary = await pool.query(
-      `SELECT provider_accepted_count, provider_quota_units_consumed
+      `SELECT provider_accepted_count, provider_quota_units_consumed, provider_units_consumed
          FROM public.platform_communication_monthly_summaries
         WHERE tenant_id = $1 AND period_start = $2::date AND channel = 'sms'`,
       [tenantA, period],
@@ -231,8 +490,74 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       'monthly admin summaries survive queue retention');
     assert.equal(Number(retainedSummary.rows[0]?.provider_quota_units_consumed), 7,
       'monthly consumed quota survives queue retention');
-  } finally {
     await pool.query(
+      `INSERT INTO public.platform_communication_monthly_summaries (tenant_id, period_start, channel)
+       SELECT e.tenant_id, e.communication_period_start, a.channel
+         FROM public.platform_communication_provider_inventory_events e
+         JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+        WHERE e.tenant_id = $1 AND e.event_type = 'consume'
+          AND e.communication_period_start IS NOT NULL
+          AND e.created_at >= now() - interval '90 days'
+        GROUP BY e.tenant_id, e.communication_period_start, a.channel
+       ON CONFLICT (tenant_id, period_start, channel) DO NOTHING`,
+      [tenantA],
+    );
+    await pool.query(
+      `WITH affected_periods AS (
+         SELECT DISTINCT e.tenant_id, e.communication_period_start, a.channel
+           FROM public.platform_communication_provider_inventory_events e
+           JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+          WHERE e.tenant_id = $1
+            AND e.event_type = 'consume'
+            AND e.communication_period_start IS NOT NULL
+            AND e.created_at >= now() - interval '90 days'
+       )
+       UPDATE public.platform_communication_monthly_summaries s
+          SET provider_units_consumed = COALESCE((
+                SELECT sum(e.units)::int
+                  FROM public.platform_communication_provider_inventory_events e
+                  JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+                 WHERE e.tenant_id = s.tenant_id
+                   AND e.communication_period_start = s.period_start
+                   AND a.channel = s.channel
+                   AND e.event_type = 'consume'
+              ), 0)
+         FROM affected_periods p
+        WHERE s.tenant_id = p.tenant_id
+          AND s.period_start = p.communication_period_start
+          AND s.channel = p.channel`,
+      [tenantA],
+    );
+    const reconciledSummary = await pool.query(
+      `SELECT provider_units_consumed FROM public.platform_communication_monthly_summaries
+        WHERE tenant_id = $1 AND period_start = $2::date AND channel = 'sms'`,
+      [tenantA, period],
+    );
+    assert.equal(Number(reconciledSummary.rows[0]?.provider_units_consumed), 1,
+      'inventory consumption can be reconciled from its own ledger after the queue row has been deleted');
+
+    // Deleting one business must not affect another tenant's central queue rows.
+    const otherTenantQueueMarker = randomUUID();
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending')`,
+      [tenantB, otherTenantQueueMarker],
+    );
+    await pool.query('DELETE FROM public.businesses WHERE id = $1', [tenantA]);
+    const isolatedOtherTenantQueue = await pool.query(
+      `SELECT status FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1 AND communication_id = $2`,
+      [tenantB, otherTenantQueueMarker],
+    );
+    assert.equal(isolatedOtherTenantQueue.rowCount, 1,
+      'deleting tenant A must not delete or mutate tenant B central queue records');
+    assert.equal(isolatedOtherTenantQueue.rows[0].status, 'pending');
+  } catch (error) {
+    testError = error;
+  } finally {
+    try {
+      await pool.query(
       'DELETE FROM public.platform_communication_summary_events WHERE tenant_id = ANY($1::uuid[])',
       [ids],
     );
@@ -244,17 +569,57 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       'DELETE FROM public.businesses WHERE id = ANY($1::uuid[])',
       [ids],
     );
+    if (inventoryAccountId) {
+      const retainedConsume = await pool.query(
+        `SELECT count(*)::int AS count
+           FROM public.platform_communication_provider_inventory_events
+          WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3 AND event_type = 'consume'`,
+        [inventoryAccountId, tenantA, retainedCommunicationId],
+      );
+      assert.equal(Number(retainedConsume.rows[0].count), 1,
+        'the inventory consumption ledger survives queue and business deletion');
+    }
     const orphanWakeups = await pool.query(
       'SELECT count(*)::int AS count FROM public.platform_communication_relay_wakeups WHERE tenant_id = ANY($1::uuid[])',
       [ids],
     );
     assert.equal(Number(orphanWakeups.rows[0].count), 0,
       'business deletion must cascade its targeted relay wakeup');
+    if (inventoryAccountId) {
+      const deletedTenantRoute = await pool.query(
+        `SELECT count(*)::int AS count
+           FROM public.platform_communication_provider_tenant_routes
+          WHERE tenant_id = $1 AND channel = 'sms'`,
+        [tenantA],
+      );
+      assert.equal(Number(deletedTenantRoute.rows[0].count), 0,
+        'deleting a business must remove its provider sub-account route');
+      const retainedInventory = await pool.query(
+        `SELECT e.tenant_id, e.units, a.available_units
+           FROM public.platform_communication_provider_inventory_events e
+           JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+          WHERE e.account_id = $1 AND e.event_type = 'opening_balance'`,
+        [inventoryAccountId],
+      );
+      assert.equal(retainedInventory.rowCount, 1,
+        'admin inventory ledger must survive deletion of the business referenced by a movement');
+      assert.equal(retainedInventory.rows[0].tenant_id, tenantA,
+        'the historical tenant reference remains available for audit after business deletion');
+      assert.equal(Number(retainedInventory.rows[0].available_units), 76,
+        'the independent provider account balance must survive business deletion after one consumed unit');
+      await pool.query('DELETE FROM public.platform_communication_provider_inventory_events WHERE account_id = $1', [inventoryAccountId]);
+      await pool.query('DELETE FROM public.platform_communication_provider_accounts WHERE id = $1', [inventoryAccountId]);
+    }
     await pool.query(
       `UPDATE public.platform_communication_relay_state
           SET last_dispatched_tenant_id = NULL
         WHERE id = 1`,
     );
+    } catch (error) {
+      cleanupError = error;
+    }
     await pool.end();
   }
+  if (testError) throw testError;
+  if (cleanupError) throw cleanupError;
 });

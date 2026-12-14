@@ -35,6 +35,16 @@ const migrations = [
   'migrations/023_platform_communication_completed_queue_cancellation.sql',
   'migrations/024_platform_communication_ready_for_provider.sql',
   'migrations/025_platform_communication_remove_simulation.sql',
+  'migrations/026_platform_communication_provider_inventory.sql',
+  'migrations/027_platform_communication_provider_tenant_routes.sql',
+  'migrations/028_platform_communication_capacity_waiting.sql',
+  'migrations/029_platform_communication_inventory_sent_settlement.sql',
+  'migrations/030_platform_communication_inventory_billed_split.sql',
+  'migrations/031_platform_communication_inventory_message_period.sql',
+  'migrations/032_platform_communication_summary_event_reference.sql',
+  'migrations/033_platform_communication_provider_run_id.sql',
+  'migrations/034_platform_communication_provider_refunds.sql',
+  'migrations/035_platform_communication_unknown_reconciliation.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {

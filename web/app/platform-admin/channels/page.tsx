@@ -41,7 +41,10 @@ type UsageChannel = {
   retry_attempt_count?: number;
   pending_count?: number;
   provider_units_reserved?: number;
+  provider_units_consumed?: number;
   provider_units_billed?: number;
+  provider_units_refunded?: number;
+  net_provider_units_billed?: number;
   provider_quota_units_reserved?: number;
   provider_quota_units_consumed?: number;
   queue_pending_count?: number;
@@ -72,6 +75,8 @@ type CommunicationUsage = {
   provider_accepted_count?: number;
   provider_delivered_count?: number;
   provider_billed_units?: number;
+  provider_units_refunded?: number;
+  net_provider_units_billed?: number;
   provider_quota_units_reserved?: number;
   provider_quota_units_consumed?: number;
   channels?: UsageChannel[];
@@ -281,7 +286,10 @@ export default function ChannelEntitlementsPage() {
     const providerQuotaUsed = item?.provider_quota_units_consumed ?? 0;
     const retryAttempts = item?.retry_attempt_count ?? 0;
     const providerUnitsReserved = item?.provider_units_reserved ?? 0;
+    const providerUnitsConsumed = item?.provider_units_consumed ?? 0;
     const providerUnitsBilled = item?.provider_units_billed ?? 0;
+    const providerUnitsRefunded = item?.provider_units_refunded ?? 0;
+    const netProviderUnitsBilled = item?.net_provider_units_billed ?? Math.max(0, providerUnitsBilled - providerUnitsRefunded);
     const pending = item?.pending_count ?? 0;
     const queuePending = item?.queue_pending_count ?? 0;
     const queueProcessing = item?.queue_processing_count ?? 0;
@@ -305,8 +313,11 @@ export default function ChannelEntitlementsPage() {
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">אושרו כנמסרות</span><strong>{providerDelivered}</strong></div>
         
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק ששוריינו</span><strong>{providerUnitsReserved}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק שחויבו</span><strong>{providerUnitsBilled}</strong></div>
-        <p className="text-slate-500 sm:col-span-2">מכסת BTime נתפסת בעת יצירת Outbox, הופכת לצריכה לאחר הצלחת הספק, ומשתחררת בכשל סופי. חיוב הספק נשמר בנפרד.</p>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות מלאי ספק שנצרכו</span><strong>{providerUnitsConsumed}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות שחויבו ברוטו על ידי הספק</span><strong>{providerUnitsBilled}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות שזוכו על ידי הספק</span><strong>{providerUnitsRefunded}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">חיוב ספק נטו</span><strong>{netProviderUnitsBilled}</strong></div>
+        <p className="text-slate-500 sm:col-span-2">מכסת BTime ומלאי הספק משוריינים בשלב Worker לאחר בדיקות הזמינות. צריכת מכסת BTime, צריכת מלאי פנימי וחיוב הספק מוצגים בנפרד.</p>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות או בטיפול בתור המרכזי</span><strong>{pending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">בטיפול Worker</span><strong>{queueProcessing}</strong></div>
@@ -341,7 +352,10 @@ export default function ChannelEntitlementsPage() {
             <h1 className="mt-1 text-2xl font-bold">ערוצי תקשורת, מכסות ושימוש</h1>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">מגדירים אילו ערוצים כל חבילה כוללת, מה המכסה החודשית, ולאילו עסקים ניתנה הרשאה. העדפת המוכר בתוך העסק אינה יכולה לעקוף הרשאת פלטפורמה.</p>
           </div>
-          <Link href="/platform-admin" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">חזרה לניהול הפלטפורמה</Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/platform-admin/communication-inventory" className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white">ניהול מלאי תקשורת</Link>
+            <Link href="/platform-admin" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">חזרה לניהול הפלטפורמה</Link>
+          </div>
         </div>
 
         <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">

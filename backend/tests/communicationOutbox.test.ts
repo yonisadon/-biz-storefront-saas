@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
 import { decryptCommunicationPii } from '../src/customerPiiCrypto';
-import { calculateBTimeQuotaRelease, isProviderStatusProgressionAllowed, shouldApplyProviderStatusEvent, supersedePendingAppointmentCommunicationsBestEffort, writeCommunicationOutbox, type CommunicationInput } from '../src/communicationOutbox';
+import { calculateBTimeQuotaRelease, resolveProviderInventorySettlement, isProviderStatusProgressionAllowed, shouldApplyProviderStatusEvent, supersedePendingAppointmentCommunicationsBestEffort, writeCommunicationOutbox, type CommunicationInput } from '../src/communicationOutbox';
 
 const encryptionKey = '44'.repeat(32);
 
@@ -10,7 +10,6 @@ function fakeDb(options: {
   selectedChannel?: 'sms' | 'whatsapp';
   enabled?: boolean;
   duplicate?: boolean;
-  quotaAvailable?: boolean;
   appointmentDateCurrentOrFuture?: boolean;
 } = {}) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -25,9 +24,6 @@ function fakeDb(options: {
       }
       if (sql.includes('INSERT INTO communication_outbox')) {
         return { rows: options.duplicate ? [] : [{ id: 'outbox-message-1' }], rowCount: options.duplicate ? 0 : 1 };
-      }
-      if (sql.includes('INSERT INTO communication_quota_counters')) {
-        return { rows: options.quotaAvailable === false ? [] : [{ provider_quota_units_reserved: Number(values[1] ?? 1) }], rowCount: options.quotaAvailable === false ? 0 : 1 };
       }
       return { rows: [], rowCount: 1 };
     },
@@ -50,7 +46,7 @@ function smsInput(overrides: Partial<CommunicationInput> = {}): CommunicationInp
   };
 }
 
-test('BTime quota remains allocated on acceptance or unknown status and releases only on definitive failure', () => {
+test('BTime quota remains reserved on acceptance and releases on a definitive pre-send failure', () => {
   const base = {
     currentProviderStatus: null,
     acceptedAt: null,
@@ -64,10 +60,34 @@ test('BTime quota remains allocated on acceptance or unknown status and releases
   assert.equal(calculateBTimeQuotaRelease({ ...base, incomingProviderStatus: 'rejected' }), 3);
   assert.equal(calculateBTimeQuotaRelease({
     ...base, currentProviderStatus: 'accepted', incomingProviderStatus: 'failed',
-  }), 0, 'a failure reported after provider acceptance must not release consumed quota');
+  }), 3, 'accepted is not proof of sending; a later failure releases the reservation');
+  assert.equal(calculateBTimeQuotaRelease({
+    ...base, currentProviderStatus: 'sent', incomingProviderStatus: 'failed',
+  }), 0, 'a failure after confirmed sending must not release consumed quota');
   assert.equal(calculateBTimeQuotaRelease({
     ...base, incomingProviderStatus: 'failed', responseIsNewer: false,
   }), 0, 'an out-of-order provider event must not release quota');
+});
+
+test('supplier inventory follows explicit billing evidence separately from BTime quota', () => {
+  assert.equal(resolveProviderInventorySettlement({
+    providerSentEver: false, providerBilledUnits: 0, providerBillingConfirmed: false, providerFailed: false,
+  }), 'retain', 'missing billing evidence keeps supplier inventory reserved');
+  assert.equal(resolveProviderInventorySettlement({
+    providerSentEver: false, providerBilledUnits: 1, providerBillingConfirmed: true, providerFailed: false,
+  }), 'consume', 'a provider can bill at acceptance before delivery status arrives');
+  assert.equal(resolveProviderInventorySettlement({
+    providerSentEver: false, providerBilledUnits: 1, providerBillingConfirmed: true, providerFailed: true,
+  }), 'consume', 'a later delivery failure must not release units already billed');
+  assert.equal(resolveProviderInventorySettlement({
+    providerSentEver: false, providerBilledUnits: 0, providerBillingConfirmed: true, providerFailed: true,
+  }), 'release', 'an explicit zero-billing confirmation plus failure releases the reservation');
+  assert.equal(resolveProviderInventorySettlement({
+    providerSentEver: false, providerBilledUnits: 0, providerBillingConfirmed: false, providerFailed: true,
+  }), 'retain', 'a failure without explicit billing evidence is ambiguous and keeps the reservation');
+  assert.equal(resolveProviderInventorySettlement({
+    providerSentEver: true, providerBilledUnits: 0, providerBillingConfirmed: false, providerFailed: true,
+  }), 'consume', 'a failure after sending does not undo consumed supplier inventory');
 });
 
 test('provider status progression rejects later but older lifecycle stages', () => {
@@ -92,32 +112,31 @@ test('provider state applies forward transitions despite timestamp skew but igno
   assert.equal(shouldApplyProviderStatusEvent('failed', 'delivered', true), false);
 });
 
-test('Outbox encrypts SMS data, records pending dispatch and reserves exact segment units', async () => {
+test('Outbox encrypts SMS data and records eligible intent without reserving quota', async () => {
   process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
   const { db, calls } = fakeDb();
-  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 10);
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput());
   assert.equal(saved, true);
-  assert.equal(calls.length, 6);
-  assert.equal(calls[2].sql, 'SAVEPOINT btime_communication_insert_reservation');
+  assert.equal(calls.length, 3);
+  assert.match(calls[2].sql, /INSERT INTO communication_outbox/);
   assert.equal(calls.some((call) => call.sql.includes('communication_monthly_summaries')), false, 'the Outbox trigger is the only tenant summary writer');
   assert.match(calls[1].sql, /customer_communication_preferences/);
-  assert.match(calls[3].sql, /'pending_dispatch'/);
-  assert.doesNotMatch(calls[3].sql, /delivery_mode|simulation/);
-  assert.ok(calls[3].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
-  assert.match(calls[3].sql, /provider_quota_units_reserved/);
-  assert.equal(calls[3].values[1], 'sms');
-  assert.equal(calls[3].values[7], 'UCS-2');
-  assert.equal(calls[3].values[8], 1);
-  assert.equal(calls[3].values[10], smsInput().idempotencyKey);
-  assert.equal(calls[3].values[11], 1);
-  assert.ok(calls[4].sql.includes('provider_quota_units_reserved = communication_quota_counters.provider_quota_units_reserved + EXCLUDED.provider_quota_units_reserved'));
-  assert.match(calls[4].sql, /<= \$3/);
-  assert.deepEqual(calls[4].values, ['sms', 1, 10]);
-  assert.equal(calls[5].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
+  assert.match(calls[2].sql, /'pending_dispatch'/);
+  assert.doesNotMatch(calls[2].sql, /delivery_mode|simulation/);
+  assert.ok(calls[2].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
+  assert.match(calls[2].sql, /provider_quota_units_reserved/);
+  assert.match(calls[2].sql, /'pending_dispatch'.*\$11, \$12, 0, 0/s);
+  assert.equal(calls[2].values[1], 'sms');
+  assert.equal(calls[2].values[7], 'UCS-2');
+  assert.equal(calls[2].values[8], 1);
+  assert.equal(calls[2].values[10], smsInput().idempotencyKey);
+  assert.equal(calls[2].values[11], 1);
+  assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false,
+    'quota is reserved later by the central worker');
   assert.equal(calls.some((call) => /simulation_units|delivery_mode/.test(call.sql)), false);
-  assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', calls[3].values[4] as string), '+972501234567');
-  assert.equal(decryptCommunicationPii('tenant-a', 'message_text', calls[3].values[5] as string), 'תור 02/12 16:00');
-  assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[3].values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
+  assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', calls[2].values[4] as string), '+972501234567');
+  assert.equal(decryptCommunicationPii('tenant-a', 'message_text', calls[2].values[5] as string), 'תור 02/12 16:00');
+  assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[2].values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
 });
 
 test('WhatsApp Outbox has no SMS segment metadata and consumes one channel unit', async () => {
@@ -128,36 +147,35 @@ test('WhatsApp Outbox has no SMS segment metadata and consumes one channel unit'
     idempotencyKey: 'appointment:appointment-a:appointment_reminder:version-1',
     smsLength: undefined,
     messageText: 'Appointment reminder',
-  }), 3);
+  }));
   assert.equal(saved, true);
-  assert.equal(calls[3].values[1], 'whatsapp');
-  assert.equal(calls[3].values[7], null);
-  assert.equal(calls[3].values[8], null);
-  assert.equal(calls[3].values[9], null);
-  assert.equal(calls[3].values[11], 1);
-  assert.deepEqual(calls[4].values, ['whatsapp', 1, 3]);
+  assert.equal(calls[2].values[1], 'whatsapp');
+  assert.equal(calls[2].values[7], null);
+  assert.equal(calls[2].values[8], null);
+  assert.equal(calls[2].values[9], null);
+  assert.equal(calls[2].values[11], 1);
+  assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
 
 test('a changed channel cannot create a second message for the same event', async () => {
   const { db, calls } = fakeDb({ selectedChannel: 'whatsapp' });
-  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 10);
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput());
   assert.equal(saved, false);
   assert.equal(calls.length, 2, 'preference mismatch must stop before outbox insert');
 });
 
-test('duplicate event idempotency key does not reserve another quota unit', async () => {
+test('duplicate event idempotency key does not create a second Outbox intent', async () => {
   const { db, calls } = fakeDb({ duplicate: true });
-  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 10);
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput());
   assert.equal(saved, false);
-  assert.equal(calls.length, 5);
-  assert.equal(calls[2].sql, 'SAVEPOINT btime_communication_insert_reservation');
-  assert.equal(calls[4].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
+  assert.equal(calls.length, 3);
+  assert.match(calls[2].sql, /INSERT INTO communication_outbox/);
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
 
-test('past appointment dates do not create messages or reserve quota', async () => {
+test('past appointment dates do not create Outbox messages', async () => {
   const { db, calls } = fakeDb({ appointmentDateCurrentOrFuture: false });
-  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 10);
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput());
   assert.equal(saved, false);
   assert.equal(calls.length, 1, 'past-date gate must stop before preferences, Outbox, and quota');
   assert.match(calls[0].sql, /communication_date_is_current_or_future/);
@@ -165,51 +183,49 @@ test('past appointment dates do not create messages or reserve quota', async () 
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
 
-test('quota exhaustion removes the tentative outbox row and consumes no units', async () => {
+test('Outbox does not inspect quota availability before recording eligible intent', async () => {
   const { db, calls } = fakeDb({ quotaAvailable: false });
-  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 1);
-  assert.equal(saved, false);
-  assert.equal(calls.some((call) => call.sql.includes('DELETE FROM communication_outbox')), false);
-  assert.equal(calls.at(-2)?.sql, 'ROLLBACK TO SAVEPOINT btime_communication_insert_reservation');
-  assert.equal(calls.at(-1)?.sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput());
+  assert.equal(saved, true);
+  assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
   assert.equal(calls.some((call) => /simulation_units|delivery_mode/.test(call.sql)), false);
 });
 
-test('invalid phone is blocked, while multi-segment SMS is allowed only within quota', async () => {
+test('invalid phone is blocked, while multi-segment SMS intent is retained for central quota checks', async () => {
   const invalid = fakeDb();
-  const invalidSaved = await writeCommunicationOutbox(invalid.db, 'tenant-a', smsInput({ recipientPhone: 'not-a-phone' }), 10);
+  const invalidSaved = await writeCommunicationOutbox(invalid.db, 'tenant-a', smsInput({ recipientPhone: 'not-a-phone' }));
   assert.equal(invalidSaved, false);
   assert.equal(invalid.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
 
   const multiSegment = fakeDb();
   const multiSegmentSaved = await writeCommunicationOutbox(multiSegment.db, 'tenant-a', smsInput({
     smsLength: { encoding: 'UCS-2', units: 2, singleUnitLimit: 70, fitsSingleUnit: false },
-  }), 10);
+  }));
   assert.equal(multiSegmentSaved, true, 'valid multi-segment messages must not be silently dropped');
-  assert.equal(multiSegment.calls[3].values[8], 2);
-  assert.equal(multiSegment.calls[3].values[11], 2);
-  assert.deepEqual(multiSegment.calls[4].values, ['sms', 2, 10]);
-  assert.equal(multiSegment.calls[5].sql, 'RELEASE SAVEPOINT btime_communication_insert_reservation');
+  assert.equal(multiSegment.calls.length, 3);
+  assert.equal(multiSegment.calls[2].values[8], 2);
+  assert.equal(multiSegment.calls[2].values[11], 2);
+  assert.equal(multiSegment.calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 
   const insufficient = fakeDb();
   const insufficientSaved = await writeCommunicationOutbox(insufficient.db, 'tenant-a', smsInput({
     smsLength: { encoding: 'UCS-2', units: 2, singleUnitLimit: 70, fitsSingleUnit: false },
-  }), 1);
-  assert.equal(insufficientSaved, false);
-  assert.equal(insufficient.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
+  }));
+  assert.equal(insufficientSaved, true, 'central worker decides whether current quota can be reserved');
+  assert.equal(insufficient.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), true);
 });
 
-test('zero BTime quota never creates an outbox row', async () => {
+test('eligible intent is recorded without reading the current BTime quota', async () => {
   const { db, calls } = fakeDb();
-  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput(), 0);
-  assert.equal(saved, false);
-  assert.equal(calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput());
+  assert.equal(saved, true);
+  assert.equal(calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), true);
 });
 
 test('Outbox requires a deterministic event idempotency key', async () => {
   const { db } = fakeDb();
   await assert.rejects(
-    () => writeCommunicationOutbox(db, 'tenant-a', smsInput({ idempotencyKey: '' }), 10),
+    () => writeCommunicationOutbox(db, 'tenant-a', smsInput({ idempotencyKey: '' })),
     /communication_idempotency_key_required/,
   );
 });
@@ -233,7 +249,7 @@ test('appointment supersession cancels unsent messages, including provider-ready
   const ids = await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a');
   assert.deepEqual(ids, ['message-old-1', 'message-old-2']);
   assert.equal(calls[0].sql, 'SAVEPOINT btime_supersede_appointment_messages');
-  assert.match(calls[1].sql, /status IN \('pending_dispatch', 'queued', 'processing', 'ready_for_provider'\)/);
+  assert.match(calls[1].sql, /status IN \('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity', 'ready_for_provider'\)/);
   assert.match(calls[1].sql, /provider_status IS NULL/);
   assert.match(calls[1].sql, /FOR UPDATE/);
   assert.match(calls[1].sql, /SET status = 'cancelled'/);

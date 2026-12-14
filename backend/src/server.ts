@@ -14,6 +14,7 @@ import { authRoutes } from './routes/auth';
 import { googleCalendarCallbackRoutes } from './routes/googleCalendar';
 import { platformContentRoutes } from './routes/platformContent';
 import { brevoWebhookRoutes } from './routes/brevoWebhook';
+import { vibrateWebhookRoutes } from './routes/vibrateWebhook';
 import { startMediaCleanupScheduler } from './mediaCleanup';
 import { communicationRecoveryRoutes } from './routes/communicationRecovery';
 
@@ -90,6 +91,7 @@ export async function buildServer() {
   await app.register(googleCalendarCallbackRoutes, { prefix: '/api/google-calendar' });
   await app.register(platformContentRoutes, { prefix: '/api/platform-content' });
   await app.register(brevoWebhookRoutes, { prefix: '/api/webhooks/brevo' });
+  await app.register(vibrateWebhookRoutes, { prefix: '/api/webhooks/vibrate' });
 
 
 
