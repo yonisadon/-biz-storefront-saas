@@ -535,6 +535,24 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     );
     assert.equal(Number(reconciledSummary.rows[0]?.provider_units_consumed), 1,
       'inventory consumption can be reconciled from its own ledger after the queue row has been deleted');
+
+    // Deleting one business must not affect another tenant's central queue rows.
+    const otherTenantQueueMarker = randomUUID();
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending')`,
+      [tenantB, otherTenantQueueMarker],
+    );
+    await pool.query('DELETE FROM public.businesses WHERE id = $1', [tenantA]);
+    const isolatedOtherTenantQueue = await pool.query(
+      `SELECT status FROM public.platform_communication_dispatch_queue
+        WHERE tenant_id = $1 AND communication_id = $2`,
+      [tenantB, otherTenantQueueMarker],
+    );
+    assert.equal(isolatedOtherTenantQueue.rowCount, 1,
+      'deleting tenant A must not delete or mutate tenant B central queue records');
+    assert.equal(isolatedOtherTenantQueue.rows[0].status, 'pending');
   } catch (error) {
     testError = error;
   } finally {
