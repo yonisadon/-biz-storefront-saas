@@ -198,6 +198,93 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     assert.equal(Number(afterNegativeGuard.rows[0].reserved_units), 1,
       'rejected negative movement must leave the active reservation unchanged');
 
+    // Verify same-message idempotency under concurrent calls, including
+    // conflicting attempt keys. Add enough stock so the test detects duplicate
+    // reservations by communication identity rather than merely exhausting stock.
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_inventory_events
+         (account_id, tenant_id, event_type, idempotency_key, units,
+          available_delta, purchased_delta, reason)
+       VALUES ($1, $2::uuid, 'opening_balance', 'queue-race-extra-opening-' || $2::uuid::text, 4, 4, 4,
+               'Additional stock for same-message idempotency race test')`,
+      [raceInventoryAccountId, tenantB],
+    );
+    const sameCommunicationId = randomUUID();
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending')`,
+      [tenantB, sameCommunicationId],
+    );
+    const sameKey = 'queue-race-same-key-' + sameCommunicationId;
+    const sameKeyClients = await Promise.all([pool.connect(), pool.connect()]);
+    let sameKeyResults: Awaited<ReturnType<typeof reserveProviderInventoryWithClient>>[];
+    try {
+      sameKeyResults = await Promise.all(sameKeyClients.map((client) =>
+        reserveProviderInventoryWithClient(client, {
+          channel: 'sms', tenantId: tenantB, communicationId: sameCommunicationId,
+          idempotencyKey: sameKey, btimeQuotaUnits: 1, messageLength: 100,
+        }),
+      ));
+    } finally {
+      sameKeyClients.forEach((client) => client.release());
+    }
+    assert.equal(sameKeyResults.filter((result) => result.reserved).length, 2,
+      'concurrent same-key retries must both resolve to the same active reservation');
+    assert.equal(sameKeyResults.filter((result) => result.reserved && result.duplicate).length, 1,
+      'exactly one concurrent same-key retry must be identified as a duplicate');
+    const sameKeyMovementCount = await pool.query(
+      `SELECT count(*)::int AS count
+         FROM public.platform_communication_provider_inventory_events
+        WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3 AND event_type = 'reserve'`,
+      [raceInventoryAccountId, tenantB, sameCommunicationId],
+    );
+    assert.equal(Number(sameKeyMovementCount.rows[0].count), 1,
+      'same-key concurrent retries must append only one reserve movement');
+    const sameKeyReservation = sameKeyResults.find((result) => result.reserved);
+    assert.ok(sameKeyReservation?.reserved);
+    const releaseClient = await pool.connect();
+    try {
+      const released = await settleProviderInventoryReservationWithClient(releaseClient, {
+        accountId: raceInventoryAccountId,
+        tenantId: tenantB,
+        communicationId: sameCommunicationId,
+        idempotencyKey: 'queue-race-same-key-release-' + sameCommunicationId,
+        units: 1,
+        outcome: 'release',
+      });
+      assert.equal(released.applied, true, 'same-message reservation must be released before the explicit retry test');
+    } finally {
+      releaseClient.release();
+    }
+
+    const differentKeyClients = await Promise.all([pool.connect(), pool.connect()]);
+    const differentKeyResults = await Promise.all(differentKeyClients.map((client, index) =>
+      reserveProviderInventoryWithClient(client, {
+        channel: 'sms', tenantId: tenantB, communicationId: sameCommunicationId,
+        idempotencyKey: 'queue-race-different-key-' + index + '-' + sameCommunicationId,
+        btimeQuotaUnits: 1, messageLength: 100,
+      }).then((value) => ({ value }), (error: unknown) => ({ error })),
+    ));
+    differentKeyClients.forEach((client) => client.release());
+    assert.equal(differentKeyResults.filter((result) => 'value' in result && result.value.reserved).length, 1,
+      'only one different-key concurrent retry may reserve a released communication again');
+    assert.equal(differentKeyResults.filter((result) => 'error' in result &&
+      String((result as { error: unknown }).error).includes('provider_inventory_idempotency_conflict')).length, 1,
+      'the competing different-key attempt must be rejected as an idempotency conflict');
+    const sameCommunicationMovements = await pool.query(
+      `SELECT event_type, idempotency_key
+         FROM public.platform_communication_provider_inventory_events
+        WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3
+          AND event_type IN ('reserve', 'release')
+        ORDER BY created_at, id`,
+      [raceInventoryAccountId, tenantB, sameCommunicationId],
+    );
+    assert.equal(sameCommunicationMovements.rows.filter((row) => row.event_type === 'reserve').length, 2,
+      'the communication must have one original reservation and one explicit post-release retry');
+    assert.equal(sameCommunicationMovements.rows.filter((row) => row.event_type === 'release').length, 1,
+      'the original reservation must be released exactly once');
+
     await pool.query(
       `UPDATE public.platform_communication_relay_state
           SET last_tenant_id = NULL, last_dispatched_tenant_id = NULL
