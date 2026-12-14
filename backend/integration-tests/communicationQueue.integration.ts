@@ -198,6 +198,99 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     assert.equal(Number(afterNegativeGuard.rows[0].reserved_units), 1,
       'rejected negative movement must leave the active reservation unchanged');
 
+    // An admin debit and a Worker reservation must serialize on the same
+    // provider-account row. Whichever wins first, the other must not drive
+    // available inventory below zero.
+    const adminRaceAccount = await pool.query(
+      `INSERT INTO public.platform_communication_provider_accounts
+         (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
+       VALUES ('btime_internal', 'sms', 'Admin debit vs worker reservation race', $1, true, 'btime_sms_segments')
+       RETURNING id`,
+      ['queue-admin-race-' + randomUUID()],
+    );
+    const adminRaceAccountId = adminRaceAccount.rows[0].id as string;
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_tenant_routes
+         (tenant_id, channel, account_id, enabled)
+       VALUES ($1, 'sms', $2, true)`,
+      [tenantB, adminRaceAccountId],
+    );
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_inventory_events
+         (account_id, event_type, idempotency_key, units, available_delta, purchased_delta, reason)
+       VALUES ($1, 'opening_balance', 'queue-admin-race-opening', 4, 4, 4,
+               'Four units for admin debit concurrency integration test')`,
+      [adminRaceAccountId],
+    );
+    const adminRaceCommunicationId = randomUUID();
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending')`,
+      [tenantB, adminRaceCommunicationId],
+    );
+    const adminRaceClients = await Promise.all([pool.connect(), pool.connect()]);
+    let adminRaceReservation: Awaited<ReturnType<typeof reserveProviderInventoryWithClient>> | null = null;
+    let adminRaceDebit: { applied: boolean } | null = null;
+    let adminRaceDebitError: unknown = null;
+    try {
+      const outcomes = await Promise.all([
+        reserveProviderInventoryWithClient(adminRaceClients[0], {
+          channel: 'sms', tenantId: tenantB, communicationId: adminRaceCommunicationId,
+          idempotencyKey: 'queue-admin-race-reserve', btimeQuotaUnits: 4, messageLength: 100,
+        }).then((value) => { adminRaceReservation = value; }, (error: unknown) => { throw error; }),
+        recordProviderInventoryMovementWithClient(adminRaceClients[1], {
+          accountId: adminRaceAccountId, eventType: 'debit', idempotencyKey: 'queue-admin-race-debit',
+          units: 1, reason: 'Concurrent admin stock correction test',
+          metadata: { actor_email: 'integration-test@example.invalid' },
+        }).then((value) => { adminRaceDebit = value; }, (error: unknown) => { adminRaceDebitError = error; }),
+      ]);
+      void outcomes;
+    } finally {
+      adminRaceClients.forEach((client) => client.release());
+    }
+    assert.ok(adminRaceReservation, 'Worker reservation must finish in the admin debit race');
+    assert.ok(adminRaceDebit || adminRaceDebitError,
+      'admin debit must either apply first or be rejected after the Worker reservation');
+    if (adminRaceDebit?.applied) {
+      assert.equal(adminRaceReservation.reserved, false,
+        'if admin debit wins, the Worker must observe insufficient inventory');
+      if (!adminRaceReservation.reserved) assert.equal(adminRaceReservation.reason, 'insufficient_inventory');
+    } else {
+      assert.equal(adminRaceDebitError instanceof Error &&
+        /provider_inventory_balance_would_be_negative|check constraint/i.test(adminRaceDebitError.message), true,
+        'if Worker reservation wins, admin debit must be rejected by the balance guard');
+      assert.equal(adminRaceReservation.reserved, true,
+        'if admin debit loses, Worker must retain the four-unit reservation');
+    }
+    const adminRaceBalance = await pool.query(
+      `SELECT available_units, reserved_units
+         FROM public.platform_communication_provider_accounts WHERE id = $1`,
+      [adminRaceAccountId],
+    );
+    assert.ok(Number(adminRaceBalance.rows[0].available_units) >= 0,
+      'admin debit and Worker reservation must never create negative available inventory');
+    assert.ok(Number(adminRaceBalance.rows[0].reserved_units) >= 0,
+      'admin debit and Worker reservation must never create negative reserved inventory');
+    await pool.query(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET status = 'completed', completed_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND communication_id = $2`,
+      [tenantB, adminRaceCommunicationId],
+    );
+    await pool.query(
+      `DELETE FROM public.platform_communication_provider_inventory_events WHERE account_id = $1`,
+      [adminRaceAccountId],
+    );
+    await pool.query(
+      `DELETE FROM public.platform_communication_provider_tenant_routes WHERE account_id = $1`,
+      [adminRaceAccountId],
+    );
+    await pool.query(
+      `DELETE FROM public.platform_communication_provider_accounts WHERE id = $1`,
+      [adminRaceAccountId],
+    );
+
     // Verify same-message idempotency under concurrent calls, including
     // conflicting attempt keys. Add enough stock so the test detects duplicate
     // reservations by communication identity rather than merely exhausting stock.
