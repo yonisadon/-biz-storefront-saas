@@ -174,6 +174,8 @@ test('past appointment dates do not create Outbox messages', async () => {
   assert.equal(saved, false);
   assert.equal(calls.length, 1, 'past-date gate must stop before preferences, Outbox, and quota');
   assert.match(calls[0].sql, /communication_date_is_current_or_future/);
+  assert.match(calls[0].sql, /appointment_confirmation', 'appointment_reminder'.*a\.start_at > now\(\)/s);
+  assert.deepEqual(calls[0].values, ['appointment-a', 'appointment_confirmation']);
   assert.equal(calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
