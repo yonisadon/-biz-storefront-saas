@@ -75,7 +75,8 @@ type TenantRoute = {
   enabled: boolean;
 };
 type Business = { id: string; name: string };
-type InventoryData = { providers: Provider[]; accounts: Account[]; recent_events: InventoryEvent[]; tenant_routes: TenantRoute[]; businesses: Business[] };
+type Monitoring = { manual_review_count: number; unknown_due_count: number; provider_status_due_count: number };
+type InventoryData = { providers: Provider[]; accounts: Account[]; recent_events: InventoryEvent[]; tenant_routes: TenantRoute[]; businesses: Business[]; monitoring: Monitoring };
 
 const channelLabel: Record<Channel, string> = { sms: 'SMS', whatsapp: 'WhatsApp' };
 const policyLabel: Record<UnitPolicy, string> = {
@@ -90,7 +91,8 @@ const movementLabel: Record<string, string> = {
 };
 
 export default function CommunicationInventoryPage() {
-  const [data, setData] = useState<InventoryData>({ providers: [], accounts: [], recent_events: [], tenant_routes: [], businesses: [] });
+  const [data, setData] = useState<InventoryData>({ providers: [], accounts: [], recent_events: [], tenant_routes: [], businesses: [], monitoring: { manual_review_count: 0, unknown_due_count: 0, provider_status_due_count: 0 } });
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [movementSaving, setMovementSaving] = useState(false);
@@ -135,6 +137,7 @@ export default function CommunicationInventoryPage() {
       if (!response.ok) throw new Error(result?.message ?? 'טעינת מלאי התקשורת נכשלה.');
       const next = result as InventoryData;
       setData(next);
+      setLastRefreshedAt(new Date().toISOString());
       setTenantRouteForm((current) => ({
         ...current,
         tenant_id: current.tenant_id || next.businesses[0]?.id || '',
@@ -439,6 +442,24 @@ export default function CommunicationInventoryPage() {
 
         {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {message && <p role="status" className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
+
+        <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-bold">בקרה תפעולית</h2>
+              <p className="mt-1 text-xs text-slate-600">סיכום חריגים ממוקד. הנתונים נטענים בכניסה למסך או ברענון ידני בלבד; אין סריקה מחזורית של עסקים ואין רענון אוטומטי.</p>
+            </div>
+            <p className="text-xs text-slate-500">{lastRefreshedAt ? 'עודכן: ' + new Date(lastRefreshedAt).toLocaleString('he-IL') : 'טרם נטענו נתונים'}</p>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+            <div><strong className="block text-2xl tabular-nums">{data.monitoring.manual_review_count.toLocaleString('he-IL')}</strong><span className="block text-xs text-slate-600">פריטים לבדיקה ידנית</span><Link href="/platform-admin/communication-queue?manual_review_only=true" className="mt-1 inline-block text-xs font-semibold text-blue-900 underline">פתיחת הרשימה</Link></div>
+            <div><strong className="block text-2xl tabular-nums">{data.monitoring.provider_status_due_count.toLocaleString('he-IL')}</strong><span className="block text-xs text-slate-600">בדיקות סטטוס ספק שמועדן הגיע</span></div>
+            <div><strong className="block text-2xl tabular-nums">{data.monitoring.unknown_due_count.toLocaleString('he-IL')}</strong><span className="block text-xs text-slate-600">תוצאות לא ידועות שממתינות</span></div>
+            <div><strong className="block text-2xl tabular-nums">{data.accounts.filter((account) => Number(account.low_inventory_threshold) > 0 && Number(account.available_units) <= Number(account.low_inventory_threshold)).length.toLocaleString('he-IL')}</strong><span className="block text-xs text-slate-600">חשבונות עם מלאי נמוך</span></div>
+            <div><strong className="block text-2xl tabular-nums">{data.accounts.filter((account) => Boolean(account.provider_balance_error_code)).length.toLocaleString('he-IL')}</strong><span className="block text-xs text-slate-600">שגיאות בבדיקת יתרת ספק</span></div>
+            <div><strong className="block text-2xl tabular-nums">{data.accounts.filter((account) => account.inventory_ledger_matches === false).length.toLocaleString('he-IL')}</strong><span className="block text-xs text-slate-600">אי־התאמות ביומן הפנימי</span></div>
+          </div>
+        </section>
 
         <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
           <h2 className="font-bold">ספק תקשורת חיצוני</h2>
