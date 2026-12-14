@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, mapCentralQueueStatusToTenantOutbox, mapTenantOutboxStatusToCentralQueue, shouldSuppressUnknownProviderReplay, shouldReplayUnknownProviderRequest, mapVibrateRunStatus, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, mapCentralQueueStatusToTenantOutbox, mapTenantOutboxStatusToCentralQueue, shouldSuppressUnknownProviderReplay, shouldReplayUnknownProviderRequest, canReconcileProviderStatus, mapVibrateRunStatus, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
 
 function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number; provider_quota_units_reserved?: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -62,6 +62,7 @@ test('provider mirror updates provider fields without changing internal queue st
   assert.match(calls[0].sql, /provider_status NOT IN \('delivered', 'failed', 'rejected'\)/);
   assert.match(calls[0].sql, /CASE \$5::text/);
   assert.match(calls[0].sql, /GREATEST\(COALESCE\(provider_response_at/);
+  assert.match(calls[0].sql, /provider_reconcile_after_at = CASE WHEN \$5 IN \('sent', 'delivered', 'failed', 'rejected'\) THEN NULL/);
   assert.doesNotMatch(calls[0].sql, /SET status =/);
   assert.doesNotMatch(calls[0].sql, /last_error_code =/);
   assert.equal(calls[0].values[4], 'accepted');
@@ -106,6 +107,25 @@ test('only unknown sends without a runId may replay; accepted runs are never res
   assert.equal(shouldReplayUnknownProviderRequest('unknown', 'run-1'), false);
   assert.equal(shouldReplayUnknownProviderRequest('accepted', null), false);
   assert.equal(shouldReplayUnknownProviderRequest('accepted', 'run-1'), false);
+});
+
+test('known provider runs remain reconcilable after the account or route is disabled', () => {
+  assert.equal(canReconcileProviderStatus({
+    providerCode: 'vibrate', hasCredential: true, hasRunId: true,
+    providerEnabled: false, accountEnabled: false,
+  }), true, 'status lookup for an existing run is read-only and must still settle reservations');
+  assert.equal(canReconcileProviderStatus({
+    providerCode: 'vibrate', hasCredential: true, hasRunId: false,
+    providerEnabled: false, accountEnabled: true,
+  }), false, 'an unknown request without a runId must not replay after the provider is disabled');
+  assert.equal(canReconcileProviderStatus({
+    providerCode: 'vibrate', hasCredential: true, hasRunId: false,
+    providerEnabled: true, accountEnabled: true,
+  }), true);
+  assert.equal(canReconcileProviderStatus({
+    providerCode: 'vibrate', hasCredential: false, hasRunId: true,
+    providerEnabled: true, accountEnabled: true,
+  }), false);
 });
 
 test('Vibrate run status reconciliation maps queued, sent, delivered and failed states', () => {
