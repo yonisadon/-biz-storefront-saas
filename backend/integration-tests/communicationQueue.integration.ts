@@ -381,6 +381,13 @@ test('central communication queue claims fairly, leases jobs and recovers expire
           'consuming a reservation must clear reserved inventory');
         assert.equal(Number(afterRetentionConsume.rows[0].consumed_units), 1,
           'consuming a reservation must increment consumed inventory exactly once');
+        const inventoryBeforeQueueRetention = await pool.query(
+          `SELECT event_type, communication_id, available_delta, reserved_delta, consumed_delta
+             FROM public.platform_communication_provider_inventory_events
+            WHERE account_id = $1 ORDER BY created_at, id`,
+          [inventoryAccountId],
+        );
+        console.log('Inventory ledger before queue retention:', inventoryBeforeQueueRetention.rows);
         await pool.query(
           `UPDATE public.platform_communication_dispatch_queue
               SET provider_inventory_reserved_units = 0
