@@ -223,6 +223,13 @@ export async function reserveProviderInventoryWithClient(
   if (input.channel !== 'sms') return { reserved: false, reason: 'provider_channel_not_supported' };
   const key = validateKey(input.idempotencyKey);
   return inTransaction(client, async () => {
+    // Serialize all reservation attempts for the same business/message before
+    // checking the ledger. Account-row locking alone is insufficient when two
+    // concurrent attempts use different idempotency keys and stock is plentiful.
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      [input.tenantId + ':' + input.communicationId],
+    );
     // Resolve an earlier reservation by business/message before looking at the
     // current route. A route change must never charge a retry to a second account.
     const prior = await client.query(
