@@ -2127,8 +2127,7 @@ async function prepareCommunicationDispatch(
         `SELECT CASE
                   WHEN $2::text IN ('appointment_confirmation', 'appointment_reminder')
                     THEN a.start_at > now()
-                  ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
-                       (now() AT TIME ZONE b.timezone)::date
+                  ELSE a.start_at > now()
                 END AS eligible
            FROM public.appointments a
            JOIN public.businesses b ON b.id = app.current_tenant_id()
@@ -2344,8 +2343,7 @@ export async function expireStaleProviderReadyMessages(
           const dateCheck = await db.query(
             `SELECT CASE
                       WHEN $2::text IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
-                      ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
-                           (now() AT TIME ZONE b.timezone)::date
+                      ELSE a.start_at > now()
                     END AS eligible
                FROM public.appointments a
                JOIN public.businesses b ON b.id = app.current_tenant_id()
