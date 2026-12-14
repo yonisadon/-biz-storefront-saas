@@ -2284,7 +2284,8 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
         } | undefined;
         if (!row) return null;
         if (row.status === 'expired' && row.last_error_code === 'provider_ready_expired') {
-          return { providerQuotaUnits: 0, providerUnits: 0 };
+          return { providerQuotaUnits: 0, providerUnits: 0,
+            quotaPeriodStart: new Date(row.provider_quota_period_start).toISOString().slice(0, 10) };
         }
         if (row.status !== 'ready_for_provider' || row.provider_status !== null) return null;
         const marked = await db.query(
