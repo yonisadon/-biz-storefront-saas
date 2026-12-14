@@ -291,6 +291,7 @@ export async function reserveProviderInventoryWithClient(
            ON p.provider_code = a.provider_code
         WHERE selected_route.enabled = true
           AND a.enabled = true AND p.enabled = true
+          AND (p.provider_code <> 'vibrate' OR a.inventory_unit_policy = 'vibrate_256_chars')
         FOR UPDATE OF a, p`,
       [input.channel, input.tenantId],
     );
