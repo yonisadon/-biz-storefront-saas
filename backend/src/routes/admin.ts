@@ -1274,7 +1274,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       }
       if (current.provider_status !== 'unknown' && !current.provider_run_id) {
         throw new HttpError(409, 'communication_provider_run_id_missing',
-          'הספק כבר אישר את ההודעה, אך מזהה Run חסר. לא נבצע שליחה חוזרת; נדרשת בדיקה ידנית מול הספק.');
+          'הספק כבר קיבל את ההודעה, אך מזהה Run חסר. לא נבצע שליחה חוזרת; נדרשת בדיקה ידנית מול הספק.');
       }
       const unknownAt = current.provider_response_at ? new Date(current.provider_response_at).getTime() : 0;
       if (current.provider_status === 'unknown' && !current.provider_run_id &&
