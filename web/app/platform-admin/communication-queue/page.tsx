@@ -55,7 +55,7 @@ function dateLabel(value: unknown) {
 }
 function statusLabel(value: unknown, labels: Record<string, string>) {
   const key = String(value ?? '');
-  return labels[key] ?? key || '—';
+  return labels[key] ?? (key || '—');
 }
 
 export default function CommunicationQueuePage() {
