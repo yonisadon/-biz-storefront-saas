@@ -650,18 +650,21 @@ export async function recordCommunicationProviderRefund(input: {
   const { withTenant } = await import('./db');
   const tenantResult = await withTenant(input.tenantId, async (db) => {
     const row = (await db.query(
-      `SELECT id, status, channel, created_at, provider_status, provider_quota_period_start,
-              provider_billed_units, provider_refunded_units, provider_quota_units_consumed
+      `SELECT id, status, channel, created_at, provider_name, provider_message_id,
+              provider_status, provider_quota_period_start, provider_billed_units,
+              provider_refunded_units, provider_quota_units_consumed
          FROM public.communication_outbox
         WHERE id = $1
         FOR UPDATE`,
       [input.communicationId],
     )).rows[0] as {
       id: string; status: string; channel: CommunicationChannel; created_at: Date;
+      provider_name: string | null; provider_message_id: string | null;
       provider_status: CommunicationProviderStatus | null; provider_quota_period_start: Date | null;
       provider_billed_units: number; provider_refunded_units: number; provider_quota_units_consumed: number;
     } | undefined;
-    if (!row || row.status !== 'ready_for_provider' || row.provider_status !== 'failed' ||
+    if (!row || row.status !== 'ready_for_provider' || row.provider_name !== 'vibrate' ||
+        row.provider_message_id !== input.providerMessageId || row.provider_status !== 'failed' ||
         Number(row.provider_quota_units_consumed) > 0) return null;
 
     const refundEventId = 'refund:' + createHash('sha256').update(input.eventId).digest('hex');
