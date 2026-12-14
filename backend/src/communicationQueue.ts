@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { decryptCommunicationPii } from './customerPiiCrypto';
-import { getVibrateSmsBalance, getVibrateSmsRunStatus, sendVibrateSms, VibrateApiError } from './vibrateSms';
+import { getVibrateSmsBalance, getVibrateSmsFailureCode, getVibrateSmsMessages, getVibrateSmsRunStatus, isRefundableVibrateSmsFailureCode, sendVibrateSms, VibrateApiError } from './vibrateSms';
 
 const RELAY_LOCK_NAMESPACE = 74123;
 const RELAY_LOCK_KEY = 93004;
@@ -3002,6 +3002,23 @@ async function markUnknownVibrateManualReview(job: UnknownVibrateCommunication, 
   );
 }
 
+async function markProviderFailureBillingReview(
+  job: UnknownVibrateCommunication,
+  errorCode: string,
+): Promise<void> {
+  const { queryRegistryWithRetry } = await import('./db');
+  await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET provider_reconcile_last_error_code = $3,
+            provider_reconcile_manual_review_at = now(),
+            provider_reconcile_after_at = NULL,
+            locked_until = NULL, locked_by = NULL, updated_at = now()
+      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4
+        AND provider_status = 'failed'`,
+    [job.id, job.tenant_id, errorCode.slice(0, 128), PROVIDER_DISPATCH_WORKER_ID],
+  );
+}
+
 async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommunication): Promise<boolean> {
   const tokenReference = job.credential_reference?.trim() ?? '';
   const validReference = /^[A-Z][A-Z0-9_]{1,127}$/.test(tokenReference);
@@ -3054,6 +3071,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
   let status: 'accepted' | 'sent' | 'delivered' | 'failed' | null = null;
   let messageId: string | null = null;
   let billedUnits: number | undefined;
+  let failureCode: string | null = null;
   let runId = job.provider_run_id?.trim() || null;
   try {
     if (!runId) {
@@ -3088,6 +3106,12 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
       const pending = report.nonDeliveredMessages?.[0];
       messageId = delivery?.messageId ?? pending?.messageId ?? null;
       status = mapVibrateRunStatus(report);
+      if (status === 'failed') {
+        const messages = await getVibrateSmsMessages(token, knownRunId);
+        const detail = messages.find((item) => item.runId === knownRunId) ?? messages[0];
+        messageId = detail?.id ?? messageId;
+        failureCode = getVibrateSmsFailureCode(detail);
+      }
       // A run found for an unknown response proves acceptance and billing. For an
       // already accepted run, the original 202 already recorded billing evidence.
       if (status && !wasAccepted) billedUnits = Number(job.provider_inventory_reserved_units);
@@ -3108,7 +3132,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
       providerMessageId: messageId,
       providerRunId: runId,
       providerStatus: status,
-      responseCode: status === 'accepted' ? 'accepted_replay_reconciled' : 'reconciled',
+      responseCode: failureCode ?? (status === 'accepted' ? 'accepted_replay_reconciled' : status === 'failed' ? 'failed_status_reconciled' : 'reconciled'),
       responseAt: new Date(),
       source: 'reconciliation',
       eventId: 'vibrate-reconcile:' + job.communication_id + ':' + job.provider_reconcile_attempt_count + ':' + status,
@@ -3116,6 +3140,24 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
       metadata: { provider_status: status },
     });
     if (!saved) throw new Error('communication_provider_reconciliation_not_persisted');
+    if (status === 'failed') {
+      if (!failureCode) {
+        await markProviderFailureBillingReview(job, 'provider_failure_error_code_missing');
+      } else if (isRefundableVibrateSmsFailureCode(failureCode) && messageId) {
+        try {
+          const { recordCommunicationProviderRefund } = await import('./communicationOutbox');
+          await recordCommunicationProviderRefund({
+            tenantId: job.tenant_id,
+            communicationId: job.communication_id,
+            providerMessageId: messageId,
+            eventId: 'vibrate-api-reconcile:' + runId + ':' + messageId + ':' + failureCode,
+            responseAt: new Date(),
+          });
+        } catch {
+          await markProviderFailureBillingReview(job, 'provider_refund_reconciliation_failed');
+        }
+      }
+    }
     const { queryRegistryWithRetry } = await import('./db');
     await queryRegistryWithRetry(
       `UPDATE public.platform_communication_dispatch_queue
