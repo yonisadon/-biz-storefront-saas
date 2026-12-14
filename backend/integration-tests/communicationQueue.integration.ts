@@ -285,6 +285,14 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     assert.equal(sameCommunicationMovements.rows.filter((row) => row.event_type === 'release').length, 1,
       'the original reservation must be released exactly once');
 
+    // Keep these inventory-only fixtures out of the later fairness/lease test.
+    await pool.query(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET status = 'completed', completed_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])`,
+      [tenantB, [...raceCommunicationIds, sameCommunicationId]],
+    );
+
     await pool.query(
       `UPDATE public.platform_communication_relay_state
           SET last_tenant_id = NULL, last_dispatched_tenant_id = NULL
