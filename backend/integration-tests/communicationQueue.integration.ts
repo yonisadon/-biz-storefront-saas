@@ -95,6 +95,12 @@ test('central communication queue claims fairly, leases jobs and recovers expire
           String(periodEvidence.rows[1].communication_period_start),
           'settlement must inherit the original reservation month');
       }
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'completed', completed_at = now()
+          WHERE tenant_id = $1 AND communication_id = $2`,
+        [tenantA, routeTestCommunicationId],
+      );
     } finally {
       inventoryClient.release();
     }
