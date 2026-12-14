@@ -530,6 +530,14 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       'DELETE FROM public.businesses WHERE id = ANY($1::uuid[])',
       [ids],
     );
+    const retainedInventoryEvents = await pool.query(
+      `SELECT event_type, units, available_delta, reserved_delta, consumed_delta, tenant_id
+         FROM public.platform_communication_provider_inventory_events
+        WHERE account_id = $1
+        ORDER BY created_at, id`,
+      [inventoryAccountId],
+    );
+    console.log('Inventory ledger after business deletion:', retainedInventoryEvents.rows);
     const orphanWakeups = await pool.query(
       'SELECT count(*)::int AS count FROM public.platform_communication_relay_wakeups WHERE tenant_id = ANY($1::uuid[])',
       [ids],
