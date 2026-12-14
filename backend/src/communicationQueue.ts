@@ -3116,9 +3116,9 @@ async function reconcileUnknownVibrateCommunications(): Promise<{ claimed: numbe
 let communicationWorkerRunInFlight = false;
 let communicationWorkerRunPromise: Promise<CommunicationWorkerResult> | null = null;
 
-export function runCommunicationWorker(): Promise<CommunicationWorkerResult> {
+export function runCommunicationWorker(options: { skipProviderDispatch?: boolean } = {}): Promise<CommunicationWorkerResult> {
   if (communicationWorkerRunPromise) return communicationWorkerRunPromise;
-  const currentRun = performCommunicationWorker();
+  const currentRun = performCommunicationWorker(options);
   communicationWorkerRunPromise = currentRun;
   void currentRun.then(
     () => { if (communicationWorkerRunPromise === currentRun) communicationWorkerRunPromise = null; },
@@ -3127,7 +3127,7 @@ export function runCommunicationWorker(): Promise<CommunicationWorkerResult> {
   return currentRun;
 }
 
-async function performCommunicationWorker(): Promise<CommunicationWorkerResult> {
+async function performCommunicationWorker(options: { skipProviderDispatch?: boolean } = {}): Promise<CommunicationWorkerResult> {
   if (communicationWorkerRunInFlight) {
     return { claimed: 0, readyForProvider: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
   }
@@ -3257,8 +3257,10 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
       ', retried ' + result.retried + ', failed ' + result.failed + '.',
     );
   }
-  const providerDispatch = await dispatchReadyVibrateSms();
-  const providerReconciliation = await reconcileUnknownVibrateCommunications();
+  const providerDispatch = options.skipProviderDispatch ? { claimed: 0, accepted: 0, rejected: 0, unknown: 0, skipped: 0 } : await dispatchReadyVibrateSms();
+  const providerReconciliation = options.skipProviderDispatch
+    ? { claimed: 0, resolved: 0, pending: 0 }
+    : await reconcileUnknownVibrateCommunications();
   if (providerReconciliation.claimed > 0) {
     console.info('Vibrate unknown reconciliation claimed ' + providerReconciliation.claimed +
       ', resolved ' + providerReconciliation.resolved + ', pending ' + providerReconciliation.pending + '.');
