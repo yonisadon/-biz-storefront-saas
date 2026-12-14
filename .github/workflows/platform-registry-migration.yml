@@ -349,6 +349,7 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/032_platform_communication_summary_event_reference.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/033_platform_communication_provider_run_id.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/034_platform_communication_provider_refunds.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/035_platform_communication_unknown_reconciliation.sql
       - name: Verify central capacity wait lifecycle and provider sent settlement
         env:
           PGPASSWORD: postgres
