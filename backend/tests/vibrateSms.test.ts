@@ -12,7 +12,7 @@ const baseInput = {
   sender: 'BTime',
   recipient: '0501234567',
   message: 'שלום עולם',
-  idempotencyKey: 'communication-00000000-0000-0000-0000-000000000001',
+  idempotencyKey: '00000000-0000-4000-8000-000000000001',
 };
 
 test('Vibrate billing counts trimmed Unicode code points in blocks of 256', () => {
