@@ -181,6 +181,7 @@ test('Vibrate refunds only explicit pre-carrier or provider-internal failure cod
   for (const code of ['SMPP_THROTTLED', 'SMPP_INVALID_DESTINATION', 'SMPP_QUEUE_FULL', 'SMPP_REJECTED', 'SMPP_NO_RESPONSE', 'SMS_CANCELLED', 'SMS_GATEWAY_ERROR']) {
     assert.equal(isRefundableVibrateSmsFailureCode(code), true, code);
   }
+  assert.equal(isRefundableVibrateSmsFailureCode('smpp_no_response'), true, 'codes are normalized case-insensitively');
   for (const code of ['UNDELIV', 'EXPIRED', 'REJECTD', 'UNKNOWN_ERROR', null]) {
     assert.equal(isRefundableVibrateSmsFailureCode(code), false, String(code));
   }
