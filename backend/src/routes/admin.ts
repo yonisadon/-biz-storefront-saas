@@ -1019,7 +1019,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         input.search, input.tenant_id ?? null, input.status, input.channel ?? null,
         input.provider_status, input.from ?? null, input.to ?? null,
       ];
-      const where = \`
+      const where = `
         ($1::text = '' OR b.name ILIKE '%' || $1 || '%' OR b.slug ILIKE '%' || $1 || '%'
           OR q.communication_id::text ILIKE '%' || $1 || '%'
           OR COALESCE(q.last_error_code, '') ILIKE '%' || $1 || '%'
@@ -1029,18 +1029,18 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         AND ($4::text IS NULL OR q.channel = $4)
         AND ($5::text = '' OR COALESCE(q.provider_status, '') = $5)
         AND ($6::timestamptz IS NULL OR q.created_at >= $6)
-        AND ($7::timestamptz IS NULL OR q.created_at <= $7)\`;
+        AND ($7::timestamptz IS NULL OR q.created_at <= $7)`;
       const count = await registry.query(
-        \`SELECT count(*)::int AS total
+        `SELECT count(*)::int AS total
            FROM public.platform_communication_dispatch_queue q
            JOIN public.businesses b ON b.id = q.tenant_id
-          WHERE \${where}\`,
+          WHERE ${where}`,
         values,
       );
       const pageSize = 50;
       const offset = (input.page - 1) * pageSize;
       const rows = await registry.query(
-        \`SELECT q.id, q.tenant_id, b.name AS business_name, b.slug AS business_slug,
+        `SELECT q.id, q.tenant_id, b.name AS business_name, b.slug AS business_slug,
                 q.communication_id, q.channel, q.event_type, q.status, q.attempt_count,
                 q.capacity_attempt_count, q.available_at, q.locked_until, q.locked_by,
                 q.last_error_code, q.provider_name, q.provider_message_id, q.provider_run_id,
@@ -1051,9 +1051,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
            FROM public.platform_communication_dispatch_queue q
            JOIN public.businesses b ON b.id = q.tenant_id
            LEFT JOIN public.platform_communication_provider_accounts a ON a.id = q.provider_account_id
-          WHERE \${where}
+          WHERE ${where}
           ORDER BY q.created_at DESC, q.id DESC
-          LIMIT $8 OFFSET $9\`,
+          LIMIT $8 OFFSET $9`,
         [...values, pageSize, offset],
       );
       return {
@@ -1081,7 +1081,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     let tenant: pg.Client | undefined;
     try {
       const central = await registry.query(
-        \`SELECT q.*, b.name AS business_name, b.slug AS business_slug,
+        `SELECT q.*, b.name AS business_name, b.slug AS business_slug,
                 a.provider_code, a.account_label AS provider_account_label,
                 a.available_units AS account_available_units, a.reserved_units AS account_reserved_units,
                 a.provider_reported_balance_units, a.provider_balance_checked_at,
@@ -1090,7 +1090,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
            JOIN public.businesses b ON b.id = q.tenant_id
            LEFT JOIN public.platform_communication_provider_accounts a ON a.id = q.provider_account_id
           WHERE q.tenant_id = $1 AND q.communication_id = $2
-          LIMIT 1\`,
+          LIMIT 1`,
         [tenantId, communicationId],
       );
       if (!central.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
@@ -1102,7 +1102,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       });
       await tenant.connect();
       const outbox = await tenant.query(
-        \`SELECT id, appointment_id, channel, event_type, language, status,
+        `SELECT id, appointment_id, channel, event_type, language, status,
                 recipient_phone_encrypted, message_text, quota_units,
                 provider_quota_units_reserved, provider_units_reserved,
                 provider_quota_units_consumed, provider_billed_units, provider_billing_confirmed,
@@ -1110,7 +1110,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 provider_response_code, provider_status_source, last_error_code,
                 created_at, updated_at, accepted_at, delivered_at, failed_at
            FROM public.communication_outbox
-          WHERE id = $1\`,
+          WHERE id = $1`,
         [communicationId],
       );
       if (!outbox.rowCount) throw new HttpError(404, 'communication_outbox_item_not_found');
@@ -1126,11 +1126,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         piiError = 'customer_pii_decryption_unavailable';
       }
       const inventoryEvents = await registry.query(
-        \`SELECT id, event_type, units, available_delta, reserved_delta, consumed_delta,
+        `SELECT id, event_type, units, available_delta, reserved_delta, consumed_delta,
                 purchased_delta, reason, external_reference, created_at
            FROM public.platform_communication_provider_inventory_events
           WHERE tenant_id = $1 AND communication_id = $2
-          ORDER BY created_at, id\`,
+          ORDER BY created_at, id`,
         [tenantId, communicationId],
       );
       const { recipient_phone_encrypted: _phone, message_text: _text, ...safeOutbox } = item;
@@ -1156,11 +1156,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       await registry.query('BEGIN');
       const row = await registry.query(
-        \`SELECT status, provider_status, provider_run_id, provider_inventory_reserved_units,
+        `SELECT status, provider_status, provider_run_id, provider_inventory_reserved_units,
                 last_error_code, created_at
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND communication_id = $2
-          FOR UPDATE\`,
+          FOR UPDATE`,
         [tenantId, communicationId],
       );
       if (!row.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
@@ -1180,19 +1180,19 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           'רשומת ההודעה אינה ניתנת לפתיחה מחדש. ייתכן שהיא ישנה, כבר טופלה או שיש לה שריון.');
       }
       const updated = await registry.query(
-        \`UPDATE public.platform_communication_dispatch_queue
+        `UPDATE public.platform_communication_dispatch_queue
             SET status = 'pending', attempt_count = 0, capacity_attempt_count = 0,
                 available_at = now(), locked_until = NULL, locked_by = NULL,
                 last_error_code = NULL, completed_at = NULL, updated_at = now()
           WHERE tenant_id = $1 AND communication_id = $2 AND status = 'failed'
-          RETURNING id\`,
+          RETURNING id`,
         [tenantId, communicationId],
       );
       if (!updated.rowCount) throw new HttpError(409, 'communication_queue_retry_race');
       const actor = await resolveSuperAdminActor(req);
       await registry.query(
-        \`INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
-         VALUES ('super_admin', $1, 'communication_queue_manual_retry', $2::jsonb)\`,
+        `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_queue_manual_retry', $2::jsonb)`,
         [actor.email, JSON.stringify({
           tenant_id: tenantId, communication_id: communicationId,
           previous_error_code: current.last_error_code, previous_created_at: current.created_at,
