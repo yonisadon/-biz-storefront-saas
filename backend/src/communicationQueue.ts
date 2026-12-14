@@ -2077,12 +2077,12 @@ async function prepareCommunicationDispatch(
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   return withTenant<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled' | 'waiting_for_capacity'>(job.tenant_id, async (db) => {
     const message = (await db.query(
-      `SELECT id, appointment_id, status, channel, event_type, quota_units, message_text, created_at,
+      `SELECT id, appointment_id, appointment_start_at_snapshot, status, channel, event_type, quota_units, message_text, created_at,
               provider_status, provider_quota_units_reserved, provider_units_reserved
          FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
       [job.communication_id],
     )).rows[0] as {
-      id: string; appointment_id: string | null; status: string; channel: string;
+      id: string; appointment_id: string | null; appointment_start_at_snapshot: Date | null; status: string; channel: string;
       event_type: string; quota_units: number; message_text: string; created_at: Date;
       provider_status: string | null; provider_quota_units_reserved: number;
       provider_units_reserved: number;
@@ -2112,7 +2112,7 @@ async function prepareCommunicationDispatch(
 
     // A message can wait for capacity for hours. Re-check its event-specific appointment
     // validity immediately before reservation so a stale notification is never sent.
-    if (!message.appointment_id && !['waitlist_rejected', 'appointment_cancelled'].includes(message.event_type)) {
+    if (!message.appointment_id && message.event_type !== 'waitlist_rejected' && !message.appointment_start_at_snapshot) {
       await db.query(
         `UPDATE public.communication_outbox
             SET status = 'expired', last_error_code = 'appointment_reference_missing_before_dispatch', updated_at = now()
@@ -2122,17 +2122,14 @@ async function prepareCommunicationDispatch(
       return 'failed';
     }
 
-    if (message.appointment_id) {
+    if (message.event_type !== 'waitlist_rejected') {
       const dateCheck = await db.query(
         `SELECT CASE
-                  WHEN $2::text IN ('appointment_confirmation', 'appointment_reminder')
-                    THEN a.start_at > now()
-                  ELSE a.start_at > now()
-                END AS eligible
-           FROM public.appointments a
-           JOIN public.businesses b ON b.id = app.current_tenant_id()
-          WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-        [message.appointment_id, message.event_type],
+                  COALESCE(a.start_at, $3::timestamptz) > now() AS eligible
+           FROM (SELECT 1) seed
+           LEFT JOIN public.appointments a
+             ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
+        [message.appointment_id, message.event_type, message.appointment_start_at_snapshot],
       );
       if (dateCheck.rows[0]?.eligible !== true) {
         await db.query(
@@ -2317,7 +2314,7 @@ export async function expireStaleProviderReadyMessages(
     try {
       released = await withTenant(candidate.tenant_id, async (db) => {
         const selected = await db.query(
-          `SELECT status, last_error_code, channel, created_at, provider_status, appointment_id, event_type,
+          `SELECT status, last_error_code, channel, created_at, provider_status, appointment_id, appointment_start_at_snapshot, event_type,
                   COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS provider_quota_period_start,
                   provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
@@ -2325,7 +2322,7 @@ export async function expireStaleProviderReadyMessages(
         );
         const row = selected.rows[0] as {
           status: string; last_error_code: string | null; channel: 'sms' | 'whatsapp';
-          created_at: Date; provider_status: string | null; appointment_id: string | null; event_type: string;
+          created_at: Date; provider_status: string | null; appointment_id: string | null; appointment_start_at_snapshot: Date | null; event_type: string;
           provider_quota_period_start: Date;
           provider_quota_units_reserved: number; provider_units_reserved: number;
         } | undefined;
@@ -2336,10 +2333,10 @@ export async function expireStaleProviderReadyMessages(
         }
         if (row.status !== 'ready_for_provider' || row.provider_status !== null) return null;
         if (expiryReason === 'appointment_reference_missing_before_provider_dispatch') {
-          if (row.appointment_id || ['waitlist_rejected', 'appointment_cancelled'].includes(row.event_type)) return null;
+          if (row.appointment_id || row.appointment_start_at_snapshot || row.event_type === 'waitlist_rejected') return null;
         }
         if (expiryReason === 'appointment_date_passed_before_provider_dispatch') {
-          if (!row.appointment_id) return null;
+          if (row.event_type === 'waitlist_rejected') return null;
           const dateCheck = await db.query(
             `SELECT CASE
                       WHEN $2::text IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
@@ -2565,11 +2562,8 @@ async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunicatio
   const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
     `SELECT o.status, o.channel, o.provider_status,
-            CASE
-              WHEN o.appointment_id IS NULL THEN o.event_type IN ('waitlist_rejected', 'appointment_cancelled')
-              WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
-              ELSE a.start_at > now()
-            END AS appointment_eligible
+            CASE WHEN o.event_type = 'waitlist_rejected' THEN true
+                 ELSE COALESCE(a.start_at, o.appointment_start_at_snapshot) > now() END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a
          ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
@@ -2588,11 +2582,8 @@ async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'
   const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
     `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text, o.provider_status, o.appointment_id, o.event_type,
-            CASE
-              WHEN o.appointment_id IS NULL THEN o.event_type IN ('waitlist_rejected', 'appointment_cancelled')
-              WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
-              ELSE a.start_at > now()
-            END AS appointment_eligible
+            CASE WHEN o.event_type = 'waitlist_rejected' THEN true
+                 ELSE COALESCE(a.start_at, o.appointment_start_at_snapshot) > now() END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
        LEFT JOIN public.businesses b ON b.id = app.current_tenant_id()
