@@ -40,7 +40,11 @@ async function hasCommunicationEntitlement(tenantId: string, channel: Communicat
 }
 
 /** Check the appointment's local calendar date before the platform entitlement lookup. */
-async function isAppointmentCommunicationDateEligible(db: DbClient, appointmentId: string | null): Promise<boolean> {
+async function isAppointmentCommunicationDateEligible(
+  db: DbClient,
+  appointmentId: string | null,
+  eventType: CommunicationInput['eventType'],
+): Promise<boolean> {
   if (!appointmentId) return true;
   const appointmentDate = await db.query(
     `SELECT (a.start_at AT TIME ZONE b.timezone)::date >=
@@ -76,7 +80,7 @@ export async function writeCommunicationOutbox(
   // by the central worker immediately before provider dispatch, not at Outbox creation.
 
   // Historical appointments remain manageable, but never generate new customer messages.
-  if (!appointmentDateAlreadyValidated && !(await isAppointmentCommunicationDateEligible(db, input.appointmentId))) return false;
+  if (!appointmentDateAlreadyValidated && !(await isAppointmentCommunicationDateEligible(db, input.appointmentId, input.eventType))) return false;
 
   const recipientPhone = normalizeILPhone(input.recipientPhone);
   if (!recipientPhone) return false;
