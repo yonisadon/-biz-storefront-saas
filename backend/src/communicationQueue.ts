@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { decryptCommunicationPii } from './customerPiiCrypto';
-import { sendVibrateSms, VibrateApiError } from './vibrateSms';
+import { getVibrateSmsBalance, getVibrateSmsRunStatus, sendVibrateSms, VibrateApiError } from './vibrateSms';
 
 const RELAY_LOCK_NAMESPACE = 74123;
 const RELAY_LOCK_KEY = 93004;
@@ -2381,6 +2381,7 @@ type ProviderReadyCommunication = {
   account_enabled: boolean;
   credential_reference: string | null;
   sender_identity: string | null;
+  provider_inventory_reserved_units: number;
 };
 
 const PROVIDER_DISPATCH_BATCH_SIZE = 10;
@@ -2469,6 +2470,17 @@ async function recordVibrateDispatchOutcome(
     ...(input.billedUnits === undefined ? {} : { providerBilledUnits: input.billedUnits }),
   });
   if (!saved) throw new Error('communication_provider_response_not_persisted');
+  const { queryRegistryWithRetry } = await import('./db');
+  await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET provider_reconcile_attempt_count = CASE WHEN $3 = 'unknown' THEN 0 ELSE provider_reconcile_attempt_count END,
+            provider_reconcile_after_at = CASE WHEN $3 = 'unknown' THEN now() + interval '2 minutes' ELSE NULL END,
+            provider_reconcile_last_error_code = CASE WHEN $3 = 'unknown' THEN $4 ELSE NULL END,
+            provider_reconcile_manual_review_at = NULL,
+            updated_at = now()
+      WHERE tenant_id = $1 AND communication_id = $2`,
+    [job.tenant_id, job.communication_id, input.status, input.responseCode.slice(0, 128)],
+  );
 }
 
 async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'accepted' | 'rejected' | 'unknown' | 'skipped'> {
@@ -2560,31 +2572,358 @@ async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'
   }
 }
 
+
+async function releaseClaimedProviderJobs(jobs: ProviderReadyCommunication[]): Promise<void> {
+  await Promise.all(jobs.map((job) =>
+    releaseProviderDispatchLease(job.id).catch((error) => {
+      console.error('Could not release provider dispatch lease.', error instanceof Error ? error.message : 'unknown error');
+    }),
+  ));
+}
+
+async function processVibrateAccountBatch(
+  jobs: ProviderReadyCommunication[],
+): Promise<{ accepted: number; rejected: number; unknown: number; skipped: number }> {
+  const result = { accepted: 0, rejected: 0, unknown: 0, skipped: 0 };
+  if (!jobs.length) return result;
+  const accountId = jobs[0].provider_account_id;
+  const { connectRegistryReadyWithRetry } = await import('./db');
+  const registry = await connectRegistryReadyWithRetry();
+  let lockHeld = false;
+  try {
+    const lock = await registry.query(
+      'SELECT pg_try_advisory_lock(hashtextextended($1::text, 0)) AS locked',
+      [accountId],
+    );
+    lockHeld = lock.rows[0]?.locked === true;
+    if (!lockHeld) {
+      await releaseClaimedProviderJobs(jobs);
+      result.skipped += jobs.length;
+      return result;
+    }
+
+    const first = jobs[0];
+    const tokenReference = first.credential_reference?.trim() ?? '';
+    const validReference = /^[A-Z][A-Z0-9_]{1,127}$/.test(tokenReference);
+    const token = validReference ? process.env[tokenReference] : undefined;
+    if (!first.provider_enabled || !first.account_enabled || !validReference || !token?.trim() ||
+        !first.sender_identity?.trim() || first.provider_code !== 'vibrate') {
+      for (const job of jobs) {
+        const outcome = await dispatchOneVibrateSms(job);
+        if (outcome === 'accepted') result.accepted++;
+        else if (outcome === 'rejected') result.rejected++;
+        else if (outcome === 'unknown') result.unknown++;
+        else result.skipped++;
+      }
+      return result;
+    }
+
+    let remainingBalance: number;
+    try {
+      const balance = await getVibrateSmsBalance(token);
+      remainingBalance = balance.smsAmount;
+      await registry.query(
+        \`UPDATE public.platform_communication_provider_accounts
+            SET provider_reported_balance_units = $2,
+                provider_balance_checked_at = now(),
+                provider_balance_error_code = CASE
+                  WHEN $2::bigint <> available_units + reserved_units THEN 'provider_balance_mismatch'
+                  ELSE NULL
+                END,
+                provider_balance_source = 'provider_api',
+                updated_at = now()
+          WHERE id = $1\`,
+        [accountId, remainingBalance],
+      );
+    } catch (error) {
+      const errorCode = error instanceof VibrateApiError ? error.code : 'provider_balance_query_failed';
+      await registry.query(
+        \`UPDATE public.platform_communication_provider_accounts
+            SET provider_balance_checked_at = now(),
+                provider_balance_error_code = $2,
+                provider_balance_source = 'provider_api',
+                updated_at = now()
+          WHERE id = $1\`,
+        [accountId, errorCode.slice(0, 128)],
+      );
+      console.warn('Vibrate balance preflight failed; this account batch remains queued without sending.', {
+        accountId, errorCode,
+      });
+      result.skipped += jobs.length;
+      return result;
+    }
+
+    // The provider's balance is authoritative for what can be sent now.
+    // A mismatch with our ledger is visible for reconciliation, but does not
+    // block a send if the provider still has enough units for that message.
+    for (const job of jobs) {
+      const units = Number(job.provider_inventory_reserved_units);
+      if (!Number.isSafeInteger(units) || units < 1 || remainingBalance < units) {
+        result.skipped++;
+        continue;
+      }
+      try {
+        const outcome = await dispatchOneVibrateSms(job);
+        if (outcome === 'accepted') {
+          result.accepted++;
+          remainingBalance -= units;
+        } else if (outcome === 'unknown') {
+          // Unknown may already have been accepted and billed. Reserve the
+          // remaining preflight balance conservatively until reconciliation.
+          result.unknown++;
+          remainingBalance -= units;
+        } else if (outcome === 'rejected') {
+          result.rejected++;
+        } else {
+          result.skipped++;
+        }
+      } catch (error) {
+        // A transport/database error after the provider request may be
+        // ambiguous; do not let another message spend the same balance snapshot.
+        result.skipped++;
+        remainingBalance -= units;
+        console.error('Vibrate account batch item failed; remaining balance was held conservatively.', {
+          communicationId: job.communication_id,
+          error: error instanceof Error ? error.message : 'unknown error',
+        });
+      }
+    }
+    return result;
+  } finally {
+    if (lockHeld) {
+      await registry.query(
+        'SELECT pg_advisory_unlock(hashtextextended($1::text, 0))',
+        [accountId],
+      ).catch(() => {});
+    }
+    await registry.end().catch(() => {});
+    await releaseClaimedProviderJobs(jobs);
+  }
+}
+
 async function dispatchReadyVibrateSms(): Promise<{ claimed: number; accepted: number; rejected: number; unknown: number; skipped: number }> {
   const jobs = await claimVibrateSmsDispatchJobs();
   const result = { claimed: jobs.length, accepted: 0, rejected: 0, unknown: 0, skipped: 0 };
-  await Promise.all(jobs.map(async (job) => {
+  const byAccount = new Map<string, ProviderReadyCommunication[]>();
+  for (const job of jobs) {
+    const group = byAccount.get(job.provider_account_id) ?? [];
+    group.push(job);
+    byAccount.set(job.provider_account_id, group);
+  }
+  await Promise.all([...byAccount.values()].map(async (accountJobs) => {
     try {
-      const outcome = await dispatchOneVibrateSms(job);
-      if (outcome === 'accepted') result.accepted++;
-      else if (outcome === 'rejected') result.rejected++;
-      else if (outcome === 'unknown') result.unknown++;
-      else result.skipped++;
+      const outcome = await processVibrateAccountBatch(accountJobs);
+      result.accepted += outcome.accepted;
+      result.rejected += outcome.rejected;
+      result.unknown += outcome.unknown;
+      result.skipped += outcome.skipped;
     } catch (error) {
-      console.error('Vibrate dispatch processing failed; the idempotent lease will be reclaimed after expiry.', {
-        communicationId: job.communication_id,
+      result.skipped += accountJobs.length;
+      console.error('Vibrate provider-account batch failed; leases will be released for a later attempt.', {
+        accountId: accountJobs[0]?.provider_account_id,
         error: error instanceof Error ? error.message : 'unknown error',
       });
-    } finally {
-      await releaseProviderDispatchLease(job.id).catch((error) => {
-        console.error('Could not release provider dispatch lease.', error instanceof Error ? error.message : 'unknown error');
-      });
+      await releaseClaimedProviderJobs(accountJobs);
     }
   }));
   if (jobs.length) {
     console.info('Vibrate SMS dispatch claimed ' + result.claimed + ', accepted ' + result.accepted +
       ', rejected ' + result.rejected + ', unknown ' + result.unknown + ', skipped ' + result.skipped + '.');
   }
+  return result;
+}
+
+type UnknownVibrateCommunication = ProviderReadyCommunication & {
+  provider_run_id: string | null;
+  provider_reconcile_attempt_count: number;
+};
+
+async function claimUnknownVibrateCommunications(limit = 10): Promise<UnknownVibrateCommunication[]> {
+  const { connectRegistryReadyWithRetry } = await import('./db');
+  const client = await connectRegistryReadyWithRetry();
+  try {
+    await client.query('BEGIN');
+    const claimed = await client.query(
+      \`WITH picked AS (
+         SELECT q.id, q.provider_reconcile_attempt_count
+           FROM public.platform_communication_dispatch_queue q
+          WHERE q.status = 'completed'
+            AND q.provider_status = 'unknown'
+            AND q.provider_account_id IS NOT NULL
+            AND q.provider_reconcile_after_at IS NOT NULL
+            AND q.provider_reconcile_after_at <= now()
+            AND q.provider_reconcile_attempt_count < 2
+            AND (q.locked_until IS NULL OR q.locked_until <= now())
+          ORDER BY q.provider_reconcile_after_at, q.created_at, q.id
+          LIMIT $1
+          FOR UPDATE OF q SKIP LOCKED
+       )
+       UPDATE public.platform_communication_dispatch_queue q
+          SET locked_until = now() + make_interval(secs => $2::int),
+              locked_by = $3,
+              provider_reconcile_attempt_count = p.provider_reconcile_attempt_count + 1,
+              provider_reconcile_after_at = CASE
+                WHEN p.provider_reconcile_attempt_count = 0 THEN now() + interval '10 minutes'
+                ELSE NULL
+              END,
+              provider_reconcile_manual_review_at = CASE
+                WHEN p.provider_reconcile_attempt_count + 1 >= 2 THEN now()
+                ELSE NULL
+              END,
+              updated_at = now()
+         FROM picked p,
+              public.platform_communication_provider_accounts a
+         LEFT JOIN public.platform_communication_providers provider
+           ON provider.provider_code = a.provider_code
+        WHERE q.id = p.id AND a.id = q.provider_account_id
+       RETURNING q.id, q.tenant_id, q.communication_id, q.provider_account_id,
+                 a.provider_code, a.enabled AS account_enabled,
+                 COALESCE(provider.enabled, false) AS provider_enabled,
+                 a.credential_reference, a.sender_identity,
+                 q.provider_inventory_reserved_units, q.provider_run_id,
+                 q.provider_reconcile_attempt_count\`,
+      [Math.max(1, Math.min(30, limit)), PROVIDER_DISPATCH_LEASE_SECONDS, PROVIDER_DISPATCH_WORKER_ID],
+    );
+    await client.query('COMMIT');
+    return claimed.rows as UnknownVibrateCommunication[];
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function markUnknownVibrateReconciliationError(
+  job: UnknownVibrateCommunication,
+  errorCode: string,
+): Promise<void> {
+  const { queryRegistryWithRetry } = await import('./db');
+  await queryRegistryWithRetry(
+    \`UPDATE public.platform_communication_dispatch_queue
+        SET provider_reconcile_last_error_code = $3,
+            provider_reconcile_manual_review_at = CASE WHEN provider_reconcile_attempt_count >= 2 THEN now() ELSE NULL END,
+            provider_reconcile_after_at = CASE WHEN provider_reconcile_attempt_count >= 2 THEN NULL
+              WHEN provider_reconcile_attempt_count = 1 THEN now() + interval '10 minutes'
+              ELSE now() + interval '2 minutes' END,
+            locked_until = NULL, locked_by = NULL, updated_at = now()
+      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4\`,
+    [job.id, job.tenant_id, errorCode.slice(0, 128), PROVIDER_DISPATCH_WORKER_ID],
+  );
+}
+
+async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommunication): Promise<boolean> {
+  const tokenReference = job.credential_reference?.trim() ?? '';
+  const validReference = /^[A-Z][A-Z0-9_]{1,127}$/.test(tokenReference);
+  const token = validReference ? process.env[tokenReference] : undefined;
+  if (!token?.trim() || !job.provider_enabled || !job.account_enabled || job.provider_code !== 'vibrate') {
+    await markUnknownVibrateReconciliationError(job, 'provider_credential_or_account_unavailable');
+    return false;
+  }
+
+  const { withTenant } = await import('./db');
+  const selected = await withTenant(job.tenant_id, async (db) => db.query(
+    \`SELECT status, channel, recipient_phone_encrypted, message_text
+       FROM public.communication_outbox WHERE id = $1\`,
+    [job.communication_id],
+  ));
+  const message = selected.rows[0] as {
+    status: string; channel: string; recipient_phone_encrypted: string; message_text: string;
+  } | undefined;
+  if (!message || message.status !== 'ready_for_provider' || message.channel !== 'sms') {
+    await markUnknownVibrateReconciliationError(job, 'unknown_outbox_message_unavailable');
+    return false;
+  }
+
+  let status: 'accepted' | 'sent' | 'delivered' | 'failed' | null = null;
+  let messageId: string | null = null;
+  let billedUnits: number | undefined;
+  let runId = job.provider_run_id;
+  try {
+    if (!runId) {
+      // If the 202 response was lost before its runId was persisted, replay the
+      // original request with the same message UUID as Idempotency-Key. Vibrate
+      // returns the original run rather than creating another send.
+      const recipient = decryptCommunicationPii(job.tenant_id, 'recipient_phone', message.recipient_phone_encrypted);
+      const messageText = decryptCommunicationPii(job.tenant_id, 'message_text', message.message_text);
+      if (!recipient?.trim() || !messageText?.trim() || !job.sender_identity?.trim()) {
+        throw new Error('unknown_message_payload_unavailable');
+      }
+      const replay = await sendVibrateSms({
+        token, sender: job.sender_identity, recipient, message: messageText,
+        idempotencyKey: job.communication_id,
+      });
+      runId = replay.runId;
+      billedUnits = replay.providerBilledUnits;
+      status = 'accepted';
+    } else {
+      const report = await getVibrateSmsRunStatus(token, runId);
+      const delivery = report.deliveryTimes?.[0];
+      const pending = report.nonDeliveredMessages?.[0];
+      messageId = delivery?.messageId ?? pending?.messageId ?? null;
+      const rawStatus = report.allDelivered ? 'delivered' : pending?.status ?? delivery?.status ?? '';
+      if (rawStatus === 'queued' || rawStatus === 'in_progress') status = 'accepted';
+      else if (rawStatus === 'sent') status = 'sent';
+      else if (rawStatus === 'delivered') status = 'delivered';
+      else if (rawStatus === 'failed') status = 'failed';
+      // A run with a message confirms provider acceptance/billing. Delivery
+      // failure does not imply a refund; the supplier's billing evidence is
+      // kept separate from delivery status.
+      if (status) billedUnits = Number(job.provider_inventory_reserved_units);
+    }
+    if (!status || !runId) {
+      await markUnknownVibrateReconciliationError(job, 'provider_run_status_still_unknown');
+      return false;
+    }
+    const { recordCommunicationProviderResponse } = await import('./communicationOutbox');
+    const saved = await recordCommunicationProviderResponse({
+      tenantId: job.tenant_id,
+      communicationId: job.communication_id,
+      providerName: 'vibrate',
+      providerMessageId: messageId,
+      providerRunId: runId,
+      providerStatus: status,
+      responseCode: 'reconciled',
+      responseAt: new Date(),
+      source: 'reconciliation',
+      eventId: 'vibrate-reconcile:' + job.communication_id + ':' + job.provider_reconcile_attempt_count + ':' + status,
+      ...(billedUnits === undefined ? {} : { providerBilledUnits: billedUnits }),
+      metadata: { provider_status: status },
+    });
+    if (!saved) throw new Error('communication_provider_reconciliation_not_persisted');
+    const { queryRegistryWithRetry } = await import('./db');
+    await queryRegistryWithRetry(
+      \`UPDATE public.platform_communication_dispatch_queue
+          SET provider_reconcile_after_at = NULL,
+              provider_reconcile_last_error_code = NULL,
+              provider_reconcile_manual_review_at = NULL,
+              locked_until = NULL, locked_by = NULL, updated_at = now()
+        WHERE id = $1 AND tenant_id = $2 AND locked_by = $3\`,
+      [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID],
+    );
+    return true;
+  } catch (error) {
+    const errorCode = error instanceof VibrateApiError ? error.code
+      : String((error as { code?: string })?.code ?? 'provider_reconciliation_failed');
+    await markUnknownVibrateReconciliationError(job, errorCode);
+    return false;
+  }
+}
+
+async function reconcileUnknownVibrateCommunications(): Promise<{ claimed: number; resolved: number; pending: number }> {
+  const jobs = await claimUnknownVibrateCommunications();
+  const result = { claimed: jobs.length, resolved: 0, pending: 0 };
+  await Promise.all(jobs.map(async (job) => {
+    try {
+      if (await reconcileOneUnknownVibrateCommunication(job)) result.resolved++;
+      else result.pending++;
+    } catch (error) {
+      result.pending++;
+      await markUnknownVibrateReconciliationError(
+        job, String((error as { code?: string })?.code ?? 'provider_reconciliation_failed'),
+      ).catch(() => {});
+    }
+  }));
   return result;
 }
 
@@ -2733,6 +3072,11 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
     );
   }
   const providerDispatch = await dispatchReadyVibrateSms();
+  const providerReconciliation = await reconcileUnknownVibrateCommunications();
+  if (providerReconciliation.claimed > 0) {
+    console.info('Vibrate unknown reconciliation claimed ' + providerReconciliation.claimed +
+      ', resolved ' + providerReconciliation.resolved + ', pending ' + providerReconciliation.pending + '.');
+  }
   if (providerDispatch.claimed > 0) {
     console.info('Provider dispatch result: ' + JSON.stringify(providerDispatch) + '.');
   }
