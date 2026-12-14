@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
 
 export type VibrateSmsWebhookStatus = 'sent' | 'delivered' | 'failed';
@@ -134,7 +134,7 @@ export function createVibrateWebhookRoutes(
         responseCode: errorCode,
         responseAt: occurredAt,
         source: 'webhook',
-        eventId: event.messageId + ':' + event.status,
+        eventId: 'vibrate:' + createHash('sha256').update(event.messageId + ':' + event.status).digest('hex'),
         metadata: {
           provider_status: event.status,
           ...(errorCode ? { provider_error_code: errorCode } : {}),
