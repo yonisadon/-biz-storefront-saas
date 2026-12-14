@@ -407,7 +407,7 @@ jobs:
             END IF;
           END $body$;
           SQL
-      - name: Verify targeted provider Unknown reconciliation schema
+      - name: Verify targeted provider status reconciliation schema
         env:
           PGPASSWORD: postgres
         run: |
@@ -435,14 +435,15 @@ jobs:
             IF NOT EXISTS (
               SELECT 1 FROM pg_indexes
                WHERE schemaname = 'public'
-                 AND indexname = 'idx_platform_communication_queue_unknown_reconciliation'
-                 AND indexdef LIKE '%provider_status = ''unknown''%'
+                 AND indexname = 'idx_platform_communication_queue_provider_reconciliation'
+                 AND indexdef LIKE '%unknown%'
+                 AND indexdef LIKE '%accepted%'
             ) THEN
-              RAISE EXCEPTION 'targeted Unknown reconciliation index is missing or not filtered';
+              RAISE EXCEPTION 'targeted provider status reconciliation index must include unknown and accepted runs';
             END IF;
           END $body$;
           SQL
-      - name: Re-run external provider and immutable ledger migrations to verify idempotence
+      - name: Re-run provider model and reconciliation migrations to verify idempotence
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/036_platform_communication_external_provider_model.sql && psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/037_platform_communication_inventory_ledger_immutable.sql && psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/038_disable_unsupported_provider_channel_routes.sql && psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/039_reconcile_accepted_provider_runs.sql
