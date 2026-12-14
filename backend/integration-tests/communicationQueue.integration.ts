@@ -343,6 +343,17 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       assert.equal(retentionReservation.reserved, true,
         'retention fixture must reserve provider inventory through the production reservation path');
       if (retentionReservation.reserved) {
+        assert.equal(retentionReservation.accountId, inventoryAccountId,
+          'retention settlement must use the business-routed provider account');
+        const afterRetentionReserve = await pool.query(
+          `SELECT available_units, reserved_units, consumed_units
+             FROM public.platform_communication_provider_accounts WHERE id = $1`,
+          [inventoryAccountId],
+        );
+        assert.equal(Number(afterRetentionReserve.rows[0].available_units), 76,
+          'a provider inventory reservation must reduce available units immediately');
+        assert.equal(Number(afterRetentionReserve.rows[0].reserved_units), 1,
+          'a provider inventory reservation must increase reserved units immediately');
         await pool.query(
           `UPDATE public.platform_communication_dispatch_queue
               SET provider_inventory_reserved_units = $3
@@ -359,6 +370,17 @@ test('central communication queue claims fairly, leases jobs and recovers expire
         });
         assert.equal(retentionConsumption.applied, true,
           'retention fixture must consume provider inventory through the production settlement path');
+        const afterRetentionConsume = await pool.query(
+          `SELECT available_units, reserved_units, consumed_units
+             FROM public.platform_communication_provider_accounts WHERE id = $1`,
+          [inventoryAccountId],
+        );
+        assert.equal(Number(afterRetentionConsume.rows[0].available_units), 76,
+          'consuming a reservation must not restore available inventory');
+        assert.equal(Number(afterRetentionConsume.rows[0].reserved_units), 0,
+          'consuming a reservation must clear reserved inventory');
+        assert.equal(Number(afterRetentionConsume.rows[0].consumed_units), 1,
+          'consuming a reservation must increment consumed inventory exactly once');
         await pool.query(
           `UPDATE public.platform_communication_dispatch_queue
               SET provider_inventory_reserved_units = 0
