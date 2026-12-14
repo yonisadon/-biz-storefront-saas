@@ -844,9 +844,13 @@ export async function syncCommunicationProviderStateToRegistryWithClient(
                 )
               )
             THEN $8 ELSE provider_status_source END,
-            provider_reconcile_after_at = CASE WHEN $5 IN ('delivered', 'failed', 'rejected') THEN NULL ELSE provider_reconcile_after_at END,
-            provider_reconcile_last_error_code = CASE WHEN $5 IN ('delivered', 'failed', 'rejected') THEN NULL ELSE provider_reconcile_last_error_code END,
-            provider_reconcile_manual_review_at = CASE WHEN $5 IN ('delivered', 'failed', 'rejected') THEN NULL ELSE provider_reconcile_manual_review_at END,
+            provider_reconcile_attempt_count = CASE WHEN $5 = 'sent' AND provider_status NOT IN ('delivered', 'failed', 'rejected') AND provider_status <> 'sent' THEN 0 ELSE provider_reconcile_attempt_count END,
+            provider_reconcile_after_at = CASE
+              WHEN $5 = 'sent' AND provider_status NOT IN ('delivered', 'failed', 'rejected') THEN now() + interval '30 minutes'
+              WHEN $5 IN ('delivered', 'failed', 'rejected') THEN NULL
+              ELSE provider_reconcile_after_at END,
+            provider_reconcile_last_error_code = CASE WHEN $5 IN ('sent', 'delivered', 'failed', 'rejected') THEN NULL ELSE provider_reconcile_last_error_code END,
+            provider_reconcile_manual_review_at = CASE WHEN $5 IN ('sent', 'delivered', 'failed', 'rejected') THEN NULL ELSE provider_reconcile_manual_review_at END,
             updated_at = now()
       WHERE tenant_id = $1 AND communication_id = $2
       RETURNING id`,
