@@ -1,5 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
+import { env } from '../config';
+import { queryRegistryWithRetry } from '../db';
+import { recordCommunicationProviderResponse } from '../communicationOutbox';
 
 export type VibrateSmsWebhookStatus = 'sent' | 'delivered' | 'failed';
 
@@ -144,3 +147,23 @@ export function createVibrateWebhookRoutes(
     });
   };
 }
+
+export const vibrateWebhookRoutes = createVibrateWebhookRoutes({
+  secret: env.VIBRATE_WEBHOOK_SECRET,
+  findCommunication: async (runId) => {
+    const result = await queryRegistryWithRetry(
+      `SELECT tenant_id, communication_id
+         FROM public.platform_communication_dispatch_queue
+        WHERE provider_name = 'vibrate' AND provider_run_id = $1 AND channel = 'sms'
+        ORDER BY created_at DESC
+        LIMIT 2`,
+      [runId],
+    );
+    if (result.rowCount !== 1) return null;
+    return {
+      tenantId: String(result.rows[0].tenant_id),
+      communicationId: String(result.rows[0].communication_id),
+    };
+  },
+  recordEvent: recordCommunicationProviderResponse,
+});
