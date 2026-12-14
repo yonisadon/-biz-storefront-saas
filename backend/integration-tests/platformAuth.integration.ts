@@ -1250,6 +1250,47 @@ test('platform account lifecycle and independent marketing consents', async () =
           throw error;
         }
 
+        // A confirmation for a same-day appointment whose exact start time has passed
+        // must not be written to Outbox, even though the local calendar date is still today.
+        const sameDayPastConfirmationKey = 'integration-same-day-past-confirmation-' + randomUUID();
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          await tenantDb.query(
+            `UPDATE public.appointments a
+                SET start_at = ((now() AT TIME ZONE b.timezone)::date + time '00:00:00') AT TIME ZONE b.timezone,
+                    end_at = ((now() AT TIME ZONE b.timezone)::date + time '00:30:00') AT TIME ZONE b.timezone
+               FROM public.businesses b
+              WHERE b.id = app.current_tenant_id() AND a.id = $1`,
+            [noPhoneAppointment.rows[0].id],
+          );
+          const sameDayPastConfirmation = await writeAuthorizedCommunicationBestEffort(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            {
+              channel: 'sms',
+              appointmentId: noPhoneAppointment.rows[0].id,
+              eventType: 'appointment_confirmation',
+              idempotencyKey: sameDayPastConfirmationKey,
+              language: 'he',
+              recipientPhone: '+972501234567',
+              messageText: 'אישור תור שכבר התחיל',
+              smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+            },
+          );
+          assert.equal(sameDayPastConfirmation, false,
+            'a confirmation must not be created after the exact appointment start time, even on the same local date');
+          const sameDayPastOutbox = await tenantDb.query(
+            'SELECT 1 FROM public.communication_outbox WHERE idempotency_key = $1',
+            [sameDayPastConfirmationKey],
+          );
+          assert.equal(sameDayPastOutbox.rowCount, 0);
+          await tenantDb.query('ROLLBACK');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+
         // Provider-ready messages with no provider response expire after 24 hours.
         // The Outbox remains authoritative and the central queue is cancelled in sync.
         const expiryEventKey = 'integration-provider-ready-expiry-' + randomUUID();
