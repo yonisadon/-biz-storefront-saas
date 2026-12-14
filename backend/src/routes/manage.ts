@@ -157,7 +157,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
 
   // Seller communication preferences: exactly one channel per event (SMS, WhatsApp, or off).
   // A channel is selectable only when the platform entitlement, plan quota, and subscription are active.
-  const getCommunicationChannelAccess = async (tenantId: string, channel: 'sms' | 'whatsapp') => {
+  const getCommunicationChannelAccess = async (tenantId: string, channel: 'sms') => {
     const now = new Date();
     const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const result = await pool.query(
@@ -197,10 +197,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   };
 
   app.get('/communication/settings', async (req) => {
-    const [smsAccess, whatsappAccess] = await Promise.all([
-      getCommunicationChannelAccess(req.tenantId, 'sms'),
-      getCommunicationChannelAccess(req.tenantId, 'whatsapp'),
-    ]);
+    const smsAccess = await getCommunicationChannelAccess(req.tenantId, 'sms');
     const tenantData = await withTenant(req.tenantId, async (db) => {
       const preferences = await db.query(
         `SELECT event_type, channel, enabled
@@ -220,7 +217,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
                FROM communication_monthly_summaries
               WHERE tenant_id = app.current_tenant_id()
                 AND period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date
-                AND channel IN ('sms', 'whatsapp')`,
+                AND channel = 'sms'`,
           )
         : { rows: [] };
       return {
@@ -233,12 +230,8 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       (tenantData.preferences as Array<{ event_type: string; channel: 'sms' | 'whatsapp'; enabled: boolean }>)
         .map((row) => [row.event_type, row]),
     );
-    const summaryMap = new Map(
-      (tenantData.summaries as Array<{ channel: 'sms' | 'whatsapp'; provider_accepted_count: number; provider_quota_units_reserved: number; provider_quota_units_consumed: number }>)
-        .map((row) => [row.channel, row]),
-    );
-    const channelUsage = (channel: 'sms' | 'whatsapp', access: Awaited<ReturnType<typeof getCommunicationChannelAccess>>) => {
-      const summary = summaryMap.get(channel);
+    const summary = (tenantData.summaries as Array<{ channel: 'sms'; provider_accepted_count: number; provider_quota_units_reserved: number; provider_quota_units_consumed: number }>)[0];
+    const channelUsage = (access: Awaited<ReturnType<typeof getCommunicationChannelAccess>>) => {
       const reserved = Number(summary?.provider_quota_units_reserved ?? 0);
       const consumed = Number(summary?.provider_quota_units_consumed ?? 0);
       return {
@@ -256,13 +249,10 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     const eventTypes = ['appointment_confirmation', 'appointment_updated', 'appointment_cancelled', 'waitlist_rejected'] as const;
     const preferences = Object.fromEntries(eventTypes.map((eventType) => {
       const row = preferenceMap.get(eventType);
-      return [eventType, row?.enabled === true ? row.channel : null];
+      return [eventType, row?.enabled === true && row.channel === 'sms' ? 'sms' : null];
     }));
     return {
-      channels: {
-        sms: channelUsage('sms', smsAccess),
-        whatsapp: channelUsage('whatsapp', whatsappAccess),
-      },
+      channels: { sms: channelUsage(smsAccess) },
       preferences,
       usage_available: tenantData.usageAvailable,
       provider_delivery_available: false,
@@ -272,7 +262,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/communication/settings', async (req) => {
     const input = z.object({
       event_type: z.enum(['appointment_confirmation', 'appointment_updated', 'appointment_cancelled', 'waitlist_rejected']),
-      channel: z.enum(['sms', 'whatsapp']).nullable(),
+      channel: z.literal('sms').nullable(),
     }).strict().parse(req.body);
     if (input.channel) {
       const access = await getCommunicationChannelAccess(req.tenantId, input.channel);
