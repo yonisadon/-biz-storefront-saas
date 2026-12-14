@@ -1415,9 +1415,14 @@ test('platform account lifecycle and independent marketing consents', async () =
           throw error;
         }
 
+        const appointmentTimeQueueBefore = await pool.query(
+          `SELECT id FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1 AND communication_id = $2 AND status = 'completed'`,
+          [provisionedTenantId, appointmentTimeOutboxBefore.rows[0].id],
+        );
         const appointmentTimeExpired = await expireStaleProviderReadyMessages(
           1,
-          [appointmentTimeOutboxBefore.rows[0].id],
+          [appointmentTimeQueueBefore.rows[0].id],
           'appointment_date_passed_before_provider_dispatch',
         );
         assert.equal(appointmentTimeExpired, 1);
