@@ -1390,7 +1390,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           throw error;
         }
         assert.equal(await relayTenantCommunicationOutbox(provisionedTenantId), 1);
-        const appointmentTimeReady = await runCommunicationWorker();
+        const appointmentTimeReady = await runCommunicationWorker({ skipProviderDispatch: true });
         assert.equal(appointmentTimeReady.readyForProvider, 1);
         const appointmentTimeOutboxBefore = await tenantDb.query(
           'SELECT id, status, provider_quota_units_reserved FROM public.communication_outbox WHERE idempotency_key = $1',
