@@ -168,6 +168,20 @@ test('duplicate event idempotency key does not create a second Outbox intent', a
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
 
+test('business updates and cancellations require the exact appointment start to remain in the future', async () => {
+  process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
+  for (const eventType of ['appointment_updated', 'appointment_updated_by_business', 'appointment_cancelled'] as const) {
+    const { db, calls } = fakeDb();
+    const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput({
+      eventType,
+      idempotencyKey: `appointment:appointment-a:${eventType}:strict-time-check`,
+    }));
+    assert.equal(saved, true);
+    assert.match(calls[0].sql, /ELSE a\.start_at > now\(\)/);
+    assert.doesNotMatch(calls[0].sql, /AT TIME ZONE b\.timezone\)::date >=/);
+  }
+});
+
 test('past appointment dates do not create Outbox messages', async () => {
   const { db, calls } = fakeDb({ appointmentDateCurrentOrFuture: false });
   const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput());
