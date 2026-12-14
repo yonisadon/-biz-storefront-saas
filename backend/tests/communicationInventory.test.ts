@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculateProviderInventoryDeltas, calculateProviderInventoryUnits, type InventoryMovementInput } from '../src/communicationInventory';
+import { calculateProviderInventoryDeltas, calculateProviderInventoryUnits, reserveProviderInventoryWithClient, type InventoryMovementInput } from '../src/communicationInventory';
 
 function movement(overrides: Partial<InventoryMovementInput> = {}): InventoryMovementInput {
   return {
@@ -85,4 +85,17 @@ test('provider unit policies reject incompatible channels and invalid message le
     () => calculateProviderInventoryUnits('vibrate_256_chars', 'sms', 1, 0),
     /provider_inventory_message_length_invalid/,
   );
+});
+
+
+test('WhatsApp inventory reservation is blocked until a provider adapter is implemented', async () => {
+  const result = await reserveProviderInventoryWithClient({} as never, {
+    channel: 'whatsapp',
+    tenantId: 'tenant-1',
+    communicationId: 'message-1',
+    idempotencyKey: 'message-1:reserve',
+    btimeQuotaUnits: 1,
+    messageLength: 30,
+  });
+  assert.deepEqual(result, { reserved: false, reason: 'provider_channel_not_supported' });
 });
