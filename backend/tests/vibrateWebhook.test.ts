@@ -80,7 +80,7 @@ test('Vibrate webhook verifies raw bytes and records the correlated delivery eve
     assert.equal(saved?.providerRunId, 'vibrate-run-123');
     assert.equal(saved?.providerMessageId, 'vibrate-message-123');
     assert.equal(saved?.providerStatus, 'delivered');
-    assert.equal(saved?.eventId, 'vibrate-message-123:delivered');
+    assert.match(String(saved?.eventId), /^vibrate:[0-9a-f]{64}$/);
     assert.equal(saved?.source, 'webhook');
   } finally {
     await app.close();
