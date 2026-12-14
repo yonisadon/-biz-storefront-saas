@@ -69,6 +69,14 @@
 - Registry: 034_platform_communication_provider_refunds.sql מוסיפה אירוע זיכוי לסיכום החודשי המרכזי.
 - Registry: 035_platform_communication_unknown_reconciliation.sql מוסיפה תזמון ממוקד, מונה ניסיונות וסימון לבירור ידני של הודעות Unknown; האינדקס מוגבל רק לרשומות Unknown פתוחות.
 - Tenant: tenant-054-provider-refund-accounting.sql מוסיפה שדות זיכוי נפרדים ל־Outbox, ליומן אירועי הספק, למכסות ולסיכום החודשי.
+- Tenant: tenant-056-provider-event-monthly-periods.sql מייחסת את `provider_accepted_count` לחודש UTC של `accepted_at` ואת `delivered_count` לחודש UTC של `delivered_at`. ספירת יצירה וסטטוסים פנימיים נשארת בחודש יצירת ההודעה. שריון, צריכה ושחרור של מכסת BTime נשארים בחודש שנשמר ב־`provider_quota_period_start`, גם כאשר ההודעה נוצרה או התקבלה אצל הספק בחודש אחר.
+
+### כללי שיוך חודש בדוחות
+
+- `created_count` וסטטוסי מחזור החיים הפנימיים משויכים לחודש יצירת ההודעה (`created_at`).
+- `provider_accepted_count` משויך לחודש שבו הספק קיבל את ההודעה (`accepted_at`); `delivered_count` משויך לחודש המסירה (`delivered_at`).
+- `provider_quota_units_reserved`, `provider_quota_units_consumed` ושחרור המכסה משויכים לחודש שבו ה־Worker שריין את מכסת BTime (`provider_quota_period_start`). כך שריון בפברואר לא יירשם בטעות בינואר רק מפני שההודעה נוצרה בינואר.
+- מלאי הספק (`provider_units_*`) הוא ספר מלאי נפרד, ומשויך לחודש המקורי של ההודעה לצורך התאמה ליומן תנועות המלאי המרכזי; אין לערבב אותו עם מכסת BTime החודשית של העסק.
 
 יש להשלים CI ובדיקות על ה־head הסופי לפני מיזוג. קוד החיבור קיים אך הספק נשאר מושבת ולא הוגדרו פרטי התחברות; אין שליחה אמיתית. אין מיגרציה ב־Production ואין מיזוג ל־main עד שכל הבדיקות יעברו.
 
