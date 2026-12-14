@@ -558,7 +558,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':delivered',
-      periodStart: result.responsePeriodStart,
+      periodStart: result.deliveredPeriodStart,
       channel: result.channel,
       eventType: 'delivered',
     });
