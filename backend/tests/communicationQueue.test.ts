@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, mapCentralQueueStatusToTenantOutbox, mapTenantOutboxStatusToCentralQueue, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, mapCentralQueueStatusToTenantOutbox, mapTenantOutboxStatusToCentralQueue, shouldSuppressUnknownProviderReplay, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
 
 function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number; provider_quota_units_reserved?: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -87,6 +87,14 @@ test('tenant Outbox terminal and expired states map to the correct central queue
   assert.equal(mapTenantOutboxStatusToCentralQueue('expired', 'appointment_date_passed_before_dispatch'), 'failed');
   assert.equal(mapTenantOutboxStatusToCentralQueue('expired', 'provider_ready_expired'), 'cancelled');
   assert.equal(mapTenantOutboxStatusToCentralQueue('waiting_for_capacity', null), null);
+});
+
+test('unknown provider requests are not replayed after appointment expiry when runId is missing', () => {
+  assert.equal(shouldSuppressUnknownProviderReplay(null, false), true);
+  assert.equal(shouldSuppressUnknownProviderReplay(null, null), true);
+  assert.equal(shouldSuppressUnknownProviderReplay(null, true), false);
+  assert.equal(shouldSuppressUnknownProviderReplay('vibrate-run-1', false), false,
+    'a known runId is queried read-only even after the appointment time passes');
 });
 
 test('central terminal states preserve Outbox expiry semantics during reconciliation', () => {
