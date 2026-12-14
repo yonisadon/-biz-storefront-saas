@@ -1201,7 +1201,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   // Tenant Outbox is authoritative. Mirror its internal lifecycle and provider snapshot separately.
   const terminalOutbox = await withTenant(tenantId, async (db) => db.query(
-    `SELECT id, status, last_error_code, provider_name, provider_message_id,
+    `SELECT id, status, last_error_code, provider_name, provider_message_id, provider_run_id,
             provider_status, provider_response_code, provider_response_at, provider_status_source
        FROM public.communication_outbox
       WHERE status IN ('ready_for_provider', 'failed', 'blocked', 'cancelled')
@@ -1213,7 +1213,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
 
   const rows = terminalOutbox.rows as Array<{
     id: string; status: string; last_error_code: string | null;
-    provider_name: string | null; provider_message_id: string | null;
+    provider_name: string | null; provider_message_id: string | null; provider_run_id: string | null;
     provider_status: 'submitted' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'unknown' | null;
     provider_response_code: string | null; provider_response_at: Date | null;
     provider_status_source: 'api_response' | 'webhook' | 'reconciliation' | null;
@@ -1222,7 +1222,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
     status === 'ready_for_provider' ? 'completed' : status as 'failed' | 'blocked' | 'cancelled';
 
   const queueRows = await queryRegistryWithRetry(
-    `SELECT communication_id, status, provider_name, provider_message_id, provider_status,
+    `SELECT communication_id, status, provider_name, provider_message_id, provider_run_id, provider_status,
             provider_response_code, provider_response_at, provider_status_source
        FROM public.platform_communication_dispatch_queue
       WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])`,
@@ -1230,7 +1230,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
   );
   const queueById = new Map((queueRows.rows as Array<{
     communication_id: string; status: string; provider_name: string | null;
-    provider_message_id: string | null; provider_status: string | null;
+    provider_message_id: string | null; provider_run_id: string | null; provider_status: string | null;
     provider_response_code: string | null; provider_response_at: Date | null;
     provider_status_source: string | null;
   }>).map((row) => [row.communication_id, row]));
@@ -1243,6 +1243,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
     return row.current.status !== row.desiredStatus
       || row.current.provider_name !== row.provider_name
       || row.current.provider_message_id !== row.provider_message_id
+      || row.current.provider_run_id !== row.provider_run_id
       || row.current.provider_status !== row.provider_status
       || row.current.provider_response_code !== row.provider_response_code
       || currentAt !== desiredAt
@@ -1261,6 +1262,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
             locked_until = NULL, locked_by = NULL,
             provider_name = COALESCE(s.provider_name, q.provider_name),
             provider_message_id = COALESCE(s.provider_message_id, q.provider_message_id),
+            provider_run_id = COALESCE(s.provider_run_id, q.provider_run_id),
             provider_status = CASE WHEN s.provider_status IS NOT NULL AND (
               q.provider_status IS NULL OR (
                 q.provider_status NOT IN ('delivered', 'failed', 'rejected')
@@ -1378,10 +1380,10 @@ async function reconcileRegistryQueueFromTenantOutbox(
             updated_at = now()
        FROM unnest(
          $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[],
-         $7::text[], $8::text[], $9::timestamptz[], $10::text[]
+         $7::text[], $8::text[], $9::timestamptz[], $10::text[], $11::text[]
        ) AS s(communication_id, desired_status, last_error_code, provider_name,
               provider_message_id, provider_status, provider_response_code,
-              provider_response_at, provider_status_source)
+              provider_response_at, provider_status_source, provider_run_id)
       WHERE q.tenant_id = $1
         AND q.communication_id = s.communication_id
         AND q.status IN ('pending', 'processing', 'completed', 'failed', 'blocked', 'cancelled')
@@ -1391,7 +1393,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
       mismatches.map((r) => r.last_error_code), mismatches.map((r) => r.provider_name),
       mismatches.map((r) => r.provider_message_id), mismatches.map((r) => r.provider_status),
       mismatches.map((r) => r.provider_response_code), mismatches.map((r) => r.provider_response_at),
-      mismatches.map((r) => r.provider_status_source),
+      mismatches.map((r) => r.provider_status_source), mismatches.map((r) => r.provider_run_id),
     ],
   );
   return updated.rowCount ?? 0;
