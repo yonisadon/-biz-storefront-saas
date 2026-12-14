@@ -147,27 +147,40 @@ REVOKE ALL ON FUNCTION app.shift_communication_provider_event_monthly_counts() F
 UPDATE public.communication_monthly_summaries
    SET provider_accepted_count = 0, delivered_count = 0, updated_at = now();
 
-WITH provider_periods AS (
+WITH accepted_periods AS (
   SELECT tenant_id, channel,
          date_trunc('month', COALESCE(accepted_at, provider_response_at, created_at) AT TIME ZONE 'UTC')::date AS period_start,
-         count(*) FILTER (WHERE accepted_at IS NOT NULL OR status = 'provider_accepted'
-           OR COALESCE(provider_status IN ('accepted', 'sent', 'delivered'), false))::int AS accepted_count,
-         count(*) FILTER (WHERE delivered_at IS NOT NULL OR status = 'delivered'
-           OR COALESCE(provider_status = 'delivered', false))::int AS delivered_count
+         count(*)::int AS accepted_count
     FROM public.communication_outbox
-   WHERE accepted_at IS NOT NULL OR delivered_at IS NOT NULL
-      OR status IN ('provider_accepted', 'delivered')
+   WHERE accepted_at IS NOT NULL OR status = 'provider_accepted'
       OR provider_status IN ('accepted', 'sent', 'delivered')
    GROUP BY tenant_id, channel,
             date_trunc('month', COALESCE(accepted_at, provider_response_at, created_at) AT TIME ZONE 'UTC')::date
+), delivered_periods AS (
+  SELECT tenant_id, channel,
+         date_trunc('month', COALESCE(delivered_at, provider_response_at, created_at) AT TIME ZONE 'UTC')::date AS period_start,
+         count(*)::int AS delivered_count
+    FROM public.communication_outbox
+   WHERE delivered_at IS NOT NULL OR status = 'delivered' OR provider_status = 'delivered'
+   GROUP BY tenant_id, channel,
+            date_trunc('month', COALESCE(delivered_at, provider_response_at, created_at) AT TIME ZONE 'UTC')::date
+), provider_periods AS (
+  SELECT COALESCE(a.tenant_id, d.tenant_id) AS tenant_id,
+         COALESCE(a.channel, d.channel) AS channel,
+         COALESCE(a.period_start, d.period_start) AS period_start,
+         COALESCE(a.accepted_count, 0) AS accepted_count,
+         COALESCE(d.delivered_count, 0) AS delivered_count
+    FROM accepted_periods a
+    FULL OUTER JOIN delivered_periods d
+      ON d.tenant_id = a.tenant_id AND d.channel = a.channel AND d.period_start = a.period_start
 )
 INSERT INTO public.communication_monthly_summaries
   (tenant_id, period_start, channel, provider_accepted_count, delivered_count, updated_at)
 SELECT tenant_id, period_start, channel, accepted_count, delivered_count, now()
   FROM provider_periods
 ON CONFLICT (tenant_id, period_start, channel) DO UPDATE
-  SET provider_accepted_count = EXCLUDED.provider_accepted_count,
-      delivered_count = EXCLUDED.delivered_count,
+  SET provider_accepted_count = communication_monthly_summaries.provider_accepted_count + EXCLUDED.provider_accepted_count,
+      delivered_count = communication_monthly_summaries.delivered_count + EXCLUDED.delivered_count,
       updated_at = now();
 
 COMMENT ON FUNCTION app.shift_communication_provider_event_monthly_counts() IS
