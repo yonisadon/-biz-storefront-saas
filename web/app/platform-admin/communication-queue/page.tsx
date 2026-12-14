@@ -28,6 +28,10 @@ type QueueRow = {
   provider_account_id: string | null;
   provider_account_label: string | null;
   provider_inventory_reserved_units: number;
+  provider_reconcile_attempt_count: number;
+  provider_reconcile_after_at: string | null;
+  provider_reconcile_last_error_code: string | null;
+  provider_reconcile_manual_review_at: string | null;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -150,6 +154,27 @@ export default function CommunicationQueuePage() {
     }
   }
 
+  async function reconcile(row: QueueRow) {
+    if (!window.confirm('לבקש בירור נוסף מול Vibrate? הפעולה לא תיצור שליחה חדשה אלא תברר את התוצאה הקיימת.')) return;
+    setActionLoading(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/admin/communication-queue/' + row.tenant_id + '/' + row.communication_id + '/reconcile', {
+        method: 'POST', credentials: 'same-origin',
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message ?? data?.error ?? 'בקשת הבירור נכשלה.');
+      setNotice(data?.message ?? 'בקשת בירור נרשמה.');
+      await runSearch(undefined, page);
+      await openDetail(row);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'בקשת הבירור נכשלה.');
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
   async function retry(row: QueueRow) {
     if (!window.confirm('להחזיר את ההודעה לתור? היא תעבור מחדש את כל בדיקות ההרשאות והמלאי.')) return;
     setActionLoading(true);
@@ -208,7 +233,7 @@ export default function CommunicationQueuePage() {
             <label className="text-xs font-semibold text-slate-600">
               סטטוס התור הפנימי
               <select value={status} onChange={(event) => setStatus(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal">
-                <option value="">כל הסטטוסים</option><option value="pending">ממתינה</option><option value="processing">בעיבוד</option><option value="completed">הכנה הושלמה</option><option value="failed">נכשלה</option><option value="cancelled">בוטלה</option>
+                <option value="">כל הסטטוסים</option><option value="pending">ממתינה</option><option value="processing">בעיבוד</option><option value="waiting_for_capacity">ממתינה למלאי</option><option value="completed">הכנה הושלמה</option><option value="blocked">נחסמה</option><option value="failed">נכשלה</option><option value="cancelled">בוטלה</option>
               </select>
             </label>
             <label className="text-xs font-semibold text-slate-600">
@@ -254,7 +279,7 @@ export default function CommunicationQueuePage() {
                         <td className="p-3">{row.channel.toUpperCase()}<span className="block text-slate-500">{row.event_type}</span></td>
                         <td className="p-3">{statusLabel(row.status, queueStatusLabels)}<span className="block text-slate-500">{row.last_error_code ?? '—'}</span></td>
                         <td className="p-3">{statusLabel(row.provider_status, providerStatusLabels)}<span className="block text-slate-500">{row.provider_account_label ?? row.provider_name ?? '—'}</span></td>
-                        <td className="p-3 tabular-nums">{row.attempt_count} / קיבולת {row.capacity_attempt_count}</td>
+                        <td className="p-3 tabular-nums">{row.attempt_count} / קיבולת {row.capacity_attempt_count}<span className="block text-slate-500">בירור ספק: {row.provider_reconcile_attempt_count ?? 0}/2</span></td>
                         <td className="p-3 tabular-nums">{Number(row.provider_inventory_reserved_units ?? 0).toLocaleString('he-IL')}</td>
                         <td className="p-3">{row.provider_response_code ?? row.last_error_code ?? '—'}</td>
                         <td className="p-3">{dateLabel(row.created_at)}</td>
@@ -278,6 +303,10 @@ export default function CommunicationQueuePage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><h2 className="text-lg font-bold">פרטי הודעה</h2><p className="mt-1 text-xs text-slate-500">{selected.business_name} · {selected.communication_id}</p></div>
               <div className="flex flex-wrap gap-2">
+                {selected.provider_status === 'unknown' &&
+                  (Boolean(selected.provider_run_id) || Boolean(selected.provider_response_at && Date.now() - new Date(selected.provider_response_at).getTime() < 20 * 60 * 60 * 1000)) && (
+                  <button type="button" disabled={actionLoading} onClick={() => void reconcile(selected)} className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">בירור נוסף מול הספק</button>
+                )}
                 {selected.status === 'failed' && !selected.provider_status && Number(selected.provider_inventory_reserved_units) === 0 && (
                   <button type="button" disabled={actionLoading} onClick={() => void retry(selected)} className="rounded-lg bg-blue-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">ניסיון חוזר בטוח</button>
                 )}

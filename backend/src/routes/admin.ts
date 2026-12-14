@@ -1047,6 +1047,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 q.provider_status, q.provider_response_code, q.provider_response_at,
                 q.provider_status_source, q.provider_account_id, a.account_label AS provider_account_label,
                 q.provider_inventory_reserved_units, q.provider_inventory_reservation_key,
+                q.provider_reconcile_attempt_count, q.provider_reconcile_after_at,
+                q.provider_reconcile_last_error_code, q.provider_reconcile_manual_review_at,
                 q.created_at, q.updated_at, q.completed_at
            FROM public.platform_communication_dispatch_queue q
            JOIN public.businesses b ON b.id = q.tenant_id
@@ -1205,6 +1207,73 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           error instanceof Error ? error.message : 'unknown error',
         )));
       return { retried: true, message: 'ההודעה הוחזרה לתור ותעבור שוב את כל בדיקות הזכאות והמלאי.' };
+    } catch (error) {
+      await registry.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+
+  app.post('/communication-queue/:tenantId/:communicationId/reconcile', async (req) => {
+    const { tenantId, communicationId } = z.object({
+      tenantId: z.string().uuid(), communicationId: z.string().uuid(),
+    }).parse(req.params);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      const selected = await registry.query(
+        \`SELECT provider_status, provider_run_id, provider_response_at,
+                provider_reconcile_attempt_count
+           FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1 AND communication_id = $2
+          FOR UPDATE\`,
+        [tenantId, communicationId],
+      );
+      if (!selected.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
+      const current = selected.rows[0] as {
+        provider_status: string | null; provider_run_id: string | null;
+        provider_response_at: Date | null; provider_reconcile_attempt_count: number;
+      };
+      if (current.provider_status !== 'unknown') {
+        throw new HttpError(409, 'communication_provider_reconciliation_not_needed');
+      }
+      const unknownAt = current.provider_response_at ? new Date(current.provider_response_at).getTime() : 0;
+      if (!current.provider_run_id && (!unknownAt || Date.now() - unknownAt >= 20 * 60 * 60 * 1000)) {
+        throw new HttpError(409, 'communication_provider_idempotency_window_expired',
+          'אין מזהה Run, וחלון הבטיחות של מפתח Idempotency הסתיים. לא נבצע ניסיון שליחה נוסף שעלול ליצור כפילות.');
+      }
+      await registry.query(
+        \`UPDATE public.platform_communication_dispatch_queue
+            SET provider_reconcile_attempt_count = 0,
+                provider_reconcile_after_at = now(),
+                provider_reconcile_last_error_code = NULL,
+                provider_reconcile_manual_review_at = NULL,
+                locked_until = NULL, locked_by = NULL, updated_at = now()
+          WHERE tenant_id = $1 AND communication_id = $2\`,
+        [tenantId, communicationId],
+      );
+      const actor = await resolveSuperAdminActor(req);
+      await registry.query(
+        \`INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_queue_manual_reconcile', $2::jsonb)\`,
+        [actor.email, JSON.stringify({
+          tenant_id: tenantId, communication_id: communicationId,
+          previous_reconcile_attempt_count: current.provider_reconcile_attempt_count,
+          has_run_id: Boolean(current.provider_run_id),
+        })],
+      );
+      await registry.query('COMMIT');
+      void import('../communicationQueue').then(({ runCommunicationWorker }) =>
+        runCommunicationWorker().catch((error) => console.warn(
+          'Manual provider reconciliation worker nudge failed; scheduled worker will recover.',
+          error instanceof Error ? error.message : 'unknown error',
+        )));
+      return { queued: true, message: 'בקשת בירור נוספת נרשמה. לא תיווצר שליחה חדשה; המערכת תברר את התוצאה הקיימת מול הספק.' };
     } catch (error) {
       await registry.query('ROLLBACK').catch(() => {});
       throw error;
