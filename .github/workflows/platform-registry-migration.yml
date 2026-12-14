@@ -40,7 +40,7 @@ on:
       - 'backend/migrations/033_platform_communication_provider_run_id.sql'
       - 'backend/migrations/034_platform_communication_provider_refunds.sql'
       - 'backend/migrations/035_platform_communication_unknown_reconciliation.sql'
-            backend/migrations/037_platform_communication_inventory_ledger_immutable.sql'
+      - 'backend/migrations/036_platform_communication_external_provider_model.sql'
       - 'backend/migrations/037_platform_communication_inventory_ledger_immutable.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
@@ -393,10 +393,10 @@ jobs:
             END IF;
           END $body$;
           SQL
-      - name: Re-run external provider model migration to verify idempotence
+      - name: Re-run external provider and immutable ledger migrations to verify idempotence
         env:
           PGPASSWORD: postgres
-            backend/migrations/037_platform_communication_inventory_ledger_immutable.sql
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/036_platform_communication_external_provider_model.sql && psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/037_platform_communication_inventory_ledger_immutable.sql
       - name: Re-run provider inventory migration to verify idempotence
         env:
           PGPASSWORD: postgres
@@ -411,7 +411,8 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/033_platform_communication_provider_run_id.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/034_platform_communication_provider_refunds.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/035_platform_communication_unknown_reconciliation.sql
-            backend/migrations/037_platform_communication_inventory_ledger_immutable.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/036_platform_communication_external_provider_model.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/037_platform_communication_inventory_ledger_immutable.sql
       - name: Verify central capacity wait lifecycle and provider sent settlement
         env:
           PGPASSWORD: postgres
