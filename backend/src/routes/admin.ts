@@ -549,7 +549,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
     try {
-      const [providers, accounts, events, tenant_routes, businesses] = await Promise.all([
+      const [providers, accounts, events, tenant_routes, businesses, manual_review, due_reconciliation] = await Promise.all([
         registry.query(
           `SELECT provider_code, display_name, adapter_key,
                   CASE WHEN provider_code = 'vibrate' THEN ARRAY['sms']::text[] ELSE supported_channels END AS supported_channels,
@@ -611,8 +611,32 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         registry.query(
           `SELECT id, name FROM public.businesses WHERE status = 'active' ORDER BY name`,
         ),
+        registry.query(
+          `SELECT count(*)::int AS manual_review_count
+             FROM public.platform_communication_dispatch_queue
+            WHERE status = 'completed'
+              AND provider_reconcile_manual_review_at IS NOT NULL`,
+        ),
+        registry.query(
+          `SELECT
+              count(*) FILTER (WHERE provider_status = 'unknown')::int AS unknown_due_count,
+              count(*) FILTER (WHERE provider_status IN ('accepted', 'sent'))::int AS provider_status_due_count
+             FROM public.platform_communication_dispatch_queue
+            WHERE status = 'completed'
+              AND provider_status IN ('unknown', 'accepted', 'sent')
+              AND provider_reconcile_after_at IS NOT NULL
+              AND provider_reconcile_after_at <= now()`,
+        ),
       ]);
-      return { providers: providers.rows, accounts: accounts.rows, recent_events: events.rows, tenant_routes: tenant_routes.rows, businesses: businesses.rows };
+      return {
+        providers: providers.rows, accounts: accounts.rows, recent_events: events.rows,
+        tenant_routes: tenant_routes.rows, businesses: businesses.rows,
+        monitoring: {
+          manual_review_count: Number(manual_review.rows[0]?.manual_review_count ?? 0),
+          unknown_due_count: Number(due_reconciliation.rows[0]?.unknown_due_count ?? 0),
+          provider_status_due_count: Number(due_reconciliation.rows[0]?.provider_status_due_count ?? 0),
+        },
+      };
     } finally {
       await registry.end().catch(() => {});
     }
