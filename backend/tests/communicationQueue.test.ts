@@ -85,6 +85,7 @@ test('tenant Outbox terminal and expired states map to the correct central queue
   assert.equal(mapTenantOutboxStatusToCentralQueue('cancelled', null), 'cancelled');
   assert.equal(mapTenantOutboxStatusToCentralQueue('expired', 'waiting_for_capacity_expired'), 'failed');
   assert.equal(mapTenantOutboxStatusToCentralQueue('expired', 'appointment_date_passed_before_dispatch'), 'failed');
+  assert.equal(mapTenantOutboxStatusToCentralQueue('expired', 'appointment_reference_missing_before_dispatch'), 'failed');
   assert.equal(mapTenantOutboxStatusToCentralQueue('expired', 'provider_ready_expired'), 'cancelled');
   assert.equal(mapTenantOutboxStatusToCentralQueue('expired', 'appointment_date_passed_before_provider_dispatch'), 'cancelled');
   assert.equal(mapTenantOutboxStatusToCentralQueue('expired', 'appointment_reference_missing_before_provider_dispatch'), 'cancelled');
@@ -104,6 +105,7 @@ test('central terminal states preserve Outbox expiry semantics during reconcilia
   assert.equal(mapCentralQueueStatusToTenantOutbox('completed', null), 'ready_for_provider');
   assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'waiting_for_capacity_expired'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'appointment_date_passed_before_dispatch'), 'expired');
+  assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'appointment_reference_missing_before_dispatch'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('cancelled', 'provider_ready_expired'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('cancelled', 'appointment_date_passed_before_provider_dispatch'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('cancelled', 'appointment_reference_missing_before_provider_dispatch'), 'expired');
