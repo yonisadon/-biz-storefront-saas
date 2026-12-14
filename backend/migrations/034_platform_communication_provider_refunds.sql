@@ -14,7 +14,7 @@ ALTER TABLE public.platform_communication_summary_events
     'created', 'simulated', 'provider_accepted', 'delivered',
     'failed', 'provider_failed', 'provider_unknown', 'provider_unknown_resolved',
     'blocked', 'cancelled', 'retry', 'quota_reserved', 'quota_released',
-    'provider_reserved', 'provider_released', 'provider_billed', 'provider_refunded',
+    'provider_reserved', 'provider_released', 'provider_consumed', 'provider_billed', 'provider_refunded',
     'queue_pending', 'queue_processing', 'queue_completed', 'queue_failed',
     'queue_blocked', 'queue_cancelled', 'queue_cancelled_pending',
     'queue_requeued', 'queue_retry_pending',
