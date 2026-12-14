@@ -1965,7 +1965,7 @@ async function blockPendingCommunicationMessage(
       [row.channel, row.quota_period_start, providerQuotaUnits, providerUnits],
     );
   }
-  return { providerQuotaUnits, providerUnits, quotaPeriodStart: new Date(row.provider_quota_period_start).toISOString().slice(0, 10) };
+  return { providerQuotaUnits, providerUnits };
 }
 
 async function markTenantCommunicationFailedBestEffort(
