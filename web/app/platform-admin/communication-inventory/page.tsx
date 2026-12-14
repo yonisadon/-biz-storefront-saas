@@ -424,10 +424,10 @@ export default function CommunicationInventoryPage() {
             <p className="text-sm font-semibold text-blue-700">ניהול פלטפורמה</p>
             <h1 className="mt-1 text-2xl font-bold">ניהול מלאי תקשורת</h1>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
-              ניהול מרכזי של מלאי SMS ו־WhatsApp, חשבונות ספק, נתיבי שליחה ורישום רכישות והתאמות. המלאי אינו שייך לעסק ואינו נמחק כאשר עסק נמחק.
+              ניהול חשבונות ספק חיצוני, יתרות של הספק, שיוך חשבונות לעסקים ותנועות מלאי. מכסות BTime של העסקים מנוהלות במסך נפרד.
             </p>
             <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-500">
-              חשבון BTime Internal מנהל מלאי בלבד: הוא אינו שולח הודעות ואינו מדמה מסירה. עד לחיבור ספק אמיתי, ההודעות יוכנו וימתינו במצב מוכן לספק.
+              מכסת BTime לעסקים מנוהלת בנפרד במסך המכסות. כאן מנהלים רק חשבונות אצל ספק חיצוני, למשל חשבון Vibrate של BTime או חשבון Vibrate נפרד של עסק.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -448,8 +448,8 @@ export default function CommunicationInventoryPage() {
               <div key={provider.provider_code} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3">
                 <div>
                   <p className="text-sm font-semibold">{provider.display_name}</p>
-                  <p className="text-xs text-slate-500">{provider.supported_channels.map((channel) => channelLabel[channel]).join(' · ')} · {provider.adapter_key}</p>
-                  <p className="mt-1 text-xs">{provider.enabled ? 'פעיל' : 'מושבת'}</p>
+                  <p className="text-xs text-slate-500">{provider.supported_channels.filter((channel) => channel === 'sms').map((channel) => channelLabel[channel]).join(' · ')} · מתאם SMS קיים בקוד</p>
+                  <p className="mt-1 text-xs">{provider.enabled ? 'הספק מופעל במערכת' : 'ממתין להגדרת חשבון, מפתח וזהות שולח'}</p>
                 </div>
                 {provider.provider_code === 'vibrate' ? (
                   <button type="button" onClick={() => void setProviderEnabled(provider, !provider.enabled)} disabled={saving || (!provider.enabled && !data.accounts.some((account) => account.provider_code === provider.provider_code && account.credential_reference?.trim() && account.sender_identity?.trim()))} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold disabled:opacity-50">
@@ -529,7 +529,7 @@ export default function CommunicationInventoryPage() {
                       <label className="text-xs font-medium text-slate-700">זהות שולח
                         <input value={accountEditForm.sender_identity} onChange={(event) => setAccountEditForm((current) => ({ ...current, sender_identity: event.target.value }))} maxLength={120} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
                       </label>
-                      <label className="text-xs font-medium text-slate-700">סף התראת מלאי נמוך
+                      <label className="text-xs font-medium text-slate-700">סף התראה על יתרת ספק נמוכה נמוך
                         <input type="number" min="0" max="1000000000" step="1" value={accountEditForm.low_inventory_threshold} onChange={(event) => setAccountEditForm((current) => ({ ...current, low_inventory_threshold: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
                       </label>
                       <p className="text-xs leading-5 text-slate-500 sm:col-span-2">מזהה החשבון אצל הספק, הערוץ ומדיניות היחידות נשארים קבועים כדי לשמור על רציפות היסטוריית המלאי.</p>
@@ -652,8 +652,8 @@ export default function CommunicationInventoryPage() {
                   <input type="number" min="0" max="1000000000" step="1" value={accountForm.low_inventory_threshold} onChange={(event) => setAccountForm((current) => ({ ...current, low_inventory_threshold: event.target.value }))} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
                 </label>
               </div>
-              <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">החשבון ייווצר במצב מושבת. יצירתו לא מפעילה ספק, לא רוכשת מלאי ולא מאפשרת שליחה.</p>
-              <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'שומר…' : 'יצירת חשבון מלאי'}</button>
+              <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">החשבון ייווצר במצב מושבת. יצירת הרשומה לא פותחת חשבון אצל Vibrate, לא רוכשת יחידות ולא מפעילה שליחה.</p>
+              <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'שומר…' : 'יצירת חשבון ספק'}</button>
             </form>
           </section>
 
