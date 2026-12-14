@@ -1145,7 +1145,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         `SELECT channel, created_count, unknown_count, ready_for_provider_count, provider_accepted_count,
                 delivered_count, failed_count, provider_failed_count, blocked_count, cancelled_count,
                 retry_attempt_count, provider_units_reserved, provider_units_consumed, provider_units_billed,
-                provider_quota_units_reserved, provider_quota_units_consumed, queue_pending_count, queue_processing_count,
+                provider_units_refunded, provider_quota_units_reserved, provider_quota_units_consumed, queue_pending_count, queue_processing_count,
                 queue_failed_count, queue_completed_count, queue_blocked_count, queue_cancelled_count, max_failed_attempts,
                 failed_error_codes
            FROM public.platform_communication_monthly_summaries
@@ -1171,6 +1171,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         provider_quota_units_consumed: Number(row.provider_quota_units_consumed ?? 0),
         provider_units_consumed: Number(row.provider_units_consumed ?? 0),
         provider_units_billed: Number(row.provider_units_billed ?? 0),
+        provider_units_refunded: Number(row.provider_units_refunded ?? 0),
+        net_provider_units_billed: Math.max(0, Number(row.provider_units_billed ?? 0) - Number(row.provider_units_refunded ?? 0)),
         queue_pending_count: Number(row.queue_pending_count ?? 0),
         queue_processing_count: Number(row.queue_processing_count ?? 0),
         queue_failed_count: Number(row.queue_failed_count ?? 0),
@@ -1198,6 +1200,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         provider_accepted_count: channels.reduce((sum, row) => sum + row.provider_accepted_count, 0),
         provider_delivered_count: channels.reduce((sum, row) => sum + row.provider_delivered_count, 0),
         provider_billed_units: channels.reduce((sum, row) => sum + row.provider_units_billed, 0),
+        provider_units_refunded: channels.reduce((sum, row) => sum + row.provider_units_refunded, 0),
+        net_provider_units_billed: channels.reduce((sum, row) => sum + row.net_provider_units_billed, 0),
         provider_quota_units_reserved: channels.reduce((sum, row) => sum + row.provider_quota_units_reserved, 0),
         provider_quota_units_consumed: channels.reduce((sum, row) => sum + row.provider_quota_units_consumed, 0),
         retry_attempt_count: channels.reduce((sum, row) => sum + row.retry_attempt_count, 0),
