@@ -2124,8 +2124,7 @@ async function prepareCommunicationDispatch(
 
     if (message.event_type !== 'waitlist_rejected') {
       const dateCheck = await db.query(
-        `SELECT CASE
-                  COALESCE(a.start_at, $3::timestamptz) > now() AS eligible
+        `SELECT COALESCE(a.start_at, $3::timestamptz) > now() AS eligible
            FROM (SELECT 1) seed
            LEFT JOIN public.appointments a
              ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
@@ -2338,14 +2337,11 @@ export async function expireStaleProviderReadyMessages(
         if (expiryReason === 'appointment_date_passed_before_provider_dispatch') {
           if (row.event_type === 'waitlist_rejected') return null;
           const dateCheck = await db.query(
-            `SELECT CASE
-                      WHEN $2::text IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
-                      ELSE a.start_at > now()
-                    END AS eligible
-               FROM public.appointments a
-               JOIN public.businesses b ON b.id = app.current_tenant_id()
-              WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-            [row.appointment_id, row.event_type],
+            `SELECT COALESCE(a.start_at, $2::timestamptz) > now() AS eligible
+               FROM (SELECT 1) seed
+               LEFT JOIN public.appointments a
+                 ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
+            [row.appointment_id, row.appointment_start_at_snapshot],
           );
           if (dateCheck.rows[0]?.eligible === true) return null;
         }
