@@ -646,6 +646,21 @@ export function shouldSuppressUnknownProviderReplay(providerRunId: string | null
   return !providerRunId?.trim() && appointmentEligible !== true;
 }
 
+export type VibrateRunStatusReport = {
+  allDelivered: boolean;
+  deliveryTimes?: Array<{ messageId?: string; status?: string }>;
+  nonDeliveredMessages?: Array<{ messageId?: string; status?: string }>;
+};
+
+/** Map Vibrate's run-level report into the provider lifecycle used by BTime. */
+export function mapVibrateRunStatus(report: VibrateRunStatusReport): 'accepted' | 'sent' | 'delivered' | 'failed' | null {
+  if (report.allDelivered) return 'delivered';
+  const rawStatus = report.nonDeliveredMessages?.[0]?.status ?? report.deliveryTimes?.[0]?.status ?? '';
+  if (rawStatus === 'queued' || rawStatus === 'in_progress') return 'accepted';
+  if (rawStatus === 'sent' || rawStatus === 'delivered' || rawStatus === 'failed') return rawStatus;
+  return null;
+}
+
 export type CentralQueueReconciledStatus = 'completed' | 'failed' | 'blocked' | 'cancelled';
 
 export type TenantOutboxReconciledStatus = 'ready_for_provider' | 'failed' | 'blocked' | 'cancelled' | 'expired';
@@ -806,6 +821,9 @@ export async function syncCommunicationProviderStateToRegistryWithClient(
                 )
               )
             THEN $8 ELSE provider_status_source END,
+            provider_reconcile_after_at = CASE WHEN $5 IN ('sent', 'delivered', 'failed', 'rejected') THEN NULL ELSE provider_reconcile_after_at END,
+            provider_reconcile_last_error_code = CASE WHEN $5 IN ('sent', 'delivered', 'failed', 'rejected') THEN NULL ELSE provider_reconcile_last_error_code END,
+            provider_reconcile_manual_review_at = CASE WHEN $5 IN ('sent', 'delivered', 'failed', 'rejected') THEN NULL ELSE provider_reconcile_manual_review_at END,
             updated_at = now()
       WHERE tenant_id = $1 AND communication_id = $2
       RETURNING id`,
@@ -2544,8 +2562,11 @@ async function recordVibrateDispatchOutcome(
   const { queryRegistryWithRetry } = await import('./db');
   await queryRegistryWithRetry(
     `UPDATE public.platform_communication_dispatch_queue
-        SET provider_reconcile_attempt_count = CASE WHEN $3 = 'unknown' THEN 0 ELSE provider_reconcile_attempt_count END,
-            provider_reconcile_after_at = CASE WHEN $3 = 'unknown' THEN now() + interval '2 minutes' ELSE NULL END,
+        SET provider_reconcile_attempt_count = CASE WHEN $3 IN ('unknown', 'accepted') THEN 0 ELSE provider_reconcile_attempt_count END,
+            provider_reconcile_after_at = CASE
+              WHEN $3 = 'unknown' THEN now() + interval '2 minutes'
+              WHEN $3 = 'accepted' THEN now() + interval '10 minutes'
+              ELSE NULL END,
             provider_reconcile_last_error_code = CASE WHEN $3 = 'unknown' THEN $4 ELSE NULL END,
             provider_reconcile_manual_review_at = NULL,
             updated_at = now()
@@ -2870,6 +2891,7 @@ async function dispatchReadyVibrateSms(): Promise<{ claimed: number; accepted: n
 }
 
 type UnknownVibrateCommunication = ProviderReadyCommunication & {
+  provider_status: 'unknown' | 'accepted';
   provider_run_id: string | null;
   provider_reconcile_attempt_count: number;
   provider_response_at: Date | null;
@@ -2885,7 +2907,7 @@ async function claimUnknownVibrateCommunications(limit = 10): Promise<UnknownVib
          SELECT q.id, q.provider_reconcile_attempt_count
            FROM public.platform_communication_dispatch_queue q
           WHERE q.status = 'completed'
-            AND q.provider_status = 'unknown'
+            AND q.provider_status IN ('unknown', 'accepted')
             AND q.provider_account_id IS NOT NULL
             AND q.provider_reconcile_after_at IS NOT NULL
             AND q.provider_reconcile_after_at <= now()
@@ -2917,7 +2939,7 @@ async function claimUnknownVibrateCommunications(limit = 10): Promise<UnknownVib
                  a.provider_code, a.enabled AS account_enabled,
                  COALESCE(provider.enabled, false) AS provider_enabled,
                  a.credential_reference, a.sender_identity,
-                 q.provider_inventory_reserved_units, q.provider_run_id,
+                 q.provider_inventory_reserved_units, q.provider_status, q.provider_run_id,
                  q.provider_reconcile_attempt_count, q.provider_response_at`,
       [Math.max(1, Math.min(30, limit)), PROVIDER_DISPATCH_LEASE_SECONDS, PROVIDER_DISPATCH_WORKER_ID],
     );
@@ -2957,7 +2979,7 @@ async function markUnknownVibrateManualReview(job: UnknownVibrateCommunication, 
             provider_reconcile_manual_review_at = now(),
             provider_reconcile_after_at = NULL,
             locked_until = NULL, locked_by = NULL, updated_at = now()
-      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4 AND provider_status = 'unknown'`,
+      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4 AND provider_status IN ('unknown', 'accepted')`,
     [job.id, job.tenant_id, errorCode.slice(0, 128), PROVIDER_DISPATCH_WORKER_ID],
   );
 }
@@ -2992,7 +3014,13 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
     await markUnknownVibrateReconciliationError(job, 'unknown_outbox_message_unavailable');
     return false;
   }
-  if (shouldSuppressUnknownProviderReplay(job.provider_run_id, message.appointment_eligible)) {
+
+  const wasAccepted = job.provider_status === 'accepted';
+  if (wasAccepted && !job.provider_run_id) {
+    await markUnknownVibrateManualReview(job, 'accepted_provider_run_id_missing');
+    return false;
+  }
+  if (!wasAccepted && shouldSuppressUnknownProviderReplay(job.provider_run_id, message.appointment_eligible)) {
     // Replaying without a runId can create a new send if the original request never reached Vibrate.
     // Once the appointment is no longer eligible, stop automatic replay and keep the case for review.
     await markUnknownVibrateManualReview(job, 'provider_idempotency_replay_suppressed_expired_appointment');
@@ -3005,13 +3033,16 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
   let runId = job.provider_run_id;
   try {
     if (!runId) {
+      // Only an unknown outcome without a runId may replay the original idempotent
+      // request. An already accepted run is never sent again.
+      if (wasAccepted) {
+        await markUnknownVibrateManualReview(job, 'accepted_provider_run_id_missing');
+        return false;
+      }
       const unknownSince = job.provider_response_at ? new Date(job.provider_response_at).getTime() : 0;
       if (!unknownSince || Date.now() - unknownSince >= 20 * 60 * 60 * 1000) {
         throw new Error('provider_idempotency_replay_window_expired');
       }
-      // If the 202 response was lost before its runId was persisted, replay the
-      // original request with the same message UUID as Idempotency-Key. Vibrate
-      // returns the original run rather than creating another send.
       const recipient = decryptCommunicationPii(job.tenant_id, 'recipient_phone', message.recipient_phone_encrypted);
       const messageText = decryptCommunicationPii(job.tenant_id, 'message_text', message.message_text);
       if (!recipient?.trim() || !messageText?.trim() || !job.sender_identity?.trim()) {
@@ -3029,15 +3060,14 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
       const delivery = report.deliveryTimes?.[0];
       const pending = report.nonDeliveredMessages?.[0];
       messageId = delivery?.messageId ?? pending?.messageId ?? null;
-      const rawStatus = report.allDelivered ? 'delivered' : pending?.status ?? delivery?.status ?? '';
-      if (rawStatus === 'queued' || rawStatus === 'in_progress') status = 'accepted';
-      else if (rawStatus === 'sent') status = 'sent';
-      else if (rawStatus === 'delivered') status = 'delivered';
-      else if (rawStatus === 'failed') status = 'failed';
-      // A run with a message confirms provider acceptance/billing. Delivery
-      // failure does not imply a refund; the supplier's billing evidence is
-      // kept separate from delivery status.
-      if (status) billedUnits = Number(job.provider_inventory_reserved_units);
+      status = mapVibrateRunStatus(report);
+      // A run found for an unknown response proves acceptance and billing. For an
+      // already accepted run, the original 202 already recorded billing evidence.
+      if (status && !wasAccepted) billedUnits = Number(job.provider_inventory_reserved_units);
+      if (status === 'accepted' && wasAccepted) {
+        await markUnknownVibrateReconciliationError(job, 'provider_run_still_pending');
+        return false;
+      }
     }
     if (!status || !runId) {
       await markUnknownVibrateReconciliationError(job, 'provider_run_status_still_unknown');
@@ -3051,7 +3081,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
       providerMessageId: messageId,
       providerRunId: runId,
       providerStatus: status,
-      responseCode: 'reconciled',
+      responseCode: status === 'accepted' ? 'accepted_replay_reconciled' : 'reconciled',
       responseAt: new Date(),
       source: 'reconciliation',
       eventId: 'vibrate-reconcile:' + job.communication_id + ':' + job.provider_reconcile_attempt_count + ':' + status,
@@ -3061,12 +3091,19 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
     if (!saved) throw new Error('communication_provider_reconciliation_not_persisted');
     const { queryRegistryWithRetry } = await import('./db');
     await queryRegistryWithRetry(
-      `UPDATE public.platform_communication_dispatch_queue
-          SET provider_reconcile_after_at = NULL,
-              provider_reconcile_last_error_code = NULL,
-              provider_reconcile_manual_review_at = NULL,
-              locked_until = NULL, locked_by = NULL, updated_at = now()
-        WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`,
+      status === 'accepted'
+        ? `UPDATE public.platform_communication_dispatch_queue
+              SET provider_reconcile_after_at = now() + interval '10 minutes',
+                  provider_reconcile_last_error_code = 'provider_run_still_pending',
+                  provider_reconcile_manual_review_at = NULL,
+                  locked_until = NULL, locked_by = NULL, updated_at = now()
+            WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`
+        : `UPDATE public.platform_communication_dispatch_queue
+              SET provider_reconcile_after_at = NULL,
+                  provider_reconcile_last_error_code = NULL,
+                  provider_reconcile_manual_review_at = NULL,
+                  locked_until = NULL, locked_by = NULL, updated_at = now()
+            WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`,
       [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID],
     );
     return true;
