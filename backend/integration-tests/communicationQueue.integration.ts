@@ -138,8 +138,8 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       `INSERT INTO public.platform_communication_dispatch_queue
          (tenant_id, communication_id, channel, event_type, priority)
        VALUES
-         ($1, $3, 'sms', 'appointment_confirmation', 5),
-         ($1, $4, 'sms', 'appointment_updated', 10),
+         ($1, $3::uuid, 'sms', 'appointment_confirmation', 5),
+         ($1, $4::uuid, 'sms', 'appointment_updated', 10),
          ($2, $5, 'whatsapp', 'appointment_cancelled', 20)`,
       [tenantA, tenantB, tenantAJob1, tenantAJob2, tenantBJob1],
     );
@@ -321,16 +321,16 @@ test('central communication queue claims fairly, leases jobs and recovers expire
           provider_status, provider_account_id, provider_inventory_reserved_units,
           provider_inventory_reservation_key, updated_at)
        VALUES
-         ($1, $2, 'sms', 'appointment_confirmation', 'completed', NULL,
-          'delivered', $6, 0, 'retention-reserve-' || $2::text, now() - interval '8 days'),
+         ($1, $2::uuid, 'sms', 'appointment_confirmation', 'completed', NULL,
+          'delivered', $6, 0, 'retention-reserve-' || $2::uuid::text, now() - interval '8 days'),
          ($1, $3, 'sms', 'appointment_confirmation', 'blocked', 'channel_blocked',
           NULL, NULL, 0, NULL, now() - interval '25 hours'),
          ($1, $4, 'sms', 'appointment_confirmation', 'failed', 'provider_outcome_unknown',
           'unknown', NULL, 0, NULL, now() - interval '30 days'),
          ($1, $5::uuid, 'sms', 'appointment_confirmation', 'completed', NULL,
-          'failed', $6, 1, 'retention-unsettled-' || $5::text, now() - interval '8 days'),
+          'failed', $6, 1, 'retention-unsettled-' || $5::uuid::text, now() - interval '8 days'),
          ($1, $7::uuid, 'sms', 'appointment_confirmation', 'completed', NULL,
-          'accepted', $6, 0, 'retention-accepted-' || $7::text, now() - interval '8 days')`,
+          'accepted', $6, 0, 'retention-accepted-' || $7::uuid::text, now() - interval '8 days')`,
       [tenantA, agedCompleted, agedBlocked, unresolvedProviderOutcome, unsettledInventoryReservation, inventoryAccountId, acceptedProviderOutcome],
     );
     const periodStart = await pool.query(
