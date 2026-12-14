@@ -2302,7 +2302,7 @@ async function expireStaleProviderReadyMessages(
             provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key
        FROM public.platform_communication_dispatch_queue
       WHERE status = 'completed' AND provider_status IS NULL
-        AND (updated_at <= now() - interval '24 hours' OR id = ANY($2::uuid[]))
+        AND (COALESCE(completed_at, created_at) <= now() - interval '24 hours' OR id = ANY($2::uuid[]))
         AND ((id = ANY($2::uuid[]) AND locked_by = $3) OR locked_until IS NULL OR locked_until <= now())
       ORDER BY CASE WHEN id = ANY($2::uuid[]) THEN 0 ELSE 1 END, updated_at, id LIMIT $1`,
     [Math.max(1, Math.min(500, limit)), forceCommunicationIds, PROVIDER_DISPATCH_WORKER_ID],
@@ -2359,7 +2359,7 @@ async function expireStaleProviderReadyMessages(
               SET status = 'expired', last_error_code = $2,
                   provider_quota_units_reserved = 0, provider_units_reserved = 0, updated_at = now()
             WHERE id = $1 AND status = 'ready_for_provider' AND provider_status IS NULL
-              AND ($2::text <> 'provider_ready_expired' OR updated_at <= now() - interval '24 hours')
+              
             RETURNING id`,
           [candidate.communication_id, expiryReason],
         );
@@ -2485,7 +2485,7 @@ async function claimVibrateSmsDispatchJobs(limit = PROVIDER_DISPATCH_BATCH_SIZE)
                WHERE routed.id = q.provider_account_id AND routed.provider_code = 'vibrate'
             )
             AND (q.locked_until IS NULL OR q.locked_until <= now())
-            AND q.updated_at > now() - interval '24 hours'
+            AND COALESCE(q.completed_at, q.created_at) > now() - interval '24 hours'
              AND q.available_at <= now()
           ORDER BY q.completed_at NULLS FIRST, q.created_at, q.id
           LIMIT $1
