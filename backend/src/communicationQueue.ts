@@ -1175,13 +1175,13 @@ async function reconcileTenantOutboxFromRegistryQueue(
     const result = await db.query(
       `WITH queue_state AS (
          SELECT *
-           FROM unnest($1::uuid[], $2::text[], $3::text[])
-             AS q(communication_id, queue_status, last_error_code)
+           FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[])
+             AS q(communication_id, queue_status, last_error_code, desired_outbox_status)
        ), pending AS (
          SELECT o.id, o.channel, o.created_at,
                 COALESCE(o.provider_quota_period_start, date_trunc('month', o.created_at AT TIME ZONE 'UTC')::date) AS quota_period_start,
                 o.provider_quota_units_reserved, o.provider_units_reserved,
-                q.queue_status, q.last_error_code
+                q.queue_status, q.last_error_code, q.desired_outbox_status
            FROM public.communication_outbox o
            JOIN queue_state q ON q.communication_id = o.id
           WHERE o.status IN ('pending_dispatch', 'queued', 'processing')
@@ -1189,8 +1189,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
           FOR UPDATE OF o
        ), changed AS (
          UPDATE public.communication_outbox o
-            SET status = CASE WHEN p.queue_status = 'completed'
-                              THEN 'ready_for_provider' ELSE p.queue_status END,
+            SET status = p.desired_outbox_status,
                 provider_quota_units_reserved = CASE
                   WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
                   ELSE o.provider_quota_units_reserved END,
@@ -1231,6 +1230,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
         rows.map((row) => row.communication_id),
         rows.map((row) => row.status),
         rows.map((row) => row.last_error_code),
+        desiredOutboxStatuses,
       ],
     );
     return Number(result.rows[0]?.reconciled_count ?? 0);
