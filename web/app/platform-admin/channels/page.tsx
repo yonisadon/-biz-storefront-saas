@@ -43,6 +43,8 @@ type UsageChannel = {
   provider_units_reserved?: number;
   provider_units_consumed?: number;
   provider_units_billed?: number;
+  provider_units_refunded?: number;
+  net_provider_units_billed?: number;
   provider_quota_units_reserved?: number;
   provider_quota_units_consumed?: number;
   queue_pending_count?: number;
@@ -73,6 +75,8 @@ type CommunicationUsage = {
   provider_accepted_count?: number;
   provider_delivered_count?: number;
   provider_billed_units?: number;
+  provider_units_refunded?: number;
+  net_provider_units_billed?: number;
   provider_quota_units_reserved?: number;
   provider_quota_units_consumed?: number;
   channels?: UsageChannel[];
@@ -284,6 +288,8 @@ export default function ChannelEntitlementsPage() {
     const providerUnitsReserved = item?.provider_units_reserved ?? 0;
     const providerUnitsConsumed = item?.provider_units_consumed ?? 0;
     const providerUnitsBilled = item?.provider_units_billed ?? 0;
+    const providerUnitsRefunded = item?.provider_units_refunded ?? 0;
+    const netProviderUnitsBilled = item?.net_provider_units_billed ?? Math.max(0, providerUnitsBilled - providerUnitsRefunded);
     const pending = item?.pending_count ?? 0;
     const queuePending = item?.queue_pending_count ?? 0;
     const queueProcessing = item?.queue_processing_count ?? 0;
@@ -308,7 +314,9 @@ export default function ChannelEntitlementsPage() {
         
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות ספק ששוריינו</span><strong>{providerUnitsReserved}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות מלאי ספק שנצרכו</span><strong>{providerUnitsConsumed}</strong></div>
-        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות שחויבו בפועל על ידי הספק</span><strong>{providerUnitsBilled}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות שחויבו ברוטו על ידי הספק</span><strong>{providerUnitsBilled}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">יחידות שזוכו על ידי הספק</span><strong>{providerUnitsRefunded}</strong></div>
+        <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">חיוב ספק נטו</span><strong>{netProviderUnitsBilled}</strong></div>
         <p className="text-slate-500 sm:col-span-2">מכסת BTime ומלאי הספק משוריינים בשלב Worker לאחר בדיקות הזמינות. צריכת מכסת BTime, צריכת מלאי פנימי וחיוב הספק מוצגים בנפרד.</p>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות או בטיפול בתור המרכזי</span><strong>{pending}</strong></div>
         <div className="rounded-lg bg-slate-50 p-2"><span className="block text-slate-500">ממתינות בתור המרכזי</span><strong>{queuePending}</strong></div>
