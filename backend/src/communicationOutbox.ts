@@ -450,6 +450,7 @@ export async function recordCommunicationProviderResponse(input: {
     return {
       periodStart,
       quotaPeriodStart,
+      responsePeriodStart: responseAt.toISOString().slice(0, 7) + '-01',
       channel: row.channel,
       acceptedEver,
       providerSentEver,
