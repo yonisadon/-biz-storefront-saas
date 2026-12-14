@@ -249,6 +249,7 @@ export async function recordCommunicationProviderResponse(input: {
   communicationId: string;
   providerName: string;
   providerMessageId?: string | null;
+  providerRunId?: string | null;
   providerStatus: CommunicationProviderStatus;
   responseCode?: string | null;
   responseAt: Date | string;
@@ -406,6 +407,7 @@ export async function recordCommunicationProviderResponse(input: {
         `UPDATE public.communication_outbox
             SET provider_name = $2,
                 provider_message_id = COALESCE($3, provider_message_id),
+                provider_run_id = COALESCE($19, provider_run_id),
                 provider_status = CASE WHEN $12 THEN $4 ELSE provider_status END,
                 provider_response_code = CASE WHEN $12 THEN $5 ELSE provider_response_code END,
                 provider_response_at = CASE WHEN $12 THEN GREATEST(COALESCE(provider_response_at, $6), $6) ELSE provider_response_at END,
@@ -428,6 +430,7 @@ export async function recordCommunicationProviderResponse(input: {
           providerStateIsNewer, btimeQuotaRelease > 0, eventBilledUnits,
           releaseReservation, btimeQuotaConsume, billingEvidenceProvided,
           releaseReservation || consumeReservation,
+          input.providerRunId?.slice(0, 255) ?? null,
         ],
       );
       eventStatus = providerStatus;
@@ -468,6 +471,7 @@ export async function recordCommunicationProviderResponse(input: {
       providerStatus: effectiveProviderStatus,
       providerName: row.provider_name ?? input.providerName.slice(0, 64),
       providerMessageId: input.providerMessageId?.slice(0, 255) ?? row.provider_message_id,
+      providerRunId: input.providerRunId?.slice(0, 255) ?? null,
       providerResponseCode: eventApplied ? input.responseCode?.slice(0, 128) ?? null : row.provider_response_code,
       providerResponseAt: eventApplied ? responseAt : row.provider_response_at,
       providerStatusSource: eventApplied ? input.source : row.provider_status_source,
@@ -485,6 +489,7 @@ export async function recordCommunicationProviderResponse(input: {
         communicationId: input.communicationId,
         providerName: result.providerName,
         providerMessageId: result.providerMessageId,
+        providerRunId: result.providerRunId,
         providerStatus: result.providerStatus,
         providerResponseCode: result.providerResponseCode,
         providerResponseAt: new Date(result.providerResponseAt),
