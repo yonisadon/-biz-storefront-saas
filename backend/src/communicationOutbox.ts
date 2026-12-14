@@ -654,6 +654,7 @@ export async function recordCommunicationProviderRefund(input: {
   providerMessageId: string;
   eventId: string;
   responseAt: Date | string;
+  source?: 'webhook' | 'reconciliation';
 }): Promise<boolean> {
   if (!input.eventId.trim() || input.eventId.length > 256) throw new Error('communication_provider_refund_event_id_invalid');
   if (!input.providerMessageId.trim() || input.providerMessageId.length > 255) throw new Error('communication_provider_refund_message_id_invalid');
