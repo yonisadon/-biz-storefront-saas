@@ -587,7 +587,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
 
         const { writeAuthorizedCommunicationBestEffort } = await import('../src/communicationOutbox');
-        const { relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
+        const { expireStaleProviderReadyMessages, relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
         const providerReadyEventKey = 'integration-provider-ready-' + randomUUID();
         await tenantDb.query('BEGIN');
         try {
@@ -1415,7 +1415,12 @@ test('platform account lifecycle and independent marketing consents', async () =
           throw error;
         }
 
-        await runCommunicationWorker();
+        const appointmentTimeExpired = await expireStaleProviderReadyMessages(
+          1,
+          [appointmentTimeOutboxBefore.rows[0].id],
+          'appointment_date_passed_before_provider_dispatch',
+        );
+        assert.equal(appointmentTimeExpired, 1);
         const appointmentTimeOutboxAfter = await tenantDb.query(
           `SELECT status, last_error_code, provider_status,
                   provider_quota_units_reserved, provider_quota_units_consumed, provider_units_reserved
