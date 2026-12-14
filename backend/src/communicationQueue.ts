@@ -637,6 +637,7 @@ export async function completeCommunicationDispatchJob(
 export type CommunicationProviderMirrorInput = {
   tenantId: string; communicationId: string; providerName: string | null;
   providerMessageId: string | null;
+  providerRunId?: string | null;
   providerStatus: 'submitted' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'unknown';
   providerResponseCode: string | null; providerResponseAt: Date;
   providerStatusSource: 'api_response' | 'webhook' | 'reconciliation';
@@ -650,6 +651,7 @@ export async function syncCommunicationProviderStateToRegistryWithClient(
     `UPDATE public.platform_communication_dispatch_queue
         SET provider_name = COALESCE($3, provider_name),
             provider_message_id = COALESCE($4, provider_message_id),
+            provider_run_id = COALESCE($9, provider_run_id),
             provider_status = CASE WHEN
               provider_status IS NULL OR (
                 provider_status NOT IN ('delivered', 'failed', 'rejected')
@@ -767,7 +769,7 @@ export async function syncCommunicationProviderStateToRegistryWithClient(
       WHERE tenant_id = $1 AND communication_id = $2
       RETURNING id`,
     [input.tenantId, input.communicationId, input.providerName, input.providerMessageId,
-      input.providerStatus, input.providerResponseCode, input.providerResponseAt, input.providerStatusSource],
+      input.providerStatus, input.providerResponseCode, input.providerResponseAt, input.providerStatusSource, input.providerRunId ?? null],
   );
   return result.rowCount === 1;
 }
