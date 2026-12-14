@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type pg from 'pg';
-import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, mapTenantOutboxStatusToCentralQueue, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
+import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, mapCentralQueueStatusToTenantOutbox, mapTenantOutboxStatusToCentralQueue, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
 
 function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number; provider_quota_units_reserved?: number }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -87,6 +87,16 @@ test('tenant Outbox terminal and expired states map to the correct central queue
   assert.equal(mapTenantOutboxStatusToCentralQueue('expired', 'appointment_date_passed_before_dispatch'), 'failed');
   assert.equal(mapTenantOutboxStatusToCentralQueue('expired', 'provider_ready_expired'), 'cancelled');
   assert.equal(mapTenantOutboxStatusToCentralQueue('waiting_for_capacity', null), null);
+});
+
+test('central terminal states preserve Outbox expiry semantics during reconciliation', () => {
+  assert.equal(mapCentralQueueStatusToTenantOutbox('completed', null), 'ready_for_provider');
+  assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'waiting_for_capacity_expired'), 'expired');
+  assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'appointment_date_passed_before_dispatch'), 'expired');
+  assert.equal(mapCentralQueueStatusToTenantOutbox('cancelled', 'provider_ready_expired'), 'expired');
+  assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'technical_failure'), 'failed');
+  assert.equal(mapCentralQueueStatusToTenantOutbox('blocked', 'no_active_provider_route'), 'blocked');
+  assert.equal(mapCentralQueueStatusToTenantOutbox('cancelled', null), 'cancelled');
 });
 
 test('central claim takes one due job per tenant with a lease and fair cursor', async () => {
