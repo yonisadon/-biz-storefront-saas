@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { mcall } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
-type Channel = 'sms' | 'whatsapp';
+type Channel = 'sms';
 type EventType = 'appointment_confirmation' | 'appointment_updated' | 'appointment_cancelled' | 'waitlist_rejected';
 type ChannelUsage = {
   entitled: boolean;
@@ -18,7 +18,7 @@ type ChannelUsage = {
   period_end: string;
 };
 type CommunicationSettings = {
-  channels: Record<Channel, ChannelUsage>;
+  channels: { sms: ChannelUsage };
   preferences: Record<EventType, Channel | null>;
   usage_available?: boolean;
   provider_delivery_available?: boolean;
@@ -34,14 +34,13 @@ const EVENTS: EventType[] = [
 const LABELS = {
   he: {
     title: 'הודעות ללקוחות',
-    description: 'בחרו ערוץ אחד לכל סוג הודעה. ההגדרות נקבעות לפי הערוצים והמכסות שהוקצו לעסק.',
+    description: 'בחרו אם להפעיל הודעות SMS לכל סוג הודעה. הזמינות והמכסה נקבעות על ידי מנהל הפלטפורמה.',
     appointment_confirmation: 'אישור קביעת תור',
     appointment_updated: 'עדכון תור על ידי העסק',
     appointment_cancelled: 'ביטול תור',
     waitlist_rejected: 'דחיית בקשה ברשימת המתנה',
     off: 'כבוי',
     sms: 'SMS',
-    whatsapp: 'WhatsApp',
     unavailable: 'ממתין להפעלה ולהקצאת מכסה על ידי מנהל הפלטפורמה',
     noQuota: 'אין מכסה זמינה לערוץ זה',
     noSubscription: 'הערוץ אינו זמין כרגע במסגרת המנוי',
@@ -51,7 +50,7 @@ const LABELS = {
     used: 'יחידות מכסה שנצרכו',
     remaining: 'יתרה זמינה',
     reportNote: 'הנתונים כוללים רק הודעות שאושרו על ידי ספק התקשורת ויחידות מכסה שנצרכו בפועל. הודעות שנחסמו או שפג תוקפן, וניסיונות שלא אושרו, אינן נכללות.',
-    noProvider: 'אין כרגע ספק תקשורת מחובר. לכן לא נשלחות הודעות SMS או WhatsApp בפועל; ההגדרות נשמרות והבדיקות הפנימיות אינן מגיעות ללקוחות.',
+    noProvider: 'אין כרגע ספק תקשורת מחובר. לכן לא נשלחות הודעות SMS בפועל; ההגדרות נשמרות והבדיקות הפנימיות אינן מגיעות ללקוחות.',
     usageUnavailable: 'נתוני השימוש החודשי אינם זמינים כרגע.',
     saved: 'ההגדרות נשמרו',
     saveFailed: 'לא ניתן לשמור את ההגדרות',
@@ -60,14 +59,13 @@ const LABELS = {
   },
   en: {
     title: 'Customer messages',
-    description: 'Choose one channel for each message type. Available channels and quotas are assigned to the business.',
+    description: 'Choose whether to enable SMS for each message type. SMS availability and quota are assigned to the business.',
     appointment_confirmation: 'Appointment confirmation',
     appointment_updated: 'Business-initiated appointment update',
     appointment_cancelled: 'Appointment cancellation',
     waitlist_rejected: 'Waitlist request rejection',
     off: 'Off',
     sms: 'SMS',
-    whatsapp: 'WhatsApp',
     unavailable: 'Waiting for platform administrator approval and quota allocation',
     noQuota: 'No quota is available for this channel',
     noSubscription: 'This channel is not currently available under the subscription',
@@ -77,7 +75,7 @@ const LABELS = {
     used: 'Quota units consumed',
     remaining: 'Available balance',
     reportNote: 'This report includes only messages accepted by the communications provider and quota units actually consumed. Blocked or expired messages and unaccepted attempts are excluded.',
-    noProvider: 'No communications provider is connected yet. SMS and WhatsApp messages are not sent to customers; settings are saved and internal tests do not reach customers.',
+    noProvider: 'No communications provider is connected yet. SMS messages are not sent to customers; settings are saved and internal tests do not reach customers.',
     usageUnavailable: 'Monthly usage data is currently unavailable.',
     saved: 'Settings saved',
     saveFailed: 'Could not save settings',
@@ -86,14 +84,13 @@ const LABELS = {
   },
   ru: {
     title: 'Сообщения клиентам',
-    description: 'Выберите один канал для каждого типа сообщения. Доступные каналы и квоты назначаются бизнесу.',
+    description: 'Выберите, включать ли SMS для каждого типа сообщения. Доступность и квоты назначаются бизнесу.',
     appointment_confirmation: 'Подтверждение записи',
     appointment_updated: 'Изменение записи со стороны бизнеса',
     appointment_cancelled: 'Отмена записи',
     waitlist_rejected: 'Отклонение заявки из списка ожидания',
     off: 'Выключено',
     sms: 'SMS',
-    whatsapp: 'WhatsApp',
     unavailable: 'Ожидается разрешение администратора платформы и выделение квоты',
     noQuota: 'Для этого канала нет доступной квоты',
     noSubscription: 'Канал сейчас недоступен в рамках подписки',
@@ -103,7 +100,7 @@ const LABELS = {
     used: 'Использовано единиц квоты',
     remaining: 'Доступный остаток',
     reportNote: 'В отчёте отображаются только сообщения, принятые провайдером, и фактически использованные единицы квоты. Заблокированные или просроченные сообщения и неподтверждённые попытки не учитываются.',
-    noProvider: 'Поставщик сообщений пока не подключён. SMS и WhatsApp клиентам фактически не отправляются; настройки сохраняются, внутренние тесты не доходят до клиентов.',
+    noProvider: 'Поставщик сообщений пока не подключён. SMS клиентам фактически не отправляются; настройки сохраняются, внутренние тесты не доходят до клиентов.',
     usageUnavailable: 'Данные об использовании за месяц сейчас недоступны.',
     saved: 'Настройки сохранены',
     saveFailed: 'Не удалось сохранить настройки',
@@ -154,21 +151,21 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
     }
   }
 
-  const availableChannels = (['sms', 'whatsapp'] as Channel[]).filter((channel) => data?.channels[channel].available);
+  const availableChannels = data?.channels.sms.available ? ['sms'] : [];
 
   return (
     <section className="space-y-4 rounded-2xl border border-ink/10 bg-white p-4 sm:p-5">
       <div>
-        <p className="text-xs font-bold tracking-wide text-primary">SMS · WhatsApp</p>
+        <p className="text-xs font-bold tracking-wide text-primary">SMS</p>
         <h2 className="mt-1 text-xl font-bold text-ink">{t.title}</h2>
         <p className="mt-2 text-sm leading-6 text-ink/60">{t.description}</p>
       </div>
 
-      {data && (['sms', 'whatsapp'] as Channel[]).some((channel) => data.channels[channel].entitled && data.channels[channel].monthly_quota > 0) && (
+      {data && data.channels.sms.entitled && data.channels.sms.monthly_quota > 0 && (
         <div className="rounded-xl border border-ink/10 bg-surface p-3">
           <h3 className="text-sm font-bold">{t.usageTitle}</h3>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {(['sms', 'whatsapp'] as Channel[]).filter((channel) => data.channels[channel].entitled && data.channels[channel].monthly_quota > 0).map((channel) => {
+            {(['sms'] as Channel[]).filter((channel) => data.channels[channel].entitled && data.channels[channel].monthly_quota > 0).map((channel) => {
               const usage = data.channels[channel];
               return (
                 <div key={channel} className="rounded-lg border border-ink/10 bg-white p-3">
@@ -206,7 +203,7 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
                   className={`min-h-10 rounded-lg border px-3 text-sm font-semibold transition ${data.preferences[eventType] === null ? 'border-primary/40 bg-primary/5 text-primary' : 'border-ink/15 bg-white text-ink/70'} disabled:opacity-50`}>
                   {t.off}
                 </button>
-                {(['sms', 'whatsapp'] as Channel[]).map((channel) => {
+                {(['sms'] as Channel[]).map((channel) => {
                   const available = data.channels[channel].available;
                   const selected = data.preferences[eventType] === channel;
                   return (
@@ -221,7 +218,7 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
                 })}
               </div>
               {availableChannels.length === 0 && (
-                <p className="mt-2 text-xs leading-5 text-ink/45">{(['sms', 'whatsapp'] as Channel[]).some((channel) => !data.channels[channel].subscription_accessible) ? t.noSubscription : (['sms', 'whatsapp'] as Channel[]).some((channel) => data.channels[channel].entitled) ? t.noQuota : t.unavailable}</p>
+                <p className="mt-2 text-xs leading-5 text-ink/45">{!data.channels.sms.subscription_accessible ? t.noSubscription : data.channels.sms.entitled ? t.noQuota : t.unavailable}</p>
               )}
             </div>
           ))}
