@@ -831,7 +831,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       await registry.query('BEGIN');
       const account = await registry.query(
-        `SELECT a.id, a.channel, a.enabled AS account_enabled, p.enabled AS provider_enabled
+        `SELECT a.id, a.channel, a.enabled AS account_enabled, p.enabled AS provider_enabled,
+                p.supported_channels
            FROM public.platform_communication_provider_accounts a
            JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code
           WHERE a.id = $1 FOR UPDATE OF a, p`,
@@ -839,6 +840,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       );
       if (!account.rowCount || account.rows[0].channel !== channel) {
         throw new HttpError(404, 'communication_provider_account_not_found');
+      }
+      if (input.enabled && !(account.rows[0].supported_channels as string[]).includes(channel)) {
+        throw new HttpError(409, 'provider_channel_not_supported');
       }
       if (input.enabled && (!account.rows[0].account_enabled || !account.rows[0].provider_enabled)) {
         throw new HttpError(409, 'communication_provider_account_or_provider_disabled');
