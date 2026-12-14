@@ -82,7 +82,7 @@ export async function writeCommunicationOutbox(
   // SMS may legitimately span multiple segments. Quota availability is checked
   // by the central worker immediately before provider dispatch, not at Outbox creation.
 
-  // Historical appointments remain manageable, but never generate new customer messages.
+  // Historical appointments remain manageable; appointment messages are gated by their event-specific validity window.
   if (!appointmentDateAlreadyValidated && !(await isAppointmentCommunicationDateEligible(db, input.appointmentId, input.eventType))) return false;
 
   const recipientPhone = normalizeILPhone(input.recipientPhone);
