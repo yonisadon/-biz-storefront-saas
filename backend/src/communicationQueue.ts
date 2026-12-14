@@ -2592,7 +2592,7 @@ async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
     `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text, o.provider_status, o.appointment_id, o.event_type,
             CASE
-              WHEN o.appointment_id IS NULL THEN o.event_type = 'waitlist_rejected'
+              WHEN o.appointment_id IS NULL THEN o.event_type IN ('waitlist_rejected', 'appointment_cancelled')
               WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
               ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
                    (now() AT TIME ZONE b.timezone)::date
@@ -2992,7 +2992,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
     `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text,
             CASE
-              WHEN o.appointment_id IS NULL THEN o.event_type = 'waitlist_rejected'
+              WHEN o.appointment_id IS NULL THEN o.event_type IN ('waitlist_rejected', 'appointment_cancelled')
               WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
               ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
                    (now() AT TIME ZONE b.timezone)::date
