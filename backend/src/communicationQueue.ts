@@ -659,7 +659,7 @@ export function mapCentralQueueStatusToTenantOutbox(
   if (status === 'failed' && ['waiting_for_capacity_expired', 'appointment_date_passed_before_dispatch', 'appointment_reference_missing_before_dispatch'].includes(lastErrorCode ?? '')) {
     return 'expired';
   }
-  if (status === 'cancelled' && lastErrorCode === 'provider_ready_expired') return 'expired';
+  if (status === 'cancelled' && ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch'].includes(lastErrorCode ?? '')) return 'expired';
   if (status === 'failed' || status === 'blocked' || status === 'cancelled') return status;
   return null;
 }
@@ -670,7 +670,7 @@ export function mapTenantOutboxStatusToCentralQueue(
   lastErrorCode: string | null,
 ): CentralQueueReconciledStatus | null {
   if (status === 'ready_for_provider') return 'completed';
-  if (status === 'expired') return lastErrorCode === 'provider_ready_expired' ? 'cancelled' : 'failed';
+  if (status === 'expired') return ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch'].includes(lastErrorCode ?? '') ? 'cancelled' : 'failed';
   if (status === 'failed' || status === 'blocked' || status === 'cancelled') return status;
   return null;
 }
