@@ -3143,18 +3143,22 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
     if (status === 'failed') {
       if (!failureCode) {
         await markProviderFailureBillingReview(job, 'provider_failure_error_code_missing');
-      } else if (isRefundableVibrateSmsFailureCode(failureCode) && messageId) {
-        try {
-          const { recordCommunicationProviderRefund } = await import('./communicationOutbox');
-          await recordCommunicationProviderRefund({
-            tenantId: job.tenant_id,
-            communicationId: job.communication_id,
-            providerMessageId: messageId,
-            eventId: 'vibrate-api-reconcile:' + runId + ':' + messageId + ':' + failureCode,
-            responseAt: new Date(),
-          });
-        } catch {
-          await markProviderFailureBillingReview(job, 'provider_refund_reconciliation_failed');
+      } else if (isRefundableVibrateSmsFailureCode(failureCode)) {
+        if (!messageId) {
+          await markProviderFailureBillingReview(job, 'provider_refund_message_id_missing');
+        } else {
+          try {
+            const { recordCommunicationProviderRefund } = await import('./communicationOutbox');
+            await recordCommunicationProviderRefund({
+              tenantId: job.tenant_id,
+              communicationId: job.communication_id,
+              providerMessageId: messageId,
+              eventId: 'vibrate-api-reconcile:' + runId + ':' + messageId + ':' + failureCode,
+              responseAt: new Date(),
+            });
+          } catch {
+            await markProviderFailureBillingReview(job, 'provider_refund_reconciliation_failed');
+          }
         }
       }
     }
