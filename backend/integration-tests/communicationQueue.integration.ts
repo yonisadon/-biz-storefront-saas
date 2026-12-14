@@ -11,10 +11,11 @@ test('central communication queue claims fairly, leases jobs and recovers expire
   const pool = new pg.Pool({ connectionString });
   const tenantA = randomUUID();
   const tenantB = randomUUID();
+  const tenantC = randomUUID();
   const tenantAJob1 = randomUUID();
   const tenantAJob2 = randomUUID();
   const tenantBJob1 = randomUUID();
-  const ids = [tenantA, tenantB];
+  const ids = [tenantA, tenantB, tenantC];
   let inventoryAccountId: string | null = null;
   let raceInventoryAccountId: string | null = null;
   let retainedCommunicationId: string | null = null;
@@ -25,8 +26,9 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     await pool.query(
       `INSERT INTO public.businesses (id, slug, name)
        VALUES ($1, $2, 'Communication Queue Integration A'),
-              ($3, $4, 'Communication Queue Integration B')`,
-      [tenantA, 'queue-a-' + tenantA.slice(0, 8), tenantB, 'queue-b-' + tenantB.slice(0, 8)],
+              ($3, $4, 'Communication Queue Integration B'),
+              ($5, $6, 'Communication Queue Integration C')`,
+      [tenantA, 'queue-a-' + tenantA.slice(0, 8), tenantB, 'queue-b-' + tenantB.slice(0, 8), tenantC, 'queue-c-' + tenantC.slice(0, 8)],
     );
     const inventoryAccount = await pool.query(
       `INSERT INTO public.platform_communication_provider_accounts
@@ -213,7 +215,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       `INSERT INTO public.platform_communication_provider_tenant_routes
          (tenant_id, channel, account_id, enabled)
        VALUES ($1, 'sms', $2, true)`,
-      [tenantB, adminRaceAccountId],
+      [tenantC, adminRaceAccountId],
     );
     await pool.query(
       `INSERT INTO public.platform_communication_provider_inventory_events
@@ -227,12 +229,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       `INSERT INTO public.platform_communication_dispatch_queue
          (tenant_id, communication_id, channel, event_type, status)
        VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending')`,
-      [tenantB, adminRaceCommunicationId],
-    );
-    await pool.query(
-      `UPDATE public.platform_communication_provider_tenant_routes SET enabled = false
-        WHERE tenant_id = $1 AND account_id = $2`,
-      [tenantB, raceInventoryAccountId],
+      [tenantC, adminRaceCommunicationId],
     );
     const adminRaceClients = await Promise.all([pool.connect(), pool.connect()]);
     let adminRaceReservation: Awaited<ReturnType<typeof reserveProviderInventoryWithClient>>;
@@ -241,7 +238,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     try {
       const [reservationOutcome, debitOutcome] = await Promise.all([
         reserveProviderInventoryWithClient(adminRaceClients[0], {
-          channel: 'sms', tenantId: tenantB, communicationId: adminRaceCommunicationId,
+          channel: 'sms', tenantId: tenantC, communicationId: adminRaceCommunicationId,
           idempotencyKey: 'queue-admin-race-reserve', btimeQuotaUnits: 4, messageLength: 100,
         }).then((value) => ({ ok: true as const, value })),
         recordProviderInventoryMovementWithClient(adminRaceClients[1], {
@@ -285,7 +282,7 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       `UPDATE public.platform_communication_dispatch_queue
           SET status = 'completed', completed_at = now(), updated_at = now()
         WHERE tenant_id = $1 AND communication_id = $2`,
-      [tenantB, adminRaceCommunicationId],
+      [tenantC, adminRaceCommunicationId],
     );
     await pool.query(
       `DELETE FROM public.platform_communication_provider_inventory_events WHERE account_id = $1`,
@@ -298,11 +295,6 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     await pool.query(
       `DELETE FROM public.platform_communication_provider_accounts WHERE id = $1`,
       [adminRaceAccountId],
-    );
-    await pool.query(
-      `UPDATE public.platform_communication_provider_tenant_routes SET enabled = true
-        WHERE tenant_id = $1 AND account_id = $2`,
-      [tenantB, raceInventoryAccountId],
     );
 
     // Verify same-message idempotency under concurrent calls, including
