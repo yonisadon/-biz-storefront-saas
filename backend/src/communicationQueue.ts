@@ -3106,9 +3106,9 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
       if (!unknownSince || Date.now() - unknownSince >= 20 * 60 * 60 * 1000) {
         throw new Error('provider_idempotency_replay_window_expired');
       }
-      const recipient = decryptCommunicationPii(job.tenant_id, 'recipient_phone', message.recipient_phone_encrypted)?.trim();
-      const messageText = decryptCommunicationPii(job.tenant_id, 'message_text', message.message_text)?.trim();
-      const sender = job.sender_identity?.trim();
+      const recipient = String(decryptCommunicationPii(job.tenant_id, 'recipient_phone', message.recipient_phone_encrypted) ?? '').trim();
+      const messageText = String(decryptCommunicationPii(job.tenant_id, 'message_text', message.message_text) ?? '').trim();
+      const sender = String(job.sender_identity ?? '').trim();
       if (!recipient || !messageText || !sender) {
         throw new Error('unknown_message_payload_unavailable');
       }
@@ -3120,7 +3120,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
       billedUnits = replay.providerBilledUnits;
       status = 'accepted';
     } else {
-      const knownRunId = runId?.trim();
+      const knownRunId = String(runId ?? '').trim();
       if (!knownRunId) throw new Error('provider_run_id_missing');
       const report = await getVibrateSmsRunStatus(token, knownRunId);
       const delivery = report.deliveryTimes?.[0];
