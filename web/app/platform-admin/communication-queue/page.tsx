@@ -315,7 +315,7 @@ export default function CommunicationQueuePage() {
               <div><h2 className="text-lg font-bold">פרטי הודעה</h2><p className="mt-1 text-xs text-slate-500">{selected.business_name} · {selected.communication_id}</p></div>
               <div className="flex flex-wrap gap-2">
                 {(['unknown', 'accepted', 'sent'].includes(selected.provider_status ?? '') &&
-                  (Boolean(selected.provider_run_id) || (selected.provider_status === 'unknown' && Boolean(selected.provider_response_at && Date.now() - new Date(selected.provider_response_at).getTime() < 20 * 60 * 60 * 1000))) && (
+                  (Boolean(selected.provider_run_id) || (selected.provider_status === 'unknown' && Boolean(selected.provider_response_at) && Date.now() - new Date(selected.provider_response_at).getTime() < 20 * 60 * 60 * 1000)) && (
                   <button type="button" disabled={actionLoading} onClick={() => void reconcile(selected)} className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">{selected.provider_status === 'unknown' && !selected.provider_run_id ? 'בירור בטוח מול הספק' : 'בדיקת סטטוס מול הספק'}</button>
                 )}
                 {selected.status === 'failed' && !selected.provider_status && Number(selected.provider_inventory_reserved_units) === 0 && (
