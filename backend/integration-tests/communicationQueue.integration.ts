@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import pg from 'pg';
 import { claimCommunicationDispatchJobsWithClient } from '../src/communicationQueue';
 import { recordProviderInventoryMovementWithClient, reserveProviderInventoryWithClient, settleProviderInventoryReservationWithClient } from '../src/communicationInventory';
+import { measureSms } from '../src/smsTemplates';
+import { calculateVibrateSmsUnits } from '../src/vibrateSms';
 
 test('central communication queue claims fairly, leases jobs and recovers expired leases', async () => {
   const connectionString = process.env.APP_DATABASE_URL;
@@ -115,6 +117,134 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     } finally {
       inventoryClient.release();
     }
+    // Topic 5.1: run the same message through BTime quota measurement,
+    // Vibrate's inventory policy, the central reservation ledger and the
+    // adapter's billing calculation. No credentials or provider request occur.
+    const mappingCommunicationId = randomUUID();
+    const mappingMessage = 'א'.repeat(257);
+    const mappingBTime = measureSms(mappingMessage);
+    const mappingVibrateUnits = calculateVibrateSmsUnits(mappingMessage);
+    assert.equal(mappingBTime.units, 4);
+    assert.equal(mappingVibrateUnits, 2);
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending')`,
+      [tenantA, mappingCommunicationId],
+    );
+    const mappingClient = await pool.connect();
+    try {
+      const mappingReservation = await reserveProviderInventoryWithClient(mappingClient, {
+        channel: 'sms',
+        tenantId: tenantA,
+        communicationId: mappingCommunicationId,
+        idempotencyKey: 'unit-mapping-reserve-' + mappingCommunicationId,
+        btimeQuotaUnits: mappingBTime.units,
+        messageLength: Array.from(mappingMessage.trim()).length,
+      });
+      assert.equal(mappingReservation.reserved, true);
+      if (mappingReservation.reserved) {
+        assert.equal(mappingReservation.accountId, inventoryAccountId);
+        assert.equal(mappingReservation.units, mappingVibrateUnits,
+          'central inventory must reserve the exact number of units returned by the Vibrate billing calculation');
+        const movement = await pool.query(
+          `SELECT units FROM public.platform_communication_provider_inventory_events
+            WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3 AND event_type = 'reserve'`,
+          [inventoryAccountId, tenantA, mappingCommunicationId],
+        );
+        assert.equal(Number(movement.rows[0]?.units), mappingVibrateUnits);
+        await settleProviderInventoryReservationWithClient(mappingClient, {
+          accountId: mappingReservation.accountId,
+          tenantId: tenantA,
+          communicationId: mappingCommunicationId,
+          idempotencyKey: 'unit-mapping-release-' + mappingCommunicationId,
+          units: mappingVibrateUnits,
+          outcome: 'release',
+        });
+      }
+    } finally {
+      mappingClient.release();
+    }
+    await pool.query(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET status = 'completed', completed_at = now()
+        WHERE tenant_id = $1 AND communication_id = $2`,
+      [tenantA, mappingCommunicationId],
+    );
+
+    // Topic 5.3 Fault Injection: simulate a process stop immediately after
+    // the internal provider reservation commits, before its account reference
+    // is attached to the central queue row. A recovered Worker must discover
+    // and reuse that same reservation instead of reserving a second time.
+    const crashRecoveryCommunicationId = randomUUID();
+    const crashRecoveryKey = 'crash-recovery-reserve-' + crashRecoveryCommunicationId;
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'processing')`,
+      [tenantA, crashRecoveryCommunicationId],
+    );
+    const crashClients = await Promise.all([pool.connect(), pool.connect()]);
+    try {
+      const firstAttempt = await reserveProviderInventoryWithClient(crashClients[0], {
+        channel: 'sms',
+        tenantId: tenantA,
+        communicationId: crashRecoveryCommunicationId,
+        idempotencyKey: crashRecoveryKey,
+        btimeQuotaUnits: 4,
+        messageLength: 257,
+      });
+      assert.equal(firstAttempt.reserved, true);
+      if (!firstAttempt.reserved) throw new Error('fault-injection initial reservation unexpectedly failed');
+
+      // No queue pointer was written: this is the crash boundary under test.
+      const recoveredAttempt = await reserveProviderInventoryWithClient(crashClients[1], {
+        channel: 'sms',
+        tenantId: tenantA,
+        communicationId: crashRecoveryCommunicationId,
+        idempotencyKey: crashRecoveryKey,
+        btimeQuotaUnits: 4,
+        messageLength: 257,
+      });
+      assert.equal(recoveredAttempt.reserved, true);
+      if (!recoveredAttempt.reserved) throw new Error('fault-injection reservation was not recovered');
+      assert.equal(recoveredAttempt.duplicate, true);
+      assert.equal(recoveredAttempt.accountId, firstAttempt.accountId);
+      assert.equal(recoveredAttempt.units, firstAttempt.units);
+
+      const recoveredMovements = await pool.query(
+        `SELECT count(*)::int AS count
+           FROM public.platform_communication_provider_inventory_events
+          WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3 AND event_type = 'reserve'`,
+        [firstAttempt.accountId, tenantA, crashRecoveryCommunicationId],
+      );
+      assert.equal(Number(recoveredMovements.rows[0].count), 1,
+        'recovery after a crash must reuse the one original reserve movement');
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET provider_account_id = $3, provider_inventory_reserved_units = $4,
+                provider_inventory_reservation_key = $5
+          WHERE tenant_id = $1 AND communication_id = $2`,
+        [tenantA, crashRecoveryCommunicationId, recoveredAttempt.accountId, recoveredAttempt.units, crashRecoveryKey],
+      );
+      await settleProviderInventoryReservationWithClient(crashClients[1], {
+        accountId: recoveredAttempt.accountId,
+        tenantId: tenantA,
+        communicationId: crashRecoveryCommunicationId,
+        idempotencyKey: crashRecoveryKey + ':release',
+        units: recoveredAttempt.units,
+        outcome: 'release',
+      });
+    } finally {
+      crashClients.forEach((client) => client.release());
+    }
+    await pool.query(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET status = 'completed', completed_at = now(), provider_inventory_reserved_units = 0
+        WHERE tenant_id = $1 AND communication_id = $2`,
+      [tenantA, crashRecoveryCommunicationId],
+    );
+
     // Two independent Workers racing for the final unit must serialize on the
     // provider account row. Exactly one communication may reserve that unit.
     const raceAccount = await pool.query(
