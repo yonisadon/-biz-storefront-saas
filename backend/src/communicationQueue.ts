@@ -303,8 +303,13 @@ async function reconcileTenantCommunicationInventoryReservations(
         AND provider_inventory_reserved_units > 0
         AND provider_account_id IS NOT NULL
         AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected')
-        AND updated_at >= $2
-      ORDER BY updated_at, communication_id
+        -- A sent/delivered reservation is conclusively consumable even if its
+        -- original settlement failed and the row is older than the normal
+        -- 24-hour recovery window. Keep the broader recovery bounded and
+        -- prioritize these definitive outcomes; ambiguous states stay retained.
+        AND (updated_at >= $2 OR provider_status IN ('sent', 'delivered'))
+      ORDER BY CASE WHEN provider_status IN ('sent', 'delivered') THEN 0 ELSE 1 END,
+               updated_at, communication_id
       LIMIT 100`,
     [tenantId, since],
   );
