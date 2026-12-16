@@ -62,6 +62,44 @@ test('central communication queue claims fairly, leases jobs and recovers expire
                'Integration test inventory retained after business deletion')`,
       [inventoryAccountId, tenantA],
     );
+    // Topic 5.2: provider/account disable uses the same advisory-lock key
+    // as the Worker. An admin disable must not win between the final fresh
+    // account check and the provider request.
+    const dispatchLockOwner = await pool.connect();
+    const adminDisableClient = await pool.connect();
+    try {
+      await dispatchLockOwner.query(
+        'SELECT pg_advisory_lock(hashtextextended($1::text, 0))',
+        [inventoryAccountId],
+      );
+      const blockedDisable = await adminDisableClient.query(
+        'SELECT pg_try_advisory_xact_lock(hashtextextended($1::text, 0)) AS locked',
+        [inventoryAccountId],
+      );
+      assert.equal(blockedDisable.rows[0]?.locked, false,
+        'admin account disable must wait while a Worker owns the account dispatch lock');
+      await dispatchLockOwner.query(
+        'SELECT pg_advisory_unlock(hashtextextended($1::text, 0))',
+        [inventoryAccountId],
+      );
+      await adminDisableClient.query('BEGIN');
+      const allowedDisable = await adminDisableClient.query(
+        'SELECT pg_try_advisory_xact_lock(hashtextextended($1::text, 0)) AS locked',
+        [inventoryAccountId],
+      );
+      assert.equal(allowedDisable.rows[0]?.locked, true,
+        'admin account disable may acquire the shared lock after the Worker releases it');
+      await adminDisableClient.query('COMMIT');
+    } finally {
+      await adminDisableClient.query('ROLLBACK').catch(() => {});
+      await dispatchLockOwner.query(
+        'SELECT pg_advisory_unlock(hashtextextended($1::text, 0))',
+        [inventoryAccountId],
+      ).catch(() => {});
+      dispatchLockOwner.release();
+      adminDisableClient.release();
+    }
+
     const routeTestCommunicationId = randomUUID();
     await pool.query(
       `INSERT INTO public.platform_communication_dispatch_queue
