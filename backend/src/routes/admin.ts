@@ -651,6 +651,21 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     });
     try {
       await registry.query('BEGIN');
+      if (!input.enabled) {
+        // Wait for any in-flight dispatch batch using one of this provider's
+        // accounts to finish before disabling the provider.
+        const accountLocks = await registry.query(
+          `SELECT id FROM public.platform_communication_provider_accounts
+            WHERE provider_code = $1 ORDER BY id`,
+          [code],
+        );
+        for (const account of accountLocks.rows as Array<{ id: string }>) {
+          await registry.query(
+            'SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))',
+            [account.id],
+          );
+        }
+      }
       const provider = await registry.query(
         `SELECT provider_code, adapter_key, enabled
            FROM public.platform_communication_providers
@@ -791,6 +806,15 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     });
     try {
       await registry.query('BEGIN');
+      if (!input.enabled) {
+        // Use the same advisory-lock key as the provider dispatch Worker.
+        // Disabling waits for the current batch instead of racing between the
+        // Worker's final enabled-state check and the provider request.
+        await registry.query(
+          'SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))',
+          [id],
+        );
+      }
       const account = await registry.query(
         `SELECT a.id, a.provider_code, a.channel, a.credential_reference, a.sender_identity,
                 a.enabled AS account_enabled, p.enabled AS provider_enabled
