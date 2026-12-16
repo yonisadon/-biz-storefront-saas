@@ -2652,20 +2652,46 @@ async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'
     return 'skipped';
   }
 
-  const providerName = job.provider_code || 'vibrate';
-  const tokenReference = job.credential_reference?.trim() ?? '';
+  // Re-read the exact account already bound to this communication immediately
+  // before the provider request. The claim-time snapshot may be stale if an
+  // administrator disabled the provider/account while the message was queued.
+  // Never resolve a new route here: a disabled bound account must not fall back.
+  const { queryRegistryWithRetry } = await import('./db');
+  const currentAccountResult = await queryRegistryWithRetry(
+    `SELECT a.provider_code, a.enabled AS account_enabled,
+            a.credential_reference, a.sender_identity,
+            COALESCE(p.enabled, false) AS provider_enabled,
+            COALESCE(p.supported_channels @> ARRAY['sms']::text[], false) AS supports_sms
+       FROM public.platform_communication_provider_accounts a
+       LEFT JOIN public.platform_communication_providers p
+         ON p.provider_code = a.provider_code
+      WHERE a.id = $1`,
+    [job.provider_account_id],
+  );
+  const currentAccount = currentAccountResult.rows[0] as {
+    provider_code: string; account_enabled: boolean; provider_enabled: boolean;
+    supports_sms: boolean; credential_reference: string | null; sender_identity: string | null;
+  } | undefined;
+  const providerName = currentAccount?.provider_code ?? '';
+  const accountEnabled = currentAccount?.account_enabled === true;
+  const providerEnabled = currentAccount?.provider_enabled === true;
+  const supportsSms = currentAccount?.supports_sms === true;
+  const tokenReference = currentAccount?.credential_reference?.trim() ?? '';
   const validReference = /^[A-Z][A-Z0-9_]{1,127}$/.test(tokenReference);
   const token = validReference ? process.env[tokenReference] : undefined;
-  const sender = job.sender_identity?.trim() ?? '';
-  if (providerName !== 'vibrate' || !job.provider_enabled || !job.account_enabled ||
-      !validReference || !token?.trim() || !sender) {
+  const sender = currentAccount?.sender_identity?.trim() ?? '';
+  if (!currentAccount || providerName !== 'vibrate' || !accountEnabled || !providerEnabled ||
+      !supportsSms || !validReference || !token?.trim() || !sender) {
+    const responseCode = !currentAccount ? 'provider_account_missing'
+      : providerName !== 'vibrate' ? 'provider_adapter_not_supported'
+        : !accountEnabled || !providerEnabled ? 'provider_account_disabled'
+          : !supportsSms ? 'provider_channel_not_supported'
+            : !validReference || !token?.trim() ? 'provider_credential_not_configured'
+              : 'provider_sender_not_configured';
     await recordVibrateDispatchOutcome(job, {
       status: 'rejected',
-      eventId: 'configuration:' + job.communication_id,
-      responseCode: providerName !== 'vibrate' ? 'provider_adapter_not_supported'
-        : !job.provider_enabled || !job.account_enabled ? 'provider_account_disabled'
-          : !validReference || !token?.trim() ? 'provider_credential_not_configured'
-            : 'provider_sender_not_configured',
+      eventId: 'configuration:' + job.communication_id + ':' + responseCode,
+      responseCode,
       billedUnits: 0,
     });
     return 'rejected';
