@@ -236,6 +236,22 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       if (!firstAttempt.reserved) throw new Error('fault-injection initial reservation unexpectedly failed');
 
       // No queue pointer was written: this is the crash boundary under test.
+      // Change the business route before recovery. The in-flight message must
+      // still reuse the account that originally reserved it, not the new route.
+      const alternateRouteAccount = await pool.query(
+        `INSERT INTO public.platform_communication_provider_accounts
+           (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
+         VALUES ('vibrate', 'sms', 'Alternate route during crash recovery', $1, true, 'vibrate_256_chars')
+         RETURNING id`,
+        ['queue-crash-alternate-' + randomUUID()],
+      );
+      const alternateRouteAccountId = alternateRouteAccount.rows[0].id as string;
+      await pool.query(
+        `UPDATE public.platform_communication_provider_tenant_routes
+            SET account_id = $2, enabled = true, updated_at = now()
+          WHERE tenant_id = $1 AND channel = 'sms'`,
+        [tenantA, alternateRouteAccountId],
+      );
       const recoveredAttempt = await reserveProviderInventoryWithClient(crashClients[1], {
         channel: 'sms',
         tenantId: tenantA,
@@ -273,6 +289,16 @@ test('central communication queue claims fairly, leases jobs and recovers expire
         units: recoveredAttempt.units,
         outcome: 'release',
       });
+      await pool.query(
+        `UPDATE public.platform_communication_provider_tenant_routes
+            SET account_id = $2, enabled = true, updated_at = now()
+          WHERE tenant_id = $1 AND channel = 'sms'`,
+        [tenantA, inventoryAccountId],
+      );
+      await pool.query(
+        'DELETE FROM public.platform_communication_provider_accounts WHERE id = $1',
+        [alternateRouteAccountId],
+      );
     } finally {
       crashClients.forEach((client) => client.release());
     }
