@@ -865,7 +865,7 @@ Vibrate הוא ספק ה־SMS הראשון שאליו מותאמת התשתית.
 
 **מה לא עושים כרגע:** לא מוסיפים Polling תכוף, לא מפעילים Safety Sweep גורף ולא מוסיפים סריקה לכל העסקים. אלה ייבחנו בפרק נפרד של ניקיון, כשלים וארכיטקטורת Workers.
 
-**סטטוס 5.8: בתהליך אימות – לא סגור.** הקוד, המיגרציה והמסכים נוספו, אך ריצת Web lint/build האחרונה נכשלה עקב שגיאת תחביר ב־JSX. השגיאה תוקנה לאחר מכן, אך נדרשת ריצת CI מוצלחת על ה־head העדכני ובדיקת מסך/API לפני סגירה. אין להסיק שהמסך מאומת עד אז.
+**סטטוס 5.8: הקוד והמיגרציות עברו CI; נותר אימות תפעולי ידני.** לאחר תיקון שגיאת התחביר ב־JSX, כל שמונת ה־workflows עברו על קוד המסכים והמיגרציות ב־commit `54ea719396bd509f5bf744ecb30a1842db41b511`: Backend build, Registry migration smoke test, Tenant communication schema migration smoke test, CRM PostgreSQL integration, Business provisioning/deletion, Web build/lint, Validate ו־Platform account accessibility. לכן בדיקת הבנייה והמיגרציה נסגרה. נשאר לבדוק ידנית שהמונים והסינון `manual_review_only` מציגים את הנתונים הצפויים במסך. זהו פער תפעולי/נוחות, ואינו חוסם את ליבת שליחת ה־SMS. אין רענון אוטומטי, Polling תכוף או Safety Sweep גורף.
 
 ---
 ## 11. פריסה
