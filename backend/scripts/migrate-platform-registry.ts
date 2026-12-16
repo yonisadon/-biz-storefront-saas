@@ -45,6 +45,11 @@ const migrations = [
   'migrations/033_platform_communication_provider_run_id.sql',
   'migrations/034_platform_communication_provider_refunds.sql',
   'migrations/035_platform_communication_unknown_reconciliation.sql',
+  'migrations/036_platform_communication_external_provider_model.sql',
+  'migrations/037_platform_communication_inventory_ledger_immutable.sql',
+  'migrations/038_disable_unsupported_provider_channel_routes.sql',
+  'migrations/039_reconcile_accepted_provider_runs.sql',
+  'migrations/040_communication_manual_review_monitoring_index.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {

@@ -23,6 +23,20 @@ CREATE TABLE public.businesses (
 INSERT INTO public.businesses (id)
 VALUES ('00000000-0000-0000-0000-000000000001');
 
+-- Minimal appointment relation used by tenant-057 to backfill Outbox start snapshots.
+CREATE TABLE public.appointments (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+  start_at timestamptz NOT NULL
+);
+
+INSERT INTO public.appointments (id, tenant_id, start_at)
+VALUES (
+  '00000000-0000-0000-0000-000000000002',
+  '00000000-0000-0000-0000-000000000001',
+  '2030-01-02T10:00:00Z'
+);
+
 CREATE TABLE public.customer_sms_settings (
   tenant_id uuid PRIMARY KEY REFERENCES public.businesses(id) ON DELETE CASCADE,
   appointment_confirmation boolean NOT NULL DEFAULT true,

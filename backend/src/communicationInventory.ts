@@ -34,7 +34,7 @@ export type InventoryMovementInput = {
 
 export type InventoryReservationResult =
   | { reserved: true; duplicate: boolean; accountId: string; units: number }
-  | { reserved: false; reason: 'no_active_provider_route' | 'insufficient_inventory' | 'already_settled' };
+  | { reserved: false; reason: 'no_active_provider_route' | 'insufficient_inventory' | 'already_settled' | 'provider_channel_not_supported' };
 
 async function inTransaction<T>(client: pg.PoolClient, operation: () => Promise<T>): Promise<T> {
   await client.query('BEGIN');
@@ -218,8 +218,18 @@ export async function reserveProviderInventoryWithClient(
     messageLength: number;
   },
 ): Promise<InventoryReservationResult> {
+  // Only SMS has an implemented provider adapter today. Keep this guard even if
+  // a stale or manually-created WhatsApp route exists in the registry.
+  if (input.channel !== 'sms') return { reserved: false, reason: 'provider_channel_not_supported' };
   const key = validateKey(input.idempotencyKey);
   return inTransaction(client, async () => {
+    // Serialize all reservation attempts for the same business/message before
+    // checking the ledger. Account-row locking alone is insufficient when two
+    // concurrent attempts use different idempotency keys and stock is plentiful.
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      [input.tenantId + ':' + input.communicationId],
+    );
     // Resolve an earlier reservation by business/message before looking at the
     // current route. A route change must never charge a retry to a second account.
     const prior = await client.query(
@@ -291,6 +301,7 @@ export async function reserveProviderInventoryWithClient(
            ON p.provider_code = a.provider_code
         WHERE selected_route.enabled = true
           AND a.enabled = true AND p.enabled = true
+          AND p.supported_channels @> ARRAY[$1]::text[]
           AND (p.provider_code <> 'vibrate' OR a.inventory_unit_policy = 'vibrate_256_chars')
         FOR UPDATE OF a, p`,
       [input.channel, input.tenantId],

@@ -69,6 +69,7 @@ export default function CommunicationQueuePage() {
   const [status, setStatus] = useState('');
   const [channel, setChannel] = useState('');
   const [providerStatus, setProviderStatus] = useState('');
+  const [manualReviewOnly, setManualReviewOnly] = useState(false);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
@@ -100,9 +101,14 @@ export default function CommunicationQueuePage() {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('manual_review_only') === 'true') setManualReviewOnly(true);
+  }, []);
+
   async function runSearch(event?: FormEvent<HTMLFormElement>, nextPage = 1) {
     event?.preventDefault();
-    if (!search.trim() && !businessId && !status && !channel && !providerStatus && !from && !to) {
+    if (!search.trim() && !businessId && !status && !channel && !providerStatus && !from && !to && !manualReviewOnly) {
       setError('יש לבחור לפחות מסנן אחד לפני חיפוש. לא מתבצעת שליפה אוטומטית של התור.');
       return;
     }
@@ -118,6 +124,7 @@ export default function CommunicationQueuePage() {
       if (status) params.set('status', status);
       if (channel) params.set('channel', channel);
       if (providerStatus) params.set('provider_status', providerStatus);
+      if (manualReviewOnly) params.set('manual_review_only', 'true');
       if (from) params.set('from', new Date(from).toISOString());
       if (to) params.set('to', new Date(to).toISOString());
       params.set('page', String(nextPage));
@@ -248,6 +255,10 @@ export default function CommunicationQueuePage() {
                 <option value="">כל הסטטוסים</option><option value="unknown">תוצאה לא ידועה</option><option value="accepted">התקבלה</option><option value="sent">נשלחה</option><option value="delivered">נמסרה</option><option value="failed">נכשלה</option><option value="rejected">נדחתה</option>
               </select>
             </label>
+            <label className="flex items-center gap-2 self-end pb-2 text-xs font-semibold text-slate-600">
+              <input type="checkbox" checked={manualReviewOnly} onChange={(event) => setManualReviewOnly(event.target.checked)} className="h-4 w-4" />
+              רק פריטים לבדיקה ידנית
+            </label>
             <label className="text-xs font-semibold text-slate-600">
               מתאריך
               <input type="datetime-local" value={from} onChange={(event) => setFrom(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
@@ -259,7 +270,7 @@ export default function CommunicationQueuePage() {
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button type="submit" disabled={loading} className="rounded-xl bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{loading ? 'מחפש…' : 'חיפוש בתור'}</button>
-            <button type="button" onClick={() => { setSearch(''); setBusinessId(''); setStatus(''); setChannel(''); setProviderStatus(''); setFrom(''); setTo(''); setResult(null); setDetail(null); setSelected(null); setError(''); }} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold">ניקוי מסננים</button>
+            <button type="button" onClick={() => { setSearch(''); setBusinessId(''); setStatus(''); setChannel(''); setProviderStatus(''); setManualReviewOnly(false); setFrom(''); setTo(''); setResult(null); setDetail(null); setSelected(null); setError(''); }} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold">ניקוי מסננים</button>
             {result && <span className="text-xs text-slate-500">נמצאו {result.total.toLocaleString('he-IL')} רשומות · עמוד {result.page} מתוך {Math.max(1, result.total_pages)}</span>}
           </div>
         </form>
@@ -279,7 +290,7 @@ export default function CommunicationQueuePage() {
                         <td className="p-3">{row.channel.toUpperCase()}<span className="block text-slate-500">{row.event_type}</span></td>
                         <td className="p-3">{statusLabel(row.status, queueStatusLabels)}<span className="block text-slate-500">{row.last_error_code ?? '—'}</span></td>
                         <td className="p-3">{statusLabel(row.provider_status, providerStatusLabels)}<span className="block text-slate-500">{row.provider_account_label ?? row.provider_name ?? '—'}</span></td>
-                        <td className="p-3 tabular-nums">{row.attempt_count} / קיבולת {row.capacity_attempt_count}<span className="block text-slate-500">בירור ספק: {row.provider_reconcile_attempt_count ?? 0}/2</span></td>
+                        <td className="p-3 tabular-nums">{row.attempt_count} / קיבולת {row.capacity_attempt_count}<span className="block text-slate-500">בירור ספק: {row.provider_reconcile_attempt_count ?? 0}/{row.provider_status === 'unknown' ? 2 : row.provider_status === 'accepted' || row.provider_status === 'sent' ? 3 : '—'}</span>{row.provider_reconcile_manual_review_at && <span className="mt-1 block font-semibold text-amber-800">נדרשת בדיקה ידנית</span>}{row.provider_reconcile_after_at && <span className="block text-slate-500">בדיקה הבאה: {dateLabel(row.provider_reconcile_after_at)}</span>}</td>
                         <td className="p-3 tabular-nums">{Number(row.provider_inventory_reserved_units ?? 0).toLocaleString('he-IL')}</td>
                         <td className="p-3">{row.provider_response_code ?? row.last_error_code ?? '—'}</td>
                         <td className="p-3">{dateLabel(row.created_at)}</td>
@@ -303,11 +314,10 @@ export default function CommunicationQueuePage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><h2 className="text-lg font-bold">פרטי הודעה</h2><p className="mt-1 text-xs text-slate-500">{selected.business_name} · {selected.communication_id}</p></div>
               <div className="flex flex-wrap gap-2">
-                {selected.provider_status === 'unknown' &&
-                  (Boolean(selected.provider_run_id) || Boolean(selected.provider_response_at && Date.now() - new Date(selected.provider_response_at).getTime() < 20 * 60 * 60 * 1000)) && (
-                  <button type="button" disabled={actionLoading} onClick={() => void reconcile(selected)} className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">בירור נוסף מול הספק</button>
-                )}
-                {selected.status === 'failed' && !selected.provider_status && Number(selected.provider_inventory_reserved_units) === 0 && (
+                {['unknown', 'accepted', 'sent'].includes(selected.provider_status ?? '') &&
+                  (Boolean(selected.provider_run_id) || (selected.provider_status === 'unknown' && selected.provider_response_at !== null && selected.provider_response_at !== undefined && Date.now() - new Date(selected.provider_response_at).getTime() < 20 * 60 * 60 * 1000)) && (
+                  <button type="button" disabled={actionLoading} onClick={() => void reconcile(selected)} className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">{selected.provider_status === 'unknown' && !selected.provider_run_id ? 'בירור בטוח מול הספק' : 'בדיקת סטטוס מול הספק'}</button>
+                )}                {selected.status === 'failed' && !selected.provider_status && Number(selected.provider_inventory_reserved_units) === 0 && (
                   <button type="button" disabled={actionLoading} onClick={() => void retry(selected)} className="rounded-lg bg-blue-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">ניסיון חוזר בטוח</button>
                 )}
                 <button type="button" onClick={() => void openDetail(selected)} disabled={detailLoading} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">רענון פרטים</button>
@@ -334,6 +344,9 @@ export default function CommunicationQueuePage() {
                   <p>יחידות ספק שחויבו לפי דיווח: {String(detail.outbox.provider_billed_units ?? 0)}</p>
                   <p>אישור חיוב: {detail.outbox.provider_billing_confirmed ? 'כן' : 'לא'}</p>
                   <p>יתרה מדווחת אצל הספק: {String(detail.central.provider_reported_balance_units ?? 'לא נבדקה')}</p>
+                  <p>מועד בדיקת סטטוס הבא: {dateLabel(selected.provider_reconcile_after_at)}</p>
+                  <p>קוד בירור אחרון: {String(selected.provider_reconcile_last_error_code ?? '—')}</p>
+                  <p>בדיקה ידנית: {dateLabel(selected.provider_reconcile_manual_review_at)}</p>
                   <h3 className="pt-2 font-semibold">יומן תנועות מלאי</h3>
                   {detail.inventory_events.length === 0 ? <p className="text-slate-500">לא נמצאו תנועות מקושרות.</p> : detail.inventory_events.map((event, index) => (
                     <div key={String(event.id ?? index)} className="rounded-lg bg-slate-50 p-3 text-xs">

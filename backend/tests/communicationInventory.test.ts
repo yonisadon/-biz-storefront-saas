@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculateProviderInventoryDeltas, calculateProviderInventoryUnits, type InventoryMovementInput } from '../src/communicationInventory';
+import { calculateProviderInventoryDeltas, calculateProviderInventoryUnits, reserveProviderInventoryWithClient, type InventoryMovementInput } from '../src/communicationInventory';
+import { measureSms } from '../src/smsTemplates';
+import { calculateVibrateSmsUnits } from '../src/vibrateSms';
 
 function movement(overrides: Partial<InventoryMovementInput> = {}): InventoryMovementInput {
   return {
@@ -76,6 +78,20 @@ test('admin inventory uses the selected provider unit policy, not BTime quota un
   assert.equal(calculateProviderInventoryUnits('single_message', 'whatsapp', 1, 900), 1);
 });
 
+test('BTime quota measurement and Vibrate billing remain separate for the same Hebrew SMS', () => {
+  const message = 'א'.repeat(257);
+  const btime = measureSms(message);
+  const vibrateUnits = calculateVibrateSmsUnits(message);
+  assert.equal(btime.encoding, 'UCS-2');
+  assert.equal(btime.units, 4, 'BTime UCS-2 multipart quota uses 67 UTF-16 code units per segment');
+  assert.equal(vibrateUnits, 2, 'Vibrate bills one unit per 256 Unicode code points');
+  assert.equal(
+    calculateProviderInventoryUnits('vibrate_256_chars', 'sms', btime.units, Array.from(message.trim()).length),
+    vibrateUnits,
+    'the inventory reservation policy must match the Vibrate adapter billing calculation',
+  );
+});
+
 test('provider unit policies reject incompatible channels and invalid message lengths', () => {
   assert.throws(
     () => calculateProviderInventoryUnits('vibrate_256_chars', 'whatsapp', 1, 20),
@@ -85,4 +101,17 @@ test('provider unit policies reject incompatible channels and invalid message le
     () => calculateProviderInventoryUnits('vibrate_256_chars', 'sms', 1, 0),
     /provider_inventory_message_length_invalid/,
   );
+});
+
+
+test('WhatsApp inventory reservation is blocked until a provider adapter is implemented', async () => {
+  const result = await reserveProviderInventoryWithClient({} as never, {
+    channel: 'whatsapp',
+    tenantId: 'tenant-1',
+    communicationId: 'message-1',
+    idempotencyKey: 'message-1:reserve',
+    btimeQuotaUnits: 1,
+    messageLength: 30,
+  });
+  assert.deepEqual(result, { reserved: false, reason: 'provider_channel_not_supported' });
 });

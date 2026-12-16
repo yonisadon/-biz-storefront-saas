@@ -39,16 +39,22 @@ async function hasCommunicationEntitlement(tenantId: string, channel: Communicat
   }
 }
 
-/** Check the appointment's local calendar date before the platform entitlement lookup. */
-async function isAppointmentCommunicationDateEligible(db: DbClient, appointmentId: string | null): Promise<boolean> {
-  if (!appointmentId) return true;
+/** Validate appointment presence and event-specific time before platform entitlement lookup. */
+async function isAppointmentCommunicationDateEligible(
+  db: DbClient,
+  appointmentId: string | null,
+  eventType: CommunicationInput['eventType'],
+): Promise<boolean> {
+  if (!appointmentId) return eventType === 'waitlist_rejected';
   const appointmentDate = await db.query(
-    `SELECT (a.start_at AT TIME ZONE b.timezone)::date >=
-                  (now() AT TIME ZONE b.timezone)::date AS communication_date_is_current_or_future
+    `SELECT CASE
+                  WHEN $2::text IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
+                  ELSE a.start_at > now()
+                END AS communication_date_is_current_or_future
        FROM appointments a
        JOIN businesses b ON b.id = app.current_tenant_id()
       WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-    [appointmentId],
+    [appointmentId, eventType],
   );
   return appointmentDate.rows[0]?.communication_date_is_current_or_future === true;
 }
@@ -64,27 +70,24 @@ export async function writeCommunicationOutbox(
   input: CommunicationInput,
   appointmentDateAlreadyValidated = false,
 ): Promise<boolean> {
+  // WhatsApp is intentionally unavailable until its provider adapter is implemented.
+  if (input.channel !== 'sms') return false;
   if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 256) {
     throw new Error('communication_idempotency_key_required');
   }
-  if (input.channel === 'sms' && !input.smsLength) {
+  if (!input.smsLength) {
     throw new Error('sms_length_metadata_required');
   }
   // SMS may legitimately span multiple segments. Quota availability is checked
   // by the central worker immediately before provider dispatch, not at Outbox creation.
-  if (input.channel === 'whatsapp' && input.smsLength) {
-    throw new Error('whatsapp_must_not_use_sms_length_metadata');
-  }
 
-  // Historical appointments remain manageable, but never generate new customer messages.
-  if (!appointmentDateAlreadyValidated && !(await isAppointmentCommunicationDateEligible(db, input.appointmentId))) return false;
+  // Historical appointments remain manageable; appointment messages are gated by their event-specific validity window.
+  if (!appointmentDateAlreadyValidated && !(await isAppointmentCommunicationDateEligible(db, input.appointmentId, input.eventType))) return false;
 
-  const recipientPhone = input.channel === 'sms'
-    ? normalizeILPhone(input.recipientPhone)
-    : input.recipientPhone.trim();
+  const recipientPhone = normalizeILPhone(input.recipientPhone);
   if (!recipientPhone) return false;
 
-  const units = input.channel === 'sms' ? input.smsLength!.units : 1;
+  const units = input.smsLength!.units;
   if (!Number.isInteger(units) || units < 1) return false;
 
   const preferenceEventType = input.eventType === 'appointment_updated_by_business'
@@ -103,12 +106,14 @@ export async function writeCommunicationOutbox(
   // are reserved later by the central worker in one guarded dispatch step.
   const inserted = await db.query(
     `INSERT INTO communication_outbox
-       (tenant_id, appointment_id, channel, event_type, language, recipient_phone_encrypted,
+       (tenant_id, appointment_id, appointment_start_at_snapshot, channel, event_type, language, recipient_phone_encrypted,
         message_text, management_url, encoding, billable_units, fits_single_unit,
         status, idempotency_key, quota_units,
         provider_quota_units_reserved, provider_quota_units_reserved_total)
      VALUES
-       (app.current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+       (app.current_tenant_id(), $1,
+        (SELECT a.start_at FROM public.appointments a WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()),
+        $2, $3, $4, $5, $6, $7, $8, $9, $10,
         'pending_dispatch', $11, $12, 0, 0)
      ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
      RETURNING id`,
@@ -446,6 +451,12 @@ export async function recordCommunicationProviderResponse(input: {
       || (eventApplied && ['sent', 'delivered'].includes(eventStatus));
     const deliveredEver = Boolean(row.delivered_at)
       || (eventApplied && eventStatus === 'delivered');
+    const acceptedAt = row.accepted_at ?? (acceptedEver
+      ? (eventApplied && ['accepted', 'sent', 'delivered'].includes(eventStatus) ? responseAt : row.provider_response_at ?? responseAt)
+      : null);
+    const deliveredAt = row.delivered_at ?? (deliveredEver
+      ? (eventApplied && eventStatus === 'delivered' ? responseAt : row.provider_response_at ?? responseAt)
+      : null);
     const wasUnknown = row.provider_status === 'unknown';
     const providerUnknown = eventApplied && !wasUnknown && eventStatus === 'unknown';
     const providerUnknownResolved = eventApplied && wasUnknown && eventStatus !== 'unknown';
@@ -453,6 +464,8 @@ export async function recordCommunicationProviderResponse(input: {
     return {
       periodStart,
       quotaPeriodStart,
+      acceptedPeriodStart: acceptedAt ? acceptedAt.toISOString().slice(0, 7) + '-01' : periodStart,
+      deliveredPeriodStart: deliveredAt ? deliveredAt.toISOString().slice(0, 7) + '-01' : periodStart,
       channel: row.channel,
       acceptedEver,
       providerSentEver,
@@ -543,7 +556,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':provider_accepted',
-      periodStart: result.periodStart,
+      periodStart: result.acceptedPeriodStart,
       channel: result.channel,
       eventType: 'provider_accepted',
       units: 1,
@@ -553,7 +566,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':delivered',
-      periodStart: result.periodStart,
+      periodStart: result.deliveredPeriodStart,
       channel: result.channel,
       eventType: 'delivered',
     });
@@ -562,7 +575,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':btime-quota-released:' + result.providerEventKey,
-      periodStart: result.periodStart,
+      periodStart: result.quotaPeriodStart,
       channel: result.channel,
       eventType: 'quota_released',
       units: result.btimeQuotaRelease,
@@ -572,7 +585,7 @@ export async function recordCommunicationProviderResponse(input: {
     await recordPlatformCommunicationSummaryEvent({
       tenantId: input.tenantId,
       eventKey: 'communication:' + input.communicationId + ':btime-quota-consumed:' + result.providerEventKey,
-      periodStart: result.periodStart,
+      periodStart: result.quotaPeriodStart,
       channel: result.channel,
       eventType: 'quota_consumed',
       units: result.btimeQuotaConsume,
@@ -641,6 +654,7 @@ export async function recordCommunicationProviderRefund(input: {
   providerMessageId: string;
   eventId: string;
   responseAt: Date | string;
+  source?: 'webhook' | 'reconciliation';
 }): Promise<boolean> {
   if (!input.eventId.trim() || input.eventId.length > 256) throw new Error('communication_provider_refund_event_id_invalid');
   if (!input.providerMessageId.trim() || input.providerMessageId.length > 255) throw new Error('communication_provider_refund_message_id_invalid');
@@ -693,7 +707,7 @@ export async function recordCommunicationProviderRefund(input: {
                  'failed', $5, 0, true, $6)
          ON CONFLICT (tenant_id, provider_name, provider_event_id) DO NOTHING`,
         [refundEventId, input.communicationId, row.channel,
-          new Date(row.created_at).toISOString().slice(0, 10).replace(/-\d{2}$/, '-01'),
+          responseAt.toISOString().slice(0, 7) + '-01',
           responseAt, refundUnits],
       );
       const confirmed = await db.query(
@@ -732,7 +746,7 @@ export async function recordCommunicationProviderRefund(input: {
 
     return {
       refundUnits,
-      periodStart: new Date(row.created_at).toISOString().slice(0, 7) + '-01',
+      periodStart: responseAt.toISOString().slice(0, 7) + '-01',
       channel: row.channel,
     };
   });
@@ -791,6 +805,7 @@ export async function writeAuthorizedCommunicationBestEffort(
   tenantId: string,
   input: CommunicationInput,
 ): Promise<boolean> {
+  if (input.channel !== 'sms') return false;
   const savepoint = 'btime_communication_outbox';
   try {
     await db.query('SAVEPOINT ' + savepoint);
@@ -801,7 +816,7 @@ export async function writeAuthorizedCommunicationBestEffort(
   try {
     // Reject past-date appointments before the Registry entitlement lookup so a
     // historical calendar action does not cause an unnecessary platform wakeup.
-    if (!(await isAppointmentCommunicationDateEligible(db, input.appointmentId))) {
+    if (!(await isAppointmentCommunicationDateEligible(db, input.appointmentId, input.eventType))) {
       await db.query('RELEASE SAVEPOINT ' + savepoint);
       return false;
     }

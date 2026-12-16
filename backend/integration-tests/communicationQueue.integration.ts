@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import pg from 'pg';
 import { claimCommunicationDispatchJobsWithClient } from '../src/communicationQueue';
-import { reserveProviderInventoryWithClient, settleProviderInventoryReservationWithClient } from '../src/communicationInventory';
+import { recordProviderInventoryMovementWithClient, reserveProviderInventoryWithClient, settleProviderInventoryReservationWithClient } from '../src/communicationInventory';
+import { measureSms } from '../src/smsTemplates';
+import { calculateVibrateSmsUnits } from '../src/vibrateSms';
 
 test('central communication queue claims fairly, leases jobs and recovers expired leases', async () => {
   const connectionString = process.env.APP_DATABASE_URL;
@@ -11,26 +13,37 @@ test('central communication queue claims fairly, leases jobs and recovers expire
   const pool = new pg.Pool({ connectionString });
   const tenantA = randomUUID();
   const tenantB = randomUUID();
+  const tenantC = randomUUID();
   const tenantAJob1 = randomUUID();
   const tenantAJob2 = randomUUID();
   const tenantBJob1 = randomUUID();
-  const ids = [tenantA, tenantB];
+  const ids = [tenantA, tenantB, tenantC];
   let inventoryAccountId: string | null = null;
+  let raceInventoryAccountId: string | null = null;
   let retainedCommunicationId: string | null = null;
   let testError: unknown = null;
   let cleanupError: unknown = null;
 
   try {
+    // The migration deliberately leaves Vibrate disabled. Enable it only in
+    // this disposable integration-test database so inventory routing can be
+    // exercised without credentials, network calls or real provider sends.
+    await pool.query(
+      `UPDATE public.platform_communication_providers
+          SET enabled = true, supported_channels = ARRAY['sms']::text[]
+        WHERE provider_code = 'vibrate'`,
+    );
     await pool.query(
       `INSERT INTO public.businesses (id, slug, name)
        VALUES ($1, $2, 'Communication Queue Integration A'),
-              ($3, $4, 'Communication Queue Integration B')`,
-      [tenantA, 'queue-a-' + tenantA.slice(0, 8), tenantB, 'queue-b-' + tenantB.slice(0, 8)],
+              ($3, $4, 'Communication Queue Integration B'),
+              ($5, $6, 'Communication Queue Integration C')`,
+      [tenantA, 'queue-a-' + tenantA.slice(0, 8), tenantB, 'queue-b-' + tenantB.slice(0, 8), tenantC, 'queue-c-' + tenantC.slice(0, 8)],
     );
     const inventoryAccount = await pool.query(
       `INSERT INTO public.platform_communication_provider_accounts
          (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
-       VALUES ('btime_internal', 'sms', 'Queue deletion retention test', $1, true, 'btime_sms_segments')
+       VALUES ('vibrate', 'sms', 'Queue deletion retention test', $1, true, 'vibrate_256_chars')
        RETURNING id`,
       ['queue-test-' + randomUUID()],
     );
@@ -49,6 +62,44 @@ test('central communication queue claims fairly, leases jobs and recovers expire
                'Integration test inventory retained after business deletion')`,
       [inventoryAccountId, tenantA],
     );
+    // Topic 5.2: provider/account disable uses the same advisory-lock key
+    // as the Worker. An admin disable must not win between the final fresh
+    // account check and the provider request.
+    const dispatchLockOwner = await pool.connect();
+    const adminDisableClient = await pool.connect();
+    try {
+      await dispatchLockOwner.query(
+        'SELECT pg_advisory_lock(hashtextextended($1::text, 0))',
+        [inventoryAccountId],
+      );
+      const blockedDisable = await adminDisableClient.query(
+        'SELECT pg_try_advisory_xact_lock(hashtextextended($1::text, 0)) AS locked',
+        [inventoryAccountId],
+      );
+      assert.equal(blockedDisable.rows[0]?.locked, false,
+        'admin account disable must wait while a Worker owns the account dispatch lock');
+      await dispatchLockOwner.query(
+        'SELECT pg_advisory_unlock(hashtextextended($1::text, 0))',
+        [inventoryAccountId],
+      );
+      await adminDisableClient.query('BEGIN');
+      const allowedDisable = await adminDisableClient.query(
+        'SELECT pg_try_advisory_xact_lock(hashtextextended($1::text, 0)) AS locked',
+        [inventoryAccountId],
+      );
+      assert.equal(allowedDisable.rows[0]?.locked, true,
+        'admin account disable may acquire the shared lock after the Worker releases it');
+      await adminDisableClient.query('COMMIT');
+    } finally {
+      await adminDisableClient.query('ROLLBACK').catch(() => {});
+      await dispatchLockOwner.query(
+        'SELECT pg_advisory_unlock(hashtextextended($1::text, 0))',
+        [inventoryAccountId],
+      ).catch(() => {});
+      dispatchLockOwner.release();
+      adminDisableClient.release();
+    }
+
     const routeTestCommunicationId = randomUUID();
     await pool.query(
       `INSERT INTO public.platform_communication_dispatch_queue
@@ -104,6 +155,470 @@ test('central communication queue claims fairly, leases jobs and recovers expire
     } finally {
       inventoryClient.release();
     }
+    // Topic 5.1: run the same message through BTime quota measurement,
+    // Vibrate's inventory policy, the central reservation ledger and the
+    // adapter's billing calculation. No credentials or provider request occur.
+    const mappingCommunicationId = randomUUID();
+    const mappingMessage = 'א'.repeat(257);
+    const mappingBTime = measureSms(mappingMessage);
+    const mappingVibrateUnits = calculateVibrateSmsUnits(mappingMessage);
+    assert.equal(mappingBTime.units, 4);
+    assert.equal(mappingVibrateUnits, 2);
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending')`,
+      [tenantA, mappingCommunicationId],
+    );
+    const mappingClient = await pool.connect();
+    try {
+      const mappingReservation = await reserveProviderInventoryWithClient(mappingClient, {
+        channel: 'sms',
+        tenantId: tenantA,
+        communicationId: mappingCommunicationId,
+        idempotencyKey: 'unit-mapping-reserve-' + mappingCommunicationId,
+        btimeQuotaUnits: mappingBTime.units,
+        messageLength: Array.from(mappingMessage.trim()).length,
+      });
+      assert.equal(mappingReservation.reserved, true);
+      if (mappingReservation.reserved) {
+        assert.equal(mappingReservation.accountId, inventoryAccountId);
+        assert.equal(mappingReservation.units, mappingVibrateUnits,
+          'central inventory must reserve the exact number of units returned by the Vibrate billing calculation');
+        const movement = await pool.query(
+          `SELECT units FROM public.platform_communication_provider_inventory_events
+            WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3 AND event_type = 'reserve'`,
+          [inventoryAccountId, tenantA, mappingCommunicationId],
+        );
+        assert.equal(Number(movement.rows[0]?.units), mappingVibrateUnits);
+        await settleProviderInventoryReservationWithClient(mappingClient, {
+          accountId: mappingReservation.accountId,
+          tenantId: tenantA,
+          communicationId: mappingCommunicationId,
+          idempotencyKey: 'unit-mapping-release-' + mappingCommunicationId,
+          units: mappingVibrateUnits,
+          outcome: 'release',
+        });
+      }
+    } finally {
+      mappingClient.release();
+    }
+    await pool.query(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET status = 'completed', completed_at = now()
+        WHERE tenant_id = $1 AND communication_id = $2`,
+      [tenantA, mappingCommunicationId],
+    );
+
+    // Topic 5.3 Fault Injection: simulate a process stop immediately after
+    // the internal provider reservation commits, before its account reference
+    // is attached to the central queue row. A recovered Worker must discover
+    // and reuse that same reservation instead of reserving a second time.
+    const crashRecoveryCommunicationId = randomUUID();
+    const crashRecoveryKey = 'crash-recovery-reserve-' + crashRecoveryCommunicationId;
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'processing')`,
+      [tenantA, crashRecoveryCommunicationId],
+    );
+    const crashClients = await Promise.all([pool.connect(), pool.connect()]);
+    try {
+      const firstAttempt = await reserveProviderInventoryWithClient(crashClients[0], {
+        channel: 'sms',
+        tenantId: tenantA,
+        communicationId: crashRecoveryCommunicationId,
+        idempotencyKey: crashRecoveryKey,
+        btimeQuotaUnits: 4,
+        messageLength: 257,
+      });
+      assert.equal(firstAttempt.reserved, true);
+      if (!firstAttempt.reserved) throw new Error('fault-injection initial reservation unexpectedly failed');
+
+      // No queue pointer was written: this is the crash boundary under test.
+      // Change the business route before recovery. The in-flight message must
+      // still reuse the account that originally reserved it, not the new route.
+      const alternateRouteAccount = await pool.query(
+        `INSERT INTO public.platform_communication_provider_accounts
+           (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
+         VALUES ('vibrate', 'sms', 'Alternate route during crash recovery', $1, true, 'vibrate_256_chars')
+         RETURNING id`,
+        ['queue-crash-alternate-' + randomUUID()],
+      );
+      const alternateRouteAccountId = alternateRouteAccount.rows[0].id as string;
+      await pool.query(
+        `UPDATE public.platform_communication_provider_tenant_routes
+            SET account_id = $2, enabled = true, updated_at = now()
+          WHERE tenant_id = $1 AND channel = 'sms'`,
+        [tenantA, alternateRouteAccountId],
+      );
+      const recoveredAttempt = await reserveProviderInventoryWithClient(crashClients[1], {
+        channel: 'sms',
+        tenantId: tenantA,
+        communicationId: crashRecoveryCommunicationId,
+        idempotencyKey: crashRecoveryKey,
+        btimeQuotaUnits: 4,
+        messageLength: 257,
+      });
+      assert.equal(recoveredAttempt.reserved, true);
+      if (!recoveredAttempt.reserved) throw new Error('fault-injection reservation was not recovered');
+      assert.equal(recoveredAttempt.duplicate, true);
+      assert.equal(recoveredAttempt.accountId, firstAttempt.accountId);
+      assert.equal(recoveredAttempt.units, firstAttempt.units);
+
+      const recoveredMovements = await pool.query(
+        `SELECT count(*)::int AS count
+           FROM public.platform_communication_provider_inventory_events
+          WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3 AND event_type = 'reserve'`,
+        [firstAttempt.accountId, tenantA, crashRecoveryCommunicationId],
+      );
+      assert.equal(Number(recoveredMovements.rows[0].count), 1,
+        'recovery after a crash must reuse the one original reserve movement');
+      await pool.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET provider_account_id = $3, provider_inventory_reserved_units = $4,
+                provider_inventory_reservation_key = $5
+          WHERE tenant_id = $1 AND communication_id = $2`,
+        [tenantA, crashRecoveryCommunicationId, recoveredAttempt.accountId, recoveredAttempt.units, crashRecoveryKey],
+      );
+      await settleProviderInventoryReservationWithClient(crashClients[1], {
+        accountId: recoveredAttempt.accountId,
+        tenantId: tenantA,
+        communicationId: crashRecoveryCommunicationId,
+        idempotencyKey: crashRecoveryKey + ':release',
+        units: recoveredAttempt.units,
+        outcome: 'release',
+      });
+      await pool.query(
+        `UPDATE public.platform_communication_provider_tenant_routes
+            SET account_id = $2, enabled = true, updated_at = now()
+          WHERE tenant_id = $1 AND channel = 'sms'`,
+        [tenantA, inventoryAccountId],
+      );
+      await pool.query(
+        'DELETE FROM public.platform_communication_provider_accounts WHERE id = $1',
+        [alternateRouteAccountId],
+      );
+    } finally {
+      crashClients.forEach((client) => client.release());
+    }
+    await pool.query(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET status = 'completed', completed_at = now(), provider_inventory_reserved_units = 0
+        WHERE tenant_id = $1 AND communication_id = $2`,
+      [tenantA, crashRecoveryCommunicationId],
+    );
+
+    // Two independent Workers racing for the final unit must serialize on the
+    // provider account row. Exactly one communication may reserve that unit.
+    const raceAccount = await pool.query(
+      `INSERT INTO public.platform_communication_provider_accounts
+         (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
+       VALUES ('vibrate', 'sms', 'Concurrent inventory race test', $1, true, 'vibrate_256_chars')
+       RETURNING id`,
+      ['queue-race-' + randomUUID()],
+    );
+    raceInventoryAccountId = raceAccount.rows[0].id as string;
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_tenant_routes
+         (tenant_id, channel, account_id, enabled)
+       VALUES ($1, 'sms', $2, true)`,
+      [tenantB, raceInventoryAccountId],
+    );
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_inventory_events
+         (account_id, tenant_id, event_type, idempotency_key, units,
+          available_delta, purchased_delta, reason)
+       VALUES ($1, $2::uuid, 'opening_balance', 'queue-race-opening-' || $2::uuid::text, 1, 1, 1,
+               'Single unit for concurrent reservation integration test')`,
+      [raceInventoryAccountId, tenantB],
+    );
+    const immutableMovement = await pool.query(
+      `SELECT id FROM public.platform_communication_provider_inventory_events
+        WHERE account_id = $1 AND idempotency_key = 'queue-race-opening-' || $2::uuid::text`,
+      [raceInventoryAccountId, tenantB],
+    );
+    assert.equal(immutableMovement.rowCount, 1);
+    await assert.rejects(
+      pool.query(
+        `UPDATE public.platform_communication_provider_inventory_events
+            SET reason = 'attempted history rewrite' WHERE id = $1`,
+        [immutableMovement.rows[0].id],
+      ),
+      /platform_communication_inventory_ledger_immutable/,
+      'inventory history must reject UPDATE even when the cached balance would not change',
+    );
+    await assert.rejects(
+      pool.query(
+        `DELETE FROM public.platform_communication_provider_inventory_events WHERE id = $1`,
+        [immutableMovement.rows[0].id],
+      ),
+      /platform_communication_inventory_ledger_immutable/,
+      'inventory history must reject DELETE',
+    );
+    const immutableMovementAfter = await pool.query(
+      `SELECT reason FROM public.platform_communication_provider_inventory_events WHERE id = $1`,
+      [immutableMovement.rows[0].id],
+    );
+    assert.equal(immutableMovementAfter.rows[0].reason,
+      'Single unit for concurrent reservation integration test',
+      'failed attempts to rewrite history must leave the original movement intact');
+
+    const raceCommunicationIds = [randomUUID(), randomUUID()];
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending'),
+              ($1, $3, 'sms', 'appointment_confirmation', 'pending')`,
+      [tenantB, ...raceCommunicationIds],
+    );
+    const raceClients = await Promise.all([pool.connect(), pool.connect()]);
+    let raceResults: Awaited<ReturnType<typeof reserveProviderInventoryWithClient>>[];
+    try {
+      raceResults = await Promise.all(raceClients.map((client, index) =>
+        reserveProviderInventoryWithClient(client, {
+          channel: 'sms',
+          tenantId: tenantB,
+          communicationId: raceCommunicationIds[index],
+          idempotencyKey: 'queue-race-reserve-' + raceCommunicationIds[index],
+          btimeQuotaUnits: 1,
+          messageLength: 100,
+        }),
+      ));
+    } finally {
+      raceClients.forEach((client) => client.release());
+    }
+    assert.equal(raceResults.filter((result) => result.reserved).length, 1,
+      'only one concurrent communication may reserve the final provider inventory unit');
+    assert.equal(raceResults.filter((result) => !result.reserved && result.reason === 'insufficient_inventory').length, 1,
+      'the losing concurrent reservation must receive insufficient_inventory');
+    const raceBalance = await pool.query(
+      `SELECT available_units, reserved_units, consumed_units
+         FROM public.platform_communication_provider_accounts WHERE id = $1`,
+      [raceInventoryAccountId],
+    );
+    assert.equal(Number(raceBalance.rows[0].available_units), 0,
+      'concurrent reservation must not make available inventory negative');
+    assert.equal(Number(raceBalance.rows[0].reserved_units), 1,
+      'the single available unit must be reserved exactly once');
+    const raceMovements = await pool.query(
+      `SELECT count(*)::int AS count
+         FROM public.platform_communication_provider_inventory_events
+        WHERE account_id = $1 AND event_type = 'reserve'`,
+      [raceInventoryAccountId],
+    );
+    assert.equal(Number(raceMovements.rows[0].count), 1,
+      'the concurrent race must append exactly one reservation movement');
+
+    // The database trigger is a final guard even if an internal caller attempts
+    // to bypass the reservation service and append a negative-balance movement.
+    await assert.rejects(
+      pool.query(
+        `INSERT INTO public.platform_communication_provider_inventory_events
+           (account_id, tenant_id, event_type, idempotency_key, units,
+            available_delta, reason)
+         VALUES ($1, $2, 'debit', 'queue-race-negative-guard', 1, -1,
+                 'Must be rejected because no available inventory remains')`,
+        [raceInventoryAccountId, tenantB],
+      ),
+      /provider_inventory_balance_would_be_negative|check constraint/i,
+    );
+    const afterNegativeGuard = await pool.query(
+      `SELECT available_units, reserved_units
+         FROM public.platform_communication_provider_accounts WHERE id = $1`,
+      [raceInventoryAccountId],
+    );
+    assert.equal(Number(afterNegativeGuard.rows[0].available_units), 0,
+      'rejected negative movement must leave available inventory unchanged');
+    assert.equal(Number(afterNegativeGuard.rows[0].reserved_units), 1,
+      'rejected negative movement must leave the active reservation unchanged');
+
+    // An admin debit and a Worker reservation must serialize on the same
+    // provider-account row. Whichever wins first, the other must not drive
+    // available inventory below zero.
+    const adminRaceAccount = await pool.query(
+      `INSERT INTO public.platform_communication_provider_accounts
+         (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
+       VALUES ('vibrate', 'sms', 'Admin debit vs worker reservation race', $1, true, 'vibrate_256_chars')
+       RETURNING id`,
+      ['queue-admin-race-' + randomUUID()],
+    );
+    const adminRaceAccountId = adminRaceAccount.rows[0].id as string;
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_tenant_routes
+         (tenant_id, channel, account_id, enabled)
+       VALUES ($1, 'sms', $2, true)`,
+      [tenantC, adminRaceAccountId],
+    );
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_inventory_events
+         (account_id, event_type, idempotency_key, units, available_delta, purchased_delta, reason)
+       VALUES ($1, 'opening_balance', 'queue-admin-race-opening', 4, 4, 4,
+               'Four units for admin debit concurrency integration test')`,
+      [adminRaceAccountId],
+    );
+    const adminRaceCommunicationId = randomUUID();
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending')`,
+      [tenantC, adminRaceCommunicationId],
+    );
+    const adminRaceClients = await Promise.all([pool.connect(), pool.connect()]);
+    let adminRaceReservation: Awaited<ReturnType<typeof reserveProviderInventoryWithClient>>;
+    let adminRaceDebit: { applied: boolean } | null = null;
+    let adminRaceDebitError: unknown = null;
+    try {
+      const [reservationOutcome, debitOutcome] = await Promise.all([
+        reserveProviderInventoryWithClient(adminRaceClients[0], {
+          channel: 'sms', tenantId: tenantC, communicationId: adminRaceCommunicationId,
+          idempotencyKey: 'queue-admin-race-reserve', btimeQuotaUnits: 4, messageLength: 769,
+        }).then((value) => ({ ok: true as const, value })),
+        recordProviderInventoryMovementWithClient(adminRaceClients[1], {
+          accountId: adminRaceAccountId, eventType: 'debit', idempotencyKey: 'queue-admin-race-debit',
+          units: 1, reason: 'Concurrent admin stock correction test',
+          metadata: { actor_email: 'integration-test@example.invalid' },
+        }).then(
+          (value) => ({ ok: true as const, value }),
+          (error: unknown) => ({ ok: false as const, error }),
+        ),
+      ]);
+      adminRaceReservation = reservationOutcome.value;
+      if (debitOutcome.ok) adminRaceDebit = debitOutcome.value;
+      else adminRaceDebitError = debitOutcome.error;
+    } finally {
+      adminRaceClients.forEach((client) => client.release());
+    }
+    assert.ok(adminRaceDebit || adminRaceDebitError,
+      'admin debit must either apply first or be rejected after the Worker reservation');
+    if (adminRaceDebit?.applied) {
+      assert.equal(adminRaceReservation.reserved, false,
+        'if admin debit wins, the Worker must observe insufficient inventory');
+      if (!adminRaceReservation.reserved) assert.equal(adminRaceReservation.reason, 'insufficient_inventory');
+    } else {
+      assert.equal(adminRaceDebitError instanceof Error &&
+        /provider_inventory_balance_would_be_negative|check constraint/i.test(adminRaceDebitError.message), true,
+        'if Worker reservation wins, admin debit must be rejected by the balance guard');
+      assert.equal(adminRaceReservation.reserved, true,
+        'if admin debit loses, Worker must retain the four-unit reservation');
+    }
+    const adminRaceBalance = await pool.query(
+      `SELECT available_units, reserved_units
+         FROM public.platform_communication_provider_accounts WHERE id = $1`,
+      [adminRaceAccountId],
+    );
+    assert.ok(Number(adminRaceBalance.rows[0].available_units) >= 0,
+      'admin debit and Worker reservation must never create negative available inventory');
+    assert.ok(Number(adminRaceBalance.rows[0].reserved_units) >= 0,
+      'admin debit and Worker reservation must never create negative reserved inventory');
+    await pool.query(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET status = 'completed', completed_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND communication_id = $2`,
+      [tenantC, adminRaceCommunicationId],
+    );
+    // Keep inventory ledger fixtures: the ledger is intentionally immutable.
+    await pool.query(
+      `DELETE FROM public.platform_communication_provider_tenant_routes WHERE account_id = $1`,
+      [adminRaceAccountId],
+    );
+    // Provider account and its historical events remain in this disposable test schema.
+
+    // Verify same-message idempotency under concurrent calls, including
+    // conflicting attempt keys. Add enough stock so the test detects duplicate
+    // reservations by communication identity rather than merely exhausting stock.
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_inventory_events
+         (account_id, tenant_id, event_type, idempotency_key, units,
+          available_delta, purchased_delta, reason)
+       VALUES ($1, $2::uuid, 'opening_balance', 'queue-race-extra-opening-' || $2::uuid::text, 4, 4, 4,
+               'Additional stock for same-message idempotency race test')`,
+      [raceInventoryAccountId, tenantB],
+    );
+    const sameCommunicationId = randomUUID();
+    await pool.query(
+      `INSERT INTO public.platform_communication_dispatch_queue
+         (tenant_id, communication_id, channel, event_type, status)
+       VALUES ($1, $2, 'sms', 'appointment_confirmation', 'pending')`,
+      [tenantB, sameCommunicationId],
+    );
+    const sameKey = 'queue-race-same-key-' + sameCommunicationId;
+    const sameKeyClients = await Promise.all([pool.connect(), pool.connect()]);
+    let sameKeyResults: Awaited<ReturnType<typeof reserveProviderInventoryWithClient>>[];
+    try {
+      sameKeyResults = await Promise.all(sameKeyClients.map((client) =>
+        reserveProviderInventoryWithClient(client, {
+          channel: 'sms', tenantId: tenantB, communicationId: sameCommunicationId,
+          idempotencyKey: sameKey, btimeQuotaUnits: 1, messageLength: 100,
+        }),
+      ));
+    } finally {
+      sameKeyClients.forEach((client) => client.release());
+    }
+    assert.equal(sameKeyResults.filter((result) => result.reserved).length, 2,
+      'concurrent same-key retries must both resolve to the same active reservation');
+    assert.equal(sameKeyResults.filter((result) => result.reserved && result.duplicate).length, 1,
+      'exactly one concurrent same-key retry must be identified as a duplicate');
+    const sameKeyMovementCount = await pool.query(
+      `SELECT count(*)::int AS count
+         FROM public.platform_communication_provider_inventory_events
+        WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3 AND event_type = 'reserve'`,
+      [raceInventoryAccountId, tenantB, sameCommunicationId],
+    );
+    assert.equal(Number(sameKeyMovementCount.rows[0].count), 1,
+      'same-key concurrent retries must append only one reserve movement');
+    const sameKeyReservation = sameKeyResults.find((result) => result.reserved);
+    assert.ok(sameKeyReservation?.reserved);
+    const releaseClient = await pool.connect();
+    try {
+      const released = await settleProviderInventoryReservationWithClient(releaseClient, {
+        accountId: raceInventoryAccountId,
+        tenantId: tenantB,
+        communicationId: sameCommunicationId,
+        idempotencyKey: 'queue-race-same-key-release-' + sameCommunicationId,
+        units: 1,
+        outcome: 'release',
+      });
+      assert.equal(released.applied, true, 'same-message reservation must be released before the explicit retry test');
+    } finally {
+      releaseClient.release();
+    }
+
+    const differentKeyClients = await Promise.all([pool.connect(), pool.connect()]);
+    const differentKeyResults = await Promise.all(differentKeyClients.map((client, index) =>
+      reserveProviderInventoryWithClient(client, {
+        channel: 'sms', tenantId: tenantB, communicationId: sameCommunicationId,
+        idempotencyKey: 'queue-race-different-key-' + index + '-' + sameCommunicationId,
+        btimeQuotaUnits: 1, messageLength: 100,
+      }).then((value) => ({ value }), (error: unknown) => ({ error })),
+    ));
+    differentKeyClients.forEach((client) => client.release());
+    assert.equal(differentKeyResults.filter((result) => 'value' in result && result.value.reserved).length, 1,
+      'only one different-key concurrent retry may reserve a released communication again');
+    assert.equal(differentKeyResults.filter((result) => 'error' in result &&
+      String((result as { error: unknown }).error).includes('provider_inventory_idempotency_conflict')).length, 1,
+      'the competing different-key attempt must be rejected as an idempotency conflict');
+    const sameCommunicationMovements = await pool.query(
+      `SELECT event_type, idempotency_key
+         FROM public.platform_communication_provider_inventory_events
+        WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3
+          AND event_type IN ('reserve', 'release')
+        ORDER BY created_at, id`,
+      [raceInventoryAccountId, tenantB, sameCommunicationId],
+    );
+    assert.equal(sameCommunicationMovements.rows.filter((row) => row.event_type === 'reserve').length, 2,
+      'the communication must have one original reservation and one explicit post-release retry');
+    assert.equal(sameCommunicationMovements.rows.filter((row) => row.event_type === 'release').length, 1,
+      'the original reservation must be released exactly once');
+
+    // Keep these inventory-only fixtures out of the later fairness/lease test.
+    await pool.query(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET status = 'completed', completed_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])`,
+      [tenantB, [...raceCommunicationIds, sameCommunicationId]],
+    );
+
     await pool.query(
       `UPDATE public.platform_communication_relay_state
           SET last_tenant_id = NULL, last_dispatched_tenant_id = NULL
@@ -569,6 +1084,9 @@ test('central communication queue claims fairly, leases jobs and recovers expire
       'DELETE FROM public.businesses WHERE id = ANY($1::uuid[])',
       [ids],
     );
+    if (raceInventoryAccountId) {
+      // Keep account and movements; only tenant routes are removed by business cleanup.
+    }
     if (inventoryAccountId) {
       const retainedConsume = await pool.query(
         `SELECT count(*)::int AS count
@@ -607,8 +1125,20 @@ test('central communication queue claims fairly, leases jobs and recovers expire
         'the historical tenant reference remains available for audit after business deletion');
       assert.equal(Number(retainedInventory.rows[0].available_units), 76,
         'the independent provider account balance must survive business deletion after one consumed unit');
-      await pool.query('DELETE FROM public.platform_communication_provider_inventory_events WHERE account_id = $1', [inventoryAccountId]);
-      await pool.query('DELETE FROM public.platform_communication_provider_accounts WHERE id = $1', [inventoryAccountId]);
+      await assert.rejects(
+        pool.query('DELETE FROM public.platform_communication_provider_accounts WHERE id = $1', [inventoryAccountId]),
+        /foreign key constraint|violates foreign key/i,
+        'an account referenced by immutable inventory history must not be deleted',
+      );
+      const retainedAfterAccountDeleteAttempt = await pool.query(
+        `SELECT count(*)::int AS count
+           FROM public.platform_communication_provider_inventory_events
+          WHERE account_id = $1 AND tenant_id = $2`,
+        [inventoryAccountId, tenantA],
+      );
+      assert.ok(Number(retainedAfterAccountDeleteAttempt.rows[0].count) > 0,
+        'the provider account and its inventory history must remain available for audit');
+      // Keep the ledger and account after proving they survive business deletion.
     }
     await pool.query(
       `UPDATE public.platform_communication_relay_state

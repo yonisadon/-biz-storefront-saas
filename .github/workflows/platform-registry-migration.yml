@@ -40,6 +40,11 @@ on:
       - 'backend/migrations/033_platform_communication_provider_run_id.sql'
       - 'backend/migrations/034_platform_communication_provider_refunds.sql'
       - 'backend/migrations/035_platform_communication_unknown_reconciliation.sql'
+      - 'backend/migrations/036_platform_communication_external_provider_model.sql'
+      - 'backend/migrations/037_platform_communication_inventory_ledger_immutable.sql'
+      - 'backend/migrations/038_disable_unsupported_provider_channel_routes.sql'
+      - 'backend/migrations/039_reconcile_accepted_provider_runs.sql'
+      - 'backend/migrations/040_communication_manual_review_monitoring_index.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
@@ -336,7 +341,100 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/033_platform_communication_provider_run_id.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/034_platform_communication_provider_refunds.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/035_platform_communication_unknown_reconciliation.sql
-      - name: Verify targeted provider Unknown reconciliation schema
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/036_platform_communication_external_provider_model.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/037_platform_communication_inventory_ledger_immutable.sql
+      - name: Seed a legacy Vibrate WhatsApp route that is no longer supported
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          DECLARE legacy_account_id uuid;
+          BEGIN
+            INSERT INTO public.platform_communication_provider_accounts
+              (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
+            VALUES ('vibrate', 'whatsapp', 'Legacy unsupported WhatsApp account', 'migration-smoke-vibrate-whatsapp', true, 'single_message')
+            RETURNING id INTO legacy_account_id;
+            INSERT INTO public.platform_communication_provider_channel_routes (channel, account_id, enabled)
+            VALUES ('whatsapp', legacy_account_id, true);
+            INSERT INTO public.platform_communication_provider_tenant_routes (tenant_id, channel, account_id, enabled)
+            VALUES ('00000000-0000-0000-0000-000000000001', 'whatsapp', legacy_account_id, true);
+          END $body$;
+          SQL
+      - name: Disable unsupported provider channel accounts and routes
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/038_disable_unsupported_provider_channel_routes.sql
+      - name: Reconcile accepted provider runs when webhooks are missing
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/039_reconcile_accepted_provider_runs.sql
+      - name: Index manual-review queue rows for lightweight monitoring
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/040_communication_manual_review_monitoring_index.sql
+      - name: Verify external provider model
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          BEGIN
+            IF EXISTS (SELECT 1 FROM public.platform_communication_providers WHERE adapter_key = 'inventory_only' AND enabled) THEN
+              RAISE EXCEPTION 'internal inventory pseudo-provider must be disabled';
+            END IF;
+            IF EXISTS (SELECT 1 FROM public.platform_communication_provider_channel_routes r JOIN public.platform_communication_provider_accounts a ON a.id = r.account_id JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code WHERE p.adapter_key = 'inventory_only' AND r.enabled) THEN
+              RAISE EXCEPTION 'internal inventory routes must be disabled';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM public.platform_communication_providers WHERE provider_code = 'vibrate' AND enabled = false AND supported_channels = ARRAY['sms']::text[]) THEN
+              RAISE EXCEPTION 'Vibrate must remain disabled and SMS-only until explicitly configured';
+            END IF;
+          END $body$;
+          SQL
+      - name: Verify unsupported WhatsApp account and routes are disabled but retained
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          DECLARE legacy_account_id uuid;
+          BEGIN
+            SELECT id INTO legacy_account_id
+              FROM public.platform_communication_provider_accounts
+             WHERE external_account_ref = 'migration-smoke-vibrate-whatsapp';
+            IF legacy_account_id IS NULL OR NOT EXISTS (
+              SELECT 1 FROM public.platform_communication_provider_accounts
+               WHERE id = legacy_account_id AND enabled = false
+            ) THEN
+              RAISE EXCEPTION 'unsupported Vibrate WhatsApp account must be retained but disabled';
+            END IF;
+            IF EXISTS (SELECT 1 FROM public.platform_communication_provider_channel_routes WHERE account_id = legacy_account_id AND enabled) THEN
+              RAISE EXCEPTION 'unsupported global WhatsApp route must be disabled';
+            END IF;
+            IF EXISTS (SELECT 1 FROM public.platform_communication_provider_tenant_routes WHERE account_id = legacy_account_id AND enabled) THEN
+              RAISE EXCEPTION 'unsupported tenant WhatsApp route must be disabled';
+            END IF;
+          END $body$;
+          SQL
+      - name: Verify indexed manual-review monitoring path
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+               WHERE schemaname = 'public'
+                 AND indexname = 'idx_platform_communication_queue_manual_review'
+                 AND indexdef LIKE '%provider_reconcile_manual_review_at%'
+            ) THEN
+              RAISE EXCEPTION 'manual-review partial index is missing';
+            END IF;
+          END
+          $body$;
+          SQL
+      - name: Verify targeted provider status reconciliation schema
         env:
           PGPASSWORD: postgres
         run: |
@@ -364,13 +462,19 @@ jobs:
             IF NOT EXISTS (
               SELECT 1 FROM pg_indexes
                WHERE schemaname = 'public'
-                 AND indexname = 'idx_platform_communication_queue_unknown_reconciliation'
-                 AND indexdef LIKE '%provider_status = ''unknown''%'
+                 AND indexname = 'idx_platform_communication_queue_provider_reconciliation'
+                 AND indexdef LIKE '%unknown%'
+                 AND indexdef LIKE '%accepted%'
+                 AND indexdef LIKE '%sent%'
             ) THEN
-              RAISE EXCEPTION 'targeted Unknown reconciliation index is missing or not filtered';
+              RAISE EXCEPTION 'targeted provider status reconciliation index must include unknown and accepted runs';
             END IF;
           END $body$;
           SQL
+      - name: Re-run provider model, reconciliation and monitoring migrations to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/036_platform_communication_external_provider_model.sql && psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/037_platform_communication_inventory_ledger_immutable.sql && psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/038_disable_unsupported_provider_channel_routes.sql && psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/039_reconcile_accepted_provider_runs.sql && psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/040_communication_manual_review_monitoring_index.sql
       - name: Re-run provider inventory migration to verify idempotence
         env:
           PGPASSWORD: postgres
@@ -385,6 +489,10 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/033_platform_communication_provider_run_id.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/034_platform_communication_provider_refunds.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/035_platform_communication_unknown_reconciliation.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/036_platform_communication_external_provider_model.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/037_platform_communication_inventory_ledger_immutable.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/038_disable_unsupported_provider_channel_routes.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/039_reconcile_accepted_provider_runs.sql
       - name: Verify central capacity wait lifecycle and provider sent settlement
         env:
           PGPASSWORD: postgres

@@ -122,6 +122,8 @@ test('Outbox encrypts SMS data and records eligible intent without reserving quo
   assert.equal(calls.some((call) => call.sql.includes('communication_monthly_summaries')), false, 'the Outbox trigger is the only tenant summary writer');
   assert.match(calls[1].sql, /customer_communication_preferences/);
   assert.match(calls[2].sql, /'pending_dispatch'/);
+  assert.match(calls[2].sql, /appointment_start_at_snapshot/);
+  assert.match(calls[2].sql, /SELECT a\.start_at FROM public\.appointments/);
   assert.doesNotMatch(calls[2].sql, /delivery_mode|simulation/);
   assert.ok(calls[2].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
   assert.match(calls[2].sql, /provider_quota_units_reserved/);
@@ -139,7 +141,7 @@ test('Outbox encrypts SMS data and records eligible intent without reserving quo
   assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[2].values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
 });
 
-test('WhatsApp Outbox has no SMS segment metadata and consumes one channel unit', async () => {
+test('WhatsApp Outbox creation is disabled until a provider adapter is implemented', async () => {
   const { db, calls } = fakeDb({ selectedChannel: 'whatsapp' });
   const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput({
     channel: 'whatsapp',
@@ -148,13 +150,8 @@ test('WhatsApp Outbox has no SMS segment metadata and consumes one channel unit'
     smsLength: undefined,
     messageText: 'Appointment reminder',
   }));
-  assert.equal(saved, true);
-  assert.equal(calls[2].values[1], 'whatsapp');
-  assert.equal(calls[2].values[7], null);
-  assert.equal(calls[2].values[8], null);
-  assert.equal(calls[2].values[9], null);
-  assert.equal(calls[2].values[11], 1);
-  assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
+  assert.equal(saved, false);
+  assert.equal(calls.length, 0, 'unsupported channel must stop before reading preferences or inserting Outbox');
 });
 
 test('a changed channel cannot create a second message for the same event', async () => {
@@ -173,14 +170,50 @@ test('duplicate event idempotency key does not create a second Outbox intent', a
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 });
 
+test('business updates and cancellations require the exact appointment start to remain in the future', async () => {
+  process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
+  for (const eventType of ['appointment_updated', 'appointment_updated_by_business', 'appointment_cancelled'] as const) {
+    const { db, calls } = fakeDb();
+    const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput({
+      eventType,
+      idempotencyKey: `appointment:appointment-a:${eventType}:strict-time-check`,
+    }));
+    assert.equal(saved, true);
+    assert.match(calls[0].sql, /ELSE a\.start_at > now\(\)/);
+    assert.doesNotMatch(calls[0].sql, /AT TIME ZONE b\.timezone\)::date >=/);
+  }
+});
+
 test('past appointment dates do not create Outbox messages', async () => {
   const { db, calls } = fakeDb({ appointmentDateCurrentOrFuture: false });
   const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput());
   assert.equal(saved, false);
   assert.equal(calls.length, 1, 'past-date gate must stop before preferences, Outbox, and quota');
   assert.match(calls[0].sql, /communication_date_is_current_or_future/);
+  assert.match(calls[0].sql, /appointment_confirmation', 'appointment_reminder'.*a\.start_at > now\(\)/s);
+  assert.deepEqual(calls[0].values, ['appointment-a', 'appointment_confirmation']);
   assert.equal(calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), false);
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false);
+});
+
+test('appointment event types require an appointment reference; waitlist rejection does not', async () => {
+  const missingAppointment = fakeDb();
+  const missingSaved = await writeCommunicationOutbox(
+    missingAppointment.db,
+    'tenant-a',
+    smsInput({ appointmentId: null, eventType: 'appointment_confirmation' }),
+  );
+  assert.equal(missingSaved, false);
+  assert.equal(missingAppointment.calls.length, 0);
+
+  const waitlist = fakeDb();
+  const waitlistSaved = await writeCommunicationOutbox(
+    waitlist.db,
+    'tenant-a',
+    smsInput({ appointmentId: null, eventType: 'waitlist_rejected' }),
+  );
+  assert.equal(waitlistSaved, true);
+  assert.equal(waitlist.calls.some((call) => call.sql.includes('INSERT INTO communication_outbox')), true);
 });
 
 test('Outbox does not inspect quota availability before recording eligible intent', async () => {

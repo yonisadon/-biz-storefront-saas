@@ -549,10 +549,13 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
     try {
-      const [providers, accounts, events, tenant_routes, businesses] = await Promise.all([
+      const [providers, accounts, events, tenant_routes, businesses, manual_review, due_reconciliation] = await Promise.all([
         registry.query(
-          `SELECT provider_code, display_name, adapter_key, supported_channels, enabled, created_at, updated_at
+          `SELECT provider_code, display_name, adapter_key,
+                  CASE WHEN provider_code = 'vibrate' THEN ARRAY['sms']::text[] ELSE supported_channels END AS supported_channels,
+                  enabled, created_at, updated_at
              FROM public.platform_communication_providers
+            WHERE adapter_key <> 'inventory_only'
             ORDER BY display_name, provider_code`,
         ),
         registry.query(
@@ -577,6 +580,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
              JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code
              LEFT JOIN public.platform_communication_provider_channel_routes r
                ON r.channel = a.channel
+            WHERE p.adapter_key <> 'inventory_only'
             ORDER BY a.channel, p.display_name, a.account_label`,
         ),
         registry.query(
@@ -588,7 +592,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                   e.metadata->>'actor_email' AS actor_email, e.created_at
              FROM public.platform_communication_provider_inventory_events e
              JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+             JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code
              LEFT JOIN public.businesses b ON b.id = e.tenant_id
+            WHERE p.adapter_key <> 'inventory_only'
             ORDER BY e.created_at DESC, e.id DESC
             LIMIT 100`,
         ),
@@ -598,13 +604,39 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
              FROM public.platform_communication_provider_tenant_routes r
              JOIN public.businesses b ON b.id = r.tenant_id
              JOIN public.platform_communication_provider_accounts a ON a.id = r.account_id
+             JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code
+            WHERE p.adapter_key <> 'inventory_only'
             ORDER BY b.name, r.channel`,
         ),
         registry.query(
           `SELECT id, name FROM public.businesses WHERE status = 'active' ORDER BY name`,
         ),
+        registry.query(
+          `SELECT count(*)::int AS manual_review_count
+             FROM public.platform_communication_dispatch_queue
+            WHERE status = 'completed'
+              AND provider_reconcile_manual_review_at IS NOT NULL`,
+        ),
+        registry.query(
+          `SELECT
+              count(*) FILTER (WHERE provider_status = 'unknown')::int AS unknown_due_count,
+              count(*) FILTER (WHERE provider_status IN ('accepted', 'sent'))::int AS provider_status_due_count
+             FROM public.platform_communication_dispatch_queue
+            WHERE status = 'completed'
+              AND provider_status IN ('unknown', 'accepted', 'sent')
+              AND provider_reconcile_after_at IS NOT NULL
+              AND provider_reconcile_after_at <= now()`,
+        ),
       ]);
-      return { providers: providers.rows, accounts: accounts.rows, recent_events: events.rows, tenant_routes: tenant_routes.rows, businesses: businesses.rows };
+      return {
+        providers: providers.rows, accounts: accounts.rows, recent_events: events.rows,
+        tenant_routes: tenant_routes.rows, businesses: businesses.rows,
+        monitoring: {
+          manual_review_count: Number(manual_review.rows[0]?.manual_review_count ?? 0),
+          unknown_due_count: Number(due_reconciliation.rows[0]?.unknown_due_count ?? 0),
+          provider_status_due_count: Number(due_reconciliation.rows[0]?.provider_status_due_count ?? 0),
+        },
+      };
     } finally {
       await registry.end().catch(() => {});
     }
@@ -619,6 +651,21 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     });
     try {
       await registry.query('BEGIN');
+      if (!input.enabled) {
+        // Wait for any in-flight dispatch batch using one of this provider's
+        // accounts to finish before disabling the provider.
+        const accountLocks = await registry.query(
+          `SELECT id FROM public.platform_communication_provider_accounts
+            WHERE provider_code = $1 ORDER BY id`,
+          [code],
+        );
+        for (const account of accountLocks.rows as Array<{ id: string }>) {
+          await registry.query(
+            'SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))',
+            [account.id],
+          );
+        }
+      }
       const provider = await registry.query(
         `SELECT provider_code, adapter_key, enabled
            FROM public.platform_communication_providers
@@ -629,8 +676,23 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       // Only adapters implemented in this codebase may be enabled. Vibrate
       // currently supports SMS; WhatsApp remains disabled until its own adapter
       // and template/number mapping are implemented.
-      if (input.enabled && !['inventory_only', 'vibrate'].includes(String(provider.rows[0].adapter_key))) {
+      if (provider.rows[0].adapter_key === 'inventory_only') {
+        throw new HttpError(409, 'internal_inventory_is_not_a_communication_provider');
+      }
+      if (input.enabled && provider.rows[0].adapter_key !== 'vibrate') {
         throw new HttpError(409, 'provider_adapter_not_ready');
+      }
+      if (input.enabled && provider.rows[0].adapter_key === 'vibrate') {
+        const configuredAccounts = await registry.query(
+          `SELECT credential_reference, sender_identity
+             FROM public.platform_communication_provider_accounts
+            WHERE provider_code = $1 AND channel = 'sms'`, [code],
+        );
+        const readyAccount = configuredAccounts.rows.find((account: { credential_reference: string | null; sender_identity: string | null }) => {
+          const reference = account.credential_reference?.trim() ?? '';
+          return /^[A-Z][A-Z0-9_]{1,127}$/.test(reference) && Boolean(process.env[reference]?.trim()) && Boolean(account.sender_identity?.trim());
+        });
+        if (!readyAccount) throw new HttpError(409, 'vibrate_account_credentials_and_sender_required');
       }
       const saved = await registry.query(
         `UPDATE public.platform_communication_providers
@@ -667,7 +729,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.post('/communication-inventory/accounts', async (req, reply) => {
     const input = z.object({
       provider_code: z.string().regex(/^[a-z][a-z0-9_]{1,63}$/),
-      channel: z.enum(['sms', 'whatsapp']),
+      channel: z.literal('sms'),
       account_label: z.string().trim().min(1).max(120),
       external_account_ref: z.string().trim().min(1).max(255),
       credential_reference: z.string().trim().min(1).max(128).nullable().optional(),
@@ -678,14 +740,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       enabled: z.boolean().default(true),
     }).strict().parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
-    if (input.inventory_unit_policy === 'vibrate_256_chars' && input.channel !== 'sms') {
-      throw new HttpError(400, 'vibrate_unit_policy_requires_sms');
-    }
-    if (input.channel === 'whatsapp' && input.inventory_unit_policy !== 'single_message') {
-      throw new HttpError(400, 'whatsapp_requires_separate_message_unit_policy');
-    }
-    if (input.provider_code === 'vibrate' && input.channel === 'sms' &&
-        input.inventory_unit_policy !== 'vibrate_256_chars') {
+    if (input.provider_code === 'btime_internal') throw new HttpError(409, 'internal_inventory_is_not_a_communication_provider');
+    if (input.provider_code === 'vibrate' && input.inventory_unit_policy !== 'vibrate_256_chars') {
       throw new HttpError(400, 'vibrate_sms_requires_vibrate_unit_policy');
     }
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
@@ -694,10 +750,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       await registry.query('BEGIN');
       const provider = await registry.query(
-        'SELECT supported_channels, enabled FROM public.platform_communication_providers WHERE provider_code = $1 FOR UPDATE',
+        'SELECT supported_channels, enabled, adapter_key FROM public.platform_communication_providers WHERE provider_code = $1 FOR UPDATE',
         [input.provider_code],
       );
       if (!provider.rowCount) throw new HttpError(404, 'communication_provider_not_found');
+      if (provider.rows[0].adapter_key === 'inventory_only') throw new HttpError(409, 'internal_inventory_is_not_a_communication_provider');
       if (!(provider.rows[0].supported_channels as string[]).includes(input.channel)) {
         throw new HttpError(400, 'provider_channel_not_supported');
       }
@@ -711,7 +768,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                    consumed_units, purchased_units, low_inventory_threshold`,
         [input.provider_code, input.channel, input.account_label, input.external_account_ref,
           input.credential_reference ?? null, input.sender_identity ?? null,
-          input.enabled && provider.rows[0].enabled === true,
+          false,
           input.currency, input.inventory_unit_policy, input.low_inventory_threshold],
       );
       const actor = await resolveSuperAdminActor(req);
@@ -749,16 +806,33 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     });
     try {
       await registry.query('BEGIN');
+      if (!input.enabled) {
+        // Use the same advisory-lock key as the provider dispatch Worker.
+        // Disabling waits for the current batch instead of racing between the
+        // Worker's final enabled-state check and the provider request.
+        await registry.query(
+          'SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))',
+          [id],
+        );
+      }
       const account = await registry.query(
-        `SELECT a.id, a.provider_code, a.enabled AS account_enabled, p.enabled AS provider_enabled
+        `SELECT a.id, a.provider_code, a.channel, a.credential_reference, a.sender_identity,
+                a.enabled AS account_enabled, p.enabled AS provider_enabled
            FROM public.platform_communication_provider_accounts a
            JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code
           WHERE a.id = $1 FOR UPDATE OF a, p`,
         [id],
       );
       if (!account.rowCount) throw new HttpError(404, 'communication_provider_account_not_found');
-      if (input.enabled && !account.rows[0].provider_enabled && !account.rows[0].account_enabled) {
+      if (input.enabled && !account.rows[0].provider_enabled) {
         throw new HttpError(409, 'communication_provider_disabled');
+      }
+      if (input.enabled && account.rows[0].provider_code === 'vibrate') {
+        const reference = String(account.rows[0].credential_reference ?? '').trim();
+        if (!/^[A-Z][A-Z0-9_]{1,127}$/.test(reference) || !process.env[reference]?.trim() ||
+            !String(account.rows[0].sender_identity ?? '').trim() || account.rows[0].channel !== 'sms') {
+          throw new HttpError(409, 'vibrate_account_credentials_and_sender_required');
+        }
       }
       const saved = await registry.query(
         `UPDATE public.platform_communication_provider_accounts
@@ -796,7 +870,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.put('/communication-inventory/routes/:channel', async (req) => {
-    const { channel } = z.object({ channel: z.enum(['sms', 'whatsapp']) }).parse(req.params);
+    const { channel } = z.object({ channel: z.literal('sms') }).parse(req.params);
     const input = z.object({ account_id: z.string().uuid(), enabled: z.boolean() }).strict().parse(req.body);
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
@@ -805,7 +879,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       await registry.query('BEGIN');
       const account = await registry.query(
-        `SELECT a.id, a.channel, a.enabled AS account_enabled, p.enabled AS provider_enabled
+        `SELECT a.id, a.channel, a.enabled AS account_enabled, p.enabled AS provider_enabled,
+                p.supported_channels
            FROM public.platform_communication_provider_accounts a
            JOIN public.platform_communication_providers p ON p.provider_code = a.provider_code
           WHERE a.id = $1 FOR UPDATE OF a, p`,
@@ -813,6 +888,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       );
       if (!account.rowCount || account.rows[0].channel !== channel) {
         throw new HttpError(404, 'communication_provider_account_not_found');
+      }
+      if (input.enabled && !(account.rows[0].supported_channels as string[]).includes(channel)) {
+        throw new HttpError(409, 'provider_channel_not_supported');
       }
       if (input.enabled && (!account.rows[0].account_enabled || !account.rows[0].provider_enabled)) {
         throw new HttpError(409, 'communication_provider_account_or_provider_disabled');
@@ -844,7 +922,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.put('/communication-inventory/tenant-routes/:tenantId/:channel', async (req) => {
     const { tenantId, channel } = z.object({
       tenantId: z.string().uuid(),
-      channel: z.enum(['sms', 'whatsapp']),
+      channel: z.literal('sms'),
     }).parse(req.params);
     const input = z.object({
       account_id: z.string().uuid(),
@@ -1000,10 +1078,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       provider_status: z.string().trim().max(40).default(''),
       from: z.string().datetime().optional(),
       to: z.string().datetime().optional(),
+      manual_review_only: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
       page: z.coerce.number().int().min(1).max(10000).default(1),
     }).parse(req.query);
     if (!input.search && !input.tenant_id && !input.status && !input.channel &&
-        !input.provider_status && !input.from && !input.to) {
+        !input.provider_status && !input.from && !input.to && !input.manual_review_only) {
       throw new HttpError(400, 'communication_queue_search_filter_required',
         'יש לבחור לפחות מסנן אחד לפני חיפוש בתור.');
     }
@@ -1017,7 +1096,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       const values = [
         input.search, input.tenant_id ?? null, input.status, input.channel ?? null,
-        input.provider_status, input.from ?? null, input.to ?? null,
+        input.provider_status, input.from ?? null, input.to ?? null, input.manual_review_only,
       ];
       const where = `
         ($1::text = '' OR b.name ILIKE '%' || $1 || '%' OR b.slug ILIKE '%' || $1 || '%'
@@ -1029,7 +1108,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         AND ($4::text IS NULL OR q.channel = $4)
         AND ($5::text = '' OR COALESCE(q.provider_status, '') = $5)
         AND ($6::timestamptz IS NULL OR q.created_at >= $6)
-        AND ($7::timestamptz IS NULL OR q.created_at <= $7)`;
+        AND ($7::timestamptz IS NULL OR q.created_at <= $7)
+        AND (NOT $8::boolean OR q.provider_reconcile_manual_review_at IS NOT NULL)`;
       const count = await registry.query(
         `SELECT count(*)::int AS total
            FROM public.platform_communication_dispatch_queue q
@@ -1055,7 +1135,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
            LEFT JOIN public.platform_communication_provider_accounts a ON a.id = q.provider_account_id
           WHERE ${where}
           ORDER BY q.created_at DESC, q.id DESC
-          LIMIT $8 OFFSET $9`,
+          LIMIT $9 OFFSET $10`,
         [...values, pageSize, offset],
       );
       return {
@@ -1239,11 +1319,16 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         provider_status: string | null; provider_run_id: string | null;
         provider_response_at: Date | null; provider_reconcile_attempt_count: number;
       };
-      if (current.provider_status !== 'unknown') {
+      if (current.provider_status !== 'unknown' && current.provider_status !== 'accepted' && current.provider_status !== 'sent') {
         throw new HttpError(409, 'communication_provider_reconciliation_not_needed');
       }
+      if (current.provider_status !== 'unknown' && !current.provider_run_id) {
+        throw new HttpError(409, 'communication_provider_run_id_missing',
+          'הספק כבר קיבל את ההודעה, אך מזהה Run חסר. לא נבצע שליחה חוזרת; נדרשת בדיקה ידנית מול הספק.');
+      }
       const unknownAt = current.provider_response_at ? new Date(current.provider_response_at).getTime() : 0;
-      if (!current.provider_run_id && (!unknownAt || Date.now() - unknownAt >= 20 * 60 * 60 * 1000)) {
+      if (current.provider_status === 'unknown' && !current.provider_run_id &&
+          (!unknownAt || Date.now() - unknownAt >= 20 * 60 * 60 * 1000)) {
         throw new HttpError(409, 'communication_provider_idempotency_window_expired',
           'אין מזהה Run, וחלון הבטיחות של מפתח Idempotency הסתיים. לא נבצע ניסיון שליחה נוסף שעלול ליצור כפילות.');
       }

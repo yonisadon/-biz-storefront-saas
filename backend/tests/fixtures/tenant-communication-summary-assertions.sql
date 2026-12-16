@@ -12,6 +12,7 @@ DECLARE
   v_cancelled_id uuid;
   v_unknown_id uuid;
   v_unresolved_id uuid;
+  v_cross_month_id uuid;
   v_unknown_count integer;
   v_deleted_count integer;
   v_legacy_ids uuid[];
@@ -144,6 +145,58 @@ BEGIN
        AND provider_event_id = 'smoke-event-1'
   ) THEN
     RAISE EXCEPTION 'Provider event ledger row was not cascaded with its Outbox message';
+  END IF;
+
+  -- A message created in January but accepted in February and delivered in
+  -- March keeps its creation count in January while provider event counts move
+  -- to the month of the actual supplier event. BTime quota stays in February,
+  -- the month persisted at reservation time.
+  INSERT INTO public.communication_outbox
+    (tenant_id, channel, event_type, language, status, provider_status,
+     quota_units, provider_quota_units_reserved, provider_quota_period_start, created_at)
+  VALUES
+    (v_tenant, 'whatsapp', 'appointment_confirmation', 'he', 'pending_dispatch', NULL,
+     2, 2, DATE '2025-02-01', TIMESTAMPTZ '2025-01-31 23:55:00+00')
+  RETURNING id INTO v_cross_month_id;
+
+  UPDATE public.communication_outbox
+     SET status = 'ready_for_provider',
+         provider_status = 'accepted',
+         accepted_at = TIMESTAMPTZ '2025-02-01 00:05:00+00',
+         provider_response_at = TIMESTAMPTZ '2025-02-01 00:05:00+00',
+         provider_quota_units_reserved = 0,
+         provider_quota_units_consumed = 2
+   WHERE id = v_cross_month_id;
+
+  UPDATE public.communication_outbox
+     SET provider_status = 'delivered',
+         delivered_at = TIMESTAMPTZ '2025-03-01 00:05:00+00',
+         provider_response_at = TIMESTAMPTZ '2025-03-01 00:05:00+00'
+   WHERE id = v_cross_month_id;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.communication_monthly_summaries
+     WHERE tenant_id = v_tenant AND channel = 'whatsapp'
+       AND period_start = DATE '2025-01-01'
+       AND created_count = 1 AND provider_accepted_count = 0 AND delivered_count = 0
+  ) THEN
+    RAISE EXCEPTION 'Cross-month message creation/provider counts were not separated in January';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.communication_monthly_summaries
+     WHERE tenant_id = v_tenant AND channel = 'whatsapp'
+       AND period_start = DATE '2025-02-01'
+       AND provider_accepted_count = 1 AND provider_quota_units_reserved = 0
+       AND provider_quota_units_consumed = 2
+  ) THEN
+    RAISE EXCEPTION 'Provider acceptance or BTime quota consumption was not attributed to February';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.communication_monthly_summaries
+     WHERE tenant_id = v_tenant AND channel = 'whatsapp'
+       AND period_start = DATE '2025-03-01' AND delivered_count = 1
+  ) THEN
+    RAISE EXCEPTION 'Provider delivery was not attributed to March';
   END IF;
 
   -- Message-level data is deleted, but the independent monthly read model must

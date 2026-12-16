@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { decryptCommunicationPii } from './customerPiiCrypto';
-import { getVibrateSmsBalance, getVibrateSmsRunStatus, sendVibrateSms, VibrateApiError } from './vibrateSms';
+import { getVibrateSmsBalance, getVibrateSmsFailureCode, getVibrateSmsMessages, getVibrateSmsRunStatus, isRefundableVibrateSmsFailureCode, sendVibrateSms, VibrateApiError } from './vibrateSms';
 
 const RELAY_LOCK_NAMESPACE = 74123;
 const RELAY_LOCK_KEY = 93004;
@@ -19,6 +19,7 @@ type PendingCommunication = {
   event_type: string;
   quota_units: number;
   provider_quota_units_reserved: number;
+  provider_quota_period_start?: Date | null;
   message_text: string;
   reservation_version: string;
   created_at: Date;
@@ -42,7 +43,7 @@ export async function relayPendingCommunicationRows(
   limit = MESSAGES_PER_TENANT_PER_TICK,
 ): Promise<RelayBatchResult> {
   const pending = await db.query(
-    `SELECT id, channel, event_type, quota_units, provider_quota_units_reserved, message_text,
+    `SELECT id, channel, event_type, quota_units, provider_quota_units_reserved, provider_quota_period_start, message_text,
             to_char(updated_at, 'YYYYMMDDHH24MISSUS') AS reservation_version, created_at
        FROM public.communication_outbox
       WHERE status = 'pending_dispatch'
@@ -58,18 +59,22 @@ export async function relayPendingCommunicationRows(
   const relayedIds: string[] = [];
   const blockedRows: Array<PendingCommunication & { blockedReason: string }> = [];
   for (const message of rows) {
-    const insertResult = await insertCentral(tenantId, message);
+    const insertResult = message.channel === 'sms'
+      ? await insertCentral(tenantId, message)
+      : { blockedReason: 'provider_channel_not_supported' };
     if (insertResult?.blockedReason) {
       const blocked = await db.query(
         `UPDATE public.communication_outbox
             SET status = 'blocked', last_error_code = $2,
                 provider_quota_units_reserved = 0, updated_at = now()
           WHERE id = $1 AND status = 'pending_dispatch' AND dispatch_enqueued_at IS NULL
-          RETURNING channel, created_at`,
+          RETURNING channel,
+                    COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS quota_period_start,
+                    created_at`,
         [message.id, insertResult.blockedReason.slice(0, 128)],
       );
       if (blocked.rowCount) {
-        const blockedRow = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; created_at: Date };
+        const blockedRow = blocked.rows[0] as { channel: 'sms' | 'whatsapp'; quota_period_start: Date; created_at: Date };
         const releasedUnits = Math.max(0, Number(message.provider_quota_units_reserved) || 0);
         if (releasedUnits > 0) {
           await db.query(
@@ -79,7 +84,7 @@ export async function relayPendingCommunicationRows(
               WHERE tenant_id = app.current_tenant_id()
                 AND channel = $1
                 AND period_start = $2::date`,
-            [blockedRow.channel, blockedRow.created_at, releasedUnits],
+            [blockedRow.channel, blockedRow.quota_period_start, releasedUnits],
           );
         }
         blockedRows.push({ ...message, blockedReason: insertResult.blockedReason });
@@ -171,7 +176,9 @@ export async function relayTenantCommunicationOutbox(
         await recordPlatformCommunicationSummaryEvent({
           tenantId,
           eventKey: 'communication:' + message.id + ':admin-inventory-quota-released',
-          periodStart,
+          periodStart: message.provider_quota_period_start
+            ? new Date(message.provider_quota_period_start).toISOString().slice(0, 10)
+            : periodStart,
           channel: message.channel,
           eventType: 'quota_released',
           units: message.provider_quota_units_reserved,
@@ -635,6 +642,77 @@ export async function completeCommunicationDispatchJob(
 }
 
 
+export function shouldSuppressUnknownProviderReplay(providerRunId: string | null, appointmentEligible: boolean | null): boolean {
+  return !providerRunId?.trim() && appointmentEligible !== true;
+}
+
+export function shouldReplayUnknownProviderRequest(providerStatus: 'unknown' | 'accepted' | 'sent', providerRunId: string | null): boolean {
+  return providerStatus === 'unknown' && !providerRunId?.trim();
+}
+
+export function providerStatusReconciliationDelaySeconds(providerStatus: 'unknown' | 'accepted' | 'sent', attemptCount: number): number | null {
+  if (providerStatus === 'unknown') return attemptCount === 1 ? 600 : null;
+  if (attemptCount === 1) return 30 * 60;
+  if (attemptCount === 2) return 24 * 60 * 60;
+  return null;
+}
+
+export function canReconcileProviderStatus(input: {
+  providerCode: string;
+  hasCredential: boolean;
+  hasRunId: boolean;
+  providerEnabled: boolean;
+  accountEnabled: boolean;
+}): boolean {
+  if (input.providerCode !== 'vibrate' || !input.hasCredential) return false;
+  // A known runId is read-only status lookup; disabling the route must not stop settlement.
+  return input.hasRunId || (input.providerEnabled && input.accountEnabled);
+}
+
+export type VibrateRunStatusReport = {
+  allDelivered: boolean;
+  deliveryTimes?: Array<{ messageId?: string; status?: string }>;
+  nonDeliveredMessages?: Array<{ messageId?: string; status?: string }>;
+};
+
+/** Map Vibrate's run-level report into the provider lifecycle used by BTime. */
+export function mapVibrateRunStatus(report: VibrateRunStatusReport): 'accepted' | 'sent' | 'delivered' | 'failed' | null {
+  if (report.allDelivered) return 'delivered';
+  const rawStatus = report.nonDeliveredMessages?.[0]?.status ?? report.deliveryTimes?.[0]?.status ?? '';
+  if (rawStatus === 'queued' || rawStatus === 'in_progress') return 'accepted';
+  if (rawStatus === 'sent' || rawStatus === 'delivered' || rawStatus === 'failed') return rawStatus;
+  return null;
+}
+
+export type CentralQueueReconciledStatus = 'completed' | 'failed' | 'blocked' | 'cancelled';
+
+export type TenantOutboxReconciledStatus = 'ready_for_provider' | 'failed' | 'blocked' | 'cancelled' | 'expired';
+
+/** Map a terminal central state back without losing the Outbox expiry distinction. */
+export function mapCentralQueueStatusToTenantOutbox(
+  status: string,
+  lastErrorCode: string | null,
+): TenantOutboxReconciledStatus | null {
+  if (status === 'completed') return 'ready_for_provider';
+  if (status === 'failed' && ['waiting_for_capacity_expired', 'appointment_date_passed_before_dispatch', 'appointment_reference_missing_before_dispatch'].includes(lastErrorCode ?? '')) {
+    return 'expired';
+  }
+  if (status === 'cancelled' && ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch'].includes(lastErrorCode ?? '')) return 'expired';
+  if (status === 'failed' || status === 'blocked' || status === 'cancelled') return status;
+  return null;
+}
+
+/** Tenant Outbox is authoritative. Expiry has two central meanings depending on where it expired. */
+export function mapTenantOutboxStatusToCentralQueue(
+  status: string,
+  lastErrorCode: string | null,
+): CentralQueueReconciledStatus | null {
+  if (status === 'ready_for_provider') return 'completed';
+  if (status === 'expired') return ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch'].includes(lastErrorCode ?? '') ? 'cancelled' : 'failed';
+  if (status === 'failed' || status === 'blocked' || status === 'cancelled') return status;
+  return null;
+}
+
 export type CommunicationProviderMirrorInput = {
   tenantId: string; communicationId: string; providerName: string | null;
   providerMessageId: string | null;
@@ -766,6 +844,13 @@ export async function syncCommunicationProviderStateToRegistryWithClient(
                 )
               )
             THEN $8 ELSE provider_status_source END,
+            provider_reconcile_attempt_count = CASE WHEN $5 = 'sent' THEN 0 ELSE provider_reconcile_attempt_count END,
+            provider_reconcile_after_at = CASE
+              WHEN $5 = 'sent' AND provider_status NOT IN ('delivered', 'failed', 'rejected') THEN now() + interval '30 minutes'
+              WHEN $5 IN ('delivered', 'failed', 'rejected') THEN NULL
+              ELSE provider_reconcile_after_at END,
+            provider_reconcile_last_error_code = CASE WHEN $5 IN ('sent', 'delivered', 'failed', 'rejected') THEN NULL ELSE provider_reconcile_last_error_code END,
+            provider_reconcile_manual_review_at = CASE WHEN $5 IN ('sent', 'delivered', 'failed', 'rejected') THEN NULL ELSE provider_reconcile_manual_review_at END,
             updated_at = now()
       WHERE tenant_id = $1 AND communication_id = $2
       RETURNING id`,
@@ -1009,11 +1094,14 @@ async function recordCommunicationJobSummaryBestEffort(
     const { withTenant } = await import('./db');
     const periodStart = await withTenant(job.tenant_id, async (db) => {
       const row = (await db.query(
-        `SELECT date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start
-           FROM public.communication_outbox WHERE id = $1`,
+        `SELECT date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS message_period_start,
+                 COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS quota_period_start
+            FROM public.communication_outbox WHERE id = $1`,
         [job.communication_id],
-      )).rows[0] as { period_start: Date } | undefined;
-      return row?.period_start ? new Date(row.period_start).toISOString().slice(0, 10) : null;
+      )).rows[0] as { message_period_start: Date; quota_period_start: Date } | undefined;
+      const period = eventType === 'quota_reserved' || eventType === 'quota_consumed' || eventType === 'quota_released'
+        ? row?.quota_period_start : row?.message_period_start;
+      return period ? new Date(period).toISOString().slice(0, 10) : null;
     }) ?? (job.created_at ? new Date(job.created_at).toISOString().slice(0, 7) + '-01' : null);
     if (!periodStart) return;
     await recordPlatformCommunicationSummaryEvent({
@@ -1130,26 +1218,27 @@ async function reconcileTenantOutboxFromRegistryQueue(
     status: 'completed' | 'failed' | 'blocked' | 'cancelled';
     last_error_code: string | null;
   }>;
+  const desiredOutboxStatuses = rows.map((row) => mapCentralQueueStatusToTenantOutbox(row.status, row.last_error_code));
 
   return withTenant(tenantId, async (db) => {
     const result = await db.query(
       `WITH queue_state AS (
          SELECT *
-           FROM unnest($1::uuid[], $2::text[], $3::text[])
-             AS q(communication_id, queue_status, last_error_code)
+           FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[])
+             AS q(communication_id, queue_status, last_error_code, desired_outbox_status)
        ), pending AS (
          SELECT o.id, o.channel, o.created_at,
                 COALESCE(o.provider_quota_period_start, date_trunc('month', o.created_at AT TIME ZONE 'UTC')::date) AS quota_period_start,
                 o.provider_quota_units_reserved, o.provider_units_reserved,
-                q.queue_status, q.last_error_code
+                q.queue_status, q.last_error_code, q.desired_outbox_status
            FROM public.communication_outbox o
            JOIN queue_state q ON q.communication_id = o.id
           WHERE o.status IN ('pending_dispatch', 'queued', 'processing')
+             OR (o.status = 'waiting_for_capacity' AND q.queue_status IN ('failed', 'blocked', 'cancelled'))
           FOR UPDATE OF o
        ), changed AS (
          UPDATE public.communication_outbox o
-            SET status = CASE WHEN p.queue_status = 'completed'
-                              THEN 'ready_for_provider' ELSE p.queue_status END,
+            SET status = p.desired_outbox_status,
                 provider_quota_units_reserved = CASE
                   WHEN p.queue_status IN ('failed', 'blocked', 'cancelled') THEN 0
                   ELSE o.provider_quota_units_reserved END,
@@ -1190,6 +1279,7 @@ async function reconcileTenantOutboxFromRegistryQueue(
         rows.map((row) => row.communication_id),
         rows.map((row) => row.status),
         rows.map((row) => row.last_error_code),
+        desiredOutboxStatuses,
       ],
     );
     return Number(result.rows[0]?.reconciled_count ?? 0);
@@ -1206,7 +1296,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
     `SELECT id, status, last_error_code, provider_name, provider_message_id, provider_run_id,
             provider_status, provider_response_code, provider_response_at, provider_status_source
        FROM public.communication_outbox
-      WHERE status IN ('ready_for_provider', 'failed', 'blocked', 'cancelled')
+      WHERE status IN ('ready_for_provider', 'failed', 'blocked', 'cancelled', 'expired')
         AND updated_at >= COALESCE($1::timestamptz, now() - INTERVAL '20 hours')
       ORDER BY updated_at, id`,
     [since],
@@ -1220,9 +1310,6 @@ async function reconcileRegistryQueueFromTenantOutbox(
     provider_response_code: string | null; provider_response_at: Date | null;
     provider_status_source: 'api_response' | 'webhook' | 'reconciliation' | null;
   }>;
-  const desiredStatus = (status: string): 'completed' | 'failed' | 'blocked' | 'cancelled' =>
-    status === 'ready_for_provider' ? 'completed' : status as 'failed' | 'blocked' | 'cancelled';
-
   const queueRows = await queryRegistryWithRetry(
     `SELECT communication_id, status, provider_name, provider_message_id, provider_run_id, provider_status,
             provider_response_code, provider_response_at, provider_status_source
@@ -1237,7 +1324,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
     provider_status_source: string | null;
   }>).map((row) => [row.communication_id, row]));
   const mismatches = rows.map((row) => ({
-    ...row, desiredStatus: desiredStatus(row.status), current: queueById.get(row.id),
+    ...row, desiredStatus: mapTenantOutboxStatusToCentralQueue(row.status, row.last_error_code), current: queueById.get(row.id),
   })).filter((row) => {
     if (!row.current) return false;
     const currentAt = row.current.provider_response_at ? new Date(row.current.provider_response_at).getTime() : null;
@@ -1257,7 +1344,8 @@ async function reconcileRegistryQueueFromTenantOutbox(
     `UPDATE public.platform_communication_dispatch_queue q
         SET status = s.desired_status,
             last_error_code = CASE
-              WHEN s.desired_status IN ('completed', 'cancelled') THEN NULL
+              WHEN s.desired_status = 'completed' THEN NULL
+               WHEN s.desired_status = 'cancelled' AND s.last_error_code IS NULL THEN NULL
               ELSE COALESCE(s.last_error_code, q.last_error_code)
             END,
             completed_at = CASE WHEN s.desired_status = 'completed' THEN COALESCE(q.completed_at, now()) ELSE q.completed_at END,
@@ -1388,7 +1476,7 @@ async function reconcileRegistryQueueFromTenantOutbox(
               provider_response_at, provider_status_source, provider_run_id)
       WHERE q.tenant_id = $1
         AND q.communication_id = s.communication_id
-        AND q.status IN ('pending', 'processing', 'completed', 'failed', 'blocked', 'cancelled')
+        AND q.status IN ('pending', 'processing', 'waiting_for_capacity', 'completed', 'failed', 'blocked', 'cancelled')
       RETURNING q.id`,
     [
       tenantId, mismatches.map((r) => r.id), mismatches.map((r) => r.desiredStatus),
@@ -2034,12 +2122,12 @@ async function prepareCommunicationDispatch(
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   return withTenant<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled' | 'waiting_for_capacity'>(job.tenant_id, async (db) => {
     const message = (await db.query(
-      `SELECT id, appointment_id, status, channel, event_type, quota_units, message_text, created_at,
+      `SELECT id, appointment_id, appointment_start_at_snapshot, status, channel, event_type, quota_units, message_text, created_at,
               provider_status, provider_quota_units_reserved, provider_units_reserved
          FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
       [job.communication_id],
     )).rows[0] as {
-      id: string; appointment_id: string | null; status: string; channel: string;
+      id: string; appointment_id: string | null; appointment_start_at_snapshot: Date | null; status: string; channel: string;
       event_type: string; quota_units: number; message_text: string; created_at: Date;
       provider_status: string | null; provider_quota_units_reserved: number;
       provider_units_reserved: number;
@@ -2067,21 +2155,25 @@ async function prepareCommunicationDispatch(
       return 'failed';
     }
 
-    // A message can wait for capacity for hours. Re-check its appointment date
-    // immediately before reservation so a stale notification is never sent
-    // after the appointment day has passed.
-    if (message.appointment_id) {
+    // A message can wait for capacity for hours. Re-check its event-specific appointment
+    // validity immediately before reservation so a stale notification is never sent.
+    if (!message.appointment_id && message.event_type !== 'waitlist_rejected' && !message.appointment_start_at_snapshot) {
+      await db.query(
+        `UPDATE public.communication_outbox
+            SET status = 'expired', last_error_code = 'appointment_reference_missing_before_dispatch', updated_at = now()
+          WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity')`,
+        [job.communication_id],
+      );
+      return 'failed';
+    }
+
+    if (message.event_type !== 'waitlist_rejected') {
       const dateCheck = await db.query(
-        `SELECT CASE
-                  WHEN $2::text IN ('appointment_confirmation', 'appointment_reminder')
-                    THEN a.start_at > now()
-                  ELSE (a.start_at AT TIME ZONE b.timezone)::date >=
-                       (now() AT TIME ZONE b.timezone)::date
-                END AS eligible
-           FROM public.appointments a
-           JOIN public.businesses b ON b.id = app.current_tenant_id()
-          WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-        [message.appointment_id, message.event_type],
+        `SELECT COALESCE(a.start_at, $2::timestamptz) > now() AS eligible
+           FROM (SELECT 1) seed
+           LEFT JOIN public.appointments a
+             ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
+        [message.appointment_id, message.appointment_start_at_snapshot],
       );
       if (dateCheck.rows[0]?.eligible !== true) {
         await db.query(
@@ -2239,16 +2331,21 @@ async function prepareCommunicationDispatch(
   });
 }
 
-async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
+export async function expireStaleProviderReadyMessages(
+  limit = 100,
+  forceQueueIds: string[] = [],
+  expiryReason: 'provider_ready_expired' | 'appointment_date_passed_before_provider_dispatch' | 'appointment_reference_missing_before_provider_dispatch' = 'provider_ready_expired',
+): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   const due = await queryRegistryWithRetry(
     `SELECT id, tenant_id, communication_id, channel, created_at, updated_at, attempt_count,
             provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key
        FROM public.platform_communication_dispatch_queue
       WHERE status = 'completed' AND provider_status IS NULL
-        AND updated_at <= now() - interval '24 hours'
-      ORDER BY updated_at, id LIMIT $1`,
-    [Math.max(1, Math.min(500, limit))],
+        AND (COALESCE(completed_at, created_at) <= now() - interval '24 hours' OR id = ANY($2::uuid[]))
+        AND ((id = ANY($2::uuid[]) AND locked_by = $3) OR locked_until IS NULL OR locked_until <= now())
+      ORDER BY CASE WHEN id = ANY($2::uuid[]) THEN 0 ELSE 1 END, updated_at, id LIMIT $1`,
+    [Math.max(1, Math.min(500, limit)), forceQueueIds, PROVIDER_DISPATCH_WORKER_ID],
   );
   let expiredCount = 0;
   for (const candidate of due.rows as Array<{
@@ -2257,11 +2354,11 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
     provider_account_id: string | null; provider_inventory_reserved_units: number;
     provider_inventory_reservation_key: string | null;
   }>) {
-    let released: { providerQuotaUnits: number; providerUnits: number } | null = null;
+    let released: { providerQuotaUnits: number; providerUnits: number; quotaPeriodStart: string } | null = null;
     try {
       released = await withTenant(candidate.tenant_id, async (db) => {
         const selected = await db.query(
-          `SELECT status, last_error_code, channel, created_at, provider_status,
+          `SELECT status, last_error_code, channel, created_at, provider_status, appointment_id, appointment_start_at_snapshot, event_type,
                   COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS provider_quota_period_start,
                   provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
@@ -2269,22 +2366,38 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
         );
         const row = selected.rows[0] as {
           status: string; last_error_code: string | null; channel: 'sms' | 'whatsapp';
-          created_at: Date; provider_status: string | null; provider_quota_period_start: Date;
+          created_at: Date; provider_status: string | null; appointment_id: string | null; appointment_start_at_snapshot: Date | null; event_type: string;
+          provider_quota_period_start: Date;
           provider_quota_units_reserved: number; provider_units_reserved: number;
         } | undefined;
         if (!row) return null;
-        if (row.status === 'expired' && row.last_error_code === 'provider_ready_expired') {
-          return { providerQuotaUnits: 0, providerUnits: 0 };
+        if (row.status === 'expired' && row.last_error_code === expiryReason) {
+          return { providerQuotaUnits: 0, providerUnits: 0,
+            quotaPeriodStart: new Date(row.provider_quota_period_start).toISOString().slice(0, 10) };
         }
         if (row.status !== 'ready_for_provider' || row.provider_status !== null) return null;
+        if (expiryReason === 'appointment_reference_missing_before_provider_dispatch') {
+          if (row.appointment_id || row.appointment_start_at_snapshot || row.event_type === 'waitlist_rejected') return null;
+        }
+        if (expiryReason === 'appointment_date_passed_before_provider_dispatch') {
+          if (row.event_type === 'waitlist_rejected') return null;
+          const dateCheck = await db.query(
+            `SELECT COALESCE(a.start_at, $2::timestamptz) > now() AS eligible
+               FROM (SELECT 1) seed
+               LEFT JOIN public.appointments a
+                 ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
+            [row.appointment_id, row.appointment_start_at_snapshot],
+          );
+          if (dateCheck.rows[0]?.eligible === true) return null;
+        }
         const marked = await db.query(
           `UPDATE public.communication_outbox
-              SET status = 'expired', last_error_code = 'provider_ready_expired',
+              SET status = 'expired', last_error_code = $2,
                   provider_quota_units_reserved = 0, provider_units_reserved = 0, updated_at = now()
             WHERE id = $1 AND status = 'ready_for_provider' AND provider_status IS NULL
-              AND updated_at <= now() - interval '24 hours'
+              
             RETURNING id`,
-          [candidate.communication_id],
+          [candidate.communication_id, expiryReason],
         );
         if (!marked.rowCount) return null;
         const providerQuotaUnits = Math.max(0, Number(row.provider_quota_units_reserved ?? 0));
@@ -2301,7 +2414,8 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
             [row.channel, row.provider_quota_period_start, providerQuotaUnits, providerUnits],
           );
         }
-        return { providerQuotaUnits, providerUnits };
+        return { providerQuotaUnits, providerUnits,
+           quotaPeriodStart: new Date(row.provider_quota_period_start).toISOString().slice(0, 10) };
       });
     } catch (error) {
       console.warn('Provider-ready message expiry deferred because its tenant Outbox could not be updated.', {
@@ -2311,51 +2425,52 @@ async function expireStaleProviderReadyMessages(limit = 100): Promise<number> {
       continue;
     }
     if (!released) continue;
-    await settleCommunicationAdminInventory(candidate, 'release', 'provider_ready_expired');
+    await settleCommunicationAdminInventory(candidate, 'release', expiryReason);
     const cancelled = await queryRegistryWithRetry(
       `UPDATE public.platform_communication_dispatch_queue
-          SET status = 'cancelled', last_error_code = 'provider_ready_expired',
+          SET status = 'cancelled', last_error_code = $2,
               locked_until = NULL, locked_by = NULL, updated_at = now()
         WHERE id = $1 AND status = 'completed' AND provider_status IS NULL
+          AND ((id = ANY($3::uuid[]) AND locked_by = $4) OR locked_until IS NULL OR locked_until <= now())
         RETURNING id`,
-      [candidate.id],
+      [candidate.id, expiryReason, forceQueueIds, PROVIDER_DISPATCH_WORKER_ID],
     );
     if (!cancelled.rowCount) continue;
     expiredCount++;
     const periodStart = new Date(candidate.created_at).toISOString().slice(0, 7) + '-01';
     await recordPlatformCommunicationSummaryEvent({
       tenantId: candidate.tenant_id,
-      eventKey: 'provider-ready-expired:' + candidate.id,
+      eventKey: 'provider-ready-expired:' + candidate.id + ':' + expiryReason,
       communicationId: candidate.communication_id,
       periodStart,
       channel: candidate.channel,
       eventType: 'queue_cancelled_completed',
       units: 1,
       attemptCount: candidate.attempt_count,
-      errorCode: 'provider_ready_expired',
+      errorCode: expiryReason,
     }).catch(() => false);
     if (released.providerQuotaUnits > 0) {
       await recordPlatformCommunicationSummaryEvent({
         tenantId: candidate.tenant_id,
-        eventKey: 'provider-ready-expired-quota:' + candidate.id,
+        eventKey: 'provider-ready-expired-quota:' + candidate.id + ':' + expiryReason,
       communicationId: candidate.communication_id,
-        periodStart,
+        periodStart: released.quotaPeriodStart,
         channel: candidate.channel,
         eventType: 'quota_released',
         units: released.providerQuotaUnits,
-        errorCode: 'provider_ready_expired',
+        errorCode: expiryReason,
       }).catch(() => false);
     }
     if (released.providerUnits > 0) {
       await recordPlatformCommunicationSummaryEvent({
         tenantId: candidate.tenant_id,
-        eventKey: 'provider-ready-expired-provider-units:' + candidate.id,
+        eventKey: 'provider-ready-expired-provider-units:' + candidate.id + ':' + expiryReason,
       communicationId: candidate.communication_id,
         periodStart,
         channel: candidate.channel,
         eventType: 'provider_released',
         units: released.providerUnits,
-        errorCode: 'provider_ready_expired',
+        errorCode: expiryReason,
       }).catch(() => false);
     }
   }
@@ -2406,7 +2521,7 @@ async function claimVibrateSmsDispatchJobs(limit = PROVIDER_DISPATCH_BATCH_SIZE)
                WHERE routed.id = q.provider_account_id AND routed.provider_code = 'vibrate'
             )
             AND (q.locked_until IS NULL OR q.locked_until <= now())
-            AND q.updated_at > now() - interval '24 hours'
+            AND COALESCE(q.completed_at, q.created_at) > now() - interval '24 hours'
              AND q.available_at <= now()
           ORDER BY q.completed_at NULLS FIRST, q.created_at, q.id
           LIMIT $1
@@ -2474,9 +2589,16 @@ async function recordVibrateDispatchOutcome(
   const { queryRegistryWithRetry } = await import('./db');
   await queryRegistryWithRetry(
     `UPDATE public.platform_communication_dispatch_queue
-        SET provider_reconcile_attempt_count = CASE WHEN $3 = 'unknown' THEN 0 ELSE provider_reconcile_attempt_count END,
-            provider_reconcile_after_at = CASE WHEN $3 = 'unknown' THEN now() + interval '2 minutes' ELSE NULL END,
-            provider_reconcile_last_error_code = CASE WHEN $3 = 'unknown' THEN $4 ELSE NULL END,
+        SET provider_reconcile_attempt_count = CASE
+              WHEN $3 IN ('unknown', 'accepted') AND (provider_status IS NULL OR provider_status IN ('unknown', 'accepted')) THEN 0
+              ELSE provider_reconcile_attempt_count END,
+            provider_reconcile_after_at = CASE
+              WHEN provider_status IN ('delivered', 'failed', 'rejected') THEN NULL
+              WHEN provider_status = 'sent' THEN now() + interval '30 minutes'
+              WHEN $3 = 'unknown' THEN now() + interval '2 minutes'
+              WHEN $3 = 'accepted' THEN now() + interval '10 minutes'
+              ELSE NULL END,
+            provider_reconcile_last_error_code = CASE WHEN $3 = 'unknown' AND (provider_status IS NULL OR provider_status = 'unknown') THEN $4 ELSE NULL END,
             provider_reconcile_manual_review_at = NULL,
             updated_at = now()
       WHERE tenant_id = $1 AND communication_id = $2`,
@@ -2484,35 +2606,92 @@ async function recordVibrateDispatchOutcome(
   );
 }
 
+async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunication): Promise<boolean> {
+  const { withTenant } = await import('./db');
+  const selected = await withTenant(job.tenant_id, async (db) => db.query(
+    `SELECT o.status, o.channel, o.provider_status,
+            CASE WHEN o.event_type = 'waitlist_rejected' THEN true
+                 ELSE COALESCE(a.start_at, o.appointment_start_at_snapshot) > now() END AS appointment_eligible
+       FROM public.communication_outbox o
+       LEFT JOIN public.appointments a
+         ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
+       LEFT JOIN public.businesses b ON b.id = app.current_tenant_id()
+      WHERE o.id = $1`,
+    [job.communication_id],
+  ));
+  const row = selected.rows[0] as {
+    status: string; channel: string; provider_status: string | null; appointment_eligible: boolean | null;
+  } | undefined;
+  return Boolean(row && row.status === 'ready_for_provider' && row.channel === 'sms'
+    && row.provider_status === null && row.appointment_eligible === true);
+}
+
 async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'accepted' | 'rejected' | 'unknown' | 'skipped'> {
   const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
-    `SELECT status, channel, recipient_phone_encrypted, message_text, provider_status
-       FROM public.communication_outbox WHERE id = $1`,
+    `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text, o.provider_status, o.appointment_id, o.event_type,
+            CASE WHEN o.event_type = 'waitlist_rejected' THEN true
+                 ELSE COALESCE(a.start_at, o.appointment_start_at_snapshot) > now() END AS appointment_eligible
+       FROM public.communication_outbox o
+       LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
+       LEFT JOIN public.businesses b ON b.id = app.current_tenant_id()
+      WHERE o.id = $1`,
     [job.communication_id],
   ));
   const message = selected.rows[0] as {
     status: string; channel: string; recipient_phone_encrypted: string;
-    message_text: string; provider_status: string | null;
+    message_text: string; provider_status: string | null; appointment_id: string | null; event_type: string; appointment_eligible: boolean | null;
   } | undefined;
   if (!message || message.status !== 'ready_for_provider' || message.channel !== 'sms' || message.provider_status) {
     return 'skipped';
   }
+  if (message.appointment_eligible !== true) {
+    await expireStaleProviderReadyMessages(1, [job.id], !message.appointment_id && !['waitlist_rejected', 'appointment_cancelled'].includes(message.event_type)
+      ? 'appointment_reference_missing_before_provider_dispatch'
+      : 'appointment_date_passed_before_provider_dispatch');
+    return 'skipped';
+  }
 
-  const providerName = job.provider_code || 'vibrate';
-  const tokenReference = job.credential_reference?.trim() ?? '';
+  // Re-read the exact account already bound to this communication immediately
+  // before the provider request. The claim-time snapshot may be stale if an
+  // administrator disabled the provider/account while the message was queued.
+  // Never resolve a new route here: a disabled bound account must not fall back.
+  const { queryRegistryWithRetry } = await import('./db');
+  const currentAccountResult = await queryRegistryWithRetry(
+    `SELECT a.provider_code, a.enabled AS account_enabled,
+            a.credential_reference, a.sender_identity,
+            COALESCE(p.enabled, false) AS provider_enabled,
+            COALESCE(p.supported_channels @> ARRAY['sms']::text[], false) AS supports_sms
+       FROM public.platform_communication_provider_accounts a
+       LEFT JOIN public.platform_communication_providers p
+         ON p.provider_code = a.provider_code
+      WHERE a.id = $1`,
+    [job.provider_account_id],
+  );
+  const currentAccount = currentAccountResult.rows[0] as {
+    provider_code: string; account_enabled: boolean; provider_enabled: boolean;
+    supports_sms: boolean; credential_reference: string | null; sender_identity: string | null;
+  } | undefined;
+  const providerName = currentAccount?.provider_code ?? '';
+  const accountEnabled = currentAccount?.account_enabled === true;
+  const providerEnabled = currentAccount?.provider_enabled === true;
+  const supportsSms = currentAccount?.supports_sms === true;
+  const tokenReference = currentAccount?.credential_reference?.trim() ?? '';
   const validReference = /^[A-Z][A-Z0-9_]{1,127}$/.test(tokenReference);
   const token = validReference ? process.env[tokenReference] : undefined;
-  const sender = job.sender_identity?.trim() ?? '';
-  if (providerName !== 'vibrate' || !job.provider_enabled || !job.account_enabled ||
-      !validReference || !token?.trim() || !sender) {
+  const sender = currentAccount?.sender_identity?.trim() ?? '';
+  if (!currentAccount || providerName !== 'vibrate' || !accountEnabled || !providerEnabled ||
+      !supportsSms || !validReference || !token?.trim() || !sender) {
+    const responseCode = !currentAccount ? 'provider_account_missing'
+      : providerName !== 'vibrate' ? 'provider_adapter_not_supported'
+        : !accountEnabled || !providerEnabled ? 'provider_account_disabled'
+          : !supportsSms ? 'provider_channel_not_supported'
+            : !validReference || !token?.trim() ? 'provider_credential_not_configured'
+              : 'provider_sender_not_configured';
     await recordVibrateDispatchOutcome(job, {
       status: 'rejected',
-      eventId: 'configuration:' + job.communication_id,
-      responseCode: providerName !== 'vibrate' ? 'provider_adapter_not_supported'
-        : !job.provider_enabled || !job.account_enabled ? 'provider_account_disabled'
-          : !validReference || !token?.trim() ? 'provider_credential_not_configured'
-            : 'provider_sender_not_configured',
+      eventId: 'configuration:' + job.communication_id + ':' + responseCode,
+      responseCode,
       billedUnits: 0,
     });
     return 'rejected';
@@ -2615,13 +2794,33 @@ async function processVibrateAccountBatch(
       return result;
     }
 
-    const first = jobs[0];
+    const activeJobs: ProviderReadyCommunication[] = [];
+    for (const job of jobs) {
+      try {
+        if (await isProviderReadyAppointmentEligible(job)) {
+          activeJobs.push(job);
+        } else {
+          await expireStaleProviderReadyMessages(1, [job.id], 'appointment_date_passed_before_provider_dispatch');
+          result.skipped++;
+        }
+      } catch (error) {
+        await deferProviderReadyJob(job.id, 'appointment_eligibility_check_failed').catch(() => {});
+        result.skipped++;
+        console.warn('Provider-ready appointment eligibility could not be verified; message was deferred without sending.', {
+          communicationId: job.communication_id,
+          error: error instanceof Error ? error.message : 'unknown error',
+        });
+      }
+    }
+    if (!activeJobs.length) return result;
+
+    const first = activeJobs[0];
     const tokenReference = first.credential_reference?.trim() ?? '';
     const validReference = /^[A-Z][A-Z0-9_]{1,127}$/.test(tokenReference);
     const token = validReference ? process.env[tokenReference] : undefined;
     if (!first.provider_enabled || !first.account_enabled || !validReference || !token?.trim() ||
         !first.sender_identity?.trim() || first.provider_code !== 'vibrate') {
-      for (const job of jobs) {
+      for (const job of activeJobs) {
         const outcome = await dispatchOneVibrateSms(job);
         if (outcome === 'accepted') result.accepted++;
         else if (outcome === 'rejected') result.rejected++;
@@ -2659,18 +2858,18 @@ async function processVibrateAccountBatch(
           WHERE id = $1`,
         [accountId, errorCode.slice(0, 128)],
       );
-      await Promise.all(jobs.map((job) => deferProviderReadyJob(job.id, 'provider_balance_query_failed')));
+      await Promise.all(activeJobs.map((job) => deferProviderReadyJob(job.id, 'provider_balance_query_failed')));
       console.warn('Vibrate balance preflight failed; this account batch remains queued without sending.', {
         accountId, errorCode,
       });
-      result.skipped += jobs.length;
+      result.skipped += activeJobs.length;
       return result;
     }
 
     // The provider's balance is authoritative for what can be sent now.
     // A mismatch with our ledger is visible for reconciliation, but does not
     // block a send if the provider still has enough units for that message.
-    for (const job of jobs) {
+    for (const job of activeJobs) {
       const units = Number(job.provider_inventory_reserved_units);
       if (!Number.isSafeInteger(units) || units < 1 || remainingBalance < units) {
         await deferProviderReadyJob(job.id, 'provider_reported_balance_insufficient');
@@ -2749,6 +2948,7 @@ async function dispatchReadyVibrateSms(): Promise<{ claimed: number; accepted: n
 }
 
 type UnknownVibrateCommunication = ProviderReadyCommunication & {
+  provider_status: 'unknown' | 'accepted' | 'sent';
   provider_run_id: string | null;
   provider_reconcile_attempt_count: number;
   provider_response_at: Date | null;
@@ -2764,11 +2964,12 @@ async function claimUnknownVibrateCommunications(limit = 10): Promise<UnknownVib
          SELECT q.id, q.provider_reconcile_attempt_count
            FROM public.platform_communication_dispatch_queue q
           WHERE q.status = 'completed'
-            AND q.provider_status = 'unknown'
+            AND q.provider_status IN ('unknown', 'accepted', 'sent')
             AND q.provider_account_id IS NOT NULL
             AND q.provider_reconcile_after_at IS NOT NULL
             AND q.provider_reconcile_after_at <= now()
-            AND q.provider_reconcile_attempt_count < 2
+            AND ((q.provider_status = 'unknown' AND q.provider_reconcile_attempt_count < 2)
+              OR (q.provider_status IN ('accepted', 'sent') AND q.provider_reconcile_attempt_count < 3))
             AND (q.locked_until IS NULL OR q.locked_until <= now())
           ORDER BY q.provider_reconcile_after_at, q.created_at, q.id
           LIMIT $1
@@ -2778,12 +2979,10 @@ async function claimUnknownVibrateCommunications(limit = 10): Promise<UnknownVib
           SET locked_until = now() + make_interval(secs => $2::int),
               locked_by = $3,
               provider_reconcile_attempt_count = p.provider_reconcile_attempt_count + 1,
-              provider_reconcile_after_at = CASE
-                WHEN p.provider_reconcile_attempt_count = 0 THEN now() + interval '10 minutes'
-                ELSE NULL
-              END,
+              provider_reconcile_after_at = NULL,
               provider_reconcile_manual_review_at = CASE
-                WHEN p.provider_reconcile_attempt_count + 1 >= 2 THEN now()
+                WHEN q.provider_status = 'unknown' AND p.provider_reconcile_attempt_count + 1 >= 2 THEN now()
+                WHEN q.provider_status IN ('accepted', 'sent') AND p.provider_reconcile_attempt_count + 1 >= 3 THEN now()
                 ELSE NULL
               END,
               updated_at = now()
@@ -2796,7 +2995,7 @@ async function claimUnknownVibrateCommunications(limit = 10): Promise<UnknownVib
                  a.provider_code, a.enabled AS account_enabled,
                  COALESCE(provider.enabled, false) AS provider_enabled,
                  a.credential_reference, a.sender_identity,
-                 q.provider_inventory_reserved_units, q.provider_run_id,
+                 q.provider_inventory_reserved_units, q.provider_status, q.provider_run_id,
                  q.provider_reconcile_attempt_count, q.provider_response_at`,
       [Math.max(1, Math.min(30, limit)), PROVIDER_DISPATCH_LEASE_SECONDS, PROVIDER_DISPATCH_WORKER_ID],
     );
@@ -2818,12 +3017,50 @@ async function markUnknownVibrateReconciliationError(
   await queryRegistryWithRetry(
     `UPDATE public.platform_communication_dispatch_queue
         SET provider_reconcile_last_error_code = $3,
-            provider_reconcile_manual_review_at = CASE WHEN provider_reconcile_attempt_count >= 2 THEN now() ELSE NULL END,
-            provider_reconcile_after_at = CASE WHEN provider_reconcile_attempt_count >= 2 THEN NULL
-              WHEN provider_reconcile_attempt_count = 1 THEN now() + interval '10 minutes'
+            provider_reconcile_manual_review_at = CASE
+              WHEN provider_status = 'unknown' AND provider_reconcile_attempt_count >= 2 THEN now()
+              WHEN provider_status IN ('accepted', 'sent') AND provider_reconcile_attempt_count >= 3 THEN now()
+              ELSE NULL END,
+            provider_reconcile_after_at = CASE
+              WHEN provider_status = 'unknown' AND provider_reconcile_attempt_count >= 2 THEN NULL
+              WHEN provider_status = 'unknown' AND provider_reconcile_attempt_count = 1 THEN now() + interval '10 minutes'
+              WHEN provider_status IN ('accepted', 'sent') AND provider_reconcile_attempt_count >= 3 THEN NULL
+              WHEN provider_status IN ('accepted', 'sent') AND provider_reconcile_attempt_count = 1 THEN now() + interval '30 minutes'
+              WHEN provider_status IN ('accepted', 'sent') AND provider_reconcile_attempt_count = 2 THEN now() + interval '24 hours'
               ELSE now() + interval '2 minutes' END,
             locked_until = NULL, locked_by = NULL, updated_at = now()
-      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4`,
+      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4
+        AND provider_status IN ('unknown', 'accepted', 'sent')`,
+    [job.id, job.tenant_id, errorCode.slice(0, 128), PROVIDER_DISPATCH_WORKER_ID],
+  );
+}
+
+async function markUnknownVibrateManualReview(job: UnknownVibrateCommunication, errorCode: string): Promise<void> {
+  const { queryRegistryWithRetry } = await import('./db');
+  await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET provider_reconcile_last_error_code = $3,
+            provider_reconcile_manual_review_at = now(),
+            provider_reconcile_after_at = NULL,
+            locked_until = NULL, locked_by = NULL, updated_at = now()
+      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4 AND provider_status IN ('unknown', 'accepted', 'sent')`,
+    [job.id, job.tenant_id, errorCode.slice(0, 128), PROVIDER_DISPATCH_WORKER_ID],
+  );
+}
+
+async function markProviderFailureBillingReview(
+  job: UnknownVibrateCommunication,
+  errorCode: string,
+): Promise<void> {
+  const { queryRegistryWithRetry } = await import('./db');
+  await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET provider_reconcile_last_error_code = $3,
+            provider_reconcile_manual_review_at = now(),
+            provider_reconcile_after_at = NULL,
+            locked_until = NULL, locked_by = NULL, updated_at = now()
+      WHERE id = $1 AND tenant_id = $2 AND locked_by = $4
+        AND provider_status = 'failed'`,
     [job.id, job.tenant_id, errorCode.slice(0, 128), PROVIDER_DISPATCH_WORKER_ID],
   );
 }
@@ -2831,68 +3068,124 @@ async function markUnknownVibrateReconciliationError(
 async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommunication): Promise<boolean> {
   const tokenReference = job.credential_reference?.trim() ?? '';
   const validReference = /^[A-Z][A-Z0-9_]{1,127}$/.test(tokenReference);
-  const token = validReference ? process.env[tokenReference] : undefined;
-  if (!token?.trim() || !job.provider_enabled || !job.account_enabled || job.provider_code !== 'vibrate') {
+  const token = String(validReference ? process.env[tokenReference] ?? '' : '').trim();
+  if (!canReconcileProviderStatus({
+    providerCode: job.provider_code,
+    hasCredential: Boolean(token),
+    hasRunId: Boolean(job.provider_run_id?.trim()),
+    providerEnabled: job.provider_enabled,
+    accountEnabled: job.account_enabled,
+  })) {
     await markUnknownVibrateReconciliationError(job, 'provider_credential_or_account_unavailable');
     return false;
   }
 
   const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
-    `SELECT status, channel, recipient_phone_encrypted, message_text
-       FROM public.communication_outbox WHERE id = $1`,
+    `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text,
+            CASE
+              WHEN o.appointment_id IS NULL THEN o.event_type IN ('waitlist_rejected', 'appointment_cancelled')
+              WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
+              ELSE a.start_at > now()
+            END AS appointment_eligible
+       FROM public.communication_outbox o
+       LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
+       LEFT JOIN public.businesses b ON b.id = app.current_tenant_id()
+      WHERE o.id = $1`,
     [job.communication_id],
   ));
   const message = selected.rows[0] as {
-    status: string; channel: string; recipient_phone_encrypted: string; message_text: string;
+    status: string; channel: string; recipient_phone_encrypted: string; message_text: string; appointment_eligible: boolean | null;
   } | undefined;
   if (!message || message.status !== 'ready_for_provider' || message.channel !== 'sms') {
     await markUnknownVibrateReconciliationError(job, 'unknown_outbox_message_unavailable');
     return false;
   }
 
+  const wasUnknown = job.provider_status === 'unknown';
+  const replayedUnknownWithoutRunId = wasUnknown && !job.provider_run_id?.trim();
+  if (!job.provider_run_id?.trim() && !shouldReplayUnknownProviderRequest(job.provider_status, job.provider_run_id)) {
+    await markUnknownVibrateManualReview(job, 'accepted_provider_run_id_missing');
+    return false;
+  }
+  if (wasUnknown && shouldSuppressUnknownProviderReplay(job.provider_run_id, message.appointment_eligible)) {
+    // Replaying without a runId can create a new send if the original request never reached Vibrate.
+    // Once the appointment is no longer eligible, stop automatic replay and keep the case for review.
+    await markUnknownVibrateManualReview(job, 'provider_idempotency_replay_suppressed_expired_appointment');
+    return false;
+  }
+
   let status: 'accepted' | 'sent' | 'delivered' | 'failed' | null = null;
   let messageId: string | null = null;
   let billedUnits: number | undefined;
-  let runId = job.provider_run_id;
+  let failureCode: string | null = null;
+  let runId = job.provider_run_id?.trim() || null;
   try {
     if (!runId) {
+      // Only an unknown outcome without a runId may replay the original idempotent
+      // request. An already accepted run is never sent again.
+      if (!wasUnknown) {
+        await markUnknownVibrateManualReview(job, 'accepted_provider_run_id_missing');
+        return false;
+      }
       const unknownSince = job.provider_response_at ? new Date(job.provider_response_at).getTime() : 0;
       if (!unknownSince || Date.now() - unknownSince >= 20 * 60 * 60 * 1000) {
         throw new Error('provider_idempotency_replay_window_expired');
       }
-      // If the 202 response was lost before its runId was persisted, replay the
-      // original request with the same message UUID as Idempotency-Key. Vibrate
-      // returns the original run rather than creating another send.
-      const recipient = decryptCommunicationPii(job.tenant_id, 'recipient_phone', message.recipient_phone_encrypted);
-      const messageText = decryptCommunicationPii(job.tenant_id, 'message_text', message.message_text);
-      if (!recipient?.trim() || !messageText?.trim() || !job.sender_identity?.trim()) {
+      const recipient = String(decryptCommunicationPii(job.tenant_id, 'recipient_phone', message.recipient_phone_encrypted) ?? '').trim();
+      const messageText = String(decryptCommunicationPii(job.tenant_id, 'message_text', message.message_text) ?? '').trim();
+      const sender = String(job.sender_identity ?? '').trim();
+      if (!recipient || !messageText || !sender) {
         throw new Error('unknown_message_payload_unavailable');
       }
       const replay = await sendVibrateSms({
-        token, sender: job.sender_identity, recipient, message: messageText,
+        token, sender, recipient, message: messageText,
         idempotencyKey: job.communication_id,
       });
       runId = replay.runId;
       billedUnits = replay.providerBilledUnits;
       status = 'accepted';
     } else {
-      const report = await getVibrateSmsRunStatus(token, runId);
+      const knownRunId = String(runId ?? '').trim();
+      if (!knownRunId) throw new Error('provider_run_id_missing');
+      const report = await getVibrateSmsRunStatus(token, knownRunId);
       const delivery = report.deliveryTimes?.[0];
       const pending = report.nonDeliveredMessages?.[0];
       messageId = delivery?.messageId ?? pending?.messageId ?? null;
-      const rawStatus = report.allDelivered ? 'delivered' : pending?.status ?? delivery?.status ?? '';
-      if (rawStatus === 'queued' || rawStatus === 'in_progress') status = 'accepted';
-      else if (rawStatus === 'sent') status = 'sent';
-      else if (rawStatus === 'delivered') status = 'delivered';
-      else if (rawStatus === 'failed') status = 'failed';
-      // A run with a message confirms provider acceptance/billing. Delivery
-      // failure does not imply a refund; the supplier's billing evidence is
-      // kept separate from delivery status.
-      if (status) billedUnits = Number(job.provider_inventory_reserved_units);
+      status = mapVibrateRunStatus(report);
+      if (status === 'failed') {
+        const messages = await getVibrateSmsMessages(token, knownRunId);
+        const detail = messages.find((item) => item.runId === knownRunId) ?? messages[0];
+        messageId = detail?.id ?? messageId;
+        failureCode = getVibrateSmsFailureCode(detail);
+      }
+      // A run found for an unknown response proves acceptance and billing. For an
+      // already accepted run, the original 202 already recorded billing evidence.
+      if (status && wasUnknown) billedUnits = Number(job.provider_inventory_reserved_units);
     }
     if (!status || !runId) {
       await markUnknownVibrateReconciliationError(job, 'provider_run_status_still_unknown');
+      return false;
+    }
+    const statusAlreadyKnown = (status === 'accepted' && job.provider_status === 'accepted') ||
+      (status === 'sent' && job.provider_status === 'sent') ||
+      (status === 'accepted' && job.provider_status === 'sent');
+    if (statusAlreadyKnown) {
+      const delaySeconds = providerStatusReconciliationDelaySeconds(job.provider_status, job.provider_reconcile_attempt_count);
+      if (delaySeconds === null) {
+        await markUnknownVibrateManualReview(job, 'provider_run_not_final_after_validity_window');
+        return false;
+      }
+      const { queryRegistryWithRetry } = await import('./db');
+      await queryRegistryWithRetry(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET provider_reconcile_after_at = CASE WHEN provider_status IN ('delivered', 'failed', 'rejected') THEN NULL ELSE now() + make_interval(secs => $4::int) END,
+                provider_reconcile_last_error_code = CASE WHEN provider_status IN ('delivered', 'failed', 'rejected') THEN NULL ELSE 'provider_run_still_pending' END,
+                provider_reconcile_manual_review_at = NULL,
+                locked_until = NULL, locked_by = NULL, updated_at = now()
+          WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`,
+        [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID, delaySeconds, replayedUnknownWithoutRunId ? 0 : wasUnknown ? 1 : null],
+      );
       return false;
     }
     const { recordCommunicationProviderResponse } = await import('./communicationOutbox');
@@ -2903,7 +3196,7 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
       providerMessageId: messageId,
       providerRunId: runId,
       providerStatus: status,
-      responseCode: 'reconciled',
+      responseCode: failureCode ?? (status === 'accepted' ? 'accepted_replay_reconciled' : status === 'failed' ? 'failed_status_reconciled' : 'reconciled'),
       responseAt: new Date(),
       source: 'reconciliation',
       eventId: 'vibrate-reconcile:' + job.communication_id + ':' + job.provider_reconcile_attempt_count + ':' + status,
@@ -2911,16 +3204,59 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
       metadata: { provider_status: status },
     });
     if (!saved) throw new Error('communication_provider_reconciliation_not_persisted');
+    if (status === 'failed') {
+      if (!failureCode) {
+        await markProviderFailureBillingReview(job, 'provider_failure_error_code_missing');
+      } else if (isRefundableVibrateSmsFailureCode(failureCode)) {
+        if (!messageId) {
+          await markProviderFailureBillingReview(job, 'provider_refund_message_id_missing');
+        } else {
+          try {
+            const { recordCommunicationProviderRefund } = await import('./communicationOutbox');
+            await recordCommunicationProviderRefund({
+              tenantId: job.tenant_id,
+              communicationId: job.communication_id,
+              providerMessageId: messageId,
+              eventId: 'vibrate-api-reconcile:' + runId + ':' + messageId + ':' + failureCode,
+              responseAt: new Date(),
+              source: 'reconciliation',
+            });
+          } catch {
+            await markProviderFailureBillingReview(job, 'provider_refund_reconciliation_failed');
+          }
+        }
+      }
+    }
     const { queryRegistryWithRetry } = await import('./db');
-    await queryRegistryWithRetry(
-      `UPDATE public.platform_communication_dispatch_queue
-          SET provider_reconcile_after_at = NULL,
-              provider_reconcile_last_error_code = NULL,
-              provider_reconcile_manual_review_at = NULL,
-              locked_until = NULL, locked_by = NULL, updated_at = now()
-        WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`,
-      [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID],
-    );
+    if (status === 'accepted' || status === 'sent') {
+      const delaySeconds = replayedUnknownWithoutRunId ? 600
+        : wasUnknown ? 30 * 60
+          : providerStatusReconciliationDelaySeconds(job.provider_status, job.provider_reconcile_attempt_count);
+      if (delaySeconds === null) {
+        await markUnknownVibrateManualReview(job, 'provider_run_not_final_after_validity_window');
+        return false;
+      }
+      await queryRegistryWithRetry(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET provider_reconcile_attempt_count = CASE WHEN $5::int IS NULL THEN provider_reconcile_attempt_count ELSE $5::int END,
+                provider_reconcile_after_at = CASE WHEN provider_status IN ('delivered', 'failed', 'rejected') THEN NULL ELSE now() + make_interval(secs => $4::int) END,
+                provider_reconcile_last_error_code = CASE WHEN provider_status IN ('delivered', 'failed', 'rejected') THEN NULL ELSE 'provider_run_still_pending' END,
+                provider_reconcile_manual_review_at = NULL,
+                locked_until = NULL, locked_by = NULL, updated_at = now()
+          WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`,
+        [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID, delaySeconds, wasUnknown ? (replayedUnknownWithoutRunId ? 0 : 1) : status === 'sent' && job.provider_status === 'accepted' ? 1 : null],
+      );
+    } else {
+      await queryRegistryWithRetry(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET provider_reconcile_after_at = NULL,
+                provider_reconcile_last_error_code = NULL,
+                provider_reconcile_manual_review_at = NULL,
+                locked_until = NULL, locked_by = NULL, updated_at = now()
+          WHERE id = $1 AND tenant_id = $2 AND locked_by = $3`,
+        [job.id, job.tenant_id, PROVIDER_DISPATCH_WORKER_ID],
+      );
+    }
     return true;
   } catch (error) {
     const errorCode = error instanceof VibrateApiError ? error.code
@@ -2950,9 +3286,9 @@ async function reconcileUnknownVibrateCommunications(): Promise<{ claimed: numbe
 let communicationWorkerRunInFlight = false;
 let communicationWorkerRunPromise: Promise<CommunicationWorkerResult> | null = null;
 
-export function runCommunicationWorker(): Promise<CommunicationWorkerResult> {
+export function runCommunicationWorker(options: { skipProviderDispatch?: boolean } = {}): Promise<CommunicationWorkerResult> {
   if (communicationWorkerRunPromise) return communicationWorkerRunPromise;
-  const currentRun = performCommunicationWorker();
+  const currentRun = performCommunicationWorker(options);
   communicationWorkerRunPromise = currentRun;
   void currentRun.then(
     () => { if (communicationWorkerRunPromise === currentRun) communicationWorkerRunPromise = null; },
@@ -2961,7 +3297,7 @@ export function runCommunicationWorker(): Promise<CommunicationWorkerResult> {
   return currentRun;
 }
 
-async function performCommunicationWorker(): Promise<CommunicationWorkerResult> {
+async function performCommunicationWorker(options: { skipProviderDispatch?: boolean } = {}): Promise<CommunicationWorkerResult> {
   if (communicationWorkerRunInFlight) {
     return { claimed: 0, readyForProvider: 0, blocked: 0, retried: 0, failed: 0, skipped: true };
   }
@@ -3091,8 +3427,10 @@ async function performCommunicationWorker(): Promise<CommunicationWorkerResult> 
       ', retried ' + result.retried + ', failed ' + result.failed + '.',
     );
   }
-  const providerDispatch = await dispatchReadyVibrateSms();
-  const providerReconciliation = await reconcileUnknownVibrateCommunications();
+  const providerDispatch = options.skipProviderDispatch ? { claimed: 0, accepted: 0, rejected: 0, unknown: 0, skipped: 0 } : await dispatchReadyVibrateSms();
+  const providerReconciliation = options.skipProviderDispatch
+    ? { claimed: 0, resolved: 0, pending: 0 }
+    : await reconcileUnknownVibrateCommunications();
   if (providerReconciliation.claimed > 0) {
     console.info('Vibrate unknown reconciliation claimed ' + providerReconciliation.claimed +
       ', resolved ' + providerReconciliation.resolved + ', pending ' + providerReconciliation.pending + '.');
