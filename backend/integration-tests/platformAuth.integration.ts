@@ -691,6 +691,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(providerReadyMessage.rows[0].provider_billed_units), 0);
 
         // Any appointment edit, even a service-name-only change, invalidates older unsent messages.
+        await tenantDb.query("SELECT set_config('app.current_tenant', $1, false)", [provisionedTenantId]);
         const serviceEditStart = new Date(Date.now() + 61 * 24 * 60 * 60 * 1000);
         const serviceEditAppointment = await tenantDb.query(
           `INSERT INTO public.appointments
