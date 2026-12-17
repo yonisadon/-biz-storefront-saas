@@ -264,7 +264,7 @@ export default function CommunicationQueuePage() {
               <span className="mt-1 block font-normal text-slate-500">בחיפוש לפי עסק מוצגות גם רשומות Outbox שעדיין לא קיבלו רשומה בתור המרכזי.</span>
             </label>
             <label className="text-xs font-semibold text-slate-600">
-              סטטוס התור הפנימי
+              סטטוס הודעה (תור / Outbox)
               <select value={status} onChange={(event) => setStatus(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal">
                 <option value="">כל הסטטוסים</option>
                 <option value="pending">ממתינה בתור המרכזי</option><option value="pending_dispatch">ממתינה להעברה לתור</option>
