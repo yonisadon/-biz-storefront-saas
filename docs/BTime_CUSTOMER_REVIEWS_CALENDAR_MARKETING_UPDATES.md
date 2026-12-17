@@ -12,7 +12,7 @@
 - Visitors can report a review. The business owner can hide and restore reviews; hiding is a soft-hide and does not physically delete the record.
 - Reviews and reports live in dedicated tenant-scoped tables, separate from CRM leads and appointments, so CRM/appointment retention cleanup does not remove them.
 - Tenant isolation is enforced through RLS. Business deletion cascades to the tenant's review data.
-- New tenant migration: `tenant-058-customer-reviews.sql`. It has not been run.
+- New tenant migration: `tenant-059-customer-reviews.sql`. It has not been run.
 
 ## Calendar attention strip
 
@@ -39,4 +39,4 @@
 - Run backend and web CI on the draft PR.
 - Review the tenant migration and ensure migration smoke tests cover RLS isolation, public submission, reports, soft-hide/restore, and retention independence.
 - Verify Hebrew, English, and Russian review UI in the storefront and moderation UI.
-- Do not apply `tenant-058-customer-reviews.sql`, deploy, or merge until the user explicitly approves the relevant release step.
+- Do not apply `tenant-059-customer-reviews.sql`, deploy, or merge until the user explicitly approves the relevant release step.
