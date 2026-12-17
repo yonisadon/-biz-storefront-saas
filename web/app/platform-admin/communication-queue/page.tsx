@@ -52,6 +52,16 @@ const queueStatusLabels: Record<string, string> = {
   waiting_for_capacity: 'ממתינה למלאי', blocked: 'נחסמה',
   failed: 'נכשלה', cancelled: 'בוטלה',
 };
+const outboxStatusLabels: Record<string, string> = {
+  pending_dispatch: 'ממתינה להעברה לתור', queued: 'בתור המרכזי', processing: 'בעיבוד',
+  waiting_for_capacity: 'ממתינה למכסה או למלאי', ready_for_provider: 'מוכנה לשליחה לספק',
+  failed: 'נכשלה', blocked: 'נחסמה', cancelled: 'בוטלה', expired: 'פג תוקף',
+};
+const eventTypeLabels: Record<string, string> = {
+  appointment_confirmation: 'אישור תור', appointment_reminder: 'תזכורת לתור',
+  appointment_updated: 'עדכון תור', appointment_updated_by_business: 'עדכון תור מצד העסק',
+  appointment_cancelled: 'ביטול תור', waitlist_rejected: 'דחיית בקשת המתנה',
+};
 const inventorySettlementLabels: Record<string, string> = {
   not_reserved: 'לא שוריין', reserved: 'משוריין', settlement_pending: 'הסדרת שריון ממתינה',
   settled_consumed: 'נצרך', settled_released: 'שוחרר', manual_review: 'נדרשת בדיקה ידנית',
@@ -347,13 +357,21 @@ export default function CommunicationQueuePage() {
                   <p><span className="text-slate-500">נמען:</span> {detail.outbox?.recipient_phone ?? 'לא זמין'}</p>
                   <p><span className="text-slate-500">טקסט:</span></p>
                   <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm">{detail.outbox?.message_text ?? 'תוכן ההודעה אינו זמין לפענוח.'}</pre>
-                  <p><span className="text-slate-500">סטטוס Outbox:</span> {String(detail.outbox?.status ?? '—')}</p>
+                  <p><span className="text-slate-500">סטטוס Outbox:</span> {statusLabel(detail.outbox?.status, outboxStatusLabels)}</p>
                   <p><span className="text-slate-500">מפתח Idempotency:</span> {String(detail.outbox?.idempotency_key ?? '—')}</p>
                   <p><span className="text-slate-500">קוד שגיאה ב-Outbox:</span> {String(detail.outbox?.last_error_code ?? '—')}</p>
                   {detail.outbox?.pii_error && <p className="text-xs text-amber-700">לא ניתן לפענח פרטי לקוח כרגע.</p>}
                 </div> : <div className="space-y-3 text-sm"><h3 className="font-semibold">נתוני ההודעה</h3><p className="text-amber-700">רשומת Outbox אינה זמינה. מוצגים נתוני התור המרכזי ויומן המלאי בלבד.</p></div>}
                 <div className="space-y-3 text-sm">
-                  <h3 className="font-semibold">מחזור חיי הספק והמלאי</h3>
+                  <h3 className="font-semibold">מצב התור המרכזי</h3>
+                  <p>סטטוס תור: {statusLabel(detail.central.status, queueStatusLabels)}</p>
+                  <p>סוג אירוע: {statusLabel(detail.central.event_type, eventTypeLabels)}</p>
+                  <p>ניסיונות טכניים: {String(detail.central.attempt_count ?? 0)}</p>
+                  <p>ניסיונות המתנה למכסה/מלאי: {String(detail.central.capacity_attempt_count ?? 0)}</p>
+                  <p>מועד ניסיון הבא: {dateLabel(detail.central.available_at ? String(detail.central.available_at) : null)}</p>
+                  <p>Lease עד: {dateLabel(detail.central.locked_until ? String(detail.central.locked_until) : null)}</p>
+                  <p>שגיאת תור מרכזי: {String(detail.central.last_error_code ?? '—')}</p>
+                  <h3 className="pt-2 font-semibold">מחזור חיי הספק והמלאי</h3>
                   <p>סטטוס ספק: {statusLabel(detail.outbox?.provider_status ?? detail.central.provider_status, providerStatusLabels)}</p>
                   <p>קוד תשובת ספק: {String(detail.central.provider_response_code ?? '—')}</p>
                   <p>מקור סטטוס ספק: {String(detail.central.provider_status_source ?? '—')}</p>
