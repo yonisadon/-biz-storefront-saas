@@ -72,6 +72,7 @@ export default function BusinessPanel({ token, biz, onSaved }: {
     whatsappIntro: initialWhatsAppIntro(flow, businessStorefrontLanguage),
     announcementEnabled: biz.config.business_announcement?.enabled === true,
     announcementMessage: typeof biz.config.business_announcement?.message === 'string' ? biz.config.business_announcement.message : '',
+    reviewsEnabled: biz.config.reviews?.enabled !== false,
   });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -125,6 +126,9 @@ export default function BusinessPanel({ token, biz, onSaved }: {
             business_announcement: {
               enabled: f.announcementEnabled,
               message: f.announcementMessage.trim(),
+            },
+            reviews: {
+              enabled: f.reviewsEnabled,
             },
           },
         }),
@@ -193,6 +197,14 @@ export default function BusinessPanel({ token, biz, onSaved }: {
           <textarea className={input} rows={4} maxLength={5000} placeholder={t('businessDescriptionPlaceholder')} value={f.about} onChange={(e) => set('about', e.target.value)} />
           <span className="mt-1 block text-xs font-normal text-gray-500">{t('businessDescriptionHint')}</span>
         </label>
+
+        <fieldset className="space-y-3 rounded-xl border border-gray-200 p-3">
+          <legend className="px-1 text-sm font-semibold">{t('reviewsVisibilityTitle')}</legend>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={f.reviewsEnabled} onChange={(e) => set('reviewsEnabled', e.target.checked)} />
+            <span><strong>{t('showReviewsOnSite')}</strong><span className="block text-xs leading-5 text-gray-500">{t('reviewsVisibilityHint')}</span></span>
+          </label>
+        </fieldset>
 
         <fieldset className="space-y-3 rounded-xl border border-gray-200 p-3">
           <legend className="px-1 text-sm font-semibold">{t('announcementTitle')}</legend>
