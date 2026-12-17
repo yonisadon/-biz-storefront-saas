@@ -405,6 +405,27 @@ async function reconcilePendingCommunicationInventorySettlements(): Promise<numb
   return settled;
 }
 
+async function recoverSupersededCommunicationDispatchJobs(tenantId: string, since: Date): Promise<void> {
+  const { withTenant } = await import('./db');
+  const pending = await withTenant(tenantId, async (db) => db.query(
+    `SELECT id
+       FROM public.communication_outbox
+      WHERE status = 'cancelled'
+        AND last_error_code = 'superseded_by_newer_appointment_event'
+        AND provider_status IS NULL
+        AND updated_at >= $1
+      ORDER BY updated_at, id
+      LIMIT 100`,
+    [since],
+  ));
+  if (pending.rowCount) {
+    await cancelCommunicationDispatchJobsBestEffort(
+      tenantId,
+      pending.rows.map((row: { id: string }) => String(row.id)),
+    );
+  }
+}
+
 async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWakeupResult> {
   if (communicationRelayWakeupsInFlight) {
     return { claimed: 0, tenantsRelayed: 0, messagesRelayed: 0, failures: 0, skipped: true };
@@ -428,9 +449,13 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
       const tenantId = String(wakeup.tenant_id);
       const generation = String(wakeup.generation);
       try {
+        // Recover cancelled/superseded Outbox rows first. If the immediate
+        // best-effort cancellation nudge failed, this targeted wakeup safely
+        // releases only rows whose provider dispatch was fenced before send.
+        const reconciliationSince = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        await recoverSupersededCommunicationDispatchJobs(tenantId, reconciliationSince);
         // Repair recent terminal Outbox/queue mismatches before Relay. This
         // prevents a stale failed central row from being reset by ordinary Relay.
-        const reconciliationSince = new Date(Date.now() - 24 * 60 * 60 * 1000);
         await reconcileTenantOutboxFromRegistryQueue(tenantId, reconciliationSince);
         await reconcileRegistryQueueFromTenantOutbox(tenantId, reconciliationSince);
         const inventorySettled = await reconcileTenantCommunicationInventoryReservations(tenantId, reconciliationSince);
@@ -1995,7 +2020,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
          FROM public.platform_communication_dispatch_queue
         WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])
           AND provider_status IS NULL
-          AND status IN ('pending', 'processing', 'waiting_for_capacity', 'completed', 'failed', 'blocked')
+          AND status IN ('pending', 'processing', 'waiting_for_capacity', 'completed', 'failed', 'blocked', 'cancelled')
           AND provider_account_id IS NOT NULL
           AND provider_inventory_reserved_units > 0`,
       [tenantId, communicationIds],
@@ -2014,7 +2039,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
           WHERE tenant_id = $1
             AND communication_id = ANY($2::uuid[])
             AND provider_status IS NULL
-            AND status IN ('pending', 'processing', 'waiting_for_capacity', 'completed', 'failed', 'blocked')
+            AND status IN ('pending', 'processing', 'waiting_for_capacity', 'completed', 'failed', 'blocked', 'cancelled')
           FOR UPDATE
        )
        UPDATE public.platform_communication_dispatch_queue q
@@ -2080,6 +2105,11 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     // Tenant Outbox state is authoritative; a later Worker pass will still skip
     // the cancelled tenant rows if the central reference could not be updated.
     console.warn('Central communication job cancellation failed; tenant Outbox state remains authoritative.', error instanceof Error ? error.message : 'unknown error');
+    // Superseded Outbox rows remain terminal and safe. Register targeted recovery
+    // so the central reservation ledger and queue mirror are repaired on retry.
+    await enqueueCommunicationRelayWakeup(tenantId).catch((wakeupError) => {
+      console.warn('Could not register superseded communication recovery wakeup.', wakeupError instanceof Error ? wakeupError.message : 'unknown error');
+    });
   }
 }
 
