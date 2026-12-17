@@ -314,7 +314,7 @@ export default function CommunicationQueuePage() {
                     {result.rows.map((row) => (
                       <tr key={row.id} className={'border-t border-slate-100 ' + (selected?.id === row.id ? 'bg-blue-50' : '')}>
                         <td className="p-3"><strong>{row.business_name}</strong><span className="block text-slate-500">{row.business_slug}</span></td>
-                        <td className="p-3">{row.channel.toUpperCase()}<span className="block text-slate-500">{row.event_type}</span></td>
+                        <td className="p-3">{row.channel.toUpperCase()}<span className="block text-slate-500">{statusLabel(row.event_type, eventTypeLabels)}</span></td>
                         <td className="p-3">{statusLabel(row.status, queueStatusLabels)}<span className="block text-slate-500">{row.last_error_code ?? '—'}</span></td>
                         <td className="p-3">{statusLabel(row.provider_status, providerStatusLabels)}<span className="block text-slate-500">{row.provider_account_label ?? row.provider_name ?? '—'}</span></td>
                         <td className="p-3 tabular-nums">{row.attempt_count} / קיבולת {row.capacity_attempt_count}<span className="block text-slate-500">בירור ספק: {row.provider_reconcile_attempt_count ?? 0}/{row.provider_status === 'unknown' ? 2 : row.provider_status === 'accepted' || row.provider_status === 'sent' ? 3 : '—'}</span>{row.provider_reconcile_manual_review_at && <span className="mt-1 block font-semibold text-amber-800">נדרשת בדיקה ידנית</span>}{row.provider_reconcile_after_at && <span className="block text-slate-500">בדיקה הבאה: {dateLabel(row.provider_reconcile_after_at)}</span>}</td>
@@ -376,7 +376,6 @@ export default function CommunicationQueuePage() {
                   <p>קוד תשובת ספק: {String(detail.central.provider_response_code ?? '—')}</p>
                   <p>מקור סטטוס ספק: {String(detail.central.provider_status_source ?? '—')}</p>
                   <p>מועד תשובת ספק: {dateLabel(detail.central.provider_response_at ? String(detail.central.provider_response_at) : null)}</p>
-                  <p>שגיאת תור מרכזי: {String(detail.central.last_error_code ?? '—')}</p>
                   <p>מזהה Run: {String(detail.outbox?.provider_run_id ?? detail.central.provider_run_id ?? '—')}</p>
                   <p>מזהה הודעת ספק: {String(detail.outbox?.provider_message_id ?? '—')}</p>
                   <p>יחידות מכסת BTime שמורות: {String(detail.outbox?.provider_quota_units_reserved ?? 0)}</p>
