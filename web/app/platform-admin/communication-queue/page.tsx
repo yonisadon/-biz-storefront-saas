@@ -432,6 +432,8 @@ export default function CommunicationQueuePage() {
                   <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm">{detail.outbox?.message_text ?? 'תוכן ההודעה אינו זמין לפענוח.'}</pre>
                   <p><span className="text-slate-500">סטטוס Outbox:</span> {statusLabel(detail.outbox?.status, outboxStatusLabels)}</p>
                   <p><span className="text-slate-500">מפתח Idempotency:</span> {String(detail.outbox?.idempotency_key ?? '—')}</p>
+                  <p><span className="text-slate-500">זמן התור בעת יצירת ההודעה:</span> {dateLabel(detail.outbox?.appointment_start_at_snapshot ? String(detail.outbox.appointment_start_at_snapshot) : null)}</p>
+                  <p><span className="text-slate-500">גרסת עדכון התור בעת יצירת ההודעה:</span> {dateLabel(detail.outbox?.appointment_updated_at_snapshot ? String(detail.outbox.appointment_updated_at_snapshot) : null)}</p>
                   <p><span className="text-slate-500">קוד שגיאה ב-Outbox:</span> {String(detail.outbox?.last_error_code ?? '—')}</p>
                   {detail.outbox?.pii_error && <p className="text-xs text-amber-700">לא ניתן לפענח פרטי לקוח כרגע.</p>}
                 </div> : <div className="space-y-3 text-sm"><h3 className="font-semibold">נתוני ההודעה</h3><p className="text-amber-700">רשומת Outbox אינה זמינה. מוצגים נתוני התור המרכזי ויומן המלאי בלבד.</p></div>}
