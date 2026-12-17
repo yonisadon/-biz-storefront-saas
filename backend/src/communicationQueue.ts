@@ -2677,7 +2677,7 @@ export async function expireStaleProviderReadyMessages(
       });
     } catch (error) {
       console.warn('Provider-ready message expiry deferred because its tenant Outbox could not be updated.', {
-        communicationId: candidate.communication_id,
+          communicationId: candidate.communication_id,
         error: error instanceof Error ? error.message : 'unknown error',
       });
       continue;
@@ -2699,7 +2699,7 @@ export async function expireStaleProviderReadyMessages(
     await recordPlatformCommunicationSummaryEvent({
       tenantId: candidate.tenant_id,
       eventKey: 'provider-ready-expired:' + candidate.id + ':' + resolvedExpiryReason,
-      communicationId: candidate.communication_id,
+        communicationId: candidate.communication_id,
       periodStart,
       channel: candidate.channel,
       eventType: 'queue_cancelled_completed',
@@ -2711,24 +2711,24 @@ export async function expireStaleProviderReadyMessages(
       await recordPlatformCommunicationSummaryEvent({
         tenantId: candidate.tenant_id,
         eventKey: 'provider-ready-expired-quota:' + candidate.id + ':' + resolvedExpiryReason,
-      communicationId: candidate.communication_id,
+        communicationId: candidate.communication_id,
         periodStart: released.quotaPeriodStart,
         channel: candidate.channel,
         eventType: 'quota_released',
         units: released.providerQuotaUnits,
-        errorCode: expiryReason,
+        errorCode: resolvedExpiryReason,
       }).catch(() => false);
     }
     if (released.providerUnits > 0) {
       await recordPlatformCommunicationSummaryEvent({
         tenantId: candidate.tenant_id,
         eventKey: 'provider-ready-expired-provider-units:' + candidate.id + ':' + resolvedExpiryReason,
-      communicationId: candidate.communication_id,
+        communicationId: candidate.communication_id,
         periodStart,
         channel: candidate.channel,
         eventType: 'provider_released',
         units: released.providerUnits,
-        errorCode: expiryReason,
+        errorCode: resolvedExpiryReason,
       }).catch(() => false);
     }
   }
