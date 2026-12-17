@@ -30,6 +30,8 @@ type QueueRow = {
   provider_account_id: string | null;
   provider_account_label: string | null;
   provider_inventory_reserved_units: number;
+  btime_quota_units_reserved?: number;
+  tenant_provider_reserved_units?: number;
   provider_inventory_settlement_state: string;
   provider_inventory_settlement_last_attempt_at: string | null;
   provider_inventory_settlement_last_error_code: string | null;
@@ -342,7 +344,7 @@ export default function CommunicationQueuePage() {
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[850px] text-right text-sm">
                     <thead className="bg-white text-xs text-slate-500">
-                      <tr><th className="p-3">סוג אירוע</th><th className="p-3">מצב Outbox</th><th className="p-3">ספק</th><th className="p-3">הסדרת מלאי</th><th className="p-3">יחידות שמורות</th><th className="p-3">שגיאה</th><th className="p-3">עודכן</th><th className="p-3">פרטים</th></tr>
+                      <tr><th className="p-3">סוג אירוע</th><th className="p-3">מצב Outbox</th><th className="p-3">ספק</th><th className="p-3">שריון BTime</th><th className="p-3">שריון ספק בעסק</th><th className="p-3">הסדרת מלאי ספק</th><th className="p-3">יחידות ספק משוריינות</th><th className="p-3">שגיאה</th><th className="p-3">עודכן</th><th className="p-3">פרטים</th></tr>
                     </thead>
                     <tbody>
                       {result.outbox_only_rows.map((row) => (
@@ -350,6 +352,8 @@ export default function CommunicationQueuePage() {
                           <td className="p-3">{statusLabel(row.event_type, eventTypeLabels)}</td>
                           <td className="p-3">{statusLabel(row.status, outboxStatusLabels)}</td>
                           <td className="p-3">{statusLabel(row.provider_status, providerStatusLabels)}</td>
+                          <td className="p-3 tabular-nums">{Number(row.btime_quota_units_reserved ?? 0).toLocaleString('he-IL')}</td>
+                          <td className="p-3 tabular-nums">{Number(row.tenant_provider_reserved_units ?? 0).toLocaleString('he-IL')}</td>
                           <td className="p-3">{statusLabel(row.provider_inventory_settlement_state, inventorySettlementLabels)}</td>
                           <td className="p-3 tabular-nums">{Number(row.provider_inventory_reserved_units ?? 0).toLocaleString('he-IL')}</td>
                           <td className="p-3">{row.last_error_code ?? '—'}</td>
