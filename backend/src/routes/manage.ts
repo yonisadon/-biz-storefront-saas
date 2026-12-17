@@ -551,6 +551,8 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
 
   // Reviews are stored independently from CRM leads and appointments.
   app.get('/reviews', async (req) => withTenant(req.tenantId, async (db) => {
+    const available = (await db.query("SELECT to_regclass('public.customer_reviews') IS NOT NULL AS available")).rows[0]?.available === true;
+    if (!available) return { available: false, reviews: [] };
     const result = await db.query(
       `SELECT r.id, r.rating, r.display_name, r.body, r.is_hidden, r.created_at, r.updated_at,
               count(p.id)::int AS report_count
@@ -561,7 +563,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         ORDER BY r.created_at DESC, r.id DESC
         LIMIT 100`,
     );
-    return { reviews: result.rows };
+    return { available: true, reviews: result.rows };
   }));
 
   app.patch('/reviews/:id', async (req) => {
