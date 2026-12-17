@@ -747,7 +747,7 @@ export function mapCentralQueueStatusToTenantOutbox(
   if (status === 'failed' && ['waiting_for_capacity_expired', 'appointment_date_passed_before_dispatch', 'appointment_reference_missing_before_dispatch'].includes(lastErrorCode ?? '')) {
     return 'expired';
   }
-  if (status === 'cancelled' && ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch'].includes(lastErrorCode ?? '')) return 'expired';
+  if (status === 'cancelled' && ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch', 'appointment_no_longer_active_before_provider_dispatch'].includes(lastErrorCode ?? '')) return 'expired';
   if (status === 'failed' || status === 'blocked' || status === 'cancelled') return status;
   return null;
 }
@@ -758,7 +758,7 @@ export function mapTenantOutboxStatusToCentralQueue(
   lastErrorCode: string | null,
 ): CentralQueueReconciledStatus | null {
   if (status === 'ready_for_provider') return 'completed';
-  if (status === 'expired') return ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch'].includes(lastErrorCode ?? '') ? 'cancelled' : 'failed';
+  if (status === 'expired') return ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch', 'appointment_no_longer_active_before_provider_dispatch'].includes(lastErrorCode ?? '') ? 'cancelled' : 'failed';
   if (status === 'failed' || status === 'blocked' || status === 'cancelled') return status;
   return null;
 }
@@ -2488,7 +2488,7 @@ async function prepareCommunicationDispatch(
 export async function expireStaleProviderReadyMessages(
   limit = 100,
   forceQueueIds: string[] = [],
-  expiryReason: 'provider_ready_expired' | 'appointment_date_passed_before_provider_dispatch' | 'appointment_reference_missing_before_provider_dispatch' = 'provider_ready_expired',
+  expiryReason: 'provider_ready_expired' | 'appointment_date_passed_before_provider_dispatch' | 'appointment_reference_missing_before_provider_dispatch' | 'appointment_no_longer_active_before_provider_dispatch' = 'provider_ready_expired',
 ): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   const due = await queryRegistryWithRetry(
@@ -2543,6 +2543,20 @@ export async function expireStaleProviderReadyMessages(
             [row.appointment_id, row.appointment_start_at_snapshot],
           );
           if (dateCheck.rows[0]?.eligible === true) return null;
+        }
+        if (expiryReason === 'appointment_no_longer_active_before_provider_dispatch') {
+          if (row.event_type === 'waitlist_rejected' || row.event_type === 'appointment_cancelled') return null;
+          const appointmentCheck = await db.query(
+            `SELECT (
+               a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+               AND ($2::timestamptz IS NULL OR a.start_at = $2::timestamptz)
+             ) AS eligible
+               FROM (SELECT 1) seed
+               LEFT JOIN public.appointments a
+                 ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
+            [row.appointment_id, row.appointment_start_at_snapshot],
+          );
+          if (appointmentCheck.rows[0]?.eligible === true) return null;
         }
         const marked = await db.query(
           `UPDATE public.communication_outbox
@@ -2798,8 +2812,14 @@ async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunicatio
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
     `SELECT o.status, o.channel, o.provider_status, o.provider_name, o.provider_message_id,
             o.provider_run_id, o.provider_response_code, o.provider_response_at, o.provider_status_source,
-            CASE WHEN o.event_type = 'waitlist_rejected' THEN true
-                 ELSE COALESCE(a.start_at, o.appointment_start_at_snapshot) > now() END AS appointment_eligible
+            CASE
+               WHEN o.event_type = 'waitlist_rejected' THEN true
+               WHEN o.event_type = 'appointment_cancelled' THEN
+                 CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
+                      ELSE a.status = 'cancelled' AND a.start_at > now() END
+               ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                 AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
+             END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a
          ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
@@ -2848,8 +2868,14 @@ async function dispatchOneVibrateSmsUnlocked(job: ProviderReadyCommunication): P
     `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text, o.provider_status, o.appointment_id, o.event_type,
             o.provider_name, o.provider_message_id, o.provider_run_id, o.provider_response_code,
             o.provider_response_at, o.provider_status_source,
-            CASE WHEN o.event_type = 'waitlist_rejected' THEN true
-                 ELSE COALESCE(a.start_at, o.appointment_start_at_snapshot) > now() END AS appointment_eligible
+            CASE
+               WHEN o.event_type = 'waitlist_rejected' THEN true
+               WHEN o.event_type = 'appointment_cancelled' THEN
+                 CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
+                      ELSE a.status = 'cancelled' AND a.start_at > now() END
+               ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                 AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
+             END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
        LEFT JOIN public.businesses b ON b.id = app.current_tenant_id()
@@ -3022,7 +3048,7 @@ async function processVibrateAccountBatch(
         if (await isProviderReadyAppointmentEligible(job)) {
           activeJobs.push(job);
         } else {
-          await expireStaleProviderReadyMessages(1, [job.id], 'appointment_date_passed_before_provider_dispatch');
+          await expireStaleProviderReadyMessages(1, [job.id], 'appointment_no_longer_active_before_provider_dispatch');
           result.skipped++;
         }
       } catch (error) {
