@@ -1079,10 +1079,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       from: z.string().datetime().optional(),
       to: z.string().datetime().optional(),
       manual_review_only: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
+      settlement_state: z.string().trim().max(40).default(''),
       page: z.coerce.number().int().min(1).max(10000).default(1),
     }).parse(req.query);
     if (!input.search && !input.tenant_id && !input.status && !input.channel &&
-        !input.provider_status && !input.from && !input.to && !input.manual_review_only) {
+        !input.provider_status && !input.from && !input.to && !input.manual_review_only && !input.settlement_state) {
       throw new HttpError(400, 'communication_queue_search_filter_required',
         'יש לבחור לפחות מסנן אחד לפני חיפוש בתור.');
     }
@@ -1097,6 +1098,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const values = [
         input.search, input.tenant_id ?? null, input.status, input.channel ?? null,
         input.provider_status, input.from ?? null, input.to ?? null, input.manual_review_only,
+        input.settlement_state,
       ];
       const where = `
         ($1::text = '' OR b.name ILIKE '%' || $1 || '%' OR b.slug ILIKE '%' || $1 || '%'
@@ -1109,33 +1111,36 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         AND ($5::text = '' OR COALESCE(q.provider_status, '') = $5)
         AND ($6::timestamptz IS NULL OR q.created_at >= $6)
         AND ($7::timestamptz IS NULL OR q.created_at <= $7)
-        AND (NOT $8::boolean OR q.provider_reconcile_manual_review_at IS NOT NULL)`;
+        AND (NOT $8::boolean OR q.provider_reconcile_manual_review_at IS NOT NULL)
+        AND ($9::text = '' OR q.provider_inventory_settlement_state = $9)`;
       const count = await registry.query(
         `SELECT count(*)::int AS total
            FROM public.platform_communication_dispatch_queue q
-           JOIN public.businesses b ON b.id = q.tenant_id
+           LEFT JOIN public.businesses b ON b.id = q.tenant_id
           WHERE ${where}`,
         values,
       );
       const pageSize = 50;
       const offset = (input.page - 1) * pageSize;
       const rows = await registry.query(
-        `SELECT q.id, q.tenant_id, b.name AS business_name, b.slug AS business_slug,
+        `SELECT q.id, q.tenant_id, COALESCE(b.name, 'עסק שנמחק') AS business_name, COALESCE(b.slug, '') AS business_slug,
                 q.communication_id, q.channel, q.event_type, q.status, q.attempt_count,
                 q.capacity_attempt_count, q.available_at, q.locked_until, q.locked_by,
                 q.last_error_code, q.provider_name, q.provider_message_id, q.provider_run_id,
                 q.provider_status, q.provider_response_code, q.provider_response_at,
                 q.provider_status_source, q.provider_account_id, a.account_label AS provider_account_label,
                 q.provider_inventory_reserved_units, q.provider_inventory_reservation_key,
+                q.provider_inventory_settlement_state, q.provider_inventory_settlement_last_attempt_at,
+                q.provider_inventory_settlement_last_error_code,
                 q.provider_reconcile_attempt_count, q.provider_reconcile_after_at,
                 q.provider_reconcile_last_error_code, q.provider_reconcile_manual_review_at,
                 q.created_at, q.updated_at, q.completed_at
            FROM public.platform_communication_dispatch_queue q
-           JOIN public.businesses b ON b.id = q.tenant_id
+           LEFT JOIN public.businesses b ON b.id = q.tenant_id
            LEFT JOIN public.platform_communication_provider_accounts a ON a.id = q.provider_account_id
           WHERE ${where}
           ORDER BY q.created_at DESC, q.id DESC
-          LIMIT $9 OFFSET $10`,
+          LIMIT $10 OFFSET $11`,
         [...values, pageSize, offset],
       );
       return {
@@ -1163,13 +1168,13 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     let tenant: pg.Client | undefined;
     try {
       const central = await registry.query(
-        `SELECT q.*, b.name AS business_name, b.slug AS business_slug,
+        `SELECT q.*, COALESCE(b.name, 'עסק שנמחק') AS business_name, COALESCE(b.slug, '') AS business_slug,
                 a.provider_code, a.account_label AS provider_account_label,
                 a.available_units AS account_available_units, a.reserved_units AS account_reserved_units,
                 a.provider_reported_balance_units, a.provider_balance_checked_at,
                 a.provider_balance_error_code
            FROM public.platform_communication_dispatch_queue q
-           JOIN public.businesses b ON b.id = q.tenant_id
+           LEFT JOIN public.businesses b ON b.id = q.tenant_id
            LEFT JOIN public.platform_communication_provider_accounts a ON a.id = q.provider_account_id
           WHERE q.tenant_id = $1 AND q.communication_id = $2
           LIMIT 1`,
