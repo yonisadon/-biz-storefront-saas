@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { mcallWithTimeout } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
+type ReviewResponse = { available?: boolean; reviews: Review[] };
 type Review = {
   id: string; rating: number; display_name: string | null; body: string;
   is_hidden: boolean; created_at: string; report_count: number;
@@ -14,6 +15,7 @@ export default function ReviewsPanel({ token }: { token: string }) {
   const he = language === 'he';
   const ru = language === 'ru';
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [available, setAvailable] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -21,7 +23,8 @@ export default function ReviewsPanel({ token }: { token: string }) {
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const result = await mcallWithTimeout<{ reviews: Review[] }>(token, 'reviews');
+      const result = await mcallWithTimeout<ReviewResponse>(token, 'reviews');
+      setAvailable(result.available !== false);
       setReviews(result.reviews ?? []);
     } catch {
       setError(he ? 'לא ניתן לטעון את חוות הדעת.' : ru ? 'Не удалось загрузить отзывы.' : 'Could not load reviews.');
@@ -49,7 +52,8 @@ export default function ReviewsPanel({ token }: { token: string }) {
       <button type="button" onClick={() => void load()} disabled={loading} className="rounded-full border border-ink/20 px-3 py-2 text-sm">{he ? 'רענון' : ru ? 'Обновить' : 'Refresh'}</button>
     </div>
     {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
-    {loading ? <p className="mt-4 text-sm text-ink/60">{he ? 'טוען…' : ru ? 'Загрузка…' : 'Loading…'}</p>
+    {!loading && !available ? <p className="mt-4 text-sm text-ink/60">{he ? 'תכונת הביקורות תופעל לאחר עדכון מסד הנתונים.' : ru ? 'Отзывы станут доступны после обновления базы данных.' : 'Reviews will be available after the tenant database migration.'}</p>
+      : loading ? <p className="mt-4 text-sm text-ink/60">{he ? 'טוען…' : ru ? 'Загрузка…' : 'Loading…'}</p>
       : !reviews.length ? <p className="mt-4 text-sm text-ink/60">{he ? 'עדיין לא התקבלו חוות דעת.' : ru ? 'Отзывов пока нет.' : 'No reviews yet.'}</p>
       : <div className="mt-4 divide-y divide-ink/10">
         {reviews.map(review => <article key={review.id} className="py-4 first:pt-0 last:pb-0">
