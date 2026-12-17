@@ -447,6 +447,7 @@ CREATE TABLE IF NOT EXISTS public.push_outbox (
   event_type text NOT NULL CHECK (event_type IN (
     'seller.appointment_created',
     'seller.waitlist_created',
+    'seller.appointment_cancelled_by_customer',
     'customer.waitlist_scheduled',
     'customer.appointment_updated',
     'customer.appointment_cancelled'
