@@ -1765,7 +1765,7 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
               max_failed_attempts = GREATEST(s.max_failed_attempts, m.max_failed_attempts),
               failed_error_codes = ARRAY(
                 SELECT DISTINCT code
-                  FROM unnest(COALESCE(s.failed_error_codes, '{}'::text[]) || m.failed_error_codes) AS code
+                  FROM unnest(COALESCE(s.failed_error_codes, '{}'::text[]) || m.failed_error_codes) AS codes(code)
               ),
               updated_at = now()
          FROM period_metrics m
