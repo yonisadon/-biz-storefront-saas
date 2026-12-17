@@ -122,7 +122,7 @@ Implemented in the combined release branch:
 - `backend/migrations/tenant-schema.sql` includes the same tables for newly provisioned tenant databases.
 - `recordBusinessActivity` writes the event and increments its local-month aggregate in one SQL statement. A duplicate tenant-scoped idempotency key inserts no event and therefore does not increment the summary.
 - Events are wired to public customer bookings, seller-created appointments, appointments created from waitlist, customer and seller cancellations, customer and seller reschedules, waitlist requests, rejections, and closures without booking.
-- CRM cancellation now also cancels any active appointment linked to that lead, updates its event history, supersedes stale pending communications, and schedules the existing customer notification/Google Calendar paths. The optional `notify_customer` field defaults to the existing behavior (notify).
+- CRM rejection or cancellation now also cancels any active appointment linked to that lead, updates its event history, supersedes stale pending communications, and schedules the existing customer notification/Google Calendar paths. The optional `notify_customer` field defaults to the existing behavior (notify).
 - A customer cancellation now creates a seller Push notification so the business is informed, in addition to updating the linked CRM lead and calendar appointment.
 
 Not yet implemented:
