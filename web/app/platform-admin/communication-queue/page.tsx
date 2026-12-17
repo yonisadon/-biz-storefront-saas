@@ -5,6 +5,7 @@ import Link from 'next/link';
 
 type QueueRow = {
   id: string;
+  source: 'central' | 'tenant_outbox';
   tenant_id: string;
   business_exists: boolean;
   business_name: string;
@@ -40,7 +41,7 @@ type QueueRow = {
   updated_at: string;
   completed_at: string | null;
 };
-type SearchResult = { rows: QueueRow[]; page: number; page_size: number; total: number; total_pages: number };
+type SearchResult = { rows: QueueRow[]; outbox_only_rows: QueueRow[]; outbox_only_total: number; page: number; page_size: number; total: number; total_pages: number };
 type QueueDetail = {
   central: Record<string, unknown>;
   outbox: (Record<string, unknown> & { recipient_phone: string | null; message_text: string | null; pii_error: string | null }) | null;
@@ -49,7 +50,7 @@ type QueueDetail = {
 
 const queueStatusLabels: Record<string, string> = {
   pending: 'ממתינה', processing: 'בעיבוד', completed: 'הושלמה הכנה',
-  waiting_for_capacity: 'ממתינה למלאי', blocked: 'נחסמה',
+  waiting_for_capacity: 'ממתינה למלאי', blocked: 'נחסמה', not_relayed: 'טרם הועברה לתור המרכזי',
   failed: 'נכשלה', cancelled: 'בוטלה',
 };
 const outboxStatusLabels: Record<string, string> = {
@@ -257,6 +258,7 @@ export default function CommunicationQueuePage() {
             <label className="text-xs font-semibold text-slate-600">
               מזהה עסק
               <input value={businessId} onChange={(event) => setBusinessId(event.target.value)} placeholder="UUID של העסק" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+              <span className="mt-1 block font-normal text-slate-500">בחיפוש לפי עסק מוצגות גם רשומות Outbox שעדיין לא קיבלו רשומה בתור המרכזי.</span>
             </label>
             <label className="text-xs font-semibold text-slate-600">
               סטטוס התור הפנימי
@@ -315,7 +317,7 @@ export default function CommunicationQueuePage() {
                       <tr key={row.id} className={'border-t border-slate-100 ' + (selected?.id === row.id ? 'bg-blue-50' : '')}>
                         <td className="p-3"><strong>{row.business_name}</strong><span className="block text-slate-500">{row.business_slug}</span></td>
                         <td className="p-3">{row.channel.toUpperCase()}<span className="block text-slate-500">{statusLabel(row.event_type, eventTypeLabels)}</span></td>
-                        <td className="p-3">{statusLabel(row.status, queueStatusLabels)}<span className="block text-slate-500">{row.last_error_code ?? '—'}</span></td>
+                        <td className="p-3">{statusLabel(row.status, row.source === 'tenant_outbox' ? outboxStatusLabels : queueStatusLabels)}<span className="block text-slate-500">{row.last_error_code ?? '—'}</span></td>
                         <td className="p-3">{statusLabel(row.provider_status, providerStatusLabels)}<span className="block text-slate-500">{row.provider_account_label ?? row.provider_name ?? '—'}</span></td>
                         <td className="p-3 tabular-nums">{row.attempt_count} / קיבולת {row.capacity_attempt_count}<span className="block text-slate-500">בירור ספק: {row.provider_reconcile_attempt_count ?? 0}/{row.provider_status === 'unknown' ? 2 : row.provider_status === 'accepted' || row.provider_status === 'sent' ? 3 : '—'}</span>{row.provider_reconcile_manual_review_at && <span className="mt-1 block font-semibold text-amber-800">נדרשת בדיקה ידנית</span>}{row.provider_reconcile_after_at && <span className="block text-slate-500">בדיקה הבאה: {dateLabel(row.provider_reconcile_after_at)}</span>}</td>
                         <td className="p-3">{statusLabel(row.provider_inventory_settlement_state, inventorySettlementLabels)}<span className="block tabular-nums text-slate-500">{Number(row.provider_inventory_reserved_units ?? 0).toLocaleString('he-IL')} יחידות שמורות</span>{row.provider_inventory_settlement_last_error_code && <span className="block text-amber-700">{row.provider_inventory_settlement_last_error_code}</span>}</td>
@@ -327,6 +329,35 @@ export default function CommunicationQueuePage() {
                   </tbody>
                 </table>
               </div>
+            )}
+            {result.outbox_only_rows?.length > 0 && (
+              <section className="mt-4 overflow-hidden rounded-xl border border-amber-200 bg-amber-50/40">
+                <div className="border-b border-amber-200 p-3">
+                  <h3 className="font-semibold">רשומות Outbox שעדיין אינן בתור המרכזי</h3>
+                  <p className="mt-1 text-xs text-slate-600">
+                    נמצאו {result.outbox_only_total} רשומות; מוצגות עד 100. מצב זה עוזר לזהות כשל Relay או פער סנכרון.
+                  </p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[850px] text-right text-sm">
+                    <thead className="bg-white text-xs text-slate-500">
+                      <tr><th className="p-3">סוג אירוע</th><th className="p-3">מצב Outbox</th><th className="p-3">ספק</th><th className="p-3">שגיאה</th><th className="p-3">עודכן</th><th className="p-3">פרטים</th></tr>
+                    </thead>
+                    <tbody>
+                      {result.outbox_only_rows.map((row) => (
+                        <tr key={row.id} className="border-t border-amber-100">
+                          <td className="p-3">{statusLabel(row.event_type, eventTypeLabels)}</td>
+                          <td className="p-3">{statusLabel(row.status, outboxStatusLabels)}</td>
+                          <td className="p-3">{statusLabel(row.provider_status, providerStatusLabels)}</td>
+                          <td className="p-3">{row.last_error_code ?? '—'}</td>
+                          <td className="p-3">{dateLabel(row.updated_at)}</td>
+                          <td className="p-3"><button type="button" onClick={() => void openDetail(row)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">פתיחה</button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
             )}
             {result.total_pages > 1 && <div className="flex items-center justify-between border-t border-slate-200 p-3 text-xs">
               <button type="button" disabled={page <= 1 || loading} onClick={() => void runSearch(undefined, page - 1)} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-40">הקודם</button>
@@ -341,10 +372,10 @@ export default function CommunicationQueuePage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><h2 className="text-lg font-bold">פרטי הודעה</h2><p className="mt-1 text-xs text-slate-500">{selected.business_name} · {selected.communication_id}</p></div>
               <div className="flex flex-wrap gap-2">
-                {selected.business_exists && ['unknown', 'accepted', 'sent'].includes(selected.provider_status ?? '') &&
+                {selected.source === 'central' && selected.business_exists && ['unknown', 'accepted', 'sent'].includes(selected.provider_status ?? '') &&
                   (Boolean(selected.provider_run_id) || (selected.provider_status === 'unknown' && selected.provider_response_at !== null && selected.provider_response_at !== undefined && Date.now() - new Date(selected.provider_response_at).getTime() < 20 * 60 * 60 * 1000)) && (
                   <button type="button" disabled={actionLoading} onClick={() => void reconcile(selected)} className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">{selected.provider_status === 'unknown' && !selected.provider_run_id ? 'בירור בטוח מול הספק' : 'בדיקת סטטוס מול הספק'}</button>
-                )}                {selected.business_exists && selected.status === 'failed' && !selected.provider_status && Number(selected.provider_inventory_reserved_units) === 0 && (
+                )}                {selected.source === 'central' && selected.business_exists && selected.status === 'failed' && !selected.provider_status && Number(selected.provider_inventory_reserved_units) === 0 && (
                   <button type="button" disabled={actionLoading} onClick={() => void retry(selected)} className="rounded-lg bg-blue-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">ניסיון חוזר בטוח</button>
                 )}
                 <button type="button" onClick={() => void openDetail(selected)} disabled={detailLoading} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">רענון פרטים</button>
