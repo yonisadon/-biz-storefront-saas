@@ -3628,6 +3628,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           'deletion-test-reservation-' + unresolvedCommunicationId],
       );
 
+      const { encryptCustomerPii: encryptDeletionCustomerPii } = await import('../src/customerPiiCrypto');
       const reservedOutboxCommunicationId = randomUUID();
       const reservationTenant = new pgModule.default.Client({
         connectionString: databaseUrl.replace(/\/[^/]*$/, `/${manualDatabase}`),
@@ -3644,8 +3645,8 @@ test('platform account lifecycle and independent marketing consents', async () =
            VALUES (app.current_tenant_id(), 'sms', 'appointment_confirmation', 'he', $1, $2,
                    'UCS-2', 1, true, 'ready_for_provider', $3, 1, 1, 1, 0, 0)`,
           [
-            encryptCustomerPii(manualBusinessId, 'communication_outbox', 'recipient_phone', '+972501234567'),
-            encryptCustomerPii(manualBusinessId, 'communication_outbox', 'message_text', 'Deletion reservation integration row'),
+            encryptDeletionCustomerPii(manualBusinessId, 'communication_outbox', 'recipient_phone', '+972501234567'),
+            encryptDeletionCustomerPii(manualBusinessId, 'communication_outbox', 'message_text', 'Deletion reservation integration row'),
             'deletion-outbox-reservation-' + reservedOutboxCommunicationId,
           ],
         );
