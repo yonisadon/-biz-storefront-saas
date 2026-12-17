@@ -303,11 +303,13 @@ async function reconcileTenantCommunicationInventoryReservations(
         AND provider_inventory_reserved_units > 0
         AND provider_account_id IS NOT NULL
         AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected')
+        AND provider_inventory_settlement_state IN ('reserved', 'settlement_pending')
         -- A sent/delivered reservation is conclusively consumable even if its
         -- original settlement failed and the row is older than the normal
         -- 24-hour recovery window. Keep the broader recovery bounded and
         -- prioritize these definitive outcomes; ambiguous states stay retained.
-        AND (updated_at >= $2 OR provider_status IN ('sent', 'delivered'))
+        AND (provider_inventory_settlement_state = 'settlement_pending'
+             OR updated_at >= $2 OR provider_status IN ('sent', 'delivered'))
       ORDER BY CASE WHEN provider_status IN ('sent', 'delivered') THEN 0 ELSE 1 END,
                updated_at, communication_id
       LIMIT 100`,
@@ -356,6 +358,31 @@ async function reconcileTenantCommunicationInventoryReservations(
         : 'provider_rejected_confirmed_not_billed',
     );
     settled++;
+  }
+  return settled;
+}
+
+/**
+ * Global bounded recovery for provider inventory settlements. The Runner's
+ * indexed preflight wakes the Worker only while definitive unsettled outcomes
+ * exist. No tenant-wide sweep is required.
+ */
+async function reconcilePendingCommunicationInventorySettlements(): Promise<number> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const tenants = await queryRegistryWithRetry(
+    `SELECT DISTINCT tenant_id
+       FROM public.platform_communication_dispatch_queue
+      WHERE provider_inventory_reserved_units > 0
+        AND provider_account_id IS NOT NULL
+        AND provider_inventory_settlement_state IN ('reserved', 'settlement_pending')
+        AND provider_status IN ('sent', 'delivered', 'failed', 'rejected')
+      ORDER BY tenant_id
+      LIMIT 50`,
+  );
+  const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  let settled = 0;
+  for (const row of tenants.rows as Array<{ tenant_id: string }>) {
+    settled += await reconcileTenantCommunicationInventoryReservations(row.tenant_id, since);
   }
   return settled;
 }
@@ -1142,6 +1169,21 @@ async function settleCommunicationAdminInventory(
   const accountId = job.provider_account_id;
   const units = Math.max(0, Number(job.provider_inventory_reserved_units) || 0);
   if (!accountId || units < 1) return;
+  const { queryRegistryWithRetry } = await import('./db');
+  // Persist intent before touching the append-only ledger. If the ledger commit
+  // succeeds but the following Registry update fails, the same idempotency key
+  // makes the next recovery attempt safe.
+  await queryRegistryWithRetry(
+    `UPDATE public.platform_communication_dispatch_queue
+        SET provider_inventory_settlement_state = 'settlement_pending',
+            provider_inventory_settlement_last_attempt_at = now(),
+            provider_inventory_settlement_last_error_code = NULL,
+            updated_at = now()
+      WHERE tenant_id = $1 AND communication_id = $2
+        AND provider_account_id = $3 AND provider_inventory_reserved_units = $4
+        AND provider_inventory_settlement_state NOT IN ('settled_consumed', 'settled_released')`,
+    [job.tenant_id, job.communication_id, accountId, units],
+  );
   const { settleProviderInventoryReservation } = await import('./communicationInventory');
   await settleProviderInventoryReservation({
     accountId,
@@ -1151,13 +1193,16 @@ async function settleCommunicationAdminInventory(
     units,
     outcome,
   });
-  const { queryRegistryWithRetry } = await import('./db');
   await queryRegistryWithRetry(
     `UPDATE public.platform_communication_dispatch_queue
-        SET provider_inventory_reserved_units = 0, updated_at = now()
+        SET provider_inventory_reserved_units = 0,
+            provider_inventory_settlement_state = $5,
+            provider_inventory_settlement_last_error_code = NULL,
+            updated_at = now()
       WHERE tenant_id = $1 AND communication_id = $2 AND provider_account_id = $3
         AND provider_inventory_reserved_units = $4`,
-    [job.tenant_id, job.communication_id, accountId, units],
+    [job.tenant_id, job.communication_id, accountId, units,
+      outcome === 'consume' ? 'settled_consumed' : 'settled_released'],
   );
   const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
   await recordPlatformCommunicationSummaryEvent({
@@ -2082,7 +2127,7 @@ async function markTenantCommunicationFailedBestEffort(
   tenantId: string,
   communicationId: string,
   errorCode: string,
-): Promise<{ providerQuotaUnits: number; providerUnits: number }> {
+): Promise<{ updated: boolean; providerQuotaUnits: number; providerUnits: number }> {
   const { withTenant } = await import('./db');
   try {
     return await withTenant(tenantId, async (db) => {
@@ -2115,12 +2160,14 @@ async function markTenantCommunicationFailedBestEffort(
               AND (failed.released_provider_quota_units > 0 OR failed.released_provider_units > 0)
             RETURNING c.channel
          )
-         SELECT COALESCE(sum(released_provider_quota_units), 0)::int AS provider_quota_units,
+         SELECT count(*)::int AS updated_count,
+                COALESCE(sum(released_provider_quota_units), 0)::int AS provider_quota_units,
                 COALESCE(sum(released_provider_units), 0)::int AS provider_units
            FROM failed`,
         [communicationId, errorCode.slice(0, 128)],
       );
       return {
+        updated: Number(result.rows[0]?.updated_count ?? 0) === 1,
         providerQuotaUnits: Number(result.rows[0]?.provider_quota_units ?? 0),
         providerUnits: Number(result.rows[0]?.provider_units ?? 0),
       };
@@ -2130,21 +2177,21 @@ async function markTenantCommunicationFailedBestEffort(
       tenantId, communicationId,
       error: error instanceof Error ? error.message : 'unknown error',
     });
-    return { providerQuotaUnits: 0, providerUnits: 0 };
+    return { updated: false, providerQuotaUnits: 0, providerUnits: 0 };
   }
 }
 
 /**
- * attempt_count is persisted when a lease is claimed. A third claim can occur
- * only after the initial attempt and its one retry were both interrupted.
- * In that case, finalize an active Outbox as failed instead of processing it
- * for a third time. Already-finalized Outbox states are handled first below.
+ * attempt_count is persisted when a lease is claimed. Four attempts are allowed
+ * for technical failures; after that the tenant Outbox must be durably finalized
+ * before the central queue can become terminal.
  */
 export function shouldFinalizeCommunicationDispatchAttempt(
   attemptCount: number,
   outboxStatus: string,
 ): boolean {
-  return attemptCount > 2 &&
+  // Four total technical attempts: initial + three retries.
+  return attemptCount > 4 &&
     ['pending_dispatch', 'queued', 'processing'].includes(outboxStatus);
 }
 
@@ -2301,7 +2348,8 @@ async function prepareCommunicationDispatch(
     const centralReservation = await queryRegistryWithRetry(
       `UPDATE public.platform_communication_dispatch_queue
           SET provider_account_id = $3, provider_inventory_reserved_units = $4,
-              provider_inventory_reservation_key = $5, last_error_code = NULL, updated_at = now()
+              provider_inventory_reservation_key = $5, provider_inventory_settlement_state = 'reserved',
+              provider_inventory_settlement_last_error_code = NULL, last_error_code = NULL, updated_at = now()
         WHERE id = $1 AND tenant_id = $2 AND status = 'processing'
           AND locked_by = $6
         RETURNING id`,
@@ -3391,6 +3439,11 @@ async function performCommunicationWorker(options: { skipProviderDispatch?: bool
   const expiredReadyMessages = await expireStaleProviderReadyMessages();
   if (expiredReadyMessages > 0) console.info('Expired ' + expiredReadyMessages + ' provider-ready communication(s) older than 24 hours and released their reservations.');
 
+  const recoveredInventorySettlements = await reconcilePendingCommunicationInventorySettlements();
+  if (recoveredInventorySettlements > 0) {
+    console.info('Recovered ' + recoveredInventorySettlements + ' provider inventory settlement(s).');
+  }
+
   const jobs = await claimCommunicationDispatchJobs(
     COMMUNICATION_WORKER_BATCH_SIZE,
     COMMUNICATION_WORKER_ID,
@@ -3465,7 +3518,7 @@ async function performCommunicationWorker(options: { skipProviderDispatch?: bool
         result.failed++;
       }
     } catch (error) {
-      if (isRetryableCommunicationInfrastructureError(error) && job.attempt_count < 2) {
+      if (isRetryableCommunicationInfrastructureError(error) && job.attempt_count < 4) {
         const delaySeconds = communicationRetryDelaySeconds(job.attempt_count);
         const rescheduled = await retryCommunicationDispatchJob(
           job.id,
@@ -3480,8 +3533,17 @@ async function performCommunicationWorker(options: { skipProviderDispatch?: bool
         }
       } else {
         const errorCode = String((error as { code?: string })?.code ?? 'communication_worker_error').slice(0, 128);
-        await settleCommunicationAdminInventory(job, 'release', errorCode);
         const released = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
+        if (!released.updated) {
+          // Tenant DB outage or an unexpected row state: keep the central job
+          // recoverable. Never mark it terminal while Tenant Outbox is unknown.
+          const rescheduled = await retryCommunicationDispatchJob(
+            job.id, COMMUNICATION_WORKER_ID, 600, 'tenant_outbox_terminal_update_pending',
+          );
+          if (rescheduled) result.retried++;
+          continue;
+        }
+        await settleCommunicationAdminInventory(job, 'release', errorCode);
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
         if (released.providerQuotaUnits > 0) {
           await recordCommunicationJobSummaryBestEffort(job, 'quota_released', 'btime-quota-released', released.providerQuotaUnits);

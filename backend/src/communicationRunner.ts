@@ -183,6 +183,12 @@ export async function hasDueCommunicationWork(
               AND (q.provider_reconcile_after_at IS NULL OR q.provider_reconcile_after_at <= now())
               AND (q.locked_until IS NULL OR q.locked_until <= now())
             )
+            OR (
+              q.provider_inventory_reserved_units > 0
+              AND q.provider_account_id IS NOT NULL
+              AND q.provider_inventory_settlement_state IN ('reserved', 'settlement_pending')
+              AND q.provider_status IN ('sent', 'delivered', 'failed', 'rejected')
+            )
           )
        ) AS has_work`
     : task === 'relay-wakeups'
