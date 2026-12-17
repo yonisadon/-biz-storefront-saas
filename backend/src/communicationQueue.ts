@@ -2365,19 +2365,19 @@ async function prepareCommunicationDispatch(
     if (message.event_type !== 'waitlist_rejected') {
       const dateCheck = await db.query(
         `SELECT CASE
-                  WHEN $3::text = 'appointment_cancelled' THEN
-                    CASE WHEN a.id IS NULL THEN $2::timestamptz > now()
+                  WHEN o.event_type = 'appointment_cancelled' THEN
+                    CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
                          ELSE a.status = 'cancelled' AND a.start_at > now()
-                           AND ($4::timestamptz IS NULL OR a.updated_at = $4::timestamptz) END
+                           AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
                   ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
-                    AND ($2::timestamptz IS NULL OR a.start_at = $2::timestamptz)
-                    AND ($4::timestamptz IS NULL OR a.updated_at = $4::timestamptz)
+                    AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
+                    AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
                 END AS eligible
-           FROM (SELECT 1) seed
+           FROM public.communication_outbox o
            LEFT JOIN public.appointments a
-             ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-        [message.appointment_id, message.appointment_start_at_snapshot, message.event_type,
-          message.appointment_updated_at_snapshot],
+             ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
+          WHERE o.id = $1`,
+        [job.communication_id],
       );
       if (dateCheck.rows[0]?.eligible !== true) {
         await db.query(
@@ -2600,19 +2600,19 @@ export async function expireStaleProviderReadyMessages(
           if (row.event_type === 'waitlist_rejected') return null;
           const appointmentCheck = await db.query(
             `SELECT CASE
-               WHEN $3::text = 'appointment_cancelled' THEN
-                 CASE WHEN a.id IS NULL THEN $2::timestamptz > now()
+               WHEN o.event_type = 'appointment_cancelled' THEN
+                 CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
                       ELSE a.status = 'cancelled' AND a.start_at > now()
-                        AND ($4::timestamptz IS NULL OR a.updated_at = $4::timestamptz) END
+                        AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
                ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
-                 AND ($2::timestamptz IS NULL OR a.start_at = $2::timestamptz)
-                 AND ($4::timestamptz IS NULL OR a.updated_at = $4::timestamptz)
+                 AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
+                 AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
              END AS eligible
-               FROM (SELECT 1) seed
+               FROM public.communication_outbox o
                LEFT JOIN public.appointments a
-                 ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-            [row.appointment_id, row.appointment_start_at_snapshot, row.event_type,
-              row.appointment_updated_at_snapshot],
+                 ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
+              WHERE o.id = $1`,
+            [candidate.communication_id],
           );
           if (appointmentCheck.rows[0]?.eligible === true) return null;
         }
