@@ -100,17 +100,21 @@ async function buildPublicPayload(db: pg.PoolClient) {
     alt: r.alt_text, caption: r.caption, width: r.width, height: r.height,
   }));
 
-  const reviewSummary = (await db.query(
+  // Existing tenants remain storefront-safe until the separately approved tenant migration is applied.
+  const reviewsEnabled = (await db.query(
+    "SELECT to_regclass('public.customer_reviews') IS NOT NULL AS available",
+  )).rows[0]?.available === true;
+  const reviewSummary = reviewsEnabled ? (await db.query(
     `SELECT count(*)::int AS count, COALESCE(round(avg(rating)::numeric, 1), 0) AS average_rating
        FROM customer_reviews WHERE is_hidden = false`,
-  )).rows[0];
-  const publicReviews = (await db.query(
+  )).rows[0] : { count: 0, average_rating: 0 };
+  const publicReviews = reviewsEnabled ? (await db.query(
     `SELECT id, rating, display_name, body, created_at
        FROM customer_reviews
       WHERE is_hidden = false
       ORDER BY created_at DESC, id DESC
       LIMIT 10`,
-  )).rows;
+  )).rows : [];
 
   // Open Graph data (the frontend/SSR layer renders the <meta> tags from this)
   let ogKey: string | null = null;
@@ -154,6 +158,7 @@ async function buildPublicPayload(db: pg.PoolClient) {
     catalog: { quote_label: cfg.catalog?.quote_label ?? defaultQuoteLabel(language), products, services },
     gallery,                                      // [] => component hidden
     reviews: {
+      enabled: reviewsEnabled,
       count: Number(reviewSummary?.count ?? 0),
       average_rating: Number(reviewSummary?.average_rating ?? 0),
       items: publicReviews,
@@ -345,12 +350,16 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         display_name: z.string().trim().max(80).optional().transform((value) => value || null),
         body: z.string().trim().max(500).optional().default(''),
       }).strict().parse(req.body);
-      const review = await withTenant(req.tenantId, async (db) => (await db.query(
-        `INSERT INTO customer_reviews (tenant_id, rating, display_name, body)
-         VALUES (app.current_tenant_id(), $1, $2, $3)
-         RETURNING id, rating, display_name, body, created_at`,
-        [input.rating, input.display_name, input.body],
-      )).rows[0]);
+      const review = await withTenant(req.tenantId, async (db) => {
+        const available = (await db.query("SELECT to_regclass('public.customer_reviews') IS NOT NULL AS available")).rows[0]?.available === true;
+        if (!available) throw new HttpError(503, 'reviews_not_available');
+        return (await db.query(
+          `INSERT INTO customer_reviews (tenant_id, rating, display_name, body)
+           VALUES (app.current_tenant_id(), $1, $2, $3)
+           RETURNING id, rating, display_name, body, created_at`,
+          [input.rating, input.display_name, input.body],
+        )).rows[0];
+      });
       return reply.code(201).send({ review });
     });
 
@@ -366,6 +375,8 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         details: z.string().trim().max(300).optional(),
       }).strict().parse(req.body ?? {});
       await withTenant(req.tenantId, async (db) => {
+        const available = (await db.query("SELECT to_regclass('public.customer_review_reports') IS NOT NULL AS available")).rows[0]?.available === true;
+        if (!available) throw new HttpError(503, 'reviews_not_available');
         const result = await db.query(
           `INSERT INTO customer_review_reports (tenant_id, review_id, reason, details)
            SELECT app.current_tenant_id(), id, $2, $3
