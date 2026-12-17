@@ -3601,7 +3601,7 @@ async function performCommunicationWorker(options: { skipProviderDispatch?: bool
             job.id, COMMUNICATION_WORKER_ID, 600, 'tenant_outbox_terminal_update_pending',
           );
           if (rescheduled) result.retried++;
-          continue;
+          return;
         }
         await settleCommunicationAdminInventory(job, 'release', errorCode);
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
