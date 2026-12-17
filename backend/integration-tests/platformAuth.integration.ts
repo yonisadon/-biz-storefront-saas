@@ -3849,6 +3849,40 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(databaseAfterDeletion.rowCount, 0);
       const businessAfterDeletion = await pool.query('SELECT 1 FROM public.businesses WHERE id = $1', [manualBusinessId]);
       assert.equal(businessAfterDeletion.rowCount, 0);
+      const deletedBusinessOrphanCommunicationId = randomUUID();
+      await pool.query(
+        "INSERT INTO public.platform_communication_provider_inventory_events " +
+          "(account_id, tenant_id, communication_id, event_type, idempotency_key, units, available_delta, reserved_delta, reason) " +
+          "VALUES ($1, $2, $3, 'reserve', $4, 1, -1, 1, 'integration_deleted_business_orphan')",
+        [inventoryAccountId, manualBusinessId, deletedBusinessOrphanCommunicationId,
+          'deleted-business-orphan-' + deletedBusinessOrphanCommunicationId],
+      );
+      const deletedBusinessOrphanSearch = await app.inject({
+        method: 'GET',
+        url: '/api/admin/communication-queue?tenant_id=' + manualBusinessId,
+        headers: adminHeaders,
+      });
+      const deletedBusinessOrphanRow = deletedBusinessOrphanSearch.json().orphan_inventory_rows.find(
+        (row: { communication_id: string }) => row.communication_id === deletedBusinessOrphanCommunicationId,
+      );
+      assert.ok(deletedBusinessOrphanRow, 'admin must retain visibility of open inventory reservations after business deletion');
+      assert.equal(deletedBusinessOrphanRow.business_exists, false);
+      assert.equal(deletedBusinessOrphanRow.business_name, 'עסק שנמחק');
+      const deletedBusinessOrphanDetail = await app.inject({
+        method: 'GET',
+        url: '/api/admin/communication-queue/' + manualBusinessId + '/' + deletedBusinessOrphanCommunicationId,
+        headers: adminHeaders,
+      });
+      assert.equal(deletedBusinessOrphanDetail.statusCode, 200, deletedBusinessOrphanDetail.body);
+      assert.equal(deletedBusinessOrphanDetail.json().central.business_exists, false);
+      assert.equal(deletedBusinessOrphanDetail.json().central.provider_inventory_reserved_units, 1);
+      await pool.query(
+        "INSERT INTO public.platform_communication_provider_inventory_events " +
+          "(account_id, tenant_id, communication_id, event_type, idempotency_key, units, available_delta, reserved_delta, reason) " +
+          "VALUES ($1, $2, $3, 'release', $4, 1, 1, -1, 'integration_deleted_business_orphan_released')",
+        [inventoryAccountId, manualBusinessId, deletedBusinessOrphanCommunicationId,
+          'deleted-business-orphan-release-' + deletedBusinessOrphanCommunicationId],
+      );
       const retainedInventoryHistory = await pool.query(
         `SELECT 1 FROM public.platform_communication_provider_inventory_events
           WHERE account_id = $1 AND tenant_id = $2 AND idempotency_key = $3`,
