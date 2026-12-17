@@ -120,7 +120,7 @@ export const PLATFORM_MESSAGES = {
     designSaveFailed: 'שמירת העיצוב נכשלה. נסו שוב.', designSaved: 'הגדרות העיצוב נשמרו.', googleCalendarTitle: 'סנכרון ל-Google Calendar',
     pushTitle: 'התראות העסק', pushSeller: 'התראות למוכר', pushCustomers: 'התראות ללקוחות', pushLoadFailed: 'לא הצלחנו לטעון את הגדרות ההתראות.',
     businessDetailsTitle: 'פרטי העסק', storefrontLanguageTitle: 'שפת אתר הלקוחות', storefrontLanguageLabel: 'שפת ברירת המחדל באתר', storefrontLanguageHint: 'השפה שבה לקוחות חדשים יראו את ממשק BTime באתר. לקוחות יוכלו לבחור שפה אחרת בעצמם.', businessSaved: 'השינויים נשמרו.', businessSaveFailed: 'השמירה נכשלה. נסו שוב.',
-    reviewsVisibilityTitle: 'ביקורות לקוחות', showReviewsOnSite: 'הצגת ביקורות ואפשרות כתיבה באתר הלקוחות', reviewsVisibilityHint: 'כשהאפשרות כבויה, אזור הביקורות וכפתור כתיבת הביקורת יוסתרו והשרת לא יקבל ביקורות חדשות. ביקורות קיימות יישמרו וניתן יהיה להציגן שוב.'
+    reviewsVisibilityTitle: 'ביקורות לקוחות', showReviewsOnSite: 'הצגת ביקורות ואפשרות כתיבה באתר הלקוחות', reviewsVisibilityHint: 'כשהאפשרות כבויה, אזור הביקורות וכפתור כתיבת הביקורת יוסתרו והשרת לא יקבל ביקורות חדשות. ביקורות קיימות יישמרו וניתן יהיה להציגן שוב.',
 
         businessPhone: 'טלפון', businessWhatsappLabel: 'מספר WhatsApp', businessEmail: 'דוא״ל', instagramOptional: 'קישור Instagram (לא חובה)', facebookOptional: 'קישור Facebook (לא חובה)',
     businessAddress: 'כתובת העסק', city: 'עיר', streetAndNumber: 'רחוב ומספר בית', showAddress: 'הצגת הכתובת באתר הלקוחות',
@@ -414,7 +414,7 @@ export const PLATFORM_MESSAGES = {
     designSaveFailed: 'Could not save the design. Please try again.', designSaved: 'Design settings saved.', googleCalendarTitle: 'Google Calendar sync',
     pushTitle: 'Business notifications', pushSeller: 'Seller notifications', pushCustomers: 'Customer notifications', pushLoadFailed: 'We could not load notification settings.',
     businessDetailsTitle: 'Business details', storefrontLanguageTitle: 'Customer website language', storefrontLanguageLabel: 'Default website language', storefrontLanguageHint: 'The default language for BTime interface text on the customer website. Customers can choose another language themselves.', businessSaved: 'Changes saved.', businessSaveFailed: 'Could not save changes. Please try again.',
-    reviewsVisibilityTitle: 'Customer reviews', showReviewsOnSite: 'Show reviews and allow submissions on the customer website', reviewsVisibilityHint: 'When disabled, the reviews section and submission button are hidden, and the server rejects new public reviews. Existing reviews are kept and can be shown again.'
+    reviewsVisibilityTitle: 'Customer reviews', showReviewsOnSite: 'Show reviews and allow submissions on the customer website', reviewsVisibilityHint: 'When disabled, the reviews section and submission button are hidden, and the server rejects new public reviews. Existing reviews are kept and can be shown again.',
 
         businessPhone: 'Phone', businessWhatsappLabel: 'WhatsApp number', businessEmail: 'Email', instagramOptional: 'Instagram link (optional)', facebookOptional: 'Facebook link (optional)',
     businessAddress: 'Business address', city: 'City', streetAndNumber: 'Street and house number', showAddress: 'Show address on customer website',
@@ -708,7 +708,7 @@ export const PLATFORM_MESSAGES = {
     designSaveFailed: 'Не удалось сохранить дизайн. Попробуйте снова.', designSaved: 'Настройки дизайна сохранены.', googleCalendarTitle: 'Синхронизация с Google Calendar',
     pushTitle: 'Уведомления бизнеса', pushSeller: 'Уведомления продавцу', pushCustomers: 'Уведомления клиентам', pushLoadFailed: 'Не удалось загрузить настройки уведомлений.',
     businessDetailsTitle: 'Данные бизнеса', storefrontLanguageTitle: 'Язык сайта для клиентов', storefrontLanguageLabel: 'Язык сайта по умолчанию', storefrontLanguageHint: 'Язык интерфейса BTime на сайте для новых посетителей. Клиенты смогут выбрать другой язык самостоятельно.', businessSaved: 'Изменения сохранены.', businessSaveFailed: 'Не удалось сохранить изменения. Попробуйте снова.',
-    reviewsVisibilityTitle: 'Отзывы клиентов', showReviewsOnSite: 'Показывать отзывы и разрешить публикацию на сайте для клиентов', reviewsVisibilityHint: 'Когда настройка выключена, раздел отзывов и кнопка публикации скрываются, а сервер отклоняет новые отзывы. Существующие отзывы сохраняются и могут быть показаны снова.'
+    reviewsVisibilityTitle: 'Отзывы клиентов', showReviewsOnSite: 'Показывать отзывы и разрешить публикацию на сайте для клиентов', reviewsVisibilityHint: 'Когда настройка выключена, раздел отзывов и кнопка публикации скрываются, а сервер отклоняет новые отзывы. Существующие отзывы сохраняются и могут быть показаны снова.',
 
         businessPhone: 'Телефон', businessWhatsappLabel: 'Номер WhatsApp', businessEmail: 'Электронная почта', instagramOptional: 'Ссылка Instagram (необязательно)', facebookOptional: 'Ссылка Facebook (необязательно)',
     businessAddress: 'Адрес бизнеса', city: 'Город', streetAndNumber: 'Улица и номер дома', showAddress: 'Показывать адрес на сайте для клиентов',
