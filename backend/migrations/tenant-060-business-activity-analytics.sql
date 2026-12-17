@@ -63,3 +63,16 @@ CREATE POLICY tenant_isolation ON public.business_activity_monthly_summaries
   USING (tenant_id = app.current_tenant_id())
   WITH CHECK (tenant_id = app.current_tenant_id());
 GRANT SELECT, INSERT, UPDATE ON public.business_activity_monthly_summaries TO app_runtime;
+
+-- The customer-cancellation notification is an additional seller Push event.
+ALTER TABLE public.push_outbox
+  DROP CONSTRAINT IF EXISTS push_outbox_event_type_check;
+ALTER TABLE public.push_outbox
+  ADD CONSTRAINT push_outbox_event_type_check CHECK (event_type IN (
+    'seller.appointment_created',
+    'seller.waitlist_created',
+    'seller.appointment_cancelled_by_customer',
+    'customer.waitlist_scheduled',
+    'customer.appointment_updated',
+    'customer.appointment_cancelled'
+  ));
