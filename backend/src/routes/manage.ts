@@ -549,6 +549,40 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     };
   }));
 
+  // Reviews are stored independently from CRM leads and appointments.
+  app.get('/reviews', async (req) => withTenant(req.tenantId, async (db) => {
+    const result = await db.query(
+      `SELECT r.id, r.rating, r.display_name, r.body, r.is_hidden, r.created_at, r.updated_at,
+              count(p.id)::int AS report_count
+         FROM customer_reviews r
+         LEFT JOIN customer_review_reports p
+           ON p.tenant_id = r.tenant_id AND p.review_id = r.id
+        GROUP BY r.tenant_id, r.id
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT 100`,
+    );
+    return { reviews: result.rows };
+  }));
+
+  app.patch('/reviews/:id', async (req) => {
+    const id = (req.params as { id: string }).id;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      throw new HttpError(404, 'not_found');
+    }
+    const input = z.object({ is_hidden: z.boolean() }).strict().parse(req.body);
+    return withTenant(req.tenantId, async (db) => {
+      const result = await db.query(
+        `UPDATE customer_reviews
+            SET is_hidden = $1, updated_at = now()
+          WHERE id = $2
+          RETURNING id, is_hidden, updated_at`,
+        [input.is_hidden, id],
+      );
+      if (!result.rowCount) throw new HttpError(404, 'not_found');
+      return result.rows[0];
+    });
+  });
+
   // ---- Leads ----
   app.get('/leads', async (req) => {
     const q = LeadListQuery.parse(req.query);
