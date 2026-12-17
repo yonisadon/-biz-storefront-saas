@@ -266,7 +266,12 @@ export default function CommunicationQueuePage() {
             <label className="text-xs font-semibold text-slate-600">
               סטטוס התור הפנימי
               <select value={status} onChange={(event) => setStatus(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal">
-                <option value="">כל הסטטוסים</option><option value="pending">ממתינה</option><option value="processing">בעיבוד</option><option value="waiting_for_capacity">ממתינה למלאי</option><option value="completed">הכנה הושלמה</option><option value="blocked">נחסמה</option><option value="failed">נכשלה</option><option value="cancelled">בוטלה</option>
+                <option value="">כל הסטטוסים</option>
+                <option value="pending">ממתינה בתור המרכזי</option><option value="pending_dispatch">ממתינה להעברה לתור</option>
+                <option value="queued">בתור Outbox</option><option value="processing">בעיבוד</option>
+                <option value="waiting_for_capacity">ממתינה למכסה/מלאי</option><option value="ready_for_provider">מוכנה לספק</option>
+                <option value="completed">הכנה הושלמה</option><option value="blocked">נחסמה</option>
+                <option value="failed">נכשלה</option><option value="cancelled">בוטלה</option><option value="expired">פג תוקף</option>
               </select>
             </label>
             <label className="text-xs font-semibold text-slate-600">
