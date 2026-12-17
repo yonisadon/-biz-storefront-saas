@@ -15,7 +15,7 @@ import { getCtx, getStorefront } from '@/lib/api';
 import { themeVars } from '@/lib/theme';
 import { normalizeStorefrontLanguage } from '@/lib/storefrontI18n';
 
-export const revalidate = 30;
+export const revalidate = 0;
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ [key: string]: string | string[] | undefined }> };
 
 function safeSocialHref(value: string | undefined, network: 'instagram' | 'facebook'): string | undefined {
