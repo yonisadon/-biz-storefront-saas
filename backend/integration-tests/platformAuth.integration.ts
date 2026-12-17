@@ -420,10 +420,10 @@ test('platform account lifecycle and independent marketing consents', async () =
           'newly provisioned tenants must receive provider accounting and appointment-start snapshot migrations');
         const tenantMigrationLedger = await tenantDb.query(
           `SELECT version FROM public.tenant_schema_migrations
-            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql', 'tenant-057-communication-appointment-start-snapshot.sql')`,
+            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql', 'tenant-057-communication-appointment-start-snapshot.sql', 'tenant-058-customer-reviews.sql')`,
         );
-        assert.equal(tenantMigrationLedger.rowCount, 5,
-          'new tenant provisioning must record the latest communication migrations, including appointment-start snapshots');
+        assert.equal(tenantMigrationLedger.rowCount, 6,
+          'new tenant provisioning must record the latest tenant migrations, including customer reviews');
         const genericPreferences = await tenantDb.query(
           `SELECT c.relrowsecurity, c.relforcerowsecurity,
                   count(p.event_type)::int AS preference_count,
