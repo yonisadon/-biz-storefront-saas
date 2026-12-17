@@ -23,7 +23,6 @@ CREATE TABLE IF NOT EXISTS public.business_activity_events (
   waitlist_entry_id uuid,
   service_name_snapshot text NOT NULL DEFAULT '',
   idempotency_key text NOT NULL,
-  metadata jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(metadata) = 'object'),
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, idempotency_key)
 );
