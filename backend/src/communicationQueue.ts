@@ -3471,6 +3471,32 @@ async function performCommunicationWorker(options: { skipProviderDispatch?: bool
   await Promise.all(jobs.map(async (job) => {
     try {
       if (shouldFinalizeCommunicationDispatchAttempt(job.attempt_count, 'processing')) {
+        const { withTenant } = await import('./db');
+        const outboxStatus = await withTenant(job.tenant_id, async (db) => {
+          const row = (await db.query(
+            'SELECT status FROM public.communication_outbox WHERE id = $1',
+            [job.communication_id],
+          )).rows[0] as { status: string } | undefined;
+          return row?.status ?? null;
+        });
+        if (outboxStatus === 'ready_for_provider') {
+          const completed = await completeCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
+          if (completed) await recordCommunicationJobSummaryBestEffort(job, 'queue_completed', 'completed');
+          return;
+        }
+        if (outboxStatus === 'blocked') {
+          await settleCommunicationAdminInventory(job, 'release', 'communication_blocked');
+          await blockCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'communication_blocked');
+          await recordCommunicationJobSummaryBestEffort(job, 'queue_blocked', 'blocked');
+          result.blocked++;
+          return;
+        }
+        if (outboxStatus === 'cancelled') {
+          await settleCommunicationAdminInventory(job, 'release', 'appointment_communication_cancelled');
+          await cancelClaimedCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
+          await recordCommunicationJobSummaryBestEffort(job, 'queue_cancelled', 'cancelled');
+          return;
+        }
         const errorCode = 'communication_worker_attempt_limit_reached';
         const finalized = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
         if (!finalized.updated) {
