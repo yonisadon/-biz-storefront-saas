@@ -218,6 +218,12 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               });
             }
           }
+          if (cancelled.rows[0]?.lead_id) {
+            await db.query(
+              "UPDATE leads SET status = 'cancelled' WHERE id = $1 AND status NOT IN ('cancelled', 'customer_cancelled', 'rejected', 'completed')",
+              [cancelled.rows[0].lead_id],
+            );
+          }
           const cancelledAppointment = cancelled.rows[0] ?? current;
           const supersededCommunicationIds = cancelled.rows[0]
             ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
@@ -344,6 +350,12 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           }
         }
         const updatedAppointment = updated.rows[0];
+        if (status === 'cancelled' && current.status !== 'cancelled' && updatedAppointment.lead_id) {
+          await db.query(
+            "UPDATE leads SET status = 'cancelled' WHERE id = $1 AND status NOT IN ('cancelled', 'customer_cancelled', 'rejected', 'completed')",
+            [updatedAppointment.lead_id],
+          );
+        }
         await db.query(
           "UPDATE public.customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE id = $1) " +
           "WHERE tenant_id = app.current_tenant_id() AND appointment_id = $1 AND revoked_at IS NULL",
@@ -389,7 +401,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
     const id = idFrom(req);
     const input = z.object({ notify_customer: z.boolean().optional() }).strict().parse(req.body ?? {});
     const result = await withTenant(req.tenantId, async (db) => {
-      const current = (await db.query('SELECT id, source, status, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at FROM appointments WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      const current = (await db.query('SELECT id, lead_id, source, status, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at FROM appointments WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!current) throw new HttpError(404, 'not_found');
       const waitlistOrigin = await db.query(
         "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) OR " +
@@ -398,6 +410,12 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         [id],
       );
       const eligible = current.source === 'website' || waitlistOrigin.rows[0]?.found === true;
+      if (current.lead_id) {
+        await db.query(
+          "UPDATE leads SET status = 'cancelled' WHERE id = $1 AND status NOT IN ('cancelled', 'customer_cancelled', 'rejected', 'completed')",
+          [current.lead_id],
+        );
+      }
       const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, id);
       let pushEventId: string | null = null;
       if (current.status === 'reserved' && input.notify_customer !== false) {
