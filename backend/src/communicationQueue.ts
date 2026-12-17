@@ -2574,6 +2574,7 @@ export async function expireStaleProviderReadyMessages(
     provider_inventory_reservation_key: string | null;
   }>) {
     let released: { providerQuotaUnits: number; providerUnits: number; quotaPeriodStart: string } | null = null;
+    let resolvedExpiryReason = expiryReason;
     try {
       released = await withTenant(candidate.tenant_id, async (db) => {
         const selected = await db.query(
@@ -2616,20 +2617,36 @@ export async function expireStaleProviderReadyMessages(
           const appointmentCheck = await db.query(
             `SELECT CASE
                WHEN o.event_type = 'appointment_cancelled' THEN
-                 CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
-                      ELSE a.status = 'cancelled' AND a.start_at > now()
-                        AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
-               ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
-                 AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
-                 AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
-             END AS eligible
+                 CASE
+                   WHEN a.id IS NULL AND o.appointment_start_at_snapshot IS NULL THEN 'appointment_reference_missing_before_dispatch'
+                   WHEN a.id IS NULL AND o.appointment_start_at_snapshot <= now() THEN 'appointment_date_passed_before_dispatch'
+                   WHEN a.id IS NOT NULL AND a.status <> 'cancelled' THEN 'appointment_no_longer_active_before_dispatch'
+                   WHEN a.id IS NOT NULL AND a.start_at <= now() THEN 'appointment_date_passed_before_dispatch'
+                   WHEN a.id IS NOT NULL AND o.appointment_updated_at_snapshot IS NOT NULL
+                     AND o.appointment_updated_at_snapshot IS DISTINCT FROM a.updated_at THEN 'appointment_updated_since_message_created'
+                   ELSE NULL
+                 END
+               ELSE
+                 CASE
+                   WHEN a.id IS NULL THEN 'appointment_reference_missing_before_dispatch'
+                   WHEN a.status <> 'reserved' THEN 'appointment_no_longer_active_before_dispatch'
+                   WHEN a.start_at <= now() THEN 'appointment_date_passed_before_dispatch'
+                   WHEN o.appointment_start_at_snapshot IS NOT NULL
+                     AND o.appointment_start_at_snapshot IS DISTINCT FROM a.start_at THEN 'appointment_time_changed_since_message_created'
+                   WHEN o.appointment_updated_at_snapshot IS NOT NULL
+                     AND o.appointment_updated_at_snapshot IS DISTINCT FROM a.updated_at THEN 'appointment_updated_since_message_created'
+                   ELSE NULL
+                 END
+             END AS failure_code
                FROM public.communication_outbox o
                LEFT JOIN public.appointments a
                  ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
               WHERE o.id = $1`,
             [candidate.communication_id],
           );
-          if (appointmentCheck.rows[0]?.eligible === true) return null;
+          const appointmentFailureCode = String(appointmentCheck.rows[0]?.failure_code ?? '');
+          if (!appointmentFailureCode) return null;
+          resolvedExpiryReason = appointmentFailureCode;
         }
         const marked = await db.query(
           `UPDATE public.communication_outbox
@@ -2638,7 +2655,7 @@ export async function expireStaleProviderReadyMessages(
             WHERE id = $1 AND status = 'ready_for_provider' AND provider_status IS NULL
               
             RETURNING id`,
-          [candidate.communication_id, expiryReason],
+          [candidate.communication_id, resolvedExpiryReason],
         );
         if (!marked.rowCount) return null;
         const providerQuotaUnits = Math.max(0, Number(row.provider_quota_units_reserved ?? 0));
@@ -2666,7 +2683,7 @@ export async function expireStaleProviderReadyMessages(
       continue;
     }
     if (!released) continue;
-    await settleCommunicationAdminInventory(candidate, 'release', expiryReason);
+    await settleCommunicationAdminInventory(candidate, 'release', resolvedExpiryReason);
     const cancelled = await queryRegistryWithRetry(
       `UPDATE public.platform_communication_dispatch_queue
           SET status = 'cancelled', last_error_code = $2,
@@ -2674,26 +2691,26 @@ export async function expireStaleProviderReadyMessages(
         WHERE id = $1 AND status = 'completed' AND provider_status IS NULL
           AND ((id = ANY($3::uuid[]) AND locked_by = $4) OR locked_until IS NULL OR locked_until <= now())
         RETURNING id`,
-      [candidate.id, expiryReason, forceQueueIds, PROVIDER_DISPATCH_WORKER_ID],
+      [candidate.id, resolvedExpiryReason, forceQueueIds, PROVIDER_DISPATCH_WORKER_ID],
     );
     if (!cancelled.rowCount) continue;
     expiredCount++;
     const periodStart = new Date(candidate.created_at).toISOString().slice(0, 7) + '-01';
     await recordPlatformCommunicationSummaryEvent({
       tenantId: candidate.tenant_id,
-      eventKey: 'provider-ready-expired:' + candidate.id + ':' + expiryReason,
+      eventKey: 'provider-ready-expired:' + candidate.id + ':' + resolvedExpiryReason,
       communicationId: candidate.communication_id,
       periodStart,
       channel: candidate.channel,
       eventType: 'queue_cancelled_completed',
       units: 1,
       attemptCount: candidate.attempt_count,
-      errorCode: expiryReason,
+      errorCode: resolvedExpiryReason,
     }).catch(() => false);
     if (released.providerQuotaUnits > 0) {
       await recordPlatformCommunicationSummaryEvent({
         tenantId: candidate.tenant_id,
-        eventKey: 'provider-ready-expired-quota:' + candidate.id + ':' + expiryReason,
+        eventKey: 'provider-ready-expired-quota:' + candidate.id + ':' + resolvedExpiryReason,
       communicationId: candidate.communication_id,
         periodStart: released.quotaPeriodStart,
         channel: candidate.channel,
@@ -2705,7 +2722,7 @@ export async function expireStaleProviderReadyMessages(
     if (released.providerUnits > 0) {
       await recordPlatformCommunicationSummaryEvent({
         tenantId: candidate.tenant_id,
-        eventKey: 'provider-ready-expired-provider-units:' + candidate.id + ':' + expiryReason,
+        eventKey: 'provider-ready-expired-provider-units:' + candidate.id + ':' + resolvedExpiryReason,
       communicationId: candidate.communication_id,
         periodStart,
         channel: candidate.channel,
