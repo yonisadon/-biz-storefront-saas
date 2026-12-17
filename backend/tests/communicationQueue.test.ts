@@ -70,14 +70,15 @@ test('provider mirror updates provider fields without changing internal queue st
   assert.equal(calls[0].values[7], 'api_response');
 });
 
-test('expired Worker leases cannot create a third internal processing attempt', () => {
+test('four total technical attempts are allowed before terminalizing an active Outbox', () => {
   assert.equal(shouldFinalizeCommunicationDispatchAttempt(1, 'processing'), false);
   assert.equal(shouldFinalizeCommunicationDispatchAttempt(2, 'queued'), false);
-  assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'processing'), true);
-  assert.equal(shouldFinalizeCommunicationDispatchAttempt(4, 'pending_dispatch'), true);
-  assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'ready_for_provider'), false,
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'processing'), false);
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(4, 'pending_dispatch'), false);
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(5, 'processing'), true);
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(5, 'ready_for_provider'), false,
     'an Outbox already prepared for the provider must be reconciled as success');
-  assert.equal(shouldFinalizeCommunicationDispatchAttempt(3, 'failed'), false);
+  assert.equal(shouldFinalizeCommunicationDispatchAttempt(5, 'failed'), false);
 });
 
 test('tenant Outbox terminal and expired states map to the correct central queue status', () => {
