@@ -2316,12 +2316,13 @@ async function prepareCommunicationDispatch(
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   return withTenant<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled' | 'waiting_for_capacity'>(job.tenant_id, async (db) => {
     const message = (await db.query(
-      `SELECT id, appointment_id, appointment_start_at_snapshot, status, channel, event_type, quota_units, message_text, created_at,
+      `SELECT id, appointment_id, appointment_start_at_snapshot, appointment_updated_at_snapshot, status, channel, event_type, quota_units, message_text, created_at,
               provider_status, provider_quota_units_reserved, provider_units_reserved
          FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
       [job.communication_id],
     )).rows[0] as {
-      id: string; appointment_id: string | null; appointment_start_at_snapshot: Date | null; status: string; channel: string;
+      id: string; appointment_id: string | null; appointment_start_at_snapshot: Date | null;
+      appointment_updated_at_snapshot: Date | null; status: string; channel: string;
       event_type: string; quota_units: number; message_text: string; created_at: Date;
       provider_status: string | null; provider_quota_units_reserved: number;
       provider_units_reserved: number;
@@ -2363,11 +2364,20 @@ async function prepareCommunicationDispatch(
 
     if (message.event_type !== 'waitlist_rejected') {
       const dateCheck = await db.query(
-        `SELECT COALESCE(a.start_at, $2::timestamptz) > now() AS eligible
+        `SELECT CASE
+                  WHEN $3::text = 'appointment_cancelled' THEN
+                    CASE WHEN a.id IS NULL THEN $2::timestamptz > now()
+                         ELSE a.status = 'cancelled' AND a.start_at > now()
+                           AND ($4::timestamptz IS NULL OR a.updated_at = $4::timestamptz) END
+                  ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                    AND ($2::timestamptz IS NULL OR a.start_at = $2::timestamptz)
+                    AND ($4::timestamptz IS NULL OR a.updated_at = $4::timestamptz)
+                END AS eligible
            FROM (SELECT 1) seed
            LEFT JOIN public.appointments a
              ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-        [message.appointment_id, message.appointment_start_at_snapshot],
+        [message.appointment_id, message.appointment_start_at_snapshot, message.event_type,
+          message.appointment_updated_at_snapshot],
       );
       if (dateCheck.rows[0]?.eligible !== true) {
         await db.query(
