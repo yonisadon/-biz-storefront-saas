@@ -163,7 +163,7 @@ test('Runner retries transient Registry preflight failures a bounded number of t
 });
 
 
-test('Worker preflight checks only due central dispatch jobs and expired leases', async () => {
+test('Worker preflight detects due preparation, provider dispatch, provider reconciliation, and expired work', async () => {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const registry = {
     query: async (sql: string, values: unknown[] = []) => {
