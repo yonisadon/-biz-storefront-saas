@@ -405,18 +405,28 @@ async function reconcilePendingCommunicationInventorySettlements(): Promise<numb
   return settled;
 }
 
-async function recoverSupersededCommunicationDispatchJobs(tenantId: string, since: Date): Promise<void> {
-  const { withTenant } = await import('./db');
+async function recoverSupersededCommunicationDispatchJobs(tenantId: string): Promise<void> {
+  const { queryRegistryWithRetry, withTenant } = await import('./db');
+  const centralCandidates = await queryRegistryWithRetry(
+    `SELECT communication_id
+       FROM public.platform_communication_dispatch_queue
+      WHERE tenant_id = $1 AND provider_status IS NULL
+        AND (status <> 'cancelled' OR provider_inventory_reserved_units > 0)
+      ORDER BY updated_at, communication_id
+      LIMIT 100`,
+    [tenantId],
+  );
+  if (!centralCandidates.rowCount) return;
+  const communicationIds = centralCandidates.rows.map((row: { communication_id: string }) => String(row.communication_id));
   const pending = await withTenant(tenantId, async (db) => db.query(
     `SELECT id
        FROM public.communication_outbox
-      WHERE status = 'cancelled'
+      WHERE id = ANY($1::uuid[])
+        AND status = 'cancelled'
         AND last_error_code = 'superseded_by_newer_appointment_event'
         AND provider_status IS NULL
-        AND updated_at >= $1
-      ORDER BY updated_at, id
-      LIMIT 100`,
-    [since],
+      ORDER BY updated_at, id`,
+    [communicationIds],
   ));
   if (pending.rowCount) {
     await cancelCommunicationDispatchJobsBestEffort(
@@ -424,6 +434,7 @@ async function recoverSupersededCommunicationDispatchJobs(tenantId: string, sinc
       pending.rows.map((row: { id: string }) => String(row.id)),
     );
   }
+  if (centralCandidates.rowCount >= 100) await enqueueCommunicationRelayWakeup(tenantId);
 }
 
 async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWakeupResult> {
@@ -453,7 +464,7 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
         // best-effort cancellation nudge failed, this targeted wakeup safely
         // releases only rows whose provider dispatch was fenced before send.
         const reconciliationSince = new Date(Date.now() - 24 * 60 * 60 * 1000);
-        await recoverSupersededCommunicationDispatchJobs(tenantId, reconciliationSince);
+        await recoverSupersededCommunicationDispatchJobs(tenantId);
         // Repair recent terminal Outbox/queue mismatches before Relay. This
         // prevents a stale failed central row from being reset by ordinary Relay.
         await reconcileTenantOutboxFromRegistryQueue(tenantId, reconciliationSince);
