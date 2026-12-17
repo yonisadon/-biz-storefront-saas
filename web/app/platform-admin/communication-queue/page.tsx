@@ -50,7 +50,7 @@ type QueueDetail = {
 
 const queueStatusLabels: Record<string, string> = {
   pending: 'ממתינה', processing: 'בעיבוד', completed: 'הושלמה הכנה',
-  waiting_for_capacity: 'ממתינה למלאי', blocked: 'נחסמה', not_relayed: 'טרם הועברה לתור המרכזי',
+  waiting_for_capacity: 'ממתינה למלאי', blocked: 'נחסמה', central_queue_missing: 'אין רשומה תואמת בתור המרכזי',
   failed: 'נכשלה', cancelled: 'בוטלה',
 };
 const outboxStatusLabels: Record<string, string> = {
@@ -333,9 +333,9 @@ export default function CommunicationQueuePage() {
             {result.outbox_only_rows?.length > 0 && (
               <section className="mt-4 overflow-hidden rounded-xl border border-amber-200 bg-amber-50/40">
                 <div className="border-b border-amber-200 p-3">
-                  <h3 className="font-semibold">רשומות Outbox שעדיין אינן בתור המרכזי</h3>
+                  <h3 className="font-semibold">רשומות Outbox ללא רשומה תואמת בתור המרכזי</h3>
                   <p className="mt-1 text-xs text-slate-600">
-                    נמצאו {result.outbox_only_total} רשומות; מוצגות עד 100. מצב זה עוזר לזהות כשל Relay או פער סנכרון.
+                    נמצאו {result.outbox_only_total} רשומות; מוצגות עד 100. מצב זה עוזר לזהות כשל Relay, פער סנכרון או מחיקה לא צפויה של רשומת תור.
                   </p>
                 </div>
                 <div className="overflow-x-auto">
