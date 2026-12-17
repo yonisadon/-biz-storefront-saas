@@ -2611,10 +2611,44 @@ async function recordVibrateDispatchOutcome(
   );
 }
 
+type TenantProviderMirrorRow = {
+  provider_status: CommunicationProviderMirrorInput['providerStatus'] | null;
+  provider_name: string | null;
+  provider_message_id: string | null;
+  provider_run_id: string | null;
+  provider_response_code: string | null;
+  provider_response_at: Date | null;
+  provider_status_source: CommunicationProviderMirrorInput['providerStatusSource'] | null;
+};
+
+async function mirrorExistingTenantProviderStatus(
+  job: ProviderReadyCommunication,
+  row: TenantProviderMirrorRow,
+): Promise<boolean> {
+  if (!row.provider_status) return false;
+  if (!row.provider_response_at) {
+    throw new Error('tenant_provider_status_missing_response_timestamp');
+  }
+  const mirrored = await syncCommunicationProviderStateToRegistry({
+    tenantId: job.tenant_id,
+    communicationId: job.communication_id,
+    providerName: row.provider_name,
+    providerMessageId: row.provider_message_id,
+    providerRunId: row.provider_run_id,
+    providerStatus: row.provider_status,
+    providerResponseCode: row.provider_response_code,
+    providerResponseAt: new Date(row.provider_response_at),
+    providerStatusSource: row.provider_status_source ?? 'reconciliation',
+  });
+  if (!mirrored) throw new Error('communication_central_queue_provider_mirror_missing');
+  return true;
+}
+
 async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunication): Promise<boolean> {
   const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
-    `SELECT o.status, o.channel, o.provider_status,
+    `SELECT o.status, o.channel, o.provider_status, o.provider_name, o.provider_message_id,
+            o.provider_run_id, o.provider_response_code, o.provider_response_at, o.provider_status_source,
             CASE WHEN o.event_type = 'waitlist_rejected' THEN true
                  ELSE COALESCE(a.start_at, o.appointment_start_at_snapshot) > now() END AS appointment_eligible
        FROM public.communication_outbox o
@@ -2624,9 +2658,13 @@ async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunicatio
       WHERE o.id = $1`,
     [job.communication_id],
   ));
-  const row = selected.rows[0] as {
-    status: string; channel: string; provider_status: string | null; appointment_eligible: boolean | null;
-  } | undefined;
+  const row = selected.rows[0] as ({
+    status: string; channel: string; appointment_eligible: boolean | null;
+  } & TenantProviderMirrorRow) | undefined;
+  if (row?.provider_status) {
+    await mirrorExistingTenantProviderStatus(job, row);
+    return false;
+  }
   return Boolean(row && row.status === 'ready_for_provider' && row.channel === 'sms'
     && row.provider_status === null && row.appointment_eligible === true);
 }
@@ -2635,6 +2673,8 @@ async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'
   const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
     `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text, o.provider_status, o.appointment_id, o.event_type,
+            o.provider_name, o.provider_message_id, o.provider_run_id, o.provider_response_code,
+            o.provider_response_at, o.provider_status_source,
             CASE WHEN o.event_type = 'waitlist_rejected' THEN true
                  ELSE COALESCE(a.start_at, o.appointment_start_at_snapshot) > now() END AS appointment_eligible
        FROM public.communication_outbox o
@@ -2643,11 +2683,15 @@ async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'
       WHERE o.id = $1`,
     [job.communication_id],
   ));
-  const message = selected.rows[0] as {
+  const message = selected.rows[0] as ({
     status: string; channel: string; recipient_phone_encrypted: string;
-    message_text: string; provider_status: string | null; appointment_id: string | null; event_type: string; appointment_eligible: boolean | null;
-  } | undefined;
-  if (!message || message.status !== 'ready_for_provider' || message.channel !== 'sms' || message.provider_status) {
+    message_text: string; appointment_id: string | null; event_type: string; appointment_eligible: boolean | null;
+  } & TenantProviderMirrorRow) | undefined;
+  if (message?.provider_status) {
+    await mirrorExistingTenantProviderStatus(job, message);
+    return 'skipped';
+  }
+  if (!message || message.status !== 'ready_for_provider' || message.channel !== 'sms') {
     return 'skipped';
   }
   if (message.appointment_eligible !== true) {
