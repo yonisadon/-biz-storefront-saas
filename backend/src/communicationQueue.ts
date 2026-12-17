@@ -1741,13 +1741,34 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1
           GROUP BY tenant_id, date_trunc('month', created_at AT TIME ZONE 'UTC')::date, channel
+       ), event_metrics AS (
+         SELECT tenant_id, period_start, channel,
+                count(*) FILTER (WHERE event_type = 'retry')::int AS retry_attempt_count,
+                COALESCE(max(attempt_count) FILTER (WHERE event_type = 'queue_failed'), 0)::int AS max_failed_attempts,
+                COALESCE(array_agg(DISTINCT error_code)
+                  FILTER (WHERE event_type IN ('failed', 'queue_failed') AND error_code IS NOT NULL), '{}'::text[]) AS failed_error_codes
+           FROM public.platform_communication_summary_events
+          WHERE tenant_id = $1
+          GROUP BY tenant_id, period_start, channel
+       ), period_metrics AS (
+         SELECT COALESCE(q.tenant_id, e.tenant_id) AS tenant_id,
+                COALESCE(q.period_start, e.period_start) AS period_start,
+                COALESCE(q.channel, e.channel) AS channel,
+                GREATEST(COALESCE(q.retry_attempt_count, 0), COALESCE(e.retry_attempt_count, 0)) AS retry_attempt_count,
+                GREATEST(COALESCE(q.max_failed_attempts, 0), COALESCE(e.max_failed_attempts, 0)) AS max_failed_attempts,
+                COALESCE(q.failed_error_codes, '{}'::text[]) || COALESCE(e.failed_error_codes, '{}'::text[]) AS failed_error_codes
+           FROM queue_metrics q
+           FULL OUTER JOIN event_metrics e USING (tenant_id, period_start, channel)
        )
        UPDATE public.platform_communication_monthly_summaries s
-          SET retry_attempt_count = m.retry_attempt_count,
-              max_failed_attempts = m.max_failed_attempts,
-              failed_error_codes = m.failed_error_codes,
+          SET retry_attempt_count = GREATEST(s.retry_attempt_count, m.retry_attempt_count),
+              max_failed_attempts = GREATEST(s.max_failed_attempts, m.max_failed_attempts),
+              failed_error_codes = ARRAY(
+                SELECT DISTINCT code
+                  FROM unnest(COALESCE(s.failed_error_codes, '{}'::text[]) || m.failed_error_codes) AS code
+              ),
               updated_at = now()
-         FROM queue_metrics m
+         FROM period_metrics m
         WHERE s.tenant_id = m.tenant_id
           AND s.period_start = m.period_start
           AND s.channel = m.channel`,
