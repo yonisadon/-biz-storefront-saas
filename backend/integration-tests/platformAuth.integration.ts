@@ -3630,7 +3630,7 @@ test('platform account lifecycle and independent marketing consents', async () =
 
       const reservedOutboxCommunicationId = randomUUID();
       const reservationTenant = new pgModule.default.Client({
-        connectionString: databaseUrl.replace(/\\/[^/]*$/, `/${manualDatabase}`),
+        connectionString: databaseUrl.replace(/\/[^/]*$/, `/${manualDatabase}`),
       });
       await reservationTenant.connect();
       try {
@@ -3706,7 +3706,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(databaseWhileTenantReserved.rowCount, 1,
           'tenant Outbox reservations must prevent dropping the business database');
         const reservationCleanupTenant = new pgModule.default.Client({
-          connectionString: databaseUrl.replace(/\\/[^/]*$/, `/${manualDatabase}`),
+          connectionString: databaseUrl.replace(/\/[^/]*$/, `/${manualDatabase}`),
         });
         await reservationCleanupTenant.connect();
         try {
