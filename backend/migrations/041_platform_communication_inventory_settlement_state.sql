@@ -3,7 +3,7 @@
 ALTER TABLE public.platform_communication_dispatch_queue
   ADD COLUMN IF NOT EXISTS provider_inventory_settlement_state text NOT NULL DEFAULT 'not_reserved'
     CHECK (provider_inventory_settlement_state IN (
-      'not_reserved', 'reserved', 'settlement_pending', 'settled_consumed', 'settled_released'
+      'not_reserved', 'reserved', 'settlement_pending', 'settled_consumed', 'settled_released', 'manual_review'
     )),
   ADD COLUMN IF NOT EXISTS provider_inventory_settlement_last_attempt_at timestamptz,
   ADD COLUMN IF NOT EXISTS provider_inventory_settlement_last_error_code text;
@@ -21,7 +21,7 @@ CREATE INDEX IF NOT EXISTS idx_platform_communication_inventory_settlement_recov
     AND provider_inventory_settlement_state IN ('reserved', 'settlement_pending');
 
 COMMENT ON COLUMN public.platform_communication_dispatch_queue.provider_inventory_settlement_state IS
-  'Per-message provider inventory settlement: not_reserved, reserved, settlement_pending, settled_consumed, settled_released.';
+  'Per-message provider inventory settlement: not_reserved, reserved, settlement_pending, settled_consumed, settled_released, manual_review.';
 COMMENT ON COLUMN public.platform_communication_dispatch_queue.provider_inventory_settlement_last_attempt_at IS
   'Last time the append-only provider inventory ledger settlement was attempted.';
 COMMENT ON COLUMN public.platform_communication_dispatch_queue.provider_inventory_settlement_last_error_code IS

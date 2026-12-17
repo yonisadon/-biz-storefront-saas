@@ -348,7 +348,25 @@ async function reconcileTenantCommunicationInventoryReservations(
       providerSentEver: evidence?.sentEver ?? false,
       outboxFound: Boolean(evidence),
     });
-    if (outcome === 'retain') continue;
+    if (outcome === 'retain') {
+      if (['failed', 'rejected'].includes(row.provider_status)) {
+        // Supplier failure without explicit zero-billing evidence is not safe
+        // to release automatically. Keep the reservation, stop automatic
+        // wakeups, and expose it through the existing provider manual-review lane.
+        await queryRegistryWithRetry(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET provider_inventory_settlement_state = 'manual_review',
+                  provider_inventory_settlement_last_error_code = 'provider_billing_evidence_missing',
+                  provider_reconcile_manual_review_at = COALESCE(provider_reconcile_manual_review_at, now()),
+                  provider_reconcile_last_error_code = COALESCE(provider_reconcile_last_error_code, 'provider_billing_evidence_missing'),
+                  updated_at = now()
+            WHERE tenant_id = $1 AND communication_id = $2
+              AND provider_inventory_reserved_units > 0`,
+          [tenantId, row.communication_id],
+        );
+      }
+      continue;
+    }
 
     await settleCommunicationAdminInventory(
       row,
