@@ -2574,7 +2574,7 @@ export async function expireStaleProviderReadyMessages(
     provider_inventory_reservation_key: string | null;
   }>) {
     let released: { providerQuotaUnits: number; providerUnits: number; quotaPeriodStart: string } | null = null;
-    let resolvedExpiryReason = expiryReason;
+    let resolvedExpiryReason: string = expiryReason;
     try {
       released = await withTenant(candidate.tenant_id, async (db) => {
         const selected = await db.query(
