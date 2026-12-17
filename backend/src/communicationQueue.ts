@@ -309,7 +309,7 @@ async function reconcileTenantCommunicationInventoryReservations(
         -- 24-hour recovery window. Keep the broader recovery bounded and
         -- prioritize these definitive outcomes; ambiguous states stay retained.
         AND (provider_inventory_settlement_state = 'settlement_pending'
-             OR updated_at >= $2 OR provider_status IN ('sent', 'delivered'))
+             OR updated_at >= $2 OR provider_status IN ('sent', 'delivered', 'failed', 'rejected'))
       ORDER BY CASE WHEN provider_status IN ('sent', 'delivered') THEN 0 ELSE 1 END,
                updated_at, communication_id
       LIMIT 100`,
