@@ -187,6 +187,8 @@ test('Worker preflight detects due preparation, provider dispatch, provider reco
   assert.match(calls[1].sql, /q\.provider_status IN \('unknown', 'accepted', 'sent'\)/);
   assert.match(calls[1].sql, /q\.provider_reconcile_after_at IS NULL OR q\.provider_reconcile_after_at <= now\(\)/);
   assert.match(calls[1].sql, /q\.provider_reconcile_manual_review_at IS NULL/);
+  assert.match(calls[1].sql, /q\.provider_inventory_settlement_state IN \('reserved', 'settlement_pending'\)/);
+  assert.match(calls[1].sql, /q\.provider_status IN \('sent', 'delivered', 'failed', 'rejected'\)/);
   assert.match(calls[1].sql, /NOT EXISTS/);
   assert.match(calls[1].sql, /active\.tenant_id = q\.tenant_id/);
   assert.match(calls[1].sql, /active\.locked_until > now\(\)/);
