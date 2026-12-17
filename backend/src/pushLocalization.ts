@@ -2,6 +2,7 @@ export type PushLanguage = 'he' | 'en' | 'ru';
 export type LocalizablePushEvent =
   | 'seller.appointment_created'
   | 'seller.waitlist_created'
+  | 'seller.appointment_cancelled_by_customer'
   | 'customer.waitlist_scheduled'
   | 'customer.appointment_updated'
   | 'customer.appointment_cancelled';
@@ -16,6 +17,11 @@ const MESSAGES: Record<LocalizablePushEvent, Record<PushLanguage, string>> = {
     he: 'לקוח הצטרף לרשימת המתנה',
     en: 'A customer joined the waitlist',
     ru: 'Клиент добавлен в список ожидания',
+  },
+  'seller.appointment_cancelled_by_customer': {
+    he: 'לקוח ביטל תור',
+    en: 'A customer cancelled an appointment',
+    ru: 'Клиент отменил запись',
   },
   'customer.waitlist_scheduled': {
     he: 'יש עדכון לגבי רשימת ההמתנה שלך',
