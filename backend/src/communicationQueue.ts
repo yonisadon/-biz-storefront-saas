@@ -1971,43 +1971,12 @@ export async function cancelCommunicationDispatchJobsBestEffort(
   communicationIds: string[],
 ): Promise<void> {
   if (!communicationIds.length) return;
-  let registry: pg.PoolClient | undefined;
-  const lockedProviderAccounts: string[] = [];
   try {
-    const { connectRegistryReadyWithRetry, queryRegistryWithRetry, withTenant } = await import('./db');
-
-    // Provider dispatch holds this same account-scoped advisory lock across the
-    // final Outbox eligibility check and the supplier request. Waiting for it
-    // here closes the race where cancellation released inventory while a send
-    // was already in flight but its response had not yet reached the Outbox.
-    const accountRows = await queryRegistryWithRetry(
-      `SELECT DISTINCT provider_account_id
-         FROM public.platform_communication_dispatch_queue
-        WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])
-          AND provider_account_id IS NOT NULL
-          AND provider_inventory_reserved_units > 0
-        ORDER BY provider_account_id`,
-      [tenantId, communicationIds],
-    );
-    registry = await connectRegistryReadyWithRetry();
-    for (const row of accountRows.rows as Array<{ provider_account_id: string }>) {
-      const accountId = row.provider_account_id;
-      await registry.query(
-        'SELECT pg_advisory_lock(hashtextextended($1::text, 0))',
-        [accountId],
-      );
-      lockedProviderAccounts.push(accountId);
-    }
-
-    // Re-read after acquiring provider locks. A request that was already in
-    // flight may have completed while we waited; its authoritative Tenant
-    // Outbox provider response must be mirrored, never released as unsent.
+    const { queryRegistryWithRetry, withTenant } = await import('./db');
     const messages = await withTenant(tenantId, async (db) => {
       const result = await db.query(
         `SELECT id, channel, quota_units,
                 provider_quota_units_last_released, updated_at,
-                provider_status, provider_name, provider_message_id, provider_run_id,
-                provider_response_code, provider_response_at, provider_status_source,
                 date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS message_period_start,
                 COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS quota_period_start
            FROM public.communication_outbox
@@ -2017,32 +1986,9 @@ export async function cancelCommunicationDispatchJobsBestEffort(
       return result.rows as Array<{
         id: string; channel: 'sms' | 'whatsapp';
         quota_units: number; provider_quota_units_last_released: number;
-        updated_at: Date; provider_status: CommunicationProviderMirrorInput['providerStatus'] | null;
-        provider_name: string | null; provider_message_id: string | null; provider_run_id: string | null;
-        provider_response_code: string | null; provider_response_at: Date | null;
-        provider_status_source: CommunicationProviderMirrorInput['providerStatusSource'] | null;
-        message_period_start: Date; quota_period_start: Date;
+        updated_at: Date; message_period_start: Date; quota_period_start: Date;
       }>;
     });
-
-    for (const message of messages) {
-      if (!message.provider_status) continue;
-      if (!message.provider_response_at) {
-        throw new Error('cancelled_outbox_provider_status_missing_response_timestamp');
-      }
-      await syncCommunicationProviderStateToRegistry({
-        tenantId,
-        communicationId: message.id,
-        providerName: message.provider_name,
-        providerMessageId: message.provider_message_id,
-        providerRunId: message.provider_run_id,
-        providerStatus: message.provider_status,
-        providerResponseCode: message.provider_response_code,
-        providerResponseAt: new Date(message.provider_response_at),
-        providerStatusSource: message.provider_status_source ?? 'reconciliation',
-      });
-    }
-
     const inventoryCandidates = await queryRegistryWithRetry(
       `SELECT tenant_id, communication_id, channel, created_at,
               provider_account_id, provider_inventory_reserved_units, provider_inventory_reservation_key
@@ -2132,18 +2078,8 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     }
   } catch (error) {
     // Tenant Outbox state is authoritative; a later Worker pass will still skip
-    // the cancelled tenant rows if central cancellation could not be completed.
+    // the cancelled tenant rows if the central reference could not be updated.
     console.warn('Central communication job cancellation failed; tenant Outbox state remains authoritative.', error instanceof Error ? error.message : 'unknown error');
-  } finally {
-    if (registry) {
-      for (const accountId of [...lockedProviderAccounts].reverse()) {
-        await registry.query(
-          'SELECT pg_advisory_unlock(hashtextextended($1::text, 0))',
-          [accountId],
-        ).catch(() => {});
-      }
-      registry.release();
-    }
   }
 }
 
