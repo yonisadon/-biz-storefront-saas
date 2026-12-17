@@ -15,6 +15,8 @@ on:
       - 'backend/migrations/tenant-060-business-activity-analytics.sql'
       - 'backend/src/businessActivity.ts'
       - 'backend/tests/businessActivity.test.ts'
+      - 'backend/integration-tests/businessActivity.integration.ts'
+      - 'backend/package.json'
       - 'backend/migrations/tenant-schema.sql'
       - 'backend/tests/fixtures/tenant-push-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-push-assertions.sql'
@@ -137,6 +139,11 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-060-business-activity-analytics.sql
+      - name: Verify business activity idempotency and retention after operational cleanup
+        env:
+          BUSINESS_ACTIVITY_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/btime_tenant_test
+        run: npm run test:business-activity-integration
+        working-directory: backend
       - name: Verify customer cancellation seller Push event is accepted
         env:
           PGPASSWORD: postgres
