@@ -171,6 +171,35 @@
   .bm-demo h2 { font-size: 21px; }
   .bm-footer { width: calc(100% - 32px); min-height: 0; padding: 22px 0; }
 }
+/* Marketing screenshots: swipeable, horizontally scrollable gallery. */
+.btime-marketing .bm-gallery-grid {
+  display: flex;
+  gap: 18px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 2px;
+  padding: 4px 2px 14px;
+  -webkit-overflow-scrolling: touch;
+}
+.btime-marketing .bm-gallery-grid figure {
+  flex: 0 0 min(76%, 560px);
+  min-width: 0;
+  scroll-snap-align: start;
+}
+.btime-marketing .bm-gallery-grid img {
+  width: 100%;
+  height: auto;
+  max-height: 430px;
+  aspect-ratio: 16 / 10;
+  object-fit: contain;
+  background: #fff;
+}
+@media (max-width: 760px) {
+  .btime-marketing .bm-gallery-grid { gap: 12px; }
+  .btime-marketing .bm-gallery-grid figure { flex-basis: 88%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bm-button, .bm-gallery-grid img { transition: none; }
   .bm-button:hover, .bm-gallery-grid figure:hover img { transform: none; }
