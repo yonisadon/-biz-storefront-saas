@@ -23,7 +23,8 @@
     "migrate-platform-registry": "tsx --env-file=.env scripts/migrate-platform-registry.ts",
     "migrate-platform-registry:deploy": "tsx scripts/migrate-platform-registry.ts --apply",
     "bootstrap-superadmin": "tsx scripts/bootstrap-superadmin.ts",
-    "test:crm-integration": "tsx --test integration-tests/crmLeadsQuery.integration.ts"
+    "test:crm-integration": "tsx --test integration-tests/crmLeadsQuery.integration.ts",
+    "test:business-activity-integration": "tsx --test integration-tests/businessActivity.integration.ts"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.0",
