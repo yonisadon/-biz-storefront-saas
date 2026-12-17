@@ -349,7 +349,6 @@ export default function CommunicationQueuePage() {
                   <p><span className="text-slate-500">סטטוס Outbox:</span> {String(detail.outbox?.status ?? '—')}</p>
                   <p><span className="text-slate-500">קוד שגיאה:</span> {String(detail.outbox?.last_error_code ?? '—')}</p>
                   {detail.outbox?.pii_error && <p className="text-xs text-amber-700">לא ניתן לפענח פרטי לקוח כרגע.</p>}
-                </div>
                 </div> : <div className="space-y-3 text-sm"><h3 className="font-semibold">נתוני ההודעה</h3><p className="text-amber-700">מסד הנתונים של העסק כבר אינו זמין. מוצגים נתוני התור המרכזי ויומן המלאי בלבד.</p></div>}
                 <div className="space-y-3 text-sm">
                   <h3 className="font-semibold">מחזור חיי הספק והמלאי</h3>
@@ -358,7 +357,7 @@ export default function CommunicationQueuePage() {
                   <p>מזהה הודעת ספק: {String(detail.outbox?.provider_message_id ?? '—')}</p>
                   <p>יחידות מכסת BTime שמורות: {String(detail.outbox?.provider_quota_units_reserved ?? 0)}</p>
                   <p>מצב הסדרת מלאי ספק: {statusLabel(detail.central.provider_inventory_settlement_state, inventorySettlementLabels)}</p>
-                  <p>ניסיון הסדרה אחרון: {dateLabel(detail.central.provider_inventory_settlement_last_attempt_at)}</p>
+                  <p>ניסיון הסדרה אחרון: {dateLabel(detail.central.provider_inventory_settlement_last_attempt_at ? String(detail.central.provider_inventory_settlement_last_attempt_at) : null)}</p>
                   <p>שגיאת הסדרה אחרונה: {String(detail.central.provider_inventory_settlement_last_error_code ?? '—')}</p>
                   <p>יחידות ספק שמורות: {String(detail.outbox?.provider_units_reserved ?? detail.central.provider_inventory_reserved_units ?? 0)}</p>
                   <p>יחידות ספק שחויבו לפי דיווח: {String(detail.outbox?.provider_billed_units ?? 0)}</p>
