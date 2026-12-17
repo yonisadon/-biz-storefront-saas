@@ -338,14 +338,16 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const supersededCommunicationIds = shouldNotifyCustomer
           ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
           : [];
+        let activityOrigin = current.source === 'website' ? 'website' : 'manual';
         if (shouldNotifyCustomer) {
           const waitlistOrigin = await db.query(
-            "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) OR " +
+            "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) AS waitlist_found, " +
             "EXISTS (SELECT 1 FROM public.push_target_link_capabilities WHERE tenant_id = app.current_tenant_id() " +
-            "AND target_type = 'appointment' AND target_id = $1) AS found",
+            "AND target_type = 'appointment' AND target_id = $1) AS push_found",
             [id],
           );
-          const eligible = current.source === 'website' || waitlistOrigin.rows[0]?.found === true;
+          if (waitlistOrigin.rows[0]?.waitlist_found === true) activityOrigin = 'waitlist';
+          const eligible = current.source === 'website' || waitlistOrigin.rows[0]?.push_found === true;
           if (eligible) {
             const business = (await db.query('SELECT slug FROM businesses WHERE id = app.current_tenant_id()')).rows[0];
             pushEventId = await enqueuePushEvent(db, req.tenantId, {
@@ -365,15 +367,15 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         if (current.status !== 'cancelled' && status === 'cancelled') {
           await recordBusinessActivity(db, {
             eventType: 'appointment_cancelled_by_business', actor: 'business',
-            origin: current.source === 'website' ? 'website' : 'manual',
-            timezone: biz.timezone, appointmentId: id, serviceName,
+            origin: activityOrigin,
+            timezone: biz.timezone, appointmentId: id,
             idempotencyKey: 'appointment:' + id + ':cancelled:business:' + String(updatedAppointment.event_version),
           });
         } else if (current.status === 'reserved' && status === 'reserved' && startAt !== oldStartAt) {
           await recordBusinessActivity(db, {
             eventType: 'appointment_rescheduled', actor: 'business',
-            origin: current.source === 'website' ? 'website' : 'manual',
-            timezone: biz.timezone, appointmentId: id, serviceName,
+            origin: activityOrigin,
+            timezone: biz.timezone, appointmentId: id,
             idempotencyKey: 'appointment:' + id + ':rescheduled:business:' + String(updatedAppointment.event_version),
           });
         }
