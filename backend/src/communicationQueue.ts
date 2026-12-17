@@ -2166,10 +2166,25 @@ async function markTenantCommunicationFailedBestEffort(
            FROM failed`,
         [communicationId, errorCode.slice(0, 128)],
       );
+      const updated = Number(result.rows[0]?.updated_count ?? 0) === 1;
+      if (updated) {
+        return {
+          updated: true,
+          providerQuotaUnits: Number(result.rows[0]?.provider_quota_units ?? 0),
+          providerUnits: Number(result.rows[0]?.provider_units ?? 0),
+        };
+      }
+      // A previous attempt may already have made the Outbox terminal, or
+      // retention may have removed it. Both are known states, not a DB failure.
+      const current = await db.query(
+        'SELECT status FROM public.communication_outbox WHERE id = $1',
+        [communicationId],
+      );
+      const status = current.rows[0]?.status as string | undefined;
       return {
-        updated: Number(result.rows[0]?.updated_count ?? 0) === 1,
-        providerQuotaUnits: Number(result.rows[0]?.provider_quota_units ?? 0),
-        providerUnits: Number(result.rows[0]?.provider_units ?? 0),
+        updated: status === undefined || status === 'failed' || status === 'expired',
+        providerQuotaUnits: 0,
+        providerUnits: 0,
       };
     });
   } catch (error) {
@@ -3455,6 +3470,25 @@ async function performCommunicationWorker(options: { skipProviderDispatch?: bool
 
   await Promise.all(jobs.map(async (job) => {
     try {
+      if (shouldFinalizeCommunicationDispatchAttempt(job.attempt_count, 'processing')) {
+        const errorCode = 'communication_worker_attempt_limit_reached';
+        const finalized = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
+        if (!finalized.updated) {
+          const rescheduled = await retryCommunicationDispatchJob(
+            job.id, COMMUNICATION_WORKER_ID, 600, 'tenant_outbox_terminal_update_pending',
+          );
+          if (rescheduled) result.retried++;
+          return;
+        }
+        await settleCommunicationAdminInventory(job, 'release', errorCode);
+        await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
+        await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, {
+          attemptCount: job.attempt_count, errorCode,
+        });
+        result.failed++;
+        return;
+      }
       if (job.previous_status === 'pending' || job.previous_status === 'waiting_for_capacity') {
         await recordCommunicationJobSummaryBestEffort(job, 'queue_processing', 'processing');
       }
