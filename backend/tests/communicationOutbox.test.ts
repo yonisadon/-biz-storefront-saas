@@ -124,6 +124,8 @@ test('Outbox encrypts SMS data and records eligible intent without reserving quo
   assert.match(calls[2].sql, /'pending_dispatch'/);
   assert.match(calls[2].sql, /appointment_start_at_snapshot/);
   assert.match(calls[2].sql, /SELECT a\.start_at FROM public\.appointments/);
+  assert.match(calls[2].sql, /appointment_updated_at_snapshot/);
+  assert.match(calls[2].sql, /SELECT a\.updated_at FROM public\.appointments/);
   assert.doesNotMatch(calls[2].sql, /delivery_mode|simulation/);
   assert.ok(calls[2].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
   assert.match(calls[2].sql, /provider_quota_units_reserved/);
@@ -264,11 +266,14 @@ test('Outbox requires a deterministic event idempotency key', async () => {
 });
 
 
-function fakeSupersessionDb(options: { failOnUpdate?: boolean } = {}) {
+function fakeSupersessionDb(options: { failOnUpdate?: boolean; dispatchLockAvailable?: boolean } = {}) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const db = {
     query: async (sql: string, values: unknown[] = []) => {
       calls.push({ sql, values });
+      if (sql.includes('pg_try_advisory_xact_lock')) {
+        return { rows: [{ locked: options.dispatchLockAvailable ?? true }], rowCount: 1 };
+      }
       if (options.failOnUpdate && sql.includes('WITH pending AS')) throw new Error('temporary db error');
       if (sql.includes('WITH pending AS')) return { rows: [{ id: 'message-old-1' }, { id: 'message-old-2' }], rowCount: 2 };
       return { rows: [], rowCount: 1 };
@@ -282,17 +287,29 @@ test('appointment supersession cancels unsent messages, including provider-ready
   const ids = await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a');
   assert.deepEqual(ids, ['message-old-1', 'message-old-2']);
   assert.equal(calls[0].sql, 'SAVEPOINT btime_supersede_appointment_messages');
-  assert.match(calls[1].sql, /status IN \('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity', 'ready_for_provider'\)/);
-  assert.match(calls[1].sql, /provider_status IS NULL/);
-  assert.match(calls[1].sql, /FOR UPDATE/);
-  assert.match(calls[1].sql, /SET status = 'cancelled'/);
-  assert.match(calls[1].sql, /provider_quota_units_reserved = GREATEST\(0, c\.provider_quota_units_reserved - totals\.provider_quota_units\)/);
-  assert.match(calls[1].sql, /provider_units_reserved = GREATEST\(0, c\.provider_units_reserved - totals\.provider_units\)/);
-  assert.match(calls[1].sql, /provider_quota_units_reserved = 0/);
-  assert.match(calls[1].sql, /provider_units_reserved = 0/);
-  assert.match(calls[1].sql, /appointment_id = \$1/);
+  assert.match(calls[1].sql, /pg_try_advisory_xact_lock/);
   assert.deepEqual(calls[1].values, ['appointment-a']);
-  assert.equal(calls[2].sql, 'RELEASE SAVEPOINT btime_supersede_appointment_messages');
+  assert.match(calls[2].sql, /status IN \('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity', 'ready_for_provider'\)/);
+  assert.match(calls[2].sql, /provider_status IS NULL/);
+  assert.match(calls[2].sql, /FOR UPDATE/);
+  assert.match(calls[2].sql, /SET status = 'cancelled'/);
+  assert.match(calls[2].sql, /provider_quota_units_reserved = GREATEST\(0, c\.provider_quota_units_reserved - totals\.provider_quota_units\)/);
+  assert.match(calls[2].sql, /provider_units_reserved = GREATEST\(0, c\.provider_units_reserved - totals\.provider_units\)/);
+  assert.match(calls[2].sql, /provider_quota_units_reserved = 0/);
+  assert.match(calls[2].sql, /provider_units_reserved = 0/);
+  assert.match(calls[2].sql, /appointment_id = \$1/);
+  assert.deepEqual(calls[2].values, ['appointment-a']);
+  assert.equal(calls[3].sql, 'RELEASE SAVEPOINT btime_supersede_appointment_messages');
+});
+
+test('appointment supersession skips an in-flight provider dispatch without blocking the appointment action', async () => {
+  const { db, calls } = fakeSupersessionDb({ dispatchLockAvailable: false });
+  const ids = await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a');
+  assert.deepEqual(ids, []);
+  assert.match(calls[1].sql, /pg_try_advisory_xact_lock/);
+  assert.equal(calls.at(-1)?.sql, 'RELEASE SAVEPOINT btime_supersede_appointment_messages');
+  assert.equal(calls.some((call) => call.sql.includes('WITH pending AS')), false,
+    'an in-flight provider request must retain its Outbox and reservations until its result is known');
 });
 
 test('appointment supersession failure rolls back its savepoint and returns without blocking the appointment action', async () => {
@@ -300,6 +317,7 @@ test('appointment supersession failure rolls back its savepoint and returns with
   const ids = await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a');
   assert.deepEqual(ids, []);
   assert.equal(calls[0].sql, 'SAVEPOINT btime_supersede_appointment_messages');
+  assert.match(calls[1].sql, /pg_try_advisory_xact_lock/);
   assert.equal(calls.at(-2)?.sql, 'ROLLBACK TO SAVEPOINT btime_supersede_appointment_messages');
   assert.equal(calls.at(-1)?.sql, 'RELEASE SAVEPOINT btime_supersede_appointment_messages');
 });
