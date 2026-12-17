@@ -3671,7 +3671,8 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.ok(outboxOnlySearch.json().outbox_only_rows.some(
         (row: { communication_id: string; source: string }) =>
           row.communication_id === reservedOutboxCommunicationId && row.source === 'tenant_outbox',
-      ), 'admin search by business must expose Outbox rows that have no central queue row');
+      ), 'admin search by business must expose Outbox rows that have no central queue row: ' +
+        JSON.stringify(outboxOnlySearch.json()));
       const outboxOnlyDetail = await app.inject({
         method: 'GET',
         url: `/api/admin/communication-queue/${manualBusinessId}/${reservedOutboxCommunicationId}`,
