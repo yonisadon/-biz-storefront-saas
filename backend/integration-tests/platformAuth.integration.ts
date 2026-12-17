@@ -1676,6 +1676,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(sellerCancelledView.json().error, 'appointment_link_unavailable');
 
         // Seller cancellation must close only the CRM inquiry linked to that appointment.
+        const crmManageHeaders = { cookie: sessionCookie };
         const sellerCancelLead = await tenantDb.query(
           "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'approved') RETURNING id",
           [provisioned.id],
@@ -1693,7 +1694,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const sellerRouteCancel = await app.inject({
           method: 'PATCH',
           url: `/api/manage/${permanentToken}/appointments/${sellerRouteAppointment.rows[0].id}`,
-          headers: { ...manageHeaders, 'content-type': 'application/json' },
+          headers: { ...crmManageHeaders, 'content-type': 'application/json' },
           payload: { status: 'cancelled', notify_customer: false },
         });
         assert.equal(sellerRouteCancel.statusCode, 200, sellerRouteCancel.body);
@@ -1723,7 +1724,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const sellerDeleteAppointment = await app.inject({
           method: 'DELETE',
           url: `/api/manage/${permanentToken}/appointments/${deletedAppointment.rows[0].id}`,
-          headers: { ...manageHeaders, 'content-type': 'application/json' },
+          headers: { ...crmManageHeaders, 'content-type': 'application/json' },
           payload: { notify_customer: false },
         });
         assert.equal(sellerDeleteAppointment.statusCode, 204, sellerDeleteAppointment.body);
