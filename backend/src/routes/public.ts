@@ -19,6 +19,7 @@ import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, 
 import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
 import { isCustomerReviewsEnabled } from '../customerReviews';
+import { recordBusinessActivity } from '../businessActivity';
 import { supersedePendingAppointmentCommunicationsBestEffort, writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
@@ -791,6 +792,12 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               if (inserted.rows[0]) {
                 appointmentId = inserted.rows[0].id as string;
                 appointmentCreated = true;
+                await recordBusinessActivity(db, {
+                  eventType: 'appointment_booked', actor: 'customer', origin: 'website',
+                  timezone: biz.timezone, appointmentId,
+                  serviceName: found.map((item) => item.name).join(' + '),
+                  idempotencyKey: 'appointment:' + appointmentId + ':booked:website',
+                });
               } else {
                 const existingAppointment = (await db.query(
                   "SELECT id, status FROM appointments WHERE tenant_id = app.current_tenant_id() AND idempotency_key = $1",
@@ -969,9 +976,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
-          `SELECT c.id AS access_id, a.id, a.lead_id, a.status, a.end_at
+          `SELECT c.id AS access_id, a.id, a.lead_id, a.status, a.end_at, a.source, a.service_name, b.timezone,
+                  EXISTS (SELECT 1 FROM waitlist_entries w WHERE w.appointment_id = a.id) AS from_waitlist
              FROM customer_appointment_access c
              JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
+             JOIN businesses b ON b.id = a.tenant_id
             WHERE c.tenant_id = app.current_tenant_id()
               AND c.token_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > now()
             FOR UPDATE OF c, a`,
@@ -985,6 +994,12 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           "UPDATE appointments SET status = 'cancelled', cancelled_by = 'customer', status_changed_at = now() WHERE id = $1",
           [current.id],
         );
+        await recordBusinessActivity(db, {
+          eventType: 'appointment_cancelled_by_customer', actor: 'customer',
+          origin: current.source === 'website' ? 'website' : current.from_waitlist ? 'waitlist' : 'manual',
+          timezone: current.timezone, appointmentId: current.id, serviceName: current.service_name,
+          idempotencyKey: 'appointment:' + current.id + ':cancelled:customer:' + current.access_id,
+        });
         // Preserve the CRM record and seller notes, but clearly mark the linked inquiry
         // as customer-cancelled. The lead remains available for the seller to inspect/delete.
         if (current.lead_id) {
@@ -1011,7 +1026,9 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
           `SELECT c.id AS access_id, c.language, a.id, a.lead_id, a.service_id, a.service_items_snapshot, a.status, a.service_name,
-                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
+                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at, a.source,
+                  to_char(a.start_at AT TIME ZONE b.timezone, 'YYYY-MM-DD\"T\"HH24:MI') AS start_at_local,
+                  EXISTS (SELECT 1 FROM waitlist_entries w WHERE w.appointment_id = a.id) AS from_waitlist,
                   b.name AS business_name, b.timezone, b.config
              FROM customer_appointment_access c
              JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
@@ -1076,6 +1093,14 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             RETURNING xmin::text AS event_version`,
           [input.start_at, current.timezone, duration, current.id],
         );
+        if (input.start_at !== current.start_at_local) {
+          await recordBusinessActivity(db, {
+            eventType: 'appointment_rescheduled', actor: 'customer',
+            origin: current.source === 'website' ? 'website' : current.from_waitlist ? 'waitlist' : 'manual',
+            timezone: current.timezone, appointmentId: current.id, serviceName: current.service_name,
+            idempotencyKey: 'appointment:' + current.id + ':rescheduled:customer:' + String(rescheduled.rows[0]?.event_version),
+          });
+        }
         await db.query(
           "UPDATE customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE id = $1) WHERE id = $2",
           [current.id, current.access_id],
