@@ -537,6 +537,18 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     });
   });
 
+  // Lightweight calendar attention summary. It returns counts only and never loads CRM or waitlist records.
+  app.get('/calendar/attention', async (req) => withTenant(req.tenantId, async (db) => {
+    const [inquiries, waitlist] = await Promise.all([
+      db.query("SELECT count(*)::int AS total FROM leads WHERE status = 'pending_approval'"),
+      db.query("SELECT count(*)::int AS total FROM waitlist_entries WHERE status = 'waiting' AND appointment_id IS NULL"),
+    ]);
+    return {
+      inquiries: Number(inquiries.rows[0]?.total ?? 0),
+      waitlist: Number(waitlist.rows[0]?.total ?? 0),
+    };
+  }));
+
   // ---- Leads ----
   app.get('/leads', async (req) => {
     const q = LeadListQuery.parse(req.query);
