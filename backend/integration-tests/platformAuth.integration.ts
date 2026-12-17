@@ -3654,6 +3654,26 @@ test('platform account lifecycle and independent marketing consents', async () =
         await reservationTenant.end();
       }
 
+      const outboxOnlySearch = await app.inject({
+        method: 'GET',
+        url: `/api/admin/communication-queue?tenant_id=${manualBusinessId}`,
+        headers: adminHeaders,
+      });
+      assert.equal(outboxOnlySearch.statusCode, 200, outboxOnlySearch.body);
+      assert.ok(outboxOnlySearch.json().outbox_only_rows.some(
+        (row: { communication_id: string; source: string }) =>
+          row.communication_id === reservedOutboxCommunicationId && row.source === 'tenant_outbox',
+      ), 'admin search by business must expose Outbox rows that have no central queue row');
+      const outboxOnlyDetail = await app.inject({
+        method: 'GET',
+        url: `/api/admin/communication-queue/${manualBusinessId}/${reservedOutboxCommunicationId}`,
+        headers: adminHeaders,
+      });
+      assert.equal(outboxOnlyDetail.statusCode, 200, outboxOnlyDetail.body);
+      assert.equal(outboxOnlyDetail.json().central.status, 'central_queue_missing');
+      assert.equal(outboxOnlyDetail.json().outbox.idempotency_key,
+        'deletion-outbox-reservation-' + reservedOutboxCommunicationId);
+
       const originalFetch = globalThis.fetch;
       let revokedGoogleToken: string | null = null;
       let googleRevocationCount = 0;
