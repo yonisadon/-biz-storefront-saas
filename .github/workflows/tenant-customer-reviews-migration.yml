@@ -4,14 +4,14 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'backend/migrations/tenant-058-customer-reviews.sql'
+      - 'backend/migrations/tenant-059-customer-reviews.sql'
       - 'backend/tests/fixtures/tenant-customer-reviews-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-customer-reviews-assertions.sql'
       - '.github/workflows/tenant-customer-reviews-migration.yml'
   push:
     branches: ['**']
     paths:
-      - 'backend/migrations/tenant-058-customer-reviews.sql'
+      - 'backend/migrations/tenant-059-customer-reviews.sql'
       - 'backend/tests/fixtures/tenant-customer-reviews-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-customer-reviews-assertions.sql'
       - '.github/workflows/tenant-customer-reviews-migration.yml'
@@ -46,7 +46,7 @@ jobs:
       - name: Apply customer reviews migration
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d btime_reviews_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-058-customer-reviews.sql
+        run: psql -h localhost -U postgres -d btime_reviews_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-059-customer-reviews.sql
       - name: Verify constraints, soft hide and tenant isolation
         env:
           PGPASSWORD: postgres
