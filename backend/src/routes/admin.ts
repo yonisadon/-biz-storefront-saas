@@ -2590,6 +2590,27 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               ' יש להשלים בירור ולסגור את השריונות לפני המחיקה.',
           );
         }
+        const orphanedInventoryReservations = await registry.query(
+          `SELECT count(*)::int AS count,
+                  COALESCE(sum(reserved_units), 0)::bigint AS reserved_units
+             FROM (
+               SELECT communication_id, sum(reserved_delta)::bigint AS reserved_units
+                 FROM public.platform_communication_provider_inventory_events
+                WHERE tenant_id = $1
+                GROUP BY communication_id
+               HAVING sum(reserved_delta) > 0
+             ) open_reservations`,
+          [request.tenant_id],
+        );
+        if (Number(orphanedInventoryReservations.rows[0]?.count ?? 0) > 0) {
+          throw new HttpError(
+            409,
+            'business_communication_unsettled',
+            'מחיקת העסק נעצרה: יומן מלאי הספק עדיין מכיל ' +
+              Number(orphanedInventoryReservations.rows[0].reserved_units ?? 0) +
+              ' יחידות משוריינות, גם אם רשומת התור המרכזי חסרה. יש לברר ולסגור את השריון לפני המחיקה.',
+          );
+        }
       }
       if (databaseName) {
         const tenantDatabaseExists = await registry.query(
