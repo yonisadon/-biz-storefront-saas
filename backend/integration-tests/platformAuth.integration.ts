@@ -1675,6 +1675,66 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(sellerCancelledView.statusCode, 404, 'seller-cancelled links must also be unavailable');
         assert.equal(sellerCancelledView.json().error, 'appointment_link_unavailable');
 
+        // Seller cancellation must close only the CRM inquiry linked to that appointment.
+        const sellerCancelLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'approved') RETURNING id",
+          [provisioned.id],
+        );
+        const sellerRouteAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, lead_id, service_name, customer_phone, customer_phone_encrypted,
+              start_at, end_at, source, status)
+           VALUES ($1, $2, 'Seller cancellation CRM service', NULL, $3, $4, $5, 'website', 'reserved')
+           RETURNING id`,
+          [provisioned.id, sellerCancelLead.rows[0].id,
+            encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            sellerCancelStart, sellerCancelEnd],
+        );
+        const sellerRouteCancel = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${sellerRouteAppointment.rows[0].id}`,
+          headers: { ...manageHeaders, 'content-type': 'application/json' },
+          payload: { status: 'cancelled', notify_customer: false },
+        });
+        assert.equal(sellerRouteCancel.statusCode, 200, sellerRouteCancel.body);
+        const sellerCancelledLeadStatus = await tenantDb.query(
+          'SELECT status, retention_closed_at FROM public.leads WHERE id = $1',
+          [sellerCancelLead.rows[0].id],
+        );
+        assert.equal(sellerCancelledLeadStatus.rows[0].status, 'cancelled');
+        assert.ok(sellerCancelledLeadStatus.rows[0].retention_closed_at,
+          'seller cancellation must move the linked CRM inquiry into closed retention');
+
+        // Hard deletion of an appointment is also a cancellation for CRM purposes.
+        const deletedAppointmentLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'approved') RETURNING id",
+          [provisioned.id],
+        );
+        const deletedAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, lead_id, service_name, customer_phone, customer_phone_encrypted,
+              start_at, end_at, source, status)
+           VALUES ($1, $2, 'Deleted appointment CRM service', NULL, $3, $4, $5, 'website', 'reserved')
+           RETURNING id`,
+          [provisioned.id, deletedAppointmentLead.rows[0].id,
+            encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            sellerCancelStart, sellerCancelEnd],
+        );
+        const sellerDeleteAppointment = await app.inject({
+          method: 'DELETE',
+          url: `/api/manage/${permanentToken}/appointments/${deletedAppointment.rows[0].id}`,
+          headers: { ...manageHeaders, 'content-type': 'application/json' },
+          payload: { notify_customer: false },
+        });
+        assert.equal(sellerDeleteAppointment.statusCode, 204, sellerDeleteAppointment.body);
+        const deletedAppointmentLeadStatus = await tenantDb.query(
+          'SELECT status, retention_closed_at FROM public.leads WHERE id = $1',
+          [deletedAppointmentLead.rows[0].id],
+        );
+        assert.equal(deletedAppointmentLeadStatus.rows[0].status, 'cancelled');
+        assert.ok(deletedAppointmentLeadStatus.rows[0].retention_closed_at,
+          'hard-deleted appointments must close their linked CRM inquiry');
+
         const snapshotLead = await tenantDb.query(
           "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
           [provisioned.id],
