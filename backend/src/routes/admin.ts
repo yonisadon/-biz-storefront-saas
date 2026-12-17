@@ -1221,9 +1221,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 GROUP BY communication_id`,
               [input.tenant_id, outboxIds],
             ) : { rows: [] as Array<Record<string, unknown>> };
-            const ledgerMap = new Map(ledgerByCommunication.rows.map((row: Record<string, unknown>) =>
-              [String(row.communication_id), row],
-            ));
+            const ledgerMap = new Map<string, Record<string, unknown>>(
+              ledgerByCommunication.rows.map((row: Record<string, unknown>) =>
+                [String(row.communication_id), row] as const,
+              ),
+            );
             outboxOnlyRows = outboxResult.rows.map((row: Record<string, unknown>) => {
               const ledger = ledgerMap.get(String(row.communication_id)) as Record<string, unknown> | undefined;
               const reservedUnits = Number(ledger?.reserved_units ?? 0);
