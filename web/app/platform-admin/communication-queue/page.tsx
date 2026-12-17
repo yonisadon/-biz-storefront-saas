@@ -5,7 +5,7 @@ import Link from 'next/link';
 
 type QueueRow = {
   id: string;
-  source: 'central' | 'tenant_outbox';
+  source: 'central' | 'tenant_outbox' | 'orphan_inventory';
   tenant_id: string;
   business_exists: boolean;
   business_name: string;
@@ -41,7 +41,7 @@ type QueueRow = {
   updated_at: string;
   completed_at: string | null;
 };
-type SearchResult = { rows: QueueRow[]; outbox_only_rows: QueueRow[]; outbox_only_total: number; page: number; page_size: number; total: number; total_pages: number };
+type SearchResult = { rows: QueueRow[]; outbox_only_rows: QueueRow[]; outbox_only_total: number; orphan_inventory_rows: QueueRow[]; orphan_inventory_total: number; page: number; page_size: number; total: number; total_pages: number };
 type QueueDetail = {
   central: Record<string, unknown>;
   outbox: (Record<string, unknown> & { recipient_phone: string | null; message_text: string | null; pii_error: string | null }) | null;
@@ -51,7 +51,7 @@ type QueueDetail = {
 const queueStatusLabels: Record<string, string> = {
   pending: 'ממתינה', processing: 'בעיבוד', completed: 'הושלמה הכנה',
   waiting_for_capacity: 'ממתינה למלאי', blocked: 'נחסמה', central_queue_missing: 'אין רשומה תואמת בתור המרכזי',
-  failed: 'נכשלה', cancelled: 'בוטלה',
+  manual_review: 'נדרשת בדיקה ידנית', failed: 'נכשלה', cancelled: 'בוטלה',
 };
 const outboxStatusLabels: Record<string, string> = {
   pending_dispatch: 'ממתינה להעברה לתור', queued: 'בתור המרכזי', processing: 'בעיבוד',
@@ -62,6 +62,7 @@ const eventTypeLabels: Record<string, string> = {
   appointment_confirmation: 'אישור תור', appointment_reminder: 'תזכורת לתור',
   appointment_updated: 'עדכון תור', appointment_updated_by_business: 'עדכון תור מצד העסק',
   appointment_cancelled: 'ביטול תור', waitlist_rejected: 'דחיית בקשת המתנה',
+  orphan_inventory_reservation: 'שריון מלאי ללא רשומת תור',
 };
 const inventorySettlementLabels: Record<string, string> = {
   not_reserved: 'לא שוריין', reserved: 'משוריין', settlement_pending: 'הסדרת שריון ממתינה',
@@ -350,6 +351,36 @@ export default function CommunicationQueuePage() {
                           <td className="p-3">{statusLabel(row.status, outboxStatusLabels)}</td>
                           <td className="p-3">{statusLabel(row.provider_status, providerStatusLabels)}</td>
                           <td className="p-3">{row.last_error_code ?? '—'}</td>
+                          <td className="p-3">{dateLabel(row.updated_at)}</td>
+                          <td className="p-3"><button type="button" onClick={() => void openDetail(row)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">פתיחה</button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+            {result.orphan_inventory_rows?.length > 0 && (
+              <section className="mt-4 overflow-hidden rounded-xl border border-red-200 bg-red-50/40">
+                <div className="border-b border-red-200 p-3">
+                  <h3 className="font-semibold">שריונות ספק ללא רשומת תור מרכזי</h3>
+                  <p className="mt-1 text-xs text-slate-600">
+                    נמצאו {result.orphan_inventory_total} שריונות פתוחים; מוצגים עד 100. ייתכן שמדובר בעסק שנמחק או ברשומת תור שאבדה. המערכת אינה משחררת אותם אוטומטית ללא הוכחה שלא בוצע חיוב.
+                  </p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[900px] text-right text-sm">
+                    <thead className="bg-white text-xs text-slate-500">
+                      <tr><th className="p-3">עסק</th><th className="p-3">מזהה הודעה</th><th className="p-3">ערוץ</th><th className="p-3">מצב</th><th className="p-3">יחידות שמורות</th><th className="p-3">עודכן</th><th className="p-3">פרטים</th></tr>
+                    </thead>
+                    <tbody>
+                      {result.orphan_inventory_rows.map((row) => (
+                        <tr key={row.id} className="border-t border-red-100">
+                          <td className="p-3"><strong>{row.business_name}</strong><span className="block text-slate-500">{row.business_slug || row.tenant_id}</span></td>
+                          <td className="p-3">{row.communication_id}</td>
+                          <td className="p-3">{row.channel.toUpperCase()}</td>
+                          <td className="p-3">{statusLabel(row.status, queueStatusLabels)}</td>
+                          <td className="p-3 tabular-nums">{Number(row.provider_inventory_reserved_units ?? 0).toLocaleString('he-IL')}</td>
                           <td className="p-3">{dateLabel(row.updated_at)}</td>
                           <td className="p-3"><button type="button" onClick={() => void openDetail(row)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">פתיחה</button></td>
                         </tr>
