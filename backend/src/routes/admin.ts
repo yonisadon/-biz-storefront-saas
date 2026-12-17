@@ -1379,7 +1379,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             });
             await tenant.connect();
             const outboxOnly = await tenant.query(
-              `SELECT id, idempotency_key, appointment_id, channel, event_type, language, status,
+              `SELECT id, idempotency_key, appointment_id, appointment_start_at_snapshot,
+                  appointment_updated_at_snapshot, channel, event_type, language, status,
                       recipient_phone_encrypted, message_text, quota_units,
                       provider_quota_units_reserved, provider_units_reserved,
                       provider_quota_units_consumed, provider_billed_units, provider_billing_confirmed,
@@ -1477,7 +1478,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       });
       await tenant.connect();
       const outbox = await tenant.query(
-        `SELECT id, idempotency_key, appointment_id, channel, event_type, language, status,
+        `SELECT id, idempotency_key, appointment_id, appointment_start_at_snapshot,
+                  appointment_updated_at_snapshot, channel, event_type, language, status,
                 recipient_phone_encrypted, message_text, quota_units,
                 provider_quota_units_reserved, provider_units_reserved,
                 provider_quota_units_consumed, provider_billed_units, provider_billing_confirmed,
