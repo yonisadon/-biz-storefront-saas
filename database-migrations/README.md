@@ -9,6 +9,14 @@ For per-tenant schema changes:
 - Update `backend/migrations/tenant-schema.sql` for newly created tenant databases as well.
 - Do not run legacy SQL against Railway or tenant databases without reviewing the target database and obtaining explicit approval.
 
+## Business activity analytics
+
+- Tenant migration `tenant-060-business-activity-analytics.sql` creates a tenant-scoped append-only activity ledger and durable monthly aggregates. It is intentionally independent of CRM, appointment, waitlist, and communication cleanup.
+- The shared writer inserts an event and updates the matching business-local monthly aggregate atomically. A tenant-scoped idempotency key prevents duplicate counts on retries.
+- New tenant provisioning receives the same tables and RLS policies from `backend/migrations/tenant-schema.sql`.
+- The event tables contain no customer names, phone numbers, email addresses, or message content. Monthly summaries are retained independently of operational-record cleanup.
+- Applying tenant migration 060 still requires the normal controlled tenant-migration workflow and separate approval; adding the file to a branch does not apply it.
+
 ## Tenant CRM, contact-flow and booking migrations
 
 - `tenant-011-waitlist-lifecycle.sql` introduced a temporary legacy lead-retention deadline. It is historical migration code only: `tenant-012-configurable-retention.sql` removes its trigger/function and moves retention to the central platform policy matrix. It is not an active retention rule; do not reintroduce that trigger.
