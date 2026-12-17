@@ -2874,9 +2874,11 @@ async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunicatio
                WHEN o.event_type = 'waitlist_rejected' THEN true
                WHEN o.event_type = 'appointment_cancelled' THEN
                  CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
-                      ELSE a.status = 'cancelled' AND a.start_at > now() END
+                      ELSE a.status = 'cancelled' AND a.start_at > now()
+                        AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
                ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
                  AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
+                 AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
              END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a
@@ -2930,9 +2932,11 @@ async function dispatchOneVibrateSmsUnlocked(job: ProviderReadyCommunication): P
                WHEN o.event_type = 'waitlist_rejected' THEN true
                WHEN o.event_type = 'appointment_cancelled' THEN
                  CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
-                      ELSE a.status = 'cancelled' AND a.start_at > now() END
+                      ELSE a.status = 'cancelled' AND a.start_at > now()
+                        AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
                ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
                  AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
+                 AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
              END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
@@ -3391,9 +3395,11 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
               WHEN o.event_type = 'waitlist_rejected' THEN true
               WHEN o.event_type = 'appointment_cancelled' THEN
                 CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
-                     ELSE a.status = 'cancelled' AND a.start_at > now() END
+                     ELSE a.status = 'cancelled' AND a.start_at > now()
+                       AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
               ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
                 AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
+                AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
             END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
