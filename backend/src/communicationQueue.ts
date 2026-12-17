@@ -2820,6 +2820,30 @@ async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunicatio
 
 async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'accepted' | 'rejected' | 'unknown' | 'skipped'> {
   const { withTenant } = await import('./db');
+  const appointmentId = await withTenant(job.tenant_id, async (db) => {
+    const result = await db.query(
+      'SELECT appointment_id FROM public.communication_outbox WHERE id = $1',
+      [job.communication_id],
+    );
+    return (result.rows[0]?.appointment_id as string | null | undefined) ?? null;
+  });
+  if (!appointmentId) return dispatchOneVibrateSmsUnlocked(job);
+
+  // Keep the appointment lock through the final Outbox re-check, provider
+  // request, and response persistence. Seller/customer changes use try-lock on
+  // the same key, so they never block booking operations or release an
+  // in-flight provider reservation.
+  return withTenant(job.tenant_id, async (db) => {
+    await db.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1::text, 724112))',
+      [appointmentId],
+    );
+    return dispatchOneVibrateSmsUnlocked(job);
+  });
+}
+
+async function dispatchOneVibrateSmsUnlocked(job: ProviderReadyCommunication): Promise<'accepted' | 'rejected' | 'unknown' | 'skipped'> {
+  const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
     `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text, o.provider_status, o.appointment_id, o.event_type,
             o.provider_name, o.provider_message_id, o.provider_run_id, o.provider_response_code,
