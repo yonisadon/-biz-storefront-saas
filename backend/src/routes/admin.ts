@@ -1202,7 +1202,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       });
       await tenant.connect();
       const outbox = await tenant.query(
-        `SELECT id, appointment_id, channel, event_type, language, status,
+        `SELECT id, idempotency_key, appointment_id, channel, event_type, language, status,
                 recipient_phone_encrypted, message_text, quota_units,
                 provider_quota_units_reserved, provider_units_reserved,
                 provider_quota_units_consumed, provider_billed_units, provider_billing_confirmed,
@@ -1213,7 +1213,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           WHERE id = $1`,
         [communicationId],
       );
-      if (!outbox.rowCount) throw new HttpError(404, 'communication_outbox_item_not_found');
+      if (!outbox.rowCount) {
+        return { central: central.rows[0], outbox: null, inventory_events: inventoryEvents.rows };
+      }
       const item = outbox.rows[0] as Record<string, unknown>;
       let recipientPhone: string | null = null;
       let messageText: string | null = null;
