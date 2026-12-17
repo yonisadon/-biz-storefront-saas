@@ -13,13 +13,14 @@ import LeadsPanel from './LeadsPanel';
 import LegalPanel from './LegalPanel';
 import ProductsPanel from './ProductsPanel';
 import WaitlistPanel from './WaitlistPanel';
+import ReviewsPanel from './ReviewsPanel';
 import GoogleCalendarPanel from './GoogleCalendarPanel';
 import PushSettingsPanel from './PushSettingsPanel';
 import CommunicationSettingsPanel from './CommunicationSettingsPanel';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 import type { PlatformMessageKey } from '@/lib/platformI18n';
 
-type Tab = 'leads' | 'calendar' | 'waitlist' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push';
+type Tab = 'leads' | 'calendar' | 'waitlist' | 'reviews' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push';
 
 // Keep the Google Calendar connection UI hidden until the feature is explicitly enabled.
 // This only controls the seller-facing panel; calendar booking and backend sync code remain untouched.
@@ -35,7 +36,7 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, tim
 }
 
 const TABS: [Tab, PlatformMessageKey][] = [
-['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
+['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['reviews', 'tabReviews'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
 ];
 
 export default function Dashboard({ token, publicBaseUrl }: {
@@ -461,6 +462,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           {tab === 'leads' && <LeadsPanel token={token} />}
           {tab === 'calendar' && biz && <>{GOOGLE_CALENDAR_UI_ENABLED && <GoogleCalendarPanel token={token} />}<CalendarPanel token={token} biz={biz} /></>}
           {tab === 'waitlist' && <WaitlistPanel token={token} />}
+          {tab === 'reviews' && <ReviewsPanel token={token} />}
           {tab === 'products' && <ProductsPanel token={token} />}
           {tab === 'gallery' && <GalleryPanel token={token} />}
           {tab === 'hours' && biz && <HoursPanel token={token} biz={biz} onSaved={setBiz} />}
