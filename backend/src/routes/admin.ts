@@ -1123,7 +1123,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const pageSize = 50;
       const offset = (input.page - 1) * pageSize;
       const rows = await registry.query(
-        `SELECT q.id, q.tenant_id, (b.id IS NOT NULL) AS business_exists, COALESCE(b.name, 'עסק שנמחק') AS business_name, COALESCE(b.slug, '') AS business_slug,
+        `SELECT q.id, 'central'::text AS source, q.tenant_id, (b.id IS NOT NULL) AS business_exists, COALESCE(b.name, 'עסק שנמחק') AS business_name, COALESCE(b.slug, '') AS business_slug,
                 q.communication_id, q.channel, q.event_type, q.status, q.attempt_count,
                 q.capacity_attempt_count, q.available_at, q.locked_until, q.locked_by,
                 q.last_error_code, q.provider_name, q.provider_message_id, q.provider_run_id,
@@ -1143,8 +1143,81 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           LIMIT $10 OFFSET $11`,
         [...values, pageSize, offset],
       );
+      let outboxOnlyRows: Array<Record<string, unknown>> = [];
+      let outboxOnlyTotal = 0;
+      if (input.tenant_id && !input.manual_review_only &&
+          (!input.settlement_state || input.settlement_state === 'not_reserved') &&
+          env.DATABASE_ADMIN_URL) {
+        const business = await registry.query(
+          'SELECT name, slug FROM public.businesses WHERE id = $1',
+          [input.tenant_id],
+        );
+        if (business.rowCount) {
+          const databaseName = await getTenantDatabase(registry, input.tenant_id);
+          const tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), {
+            ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+          });
+          try {
+            await tenant.query("SELECT set_config('app.current_tenant', $1, false)", [input.tenant_id]);
+            const centralIds = await registry.query(
+              `SELECT communication_id
+                 FROM public.platform_communication_dispatch_queue
+                WHERE tenant_id = $1
+                  AND created_at >= COALESCE($2::timestamptz, now() - interval '90 days')
+                  AND created_at <= COALESCE($3::timestamptz, now())
+                LIMIT 20000`,
+              [input.tenant_id, input.from ?? null, input.to ?? null],
+            );
+            const centralCommunicationIds = centralIds.rows.map((row: { communication_id: string }) => row.communication_id);
+            const outboxResult = await tenant.query(
+              `SELECT count(*) OVER()::int AS total,
+                      'outbox:' || o.id::text AS id, 'tenant_outbox'::text AS source,
+                      $1::uuid AS tenant_id, true AS business_exists, $2::text AS business_name,
+                      $3::text AS business_slug, o.id AS communication_id, o.channel, o.event_type,
+                      o.status, COALESCE(NULLIF(to_jsonb(o)->>'retry_attempt_count', '')::int, 0) AS attempt_count,
+                      COALESCE(NULLIF(to_jsonb(o)->>'capacity_attempt_count', '')::int, 0) AS capacity_attempt_count,
+                      COALESCE(NULLIF(to_jsonb(o)->>'next_attempt_at', '')::timestamptz, o.updated_at) AS available_at,
+                      NULLIF(to_jsonb(o)->>'locked_until', '')::timestamptz AS locked_until,
+                      NULLIF(to_jsonb(o)->>'locked_by', '') AS locked_by,
+                      o.last_error_code, o.provider_name, o.provider_message_id, o.provider_run_id,
+                      o.provider_status, o.provider_response_code, o.provider_response_at,
+                      o.provider_status_source, NULL::uuid AS provider_account_id,
+                      NULL::text AS provider_account_label, 0::int AS provider_inventory_reserved_units,
+                      NULL::text AS provider_inventory_reservation_key, 'not_reserved'::text AS provider_inventory_settlement_state,
+                      NULL::timestamptz AS provider_inventory_settlement_last_attempt_at,
+                      NULL::text AS provider_inventory_settlement_last_error_code,
+                      COALESCE(NULLIF(to_jsonb(o)->>'provider_reconcile_attempt_count', '')::int, 0) AS provider_reconcile_attempt_count,
+                      NULLIF(to_jsonb(o)->>'provider_reconcile_after_at', '')::timestamptz AS provider_reconcile_after_at,
+                      NULLIF(to_jsonb(o)->>'provider_reconcile_last_error_code', '') AS provider_reconcile_last_error_code,
+                      NULLIF(to_jsonb(o)->>'provider_reconcile_manual_review_at', '')::timestamptz AS provider_reconcile_manual_review_at,
+                      o.created_at, o.updated_at, o.completed_at
+                 FROM public.communication_outbox o
+                WHERE NOT (o.id = ANY($4::uuid[]))
+                  AND ($5::text = '' OR o.id::text ILIKE '%' || $5 || '%'
+                    OR COALESCE(o.last_error_code, '') ILIKE '%' || $5 || '%'
+                    OR COALESCE(o.provider_response_code, '') ILIKE '%' || $5 || '%')
+                  AND ($6::text IS NULL OR o.channel = $6)
+                  AND ($7::text = '' OR COALESCE(o.provider_status, '') = $7)
+                  AND ($8::text = '' OR o.status = $8)
+                  AND ($9::timestamptz IS NULL OR o.created_at >= $9)
+                  AND ($10::timestamptz IS NULL OR o.created_at <= $10)
+                ORDER BY o.created_at DESC, o.id DESC
+                LIMIT 100`,
+              [input.tenant_id, business.rows[0].name, business.rows[0].slug, centralCommunicationIds,
+                input.search, input.channel ?? null, input.provider_status, input.status,
+                input.from ?? null, input.to ?? null],
+            );
+            outboxOnlyRows = outboxResult.rows;
+            outboxOnlyTotal = Number(outboxResult.rows[0]?.total ?? 0);
+          } finally {
+            await tenant.end().catch(() => {});
+          }
+        }
+      }
       return {
         rows: rows.rows,
+        outbox_only_rows: outboxOnlyRows,
+        outbox_only_total: outboxOnlyTotal,
         page: input.page,
         page_size: pageSize,
         total: Number(count.rows[0]?.total ?? 0),
