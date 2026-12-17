@@ -1159,7 +1159,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const { tenantId, communicationId } = z.object({
       tenantId: z.string().uuid(), communicationId: z.string().uuid(),
     }).parse(req.params);
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) {
+    if (!env.SUPERADMIN_DATABASE_URL) {
       throw new HttpError(503, 'communication_queue_detail_unavailable');
     }
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
@@ -1168,7 +1168,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     let tenant: pg.Client | undefined;
     try {
       const central = await registry.query(
-        `SELECT q.*, COALESCE(b.name, 'עסק שנמחק') AS business_name, COALESCE(b.slug, '') AS business_slug,
+`SELECT q.*, (b.id IS NOT NULL) AS business_exists,
+                COALESCE(b.name, 'עסק שנמחק') AS business_name, COALESCE(b.slug, '') AS business_slug,
                 a.provider_code, a.account_label AS provider_account_label,
                 a.available_units AS account_available_units, a.reserved_units AS account_reserved_units,
                 a.provider_reported_balance_units, a.provider_balance_checked_at,
@@ -1181,6 +1182,18 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         [tenantId, communicationId],
       );
       if (!central.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
+      const inventoryEvents = await registry.query(
+        `SELECT id, event_type, units, available_delta, reserved_delta, consumed_delta,
+                purchased_delta, reason, external_reference, created_at
+           FROM public.platform_communication_provider_inventory_events
+          WHERE tenant_id = $1 AND communication_id = $2
+          ORDER BY created_at, id`,
+        [tenantId, communicationId],
+      );
+      if (central.rows[0].business_exists !== true) {
+        return { central: central.rows[0], outbox: null, inventory_events: inventoryEvents.rows };
+      }
+      if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'communication_queue_detail_unavailable');
       const databaseName = await getTenantDatabase(registry, tenantId);
       tenant = new pg.Client({
         connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
@@ -1212,14 +1225,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       } catch {
         piiError = 'customer_pii_decryption_unavailable';
       }
-      const inventoryEvents = await registry.query(
-        `SELECT id, event_type, units, available_delta, reserved_delta, consumed_delta,
-                purchased_delta, reason, external_reference, created_at
-           FROM public.platform_communication_provider_inventory_events
-          WHERE tenant_id = $1 AND communication_id = $2
-          ORDER BY created_at, id`,
-        [tenantId, communicationId],
-      );
       const { recipient_phone_encrypted: _phone, message_text: _text, ...safeOutbox } = item;
       return {
         central: central.rows[0],
