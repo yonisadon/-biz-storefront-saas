@@ -100,6 +100,18 @@ async function buildPublicPayload(db: pg.PoolClient) {
     alt: r.alt_text, caption: r.caption, width: r.width, height: r.height,
   }));
 
+  const reviewSummary = (await db.query(
+    `SELECT count(*)::int AS count, COALESCE(round(avg(rating)::numeric, 1), 0) AS average_rating
+       FROM customer_reviews WHERE is_hidden = false`,
+  )).rows[0];
+  const publicReviews = (await db.query(
+    `SELECT id, rating, display_name, body, created_at
+       FROM customer_reviews
+      WHERE is_hidden = false
+      ORDER BY created_at DESC, id DESC
+      LIMIT 10`,
+  )).rows;
+
   // Open Graph data (the frontend/SSR layer renders the <meta> tags from this)
   let ogKey: string | null = null;
   if (cfg.seo?.og_image_asset_id) {
@@ -141,6 +153,11 @@ async function buildPublicPayload(db: pg.PoolClient) {
     },
     catalog: { quote_label: cfg.catalog?.quote_label ?? defaultQuoteLabel(language), products, services },
     gallery,                                      // [] => component hidden
+    reviews: {
+      count: Number(reviewSummary?.count ?? 0),
+      average_rating: Number(reviewSummary?.average_rating ?? 0),
+      items: publicReviews,
+    },
     sections: { about: !!biz.about_text, gallery: gallery.length > 0 },
     og: {
       title: cfg.seo?.title ?? biz.name,
@@ -320,6 +337,47 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
     });
 
     // Business config + first catalog page + gallery in one round trip.
+    app.post('/reviews', {
+      config: { rateLimit: { max: 3, timeWindow: '1 hour' } },
+    }, async (req, reply) => {
+      const input = z.object({
+        rating: z.number().int().min(1).max(5),
+        display_name: z.string().trim().max(80).optional().transform((value) => value || null),
+        body: z.string().trim().max(500).optional().default(''),
+      }).strict().parse(req.body);
+      const review = await withTenant(req.tenantId, async (db) => (await db.query(
+        `INSERT INTO customer_reviews (tenant_id, rating, display_name, body)
+         VALUES (app.current_tenant_id(), $1, $2, $3)
+         RETURNING id, rating, display_name, body, created_at`,
+        [input.rating, input.display_name, input.body],
+      )).rows[0]);
+      return reply.code(201).send({ review });
+    });
+
+    app.post('/reviews/:id/report', {
+      config: { rateLimit: { max: 5, timeWindow: '1 hour' } },
+    }, async (req, reply) => {
+      const id = (req.params as { id: string }).id;
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        throw new HttpError(404, 'not_found');
+      }
+      const input = z.object({
+        reason: z.enum(['spam', 'abuse', 'inappropriate', 'other']).default('inappropriate'),
+        details: z.string().trim().max(300).optional(),
+      }).strict().parse(req.body ?? {});
+      await withTenant(req.tenantId, async (db) => {
+        const result = await db.query(
+          `INSERT INTO customer_review_reports (tenant_id, review_id, reason, details)
+           SELECT app.current_tenant_id(), id, $2, $3
+             FROM customer_reviews
+            WHERE id = $1 AND is_hidden = false`,
+          [id, input.reason, input.details || null],
+        );
+        if (!result.rowCount) throw new HttpError(404, 'not_found');
+      });
+      return reply.code(201).send({ ok: true });
+    });
+
     app.get('/', async (req) => withTenant(req.tenantId, buildPublicPayload));
     app.get('/catalog', async (req) => {
       const q = PublicCatalogQuery.parse(req.query);
