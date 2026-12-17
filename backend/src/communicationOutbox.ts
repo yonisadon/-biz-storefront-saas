@@ -850,6 +850,18 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
   const savepoint = 'btime_supersede_appointment_messages';
   try {
     await db.query('SAVEPOINT ' + savepoint);
+    // Provider dispatch holds the matching transaction-scoped appointment lock
+    // from its final Outbox check through the supplier response. If a send is
+    // already in flight, do not cancel/release its reservations underneath it;
+    // the appointment action itself remains non-blocking.
+    const dispatchLock = await db.query(
+      'SELECT pg_try_advisory_xact_lock(hashtextextended($1::text, 724112)) AS locked',
+      [appointmentId],
+    );
+    if (dispatchLock.rows[0]?.locked !== true) {
+      await db.query('RELEASE SAVEPOINT ' + savepoint);
+      return [];
+    }
     const cancelled = await db.query(
       `WITH pending AS (
          SELECT id, channel, COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS period_start, provider_quota_units_reserved, provider_units_reserved
