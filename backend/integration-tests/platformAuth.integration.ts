@@ -3739,9 +3739,59 @@ test('platform account lifecycle and independent marketing consents', async () =
           'DELETE FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = $2',
           [manualBusinessId, unresolvedCommunicationId],
         );
+        const reservationCleanupTenant = new pgModule.default.Client({
+          connectionString: databaseUrl.replace(/\/[^/]*$/, \`/\${manualDatabase}\`),
+        });
+        await reservationCleanupTenant.connect();
+        try {
+          await reservationCleanupTenant.query("SELECT set_config('app.current_tenant', $1, false)", [manualBusinessId]);
+          await reservationCleanupTenant.query(
+            \`UPDATE public.communication_outbox
+                SET status = 'cancelled', provider_quota_units_reserved = 0, provider_units_reserved = 0,
+                    last_error_code = 'superseded_by_newer_appointment_event', updated_at = now()
+              WHERE idempotency_key = $1\`,
+            ['deletion-outbox-reservation-' + reservedOutboxCommunicationId],
+          );
+        } finally {
+          await reservationCleanupTenant.end();
+        }
+        const blockedByOrphanLedger = await app.inject({
+          method: 'POST',
+          url: \`/api/admin/deletion-requests/\${deletionRequestId}/execute\`,
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { backupVerified: true, backupReference: 'railway-backup-orphan-ledger' },
+        });
+        assert.equal(blockedByOrphanLedger.statusCode, 409,
+          'business deletion must wait for an orphaned inventory ledger reservation even without a queue row');
+        assert.equal(blockedByOrphanLedger.json().error, 'business_communication_unsettled');
+
+        await pool.query(
+          \`INSERT INTO public.platform_communication_provider_inventory_events
+             (account_id, tenant_id, communication_id, event_type, idempotency_key,
+              units, available_delta, reserved_delta, reason)
+           VALUES ($1, $2, $3, 'release', $4, 1, 1, -1, 'integration_orphan_reservation_released')\`,
+          [inventoryAccountId, manualBusinessId, orphanInventoryCommunicationId,
+            'orphan-reservation-release-' + orphanInventoryCommunicationId],
+        );
+        const reservationRestoreTenant = new pgModule.default.Client({
+          connectionString: databaseUrl.replace(/\/[^/]*$/, \`/\${manualDatabase}\`),
+        });
+        await reservationRestoreTenant.connect();
+        try {
+          await reservationRestoreTenant.query("SELECT set_config('app.current_tenant', $1, false)", [manualBusinessId]);
+          await reservationRestoreTenant.query(
+            \`UPDATE public.communication_outbox
+                SET status = 'ready_for_provider', provider_quota_units_reserved = 1,
+                    provider_units_reserved = 0, last_error_code = NULL, updated_at = now()
+              WHERE idempotency_key = $1\`,
+            ['deletion-outbox-reservation-' + reservedOutboxCommunicationId],
+          );
+        } finally {
+          await reservationRestoreTenant.end();
+        }
         const blockedByTenantReservation = await app.inject({
           method: 'POST',
-          url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+          url: \`/api/admin/deletion-requests/\${deletionRequestId}/execute\`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
           payload: { backupVerified: true, backupReference: 'railway-backup-outbox-reservation' },
         });
@@ -3753,23 +3803,22 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(databaseWhileTenantReserved.rowCount, 1,
           'tenant Outbox reservations must prevent dropping the business database');
-        const reservationCleanupTenant = new pgModule.default.Client({
-          connectionString: databaseUrl.replace(/\/[^/]*$/, `/${manualDatabase}`),
+        const reservationFinalTenant = new pgModule.default.Client({
+          connectionString: databaseUrl.replace(/\/[^/]*$/, \`/\${manualDatabase}\`),
         });
-        await reservationCleanupTenant.connect();
+        await reservationFinalTenant.connect();
         try {
-          await reservationCleanupTenant.query("SELECT set_config('app.current_tenant', $1, false)", [manualBusinessId]);
-          await reservationCleanupTenant.query(
-            `UPDATE public.communication_outbox
+          await reservationFinalTenant.query("SELECT set_config('app.current_tenant', $1, false)", [manualBusinessId]);
+          await reservationFinalTenant.query(
+            \`UPDATE public.communication_outbox
                 SET status = 'cancelled', provider_quota_units_reserved = 0, provider_units_reserved = 0,
                     last_error_code = 'superseded_by_newer_appointment_event', updated_at = now()
-              WHERE idempotency_key = $1`,
+              WHERE idempotency_key = $1\`,
             ['deletion-outbox-reservation-' + reservedOutboxCommunicationId],
           );
         } finally {
-          await reservationCleanupTenant.end();
+          await reservationFinalTenant.end();
         }
-
         executedDeletion = await app.inject({
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
