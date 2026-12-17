@@ -2427,6 +2427,51 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         }
       }
       if (databaseName) {
+        const tenantDatabaseExists = await registry.query(
+          'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
+          [databaseName],
+        );
+        if (tenantDatabaseExists.rows[0]?.exists === true) {
+          const communicationTenant = await connectClientWithRetry(
+            databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options,
+          );
+          try {
+            const outboxTable = await communicationTenant.query(
+              "SELECT to_regclass('public.communication_outbox') IS NOT NULL AS exists",
+            );
+            if (outboxTable.rows[0]?.exists === true) {
+              const tenantReservations = await communicationTenant.query(
+                `SELECT count(*)::int AS count,
+                        COALESCE(sum(provider_quota_units_reserved), 0)::bigint AS btime_reserved_units,
+                        COALESCE(sum(provider_units_reserved), 0)::bigint AS tenant_provider_reserved_units
+                   FROM public.communication_outbox
+                  WHERE provider_quota_units_reserved > 0
+                     OR provider_units_reserved > 0
+                     OR provider_status IN ('submitted', 'accepted', 'sent', 'unknown')
+                     OR status IN ('processing', 'ready_for_provider')`,
+              );
+              const tenantReservationCount = Number(tenantReservations.rows[0]?.count ?? 0);
+              if (tenantReservationCount > 0) {
+                const btimeReservedUnits = Number(tenantReservations.rows[0]?.btime_reserved_units ?? 0);
+                const tenantProviderReservedUnits = Number(tenantReservations.rows[0]?.tenant_provider_reserved_units ?? 0);
+                throw new HttpError(
+                  409,
+                  'business_communication_unsettled',
+                  'מחיקת העסק נעצרה: ב-Outbox העסקי נותרו ' + tenantReservationCount +
+                    ' הודעות עם שריון מכסה או תוצאת ספק לא מוכרעת' +
+                    (btimeReservedUnits + tenantProviderReservedUnits > 0
+                      ? ' (' + btimeReservedUnits + ' יחידות מכסת BTime ו-' +
+                        tenantProviderReservedUnits + ' יחידות ספק משוריינות).' : '.') +
+                    ' יש להשלים בירור ולסגור את השריונות לפני המחיקה.',
+                );
+              }
+            }
+          } finally {
+            await communicationTenant.end().catch(() => {});
+          }
+        }
+      }
+      if (databaseName) {
         // A failed provisioning rollback may have left a Registry mapping after
         // successfully dropping the tenant DB. Treat that as an empty tenant,
         // not as an unconnectable database that blocks recovery forever.
