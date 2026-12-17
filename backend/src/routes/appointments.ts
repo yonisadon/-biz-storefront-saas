@@ -12,7 +12,7 @@ import { createCustomerAppointmentAccessToken } from '../customerAppointmentAcce
 import { buildAppointmentSms } from '../smsTemplates';
 import { supersedePendingAppointmentCommunicationsBestEffort, writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
 import { cancelCommunicationDispatchJobsBestEffort, dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
-import { recordBusinessActivity } from '../businessActivity';
+import { recordBusinessActivity, type BusinessActivityOrigin } from '../businessActivity';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -338,7 +338,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const supersededCommunicationIds = shouldNotifyCustomer
           ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
           : [];
-        let activityOrigin = current.source === 'website' ? 'website' : 'manual';
+        let activityOrigin: BusinessActivityOrigin = current.source === 'website' ? 'website' : 'manual';
         if (shouldNotifyCustomer) {
           const waitlistOrigin = await db.query(
             "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) AS waitlist_found, " +
