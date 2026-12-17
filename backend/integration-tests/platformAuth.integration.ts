@@ -690,6 +690,65 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(providerReadyMessage.rows[0].provider_quota_units_consumed), 0);
         assert.equal(Number(providerReadyMessage.rows[0].provider_billed_units), 0);
 
+        // Any appointment edit, even a service-name-only change, invalidates older unsent messages.
+        const serviceEditStart = new Date(Date.now() + 61 * 24 * 60 * 60 * 1000);
+        const serviceEditAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status)
+           VALUES ($1, 'Original service snapshot test', NULL, NULL, $2, $3, 'manual', 'reserved')
+           RETURNING id`,
+          [provisionedTenantId, serviceEditStart, new Date(serviceEditStart.getTime() + 30 * 60 * 1000)],
+        );
+        const serviceEditEventKey = 'integration-service-edit-snapshot-' + randomUUID();
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          const savedServiceEditMessage = await writeAuthorizedCommunicationBestEffort(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            {
+              channel: 'sms',
+              appointmentId: serviceEditAppointment.rows[0].id,
+              eventType: 'appointment_confirmation',
+              idempotencyKey: serviceEditEventKey,
+              language: 'he',
+              recipientPhone: '+972501234567',
+              messageText: 'הודעה ישנה לפני שינוי שירות',
+              smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+            },
+          );
+          assert.equal(savedServiceEditMessage, true);
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          await tenantDb.query(
+            `UPDATE public.appointments
+                SET service_name = 'Updated service after Outbox creation'
+              WHERE id = $1`,
+            [serviceEditAppointment.rows[0].id],
+          );
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        await relayTenantCommunicationOutbox(provisionedTenantId);
+        await runCommunicationWorker();
+        const staleServiceEditMessage = await tenantDb.query(
+          `SELECT status, provider_quota_units_reserved, provider_units_reserved
+             FROM public.communication_outbox WHERE idempotency_key = $1`,
+          [serviceEditEventKey],
+        );
+        assert.equal(staleServiceEditMessage.rows[0].status, 'expired',
+          'service-only appointment edits must expire the previous Outbox message');
+        assert.equal(Number(staleServiceEditMessage.rows[0].provider_quota_units_reserved), 0);
+        assert.equal(Number(staleServiceEditMessage.rows[0].provider_units_reserved), 0);
+
         const acceptedAt = new Date();
         const providerRunId = 'integration-run-' + randomUUID();
         const providerAccepted = await recordCommunicationProviderResponse({
