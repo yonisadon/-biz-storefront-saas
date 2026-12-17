@@ -1224,8 +1224,7 @@ async function settleCommunicationAdminInventory(
         outcome === 'consume' ? 'settled_consumed' : 'settled_released'],
     );
   } catch (error) {
-    const errorCode = String((error as { code?: string })?.code ??
-      (error instanceof Error ? error.message : 'provider_inventory_settlement_failed')).slice(0, 128);
+    const errorCode = String((error as { code?: string })?.code ?? 'provider_inventory_settlement_failed').slice(0, 128);
     await queryRegistryWithRetry(
       `UPDATE public.platform_communication_dispatch_queue
           SET provider_inventory_settlement_last_error_code = $5, updated_at = now()
