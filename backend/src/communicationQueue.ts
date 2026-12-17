@@ -2971,8 +2971,8 @@ async function claimUnknownVibrateCommunications(limit = 10): Promise<UnknownVib
           WHERE q.status = 'completed'
             AND q.provider_status IN ('unknown', 'accepted', 'sent')
             AND q.provider_account_id IS NOT NULL
-            AND q.provider_reconcile_after_at IS NOT NULL
-            AND q.provider_reconcile_after_at <= now()
+            AND (q.provider_reconcile_after_at IS NULL OR q.provider_reconcile_after_at <= now())
+            AND q.provider_reconcile_manual_review_at IS NULL
             AND ((q.provider_status = 'unknown' AND q.provider_reconcile_attempt_count < 2)
               OR (q.provider_status IN ('accepted', 'sent') AND q.provider_reconcile_attempt_count < 3))
             AND (q.locked_until IS NULL OR q.locked_until <= now())
