@@ -1009,11 +1009,17 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           );
         }
         await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
+        const pushEventId = await enqueuePushEvent(db, req.tenantId, {
+          audience: 'seller', eventType: 'seller.appointment_cancelled_by_customer',
+          targetType: 'appointment', targetId: current.id,
+          payload: { title: 'BTime', body: 'לקוח ביטל תור', url: '/account' },
+        });
         // A customer cancelling their own appointment does not need a follow-up SMS.
-        return { ok: true, superseded_communication_ids: supersededCommunicationIds };
+        return { ok: true, superseded_communication_ids: supersededCommunicationIds, push_event_id: pushEventId };
       });
       void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer cancellation failed'));
+      await dispatchPushEventAfterCommit(req.tenantId, result.push_event_id, req.log);
       return { ok: true };
     });
 
