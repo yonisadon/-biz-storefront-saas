@@ -128,7 +128,7 @@ Implemented in the combined release branch:
 Not yet implemented:
 
 - Business-facing report API and UI.
-- A PostgreSQL integration test that applies migration 060 and proves aggregate persistence after operational appointment/waitlist rows are deleted. The current unit test checks the atomic/idempotent SQL contract only.
+- A PostgreSQL integration test is now included in the tenant Push migration smoke workflow. It applies migration 060, repeats it to verify idempotence, invokes the actual writer twice with one idempotency key, and verifies the event/aggregate survive deletion of the referenced appointment and waitlist rows. Its CI result is still pending.
 - Explicit appointment completion/no-show tracking. CRM lead status `completed` remains separate and must not be used as appointment attendance evidence.
 
 The migration is only part of the branch. It has not been applied to any production tenant database, and the branch has not been merged or deployed.
