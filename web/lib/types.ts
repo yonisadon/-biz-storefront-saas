@@ -41,6 +41,7 @@ export type PublicPayload = {
   };
   catalog: { quote_label: string; products: PublicCatalogPage; services: PublicCatalogPage };
   gallery: GalleryImage[];
+  reviews: { count: number; average_rating: number; items: { id: string; rating: number; display_name: string | null; body: string; created_at: string }[] };
   sections: { about: boolean; gallery: boolean };
   og: { title: string; description: string | null; image_url: string | null };
 };
