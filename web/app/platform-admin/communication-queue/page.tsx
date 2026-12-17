@@ -348,13 +348,18 @@ export default function CommunicationQueuePage() {
                   <p><span className="text-slate-500">טקסט:</span></p>
                   <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm">{detail.outbox?.message_text ?? 'תוכן ההודעה אינו זמין לפענוח.'}</pre>
                   <p><span className="text-slate-500">סטטוס Outbox:</span> {String(detail.outbox?.status ?? '—')}</p>
-                  <p><span className="text-slate-500">קוד שגיאה:</span> {String(detail.outbox?.last_error_code ?? '—')}</p>
+                  <p><span className="text-slate-500">מפתח Idempotency:</span> {String(detail.outbox?.idempotency_key ?? '—')}</p>
+                  <p><span className="text-slate-500">קוד שגיאה ב-Outbox:</span> {String(detail.outbox?.last_error_code ?? '—')}</p>
                   {detail.outbox?.pii_error && <p className="text-xs text-amber-700">לא ניתן לפענח פרטי לקוח כרגע.</p>}
-                </div> : <div className="space-y-3 text-sm"><h3 className="font-semibold">נתוני ההודעה</h3><p className="text-amber-700">מסד הנתונים של העסק כבר אינו זמין. מוצגים נתוני התור המרכזי ויומן המלאי בלבד.</p></div>}
+                </div> : <div className="space-y-3 text-sm"><h3 className="font-semibold">נתוני ההודעה</h3><p className="text-amber-700">רשומת Outbox אינה זמינה. מוצגים נתוני התור המרכזי ויומן המלאי בלבד.</p></div>}
                 <div className="space-y-3 text-sm">
                   <h3 className="font-semibold">מחזור חיי הספק והמלאי</h3>
-                  <p>סטטוס ספק: {statusLabel(detail.outbox?.provider_status, providerStatusLabels)}</p>
-                  <p>מזהה Run: {String(detail.outbox?.provider_run_id ?? '—')}</p>
+                  <p>סטטוס ספק: {statusLabel(detail.outbox?.provider_status ?? detail.central.provider_status, providerStatusLabels)}</p>
+                  <p>קוד תשובת ספק: {String(detail.central.provider_response_code ?? '—')}</p>
+                  <p>מקור סטטוס ספק: {String(detail.central.provider_status_source ?? '—')}</p>
+                  <p>מועד תשובת ספק: {dateLabel(detail.central.provider_response_at ? String(detail.central.provider_response_at) : null)}</p>
+                  <p>שגיאת תור מרכזי: {String(detail.central.last_error_code ?? '—')}</p>
+                  <p>מזהה Run: {String(detail.outbox?.provider_run_id ?? detail.central.provider_run_id ?? '—')}</p>
                   <p>מזהה הודעת ספק: {String(detail.outbox?.provider_message_id ?? '—')}</p>
                   <p>יחידות מכסת BTime שמורות: {String(detail.outbox?.provider_quota_units_reserved ?? 0)}</p>
                   <p>מצב הסדרת מלאי ספק: {statusLabel(detail.central.provider_inventory_settlement_state, inventorySettlementLabels)}</p>
