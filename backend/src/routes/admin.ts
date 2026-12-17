@@ -1209,17 +1209,98 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 input.search, input.channel ?? null, input.provider_status, input.status,
                 input.from ?? null, input.to ?? null],
             );
-            outboxOnlyRows = outboxResult.rows;
+            const outboxIds = outboxResult.rows.map((row: { communication_id: string }) => row.communication_id);
+            const ledgerByCommunication = outboxIds.length ? await registry.query(
+              `SELECT communication_id,
+                      GREATEST(0, sum(reserved_delta))::int AS reserved_units,
+                      GREATEST(0, sum(consumed_delta))::int AS consumed_units,
+                      (array_agg(event_type ORDER BY created_at DESC))[1] AS latest_event_type,
+                      max(created_at) AS last_attempt_at
+                 FROM public.platform_communication_provider_inventory_events
+                WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])
+                GROUP BY communication_id`,
+              [input.tenant_id, outboxIds],
+            ) : { rows: [] as Array<Record<string, unknown>> };
+            const ledgerMap = new Map(ledgerByCommunication.rows.map((row: Record<string, unknown>) =>
+              [String(row.communication_id), row],
+            ));
+            outboxOnlyRows = outboxResult.rows.map((row: Record<string, unknown>) => {
+              const ledger = ledgerMap.get(String(row.communication_id)) as Record<string, unknown> | undefined;
+              const reservedUnits = Number(ledger?.reserved_units ?? 0);
+              const consumedUnits = Number(ledger?.consumed_units ?? 0);
+              const latestEventType = String(ledger?.latest_event_type ?? '');
+              return {
+                ...row,
+                provider_inventory_reserved_units: reservedUnits,
+                provider_inventory_settlement_state: reservedUnits > 0 ? 'manual_review'
+                  : consumedUnits > 0 ? 'settled_consumed'
+                    : latestEventType === 'release' ? 'settled_released' : 'not_reserved',
+                provider_inventory_settlement_last_attempt_at: ledger?.last_attempt_at ?? null,
+                provider_inventory_settlement_last_error_code: reservedUnits > 0 ? 'central_queue_row_missing' : null,
+              };
+            });
             outboxOnlyTotal = Number(outboxResult.rows[0]?.total ?? 0);
           } finally {
             await tenant.end().catch(() => {});
           }
         }
       }
+      let orphanInventoryRows: Array<Record<string, unknown>> = [];
+      let orphanInventoryTotal = 0;
+      if (input.tenant_id && !input.status && !input.provider_status &&
+          (!input.settlement_state || input.settlement_state === 'manual_review')) {
+        const visibleOutboxIds = outboxOnlyRows.map((row) => String(row.communication_id));
+        const orphaned = await registry.query(
+          `SELECT count(*) OVER()::int AS total,
+                  'orphan:' || e.communication_id::text AS id,
+                  'orphan_inventory'::text AS source,
+                  e.tenant_id, (b.id IS NOT NULL) AS business_exists,
+                  COALESCE(b.name, 'עסק שנמחק') AS business_name,
+                  COALESCE(b.slug, '') AS business_slug,
+                  e.communication_id, a.channel, 'orphan_inventory_reservation'::text AS event_type,
+                  'manual_review'::text AS status, 0::int AS attempt_count, 0::int AS capacity_attempt_count,
+                  max(e.created_at) AS available_at, NULL::timestamptz AS locked_until, NULL::text AS locked_by,
+                  'central_queue_row_missing'::text AS last_error_code,
+                  a.provider_code AS provider_name, NULL::text AS provider_message_id, NULL::text AS provider_run_id,
+                  NULL::text AS provider_status, NULL::text AS provider_response_code,
+                  NULL::timestamptz AS provider_response_at, NULL::text AS provider_status_source,
+                  a.id AS provider_account_id, a.account_label AS provider_account_label,
+                  GREATEST(0, sum(e.reserved_delta))::int AS provider_inventory_reserved_units,
+                  (array_agg(e.idempotency_key ORDER BY e.created_at DESC))[1] AS provider_inventory_reservation_key,
+                  'manual_review'::text AS provider_inventory_settlement_state,
+                  max(e.created_at) AS provider_inventory_settlement_last_attempt_at,
+                  'central_queue_row_missing'::text AS provider_inventory_settlement_last_error_code,
+                  0::int AS provider_reconcile_attempt_count, NULL::timestamptz AS provider_reconcile_after_at,
+                  NULL::text AS provider_reconcile_last_error_code, max(e.created_at) AS provider_reconcile_manual_review_at,
+                  min(e.created_at) AS created_at, max(e.created_at) AS updated_at, NULL::timestamptz AS completed_at
+             FROM public.platform_communication_provider_inventory_events e
+             JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+             LEFT JOIN public.businesses b ON b.id = e.tenant_id
+             LEFT JOIN public.platform_communication_dispatch_queue q
+               ON q.tenant_id = e.tenant_id AND q.communication_id = e.communication_id
+            WHERE e.tenant_id = $1 AND e.communication_id IS NOT NULL
+              AND q.communication_id IS NULL
+              AND NOT (e.communication_id = ANY($2::uuid[]))
+              AND ($3::text = '' OR e.communication_id::text ILIKE '%' || $3 || '%'
+                OR COALESCE(e.reason, '') ILIKE '%' || $3 || '%')
+              AND ($4::text IS NULL OR a.channel = $4)
+              AND e.created_at >= COALESCE($5::timestamptz, now() - interval '90 days')
+              AND e.created_at <= COALESCE($6::timestamptz, now())
+            GROUP BY e.tenant_id, b.id, b.name, b.slug, e.communication_id, a.id, a.channel, a.provider_code, a.account_label
+           HAVING sum(e.reserved_delta) > 0
+            ORDER BY max(e.created_at) DESC
+            LIMIT 100`,
+          [input.tenant_id, visibleOutboxIds, input.search, input.channel ?? null, input.from ?? null, input.to ?? null],
+        );
+        orphanInventoryRows = orphaned.rows;
+        orphanInventoryTotal = Number(orphaned.rows[0]?.total ?? 0);
+      }
       return {
         rows: rows.rows,
         outbox_only_rows: outboxOnlyRows,
         outbox_only_total: outboxOnlyTotal,
+        orphan_inventory_rows: orphanInventoryRows,
+        orphan_inventory_total: orphanInventoryTotal,
         page: input.page,
         page_size: pageSize,
         total: Number(count.rows[0]?.total ?? 0),
