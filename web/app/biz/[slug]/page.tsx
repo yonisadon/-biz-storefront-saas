@@ -147,7 +147,7 @@ export default async function StorefrontPage({ params, searchParams }: Props) {
     
     </>
   );
-  const reviewsSlot = !manageToken ? <StorefrontReviews apiBase={ctx.path} initial={data.reviews} /> : null;
+  const reviewsSlot = !manageToken && data.reviews.enabled ? <StorefrontReviews apiBase={ctx.path} initial={data.reviews} /> : null;
   const footerSlot = (
           <footer className="mt-8 border-t border-ink/10 px-2 py-6 text-center text-sm text-ink/65">
             <a className="inline-flex min-h-11 items-center rounded-full border border-ink/15 bg-white px-4 py-2 font-semibold underline-offset-4 transition hover:border-primary/40 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" href={ctx.base ? `${ctx.base}/legal` : '/biz/_site/legal'}><StorefrontText message="legalAndAccessibility" /></a>
