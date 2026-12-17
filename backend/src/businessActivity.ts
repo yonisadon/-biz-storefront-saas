@@ -25,7 +25,6 @@ export type BusinessActivityInput = {
   waitlistEntryId?: string | null;
   serviceName?: string | null;
   occurredAt?: Date | string;
-  metadata?: Record<string, unknown>;
 };
 
 /**
@@ -43,11 +42,11 @@ export async function recordBusinessActivity(
     `WITH inserted AS (
        INSERT INTO public.business_activity_events
          (tenant_id, event_type, actor, origin, occurred_at, local_date, timezone,
-          appointment_id, waitlist_entry_id, service_name_snapshot, idempotency_key, metadata)
+          appointment_id, waitlist_entry_id, service_name_snapshot, idempotency_key)
        SELECT app.current_tenant_id(), $1, $2, $3,
               COALESCE($4::timestamptz, now()),
               (COALESCE($4::timestamptz, now()) AT TIME ZONE $5)::date,
-              $5, $6::uuid, $7::uuid, COALESCE($8, ''), $9, COALESCE($10::jsonb, '{}'::jsonb)
+              $5, $6::uuid, $7::uuid, COALESCE($8, ''), $9
        ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
        RETURNING tenant_id, event_type, actor, origin, local_date, service_name_snapshot
      )
@@ -63,7 +62,7 @@ export async function recordBusinessActivity(
     [
       input.eventType, input.actor, input.origin, input.occurredAt ?? null, input.timezone,
       input.appointmentId ?? null, input.waitlistEntryId ?? null, input.serviceName ?? '',
-      input.idempotencyKey, JSON.stringify(input.metadata ?? {}),
+      input.idempotencyKey,
     ],
   );
   return (result.rowCount ?? 0) > 0;
