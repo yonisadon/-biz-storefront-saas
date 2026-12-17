@@ -118,7 +118,7 @@ The Plus tier should sell business outcomes, not an "AI" label:
 
 Implemented in the combined release branch:
 
-- Tenant migration `tenant-060-business-activity-analytics.sql` creates the append-only event ledger and durable monthly summaries with tenant RLS.
+- Tenant migration `tenant-060-business-activity-analytics.sql` creates the append-only event ledger and durable monthly summaries with tenant RLS, and extends the tenant Push outbox event constraint for seller notification when a customer cancels.
 - `backend/migrations/tenant-schema.sql` includes the same tables for newly provisioned tenant databases.
 - `recordBusinessActivity` writes the event and increments its local-month aggregate in one SQL statement. A duplicate tenant-scoped idempotency key inserts no event and therefore does not increment the summary.
 - Events are wired to public customer bookings, seller-created appointments, appointments created from waitlist, customer and seller cancellations, customer and seller reschedules, waitlist requests, rejections, and closures without booking.
