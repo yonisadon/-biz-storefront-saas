@@ -13,6 +13,7 @@
 - The business can turn public reviews on or off from Business details. The setting controls both storefront display and public API submission/reporting; server routes reject new public submissions and reports while disabled.
 - Turning reviews off hides the section and write button but does not delete existing reviews. The owner can continue managing, hiding, and restoring existing reviews in the management panel; turning the feature back on makes eligible visible reviews public again.
 - Existing businesses retain the previous enabled behavior when the new setting is absent, avoiding an unexpected storefront change.
+- The public storefront payload is rendered without a 30-second ISR cache so business visibility changes are reflected on the next customer page request; the API independently enforces the setting even if a client has stale content.
 - Reviews and reports live in dedicated tenant-scoped tables, separate from CRM leads and appointments, so CRM/appointment retention cleanup does not remove them.
 - Tenant isolation is enforced through RLS. Business deletion cascades to the tenant's review data.
 - New tenant migration: `tenant-059-customer-reviews.sql`. It has not been run.
