@@ -1195,18 +1195,18 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                       NULLIF(to_jsonb(o)->>'completed_at', '')::timestamptz AS completed_at
                  FROM public.communication_outbox o
                 WHERE NOT (o.id = ANY($4::uuid[]))
-                  AND ($5::text = '' OR o.id::text ILIKE '%' || $5 || '%'
+                  AND (COALESCE($5::text, '') = '' OR o.id::text ILIKE '%' || $5 || '%'
                     OR COALESCE(o.last_error_code, '') ILIKE '%' || $5 || '%'
                     OR COALESCE(o.provider_response_code, '') ILIKE '%' || $5 || '%')
                   AND ($6::text IS NULL OR o.channel = $6)
-                  AND ($7::text = '' OR COALESCE(o.provider_status, '') = $7)
-                  AND ($8::text = '' OR o.status = $8)
+                  AND (COALESCE($7::text, '') = '' OR COALESCE(o.provider_status, '') = $7)
+                  AND (COALESCE($8::text, '') = '' OR o.status = $8)
                   AND o.created_at >= COALESCE($9::timestamptz, now() - interval '90 days')
                   AND o.created_at <= COALESCE($10::timestamptz, now())
                 ORDER BY o.created_at DESC, o.id DESC
                 LIMIT 100`,
               [input.tenant_id, business.rows[0].name, business.rows[0].slug, centralCommunicationIds,
-                input.search, input.channel ?? null, input.provider_status, input.status,
+                input.search ?? '', input.channel ?? null, input.provider_status ?? '', input.status ?? '',
                 input.from ?? null, input.to ?? null],
             );
             const outboxIds = outboxResult.rows.map((row: { communication_id: string }) => row.communication_id);
@@ -1413,7 +1413,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             id: null,
             source: item ? 'tenant_outbox' : 'orphan_inventory',
             tenant_id: tenantId,
-            business_exists: business.rowCount > 0,
+            business_exists: business.rows.length > 0,
             business_name: business.rows[0]?.name ?? 'עסק שנמחק',
             business_slug: business.rows[0]?.slug ?? '',
             communication_id: communicationId,
