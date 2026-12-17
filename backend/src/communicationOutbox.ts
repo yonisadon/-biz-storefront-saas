@@ -106,13 +106,15 @@ export async function writeCommunicationOutbox(
   // are reserved later by the central worker in one guarded dispatch step.
   const inserted = await db.query(
     `INSERT INTO communication_outbox
-       (tenant_id, appointment_id, appointment_start_at_snapshot, channel, event_type, language, recipient_phone_encrypted,
+       (tenant_id, appointment_id, appointment_start_at_snapshot, appointment_updated_at_snapshot,
+        channel, event_type, language, recipient_phone_encrypted,
         message_text, management_url, encoding, billable_units, fits_single_unit,
         status, idempotency_key, quota_units,
         provider_quota_units_reserved, provider_quota_units_reserved_total)
      VALUES
        (app.current_tenant_id(), $1,
         (SELECT a.start_at FROM public.appointments a WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()),
+        (SELECT a.updated_at FROM public.appointments a WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()),
         $2, $3, $4, $5, $6, $7, $8, $9, $10,
         'pending_dispatch', $11, $12, 0, 0)
      ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
@@ -850,6 +852,18 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
   const savepoint = 'btime_supersede_appointment_messages';
   try {
     await db.query('SAVEPOINT ' + savepoint);
+    // Provider dispatch holds the matching transaction-scoped appointment lock
+    // from its final Outbox check through the supplier response. If a send is
+    // already in flight, do not cancel/release its reservations underneath it;
+    // the appointment action itself remains non-blocking.
+    const dispatchLock = await db.query(
+      'SELECT pg_try_advisory_xact_lock(hashtextextended($1::text, 724112)) AS locked',
+      [appointmentId],
+    );
+    if (dispatchLock.rows[0]?.locked !== true) {
+      await db.query('RELEASE SAVEPOINT ' + savepoint);
+      return [];
+    }
     const cancelled = await db.query(
       `WITH pending AS (
          SELECT id, channel, COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS period_start, provider_quota_units_reserved, provider_units_reserved

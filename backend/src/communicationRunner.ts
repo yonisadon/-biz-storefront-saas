@@ -145,18 +145,51 @@ export async function hasDueCommunicationWork(
          SELECT 1
            FROM public.platform_communication_dispatch_queue q
           WHERE (
-                  (q.status IN ('pending', 'waiting_for_capacity') AND q.available_at <= now())
-               OR (q.status = 'processing' AND (q.locked_until IS NULL OR q.locked_until <= now()))
-               OR (q.status = 'completed' AND q.provider_status IS NULL
-                   AND q.updated_at <= now() - interval '24 hours')
-                )
-            AND NOT EXISTS (
-              SELECT 1
-                FROM public.platform_communication_dispatch_queue active
-               WHERE active.tenant_id = q.tenant_id
-                 AND active.status = 'processing'
-                 AND active.locked_until > now()
+            (
+              (
+                (q.status IN ('pending', 'waiting_for_capacity') AND q.available_at <= now())
+                OR (q.status = 'processing' AND (q.locked_until IS NULL OR q.locked_until <= now()))
+              )
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM public.platform_communication_dispatch_queue active
+                 WHERE active.tenant_id = q.tenant_id
+                   AND active.status = 'processing'
+                   AND active.locked_until > now()
+              )
             )
+            OR (
+              q.status = 'completed'
+              AND q.provider_status IS NULL
+              AND (q.locked_until IS NULL OR q.locked_until <= now())
+              AND (
+                (
+                  q.provider_account_id IS NOT NULL
+                  AND q.available_at <= now()
+                  AND COALESCE(q.completed_at, q.created_at) > now() - interval '24 hours'
+                )
+                OR COALESCE(q.completed_at, q.created_at) <= now() - interval '24 hours'
+              )
+            )
+            OR (
+              q.status = 'completed'
+              AND q.provider_status IN ('unknown', 'accepted', 'sent')
+              AND q.provider_account_id IS NOT NULL
+              AND q.provider_reconcile_manual_review_at IS NULL
+              AND (
+                (q.provider_status = 'unknown' AND q.provider_reconcile_attempt_count < 2)
+                OR (q.provider_status IN ('accepted', 'sent') AND q.provider_reconcile_attempt_count < 3)
+              )
+              AND (q.provider_reconcile_after_at IS NULL OR q.provider_reconcile_after_at <= now())
+              AND (q.locked_until IS NULL OR q.locked_until <= now())
+            )
+            OR (
+              q.provider_inventory_reserved_units > 0
+              AND q.provider_account_id IS NOT NULL
+              AND q.provider_inventory_settlement_state IN ('reserved', 'settlement_pending')
+              AND q.provider_status IN ('sent', 'delivered', 'failed', 'rejected')
+            )
+          )
        ) AS has_work`
     : task === 'relay-wakeups'
       ? `SELECT EXISTS (
