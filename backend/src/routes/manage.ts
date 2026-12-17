@@ -737,9 +737,9 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       const pushEventIds: string[] = [];
       const supersededCommunicationIds: string[] = [];
 
-      // A CRM cancellation must not leave a linked customer appointment reserved.
-      // Appointment state remains the source of truth for calendar availability.
-      if (status === 'cancelled') {
+      // Rejecting or cancelling an appointment-linked CRM record must not leave
+      // its customer appointment reserved. Calendar state remains the source of truth.
+      if (status === 'cancelled' || status === 'rejected') {
         const business = (await db.query(
           'SELECT name, slug, timezone FROM businesses WHERE id = app.current_tenant_id()',
         )).rows[0];
