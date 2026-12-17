@@ -587,10 +587,10 @@ jobs:
               SELECT 1 FROM pg_indexes
                WHERE schemaname = 'public'
                  AND indexname = 'idx_platform_communication_inventory_pending_settlement'
-                 AND indexdef LIKE '%sent%'
-                 AND indexdef LIKE '%delivered%'
+                 AND indexdef LIKE '%provider_inventory_reserved_units > 0%'
+                 AND indexdef NOT LIKE '%provider_status%'
             ) THEN
-              RAISE EXCEPTION 'provider inventory reconciliation index is not limited to sent/delivered/failure outcomes';
+              RAISE EXCEPTION 'provider inventory settlement index must cover every open reservation regardless of provider status';
             END IF;
           END $body$;
           SQL
