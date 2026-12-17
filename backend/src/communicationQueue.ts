@@ -2545,16 +2545,19 @@ export async function expireStaleProviderReadyMessages(
           if (dateCheck.rows[0]?.eligible === true) return null;
         }
         if (expiryReason === 'appointment_no_longer_active_before_provider_dispatch') {
-          if (row.event_type === 'waitlist_rejected' || row.event_type === 'appointment_cancelled') return null;
+          if (row.event_type === 'waitlist_rejected') return null;
           const appointmentCheck = await db.query(
-            `SELECT (
-               a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
-               AND ($2::timestamptz IS NULL OR a.start_at = $2::timestamptz)
-             ) AS eligible
+            `SELECT CASE
+               WHEN $3::text = 'appointment_cancelled' THEN
+                 CASE WHEN a.id IS NULL THEN $2::timestamptz > now()
+                      ELSE a.status = 'cancelled' AND a.start_at > now() END
+               ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                 AND ($2::timestamptz IS NULL OR a.start_at = $2::timestamptz)
+             END AS eligible
                FROM (SELECT 1) seed
                LEFT JOIN public.appointments a
                  ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-            [row.appointment_id, row.appointment_start_at_snapshot],
+            [row.appointment_id, row.appointment_start_at_snapshot, row.event_type],
           );
           if (appointmentCheck.rows[0]?.eligible === true) return null;
         }
@@ -2894,9 +2897,7 @@ async function dispatchOneVibrateSmsUnlocked(job: ProviderReadyCommunication): P
     return 'skipped';
   }
   if (message.appointment_eligible !== true) {
-    await expireStaleProviderReadyMessages(1, [job.id], !message.appointment_id && !['waitlist_rejected', 'appointment_cancelled'].includes(message.event_type)
-      ? 'appointment_reference_missing_before_provider_dispatch'
-      : 'appointment_date_passed_before_provider_dispatch');
+    await expireStaleProviderReadyMessages(1, [job.id], 'appointment_no_longer_active_before_provider_dispatch');
     return 'skipped';
   }
 
@@ -3332,9 +3333,12 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
     `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text,
             CASE
-              WHEN o.appointment_id IS NULL THEN o.event_type IN ('waitlist_rejected', 'appointment_cancelled')
-              WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
-              ELSE a.start_at > now()
+              WHEN o.event_type = 'waitlist_rejected' THEN true
+              WHEN o.event_type = 'appointment_cancelled' THEN
+                CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
+                     ELSE a.status = 'cancelled' AND a.start_at > now() END
+              ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
             END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
