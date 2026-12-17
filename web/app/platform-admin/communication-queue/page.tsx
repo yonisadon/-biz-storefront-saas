@@ -6,6 +6,7 @@ import Link from 'next/link';
 type QueueRow = {
   id: string;
   tenant_id: string;
+  business_exists: boolean;
   business_name: string;
   business_slug: string;
   communication_id: string;
@@ -330,10 +331,10 @@ export default function CommunicationQueuePage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><h2 className="text-lg font-bold">פרטי הודעה</h2><p className="mt-1 text-xs text-slate-500">{selected.business_name} · {selected.communication_id}</p></div>
               <div className="flex flex-wrap gap-2">
-                {['unknown', 'accepted', 'sent'].includes(selected.provider_status ?? '') &&
+                {selected.business_exists && ['unknown', 'accepted', 'sent'].includes(selected.provider_status ?? '') &&
                   (Boolean(selected.provider_run_id) || (selected.provider_status === 'unknown' && selected.provider_response_at !== null && selected.provider_response_at !== undefined && Date.now() - new Date(selected.provider_response_at).getTime() < 20 * 60 * 60 * 1000)) && (
                   <button type="button" disabled={actionLoading} onClick={() => void reconcile(selected)} className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">{selected.provider_status === 'unknown' && !selected.provider_run_id ? 'בירור בטוח מול הספק' : 'בדיקת סטטוס מול הספק'}</button>
-                )}                {selected.status === 'failed' && !selected.provider_status && Number(selected.provider_inventory_reserved_units) === 0 && (
+                )}                {selected.business_exists && selected.status === 'failed' && !selected.provider_status && Number(selected.provider_inventory_reserved_units) === 0 && (
                   <button type="button" disabled={actionLoading} onClick={() => void retry(selected)} className="rounded-lg bg-blue-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">ניסיון חוזר בטוח</button>
                 )}
                 <button type="button" onClick={() => void openDetail(selected)} disabled={detailLoading} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">רענון פרטים</button>
