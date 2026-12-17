@@ -101,9 +101,11 @@ async function buildPublicPayload(db: pg.PoolClient) {
   }));
 
   // Existing tenants remain storefront-safe until the separately approved tenant migration is applied.
-  const reviewsEnabled = (await db.query(
+  const reviewsTableAvailable = (await db.query(
     "SELECT to_regclass('public.customer_reviews') IS NOT NULL AS available",
   )).rows[0]?.available === true;
+  // Existing businesses keep the current public behavior until they explicitly turn reviews off.
+  const reviewsEnabled = reviewsTableAvailable && cfg.reviews?.enabled !== false;
   const reviewSummary = reviewsEnabled ? (await db.query(
     `SELECT count(*)::int AS count, COALESCE(round(avg(rating)::numeric, 1), 0) AS average_rating
        FROM customer_reviews WHERE is_hidden = false`,
@@ -351,6 +353,8 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         body: z.string().trim().max(500).optional().default(''),
       }).strict().parse(req.body);
       const review = await withTenant(req.tenantId, async (db) => {
+        const business = await loadBusiness(db);
+        if (business.config?.reviews?.enabled === false) throw new HttpError(403, 'reviews_disabled');
         const available = (await db.query("SELECT to_regclass('public.customer_reviews') IS NOT NULL AS available")).rows[0]?.available === true;
         if (!available) throw new HttpError(503, 'reviews_not_available');
         return (await db.query(
@@ -375,6 +379,8 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         details: z.string().trim().max(300).optional(),
       }).strict().parse(req.body ?? {});
       await withTenant(req.tenantId, async (db) => {
+        const business = await loadBusiness(db);
+        if (business.config?.reviews?.enabled === false) throw new HttpError(403, 'reviews_disabled');
         const available = (await db.query("SELECT to_regclass('public.customer_review_reports') IS NOT NULL AS available")).rows[0]?.available === true;
         if (!available) throw new HttpError(503, 'reviews_not_available');
         const result = await db.query(
