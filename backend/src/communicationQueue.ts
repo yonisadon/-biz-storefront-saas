@@ -2563,7 +2563,7 @@ export async function expireStaleProviderReadyMessages(
     try {
       released = await withTenant(candidate.tenant_id, async (db) => {
         const selected = await db.query(
-          `SELECT status, last_error_code, channel, created_at, provider_status, appointment_id, appointment_start_at_snapshot, event_type,
+          `SELECT status, last_error_code, channel, created_at, provider_status, appointment_id, appointment_start_at_snapshot, appointment_updated_at_snapshot, event_type,
                   COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS provider_quota_period_start,
                   provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
@@ -2571,7 +2571,8 @@ export async function expireStaleProviderReadyMessages(
         );
         const row = selected.rows[0] as {
           status: string; last_error_code: string | null; channel: 'sms' | 'whatsapp';
-          created_at: Date; provider_status: string | null; appointment_id: string | null; appointment_start_at_snapshot: Date | null; event_type: string;
+          created_at: Date; provider_status: string | null; appointment_id: string | null;
+          appointment_start_at_snapshot: Date | null; appointment_updated_at_snapshot: Date | null; event_type: string;
           provider_quota_period_start: Date;
           provider_quota_units_reserved: number; provider_units_reserved: number;
         } | undefined;
@@ -2601,14 +2602,17 @@ export async function expireStaleProviderReadyMessages(
             `SELECT CASE
                WHEN $3::text = 'appointment_cancelled' THEN
                  CASE WHEN a.id IS NULL THEN $2::timestamptz > now()
-                      ELSE a.status = 'cancelled' AND a.start_at > now() END
+                      ELSE a.status = 'cancelled' AND a.start_at > now()
+                        AND ($4::timestamptz IS NULL OR a.updated_at = $4::timestamptz) END
                ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
                  AND ($2::timestamptz IS NULL OR a.start_at = $2::timestamptz)
+                 AND ($4::timestamptz IS NULL OR a.updated_at = $4::timestamptz)
              END AS eligible
                FROM (SELECT 1) seed
                LEFT JOIN public.appointments a
                  ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-            [row.appointment_id, row.appointment_start_at_snapshot, row.event_type],
+            [row.appointment_id, row.appointment_start_at_snapshot, row.event_type,
+              row.appointment_updated_at_snapshot],
           );
           if (appointmentCheck.rows[0]?.eligible === true) return null;
         }
