@@ -1201,8 +1201,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                   AND ($6::text IS NULL OR o.channel = $6)
                   AND ($7::text = '' OR COALESCE(o.provider_status, '') = $7)
                   AND ($8::text = '' OR o.status = $8)
-                  AND ($9::timestamptz IS NULL OR o.created_at >= $9)
-                  AND ($10::timestamptz IS NULL OR o.created_at <= $10)
+                  AND o.created_at >= COALESCE($9::timestamptz, now() - interval '90 days')
+                  AND o.created_at <= COALESCE($10::timestamptz, now())
                 ORDER BY o.created_at DESC, o.id DESC
                 LIMIT 100`,
               [input.tenant_id, business.rows[0].name, business.rows[0].slug, centralCommunicationIds,
@@ -1314,7 +1314,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             communication_id: communicationId,
             channel: item.channel,
             event_type: item.event_type,
-            status: 'not_relayed',
+            status: 'central_queue_missing',
             attempt_count: Number(item.retry_attempt_count ?? 0),
             capacity_attempt_count: Number(item.capacity_attempt_count ?? 0),
             available_at: item.updated_at,
