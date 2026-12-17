@@ -51,6 +51,12 @@ The Super Admin can author the central marketing page content in the existing `m
 
 The Super Admin UI displays a note explaining that missing marketing fields use the configured default language. Translation completeness remains an administrator content responsibility.
 
+## Customer reviews and legal wording
+
+The customer-review feature adds user-submitted ratings, optional display names, review text, and review reports. Reviews are public unless hidden by the business owner; they are not verified against appointments or purchases. Review and report records are stored separately from CRM inquiries and appointments and are not included in CRM/appointment retention cleanup. The tenant migration and the public/business review routes are maintained separately from the platform legal-content Registry.
+
+Before enabling customer reviews in production, update the Privacy Policy and Terms of Use in Hebrew, English, and Russian. A proposed translated addition is maintained in `docs/LEGAL_POLICY_REVIEW_UPDATES_HE_EN_RU.md`. It is a draft for legal review and must be copied into the existing platform legal editor, reviewed, versioned, and published by the Super Admin. This code change does not write to or publish the live Registry legal documents.
+
 ## BTime legal documents
 
 The three platform-owned documents are stored in the existing central `platform_content` JSON record with content key `legal_documents`.
