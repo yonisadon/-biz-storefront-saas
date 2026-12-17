@@ -1642,6 +1642,33 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
           AND s.channel = q.channel`,
       [tenantId],
     );
+    // Repair fields that cannot be reconstructed from the Tenant summary alone.
+    // This is a targeted per-tenant projection repair during an existing wakeup,
+    // not a periodic global scan.
+    await registry.query(
+      `WITH queue_metrics AS (
+         SELECT tenant_id,
+                date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
+                channel,
+                COALESCE(sum(GREATEST(attempt_count - 1, 0)), 0)::int AS retry_attempt_count,
+                COALESCE(max(attempt_count) FILTER (WHERE status = 'failed'), 0)::int AS max_failed_attempts,
+                COALESCE(array_agg(DISTINCT last_error_code)
+                  FILTER (WHERE status = 'failed' AND last_error_code IS NOT NULL), '{}'::text[]) AS failed_error_codes
+           FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1
+          GROUP BY tenant_id, date_trunc('month', created_at AT TIME ZONE 'UTC')::date, channel
+       )
+       UPDATE public.platform_communication_monthly_summaries s
+          SET retry_attempt_count = m.retry_attempt_count,
+              max_failed_attempts = m.max_failed_attempts,
+              failed_error_codes = m.failed_error_codes,
+              updated_at = now()
+         FROM queue_metrics m
+        WHERE s.tenant_id = m.tenant_id
+          AND s.period_start = m.period_start
+          AND s.channel = m.channel`,
+      [tenantId],
+    );
     await registry.query('COMMIT');
     return summaries.length;
   } catch (error) {
