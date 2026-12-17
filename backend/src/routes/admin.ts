@@ -1180,7 +1180,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                       NULLIF(to_jsonb(o)->>'locked_until', '')::timestamptz AS locked_until,
                       NULLIF(to_jsonb(o)->>'locked_by', '') AS locked_by,
                       o.last_error_code, o.provider_name, o.provider_message_id, o.provider_run_id,
-                      o.provider_status, o.provider_response_code, o.provider_response_at,
+                      o.provider_status, o.provider_response_code,
+                      NULLIF(to_jsonb(o)->>'provider_response_at', '')::timestamptz AS provider_response_at,
                       o.provider_status_source, NULL::uuid AS provider_account_id,
                       NULL::text AS provider_account_label, 0::int AS provider_inventory_reserved_units,
                       NULL::text AS provider_inventory_reservation_key, 'not_reserved'::text AS provider_inventory_settlement_state,
@@ -1190,7 +1191,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                       NULLIF(to_jsonb(o)->>'provider_reconcile_after_at', '')::timestamptz AS provider_reconcile_after_at,
                       NULLIF(to_jsonb(o)->>'provider_reconcile_last_error_code', '') AS provider_reconcile_last_error_code,
                       NULLIF(to_jsonb(o)->>'provider_reconcile_manual_review_at', '')::timestamptz AS provider_reconcile_manual_review_at,
-                      o.created_at, o.updated_at, o.completed_at
+                      o.created_at, o.updated_at,
+                      NULLIF(to_jsonb(o)->>'completed_at', '')::timestamptz AS completed_at
                  FROM public.communication_outbox o
                 WHERE NOT (o.id = ANY($4::uuid[]))
                   AND ($5::text = '' OR o.id::text ILIKE '%' || $5 || '%'
