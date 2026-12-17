@@ -1254,7 +1254,97 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           LIMIT 1`,
         [tenantId, communicationId],
       );
-      if (!central.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
+      if (!central.rowCount) {
+        const business = await registry.query(
+          'SELECT name, slug FROM public.businesses WHERE id = $1',
+          [tenantId],
+        );
+        if (!business.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
+        if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'communication_queue_detail_unavailable');
+        const databaseName = await getTenantDatabase(registry, tenantId);
+        tenant = new pg.Client({
+          connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
+          connectionTimeoutMillis: 5000,
+          ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+        });
+        await tenant.connect();
+        const outboxOnly = await tenant.query(
+          `SELECT id, idempotency_key, appointment_id, channel, event_type, language, status,
+                  recipient_phone_encrypted, message_text, quota_units,
+                  provider_quota_units_reserved, provider_units_reserved,
+                  provider_quota_units_consumed, provider_billed_units, provider_billing_confirmed,
+                  provider_status, provider_name, provider_message_id, provider_run_id,
+                  provider_response_code, provider_status_source, last_error_code,
+                  created_at, updated_at, accepted_at, delivered_at, failed_at
+             FROM public.communication_outbox
+            WHERE id = $1`,
+          [communicationId],
+        );
+        if (!outboxOnly.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
+        const item = outboxOnly.rows[0] as Record<string, unknown>;
+        let recipientPhone: string | null = null;
+        let messageText: string | null = null;
+        let piiError: string | null = null;
+        try {
+          const { decryptCommunicationPii } = await import('../customerPiiCrypto');
+          recipientPhone = decryptCommunicationPii(tenantId, 'recipient_phone', String(item.recipient_phone_encrypted ?? ''));
+          messageText = decryptCommunicationPii(tenantId, 'message_text', String(item.message_text ?? ''));
+        } catch {
+          piiError = 'customer_pii_decryption_unavailable';
+        }
+        const { recipient_phone_encrypted: _phone, message_text: _text, ...safeOutbox } = item;
+        const inventoryEvents = await registry.query(
+          `SELECT id, event_type, units, available_delta, reserved_delta, consumed_delta,
+                  purchased_delta, reason, external_reference, created_at
+             FROM public.platform_communication_provider_inventory_events
+            WHERE tenant_id = $1 AND communication_id = $2
+            ORDER BY created_at, id`,
+          [tenantId, communicationId],
+        );
+        return {
+          central: {
+            id: null,
+            source: 'tenant_outbox',
+            tenant_id: tenantId,
+            business_exists: true,
+            business_name: business.rows[0].name,
+            business_slug: business.rows[0].slug,
+            communication_id: communicationId,
+            channel: item.channel,
+            event_type: item.event_type,
+            status: 'not_relayed',
+            attempt_count: Number(item.retry_attempt_count ?? 0),
+            capacity_attempt_count: Number(item.capacity_attempt_count ?? 0),
+            available_at: item.updated_at,
+            locked_until: null,
+            locked_by: null,
+            last_error_code: item.last_error_code ?? 'central_queue_row_missing',
+            provider_name: item.provider_name,
+            provider_message_id: item.provider_message_id,
+            provider_run_id: item.provider_run_id,
+            provider_status: item.provider_status,
+            provider_response_code: item.provider_response_code,
+            provider_response_at: item.provider_response_at ?? null,
+            provider_status_source: item.provider_status_source,
+            provider_account_id: null,
+            provider_account_label: null,
+            provider_inventory_reserved_units: 0,
+            provider_inventory_reservation_key: null,
+            provider_inventory_settlement_state: 'not_reserved',
+            provider_inventory_settlement_last_attempt_at: null,
+            provider_inventory_settlement_last_error_code: null,
+            provider_reconcile_attempt_count: Number(item.provider_reconcile_attempt_count ?? 0),
+            provider_reconcile_after_at: item.provider_reconcile_after_at ?? null,
+            provider_reconcile_last_error_code: item.provider_reconcile_last_error_code ?? null,
+            provider_reconcile_manual_review_at: item.provider_reconcile_manual_review_at ?? null,
+            created_at: item.created_at,
+            updated_at: item.updated_at,
+            completed_at: null,
+          },
+          outbox: { ...safeOutbox, recipient_phone: recipientPhone, message_text: messageText, pii_error: piiError },
+          inventory_events: inventoryEvents.rows,
+        };
+      }
       const inventoryEvents = await registry.query(
         `SELECT id, event_type, units, available_delta, reserved_delta, consumed_delta,
                 purchased_delta, reason, external_reference, created_at
