@@ -3654,6 +3654,14 @@ test('platform account lifecycle and independent marketing consents', async () =
         await reservationTenant.end();
       }
 
+      const orphanInventoryCommunicationId = randomUUID();
+      await pool.query(
+        "INSERT INTO public.platform_communication_provider_inventory_events " +
+          "(account_id, tenant_id, communication_id, event_type, idempotency_key, units, available_delta, reserved_delta, reason) " +
+          "VALUES ($1, $2, $3, 'reserve', $4, 1, -1, 1, 'integration_orphan_reservation')",
+        [inventoryAccountId, manualBusinessId, orphanInventoryCommunicationId,
+          'orphan-reservation-' + orphanInventoryCommunicationId],
+      );
       const outboxOnlySearch = await app.inject({
         method: 'GET',
         url: `/api/admin/communication-queue?tenant_id=${manualBusinessId}`,
@@ -3673,6 +3681,25 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(outboxOnlyDetail.json().central.status, 'central_queue_missing');
       assert.equal(outboxOnlyDetail.json().outbox.idempotency_key,
         'deletion-outbox-reservation-' + reservedOutboxCommunicationId);
+      const orphanInventorySearch = await app.inject({
+        method: 'GET',
+        url: '/api/admin/communication-queue?tenant_id=' + manualBusinessId,
+        headers: adminHeaders,
+      });
+      assert.ok(orphanInventorySearch.json().orphan_inventory_rows.some(
+        (row: { communication_id: string; source: string; provider_inventory_reserved_units: number }) =>
+          row.communication_id === orphanInventoryCommunicationId &&
+          row.source === 'orphan_inventory' && Number(row.provider_inventory_reserved_units) === 1,
+      ), 'admin must expose open inventory reservations without a queue row');
+      const orphanInventoryDetail = await app.inject({
+        method: 'GET',
+        url: '/api/admin/communication-queue/' + manualBusinessId + '/' + orphanInventoryCommunicationId,
+        headers: adminHeaders,
+      });
+      assert.equal(orphanInventoryDetail.statusCode, 200, orphanInventoryDetail.body);
+      assert.equal(orphanInventoryDetail.json().central.status, 'manual_review');
+      assert.equal(orphanInventoryDetail.json().central.provider_inventory_reserved_units, 1);
+      assert.equal(orphanInventoryDetail.json().outbox, null);
 
       const originalFetch = globalThis.fetch;
       let revokedGoogleToken: string | null = null;
