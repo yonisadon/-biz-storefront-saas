@@ -1123,7 +1123,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const pageSize = 50;
       const offset = (input.page - 1) * pageSize;
       const rows = await registry.query(
-        `SELECT q.id, q.tenant_id, COALESCE(b.name, 'עסק שנמחק') AS business_name, COALESCE(b.slug, '') AS business_slug,
+        `SELECT q.id, q.tenant_id, (b.id IS NOT NULL) AS business_exists, COALESCE(b.name, 'עסק שנמחק') AS business_name, COALESCE(b.slug, '') AS business_slug,
                 q.communication_id, q.channel, q.event_type, q.status, q.attempt_count,
                 q.capacity_attempt_count, q.available_at, q.locked_until, q.locked_by,
                 q.last_error_code, q.provider_name, q.provider_message_id, q.provider_run_id,
