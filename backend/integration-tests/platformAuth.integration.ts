@@ -3638,13 +3638,14 @@ test('platform account lifecycle and independent marketing consents', async () =
         await reservationTenant.query("SELECT set_config('app.current_tenant', $1, false)", [manualBusinessId]);
         await reservationTenant.query(
           `INSERT INTO public.communication_outbox
-             (tenant_id, channel, event_type, language, recipient_phone_encrypted, message_text,
+             (id, tenant_id, channel, event_type, language, recipient_phone_encrypted, message_text,
               encoding, billable_units, fits_single_unit, status, idempotency_key, quota_units,
               provider_quota_units_reserved, provider_quota_units_reserved_total,
               provider_units_reserved, provider_units_reserved_total)
-           VALUES (app.current_tenant_id(), 'sms', 'appointment_confirmation', 'he', $1, $2,
-                   'UCS-2', 1, true, 'cancelled', $3, 1, 1, 1, 0, 0)`,
+           VALUES ($1, app.current_tenant_id(), 'sms', 'appointment_confirmation', 'he', $2, $3,
+                   'UCS-2', 1, true, 'cancelled', $4, 1, 1, 1, 0, 0)`,
           [
+            reservedOutboxCommunicationId,
             encryptDeletionCustomerPii(manualBusinessId, 'communication_outbox', 'recipient_phone', '+972501234567'),
             encryptDeletionCustomerPii(manualBusinessId, 'communication_outbox', 'message_text', 'Deletion reservation integration row'),
             'deletion-outbox-reservation-' + reservedOutboxCommunicationId,
