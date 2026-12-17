@@ -1185,25 +1185,38 @@ async function settleCommunicationAdminInventory(
     [job.tenant_id, job.communication_id, accountId, units],
   );
   const { settleProviderInventoryReservation } = await import('./communicationInventory');
-  await settleProviderInventoryReservation({
-    accountId,
-    tenantId: job.tenant_id,
-    communicationId: job.communication_id,
-    idempotencyKey: (job.provider_inventory_reservation_key ?? ('communication:' + job.communication_id + ':provider-inventory:reserve:legacy')) + ':settle:' + outcome,
-    units,
-    outcome,
-  });
-  await queryRegistryWithRetry(
-    `UPDATE public.platform_communication_dispatch_queue
-        SET provider_inventory_reserved_units = 0,
-            provider_inventory_settlement_state = $5,
-            provider_inventory_settlement_last_error_code = NULL,
-            updated_at = now()
-      WHERE tenant_id = $1 AND communication_id = $2 AND provider_account_id = $3
-        AND provider_inventory_reserved_units = $4`,
-    [job.tenant_id, job.communication_id, accountId, units,
-      outcome === 'consume' ? 'settled_consumed' : 'settled_released'],
-  );
+  try {
+    await settleProviderInventoryReservation({
+      accountId,
+      tenantId: job.tenant_id,
+      communicationId: job.communication_id,
+      idempotencyKey: (job.provider_inventory_reservation_key ?? ('communication:' + job.communication_id + ':provider-inventory:reserve:legacy')) + ':settle:' + outcome,
+      units,
+      outcome,
+    });
+    await queryRegistryWithRetry(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET provider_inventory_reserved_units = 0,
+              provider_inventory_settlement_state = $5,
+              provider_inventory_settlement_last_error_code = NULL,
+              updated_at = now()
+        WHERE tenant_id = $1 AND communication_id = $2 AND provider_account_id = $3
+          AND provider_inventory_reserved_units = $4`,
+      [job.tenant_id, job.communication_id, accountId, units,
+        outcome === 'consume' ? 'settled_consumed' : 'settled_released'],
+    );
+  } catch (error) {
+    const errorCode = String((error as { code?: string })?.code ??
+      (error instanceof Error ? error.message : 'provider_inventory_settlement_failed')).slice(0, 128);
+    await queryRegistryWithRetry(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET provider_inventory_settlement_last_error_code = $5, updated_at = now()
+        WHERE tenant_id = $1 AND communication_id = $2
+          AND provider_account_id = $3 AND provider_inventory_settlement_state = 'settlement_pending'`,
+      [job.tenant_id, job.communication_id, accountId, units, errorCode],
+    ).catch(() => {});
+    throw error;
+  }
   const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
   await recordPlatformCommunicationSummaryEvent({
     tenantId: job.tenant_id,
@@ -1619,7 +1632,7 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
            FROM public.platform_communication_provider_inventory_events e
            JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
           WHERE e.tenant_id = $1
-            AND e.event_type = 'consume'
+            AND e.event_type IN ('reserve', 'consume', 'release', 'consumption_adjustment')
             AND e.communication_period_start IS NOT NULL
             AND e.created_at >= now() - interval '90 days'
        )
@@ -1635,19 +1648,26 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
            FROM public.platform_communication_provider_inventory_events e
            JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
           WHERE e.tenant_id = $1
-            AND e.event_type = 'consume'
+            AND e.event_type IN ('reserve', 'consume', 'release', 'consumption_adjustment')
             AND e.communication_period_start IS NOT NULL
             AND e.created_at >= now() - interval '90 days'
        )
        UPDATE public.platform_communication_monthly_summaries s
-          SET provider_units_consumed = COALESCE((
-                SELECT sum(e.units)::int
+          SET provider_units_reserved = COALESCE((
+                SELECT sum(e.reserved_delta)::int
                   FROM public.platform_communication_provider_inventory_events e
                   JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
                  WHERE e.tenant_id = s.tenant_id
                    AND e.communication_period_start = s.period_start
                    AND a.channel = s.channel
-                   AND e.event_type = 'consume'
+              ), 0),
+              provider_units_consumed = COALESCE((
+                SELECT sum(e.consumed_delta)::int
+                  FROM public.platform_communication_provider_inventory_events e
+                  JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+                 WHERE e.tenant_id = s.tenant_id
+                   AND e.communication_period_start = s.period_start
+                   AND a.channel = s.channel
               ), 0),
               updated_at = now()
          FROM affected_periods p
