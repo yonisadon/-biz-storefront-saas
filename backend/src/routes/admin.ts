@@ -1079,10 +1079,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       from: z.string().datetime().optional(),
       to: z.string().datetime().optional(),
       manual_review_only: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
+      settlement_state: z.string().trim().max(40).default(''),
       page: z.coerce.number().int().min(1).max(10000).default(1),
     }).parse(req.query);
     if (!input.search && !input.tenant_id && !input.status && !input.channel &&
-        !input.provider_status && !input.from && !input.to && !input.manual_review_only) {
+        !input.provider_status && !input.from && !input.to && !input.manual_review_only && !input.settlement_state) {
       throw new HttpError(400, 'communication_queue_search_filter_required',
         'יש לבחור לפחות מסנן אחד לפני חיפוש בתור.');
     }
@@ -1097,6 +1098,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const values = [
         input.search, input.tenant_id ?? null, input.status, input.channel ?? null,
         input.provider_status, input.from ?? null, input.to ?? null, input.manual_review_only,
+        input.settlement_state,
       ];
       const where = `
         ($1::text = '' OR b.name ILIKE '%' || $1 || '%' OR b.slug ILIKE '%' || $1 || '%'
@@ -1109,37 +1111,200 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         AND ($5::text = '' OR COALESCE(q.provider_status, '') = $5)
         AND ($6::timestamptz IS NULL OR q.created_at >= $6)
         AND ($7::timestamptz IS NULL OR q.created_at <= $7)
-        AND (NOT $8::boolean OR q.provider_reconcile_manual_review_at IS NOT NULL)`;
+        AND (NOT $8::boolean OR q.provider_reconcile_manual_review_at IS NOT NULL)
+        AND ($9::text = '' OR q.provider_inventory_settlement_state = $9)`;
       const count = await registry.query(
         `SELECT count(*)::int AS total
            FROM public.platform_communication_dispatch_queue q
-           JOIN public.businesses b ON b.id = q.tenant_id
+           LEFT JOIN public.businesses b ON b.id = q.tenant_id
           WHERE ${where}`,
         values,
       );
       const pageSize = 50;
       const offset = (input.page - 1) * pageSize;
       const rows = await registry.query(
-        `SELECT q.id, q.tenant_id, b.name AS business_name, b.slug AS business_slug,
+        `SELECT q.id, 'central'::text AS source, q.tenant_id, (b.id IS NOT NULL) AS business_exists, COALESCE(b.name, 'עסק שנמחק') AS business_name, COALESCE(b.slug, '') AS business_slug,
                 q.communication_id, q.channel, q.event_type, q.status, q.attempt_count,
                 q.capacity_attempt_count, q.available_at, q.locked_until, q.locked_by,
                 q.last_error_code, q.provider_name, q.provider_message_id, q.provider_run_id,
                 q.provider_status, q.provider_response_code, q.provider_response_at,
                 q.provider_status_source, q.provider_account_id, a.account_label AS provider_account_label,
                 q.provider_inventory_reserved_units, q.provider_inventory_reservation_key,
+                q.provider_inventory_settlement_state, q.provider_inventory_settlement_last_attempt_at,
+                q.provider_inventory_settlement_last_error_code,
                 q.provider_reconcile_attempt_count, q.provider_reconcile_after_at,
                 q.provider_reconcile_last_error_code, q.provider_reconcile_manual_review_at,
                 q.created_at, q.updated_at, q.completed_at
            FROM public.platform_communication_dispatch_queue q
-           JOIN public.businesses b ON b.id = q.tenant_id
+           LEFT JOIN public.businesses b ON b.id = q.tenant_id
            LEFT JOIN public.platform_communication_provider_accounts a ON a.id = q.provider_account_id
           WHERE ${where}
           ORDER BY q.created_at DESC, q.id DESC
-          LIMIT $9 OFFSET $10`,
+          LIMIT $10 OFFSET $11`,
         [...values, pageSize, offset],
       );
+      let outboxOnlyRows: Array<Record<string, unknown>> = [];
+      let outboxOnlyTotal = 0;
+      if (input.tenant_id && !input.manual_review_only &&
+          (!input.settlement_state || input.settlement_state === 'not_reserved') &&
+          env.DATABASE_ADMIN_URL) {
+        const business = await registry.query(
+          'SELECT name, slug FROM public.businesses WHERE id = $1',
+          [input.tenant_id],
+        );
+        if (business.rowCount) {
+          const databaseName = await getTenantDatabase(registry, input.tenant_id);
+          const tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), {
+            ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+          });
+          try {
+            await tenant.query("SELECT set_config('app.current_tenant', $1, false)", [input.tenant_id]);
+            const centralIds = await registry.query(
+              `SELECT communication_id
+                 FROM public.platform_communication_dispatch_queue
+                WHERE tenant_id = $1
+                  AND created_at >= COALESCE($2::timestamptz, now() - interval '90 days')
+                  AND created_at <= COALESCE($3::timestamptz, now())
+                LIMIT 20000`,
+              [input.tenant_id, input.from ?? null, input.to ?? null],
+            );
+            const centralCommunicationIds = centralIds.rows.map((row: { communication_id: string }) => row.communication_id);
+            const outboxResult = await tenant.query(
+              `SELECT count(*) OVER()::int AS total,
+                      'outbox:' || o.id::text AS id, 'tenant_outbox'::text AS source,
+                      $1::uuid AS tenant_id, true AS business_exists, $2::text AS business_name,
+                      $3::text AS business_slug, o.id AS communication_id, o.channel, o.event_type,
+                      o.status, o.provider_quota_units_reserved AS btime_quota_units_reserved,
+                      o.provider_units_reserved AS tenant_provider_reserved_units,
+                      COALESCE(NULLIF(to_jsonb(o)->>'retry_attempt_count', '')::int, 0) AS attempt_count,
+                      COALESCE(NULLIF(to_jsonb(o)->>'capacity_attempt_count', '')::int, 0) AS capacity_attempt_count,
+                      COALESCE(NULLIF(to_jsonb(o)->>'next_attempt_at', '')::timestamptz, o.updated_at) AS available_at,
+                      NULLIF(to_jsonb(o)->>'locked_until', '')::timestamptz AS locked_until,
+                      NULLIF(to_jsonb(o)->>'locked_by', '') AS locked_by,
+                      o.last_error_code, o.provider_name, o.provider_message_id, o.provider_run_id,
+                      o.provider_status, o.provider_response_code,
+                      NULLIF(to_jsonb(o)->>'provider_response_at', '')::timestamptz AS provider_response_at,
+                      o.provider_status_source, NULL::uuid AS provider_account_id,
+                      NULL::text AS provider_account_label, 0::int AS provider_inventory_reserved_units,
+                      NULL::text AS provider_inventory_reservation_key, 'not_reserved'::text AS provider_inventory_settlement_state,
+                      NULL::timestamptz AS provider_inventory_settlement_last_attempt_at,
+                      NULL::text AS provider_inventory_settlement_last_error_code,
+                      COALESCE(NULLIF(to_jsonb(o)->>'provider_reconcile_attempt_count', '')::int, 0) AS provider_reconcile_attempt_count,
+                      NULLIF(to_jsonb(o)->>'provider_reconcile_after_at', '')::timestamptz AS provider_reconcile_after_at,
+                      NULLIF(to_jsonb(o)->>'provider_reconcile_last_error_code', '') AS provider_reconcile_last_error_code,
+                      NULLIF(to_jsonb(o)->>'provider_reconcile_manual_review_at', '')::timestamptz AS provider_reconcile_manual_review_at,
+                      o.created_at, o.updated_at,
+                      NULLIF(to_jsonb(o)->>'completed_at', '')::timestamptz AS completed_at
+                 FROM public.communication_outbox o
+                WHERE NOT (o.id = ANY($4::uuid[]))
+                  AND (COALESCE($5::text, '') = '' OR o.id::text ILIKE '%' || $5 || '%'
+                    OR COALESCE(o.last_error_code, '') ILIKE '%' || $5 || '%'
+                    OR COALESCE(o.provider_response_code, '') ILIKE '%' || $5 || '%')
+                  AND ($6::text IS NULL OR o.channel = $6)
+                  AND (COALESCE($7::text, '') = '' OR COALESCE(o.provider_status, '') = $7)
+                  AND (COALESCE($8::text, '') = '' OR o.status = $8)
+                  AND o.created_at >= COALESCE($9::timestamptz, now() - interval '90 days')
+                  AND o.created_at <= COALESCE($10::timestamptz, now())
+                ORDER BY o.created_at DESC, o.id DESC
+                LIMIT 100`,
+              [input.tenant_id, business.rows[0].name, business.rows[0].slug, centralCommunicationIds,
+                input.search ?? '', input.channel ?? null, input.provider_status ?? '', input.status ?? '',
+                input.from ?? null, input.to ?? null],
+            );
+            const outboxIds = outboxResult.rows.map((row: { communication_id: string }) => row.communication_id);
+            const ledgerByCommunication = outboxIds.length ? await registry.query(
+              `SELECT communication_id,
+                      GREATEST(0, sum(reserved_delta))::int AS reserved_units,
+                      GREATEST(0, sum(consumed_delta))::int AS consumed_units,
+                      (array_agg(event_type ORDER BY created_at DESC))[1] AS latest_event_type,
+                      max(created_at) AS last_attempt_at
+                 FROM public.platform_communication_provider_inventory_events
+                WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])
+                GROUP BY communication_id`,
+              [input.tenant_id, outboxIds],
+            ) : { rows: [] as Array<Record<string, unknown>> };
+            const ledgerMap = new Map<string, Record<string, unknown>>(
+              ledgerByCommunication.rows.map((row: Record<string, unknown>) =>
+                [String(row.communication_id), row] as const,
+              ),
+            );
+            outboxOnlyRows = outboxResult.rows.map((row: Record<string, unknown>) => {
+              const ledger = ledgerMap.get(String(row.communication_id)) as Record<string, unknown> | undefined;
+              const reservedUnits = Number(ledger?.reserved_units ?? 0);
+              const consumedUnits = Number(ledger?.consumed_units ?? 0);
+              const latestEventType = String(ledger?.latest_event_type ?? '');
+              return {
+                ...row,
+                provider_inventory_reserved_units: reservedUnits,
+                provider_inventory_settlement_state: reservedUnits > 0 ? 'manual_review'
+                  : consumedUnits > 0 ? 'settled_consumed'
+                    : latestEventType === 'release' ? 'settled_released' : 'not_reserved',
+                provider_inventory_settlement_last_attempt_at: ledger?.last_attempt_at ?? null,
+                provider_inventory_settlement_last_error_code: reservedUnits > 0 ? 'central_queue_row_missing' : null,
+              };
+            });
+            outboxOnlyTotal = Number(outboxResult.rows[0]?.total ?? 0);
+          } finally {
+            await tenant.end().catch(() => {});
+          }
+        }
+      }
+      let orphanInventoryRows: Array<Record<string, unknown>> = [];
+      let orphanInventoryTotal = 0;
+      if (input.tenant_id && !input.status && !input.provider_status &&
+          (!input.settlement_state || input.settlement_state === 'manual_review')) {
+        const visibleOutboxIds = outboxOnlyRows.map((row) => String(row.communication_id));
+        const orphaned = await registry.query(
+          `SELECT count(*) OVER()::int AS total,
+                  'orphan:' || e.communication_id::text AS id,
+                  'orphan_inventory'::text AS source,
+                  e.tenant_id, (b.id IS NOT NULL) AS business_exists,
+                  COALESCE(b.name, 'עסק שנמחק') AS business_name,
+                  COALESCE(b.slug, '') AS business_slug,
+                  e.communication_id, a.channel, 'orphan_inventory_reservation'::text AS event_type,
+                  'manual_review'::text AS status, 0::int AS attempt_count, 0::int AS capacity_attempt_count,
+                  max(e.created_at) AS available_at, NULL::timestamptz AS locked_until, NULL::text AS locked_by,
+                  'central_queue_row_missing'::text AS last_error_code,
+                  a.provider_code AS provider_name, NULL::text AS provider_message_id, NULL::text AS provider_run_id,
+                  NULL::text AS provider_status, NULL::text AS provider_response_code,
+                  NULL::timestamptz AS provider_response_at, NULL::text AS provider_status_source,
+                  a.id AS provider_account_id, a.account_label AS provider_account_label,
+                  GREATEST(0, sum(e.reserved_delta))::int AS provider_inventory_reserved_units,
+                  (array_agg(e.idempotency_key ORDER BY e.created_at DESC))[1] AS provider_inventory_reservation_key,
+                  'manual_review'::text AS provider_inventory_settlement_state,
+                  max(e.created_at) AS provider_inventory_settlement_last_attempt_at,
+                  'central_queue_row_missing'::text AS provider_inventory_settlement_last_error_code,
+                  0::int AS provider_reconcile_attempt_count, NULL::timestamptz AS provider_reconcile_after_at,
+                  NULL::text AS provider_reconcile_last_error_code, max(e.created_at) AS provider_reconcile_manual_review_at,
+                  min(e.created_at) AS created_at, max(e.created_at) AS updated_at, NULL::timestamptz AS completed_at
+             FROM public.platform_communication_provider_inventory_events e
+             JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+             LEFT JOIN public.businesses b ON b.id = e.tenant_id
+             LEFT JOIN public.platform_communication_dispatch_queue q
+               ON q.tenant_id = e.tenant_id AND q.communication_id = e.communication_id
+            WHERE e.tenant_id = $1 AND e.communication_id IS NOT NULL
+              AND q.communication_id IS NULL
+              AND NOT (e.communication_id = ANY($2::uuid[]))
+              AND (COALESCE($3::text, '') = '' OR e.communication_id::text ILIKE '%' || $3 || '%'
+                OR COALESCE(e.reason, '') ILIKE '%' || $3 || '%')
+              AND ($4::text IS NULL OR a.channel = $4)
+              AND e.created_at >= COALESCE($5::timestamptz, now() - interval '90 days')
+              AND e.created_at <= COALESCE($6::timestamptz, now())
+            GROUP BY e.tenant_id, b.id, b.name, b.slug, e.communication_id, a.id, a.channel, a.provider_code, a.account_label
+           HAVING sum(e.reserved_delta) > 0
+            ORDER BY max(e.created_at) DESC
+            LIMIT 100`,
+          [input.tenant_id, visibleOutboxIds, input.search ?? '', input.channel ?? null, input.from ?? null, input.to ?? null],
+        );
+        orphanInventoryRows = orphaned.rows;
+        orphanInventoryTotal = Number(orphaned.rows[0]?.total ?? 0);
+      }
       return {
         rows: rows.rows,
+        outbox_only_rows: outboxOnlyRows,
+        outbox_only_total: outboxOnlyTotal,
+        orphan_inventory_rows: orphanInventoryRows,
+        orphan_inventory_total: orphanInventoryTotal,
         page: input.page,
         page_size: pageSize,
         total: Number(count.rows[0]?.total ?? 0),
@@ -1154,7 +1319,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const { tenantId, communicationId } = z.object({
       tenantId: z.string().uuid(), communicationId: z.string().uuid(),
     }).parse(req.params);
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) {
+    if (!env.SUPERADMIN_DATABASE_URL) {
       throw new HttpError(503, 'communication_queue_detail_unavailable');
     }
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
@@ -1163,19 +1328,148 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     let tenant: pg.Client | undefined;
     try {
       const central = await registry.query(
-        `SELECT q.*, b.name AS business_name, b.slug AS business_slug,
+`SELECT q.*, (b.id IS NOT NULL) AS business_exists,
+                COALESCE(b.name, 'עסק שנמחק') AS business_name, COALESCE(b.slug, '') AS business_slug,
                 a.provider_code, a.account_label AS provider_account_label,
                 a.available_units AS account_available_units, a.reserved_units AS account_reserved_units,
                 a.provider_reported_balance_units, a.provider_balance_checked_at,
                 a.provider_balance_error_code
            FROM public.platform_communication_dispatch_queue q
-           JOIN public.businesses b ON b.id = q.tenant_id
+           LEFT JOIN public.businesses b ON b.id = q.tenant_id
            LEFT JOIN public.platform_communication_provider_accounts a ON a.id = q.provider_account_id
           WHERE q.tenant_id = $1 AND q.communication_id = $2
           LIMIT 1`,
         [tenantId, communicationId],
       );
-      if (!central.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
+      if (!central.rowCount) {
+        const business = await registry.query(
+          'SELECT name, slug FROM public.businesses WHERE id = $1',
+          [tenantId],
+        );
+        const inventoryEvents = await registry.query(
+          `SELECT e.id, e.account_id, e.event_type, e.idempotency_key, e.units,
+                  e.available_delta, e.reserved_delta, e.consumed_delta, e.purchased_delta,
+                  e.reason, e.external_reference, e.created_at,
+                  a.channel, a.provider_code, a.account_label
+             FROM public.platform_communication_provider_inventory_events e
+             LEFT JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+            WHERE e.tenant_id = $1 AND e.communication_id = $2
+            ORDER BY e.created_at, e.id`,
+          [tenantId, communicationId],
+        );
+        const reservedUnits = Math.max(0, inventoryEvents.rows.reduce(
+          (sum: number, event: { reserved_delta?: number | string }) => sum + Number(event.reserved_delta ?? 0), 0,
+        ));
+        const consumedUnits = Math.max(0, inventoryEvents.rows.reduce(
+          (sum: number, event: { consumed_delta?: number | string }) => sum + Number(event.consumed_delta ?? 0), 0,
+        ));
+        const latestInventoryEvent = inventoryEvents.rows[inventoryEvents.rows.length - 1] as Record<string, unknown> | undefined;
+        const settlementState = reservedUnits > 0 ? 'manual_review'
+          : consumedUnits > 0 ? 'settled_consumed'
+            : latestInventoryEvent?.event_type === 'release' ? 'settled_released' : 'not_reserved';
+
+        let item: Record<string, unknown> | null = null;
+        if (business.rowCount && env.DATABASE_ADMIN_URL) {
+          try {
+            const databaseName = await getTenantDatabase(registry, tenantId);
+            tenant = new pg.Client({
+              connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
+              connectionTimeoutMillis: 5000,
+              ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+            });
+            await tenant.connect();
+            const outboxOnly = await tenant.query(
+              `SELECT id, idempotency_key, appointment_id, appointment_start_at_snapshot,
+                  appointment_updated_at_snapshot, channel, event_type, language, status,
+                      recipient_phone_encrypted, message_text, quota_units,
+                      provider_quota_units_reserved, provider_units_reserved,
+                      provider_quota_units_consumed, provider_billed_units, provider_billing_confirmed,
+                      provider_status, provider_name, provider_message_id, provider_run_id,
+                      provider_response_code, provider_status_source, last_error_code,
+                      created_at, updated_at, accepted_at, delivered_at, failed_at
+                 FROM public.communication_outbox
+                WHERE id = $1`,
+              [communicationId],
+            );
+            if (outboxOnly.rowCount) item = outboxOnly.rows[0] as Record<string, unknown>;
+          } catch (error) {
+            if (reservedUnits <= 0) throw error;
+          }
+        }
+        if (!item && reservedUnits <= 0) throw new HttpError(404, 'communication_queue_item_not_found');
+
+        let recipientPhone: string | null = null;
+        let messageText: string | null = null;
+        let piiError: string | null = null;
+        if (item) {
+          try {
+            const { decryptCommunicationPii } = await import('../customerPiiCrypto');
+            recipientPhone = decryptCommunicationPii(tenantId, 'recipient_phone', String(item.recipient_phone_encrypted ?? ''));
+            messageText = decryptCommunicationPii(tenantId, 'message_text', String(item.message_text ?? ''));
+          } catch {
+            piiError = 'customer_pii_decryption_unavailable';
+          }
+        }
+        const safeOutbox = item
+          ? (({ recipient_phone_encrypted: _phone, message_text: _text, ...safe }) => safe)(item)
+          : null;
+        return {
+          central: {
+            id: null,
+            source: item ? 'tenant_outbox' : 'orphan_inventory',
+            tenant_id: tenantId,
+            business_exists: business.rows.length > 0,
+            business_name: business.rows[0]?.name ?? 'עסק שנמחק',
+            business_slug: business.rows[0]?.slug ?? '',
+            communication_id: communicationId,
+            channel: item?.channel ?? latestInventoryEvent?.channel ?? 'sms',
+            event_type: item?.event_type ?? 'orphan_inventory_reservation',
+            status: reservedUnits > 0 ? 'manual_review' : 'central_queue_missing',
+            attempt_count: Number(item?.retry_attempt_count ?? 0),
+            capacity_attempt_count: Number(item?.capacity_attempt_count ?? 0),
+            available_at: item?.updated_at ?? latestInventoryEvent?.created_at ?? null,
+            locked_until: null,
+            locked_by: null,
+            last_error_code: reservedUnits > 0 ? 'central_queue_row_missing' : item?.last_error_code ?? 'central_queue_missing',
+            provider_name: item?.provider_name ?? latestInventoryEvent?.provider_code ?? null,
+            provider_message_id: item?.provider_message_id ?? null,
+            provider_run_id: item?.provider_run_id ?? null,
+            provider_status: item?.provider_status ?? null,
+            provider_response_code: item?.provider_response_code ?? null,
+            provider_response_at: item?.provider_response_at ?? null,
+            provider_status_source: item?.provider_status_source ?? null,
+            provider_account_id: latestInventoryEvent?.account_id ?? null,
+            provider_account_label: latestInventoryEvent?.account_label ?? null,
+            provider_inventory_reserved_units: reservedUnits,
+            provider_inventory_reservation_key: latestInventoryEvent?.idempotency_key ?? null,
+            provider_inventory_settlement_state: settlementState,
+            provider_inventory_settlement_last_attempt_at: latestInventoryEvent?.created_at ?? null,
+            provider_inventory_settlement_last_error_code: reservedUnits > 0 ? 'central_queue_row_missing' : null,
+            provider_reconcile_attempt_count: Number(item?.provider_reconcile_attempt_count ?? 0),
+            provider_reconcile_after_at: item?.provider_reconcile_after_at ?? null,
+            provider_reconcile_last_error_code: item?.provider_reconcile_last_error_code ?? null,
+            provider_reconcile_manual_review_at: reservedUnits > 0
+              ? latestInventoryEvent?.created_at ?? null : item?.provider_reconcile_manual_review_at ?? null,
+            created_at: item?.created_at ?? inventoryEvents.rows[0]?.created_at ?? null,
+            updated_at: item?.updated_at ?? latestInventoryEvent?.created_at ?? null,
+            completed_at: item?.completed_at ?? null,
+          },
+          outbox: safeOutbox ? { ...safeOutbox, recipient_phone: recipientPhone, message_text: messageText, pii_error: piiError } : null,
+          inventory_events: inventoryEvents.rows,
+        };
+      }
+      const inventoryEvents = await registry.query(
+        `SELECT id, event_type, units, available_delta, reserved_delta, consumed_delta,
+                purchased_delta, reason, external_reference, created_at
+           FROM public.platform_communication_provider_inventory_events
+          WHERE tenant_id = $1 AND communication_id = $2
+          ORDER BY created_at, id`,
+        [tenantId, communicationId],
+      );
+      if (central.rows[0].business_exists !== true) {
+        return { central: central.rows[0], outbox: null, inventory_events: inventoryEvents.rows };
+      }
+      if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'communication_queue_detail_unavailable');
       const databaseName = await getTenantDatabase(registry, tenantId);
       tenant = new pg.Client({
         connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
@@ -1184,7 +1478,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       });
       await tenant.connect();
       const outbox = await tenant.query(
-        `SELECT id, appointment_id, channel, event_type, language, status,
+        `SELECT id, idempotency_key, appointment_id, appointment_start_at_snapshot,
+                  appointment_updated_at_snapshot, channel, event_type, language, status,
                 recipient_phone_encrypted, message_text, quota_units,
                 provider_quota_units_reserved, provider_units_reserved,
                 provider_quota_units_consumed, provider_billed_units, provider_billing_confirmed,
@@ -1195,7 +1490,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           WHERE id = $1`,
         [communicationId],
       );
-      if (!outbox.rowCount) throw new HttpError(404, 'communication_outbox_item_not_found');
+      if (!outbox.rowCount) {
+        return { central: central.rows[0], outbox: null, inventory_events: inventoryEvents.rows };
+      }
       const item = outbox.rows[0] as Record<string, unknown>;
       let recipientPhone: string | null = null;
       let messageText: string | null = null;
@@ -1207,14 +1504,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       } catch {
         piiError = 'customer_pii_decryption_unavailable';
       }
-      const inventoryEvents = await registry.query(
-        `SELECT id, event_type, units, available_delta, reserved_delta, consumed_delta,
-                purchased_delta, reason, external_reference, created_at
-           FROM public.platform_communication_provider_inventory_events
-          WHERE tenant_id = $1 AND communication_id = $2
-          ORDER BY created_at, id`,
-        [tenantId, communicationId],
-      );
       const { recipient_phone_encrypted: _phone, message_text: _text, ...safeOutbox } = item;
       return {
         central: central.rows[0],
@@ -2412,6 +2701,72 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               (reservedUnits > 0 ? ' (' + reservedUnits + ' יחידות מלאי עדיין משוריינות).' : '.') +
               ' יש להשלים בירור ולסגור את השריונות לפני המחיקה.',
           );
+        }
+        const orphanedInventoryReservations = await registry.query(
+          `SELECT count(*)::int AS count,
+                  COALESCE(sum(reserved_units), 0)::bigint AS reserved_units
+             FROM (
+               SELECT communication_id, sum(reserved_delta)::bigint AS reserved_units
+                 FROM public.platform_communication_provider_inventory_events
+                WHERE tenant_id = $1
+                GROUP BY communication_id
+               HAVING sum(reserved_delta) > 0
+             ) open_reservations`,
+          [request.tenant_id],
+        );
+        if (Number(orphanedInventoryReservations.rows[0]?.count ?? 0) > 0) {
+          throw new HttpError(
+            409,
+            'business_communication_unsettled',
+            'מחיקת העסק נעצרה: יומן מלאי הספק עדיין מכיל ' +
+              Number(orphanedInventoryReservations.rows[0].reserved_units ?? 0) +
+              ' יחידות משוריינות, גם אם רשומת התור המרכזי חסרה. יש לברר ולסגור את השריון לפני המחיקה.',
+          );
+        }
+      }
+      if (databaseName) {
+        const tenantDatabaseExists = await registry.query(
+          'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
+          [databaseName],
+        );
+        if (tenantDatabaseExists.rows[0]?.exists === true) {
+          const communicationTenant = await connectClientWithRetry(
+            databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options,
+          );
+          try {
+            const outboxTable = await communicationTenant.query(
+              "SELECT to_regclass('public.communication_outbox') IS NOT NULL AS exists",
+            );
+            if (outboxTable.rows[0]?.exists === true) {
+              const tenantReservations = await communicationTenant.query(
+                `SELECT count(*)::int AS count,
+                        COALESCE(sum(provider_quota_units_reserved), 0)::bigint AS btime_reserved_units,
+                        COALESCE(sum(provider_units_reserved), 0)::bigint AS tenant_provider_reserved_units
+                   FROM public.communication_outbox
+                  WHERE provider_quota_units_reserved > 0
+                     OR provider_units_reserved > 0
+                     OR provider_status IN ('submitted', 'accepted', 'sent', 'unknown')
+                     OR status IN ('processing', 'ready_for_provider')`,
+              );
+              const tenantReservationCount = Number(tenantReservations.rows[0]?.count ?? 0);
+              if (tenantReservationCount > 0) {
+                const btimeReservedUnits = Number(tenantReservations.rows[0]?.btime_reserved_units ?? 0);
+                const tenantProviderReservedUnits = Number(tenantReservations.rows[0]?.tenant_provider_reserved_units ?? 0);
+                throw new HttpError(
+                  409,
+                  'business_communication_unsettled',
+                  'מחיקת העסק נעצרה: ב-Outbox העסקי נותרו ' + tenantReservationCount +
+                    ' הודעות עם שריון מכסה או תוצאת ספק לא מוכרעת' +
+                    (btimeReservedUnits + tenantProviderReservedUnits > 0
+                      ? ' (' + btimeReservedUnits + ' יחידות מכסת BTime ו-' +
+                        tenantProviderReservedUnits + ' יחידות ספק משוריינות).' : '.') +
+                    ' יש להשלים בירור ולסגור את השריונות לפני המחיקה.',
+                );
+              }
+            }
+          } finally {
+            await communicationTenant.end().catch(() => {});
+          }
         }
       }
       if (databaseName) {
