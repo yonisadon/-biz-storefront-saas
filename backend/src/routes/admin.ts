@@ -1359,7 +1359,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         const consumedUnits = Math.max(0, inventoryEvents.rows.reduce(
           (sum: number, event: { consumed_delta?: number | string }) => sum + Number(event.consumed_delta ?? 0), 0,
         ));
-        const latestInventoryEvent = inventoryEvents.rows.at(-1) as Record<string, unknown> | undefined;
+        const latestInventoryEvent = inventoryEvents.rows[inventoryEvents.rows.length - 1] as Record<string, unknown> | undefined;
         const settlementState = reservedUnits > 0 ? 'manual_review'
           : consumedUnits > 0 ? 'settled_consumed'
             : latestInventoryEvent?.event_type === 'release' ? 'settled_released' : 'not_reserved';
