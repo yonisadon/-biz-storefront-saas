@@ -1212,7 +1212,8 @@ async function settleCommunicationAdminInventory(
       `UPDATE public.platform_communication_dispatch_queue
           SET provider_inventory_settlement_last_error_code = $5, updated_at = now()
         WHERE tenant_id = $1 AND communication_id = $2
-          AND provider_account_id = $3 AND provider_inventory_settlement_state = 'settlement_pending'`,
+          AND provider_account_id = $3 AND provider_inventory_reserved_units = $4
+          AND provider_inventory_settlement_state = 'settlement_pending'`,
       [job.tenant_id, job.communication_id, accountId, units, errorCode],
     ).catch(() => {});
     throw error;
