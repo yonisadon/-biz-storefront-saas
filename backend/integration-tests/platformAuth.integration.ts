@@ -741,12 +741,13 @@ test('platform account lifecycle and independent marketing consents', async () =
         await relayTenantCommunicationOutbox(provisionedTenantId);
         await runCommunicationWorker();
         const staleServiceEditMessage = await tenantDb.query(
-          `SELECT status, provider_quota_units_reserved, provider_units_reserved
+          `SELECT status, last_error_code, provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox WHERE idempotency_key = $1`,
           [serviceEditEventKey],
         );
         assert.equal(staleServiceEditMessage.rows[0].status, 'expired',
           'service-only appointment edits must expire the previous Outbox message');
+        assert.equal(staleServiceEditMessage.rows[0].last_error_code, 'appointment_updated_since_message_created');
         assert.equal(Number(staleServiceEditMessage.rows[0].provider_quota_units_reserved), 0);
         assert.equal(Number(staleServiceEditMessage.rows[0].provider_units_reserved), 0);
 
