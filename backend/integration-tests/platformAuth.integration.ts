@@ -3856,6 +3856,17 @@ test('platform account lifecycle and independent marketing consents', async () =
       );
       assert.equal(retainedInventoryHistory.rowCount, 1,
         'business deletion must retain append-only platform provider inventory history');
+      const retainedOrphanReservationHistory = await pool.query(
+        `SELECT event_type, reserved_delta
+           FROM public.platform_communication_provider_inventory_events
+          WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3
+          ORDER BY created_at, id`,
+        [inventoryAccountId, manualBusinessId, orphanInventoryCommunicationId],
+      );
+      assert.deepEqual(retainedOrphanReservationHistory.rows.map((row: { event_type: string; reserved_delta: number }) =>
+        [row.event_type, Number(row.reserved_delta)],
+      ), [['reserve', 1], ['release', -1]],
+      'deleted businesses must retain the complete reserve/release audit trail');
       const registryResourcesAfter = await pool.query(
         'SELECT ' +
         '(SELECT count(*)::int FROM app.tenant_databases WHERE tenant_id = $1) AS tenant_mapping, ' +
