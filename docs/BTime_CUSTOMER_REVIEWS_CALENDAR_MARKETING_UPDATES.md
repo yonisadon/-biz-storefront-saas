@@ -10,6 +10,9 @@
 - Any visitor can submit a 1–5 star rating, an optional display name, and optional text up to 500 characters. No account or appointment verification is required; the UI must not describe these as verified-customer reviews.
 - Public submissions and reports use basic per-IP rate limits.
 - Visitors can report a review. The business owner can hide and restore reviews; hiding is a soft-hide and does not physically delete the record.
+- The business can turn public reviews on or off from Business details. The setting controls both storefront display and public API submission/reporting; server routes reject new public submissions and reports while disabled.
+- Turning reviews off hides the section and write button but does not delete existing reviews. The owner can continue managing, hiding, and restoring existing reviews in the management panel; turning the feature back on makes eligible visible reviews public again.
+- Existing businesses retain the previous enabled behavior when the new setting is absent, avoiding an unexpected storefront change.
 - Reviews and reports live in dedicated tenant-scoped tables, separate from CRM leads and appointments, so CRM/appointment retention cleanup does not remove them.
 - Tenant isolation is enforced through RLS. Business deletion cascades to the tenant's review data.
 - New tenant migration: `tenant-059-customer-reviews.sql`. It has not been run.
@@ -39,4 +42,5 @@
 - Run backend and web CI on the draft PR.
 - Review the tenant migration and ensure migration smoke tests cover RLS isolation, public submission, reports, soft-hide/restore, and retention independence.
 - Verify Hebrew, English, and Russian review UI in the storefront and moderation UI.
+- Verify the business visibility toggle in all three languages, including that disabled reviews are omitted from the public payload and public submit/report endpoints reject requests, while owner management remains available.
 - Do not apply `tenant-059-customer-reviews.sql`, deploy, or merge until the user explicitly approves the relevant release step.
