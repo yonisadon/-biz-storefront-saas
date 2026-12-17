@@ -2588,11 +2588,12 @@ export async function expireStaleProviderReadyMessages(
         if (expiryReason === 'appointment_date_passed_before_provider_dispatch') {
           if (row.event_type === 'waitlist_rejected') return null;
           const dateCheck = await db.query(
-            `SELECT COALESCE(a.start_at, $2::timestamptz) > now() AS eligible
-               FROM (SELECT 1) seed
+            `SELECT COALESCE(a.start_at, o.appointment_start_at_snapshot) > now() AS eligible
+               FROM public.communication_outbox o
                LEFT JOIN public.appointments a
-                 ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-            [row.appointment_id, row.appointment_start_at_snapshot],
+                 ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
+              WHERE o.id = $1`,
+            [candidate.communication_id],
           );
           if (dateCheck.rows[0]?.eligible === true) return null;
         }
