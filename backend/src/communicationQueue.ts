@@ -2366,26 +2366,40 @@ async function prepareCommunicationDispatch(
       const dateCheck = await db.query(
         `SELECT CASE
                   WHEN o.event_type = 'appointment_cancelled' THEN
-                    CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
-                         ELSE a.status = 'cancelled' AND a.start_at > now()
-                           AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
-                  ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
-                    AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
-                    AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
-                END AS eligible
+                    CASE
+                      WHEN a.id IS NULL AND o.appointment_start_at_snapshot IS NULL THEN 'appointment_reference_missing_before_dispatch'
+                      WHEN a.id IS NULL AND o.appointment_start_at_snapshot <= now() THEN 'appointment_date_passed_before_dispatch'
+                      WHEN a.id IS NOT NULL AND a.status <> 'cancelled' THEN 'appointment_no_longer_active_before_dispatch'
+                      WHEN a.id IS NOT NULL AND a.start_at <= now() THEN 'appointment_date_passed_before_dispatch'
+                      WHEN a.id IS NOT NULL AND o.appointment_updated_at_snapshot IS NOT NULL
+                        AND o.appointment_updated_at_snapshot IS DISTINCT FROM a.updated_at THEN 'appointment_updated_since_message_created'
+                      ELSE NULL
+                    END
+                  ELSE
+                    CASE
+                      WHEN a.id IS NULL THEN 'appointment_reference_missing_before_dispatch'
+                      WHEN a.status <> 'reserved' THEN 'appointment_no_longer_active_before_dispatch'
+                      WHEN a.start_at <= now() THEN 'appointment_date_passed_before_dispatch'
+                      WHEN o.appointment_start_at_snapshot IS NOT NULL
+                        AND o.appointment_start_at_snapshot IS DISTINCT FROM a.start_at THEN 'appointment_time_changed_since_message_created'
+                      WHEN o.appointment_updated_at_snapshot IS NOT NULL
+                        AND o.appointment_updated_at_snapshot IS DISTINCT FROM a.updated_at THEN 'appointment_updated_since_message_created'
+                      ELSE NULL
+                    END
+                END AS failure_code
            FROM public.communication_outbox o
            LEFT JOIN public.appointments a
              ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
           WHERE o.id = $1`,
         [job.communication_id],
       );
-      if (dateCheck.rows[0]?.eligible !== true) {
+      const appointmentFailureCode = String(dateCheck.rows[0]?.failure_code ?? '');
+      if (appointmentFailureCode) {
         await db.query(
           `UPDATE public.communication_outbox
-              SET status = 'expired', last_error_code = 'appointment_date_passed_before_dispatch',
-                  updated_at = now()
+              SET status = 'expired', last_error_code = $2, updated_at = now()
             WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity')`,
-          [job.communication_id],
+          [job.communication_id, appointmentFailureCode],
         );
         return 'failed';
       }
