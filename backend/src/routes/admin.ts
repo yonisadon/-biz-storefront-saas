@@ -1281,7 +1281,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             WHERE e.tenant_id = $1 AND e.communication_id IS NOT NULL
               AND q.communication_id IS NULL
               AND NOT (e.communication_id = ANY($2::uuid[]))
-              AND ($3::text = '' OR e.communication_id::text ILIKE '%' || $3 || '%'
+              AND (COALESCE($3::text, '') = '' OR e.communication_id::text ILIKE '%' || $3 || '%'
                 OR COALESCE(e.reason, '') ILIKE '%' || $3 || '%')
               AND ($4::text IS NULL OR a.channel = $4)
               AND e.created_at >= COALESCE($5::timestamptz, now() - interval '90 days')
@@ -1290,7 +1290,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
            HAVING sum(e.reserved_delta) > 0
             ORDER BY max(e.created_at) DESC
             LIMIT 100`,
-          [input.tenant_id, visibleOutboxIds, input.search, input.channel ?? null, input.from ?? null, input.to ?? null],
+          [input.tenant_id, visibleOutboxIds, input.search ?? '', input.channel ?? null, input.from ?? null, input.to ?? null],
         );
         orphanInventoryRows = orphaned.rows;
         orphanInventoryTotal = Number(orphaned.rows[0]?.total ?? 0);
