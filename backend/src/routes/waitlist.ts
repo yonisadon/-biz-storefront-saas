@@ -14,6 +14,7 @@ import { env } from '../config';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
 import { writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
+import { recordBusinessActivity } from '../businessActivity';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = z.string().refine(isValidCalendarDate, { message: 'invalid_date' });
@@ -135,6 +136,12 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
             input.preferred_time ?? null, input.note || null, input.language,
           ],
         )).rows[0];
+        await recordBusinessActivity(db, {
+          eventType: 'waitlist_requested', actor: 'customer', origin: 'website',
+          timezone: business.timezone, waitlistEntryId: entry.id,
+          serviceName: services.map((service) => service.name).join(' + '),
+          idempotencyKey: 'waitlist:' + entry.id + ':requested',
+        });
         const pushCapabilityToken = await issuePushCapability(db, req.tenantId, 'waitlist', entry.id);
         const pushEventId = await enqueuePushEvent(db, req.tenantId, {
           audience: 'seller',
@@ -203,7 +210,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
     const input = z.object({ status: z.enum(['waiting', 'rejected', 'scheduled_without_booking']), notify_customer: z.boolean().optional() }).strict().parse(req.body);
     const result = await withTenant(req.tenantId, async (db) => {
       const exists = await db.query(
-        'SELECT status, appointment_id FROM waitlist_entries WHERE id = $1 FOR UPDATE',
+        'SELECT status, appointment_id, service_names FROM waitlist_entries WHERE id = $1 FOR UPDATE',
         [id],
       );
       if (!exists.rowCount) throw new HttpError(404, 'not_found');
@@ -215,6 +222,16 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         'UPDATE waitlist_entries SET status = $1, updated_at = now() WHERE id = $2 RETURNING id, status, appointment_id, updated_at',
         [input.status, id],
       );
+      if (input.status !== previousStatus && (input.status === 'rejected' || input.status === 'scheduled_without_booking')) {
+        const timezone = (await db.query('SELECT timezone FROM businesses WHERE id = app.current_tenant_id()')).rows[0]?.timezone;
+        if (!timezone) throw new HttpError(404, 'not_found');
+        await recordBusinessActivity(db, {
+          eventType: input.status === 'rejected' ? 'waitlist_rejected' : 'waitlist_closed_without_booking',
+          actor: 'business', origin: 'website', timezone, waitlistEntryId: id,
+          serviceName: Array.isArray(exists.rows[0].service_names) ? exists.rows[0].service_names.join(' + ') : '',
+          idempotencyKey: 'waitlist:' + id + ':' + input.status,
+        });
+      }
       let communicationQueued = false;
       if (input.status === 'rejected' && previousStatus !== 'rejected' && input.notify_customer !== false) {
         const entry = (await db.query(
@@ -330,6 +347,18 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
           ],
         )).rows[0];
 
+        await recordBusinessActivity(db, {
+          eventType: 'appointment_booked_from_waitlist', actor: 'business', origin: 'waitlist',
+          timezone: business.timezone, appointmentId: appointment.id, waitlistEntryId: id,
+          serviceName: serviceNames.join(' + '),
+          idempotencyKey: 'appointment:' + appointment.id + ':booked:waitlist',
+        });
+        await recordBusinessActivity(db, {
+          eventType: 'waitlist_converted', actor: 'business', origin: 'waitlist',
+          timezone: business.timezone, appointmentId: appointment.id, waitlistEntryId: id,
+          serviceName: serviceNames.join(' + '),
+          idempotencyKey: 'waitlist:' + id + ':converted',
+        });
         const customerLanguage = entry.customer_language ?? 'he';
         // A scheduled appointment always gets its own management link; SMS is optional.
         const access = createCustomerAppointmentAccessToken();
