@@ -3628,6 +3628,31 @@ test('platform account lifecycle and independent marketing consents', async () =
           'deletion-test-reservation-' + unresolvedCommunicationId],
       );
 
+      const reservedOutboxCommunicationId = randomUUID();
+      const reservationTenant = new pgModule.default.Client({
+        connectionString: databaseUrl.replace(/\\/[^/]*$/, `/${manualDatabase}`),
+      });
+      await reservationTenant.connect();
+      try {
+        await reservationTenant.query("SELECT set_config('app.current_tenant', $1, false)", [manualBusinessId]);
+        await reservationTenant.query(
+          `INSERT INTO public.communication_outbox
+             (tenant_id, channel, event_type, language, recipient_phone_encrypted, message_text,
+              encoding, billable_units, fits_single_unit, status, idempotency_key, quota_units,
+              provider_quota_units_reserved, provider_quota_units_reserved_total,
+              provider_units_reserved, provider_units_reserved_total)
+           VALUES (app.current_tenant_id(), 'sms', 'appointment_confirmation', 'he', $1, $2,
+                   'UCS-2', 1, true, 'ready_for_provider', $3, 1, 1, 1, 0, 0)`,
+          [
+            encryptCustomerPii(manualBusinessId, 'communication_outbox', 'recipient_phone', '+972501234567'),
+            encryptCustomerPii(manualBusinessId, 'communication_outbox', 'message_text', 'Deletion reservation integration row'),
+            'deletion-outbox-reservation-' + reservedOutboxCommunicationId,
+          ],
+        );
+      } finally {
+        await reservationTenant.end();
+      }
+
       const originalFetch = globalThis.fetch;
       let revokedGoogleToken: string | null = null;
       let googleRevocationCount = 0;
@@ -3666,6 +3691,36 @@ test('platform account lifecycle and independent marketing consents', async () =
           'DELETE FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = $2',
           [manualBusinessId, unresolvedCommunicationId],
         );
+        const blockedByTenantReservation = await app.inject({
+          method: 'POST',
+          url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { backupVerified: true, backupReference: 'railway-backup-outbox-reservation' },
+        });
+        assert.equal(blockedByTenantReservation.statusCode, 409,
+          'business deletion must also wait for tenant Outbox BTime quota reservations');
+        assert.equal(blockedByTenantReservation.json().error, 'business_communication_unsettled');
+        const databaseWhileTenantReserved = await pool.query(
+          'SELECT 1 FROM pg_database WHERE datname = $1', [manualDatabase],
+        );
+        assert.equal(databaseWhileTenantReserved.rowCount, 1,
+          'tenant Outbox reservations must prevent dropping the business database');
+        const reservationCleanupTenant = new pgModule.default.Client({
+          connectionString: databaseUrl.replace(/\\/[^/]*$/, `/${manualDatabase}`),
+        });
+        await reservationCleanupTenant.connect();
+        try {
+          await reservationCleanupTenant.query("SELECT set_config('app.current_tenant', $1, false)", [manualBusinessId]);
+          await reservationCleanupTenant.query(
+            `UPDATE public.communication_outbox
+                SET status = 'cancelled', provider_quota_units_reserved = 0, provider_units_reserved = 0,
+                    last_error_code = 'superseded_by_newer_appointment_event', updated_at = now()
+              WHERE idempotency_key = $1`,
+            ['deletion-outbox-reservation-' + reservedOutboxCommunicationId],
+          );
+        } finally {
+          await reservationCleanupTenant.end();
+        }
 
         executedDeletion = await app.inject({
           method: 'POST',
