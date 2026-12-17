@@ -1,6 +1,6 @@
 # BTime business activity analytics — proposed event and summary model
 
-**Status:** Design proposal only. No analytics migration or runtime event writer is included in the current combined PR.  
+**Status:** Initial implementation is included in the combined release branch. Tenant migration `tenant-060-business-activity-analytics.sql`, new-tenant schema parity, and the shared atomic writer are present. No production migration or analytics UI/read API has been run or released.  
 **Purpose:** Preserve meaningful business history after operational CRM, appointment, and waitlist rows are removed by retention cleanup.
 
 ## Product principle
@@ -113,6 +113,25 @@ The Plus tier should sell business outcomes, not an "AI" label:
 - Customer reactivation lists and approved campaign drafts.
 - AI explanations and message drafting based on the business's actual data.
 - Later: packages, payment provider connection, and explicit completed/no-show tracking.
+
+## Current implementation status
+
+Implemented in the combined release branch:
+
+- Tenant migration `tenant-060-business-activity-analytics.sql` creates the append-only event ledger and durable monthly summaries with tenant RLS.
+- `backend/migrations/tenant-schema.sql` includes the same tables for newly provisioned tenant databases.
+- `recordBusinessActivity` writes the event and increments its local-month aggregate in one SQL statement. A duplicate tenant-scoped idempotency key inserts no event and therefore does not increment the summary.
+- Events are wired to public customer bookings, seller-created appointments, appointments created from waitlist, customer and seller cancellations, customer and seller reschedules, waitlist requests, rejections, and closures without booking.
+- CRM cancellation now also cancels any active appointment linked to that lead, updates its event history, supersedes stale pending communications, and schedules the existing customer notification/Google Calendar paths. The optional `notify_customer` field defaults to the existing behavior (notify).
+- A customer cancellation now creates a seller Push notification so the business is informed, in addition to updating the linked CRM lead and calendar appointment.
+
+Not yet implemented:
+
+- Business-facing report API and UI.
+- A PostgreSQL integration test that applies migration 060 and proves aggregate persistence after operational appointment/waitlist rows are deleted. The current unit test checks the atomic/idempotent SQL contract only.
+- Explicit appointment completion/no-show tracking. CRM lead status `completed` remains separate and must not be used as appointment attendance evidence.
+
+The migration is only part of the branch. It has not been applied to any production tenant database, and the branch has not been merged or deployed.
 
 ## Release gates
 
