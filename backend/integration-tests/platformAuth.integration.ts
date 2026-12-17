@@ -3643,7 +3643,7 @@ test('platform account lifecycle and independent marketing consents', async () =
               provider_quota_units_reserved, provider_quota_units_reserved_total,
               provider_units_reserved, provider_units_reserved_total)
            VALUES (app.current_tenant_id(), 'sms', 'appointment_confirmation', 'he', $1, $2,
-                   'UCS-2', 1, true, 'ready_for_provider', $3, 1, 1, 1, 0, 0)`,
+                   'UCS-2', 1, true, 'cancelled', $3, 1, 1, 1, 0, 0)`,
           [
             encryptDeletionCustomerPii(manualBusinessId, 'communication_outbox', 'recipient_phone', '+972501234567'),
             encryptDeletionCustomerPii(manualBusinessId, 'communication_outbox', 'message_text', 'Deletion reservation integration row'),
@@ -3781,7 +3781,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           await reservationRestoreTenant.query("SELECT set_config('app.current_tenant', $1, false)", [manualBusinessId]);
           await reservationRestoreTenant.query(
             `UPDATE public.communication_outbox
-                SET status = 'ready_for_provider', provider_quota_units_reserved = 1,
+                SET status = 'cancelled', provider_quota_units_reserved = 1,
                     provider_units_reserved = 0, last_error_code = NULL, updated_at = now()
               WHERE idempotency_key = $1`,
             ['deletion-outbox-reservation-' + reservedOutboxCommunicationId],
