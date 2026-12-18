@@ -123,6 +123,7 @@ Implemented in the combined release branch:
 - `recordBusinessActivity` writes the event and increments its local-month aggregate in one SQL statement. A duplicate tenant-scoped idempotency key inserts no event and therefore does not increment the summary.
 - Events are wired to public customer bookings, seller-created appointments, appointments created from waitlist, customer and seller cancellations, customer and seller reschedules, waitlist requests, rejections, and closures without booking.
 - CRM rejection or cancellation now also cancels any active appointment linked to that lead, updates its event history, supersedes stale pending communications, and schedules the existing customer notification/Google Calendar paths. The optional `notify_customer` field defaults to the existing behavior (notify).
+- Hard-deleting a CRM lead is intentionally different: the delete route sets `appointments.lead_id = NULL` and deletes only the CRM lead. It does not delete or cancel the appointment, so a future reserved appointment remains in the calendar. A dedicated HTTP integration assertion now covers this behavior.
 - A customer cancellation now creates a seller Push notification so the business is informed, in addition to updating the linked CRM lead and calendar appointment.
 
 Not yet implemented:
