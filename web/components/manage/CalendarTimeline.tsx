@@ -14,7 +14,7 @@ type Appointment = {
 };
 type TimeBlock = { id: string; start_at: string; end_at: string; reason: string | null };
 type OpeningRange = { open: string; close: string };
-type AvailableWindow = { start: string; end: string };
+type AvailableWindow = { start: string; lastStart: string; end: string };
 type Props = {
   mode: 'day' | 'week';
   dates: string[];
@@ -100,7 +100,7 @@ export default function CalendarTimeline({
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-blue-200"/> {t('fromWebsite')}</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-violet-200"/> {t('manualAppointmentTag')}</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-gray-300"/> {t('timeBlock')}</span>
-          {availabilityDurationMinutes && <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-emerald-500 bg-emerald-100"/> {language === 'he' ? 'זמן פנוי לתור ' + availabilityDurationMinutes + ' דק׳' : language === 'ru' ? 'Свободное время · ' + availabilityDurationMinutes + ' мин.' : 'Available · ' + availabilityDurationMinutes + ' min'}</span>}
+          {availabilityDurationMinutes && <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-emerald-500 bg-emerald-100"/> {language === 'he' ? 'אפשר להתחיל תור · ' + availabilityDurationMinutes + ' דק׳' : language === 'ru' ? 'Время начала записи · ' + availabilityDurationMinutes + ' мин.' : 'Available start times · ' + availabilityDurationMinutes + ' min'}</span>}
         </div>
       </div>
       <div className="overflow-x-auto">
@@ -138,13 +138,13 @@ export default function CalendarTimeline({
                     const end = Math.min(bounds.end, minuteOnDay(window.end, day));
                     if (end <= start) return null;
                     const height = ((end - start) / 60) * 64;
-                    const label = language === 'he' ? 'פנוי · ' : language === 'ru' ? 'Свободно · ' : 'Available · ';
+                    const label = language === 'he' ? 'אפשר להתחיל · ' : language === 'ru' ? 'Начало · ' : 'Start · ';
                     return (
                       <div key={'available-' + index}
-                        aria-label={(language === 'he' ? 'זמן פנוי לתור בין ' : language === 'ru' ? 'Свободно с ' : 'Available from ') + clockLabel(window.start) + (language === 'he' ? ' ל-' : language === 'ru' ? ' до ' : ' to ') + clockLabel(window.end)}
+                        aria-label={(language === 'he' ? 'אפשר להתחיל תור בין ' : language === 'ru' ? 'Можно начать запись с ' : 'Appointment can start from ') + clockLabel(window.start) + (language === 'he' ? ' עד ' : language === 'ru' ? ' до ' : ' to ') + clockLabel(window.lastStart)}
                         className="absolute inset-x-1 z-0 overflow-hidden rounded-md border border-dashed border-emerald-300 bg-emerald-50/80 px-1 py-0.5 text-[10px] text-emerald-800"
                         style={{ top: ((start - bounds.start) / 60) * 64, height: height }}>
-                        {height >= 30 && <span className="block truncate font-medium">{label + clockLabel(window.start) + '–' + clockLabel(window.end)}</span>}
+                        {height >= 30 && <span className="block truncate font-medium">{label + clockLabel(window.start) + '–' + clockLabel(window.lastStart)}</span>}
                       </div>
                     );
                   })}
