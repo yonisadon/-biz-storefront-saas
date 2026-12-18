@@ -22,7 +22,7 @@
 
 - The calendar tab requests only two aggregate counts: inquiries awaiting approval and unassigned waitlist requests.
 - A compact strip appears only when one or both counts are non-zero.
-- Each count links to the existing inquiries or waitlist tab. No new list, dashboard, or CRM record fetch is introduced.
+- Calendar attention shows only waiting waitlist requests and links to the waitlist tab. CRM inquiries are independent and are not presented as calendar tasks.
 - If the count endpoint fails, the strip is omitted; the calendar itself continues to work.
 
 ## BTime public marketing page
