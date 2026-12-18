@@ -14,7 +14,7 @@ type Appointment = {
 };
 type TimeBlock = { id: string; start_at: string; end_at: string; reason: string | null };
 type OpeningRange = { open: string; close: string };
-type AvailableWindow = { start: string; lastStart: string; end: string };
+type AvailableWindow = { start: string; end: string };
 type Props = {
   mode: 'day' | 'week';
   dates: string[];
@@ -48,7 +48,7 @@ function clockLabel(value: string) {
 }
 
 export default function CalendarTimeline({
-  mode, dates, selectedDate, appointments, blocks, openingDays, availableRanges = {}, availabilityDurationMinutes, availabilityServiceName, onSelectDate, onSelectAppointment,
+  mode, dates, selectedDate, appointments, blocks, openingDays, availableRanges = {}, onSelectDate, onSelectAppointment,
 }: Props) {
   const { language, t } = usePlatformLanguage();
   const locale = language === 'he' ? 'he-IL' : language === 'ru' ? 'ru-RU' : 'en-US';
@@ -101,7 +101,7 @@ export default function CalendarTimeline({
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-blue-200"/> {t('fromWebsite')}</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-violet-200"/> {t('manualAppointmentTag')}</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-gray-300"/> {t('timeBlock')}</span>
-          {availabilityDurationMinutes && <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-emerald-500 bg-emerald-100"/> {language === 'he' ? 'תחילת תור אפשרית · ' + (availabilityServiceName || '') + ' · ' + availabilityDurationMinutes + ' דק׳' : language === 'ru' ? 'Начало записи · ' + (availabilityServiceName || '') + ' · ' + availabilityDurationMinutes + ' мин.' : 'Appointment starts · ' + (availabilityServiceName || '') + ' · ' + availabilityDurationMinutes + ' min'}</span>}
+          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-emerald-500 bg-emerald-100"/> {language === 'he' ? 'זמן פנוי' : language === 'ru' ? 'Свободное время' : 'Free time'}</span>
         </div>
       </div>
       <div className="overflow-x-auto">
@@ -138,14 +138,20 @@ export default function CalendarTimeline({
                     const start = Math.max(bounds.start, minuteOnDay(window.start, day));
                     const end = Math.min(bounds.end, minuteOnDay(window.end, day));
                     if (end <= start) return null;
-                    const height = ((end - start) / 60) * 64;
-                    const label = language === 'he' ? 'אפשר להתחיל · ' : language === 'ru' ? 'Начало · ' : 'Start · ';
+                    const duration = end - start;
+                    const hoursCount = Math.floor(duration / 60);
+                    const minutesCount = duration % 60;
+                    const label = language === 'he'
+                      ? (hoursCount === 1 && minutesCount === 0 ? 'שעה פנויה' : hoursCount === 2 && minutesCount === 0 ? 'שעתיים פנויות' : hoursCount > 0 ? (hoursCount === 1 ? 'שעה' : hoursCount + ' שעות') + (minutesCount ? ' ו־' + minutesCount + ' דקות' : '') + ' פנויות' : minutesCount + ' דקות פנויות')
+                      : language === 'ru'
+                        ? 'Свободно ' + (hoursCount ? hoursCount + ' ч ' : '') + (minutesCount ? minutesCount + ' мин.' : '')
+                        : (hoursCount ? hoursCount + (hoursCount === 1 ? ' hour' : ' hours') : '') + (hoursCount && minutesCount ? ' ' : '') + (minutesCount ? minutesCount + ' min' : '') + ' free';
                     return (
                       <div key={'available-' + index}
-                        aria-label={(language === 'he' ? 'אפשר להתחיל תור בין ' : language === 'ru' ? 'Можно начать запись с ' : 'Appointment can start from ') + clockLabel(window.start) + (language === 'he' ? ' עד ' : language === 'ru' ? ' до ' : ' to ') + clockLabel(window.lastStart)}
+                        aria-label={label}
                         className="absolute inset-x-1 z-0 overflow-hidden rounded-md border border-dashed border-emerald-300 bg-emerald-50/80 px-1 py-0.5 text-[10px] text-emerald-800"
-                        style={{ top: ((start - bounds.start) / 60) * 64, height: height }}>
-                        {height >= 30 && <span className="block truncate font-medium">{label + clockLabel(window.start) + '–' + clockLabel(window.lastStart)}</span>}
+                        style={{ top: ((start - bounds.start) / 60) * 64, height: Math.max(18, ((end - start) / 60) * 64) }}>
+                        <span className="block truncate font-medium">{label}</span>
                       </div>
                     );
                   })}
