@@ -88,6 +88,6 @@ export function resolveLeadRoute(
   return {
     options,
     routeEnabled,
-    createLead: settings.crm_enabled,
+    createLead: settings.crm_enabled && (domain === 'products' || route === 'whatsapp'),
   };
 }
