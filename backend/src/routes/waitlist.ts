@@ -73,7 +73,6 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
         if (!contactOptions.services.calendar_enabled) throw new HttpError(403, 'calendar_booking_disabled');
 
         // Waitlist requests are calendar operations, never CRM inquiries.
-        const leadId: string | null = null;
 
         const phoneLookupHash = customerPhoneLookupHash(req.tenantId, input.customer_phone);
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 724112))', [req.tenantId + ':' + phoneLookupHash]);
@@ -97,12 +96,11 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
         if (duplicateFound) throw new HttpError(409, 'duplicate_waitlist_request');
         const entry = (await db.query(
           `INSERT INTO waitlist_entries
-            (tenant_id, lead_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
+            (tenant_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
              customer_phone_lookup_hash, service_ids, service_names, preferred_date, preferred_time, note, customer_language)
-           VALUES (app.current_tenant_id(), $1, NULL, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-           RETURNING id, created_at, lead_id`,
+           VALUES (app.current_tenant_id(), NULL, NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9)
+           RETURNING id, created_at`,
           [
-            leadId,
             encryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_name', input.customer_name || null),
             encryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', input.customer_phone),
             phoneLookupHash,
@@ -301,7 +299,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const waitlistPhone = decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', entry.customer_phone_encrypted, entry.customer_phone);
         const appointment = (await db.query(
 `INSERT INTO appointments
-             (tenant_id, lead_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
+             (tenant_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
            VALUES
              (app.current_tenant_id(), $1, $2, $3, $4::jsonb, NULL, $5, $6,
               ($7::timestamp AT TIME ZONE $8),
@@ -309,7 +307,6 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
               'manual', 'reserved')
            RETURNING id, start_at, end_at, status`,
           [
-            null,
             services.length === 1 ? services[0].id : null,
             serviceNames.join(' + '),
             JSON.stringify(services.map((service) => ({ product_id: service.id, quantity: 1 }))),
