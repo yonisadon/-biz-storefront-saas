@@ -374,8 +374,6 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         blocks={calendar?.blocks ?? []}
         openingDays={openingDays ?? null}
         availableRanges={availableRangesByDate}
-        availabilityDurationMinutes={service ? (service.appointment_duration_minutes || 30) : undefined}
-        availabilityServiceName={service?.name}
         onSelectDate={(day) => { setDate(day); setViewMode('day'); }}
         onSelectAppointment={(id, day) => {
           setDate(day);
