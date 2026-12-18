@@ -2221,6 +2221,27 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(waitlistCrmLink.rows[0].lead_id, null, 'new waitlist requests must never create or link CRM leads');
 
+        const waitlistSchedule = await app.inject({
+          method: 'POST',
+          url: `/api/manage/${permanentToken}/waitlist/${waitlistRequestId}/schedule`,
+          headers: manageHeaders,
+          payload: {
+            start_at: new Date(Date.now() + 82 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:00',
+            notify_customer: false,
+          },
+        });
+        assert.equal(waitlistSchedule.statusCode, 201, waitlistSchedule.body);
+        const convertedWaitlistAppointment = await tenantDb.query(
+          `SELECT a.lead_id
+             FROM public.appointments a
+             JOIN public.waitlist_entries w ON w.appointment_id = a.id
+            WHERE w.id = $1`,
+          [waitlistRequestId],
+        );
+        assert.equal(convertedWaitlistAppointment.rowCount, 1);
+        assert.equal(convertedWaitlistAppointment.rows[0].lead_id, null,
+          'an appointment created from a waitlist request must remain outside CRM');
+
         // Seller-created appointments also get a personal link even when SMS is disabled.
         const manualBookingAt = new Date(Date.now() + 65 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
         const manualBooking = await app.inject({
