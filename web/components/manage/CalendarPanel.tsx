@@ -92,7 +92,7 @@ function availableWindowsFor(date: string, duration: number, ranges: OpeningRang
       const end = Math.min(close, blocker.end);
       if (end <= cursor || start >= close) continue;
       if (start - cursor >= duration) result.push({ start: format(cursor), end: format(start) });
-      cursor = Math.max(cursor, end);
+      cursor = Math.max(cursor, Math.ceil(end / 15) * 15);
       if (cursor >= close) break;
     }
     if (close - cursor >= duration) result.push({ start: format(cursor), end: format(close) });
