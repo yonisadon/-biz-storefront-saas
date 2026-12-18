@@ -1673,7 +1673,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(rerunCommunicationMigration.rows[0].n, 1, 'communication migration must be safe to re-run');
 
-        // Customer cancellation must update only the CRM inquiry linked to this appointment.
+        // Customer cancellation changes calendar state only; legacy CRM links remain untouched.
         const { encryptCustomerPii } = await import('../src/customerPiiCrypto');
         const linkedLead = await tenantDb.query(
           "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
@@ -1733,7 +1733,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           'SELECT status FROM public.leads WHERE id = $1',
           [linkedLead.rows[0].id],
         );
-        assert.equal(linkedLeadAfterCancel.rows[0].status, 'customer_cancelled');
+        assert.equal(linkedLeadAfterCancel.rows[0].status, 'pending_approval', 'customer appointment cancellation must not change CRM status');
         const preservedNotes = await tenantDb.query(
           'SELECT body FROM public.lead_notes WHERE lead_id = $1',
           [linkedLead.rows[0].id],
@@ -1810,7 +1810,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(sellerCancelledView.statusCode, 404, 'seller-cancelled links must also be unavailable');
         assert.equal(sellerCancelledView.json().error, 'appointment_link_unavailable');
 
-        // Seller cancellation must close only the CRM inquiry linked to that appointment.
+        // Seller cancellation must not change the independent CRM inquiry.
         const crmManageHeaders = { cookie: sessionCookie };
         const sellerCancelLead = await tenantDb.query(
           "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'approved') RETURNING id",
@@ -1837,9 +1837,9 @@ test('platform account lifecycle and independent marketing consents', async () =
           'SELECT status, retention_closed_at FROM public.leads WHERE id = $1',
           [sellerCancelLead.rows[0].id],
         );
-        assert.equal(sellerCancelledLeadStatus.rows[0].status, 'cancelled');
-        assert.ok(sellerCancelledLeadStatus.rows[0].retention_closed_at,
-          'seller cancellation must move the linked CRM inquiry into closed retention');
+        assert.equal(sellerCancelledLeadStatus.rows[0].status, 'approved');
+        assert.equal(sellerCancelledLeadStatus.rows[0].retention_closed_at, null,
+          'seller cancellation must not close an independent CRM inquiry');
 
         // Hard deletion of an appointment is also a cancellation for CRM purposes.
         const deletedAppointmentLead = await tenantDb.query(
@@ -1867,9 +1867,9 @@ test('platform account lifecycle and independent marketing consents', async () =
           'SELECT status, retention_closed_at FROM public.leads WHERE id = $1',
           [deletedAppointmentLead.rows[0].id],
         );
-        assert.equal(deletedAppointmentLeadStatus.rows[0].status, 'cancelled');
-        assert.ok(deletedAppointmentLeadStatus.rows[0].retention_closed_at,
-          'hard-deleted appointments must close their linked CRM inquiry');
+        assert.equal(deletedAppointmentLeadStatus.rows[0].status, 'approved');
+        assert.equal(deletedAppointmentLeadStatus.rows[0].retention_closed_at, null,
+          'deleting an appointment must not close an independent CRM inquiry');
 
         const snapshotLead = await tenantDb.query(
           "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
@@ -2231,7 +2231,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(customerUpdateSms.rows[0].n), 0,
           'customer self-rescheduling must not consume SMS quota or create an SMS outbox event');
 
-        // Customer cancellation is also silent and preserves CRM notes while marking the lead.
+        // Customer cancellation is silent and never updates CRM, even for legacy linked rows.
         const customerAppointmentBeforeCancel = await tenantDb.query(
           'SELECT lead_id FROM public.appointments WHERE id = $1',
           [publicAccess.rows[0].appointment_id],
