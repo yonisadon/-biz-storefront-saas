@@ -1840,6 +1840,37 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(sellerCancelledLeadStatus.rows[0].status, 'approved');
         assert.equal(sellerCancelledLeadStatus.rows[0].retention_closed_at, null,
           'seller cancellation must not close an independent CRM inquiry');
+        
+        // Changing a CRM inquiry status must never cancel an independently managed calendar appointment.
+        const crmOnlyLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'whatsapp', 'whatsapp_initiated') RETURNING id",
+          [provisioned.id],
+        );
+        const crmIndependentStart = new Date(sellerCancelStart.getTime() + 6 * 24 * 60 * 60 * 1000);
+        const crmIndependentEnd = new Date(crmIndependentStart.getTime() + 30 * 60 * 1000);
+        const crmIndependentAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, lead_id, service_name, customer_phone, customer_phone_encrypted,
+              start_at, end_at, source, status)
+           VALUES ($1, $2, 'Independent calendar appointment', NULL, $3, $4, $5, 'manual', 'reserved')
+           RETURNING id`,
+          [provisioned.id, crmOnlyLead.rows[0].id,
+            encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            crmIndependentStart, crmIndependentEnd],
+        );
+        const crmStatusChange = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/leads/${crmOnlyLead.rows[0].id}`,
+          headers: { ...crmManageHeaders, 'content-type': 'application/json' },
+          payload: { status: 'cancelled' },
+        });
+        assert.equal(crmStatusChange.statusCode, 200, crmStatusChange.body);
+        const appointmentAfterCrmStatusChange = await tenantDb.query(
+          'SELECT status FROM public.appointments WHERE id = $1',
+          [crmIndependentAppointment.rows[0].id],
+        );
+        assert.equal(appointmentAfterCrmStatusChange.rows[0].status, 'reserved',
+          'CRM cancellation must not cancel or otherwise alter a calendar appointment');
 
         // Hard deletion of an appointment is also a cancellation for CRM purposes.
         const deletedAppointmentLead = await tenantDb.query(
