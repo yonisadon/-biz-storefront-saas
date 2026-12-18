@@ -9,7 +9,7 @@ import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability } f
 import { dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 import { hasUniqueServiceIds, isValidCalendarDate } from '../waitlistRules';
 import { resolveContactOptions } from '../crmRouting';
-import { customerLeadSearchTokens, customerPhoneLookupHash, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
+import { customerPhoneLookupHash, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { env } from '../config';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
@@ -72,34 +72,8 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const contactOptions = resolveContactOptions(business.config);
         if (!contactOptions.services.calendar_enabled) throw new HttpError(403, 'calendar_booking_disabled');
 
-        let leadId: string | null = null;
-        if (contactOptions.services.crm_enabled) {
-          const total = services.reduce((sum, service) => sum + (service.price_agorot ?? 0), 0);
-          const hasQuote = services.some((service) => service.price_agorot === null);
-          const lead = await db.query(
-            `INSERT INTO leads (tenant_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted, submission_channel, status, estimated_total_agorot, metadata)
-             VALUES (app.current_tenant_id(), NULL, NULL, $1, $2, 'site', 'pending_approval', $3, $4::jsonb)
-             RETURNING id`,
-            [encryptCustomerPii(req.tenantId, 'leads', 'customer_name', input.customer_name || null),
-             encryptCustomerPii(req.tenantId, 'leads', 'customer_phone', input.customer_phone),
-             total > 0 ? total : null,
-             JSON.stringify({ domain: 'services', action: 'waitlist', has_quote_items: hasQuote, preferred_date: input.preferred_date, preferred_time: input.preferred_time ?? null })],
-          );
-          leadId = lead.rows[0].id as string;
-          const leadTokens = customerLeadSearchTokens(req.tenantId, input.customer_name || null, input.customer_phone);
-          if (leadTokens.length) {
-            await db.query(
-              'INSERT INTO lead_customer_search_grams (tenant_id, lead_id, token) SELECT app.current_tenant_id(), $1, token FROM unnest($2::text[]) AS token ON CONFLICT DO NOTHING',
-              [leadId, leadTokens],
-            );
-          }
-          await db.query(
-            `INSERT INTO lead_items (tenant_id, lead_id, product_id, item_name, unit_price_agorot, quantity)
-             SELECT app.current_tenant_id(), $1, x.pid, x.nm, x.pr, 1
-               FROM unnest($2::uuid[], $3::text[], $4::int[]) AS x(pid, nm, pr)`,
-            [leadId, services.map((service) => service.id), services.map((service) => service.name), services.map((service) => service.price_agorot)],
-          );
-        }
+        // Waitlist requests are calendar operations, never CRM inquiries.
+        const leadId: string | null = null;
 
         const phoneLookupHash = customerPhoneLookupHash(req.tenantId, input.customer_phone);
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 724112))', [req.tenantId + ':' + phoneLookupHash]);
@@ -335,7 +309,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
               'manual', 'reserved')
            RETURNING id, start_at, end_at, status`,
           [
-            entry.lead_id ?? null,
+            null,
             services.length === 1 ? services[0].id : null,
             serviceNames.join(' + '),
             JSON.stringify(services.map((service) => ({ product_id: service.id, quantity: 1 }))),
