@@ -333,7 +333,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">{t('serviceLabel')}<select className={`${field} mt-1 w-full`} value={serviceId} onChange={(e) => { setServiceId(e.target.value); setStartTime(''); }}><option value="">{t('chooseService')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.appointment_duration_minutes} {t('minutesAbbr')}</option>)}</select></label>
           <label className="text-sm">{t('customerPhone')}<input className={`${field} mt-1 w-full`} dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05X-XXXXXXX"/></label>
-          <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={notifyOnCreate} onChange={(e) => setNotifyOnCreate(e.target.checked)}/>{language === 'he' ? 'שלח הודעה ללקוח' : language === 'ru' ? 'Отправить сообщение клиенту' : 'Send message to customer'}</label>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={notifyOnCreate} onChange={(e) => setNotifyOnCreate(e.target.checked)}/>{language === 'he' ? 'שלח SMS אישור ללקוח' : language === 'ru' ? 'Отправить клиенту SMS-подтверждение' : 'Send SMS confirmation to customer'}</label>
         </div>
         <div className="mt-3"><p className="text-sm font-medium">{t('availableHours')}</p>
           {!service && <p className="mt-2 text-sm text-gray-500">{t('chooseServiceHint')}</p>}
