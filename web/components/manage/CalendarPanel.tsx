@@ -55,6 +55,50 @@ function slotsFor(date: string, duration: number, ranges: OpeningRange[], appoin
   return result;
 }
 
+type AvailableWindow = { start: string; end: string };
+
+function openingRangesForDate(openingDays: Record<string, unknown> | null | undefined, date: string): OpeningRange[] {
+  if (!openingDays) return [];
+  const weekday = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(date + 'T12:00:00Z').getUTCDay()];
+  const value = openingDays[weekday];
+  return Array.isArray(value)
+    ? value.filter((range): range is OpeningRange => !!range && typeof range === 'object'
+      && typeof (range as OpeningRange).open === 'string' && typeof (range as OpeningRange).close === 'string')
+    : [];
+}
+
+function availableWindowsFor(date: string, duration: number, ranges: OpeningRange[], appointments: Appointment[], blocks: TimeBlock[], localNow: string): AvailableWindow[] {
+  if (duration <= 0 || date < localNow.slice(0, 10)) return [];
+  const mins = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const eventMinute = (value: string) => {
+    const eventDate = value.slice(0, 10);
+    if (eventDate < date) return 0;
+    if (eventDate > date) return 24 * 60;
+    return mins(value.slice(11, 16));
+  };
+  const format = (minute: number) => date + 'T' + String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
+  const blockers = [
+    ...appointments.filter((item) => item.status === 'reserved').map((item) => ({ start: eventMinute(item.start_at), end: eventMinute(item.end_at) })),
+    ...blocks.map((item) => ({ start: eventMinute(item.start_at), end: eventMinute(item.end_at) })),
+  ].filter((item) => item.end > item.start).sort((a, b) => a.start - b.start);
+  const result: AvailableWindow[] = [];
+  for (const range of ranges) {
+    const open = mins(range.open), close = mins(range.close);
+    if (!Number.isFinite(open) || !Number.isFinite(close) || close <= open) continue;
+    let cursor = Math.ceil(open / 15) * 15;
+    if (date === localNow.slice(0, 10)) cursor = Math.max(cursor, Math.ceil(mins(localNow.slice(11, 16)) / 15) * 15);
+    for (const blocker of blockers) {
+      const start = Math.max(open, blocker.start);
+      const end = Math.min(close, blocker.end);
+      if (end <= cursor || start >= close) continue;
+      if (start - cursor >= duration) result.push({ start: format(cursor), end: format(start) });
+      cursor = Math.max(cursor, end);
+      if (cursor >= close) break;
+    }
+    if (close - cursor >= duration) result.push({ start: format(cursor), end: format(close) });
+  }
+  return result;
+}
 export default function CalendarPanel({ token, biz }: { token: string; biz: ManageBusiness }) {
   const [date, setDate] = useState(() => todayInTimezone(biz.timezone || 'Asia/Jerusalem'));
   const { language, t } = usePlatformLanguage();
@@ -144,18 +188,24 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     () => viewMode === 'day' ? [date] : viewMode === 'week' ? visibleDates : [],
     [viewMode, date, visibleDates],
   );
-  const ranges = useMemo(() => {
-    const days = biz.config?.opening_hours?.days;
-    if (!days || typeof days !== 'object') return [];
-    const weekday = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(`${date}T12:00:00Z`).getUTCDay()];
-    const value = (days as Record<string, unknown>)[weekday];
-    return Array.isArray(value) ? value.filter((r): r is OpeningRange => !!r && typeof r === 'object' && typeof (r as OpeningRange).open === 'string' && typeof (r as OpeningRange).close === 'string') : [];
-  }, [biz.config, date]);
+  const openingDays = biz.config?.opening_hours?.days as Record<string, unknown> | null | undefined;
+  const ranges = useMemo(() => openingRangesForDate(openingDays, date), [openingDays, date]);
   const calendarTimezone = calendar?.timezone || biz.timezone || 'Asia/Jerusalem';
   const localNow = dateTimeInTimezone(calendarTimezone);
   const freeSlots = useMemo(() => service && calendar
     ? slotsFor(date, service.appointment_duration_minutes || 30, ranges, selectedAppointments, selectedBlocks, localNow)
     : [], [service, calendar, selectedAppointments, selectedBlocks, date, ranges, localNow]);
+  const availableRangesByDate = useMemo(() => {
+    const result: Record<string, AvailableWindow[]> = {};
+    if (!service || !calendar) return result;
+    const duration = service.appointment_duration_minutes || 30;
+    for (const day of timelineDates) {
+      const dayAppointments = calendar.appointments.filter((item) => item.start_at.slice(0, 10) <= day && item.end_at.slice(0, 10) >= day);
+      const dayBlocks = calendar.blocks.filter((item) => item.start_at.slice(0, 10) <= day && item.end_at.slice(0, 10) >= day);
+      result[day] = availableWindowsFor(day, duration, openingRangesForDate(openingDays, day), dayAppointments, dayBlocks, localNow);
+    }
+    return result;
+  }, [service, calendar, timelineDates, openingDays, localNow]);
 
   async function createAppointment() {
     if (!serviceId || !phone.trim() || !startTime) return setError(t('selectServicePhoneTime'));
@@ -315,7 +365,9 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         selectedDate={date}
         appointments={calendar?.appointments ?? []}
         blocks={calendar?.blocks ?? []}
-        openingDays={biz.config?.opening_hours?.days as Record<string, unknown> | null}
+        openingDays={openingDays ?? null}
+        availableRanges={availableRangesByDate}
+        availabilityDurationMinutes={service ? (service.appointment_duration_minutes || 30) : undefined}
         onSelectDate={(day) => { setDate(day); setViewMode('day'); }}
         onSelectAppointment={(id, day) => {
           setDate(day);
