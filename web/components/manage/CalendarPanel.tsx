@@ -55,7 +55,7 @@ function slotsFor(date: string, duration: number, ranges: OpeningRange[], appoin
   return result;
 }
 
-type AvailableWindow = { start: string; lastStart: string; end: string };
+type AvailableWindow = { start: string; end: string };
 
 function openingRangesForDate(openingDays: Record<string, unknown> | null | undefined, date: string): OpeningRange[] {
   if (!openingDays) return [];
@@ -67,8 +67,10 @@ function openingRangesForDate(openingDays: Record<string, unknown> | null | unde
     : [];
 }
 
-function availableWindowsFor(date: string, duration: number, ranges: OpeningRange[], appointments: Appointment[], blocks: TimeBlock[], localNow: string): AvailableWindow[] {
-  if (duration <= 0 || date < localNow.slice(0, 10)) return [];
+// Return contiguous free intervals, not suggested appointment start slots.
+// Keep exact minute boundaries; the 15-minute booking grid belongs only to booking controls.
+function availableWindowsFor(date: string, ranges: OpeningRange[], appointments: Appointment[], blocks: TimeBlock[], localNow: string): AvailableWindow[] {
+  if (date < localNow.slice(0, 10)) return [];
   const mins = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
   const eventMinute = (value: string) => {
     const eventDate = value.slice(0, 10);
@@ -82,25 +84,19 @@ function availableWindowsFor(date: string, duration: number, ranges: OpeningRang
     ...blocks.map((item) => ({ start: eventMinute(item.start_at), end: eventMinute(item.end_at) })),
   ].filter((item) => item.end > item.start).sort((a, b) => a.start - b.start);
   const result: AvailableWindow[] = [];
-  const addWindow = (start: number, gapEnd: number) => {
-    const lastStart = Math.floor((gapEnd - duration) / 15) * 15;
-    if (lastStart < start) return;
-    result.push({ start: format(start), lastStart: format(lastStart), end: format(Math.min(gapEnd, lastStart + 15)) });
-  };
   for (const range of ranges) {
     const open = mins(range.open), close = mins(range.close);
     if (!Number.isFinite(open) || !Number.isFinite(close) || close <= open) continue;
-    let cursor = Math.ceil(open / 15) * 15;
-    if (date === localNow.slice(0, 10)) cursor = Math.max(cursor, Math.ceil(mins(localNow.slice(11, 16)) / 15) * 15);
+    let cursor = date === localNow.slice(0, 10) ? Math.max(open, mins(localNow.slice(11, 16))) : open;
     for (const blocker of blockers) {
       const start = Math.max(open, blocker.start);
       const end = Math.min(close, blocker.end);
       if (end <= cursor || start >= close) continue;
-      if (start - cursor >= duration) addWindow(cursor, start);
-      cursor = Math.max(cursor, Math.ceil(end / 15) * 15);
+      if (start > cursor) result.push({ start: format(cursor), end: format(start) });
+      cursor = Math.max(cursor, end);
       if (cursor >= close) break;
     }
-    if (close - cursor >= duration) addWindow(cursor, close);
+    if (close > cursor) result.push({ start: format(cursor), end: format(close) });
   }
   return result;
 }
@@ -202,15 +198,14 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     : [], [service, calendar, selectedAppointments, selectedBlocks, date, ranges, localNow]);
   const availableRangesByDate = useMemo(() => {
     const result: Record<string, AvailableWindow[]> = {};
-    if (!service || !calendar) return result;
-    const duration = service.appointment_duration_minutes || 30;
+    if (!calendar) return result;
     for (const day of timelineDates) {
       const dayAppointments = calendar.appointments.filter((item) => item.start_at.slice(0, 10) <= day && item.end_at.slice(0, 10) >= day);
       const dayBlocks = calendar.blocks.filter((item) => item.start_at.slice(0, 10) <= day && item.end_at.slice(0, 10) >= day);
-      result[day] = availableWindowsFor(day, duration, openingRangesForDate(openingDays, day), dayAppointments, dayBlocks, localNow);
+      result[day] = availableWindowsFor(day, openingRangesForDate(openingDays, day), dayAppointments, dayBlocks, localNow);
     }
     return result;
-  }, [service, calendar, timelineDates, openingDays, localNow]);
+  }, [calendar, timelineDates, openingDays, localNow]);
 
   async function createAppointment() {
     if (!serviceId || !phone.trim() || !startTime) return setError(t('selectServicePhoneTime'));
