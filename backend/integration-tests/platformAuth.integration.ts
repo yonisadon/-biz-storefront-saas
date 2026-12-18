@@ -2075,8 +2075,9 @@ test('platform account lifecycle and independent marketing consents', async () =
           },
         });
         assert.equal(publicBooking.statusCode, 201, publicBooking.body);
-        const publicBookingBody = publicBooking.json() as { customer_management_url?: string };
+        const publicBookingBody = publicBooking.json() as { customer_management_url?: string; crm_record_created?: boolean };
         assert.ok(publicBookingBody.customer_management_url, 'personal management link must be returned even without SMS entitlement');
+        assert.equal(publicBookingBody.crm_record_created, false, 'calendar booking must never create a CRM inquiry');
         assert.equal('sms_preview' in publicBookingBody, false, 'public booking must never return a legacy SMS preview to the customer');
         const publicManagementToken = new URL(publicBookingBody.customer_management_url!).pathname.split('/').pop();
         assert.ok(publicManagementToken);
@@ -2103,6 +2104,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           [createHash('sha256').update(publicManagementToken!, 'utf8').digest('hex')],
         );
         assert.equal(publicAccess.rowCount, 1, 'personal link token must be stored independently of SMS');
+        const publicBookingLeadLink = await tenantDb.query('SELECT lead_id FROM public.appointments WHERE id = $1', [publicAccess.rows[0].appointment_id]);
+        assert.equal(publicBookingLeadLink.rows[0].lead_id, null, 'new website calendar bookings must have no CRM link');
         const publicBookingOutbox = await tenantDb.query(
           "SELECT count(*)::int AS n FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' AND channel = 'sms'",
           [publicAccess.rows[0].appointment_id],
@@ -2123,9 +2126,10 @@ test('platform account lifecycle and independent marketing consents', async () =
           },
         });
         assert.equal(manualBooking.statusCode, 201, manualBooking.body);
-        const manualBookingBody = manualBooking.json() as { id: string; customer_management_url?: string };
+        const manualBookingBody = manualBooking.json() as { id: string; customer_management_url?: string; lead_id?: string | null };
         assert.ok(manualBookingBody.customer_management_url,
           'seller-created appointment must return a management link independently of SMS');
+        assert.equal(manualBookingBody.lead_id ?? null, null, 'manual calendar appointments must not be linked to CRM');
         const manualManagementToken = new URL(manualBookingBody.customer_management_url!).pathname.split('/').pop();
         const manualAccess = await tenantDb.query(
           'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
