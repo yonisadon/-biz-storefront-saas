@@ -9,11 +9,12 @@ import { dispatchPushEventAfterCommit, enqueuePushEvent, issuePushCapability } f
 import { dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 import { hasUniqueServiceIds, isValidCalendarDate } from '../waitlistRules';
 import { resolveContactOptions } from '../crmRouting';
-import { customerLeadSearchTokens, customerPhoneLookupHash, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
+import { customerPhoneLookupHash, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { env } from '../config';
 import { createCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
 import { writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
+import { recordBusinessActivity } from '../businessActivity';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = z.string().refine(isValidCalendarDate, { message: 'invalid_date' });
@@ -71,34 +72,7 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const contactOptions = resolveContactOptions(business.config);
         if (!contactOptions.services.calendar_enabled) throw new HttpError(403, 'calendar_booking_disabled');
 
-        let leadId: string | null = null;
-        if (contactOptions.services.crm_enabled) {
-          const total = services.reduce((sum, service) => sum + (service.price_agorot ?? 0), 0);
-          const hasQuote = services.some((service) => service.price_agorot === null);
-          const lead = await db.query(
-            `INSERT INTO leads (tenant_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted, submission_channel, status, estimated_total_agorot, metadata)
-             VALUES (app.current_tenant_id(), NULL, NULL, $1, $2, 'site', 'pending_approval', $3, $4::jsonb)
-             RETURNING id`,
-            [encryptCustomerPii(req.tenantId, 'leads', 'customer_name', input.customer_name || null),
-             encryptCustomerPii(req.tenantId, 'leads', 'customer_phone', input.customer_phone),
-             total > 0 ? total : null,
-             JSON.stringify({ domain: 'services', action: 'waitlist', has_quote_items: hasQuote, preferred_date: input.preferred_date, preferred_time: input.preferred_time ?? null })],
-          );
-          leadId = lead.rows[0].id as string;
-          const leadTokens = customerLeadSearchTokens(req.tenantId, input.customer_name || null, input.customer_phone);
-          if (leadTokens.length) {
-            await db.query(
-              'INSERT INTO lead_customer_search_grams (tenant_id, lead_id, token) SELECT app.current_tenant_id(), $1, token FROM unnest($2::text[]) AS token ON CONFLICT DO NOTHING',
-              [leadId, leadTokens],
-            );
-          }
-          await db.query(
-            `INSERT INTO lead_items (tenant_id, lead_id, product_id, item_name, unit_price_agorot, quantity)
-             SELECT app.current_tenant_id(), $1, x.pid, x.nm, x.pr, 1
-               FROM unnest($2::uuid[], $3::text[], $4::int[]) AS x(pid, nm, pr)`,
-            [leadId, services.map((service) => service.id), services.map((service) => service.name), services.map((service) => service.price_agorot)],
-          );
-        }
+        // Waitlist requests are calendar operations, never CRM inquiries.
 
         const phoneLookupHash = customerPhoneLookupHash(req.tenantId, input.customer_phone);
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 724112))', [req.tenantId + ':' + phoneLookupHash]);
@@ -122,12 +96,11 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
         if (duplicateFound) throw new HttpError(409, 'duplicate_waitlist_request');
         const entry = (await db.query(
           `INSERT INTO waitlist_entries
-            (tenant_id, lead_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
+            (tenant_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
              customer_phone_lookup_hash, service_ids, service_names, preferred_date, preferred_time, note, customer_language)
-           VALUES (app.current_tenant_id(), $1, NULL, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-           RETURNING id, created_at, lead_id`,
+           VALUES (app.current_tenant_id(), NULL, NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9)
+           RETURNING id, created_at`,
           [
-            leadId,
             encryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_name', input.customer_name || null),
             encryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', input.customer_phone),
             phoneLookupHash,
@@ -135,6 +108,12 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
             input.preferred_time ?? null, input.note || null, input.language,
           ],
         )).rows[0];
+        await recordBusinessActivity(db, {
+          eventType: 'waitlist_requested', actor: 'customer', origin: 'website',
+          timezone: business.timezone, waitlistEntryId: entry.id,
+          serviceName: services.map((service) => service.name).join(' + '),
+          idempotencyKey: 'waitlist:' + entry.id + ':requested',
+        });
         const pushCapabilityToken = await issuePushCapability(db, req.tenantId, 'waitlist', entry.id);
         const pushEventId = await enqueuePushEvent(db, req.tenantId, {
           audience: 'seller',
@@ -203,7 +182,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
     const input = z.object({ status: z.enum(['waiting', 'rejected', 'scheduled_without_booking']), notify_customer: z.boolean().optional() }).strict().parse(req.body);
     const result = await withTenant(req.tenantId, async (db) => {
       const exists = await db.query(
-        'SELECT status, appointment_id FROM waitlist_entries WHERE id = $1 FOR UPDATE',
+        'SELECT status, appointment_id, service_names FROM waitlist_entries WHERE id = $1 FOR UPDATE',
         [id],
       );
       if (!exists.rowCount) throw new HttpError(404, 'not_found');
@@ -215,6 +194,16 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         'UPDATE waitlist_entries SET status = $1, updated_at = now() WHERE id = $2 RETURNING id, status, appointment_id, updated_at',
         [input.status, id],
       );
+      if (input.status !== previousStatus && (input.status === 'rejected' || input.status === 'scheduled_without_booking')) {
+        const timezone = (await db.query('SELECT timezone FROM businesses WHERE id = app.current_tenant_id()')).rows[0]?.timezone;
+        if (!timezone) throw new HttpError(404, 'not_found');
+        await recordBusinessActivity(db, {
+          eventType: input.status === 'rejected' ? 'waitlist_rejected' : 'waitlist_closed_without_booking',
+          actor: 'business', origin: 'website', timezone, waitlistEntryId: id,
+          serviceName: Array.isArray(exists.rows[0].service_names) ? exists.rows[0].service_names.join(' + ') : '',
+          idempotencyKey: 'waitlist:' + id + ':' + input.status,
+        });
+      }
       let communicationQueued = false;
       if (input.status === 'rejected' && previousStatus !== 'rejected' && input.notify_customer !== false) {
         const entry = (await db.query(
@@ -310,15 +299,14 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const waitlistPhone = decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', entry.customer_phone_encrypted, entry.customer_phone);
         const appointment = (await db.query(
 `INSERT INTO appointments
-             (tenant_id, lead_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
+             (tenant_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
            VALUES
-             (app.current_tenant_id(), $1, $2, $3, $4::jsonb, NULL, $5, $6,
-              ($7::timestamp AT TIME ZONE $8),
-              (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
+             (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, $5,
+              ($6::timestamp AT TIME ZONE $7),
+              (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
               'manual', 'reserved')
            RETURNING id, start_at, end_at, status`,
           [
-            entry.lead_id ?? null,
             services.length === 1 ? services[0].id : null,
             serviceNames.join(' + '),
             JSON.stringify(services.map((service) => ({ product_id: service.id, quantity: 1 }))),
@@ -330,6 +318,18 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
           ],
         )).rows[0];
 
+        await recordBusinessActivity(db, {
+          eventType: 'appointment_booked_from_waitlist', actor: 'business', origin: 'waitlist',
+          timezone: business.timezone, appointmentId: appointment.id, waitlistEntryId: id,
+          serviceName: serviceNames.join(' + '),
+          idempotencyKey: 'appointment:' + appointment.id + ':booked:waitlist',
+        });
+        await recordBusinessActivity(db, {
+          eventType: 'waitlist_converted', actor: 'business', origin: 'waitlist',
+          timezone: business.timezone, appointmentId: appointment.id, waitlistEntryId: id,
+          serviceName: serviceNames.join(' + '),
+          idempotencyKey: 'waitlist:' + id + ':converted',
+        });
         const customerLanguage = entry.customer_language ?? 'he';
         // A scheduled appointment always gets its own management link; SMS is optional.
         const access = createCustomerAppointmentAccessToken();

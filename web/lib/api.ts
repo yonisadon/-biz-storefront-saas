@@ -67,6 +67,7 @@ async function get<T>(ctx: Ctx, sub: string, revalidate: number): Promise<T | nu
   }
   return res.json() as Promise<T>;
 }
-export const getStorefront = (ctx: Ctx) => get<PublicPayload>(ctx, '', 30);
+// Business-controlled storefront settings (including visibility switches) must be reflected on the next customer request.
+export const getStorefront = (ctx: Ctx) => get<PublicPayload>(ctx, '', 0);
 export const getLegal = (ctx: Ctx, doc: string) =>
   get<{ doc: string; custom_text: string | null }>(ctx, `/legal/${doc}`, 300);

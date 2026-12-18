@@ -163,7 +163,7 @@ test('Runner retries transient Registry preflight failures a bounded number of t
 });
 
 
-test('Worker preflight checks only due central dispatch jobs and expired leases', async () => {
+test('Worker preflight detects due preparation, provider dispatch, provider reconciliation, and expired work', async () => {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const registry = {
     query: async (sql: string, values: unknown[] = []) => {
@@ -179,8 +179,16 @@ test('Worker preflight checks only due central dispatch jobs and expired leases'
   assert.deepEqual(calls[0].values, ['public.platform_communication_dispatch_queue', 'public.platform_communication_relay_state']);
   assert.match(calls[1].sql, /q\.status IN \('pending', 'waiting_for_capacity'\) AND q\.available_at <= now\(\)/);
   assert.match(calls[1].sql, /q\.status = 'processing' AND \(q\.locked_until IS NULL OR q\.locked_until <= now\(\)\)/);
-  assert.match(calls[1].sql, /q\.status = 'completed' AND q\.provider_status IS NULL/);
-  assert.match(calls[1].sql, /q\.updated_at <= now\(\) - interval '24 hours'/);
+  assert.match(calls[1].sql, /q\.status = 'completed'/);
+  assert.match(calls[1].sql, /q\.provider_status IS NULL/);
+  assert.match(calls[1].sql, /q\.provider_account_id IS NOT NULL/);
+  assert.match(calls[1].sql, /q\.available_at <= now\(\)/);
+  assert.match(calls[1].sql, /COALESCE\(q\.completed_at, q\.created_at\) <= now\(\) - interval '24 hours'/);
+  assert.match(calls[1].sql, /q\.provider_status IN \('unknown', 'accepted', 'sent'\)/);
+  assert.match(calls[1].sql, /q\.provider_reconcile_after_at IS NULL OR q\.provider_reconcile_after_at <= now\(\)/);
+  assert.match(calls[1].sql, /q\.provider_reconcile_manual_review_at IS NULL/);
+  assert.match(calls[1].sql, /q\.provider_inventory_settlement_state IN \('reserved', 'settlement_pending'\)/);
+  assert.match(calls[1].sql, /q\.provider_status IN \('sent', 'delivered', 'failed', 'rejected'\)/);
   assert.match(calls[1].sql, /NOT EXISTS/);
   assert.match(calls[1].sql, /active\.tenant_id = q\.tenant_id/);
   assert.match(calls[1].sql, /active\.locked_until > now\(\)/);

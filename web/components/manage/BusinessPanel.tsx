@@ -67,11 +67,13 @@ export default function BusinessPanel({ token, biz, onSaved }: {
     productWa: contact.products.whatsapp_enabled === true,
     productCrm: contact.products.crm_enabled === true,
     serviceCalendar: contact.services.calendar_enabled === true,
-    serviceWa: contact.services.whatsapp_enabled === true,
-    serviceCrm: contact.services.crm_enabled === true,
+    serviceWhatsappMode: (contact.services.whatsapp_enabled === true
+      ? (contact.services.crm_enabled === true ? 'crm' : 'without_crm')
+      : 'off') as 'off' | 'crm' | 'without_crm',
     whatsappIntro: initialWhatsAppIntro(flow, businessStorefrontLanguage),
     announcementEnabled: biz.config.business_announcement?.enabled === true,
     announcementMessage: typeof biz.config.business_announcement?.message === 'string' ? biz.config.business_announcement.message : '',
+    reviewsEnabled: biz.config.reviews?.enabled !== false,
   });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -81,8 +83,8 @@ export default function BusinessPanel({ token, biz, onSaved }: {
     e.preventDefault(); setMsg(null);
     if (!f.name.trim()) return setMsg({ ok: false, text: t('businessRequired') });
     if (!f.productWa && !f.productCrm) return setMsg({ ok: false, text: t('productsContactRequired') });
-    if (!f.serviceCalendar && !f.serviceWa) return setMsg({ ok: false, text: t('servicesContactRequired') });
-    if ((f.productWa || f.serviceWa) && !f.whatsapp.trim()) return setMsg({ ok: false, text: t('whatsappNumberRequired') });
+    if (!f.serviceCalendar && f.serviceWhatsappMode === 'off') return setMsg({ ok: false, text: t('servicesContactRequired') });
+    if ((f.productWa || f.serviceWhatsappMode !== 'off') && !f.whatsapp.trim()) return setMsg({ ok: false, text: t('whatsappNumberRequired') });
 
     setSaving(true);
     try {
@@ -98,15 +100,15 @@ export default function BusinessPanel({ token, biz, onSaved }: {
           email: f.email.trim() || null,
           about_text: f.about.trim() || null,
           config: {
-            crm_enabled: f.productCrm || f.serviceCrm,
+            crm_enabled: f.productCrm || f.serviceWhatsappMode === 'crm',
             storefront_language: f.storefrontLanguage,
             contact_options: {
               products: { whatsapp_enabled: f.productWa, crm_enabled: f.productCrm },
-              services: { calendar_enabled: f.serviceCalendar, whatsapp_enabled: f.serviceWa, crm_enabled: f.serviceCrm },
+              services: { calendar_enabled: f.serviceCalendar, whatsapp_enabled: f.serviceWhatsappMode !== 'off', crm_enabled: f.serviceWhatsappMode === 'crm' },
             },
             order_flow: {
               ...latestFlow,
-              whatsapp_enabled: f.productWa || f.serviceWa,
+              whatsapp_enabled: f.productWa || f.serviceWhatsappMode !== 'off',
               site_inquiry_enabled: f.productCrm,
               whatsapp_intro: customWhatsAppIntro || whatsappIntroEdited ? f.whatsappIntro.trim() : '',
             },
@@ -125,6 +127,9 @@ export default function BusinessPanel({ token, biz, onSaved }: {
             business_announcement: {
               enabled: f.announcementEnabled,
               message: f.announcementMessage.trim(),
+            },
+            reviews: {
+              enabled: f.reviewsEnabled,
             },
           },
         }),
@@ -195,6 +200,14 @@ export default function BusinessPanel({ token, biz, onSaved }: {
         </label>
 
         <fieldset className="space-y-3 rounded-xl border border-gray-200 p-3">
+          <legend className="px-1 text-sm font-semibold">{t('reviewsVisibilityTitle')}</legend>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={f.reviewsEnabled} onChange={(e) => set('reviewsEnabled', e.target.checked)} />
+            <span><strong>{t('showReviewsOnSite')}</strong><span className="block text-xs leading-5 text-gray-500">{t('reviewsVisibilityHint')}</span></span>
+          </label>
+        </fieldset>
+
+        <fieldset className="space-y-3 rounded-xl border border-gray-200 p-3">
           <legend className="px-1 text-sm font-semibold">{t('announcementTitle')}</legend>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={f.announcementEnabled} onChange={(e) => set('announcementEnabled', e.target.checked)} />
@@ -206,7 +219,7 @@ export default function BusinessPanel({ token, biz, onSaved }: {
           </label>
         </fieldset>
 
-        {(f.productWa || f.serviceWa) && (
+        {(f.productWa || f.serviceWhatsappMode !== 'off') && (
           <label className="block text-sm font-medium">{t('whatsappTemplate')}
             <textarea className={input} rows={2} maxLength={1000} value={f.whatsappIntro}
               onChange={(e) => { setWhatsAppIntroEdited(true); set('whatsappIntro', e.target.value); }} />
@@ -233,14 +246,26 @@ export default function BusinessPanel({ token, biz, onSaved }: {
             <input type="checkbox" checked={f.serviceCalendar} onChange={(e) => set('serviceCalendar', e.target.checked)} />
             <span><strong>{t('calendarWaitlist')}</strong><span className="block text-xs leading-5 text-gray-500">{t('calendarWaitlistHint')}</span></span>
           </label>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" checked={f.serviceWa} onChange={(e) => set('serviceWa', e.target.checked)} />
-            <span><strong>{t('whatsappContact')}</strong><span className="block text-xs leading-5 text-gray-500">{t('whatsappServiceHint')}</span></span>
-          </label>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" checked={f.serviceCrm} onChange={(e) => set('serviceCrm', e.target.checked)} />
-            <span><strong>{t('crmServices')}</strong><span className="block text-xs leading-5 text-gray-500">{t('crmServicesHint')}</span></span>
-          </label>
+          <fieldset className="space-y-2 rounded-lg border border-gray-100 p-3">
+            <legend className="px-1 text-sm font-semibold">{t('serviceWhatsappModeTitle')}</legend>
+            {([
+              ['off', t('serviceWhatsappDisabled')],
+              ['crm', t('serviceWhatsappWithCrm')],
+              ['without_crm', t('serviceWhatsappWithoutCrm')],
+            ] as const).map(([value, label]) => (
+              <label key={value} className="flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="service-whatsapp-mode"
+                  value={value}
+                  checked={f.serviceWhatsappMode === value}
+                  onChange={() => set('serviceWhatsappMode', value)}
+                />
+                {label}
+              </label>
+            ))}
+            <p className="text-xs leading-5 text-gray-500">{t('serviceWhatsappModeHint')}</p>
+          </fieldset>
           <p className="text-xs text-gray-500">{t('serviceContactHint')}</p>
         </fieldset>
 

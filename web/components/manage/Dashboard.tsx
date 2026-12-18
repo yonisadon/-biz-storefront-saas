@@ -13,13 +13,14 @@ import LeadsPanel from './LeadsPanel';
 import LegalPanel from './LegalPanel';
 import ProductsPanel from './ProductsPanel';
 import WaitlistPanel from './WaitlistPanel';
+import ReviewsPanel from './ReviewsPanel';
 import GoogleCalendarPanel from './GoogleCalendarPanel';
 import PushSettingsPanel from './PushSettingsPanel';
 import CommunicationSettingsPanel from './CommunicationSettingsPanel';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 import type { PlatformMessageKey } from '@/lib/platformI18n';
 
-type Tab = 'leads' | 'calendar' | 'waitlist' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push';
+type Tab = 'leads' | 'calendar' | 'waitlist' | 'reviews' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push';
 
 // Keep the Google Calendar connection UI hidden until the feature is explicitly enabled.
 // This only controls the seller-facing panel; calendar booking and backend sync code remain untouched.
@@ -35,7 +36,7 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, tim
 }
 
 const TABS: [Tab, PlatformMessageKey][] = [
-['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
+['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['reviews', 'tabReviews'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
 ];
 
 export default function Dashboard({ token, publicBaseUrl }: {
@@ -49,6 +50,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
   const [businessLoadAttempt, setBusinessLoadAttempt] = useState(0);
   const [businessLoadError, setBusinessLoadError] = useState('');
   const [retention, setRetention] = useState<CrmRetentionSummary | null>(null);
+  const [calendarAttention, setCalendarAttention] = useState<{ waitlist: number } | null>(null);
   const [claimState, setClaimState] = useState<'checking' | 'claimable' | 'connected_self_registered' | 'connected_admin_created' | 'platform_admin'>('checking');
   const [claiming, setClaiming] = useState(false);
   const [claimMessage, setClaimMessage] = useState('');
@@ -85,6 +87,20 @@ export default function Dashboard({ token, publicBaseUrl }: {
       })
       .finally(() => setBusinessLoading(false));
   }, [token, businessLoadAttempt, biz, t]);
+
+  // Only fetch aggregate counts while the calendar is active; no CRM or waitlist rows are loaded here.
+  useEffect(() => {
+    if (tab !== 'calendar') return;
+    let cancelled = false;
+    const loadAttention = () => {
+      mcallWithTimeout<{ waitlist: number }>(token, 'calendar/attention')
+        .then((result) => { if (!cancelled) setCalendarAttention(result); })
+        .catch(() => { if (!cancelled) setCalendarAttention(null); });
+    };
+    loadAttention();
+    window.addEventListener('focus', loadAttention);
+    return () => { cancelled = true; window.removeEventListener('focus', loadAttention); };
+  }, [tab, token]);
 
   // CRM retention data is only needed when the seller opens the CRM tab.
   // A CRM endpoint failure must never prevent the rest of the management UI from rendering.
@@ -436,9 +452,16 @@ export default function Dashboard({ token, publicBaseUrl }: {
         {businessLoadError && <p role="alert" className="mt-5 text-sm text-red-700">{businessLoadError}</p>}
         {businessLoadError && <button type="button" onClick={() => { businessRequestStarted.current = false; setBusinessLoadAttempt((attempt) => attempt + 1); }} className="mt-2 rounded-full border border-ink/20 px-3 py-2 text-sm font-semibold">{t('retry')}</button>}
         <div className="seller-dashboard-panel mt-5">
+          {tab === 'calendar' && calendarAttention && calendarAttention.waitlist > 0 && (
+            <section aria-label={language === 'he' ? 'בקשות המתנה שממתינות לטיפול' : language === 'ru' ? 'Заявки ожидания, требующие внимания' : 'Waitlist requests needing attention'} className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-950">
+              <span className="font-semibold">{language === 'he' ? 'ממתינים לטיפול:' : language === 'ru' ? 'Ожидают обработки:' : 'Needs attention:'}</span>
+              <button type="button" onClick={() => setTab('waitlist')} className="rounded-full border border-amber-300 bg-white px-3 py-1.5 font-semibold hover:bg-amber-100">{calendarAttention.waitlist} {language === 'he' ? 'בקשות המתנה' : language === 'ru' ? 'заявок ожидания' : 'waitlist requests'} ←</button>
+            </section>
+          )}
           {tab === 'leads' && <LeadsPanel token={token} />}
           {tab === 'calendar' && biz && <>{GOOGLE_CALENDAR_UI_ENABLED && <GoogleCalendarPanel token={token} />}<CalendarPanel token={token} biz={biz} /></>}
           {tab === 'waitlist' && <WaitlistPanel token={token} />}
+          {tab === 'reviews' && <ReviewsPanel token={token} />}
           {tab === 'products' && <ProductsPanel token={token} />}
           {tab === 'gallery' && <GalleryPanel token={token} />}
           {tab === 'hours' && biz && <HoursPanel token={token} biz={biz} onSaved={setBiz} />}

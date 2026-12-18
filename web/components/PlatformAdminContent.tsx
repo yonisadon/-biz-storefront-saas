@@ -373,7 +373,7 @@ export default function PlatformAdminContent() {
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.url) throw new Error(errorMessage(data, 'העלאת התמונה נכשלה.'));
       if (target === 'hero') updateMarketing('heroImageUrl', data.url);
-      else updateMarketing('screenshotUrls', [...marketing.screenshotUrls, data.url].slice(0, 4));
+      else updateMarketing('screenshotUrls', [...marketing.screenshotUrls, data.url].slice(0, 7));
       setMessage('התמונה הועלתה. כדי לפרסם אותה באתר יש לשמור את התוכן.');
     } catch (err) { setError(err instanceof Error ? err.message : 'העלאת התמונה נכשלה.'); }
     finally { setSaving(false); }
@@ -516,9 +516,9 @@ export default function PlatformAdminContent() {
             <label className="bac-upload">העלאת תמונה<input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={e=>void uploadImage(e,'hero')} /></label>
           </div>
           <div className="bac-media-field">
-            <div><b>צילומי מסך להצגת המערכת</b><p>עד 4 תמונות. אפשר להעלות צילומי מסך אמיתיים של BTime.</p></div>
+            <div><b>צילומי מסך להצגת המערכת</b><p>עד 7 תמונות. אפשר להעלות צילומי מסך אמיתיים של BTime; באתר הן יוצגו בגלילה אופקית.</p></div>
             <div className="bac-screenshot-previews">{marketing.screenshotUrls.map((url,index)=><figure key={url}><Image src={url} alt={'צילום מסך '+(index+1)} width={900} height={500} unoptimized /><button type="button" onClick={()=>updateMarketing('screenshotUrls',marketing.screenshotUrls.filter(item=>item!==url))}>הסרה</button></figure>)}</div>
-            {marketing.screenshotUrls.length<4&&<label className="bac-upload">הוספת צילום מסך<input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={e=>void uploadImage(e,'screenshot')} /></label>}
+            {marketing.screenshotUrls.length<7&&<label className="bac-upload">הוספת צילום מסך<input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={e=>void uploadImage(e,'screenshot')} /></label>}
           </div>
           <div className="bac-media-field">
             <div><b>דוגמה חיה לעסק</b><p>אפשר לפרסם קישור לעסק קיים רק לאחר שבדקת שהאתר והתוכן שלו מתאימים להצגה פומבית. לא נבחר עסק אוטומטית.</p></div>

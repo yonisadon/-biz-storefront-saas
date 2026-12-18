@@ -18,6 +18,8 @@ import { publicWaitlistRoutes } from './waitlist';
 import { customerLeadSearchTokens, decryptCommunicationPii, decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
 import { createCustomerAppointmentAccessToken, hashCustomerAppointmentAccessToken } from '../customerAppointmentAccess';
 import { buildAppointmentSms } from '../smsTemplates';
+import { isCustomerReviewsEnabled } from '../customerReviews';
+import { recordBusinessActivity } from '../businessActivity';
 import { supersedePendingAppointmentCommunicationsBestEffort, writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
@@ -100,6 +102,24 @@ async function buildPublicPayload(db: pg.PoolClient) {
     alt: r.alt_text, caption: r.caption, width: r.width, height: r.height,
   }));
 
+  // Existing tenants remain storefront-safe until the separately approved tenant migration is applied.
+  const reviewsTableAvailable = (await db.query(
+    "SELECT to_regclass('public.customer_reviews') IS NOT NULL AS available",
+  )).rows[0]?.available === true;
+  // Existing businesses keep the current public behavior until they explicitly turn reviews off.
+  const reviewsEnabled = reviewsTableAvailable && isCustomerReviewsEnabled(cfg);
+  const reviewSummary = reviewsEnabled ? (await db.query(
+    `SELECT count(*)::int AS count, COALESCE(round(avg(rating)::numeric, 1), 0) AS average_rating
+       FROM customer_reviews WHERE is_hidden = false`,
+  )).rows[0] : { count: 0, average_rating: 0 };
+  const publicReviews = reviewsEnabled ? (await db.query(
+    `SELECT id, rating, display_name, body, created_at
+       FROM customer_reviews
+      WHERE is_hidden = false
+      ORDER BY created_at DESC, id DESC
+      LIMIT 10`,
+  )).rows : [];
+
   // Open Graph data (the frontend/SSR layer renders the <meta> tags from this)
   let ogKey: string | null = null;
   if (cfg.seo?.og_image_asset_id) {
@@ -141,6 +161,12 @@ async function buildPublicPayload(db: pg.PoolClient) {
     },
     catalog: { quote_label: cfg.catalog?.quote_label ?? defaultQuoteLabel(language), products, services },
     gallery,                                      // [] => component hidden
+    reviews: {
+      enabled: reviewsEnabled,
+      count: Number(reviewSummary?.count ?? 0),
+      average_rating: Number(reviewSummary?.average_rating ?? 0),
+      items: publicReviews,
+    },
     sections: { about: !!biz.about_text, gallery: gallery.length > 0 },
     og: {
       title: cfg.seo?.title ?? biz.name,
@@ -320,6 +346,57 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
     });
 
     // Business config + first catalog page + gallery in one round trip.
+    app.post('/reviews', {
+      config: { rateLimit: { max: 3, timeWindow: '1 hour' } },
+    }, async (req, reply) => {
+      const input = z.object({
+        rating: z.number().int().min(1).max(5),
+        display_name: z.string().trim().max(80).optional().transform((value) => value || null),
+        body: z.string().trim().max(500).optional().default(''),
+      }).strict().parse(req.body);
+      const review = await withTenant(req.tenantId, async (db) => {
+        const business = await loadBusiness(db);
+        if (!isCustomerReviewsEnabled(business.config)) throw new HttpError(403, 'reviews_disabled');
+        const available = (await db.query("SELECT to_regclass('public.customer_reviews') IS NOT NULL AS available")).rows[0]?.available === true;
+        if (!available) throw new HttpError(503, 'reviews_not_available');
+        return (await db.query(
+          `INSERT INTO customer_reviews (tenant_id, rating, display_name, body)
+           VALUES (app.current_tenant_id(), $1, $2, $3)
+           RETURNING id, rating, display_name, body, created_at`,
+          [input.rating, input.display_name, input.body],
+        )).rows[0];
+      });
+      return reply.code(201).send({ review });
+    });
+
+    app.post('/reviews/:id/report', {
+      config: { rateLimit: { max: 5, timeWindow: '1 hour' } },
+    }, async (req, reply) => {
+      const id = (req.params as { id: string }).id;
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        throw new HttpError(404, 'not_found');
+      }
+      const input = z.object({
+        reason: z.enum(['spam', 'abuse', 'inappropriate', 'other']).default('inappropriate'),
+        details: z.string().trim().max(300).optional(),
+      }).strict().parse(req.body ?? {});
+      await withTenant(req.tenantId, async (db) => {
+        const business = await loadBusiness(db);
+        if (business.config?.reviews?.enabled === false) throw new HttpError(403, 'reviews_disabled');
+        const available = (await db.query("SELECT to_regclass('public.customer_review_reports') IS NOT NULL AS available")).rows[0]?.available === true;
+        if (!available) throw new HttpError(503, 'reviews_not_available');
+        const result = await db.query(
+          `INSERT INTO customer_review_reports (tenant_id, review_id, reason, details)
+           SELECT app.current_tenant_id(), id, $2, $3
+             FROM customer_reviews
+            WHERE id = $1 AND is_hidden = false`,
+          [id, input.reason, input.details || null],
+        );
+        if (!result.rowCount) throw new HttpError(404, 'not_found');
+      });
+      return reply.code(201).send({ ok: true });
+    });
+
     app.get('/', async (req) => withTenant(req.tenantId, buildPublicPayload));
     app.get('/catalog', async (req) => {
       const q = PublicCatalogQuery.parse(req.query);
@@ -699,15 +776,15 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             try {
               const inserted = await db.query(
                 `INSERT INTO appointments
-                   (tenant_id, lead_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
+                   (tenant_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
                  VALUES
-                   (app.current_tenant_id(), $1, $2, $3, $4::jsonb, NULL, $5, $6,
-                    ($7::timestamp AT TIME ZONE $8),
-                    (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
-                    'website', 'reserved', $10::uuid)
+                   (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, $5,
+                    ($6::timestamp AT TIME ZONE $7),
+                    (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
+                    'website', 'reserved', $9::uuid)
                  ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                  RETURNING id`,
-                [leadId, found.length === 1 ? found[0].id : null,
+                [found.length === 1 ? found[0].id : null,
                  found.map((item) => item.name).join(' + '), JSON.stringify(found.map((item) => ({ product_id: item.id, quantity: qty.get(item.id) ?? 1 }))),
                  encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', body.customer_phone),
                  body.language, body.appointment_at, biz.timezone, serviceDurationMinutes, body.idempotency_key],
@@ -715,6 +792,12 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               if (inserted.rows[0]) {
                 appointmentId = inserted.rows[0].id as string;
                 appointmentCreated = true;
+                await recordBusinessActivity(db, {
+                  eventType: 'appointment_booked', actor: 'customer', origin: 'website',
+                  timezone: biz.timezone, appointmentId,
+                  serviceName: found.map((item) => item.name).join(' + '),
+                  idempotencyKey: 'appointment:' + appointmentId + ':booked:website',
+                });
               } else {
                 const existingAppointment = (await db.query(
                   "SELECT id, status FROM appointments WHERE tenant_id = app.current_tenant_id() AND idempotency_key = $1",
@@ -863,9 +946,6 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 a.service_id,
                 COALESCE(
                   NULLIF(a.service_items_snapshot, '[]'::jsonb),
-                  (SELECT jsonb_agg(jsonb_build_object('product_id', li.product_id, 'quantity', li.quantity) ORDER BY li.product_id)
-                     FROM lead_items li
-                    WHERE li.tenant_id = a.tenant_id AND li.lead_id = a.lead_id AND li.product_id IS NOT NULL),
                   CASE WHEN a.service_id IS NOT NULL
                     THEN jsonb_build_array(jsonb_build_object('product_id', a.service_id, 'quantity', 1))
                     ELSE '[]'::jsonb END
@@ -893,9 +973,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
-          `SELECT c.id AS access_id, a.id, a.lead_id, a.status, a.end_at
+          `SELECT c.id AS access_id, a.id, a.status, a.end_at, a.source, a.service_name, b.timezone,
+                  EXISTS (SELECT 1 FROM waitlist_entries w WHERE w.appointment_id = a.id) AS from_waitlist
              FROM customer_appointment_access c
              JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
+             JOIN businesses b ON b.id = a.tenant_id
             WHERE c.tenant_id = app.current_tenant_id()
               AND c.token_hash = $1 AND c.revoked_at IS NULL AND c.expires_at > now()
             FOR UPDATE OF c, a`,
@@ -909,20 +991,24 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           "UPDATE appointments SET status = 'cancelled', cancelled_by = 'customer', status_changed_at = now() WHERE id = $1",
           [current.id],
         );
-        // Preserve the CRM record and seller notes, but clearly mark the linked inquiry
-        // as customer-cancelled. The lead remains available for the seller to inspect/delete.
-        if (current.lead_id) {
-          await db.query(
-            "UPDATE leads SET status = 'customer_cancelled' WHERE id = $1",
-            [current.lead_id],
-          );
-        }
+        await recordBusinessActivity(db, {
+          eventType: 'appointment_cancelled_by_customer', actor: 'customer',
+          origin: current.source === 'website' ? 'website' : current.from_waitlist ? 'waitlist' : 'manual',
+          timezone: current.timezone, appointmentId: current.id, serviceName: current.service_name,
+          idempotencyKey: 'appointment:' + current.id + ':cancelled:customer:' + current.access_id,
+        });
         await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
+        const pushEventId = await enqueuePushEvent(db, req.tenantId, {
+          audience: 'seller', eventType: 'seller.appointment_cancelled_by_customer',
+          targetType: 'appointment', targetId: current.id,
+          payload: { title: 'BTime', body: 'לקוח ביטל תור', url: '/account' },
+        });
         // A customer cancelling their own appointment does not need a follow-up SMS.
-        return { ok: true, superseded_communication_ids: supersededCommunicationIds };
+        return { ok: true, superseded_communication_ids: supersededCommunicationIds, push_event_id: pushEventId };
       });
       void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer cancellation failed'));
+      await dispatchPushEventAfterCommit(req.tenantId, result.push_event_id, req.log);
       return { ok: true };
     });
 
@@ -934,8 +1020,10 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       const input = z.object({ start_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/) }).strict().parse(req.body);
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
-          `SELECT c.id AS access_id, c.language, a.id, a.lead_id, a.service_id, a.service_items_snapshot, a.status, a.service_name,
-                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at,
+          `SELECT c.id AS access_id, c.language, a.id, a.service_id, a.service_items_snapshot, a.status, a.service_name,
+                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at, a.source,
+                  to_char(a.start_at AT TIME ZONE b.timezone, 'YYYY-MM-DD\"T\"HH24:MI') AS start_at_local,
+                  EXISTS (SELECT 1 FROM waitlist_entries w WHERE w.appointment_id = a.id) AS from_waitlist,
                   b.name AS business_name, b.timezone, b.config
              FROM customer_appointment_access c
              JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
@@ -949,13 +1037,9 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           throw new HttpError(404, 'appointment_link_unavailable');
         }
         const snapshotItems = Array.isArray(current.service_items_snapshot) ? current.service_items_snapshot : [];
-        const linkedItems = snapshotItems.length ? snapshotItems : current.lead_id
-          ? (await db.query(
-              'SELECT product_id, quantity FROM lead_items WHERE tenant_id = app.current_tenant_id() AND lead_id = $1 ORDER BY product_id',
-              [current.lead_id],
-            )).rows
-          : [];
-        const serviceItems = linkedItems.length ? linkedItems : current.service_id ? [{ product_id: current.service_id, quantity: 1 }] : [];
+        const serviceItems = snapshotItems.length
+          ? snapshotItems
+          : current.service_id ? [{ product_id: current.service_id, quantity: 1 }] : [];
         if (!serviceItems.length) throw new HttpError(409, 'appointment_reschedule_unavailable');
         const activeServices = await db.query(
           "SELECT id, kind FROM products WHERE is_active = true AND id = ANY($1::uuid[])",
@@ -1000,6 +1084,14 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             RETURNING xmin::text AS event_version`,
           [input.start_at, current.timezone, duration, current.id],
         );
+        if (input.start_at !== current.start_at_local) {
+          await recordBusinessActivity(db, {
+            eventType: 'appointment_rescheduled', actor: 'customer',
+            origin: current.source === 'website' ? 'website' : current.from_waitlist ? 'waitlist' : 'manual',
+            timezone: current.timezone, appointmentId: current.id, serviceName: current.service_name,
+            idempotencyKey: 'appointment:' + current.id + ':rescheduled:customer:' + String(rescheduled.rows[0]?.event_version),
+          });
+        }
         await db.query(
           "UPDATE customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE id = $1) WHERE id = $2",
           [current.id, current.access_id],

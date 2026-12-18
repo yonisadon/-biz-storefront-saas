@@ -91,3 +91,18 @@ test('legacy storefront profile values remain harmless config data', () => {
   }
   assert.equal(validateConfig(baseConfig), null);
 });
+
+
+test('customer review visibility accepts an explicit business preference and legacy defaults', () => {
+  assert.equal(validateConfig({ ...baseConfig, reviews: { enabled: true } }), null);
+  assert.equal(validateConfig({ ...baseConfig, reviews: { enabled: false } }), null);
+  assert.equal(validateConfig(baseConfig), null);
+});
+
+test('customer review visibility rejects non-boolean values and unknown review settings', () => {
+  const invalidValue = validateConfig({ ...baseConfig, reviews: { enabled: 'no' } });
+  assert.ok(invalidValue?.some((error) => error.includes('/reviews/enabled')));
+
+  const unknownSetting = validateConfig({ ...baseConfig, reviews: { enabled: true, moderation: true } });
+  assert.ok(unknownSetting?.some((error) => error.includes('/reviews')));
+});

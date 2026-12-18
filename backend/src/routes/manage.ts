@@ -537,6 +537,50 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     });
   });
 
+  // Lightweight calendar attention summary. It returns counts only and never loads CRM or waitlist records.
+  app.get('/calendar/attention', async (req) => withTenant(req.tenantId, async (db) => {
+    const waitlist = await db.query(
+      "SELECT count(*)::int AS total FROM waitlist_entries WHERE status = 'waiting' AND appointment_id IS NULL",
+    );
+    return { waitlist: Number(waitlist.rows[0]?.total ?? 0) };
+  }));
+
+  // Reviews are stored independently from CRM leads and appointments.
+  app.get('/reviews', async (req) => withTenant(req.tenantId, async (db) => {
+    const available = (await db.query("SELECT to_regclass('public.customer_reviews') IS NOT NULL AS available")).rows[0]?.available === true;
+    if (!available) return { available: false, reviews: [] };
+    const result = await db.query(
+      `SELECT r.id, r.rating, r.display_name, r.body, r.is_hidden, r.created_at, r.updated_at,
+              count(p.id)::int AS report_count
+         FROM customer_reviews r
+         LEFT JOIN customer_review_reports p
+           ON p.tenant_id = r.tenant_id AND p.review_id = r.id
+        GROUP BY r.tenant_id, r.id
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT 100`,
+    );
+    return { available: true, reviews: result.rows };
+  }));
+
+  app.patch('/reviews/:id', async (req) => {
+    const id = (req.params as { id: string }).id;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      throw new HttpError(404, 'not_found');
+    }
+    const input = z.object({ is_hidden: z.boolean() }).strict().parse(req.body);
+    return withTenant(req.tenantId, async (db) => {
+      const result = await db.query(
+        `UPDATE customer_reviews
+            SET is_hidden = $1, updated_at = now()
+          WHERE id = $2
+          RETURNING id, is_hidden, updated_at`,
+        [input.is_hidden, id],
+      );
+      if (!result.rowCount) throw new HttpError(404, 'not_found');
+      return result.rows[0];
+    });
+  });
+
   // ---- Leads ----
   app.get('/leads', async (req) => {
     const q = LeadListQuery.parse(req.query);
@@ -663,8 +707,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     const id = (req.params as { id: string }).id;
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, 'not_found');
     await withTenant(req.tenantId, async (db) => {
-      // This tenant database is isolated to one business. Clear calendar links before deleting the CRM lead.
-      await db.query('UPDATE public.appointments SET lead_id = NULL WHERE lead_id = $1', [id]);
+      // Calendar appointments are independent records; the legacy nullable link is not used by active workflows.
       const result = await db.query('DELETE FROM leads WHERE id = $1 RETURNING id', [id]);
       if (!result.rowCount) throw new HttpError(404, 'not_found');
     });
@@ -676,14 +719,15 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     const id = (req.params as { id: string }).id;
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, 'not_found');
     const { status } = LeadStatusPatch.parse(req.body);
-    const updatedLead = await withTenant(req.tenantId, async (db) => {
-      const r = await db.query(
+    const result = await withTenant(req.tenantId, async (db) => {
+      const lead = (await db.query('SELECT id FROM leads WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!lead) throw new HttpError(404, 'not_found');
+      const updated = await db.query(
         'UPDATE leads SET status = $1 WHERE id = $2 RETURNING id, status, updated_at',
         [status, id],
       );
-      if (!r.rows[0]) throw new HttpError(404, 'not_found'); // also hit for other tenants' ids
-      return r.rows[0];
+      return updated.rows[0];
     });
-    return updatedLead;
+    return result;
   });
 };

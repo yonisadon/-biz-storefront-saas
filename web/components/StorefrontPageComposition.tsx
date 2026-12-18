@@ -11,11 +11,12 @@ type Props = {
   services: ReactNode;
   catalog: ReactNode;
   contact: ReactNode;
+  reviews: ReactNode;
   footer: ReactNode;
 };
 
 /** One shared storefront composition for every business category. */
-export default function StorefrontPageComposition({ hasGallery, identity, gallery, services, catalog, contact, footer }: Props) {
+export default function StorefrontPageComposition({ hasGallery, identity, gallery, services, catalog, contact, reviews, footer }: Props) {
   const t = useStorefrontTranslation();
   return (
     <StorefrontPushManagementProvider>
@@ -29,6 +30,7 @@ export default function StorefrontPageComposition({ hasGallery, identity, galler
         {catalog}
       </div>
       {contact}
+      {reviews}
       {footer}
       <StorefrontPushManagementFooter />
     </main>

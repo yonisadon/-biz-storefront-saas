@@ -117,8 +117,8 @@ export default function PlatformMarketingPage() {
 
       {content.screenshotUrls.length > 0 && <section className="bm-gallery" id="gallery" aria-label={t('galleryLabel')}>
         <div className="bm-gallery-heading"><p className="bm-eyebrow">{t('galleryEyebrow')}</p><h2>{t('galleryTitle')}</h2></div>
-        <div className="bm-gallery-grid">
-          {content.screenshotUrls.map((url, index) => <figure key={url}>
+        <div className="bm-gallery-grid" role="list" aria-label={t('galleryLabel')}>
+          {content.screenshotUrls.map((url, index) => <figure key={url} role="listitem">
             <Image src={url} alt={t('screenshotAlt').replace('{index}', String(index + 1))} width={1200} height={850} sizes="(max-width: 700px) 92vw, 45vw" unoptimized />
           </figure>)}
         </div>

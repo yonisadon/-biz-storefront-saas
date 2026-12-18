@@ -1,0 +1,53 @@
+name: Customer reviews tenant migration smoke test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/migrations/tenant-059-customer-reviews.sql'
+      - 'backend/tests/fixtures/tenant-customer-reviews-prerequisites.sql'
+      - 'backend/tests/fixtures/tenant-customer-reviews-assertions.sql'
+      - '.github/workflows/tenant-customer-reviews-migration.yml'
+  push:
+    branches: ['**']
+    paths:
+      - 'backend/migrations/tenant-059-customer-reviews.sql'
+      - 'backend/tests/fixtures/tenant-customer-reviews-prerequisites.sql'
+      - 'backend/tests/fixtures/tenant-customer-reviews-assertions.sql'
+      - '.github/workflows/tenant-customer-reviews-migration.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  customer-reviews-schema:
+    name: Apply and verify customer reviews migration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: btime_reviews_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d btime_reviews_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create disposable tenant prerequisites
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_reviews_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/tenant-customer-reviews-prerequisites.sql
+      - name: Apply customer reviews migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_reviews_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-059-customer-reviews.sql
+      - name: Verify constraints, soft hide and tenant isolation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_reviews_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/tenant-customer-reviews-assertions.sql

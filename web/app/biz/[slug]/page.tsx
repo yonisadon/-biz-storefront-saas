@@ -4,6 +4,7 @@ import StorefrontAccessibilityToolbar from '@/components/StorefrontAccessibility
 import StorefrontPwaInstallButton from '@/components/StorefrontPwaInstallButton';
 import StorefrontContactLinks from '@/components/StorefrontContactLinks';
 import StorefrontGallery from '@/components/StorefrontGallery';
+import StorefrontReviews from '@/components/StorefrontReviews';
 import StorefrontPageComposition from '@/components/StorefrontPageComposition';
 import StorefrontLanguageProvider, { StorefrontLanguageSwitcher, StorefrontText } from '@/components/StorefrontLanguageProvider';
 import Hours from '@/components/Hours';
@@ -14,7 +15,7 @@ import { getCtx, getStorefront } from '@/lib/api';
 import { themeVars } from '@/lib/theme';
 import { normalizeStorefrontLanguage } from '@/lib/storefrontI18n';
 
-export const revalidate = 30;
+export const revalidate = 0;
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ [key: string]: string | string[] | undefined }> };
 
 function safeSocialHref(value: string | undefined, network: 'instagram' | 'facebook'): string | undefined {
@@ -146,6 +147,7 @@ export default async function StorefrontPage({ params, searchParams }: Props) {
     
     </>
   );
+  const reviewsSlot = !manageToken && data.reviews.enabled ? <StorefrontReviews apiBase={ctx.path} initial={data.reviews} /> : null;
   const footerSlot = (
           <footer className="mt-8 border-t border-ink/10 px-2 py-6 text-center text-sm text-ink/65">
             <a className="inline-flex min-h-11 items-center rounded-full border border-ink/15 bg-white px-4 py-2 font-semibold underline-offset-4 transition hover:border-primary/40 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" href={ctx.base ? `${ctx.base}/legal` : '/biz/_site/legal'}><StorefrontText message="legalAndAccessibility" /></a>
@@ -168,6 +170,7 @@ export default async function StorefrontPage({ params, searchParams }: Props) {
       services={servicesSlot}
       catalog={catalogSlot}
       contact={contactSlot}
+      reviews={reviewsSlot}
       footer={footerSlot}
     />
   </div></StorefrontLanguageProvider>;

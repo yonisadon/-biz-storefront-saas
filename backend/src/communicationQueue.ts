@@ -303,11 +303,13 @@ async function reconcileTenantCommunicationInventoryReservations(
         AND provider_inventory_reserved_units > 0
         AND provider_account_id IS NOT NULL
         AND provider_status IN ('accepted', 'sent', 'delivered', 'failed', 'rejected')
+        AND provider_inventory_settlement_state IN ('reserved', 'settlement_pending')
         -- A sent/delivered reservation is conclusively consumable even if its
         -- original settlement failed and the row is older than the normal
         -- 24-hour recovery window. Keep the broader recovery bounded and
         -- prioritize these definitive outcomes; ambiguous states stay retained.
-        AND (updated_at >= $2 OR provider_status IN ('sent', 'delivered'))
+        AND (provider_inventory_settlement_state = 'settlement_pending'
+             OR updated_at >= $2 OR provider_status IN ('sent', 'delivered', 'failed', 'rejected'))
       ORDER BY CASE WHEN provider_status IN ('sent', 'delivered') THEN 0 ELSE 1 END,
                updated_at, communication_id
       LIMIT 100`,
@@ -346,7 +348,25 @@ async function reconcileTenantCommunicationInventoryReservations(
       providerSentEver: evidence?.sentEver ?? false,
       outboxFound: Boolean(evidence),
     });
-    if (outcome === 'retain') continue;
+    if (outcome === 'retain') {
+      if (['failed', 'rejected'].includes(row.provider_status)) {
+        // Supplier failure without explicit zero-billing evidence is not safe
+        // to release automatically. Keep the reservation, stop automatic
+        // wakeups, and expose it through the existing provider manual-review lane.
+        await queryRegistryWithRetry(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET provider_inventory_settlement_state = 'manual_review',
+                  provider_inventory_settlement_last_error_code = 'provider_billing_evidence_missing',
+                  provider_reconcile_manual_review_at = COALESCE(provider_reconcile_manual_review_at, now()),
+                  provider_reconcile_last_error_code = COALESCE(provider_reconcile_last_error_code, 'provider_billing_evidence_missing'),
+                  updated_at = now()
+            WHERE tenant_id = $1 AND communication_id = $2
+              AND provider_inventory_reserved_units > 0`,
+          [tenantId, row.communication_id],
+        );
+      }
+      continue;
+    }
 
     await settleCommunicationAdminInventory(
       row,
@@ -358,6 +378,63 @@ async function reconcileTenantCommunicationInventoryReservations(
     settled++;
   }
   return settled;
+}
+
+/**
+ * Global bounded recovery for provider inventory settlements. The Runner's
+ * indexed preflight wakes the Worker only while definitive unsettled outcomes
+ * exist. No tenant-wide sweep is required.
+ */
+async function reconcilePendingCommunicationInventorySettlements(): Promise<number> {
+  const { queryRegistryWithRetry } = await import('./db');
+  const tenants = await queryRegistryWithRetry(
+    `SELECT DISTINCT tenant_id
+       FROM public.platform_communication_dispatch_queue
+      WHERE provider_inventory_reserved_units > 0
+        AND provider_account_id IS NOT NULL
+        AND provider_inventory_settlement_state IN ('reserved', 'settlement_pending')
+        AND provider_status IN ('sent', 'delivered', 'failed', 'rejected')
+      ORDER BY tenant_id
+      LIMIT 50`,
+  );
+  const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  let settled = 0;
+  for (const row of tenants.rows as Array<{ tenant_id: string }>) {
+    settled += await reconcileTenantCommunicationInventoryReservations(row.tenant_id, since);
+  }
+  return settled;
+}
+
+async function recoverSupersededCommunicationDispatchJobs(tenantId: string): Promise<void> {
+  const { queryRegistryWithRetry, withTenant } = await import('./db');
+  const centralCandidates = await queryRegistryWithRetry(
+    `SELECT communication_id
+       FROM public.platform_communication_dispatch_queue
+      WHERE tenant_id = $1 AND provider_status IS NULL
+        AND (status <> 'cancelled' OR provider_inventory_reserved_units > 0)
+      ORDER BY updated_at, communication_id
+      LIMIT 100`,
+    [tenantId],
+  );
+  if (!centralCandidates.rowCount) return;
+  const communicationIds = centralCandidates.rows.map((row: { communication_id: string }) => String(row.communication_id));
+  const pending = await withTenant(tenantId, async (db) => db.query(
+    `SELECT id
+       FROM public.communication_outbox
+      WHERE id = ANY($1::uuid[])
+        AND status = 'cancelled'
+        AND last_error_code = 'superseded_by_newer_appointment_event'
+        AND provider_status IS NULL
+      ORDER BY updated_at, id`,
+    [communicationIds],
+  ));
+  if (pending.rowCount) {
+    await cancelCommunicationDispatchJobsBestEffort(
+      tenantId,
+      pending.rows.map((row: { id: string }) => String(row.id)),
+    );
+  }
+  if (centralCandidates.rowCount >= 100) await enqueueCommunicationRelayWakeup(tenantId);
 }
 
 async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWakeupResult> {
@@ -383,9 +460,13 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
       const tenantId = String(wakeup.tenant_id);
       const generation = String(wakeup.generation);
       try {
+        // Recover cancelled/superseded Outbox rows first. If the immediate
+        // best-effort cancellation nudge failed, this targeted wakeup safely
+        // releases only rows whose provider dispatch was fenced before send.
+        const reconciliationSince = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        await recoverSupersededCommunicationDispatchJobs(tenantId);
         // Repair recent terminal Outbox/queue mismatches before Relay. This
         // prevents a stale failed central row from being reset by ordinary Relay.
-        const reconciliationSince = new Date(Date.now() - 24 * 60 * 60 * 1000);
         await reconcileTenantOutboxFromRegistryQueue(tenantId, reconciliationSince);
         await reconcileRegistryQueueFromTenantOutbox(tenantId, reconciliationSince);
         const inventorySettled = await reconcileTenantCommunicationInventoryReservations(tenantId, reconciliationSince);
@@ -702,7 +783,7 @@ export function mapCentralQueueStatusToTenantOutbox(
   if (status === 'failed' && ['waiting_for_capacity_expired', 'appointment_date_passed_before_dispatch', 'appointment_reference_missing_before_dispatch'].includes(lastErrorCode ?? '')) {
     return 'expired';
   }
-  if (status === 'cancelled' && ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch'].includes(lastErrorCode ?? '')) return 'expired';
+  if (status === 'cancelled' && ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch', 'appointment_no_longer_active_before_provider_dispatch'].includes(lastErrorCode ?? '')) return 'expired';
   if (status === 'failed' || status === 'blocked' || status === 'cancelled') return status;
   return null;
 }
@@ -713,7 +794,7 @@ export function mapTenantOutboxStatusToCentralQueue(
   lastErrorCode: string | null,
 ): CentralQueueReconciledStatus | null {
   if (status === 'ready_for_provider') return 'completed';
-  if (status === 'expired') return ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch'].includes(lastErrorCode ?? '') ? 'cancelled' : 'failed';
+  if (status === 'expired') return ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch', 'appointment_no_longer_active_before_provider_dispatch'].includes(lastErrorCode ?? '') ? 'cancelled' : 'failed';
   if (status === 'failed' || status === 'blocked' || status === 'cancelled') return status;
   return null;
 }
@@ -1142,23 +1223,54 @@ async function settleCommunicationAdminInventory(
   const accountId = job.provider_account_id;
   const units = Math.max(0, Number(job.provider_inventory_reserved_units) || 0);
   if (!accountId || units < 1) return;
-  const { settleProviderInventoryReservation } = await import('./communicationInventory');
-  await settleProviderInventoryReservation({
-    accountId,
-    tenantId: job.tenant_id,
-    communicationId: job.communication_id,
-    idempotencyKey: (job.provider_inventory_reservation_key ?? ('communication:' + job.communication_id + ':provider-inventory:reserve:legacy')) + ':settle:' + outcome,
-    units,
-    outcome,
-  });
   const { queryRegistryWithRetry } = await import('./db');
+  // Persist intent before touching the append-only ledger. If the ledger commit
+  // succeeds but the following Registry update fails, the same idempotency key
+  // makes the next recovery attempt safe.
   await queryRegistryWithRetry(
     `UPDATE public.platform_communication_dispatch_queue
-        SET provider_inventory_reserved_units = 0, updated_at = now()
-      WHERE tenant_id = $1 AND communication_id = $2 AND provider_account_id = $3
-        AND provider_inventory_reserved_units = $4`,
+        SET provider_inventory_settlement_state = 'settlement_pending',
+            provider_inventory_settlement_last_attempt_at = now(),
+            provider_inventory_settlement_last_error_code = NULL,
+            updated_at = now()
+      WHERE tenant_id = $1 AND communication_id = $2
+        AND provider_account_id = $3 AND provider_inventory_reserved_units = $4
+        AND provider_inventory_settlement_state NOT IN ('settled_consumed', 'settled_released')`,
     [job.tenant_id, job.communication_id, accountId, units],
   );
+  const { settleProviderInventoryReservation } = await import('./communicationInventory');
+  try {
+    await settleProviderInventoryReservation({
+      accountId,
+      tenantId: job.tenant_id,
+      communicationId: job.communication_id,
+      idempotencyKey: (job.provider_inventory_reservation_key ?? ('communication:' + job.communication_id + ':provider-inventory:reserve:legacy')) + ':settle:' + outcome,
+      units,
+      outcome,
+    });
+    await queryRegistryWithRetry(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET provider_inventory_reserved_units = 0,
+              provider_inventory_settlement_state = $5,
+              provider_inventory_settlement_last_error_code = NULL,
+              updated_at = now()
+        WHERE tenant_id = $1 AND communication_id = $2 AND provider_account_id = $3
+          AND provider_inventory_reserved_units = $4`,
+      [job.tenant_id, job.communication_id, accountId, units,
+        outcome === 'consume' ? 'settled_consumed' : 'settled_released'],
+    );
+  } catch (error) {
+    const errorCode = String((error as { code?: string })?.code ?? 'provider_inventory_settlement_failed').slice(0, 128);
+    await queryRegistryWithRetry(
+      `UPDATE public.platform_communication_dispatch_queue
+          SET provider_inventory_settlement_last_error_code = $5, updated_at = now()
+        WHERE tenant_id = $1 AND communication_id = $2
+          AND provider_account_id = $3 AND provider_inventory_reserved_units = $4
+          AND provider_inventory_settlement_state = 'settlement_pending'`,
+      [job.tenant_id, job.communication_id, accountId, units, errorCode],
+    ).catch(() => {});
+    throw error;
+  }
   const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
   await recordPlatformCommunicationSummaryEvent({
     tenantId: job.tenant_id,
@@ -1574,7 +1686,7 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
            FROM public.platform_communication_provider_inventory_events e
            JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
           WHERE e.tenant_id = $1
-            AND e.event_type = 'consume'
+            AND e.event_type IN ('reserve', 'consume', 'release', 'consumption_adjustment')
             AND e.communication_period_start IS NOT NULL
             AND e.created_at >= now() - interval '90 days'
        )
@@ -1590,19 +1702,26 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
            FROM public.platform_communication_provider_inventory_events e
            JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
           WHERE e.tenant_id = $1
-            AND e.event_type = 'consume'
+            AND e.event_type IN ('reserve', 'consume', 'release', 'consumption_adjustment')
             AND e.communication_period_start IS NOT NULL
             AND e.created_at >= now() - interval '90 days'
        )
        UPDATE public.platform_communication_monthly_summaries s
-          SET provider_units_consumed = COALESCE((
-                SELECT sum(e.units)::int
+          SET provider_units_reserved = COALESCE((
+                SELECT sum(e.reserved_delta)::int
                   FROM public.platform_communication_provider_inventory_events e
                   JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
                  WHERE e.tenant_id = s.tenant_id
                    AND e.communication_period_start = s.period_start
                    AND a.channel = s.channel
-                   AND e.event_type = 'consume'
+              ), 0),
+              provider_units_consumed = COALESCE((
+                SELECT sum(e.consumed_delta)::int
+                  FROM public.platform_communication_provider_inventory_events e
+                  JOIN public.platform_communication_provider_accounts a ON a.id = e.account_id
+                 WHERE e.tenant_id = s.tenant_id
+                   AND e.communication_period_start = s.period_start
+                   AND a.channel = s.channel
               ), 0),
               updated_at = now()
          FROM affected_periods p
@@ -1640,6 +1759,54 @@ async function syncTenantCommunicationMonthlySummariesBestEffort(tenantId: strin
         WHERE s.tenant_id = q.tenant_id
           AND s.period_start = q.period_start
           AND s.channel = q.channel`,
+      [tenantId],
+    );
+    // Repair fields that cannot be reconstructed from the Tenant summary alone.
+    // This is a targeted per-tenant projection repair during an existing wakeup,
+    // not a periodic global scan.
+    await registry.query(
+      `WITH queue_metrics AS (
+         SELECT tenant_id,
+                date_trunc('month', created_at AT TIME ZONE 'UTC')::date AS period_start,
+                channel,
+                COALESCE(sum(GREATEST(attempt_count - 1, 0)), 0)::int AS retry_attempt_count,
+                COALESCE(max(attempt_count) FILTER (WHERE status = 'failed'), 0)::int AS max_failed_attempts,
+                COALESCE(array_agg(DISTINCT last_error_code)
+                  FILTER (WHERE status = 'failed' AND last_error_code IS NOT NULL), '{}'::text[]) AS failed_error_codes
+           FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1
+          GROUP BY tenant_id, date_trunc('month', created_at AT TIME ZONE 'UTC')::date, channel
+       ), event_metrics AS (
+         SELECT tenant_id, period_start, channel,
+                count(*) FILTER (WHERE event_type = 'retry')::int AS retry_attempt_count,
+                COALESCE(max(attempt_count) FILTER (WHERE event_type = 'queue_failed'), 0)::int AS max_failed_attempts,
+                COALESCE(array_agg(DISTINCT error_code)
+                  FILTER (WHERE event_type IN ('failed', 'queue_failed') AND error_code IS NOT NULL), '{}'::text[]) AS failed_error_codes
+           FROM public.platform_communication_summary_events
+          WHERE tenant_id = $1
+          GROUP BY tenant_id, period_start, channel
+       ), period_metrics AS (
+         SELECT COALESCE(q.tenant_id, e.tenant_id) AS tenant_id,
+                COALESCE(q.period_start, e.period_start) AS period_start,
+                COALESCE(q.channel, e.channel) AS channel,
+                GREATEST(COALESCE(q.retry_attempt_count, 0), COALESCE(e.retry_attempt_count, 0)) AS retry_attempt_count,
+                GREATEST(COALESCE(q.max_failed_attempts, 0), COALESCE(e.max_failed_attempts, 0)) AS max_failed_attempts,
+                COALESCE(q.failed_error_codes, '{}'::text[]) || COALESCE(e.failed_error_codes, '{}'::text[]) AS failed_error_codes
+           FROM queue_metrics q
+           FULL OUTER JOIN event_metrics e USING (tenant_id, period_start, channel)
+       )
+       UPDATE public.platform_communication_monthly_summaries s
+          SET retry_attempt_count = GREATEST(s.retry_attempt_count, m.retry_attempt_count),
+              max_failed_attempts = GREATEST(s.max_failed_attempts, m.max_failed_attempts),
+              failed_error_codes = ARRAY(
+                SELECT DISTINCT code
+                  FROM unnest(COALESCE(s.failed_error_codes, '{}'::text[]) || m.failed_error_codes) AS codes(code)
+              ),
+              updated_at = now()
+         FROM period_metrics m
+        WHERE s.tenant_id = m.tenant_id
+          AND s.period_start = m.period_start
+          AND s.channel = m.channel`,
       [tenantId],
     );
     await registry.query('COMMIT');
@@ -1864,7 +2031,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
          FROM public.platform_communication_dispatch_queue
         WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])
           AND provider_status IS NULL
-          AND status IN ('pending', 'processing', 'completed', 'failed', 'blocked')
+          AND status IN ('pending', 'processing', 'waiting_for_capacity', 'completed', 'failed', 'blocked', 'cancelled')
           AND provider_account_id IS NOT NULL
           AND provider_inventory_reserved_units > 0`,
       [tenantId, communicationIds],
@@ -1883,7 +2050,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
           WHERE tenant_id = $1
             AND communication_id = ANY($2::uuid[])
             AND provider_status IS NULL
-            AND status IN ('pending', 'processing', 'completed', 'failed', 'blocked')
+            AND status IN ('pending', 'processing', 'waiting_for_capacity', 'completed', 'failed', 'blocked', 'cancelled')
           FOR UPDATE
        )
        UPDATE public.platform_communication_dispatch_queue q
@@ -1930,7 +2097,7 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     }
     for (const job of cancelled.rows as Array<{
       id: string; communication_id: string; channel: 'sms' | 'whatsapp';
-      previous_status: 'pending' | 'processing' | 'completed' | 'failed' | 'blocked'; created_at: Date;
+      previous_status: 'pending' | 'processing' | 'waiting_for_capacity' | 'completed' | 'failed' | 'blocked'; created_at: Date;
     }>) {
       const periodStart = new Date(job.created_at).toISOString().slice(0, 7) + '-01';
       await recordPlatformCommunicationSummaryEvent({
@@ -1949,6 +2116,11 @@ export async function cancelCommunicationDispatchJobsBestEffort(
     // Tenant Outbox state is authoritative; a later Worker pass will still skip
     // the cancelled tenant rows if the central reference could not be updated.
     console.warn('Central communication job cancellation failed; tenant Outbox state remains authoritative.', error instanceof Error ? error.message : 'unknown error');
+    // Superseded Outbox rows remain terminal and safe. Register targeted recovery
+    // so the central reservation ledger and queue mirror are repaired on retry.
+    await enqueueCommunicationRelayWakeup(tenantId).catch((wakeupError) => {
+      console.warn('Could not register superseded communication recovery wakeup.', wakeupError instanceof Error ? wakeupError.message : 'unknown error');
+    });
   }
 }
 
@@ -2055,7 +2227,7 @@ async function markTenantCommunicationFailedBestEffort(
   tenantId: string,
   communicationId: string,
   errorCode: string,
-): Promise<{ providerQuotaUnits: number; providerUnits: number }> {
+): Promise<{ updated: boolean; providerQuotaUnits: number; providerUnits: number }> {
   const { withTenant } = await import('./db');
   try {
     return await withTenant(tenantId, async (db) => {
@@ -2088,14 +2260,31 @@ async function markTenantCommunicationFailedBestEffort(
               AND (failed.released_provider_quota_units > 0 OR failed.released_provider_units > 0)
             RETURNING c.channel
          )
-         SELECT COALESCE(sum(released_provider_quota_units), 0)::int AS provider_quota_units,
+         SELECT count(*)::int AS updated_count,
+                COALESCE(sum(released_provider_quota_units), 0)::int AS provider_quota_units,
                 COALESCE(sum(released_provider_units), 0)::int AS provider_units
            FROM failed`,
         [communicationId, errorCode.slice(0, 128)],
       );
+      const updated = Number(result.rows[0]?.updated_count ?? 0) === 1;
+      if (updated) {
+        return {
+          updated: true,
+          providerQuotaUnits: Number(result.rows[0]?.provider_quota_units ?? 0),
+          providerUnits: Number(result.rows[0]?.provider_units ?? 0),
+        };
+      }
+      // A previous attempt may already have made the Outbox terminal, or
+      // retention may have removed it. Both are known states, not a DB failure.
+      const current = await db.query(
+        'SELECT status FROM public.communication_outbox WHERE id = $1',
+        [communicationId],
+      );
+      const status = current.rows[0]?.status as string | undefined;
       return {
-        providerQuotaUnits: Number(result.rows[0]?.provider_quota_units ?? 0),
-        providerUnits: Number(result.rows[0]?.provider_units ?? 0),
+        updated: status === undefined || status === 'failed' || status === 'expired',
+        providerQuotaUnits: 0,
+        providerUnits: 0,
       };
     });
   } catch (error) {
@@ -2103,21 +2292,21 @@ async function markTenantCommunicationFailedBestEffort(
       tenantId, communicationId,
       error: error instanceof Error ? error.message : 'unknown error',
     });
-    return { providerQuotaUnits: 0, providerUnits: 0 };
+    return { updated: false, providerQuotaUnits: 0, providerUnits: 0 };
   }
 }
 
 /**
- * attempt_count is persisted when a lease is claimed. A third claim can occur
- * only after the initial attempt and its one retry were both interrupted.
- * In that case, finalize an active Outbox as failed instead of processing it
- * for a third time. Already-finalized Outbox states are handled first below.
+ * attempt_count is persisted when a lease is claimed. Four attempts are allowed
+ * for technical failures; after that the tenant Outbox must be durably finalized
+ * before the central queue can become terminal.
  */
 export function shouldFinalizeCommunicationDispatchAttempt(
   attemptCount: number,
   outboxStatus: string,
 ): boolean {
-  return attemptCount > 2 &&
+  // Four total technical attempts: initial + three retries.
+  return attemptCount > 4 &&
     ['pending_dispatch', 'queued', 'processing'].includes(outboxStatus);
 }
 
@@ -2127,12 +2316,13 @@ async function prepareCommunicationDispatch(
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   return withTenant<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled' | 'waiting_for_capacity'>(job.tenant_id, async (db) => {
     const message = (await db.query(
-      `SELECT id, appointment_id, appointment_start_at_snapshot, status, channel, event_type, quota_units, message_text, created_at,
+      `SELECT id, appointment_id, appointment_start_at_snapshot, appointment_updated_at_snapshot, status, channel, event_type, quota_units, message_text, created_at,
               provider_status, provider_quota_units_reserved, provider_units_reserved
          FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
       [job.communication_id],
     )).rows[0] as {
-      id: string; appointment_id: string | null; appointment_start_at_snapshot: Date | null; status: string; channel: string;
+      id: string; appointment_id: string | null; appointment_start_at_snapshot: Date | null;
+      appointment_updated_at_snapshot: Date | null; status: string; channel: string;
       event_type: string; quota_units: number; message_text: string; created_at: Date;
       provider_status: string | null; provider_quota_units_reserved: number;
       provider_units_reserved: number;
@@ -2174,19 +2364,42 @@ async function prepareCommunicationDispatch(
 
     if (message.event_type !== 'waitlist_rejected') {
       const dateCheck = await db.query(
-        `SELECT COALESCE(a.start_at, $2::timestamptz) > now() AS eligible
-           FROM (SELECT 1) seed
+        `SELECT CASE
+                  WHEN o.event_type = 'appointment_cancelled' THEN
+                    CASE
+                      WHEN a.id IS NULL AND o.appointment_start_at_snapshot IS NULL THEN 'appointment_reference_missing_before_dispatch'
+                      WHEN a.id IS NULL AND o.appointment_start_at_snapshot <= now() THEN 'appointment_date_passed_before_dispatch'
+                      WHEN a.id IS NOT NULL AND a.status <> 'cancelled' THEN 'appointment_no_longer_active_before_dispatch'
+                      WHEN a.id IS NOT NULL AND a.start_at <= now() THEN 'appointment_date_passed_before_dispatch'
+                      WHEN a.id IS NOT NULL AND o.appointment_updated_at_snapshot IS NOT NULL
+                        AND o.appointment_updated_at_snapshot IS DISTINCT FROM a.updated_at THEN 'appointment_updated_since_message_created'
+                      ELSE NULL
+                    END
+                  ELSE
+                    CASE
+                      WHEN a.id IS NULL THEN 'appointment_reference_missing_before_dispatch'
+                      WHEN a.status <> 'reserved' THEN 'appointment_no_longer_active_before_dispatch'
+                      WHEN a.start_at <= now() THEN 'appointment_date_passed_before_dispatch'
+                      WHEN o.appointment_start_at_snapshot IS NOT NULL
+                        AND o.appointment_start_at_snapshot IS DISTINCT FROM a.start_at THEN 'appointment_time_changed_since_message_created'
+                      WHEN o.appointment_updated_at_snapshot IS NOT NULL
+                        AND o.appointment_updated_at_snapshot IS DISTINCT FROM a.updated_at THEN 'appointment_updated_since_message_created'
+                      ELSE NULL
+                    END
+                END AS failure_code
+           FROM public.communication_outbox o
            LEFT JOIN public.appointments a
-             ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-        [message.appointment_id, message.appointment_start_at_snapshot],
+             ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
+          WHERE o.id = $1`,
+        [job.communication_id],
       );
-      if (dateCheck.rows[0]?.eligible !== true) {
+      const appointmentFailureCode = String(dateCheck.rows[0]?.failure_code ?? '');
+      if (appointmentFailureCode) {
         await db.query(
           `UPDATE public.communication_outbox
-              SET status = 'expired', last_error_code = 'appointment_date_passed_before_dispatch',
-                  updated_at = now()
+              SET status = 'expired', last_error_code = $2, updated_at = now()
             WHERE id = $1 AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity')`,
-          [job.communication_id],
+          [job.communication_id, appointmentFailureCode],
         );
         return 'failed';
       }
@@ -2274,7 +2487,8 @@ async function prepareCommunicationDispatch(
     const centralReservation = await queryRegistryWithRetry(
       `UPDATE public.platform_communication_dispatch_queue
           SET provider_account_id = $3, provider_inventory_reserved_units = $4,
-              provider_inventory_reservation_key = $5, last_error_code = NULL, updated_at = now()
+              provider_inventory_reservation_key = $5, provider_inventory_settlement_state = 'reserved',
+              provider_inventory_settlement_last_error_code = NULL, last_error_code = NULL, updated_at = now()
         WHERE id = $1 AND tenant_id = $2 AND status = 'processing'
           AND locked_by = $6
         RETURNING id`,
@@ -2339,7 +2553,7 @@ async function prepareCommunicationDispatch(
 export async function expireStaleProviderReadyMessages(
   limit = 100,
   forceQueueIds: string[] = [],
-  expiryReason: 'provider_ready_expired' | 'appointment_date_passed_before_provider_dispatch' | 'appointment_reference_missing_before_provider_dispatch' = 'provider_ready_expired',
+  expiryReason: 'provider_ready_expired' | 'appointment_date_passed_before_provider_dispatch' | 'appointment_reference_missing_before_provider_dispatch' | 'appointment_no_longer_active_before_provider_dispatch' = 'provider_ready_expired',
 ): Promise<number> {
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   const due = await queryRegistryWithRetry(
@@ -2360,10 +2574,11 @@ export async function expireStaleProviderReadyMessages(
     provider_inventory_reservation_key: string | null;
   }>) {
     let released: { providerQuotaUnits: number; providerUnits: number; quotaPeriodStart: string } | null = null;
+    let resolvedExpiryReason: string = expiryReason;
     try {
       released = await withTenant(candidate.tenant_id, async (db) => {
         const selected = await db.query(
-          `SELECT status, last_error_code, channel, created_at, provider_status, appointment_id, appointment_start_at_snapshot, event_type,
+          `SELECT status, last_error_code, channel, created_at, provider_status, appointment_id, appointment_start_at_snapshot, appointment_updated_at_snapshot, event_type,
                   COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS provider_quota_period_start,
                   provider_quota_units_reserved, provider_units_reserved
              FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
@@ -2371,7 +2586,8 @@ export async function expireStaleProviderReadyMessages(
         );
         const row = selected.rows[0] as {
           status: string; last_error_code: string | null; channel: 'sms' | 'whatsapp';
-          created_at: Date; provider_status: string | null; appointment_id: string | null; appointment_start_at_snapshot: Date | null; event_type: string;
+          created_at: Date; provider_status: string | null; appointment_id: string | null;
+          appointment_start_at_snapshot: Date | null; appointment_updated_at_snapshot: Date | null; event_type: string;
           provider_quota_period_start: Date;
           provider_quota_units_reserved: number; provider_units_reserved: number;
         } | undefined;
@@ -2387,13 +2603,50 @@ export async function expireStaleProviderReadyMessages(
         if (expiryReason === 'appointment_date_passed_before_provider_dispatch') {
           if (row.event_type === 'waitlist_rejected') return null;
           const dateCheck = await db.query(
-            `SELECT COALESCE(a.start_at, $2::timestamptz) > now() AS eligible
-               FROM (SELECT 1) seed
+            `SELECT COALESCE(a.start_at, o.appointment_start_at_snapshot) > now() AS eligible
+               FROM public.communication_outbox o
                LEFT JOIN public.appointments a
-                 ON a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
-            [row.appointment_id, row.appointment_start_at_snapshot],
+                 ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
+              WHERE o.id = $1`,
+            [candidate.communication_id],
           );
           if (dateCheck.rows[0]?.eligible === true) return null;
+        }
+        if (expiryReason === 'appointment_no_longer_active_before_provider_dispatch') {
+          if (row.event_type === 'waitlist_rejected') return null;
+          const appointmentCheck = await db.query(
+            `SELECT CASE
+               WHEN o.event_type = 'appointment_cancelled' THEN
+                 CASE
+                   WHEN a.id IS NULL AND o.appointment_start_at_snapshot IS NULL THEN 'appointment_reference_missing_before_dispatch'
+                   WHEN a.id IS NULL AND o.appointment_start_at_snapshot <= now() THEN 'appointment_date_passed_before_dispatch'
+                   WHEN a.id IS NOT NULL AND a.status <> 'cancelled' THEN 'appointment_no_longer_active_before_dispatch'
+                   WHEN a.id IS NOT NULL AND a.start_at <= now() THEN 'appointment_date_passed_before_dispatch'
+                   WHEN a.id IS NOT NULL AND o.appointment_updated_at_snapshot IS NOT NULL
+                     AND o.appointment_updated_at_snapshot IS DISTINCT FROM a.updated_at THEN 'appointment_updated_since_message_created'
+                   ELSE NULL
+                 END
+               ELSE
+                 CASE
+                   WHEN a.id IS NULL THEN 'appointment_reference_missing_before_dispatch'
+                   WHEN a.status <> 'reserved' THEN 'appointment_no_longer_active_before_dispatch'
+                   WHEN a.start_at <= now() THEN 'appointment_date_passed_before_dispatch'
+                   WHEN o.appointment_start_at_snapshot IS NOT NULL
+                     AND o.appointment_start_at_snapshot IS DISTINCT FROM a.start_at THEN 'appointment_time_changed_since_message_created'
+                   WHEN o.appointment_updated_at_snapshot IS NOT NULL
+                     AND o.appointment_updated_at_snapshot IS DISTINCT FROM a.updated_at THEN 'appointment_updated_since_message_created'
+                   ELSE NULL
+                 END
+             END AS failure_code
+               FROM public.communication_outbox o
+               LEFT JOIN public.appointments a
+                 ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
+              WHERE o.id = $1`,
+            [candidate.communication_id],
+          );
+          const appointmentFailureCode = String(appointmentCheck.rows[0]?.failure_code ?? '');
+          if (!appointmentFailureCode) return null;
+          resolvedExpiryReason = appointmentFailureCode;
         }
         const marked = await db.query(
           `UPDATE public.communication_outbox
@@ -2402,7 +2655,7 @@ export async function expireStaleProviderReadyMessages(
             WHERE id = $1 AND status = 'ready_for_provider' AND provider_status IS NULL
               
             RETURNING id`,
-          [candidate.communication_id, expiryReason],
+          [candidate.communication_id, resolvedExpiryReason],
         );
         if (!marked.rowCount) return null;
         const providerQuotaUnits = Math.max(0, Number(row.provider_quota_units_reserved ?? 0));
@@ -2424,13 +2677,13 @@ export async function expireStaleProviderReadyMessages(
       });
     } catch (error) {
       console.warn('Provider-ready message expiry deferred because its tenant Outbox could not be updated.', {
-        communicationId: candidate.communication_id,
+          communicationId: candidate.communication_id,
         error: error instanceof Error ? error.message : 'unknown error',
       });
       continue;
     }
     if (!released) continue;
-    await settleCommunicationAdminInventory(candidate, 'release', expiryReason);
+    await settleCommunicationAdminInventory(candidate, 'release', resolvedExpiryReason);
     const cancelled = await queryRegistryWithRetry(
       `UPDATE public.platform_communication_dispatch_queue
           SET status = 'cancelled', last_error_code = $2,
@@ -2438,44 +2691,44 @@ export async function expireStaleProviderReadyMessages(
         WHERE id = $1 AND status = 'completed' AND provider_status IS NULL
           AND ((id = ANY($3::uuid[]) AND locked_by = $4) OR locked_until IS NULL OR locked_until <= now())
         RETURNING id`,
-      [candidate.id, expiryReason, forceQueueIds, PROVIDER_DISPATCH_WORKER_ID],
+      [candidate.id, resolvedExpiryReason, forceQueueIds, PROVIDER_DISPATCH_WORKER_ID],
     );
     if (!cancelled.rowCount) continue;
     expiredCount++;
     const periodStart = new Date(candidate.created_at).toISOString().slice(0, 7) + '-01';
     await recordPlatformCommunicationSummaryEvent({
       tenantId: candidate.tenant_id,
-      eventKey: 'provider-ready-expired:' + candidate.id + ':' + expiryReason,
-      communicationId: candidate.communication_id,
+      eventKey: 'provider-ready-expired:' + candidate.id + ':' + resolvedExpiryReason,
+        communicationId: candidate.communication_id,
       periodStart,
       channel: candidate.channel,
       eventType: 'queue_cancelled_completed',
       units: 1,
       attemptCount: candidate.attempt_count,
-      errorCode: expiryReason,
+      errorCode: resolvedExpiryReason,
     }).catch(() => false);
     if (released.providerQuotaUnits > 0) {
       await recordPlatformCommunicationSummaryEvent({
         tenantId: candidate.tenant_id,
-        eventKey: 'provider-ready-expired-quota:' + candidate.id + ':' + expiryReason,
-      communicationId: candidate.communication_id,
+        eventKey: 'provider-ready-expired-quota:' + candidate.id + ':' + resolvedExpiryReason,
+        communicationId: candidate.communication_id,
         periodStart: released.quotaPeriodStart,
         channel: candidate.channel,
         eventType: 'quota_released',
         units: released.providerQuotaUnits,
-        errorCode: expiryReason,
+        errorCode: resolvedExpiryReason,
       }).catch(() => false);
     }
     if (released.providerUnits > 0) {
       await recordPlatformCommunicationSummaryEvent({
         tenantId: candidate.tenant_id,
-        eventKey: 'provider-ready-expired-provider-units:' + candidate.id + ':' + expiryReason,
-      communicationId: candidate.communication_id,
+        eventKey: 'provider-ready-expired-provider-units:' + candidate.id + ':' + resolvedExpiryReason,
+        communicationId: candidate.communication_id,
         periodStart,
         channel: candidate.channel,
         eventType: 'provider_released',
         units: released.providerUnits,
-        errorCode: expiryReason,
+        errorCode: resolvedExpiryReason,
       }).catch(() => false);
     }
   }
@@ -2611,12 +2864,54 @@ async function recordVibrateDispatchOutcome(
   );
 }
 
+type TenantProviderMirrorRow = {
+  provider_status: CommunicationProviderMirrorInput['providerStatus'] | null;
+  provider_name: string | null;
+  provider_message_id: string | null;
+  provider_run_id: string | null;
+  provider_response_code: string | null;
+  provider_response_at: Date | null;
+  provider_status_source: CommunicationProviderMirrorInput['providerStatusSource'] | null;
+};
+
+async function mirrorExistingTenantProviderStatus(
+  job: ProviderReadyCommunication,
+  row: TenantProviderMirrorRow,
+): Promise<boolean> {
+  if (!row.provider_status) return false;
+  if (!row.provider_response_at) {
+    throw new Error('tenant_provider_status_missing_response_timestamp');
+  }
+  const mirrored = await syncCommunicationProviderStateToRegistry({
+    tenantId: job.tenant_id,
+    communicationId: job.communication_id,
+    providerName: row.provider_name,
+    providerMessageId: row.provider_message_id,
+    providerRunId: row.provider_run_id,
+    providerStatus: row.provider_status,
+    providerResponseCode: row.provider_response_code,
+    providerResponseAt: new Date(row.provider_response_at),
+    providerStatusSource: row.provider_status_source ?? 'reconciliation',
+  });
+  if (!mirrored) throw new Error('communication_central_queue_provider_mirror_missing');
+  return true;
+}
+
 async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunication): Promise<boolean> {
   const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
-    `SELECT o.status, o.channel, o.provider_status,
-            CASE WHEN o.event_type = 'waitlist_rejected' THEN true
-                 ELSE COALESCE(a.start_at, o.appointment_start_at_snapshot) > now() END AS appointment_eligible
+    `SELECT o.status, o.channel, o.provider_status, o.provider_name, o.provider_message_id,
+            o.provider_run_id, o.provider_response_code, o.provider_response_at, o.provider_status_source,
+            CASE
+               WHEN o.event_type = 'waitlist_rejected' THEN true
+               WHEN o.event_type = 'appointment_cancelled' THEN
+                 CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
+                      ELSE a.status = 'cancelled' AND a.start_at > now()
+                        AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
+               ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                 AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
+                 AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
+             END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a
          ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
@@ -2624,36 +2919,76 @@ async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunicatio
       WHERE o.id = $1`,
     [job.communication_id],
   ));
-  const row = selected.rows[0] as {
-    status: string; channel: string; provider_status: string | null; appointment_eligible: boolean | null;
-  } | undefined;
+  const row = selected.rows[0] as ({
+    status: string; channel: string; appointment_eligible: boolean | null;
+  } & TenantProviderMirrorRow) | undefined;
+  if (row?.provider_status) {
+    await mirrorExistingTenantProviderStatus(job, row);
+    return false;
+  }
   return Boolean(row && row.status === 'ready_for_provider' && row.channel === 'sms'
     && row.provider_status === null && row.appointment_eligible === true);
 }
 
 async function dispatchOneVibrateSms(job: ProviderReadyCommunication): Promise<'accepted' | 'rejected' | 'unknown' | 'skipped'> {
   const { withTenant } = await import('./db');
+  const appointmentId = await withTenant(job.tenant_id, async (db) => {
+    const result = await db.query(
+      'SELECT appointment_id FROM public.communication_outbox WHERE id = $1',
+      [job.communication_id],
+    );
+    return (result.rows[0]?.appointment_id as string | null | undefined) ?? null;
+  });
+  if (!appointmentId) return dispatchOneVibrateSmsUnlocked(job);
+
+  // Keep the appointment lock through the final Outbox re-check, provider
+  // request, and response persistence. Seller/customer changes use try-lock on
+  // the same key, so they never block booking operations or release an
+  // in-flight provider reservation.
+  return withTenant(job.tenant_id, async (db) => {
+    await db.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1::text, 724112))',
+      [appointmentId],
+    );
+    return dispatchOneVibrateSmsUnlocked(job);
+  });
+}
+
+async function dispatchOneVibrateSmsUnlocked(job: ProviderReadyCommunication): Promise<'accepted' | 'rejected' | 'unknown' | 'skipped'> {
+  const { withTenant } = await import('./db');
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
     `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text, o.provider_status, o.appointment_id, o.event_type,
-            CASE WHEN o.event_type = 'waitlist_rejected' THEN true
-                 ELSE COALESCE(a.start_at, o.appointment_start_at_snapshot) > now() END AS appointment_eligible
+            o.provider_name, o.provider_message_id, o.provider_run_id, o.provider_response_code,
+            o.provider_response_at, o.provider_status_source,
+            CASE
+               WHEN o.event_type = 'waitlist_rejected' THEN true
+               WHEN o.event_type = 'appointment_cancelled' THEN
+                 CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
+                      ELSE a.status = 'cancelled' AND a.start_at > now()
+                        AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
+               ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                 AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
+                 AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
+             END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
        LEFT JOIN public.businesses b ON b.id = app.current_tenant_id()
       WHERE o.id = $1`,
     [job.communication_id],
   ));
-  const message = selected.rows[0] as {
+  const message = selected.rows[0] as ({
     status: string; channel: string; recipient_phone_encrypted: string;
-    message_text: string; provider_status: string | null; appointment_id: string | null; event_type: string; appointment_eligible: boolean | null;
-  } | undefined;
-  if (!message || message.status !== 'ready_for_provider' || message.channel !== 'sms' || message.provider_status) {
+    message_text: string; appointment_id: string | null; event_type: string; appointment_eligible: boolean | null;
+  } & TenantProviderMirrorRow) | undefined;
+  if (message?.provider_status) {
+    await mirrorExistingTenantProviderStatus(job, message);
+    return 'skipped';
+  }
+  if (!message || message.status !== 'ready_for_provider' || message.channel !== 'sms') {
     return 'skipped';
   }
   if (message.appointment_eligible !== true) {
-    await expireStaleProviderReadyMessages(1, [job.id], !message.appointment_id && !['waitlist_rejected', 'appointment_cancelled'].includes(message.event_type)
-      ? 'appointment_reference_missing_before_provider_dispatch'
-      : 'appointment_date_passed_before_provider_dispatch');
+    await expireStaleProviderReadyMessages(1, [job.id], 'appointment_no_longer_active_before_provider_dispatch');
     return 'skipped';
   }
 
@@ -2805,7 +3140,7 @@ async function processVibrateAccountBatch(
         if (await isProviderReadyAppointmentEligible(job)) {
           activeJobs.push(job);
         } else {
-          await expireStaleProviderReadyMessages(1, [job.id], 'appointment_date_passed_before_provider_dispatch');
+          await expireStaleProviderReadyMessages(1, [job.id], 'appointment_no_longer_active_before_provider_dispatch');
           result.skipped++;
         }
       } catch (error) {
@@ -2971,8 +3306,8 @@ async function claimUnknownVibrateCommunications(limit = 10): Promise<UnknownVib
           WHERE q.status = 'completed'
             AND q.provider_status IN ('unknown', 'accepted', 'sent')
             AND q.provider_account_id IS NOT NULL
-            AND q.provider_reconcile_after_at IS NOT NULL
-            AND q.provider_reconcile_after_at <= now()
+            AND (q.provider_reconcile_after_at IS NULL OR q.provider_reconcile_after_at <= now())
+            AND q.provider_reconcile_manual_review_at IS NULL
             AND ((q.provider_status = 'unknown' AND q.provider_reconcile_attempt_count < 2)
               OR (q.provider_status IN ('accepted', 'sent') AND q.provider_reconcile_attempt_count < 3))
             AND (q.locked_until IS NULL OR q.locked_until <= now())
@@ -3089,9 +3424,14 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
   const selected = await withTenant(job.tenant_id, async (db) => db.query(
     `SELECT o.status, o.channel, o.recipient_phone_encrypted, o.message_text,
             CASE
-              WHEN o.appointment_id IS NULL THEN o.event_type IN ('waitlist_rejected', 'appointment_cancelled')
-              WHEN o.event_type IN ('appointment_confirmation', 'appointment_reminder') THEN a.start_at > now()
-              ELSE a.start_at > now()
+              WHEN o.event_type = 'waitlist_rejected' THEN true
+              WHEN o.event_type = 'appointment_cancelled' THEN
+                CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
+                     ELSE a.status = 'cancelled' AND a.start_at > now()
+                       AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
+              ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
+                AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
             END AS appointment_eligible
        FROM public.communication_outbox o
        LEFT JOIN public.appointments a ON a.id = o.appointment_id AND a.tenant_id = app.current_tenant_id()
@@ -3320,6 +3660,11 @@ async function performCommunicationWorker(options: { skipProviderDispatch?: bool
   const expiredReadyMessages = await expireStaleProviderReadyMessages();
   if (expiredReadyMessages > 0) console.info('Expired ' + expiredReadyMessages + ' provider-ready communication(s) older than 24 hours and released their reservations.');
 
+  const recoveredInventorySettlements = await reconcilePendingCommunicationInventorySettlements();
+  if (recoveredInventorySettlements > 0) {
+    console.info('Recovered ' + recoveredInventorySettlements + ' provider inventory settlement(s).');
+  }
+
   const jobs = await claimCommunicationDispatchJobs(
     COMMUNICATION_WORKER_BATCH_SIZE,
     COMMUNICATION_WORKER_ID,
@@ -3331,6 +3676,51 @@ async function performCommunicationWorker(options: { skipProviderDispatch?: bool
 
   await Promise.all(jobs.map(async (job) => {
     try {
+      if (shouldFinalizeCommunicationDispatchAttempt(job.attempt_count, 'processing')) {
+        const { withTenant } = await import('./db');
+        const outboxStatus = await withTenant(job.tenant_id, async (db) => {
+          const row = (await db.query(
+            'SELECT status FROM public.communication_outbox WHERE id = $1',
+            [job.communication_id],
+          )).rows[0] as { status: string } | undefined;
+          return row?.status ?? null;
+        });
+        if (outboxStatus === 'ready_for_provider') {
+          const completed = await completeCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
+          if (completed) await recordCommunicationJobSummaryBestEffort(job, 'queue_completed', 'completed');
+          return;
+        }
+        if (outboxStatus === 'blocked') {
+          await settleCommunicationAdminInventory(job, 'release', 'communication_blocked');
+          await blockCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, 'communication_blocked');
+          await recordCommunicationJobSummaryBestEffort(job, 'queue_blocked', 'blocked');
+          result.blocked++;
+          return;
+        }
+        if (outboxStatus === 'cancelled') {
+          await settleCommunicationAdminInventory(job, 'release', 'appointment_communication_cancelled');
+          await cancelClaimedCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID);
+          await recordCommunicationJobSummaryBestEffort(job, 'queue_cancelled', 'cancelled');
+          return;
+        }
+        const errorCode = 'communication_worker_attempt_limit_reached';
+        const finalized = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
+        if (!finalized.updated) {
+          const rescheduled = await retryCommunicationDispatchJob(
+            job.id, COMMUNICATION_WORKER_ID, 600, 'tenant_outbox_terminal_update_pending',
+          );
+          if (rescheduled) result.retried++;
+          return;
+        }
+        await settleCommunicationAdminInventory(job, 'release', errorCode);
+        await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
+        await recordCommunicationJobSummaryBestEffort(job, 'failed', 'failed');
+        await recordCommunicationJobSummaryBestEffort(job, 'queue_failed', 'queue-failed', 1, {
+          attemptCount: job.attempt_count, errorCode,
+        });
+        result.failed++;
+        return;
+      }
       if (job.previous_status === 'pending' || job.previous_status === 'waiting_for_capacity') {
         await recordCommunicationJobSummaryBestEffort(job, 'queue_processing', 'processing');
       }
@@ -3394,7 +3784,7 @@ async function performCommunicationWorker(options: { skipProviderDispatch?: bool
         result.failed++;
       }
     } catch (error) {
-      if (isRetryableCommunicationInfrastructureError(error) && job.attempt_count < 2) {
+      if (isRetryableCommunicationInfrastructureError(error) && job.attempt_count < 4) {
         const delaySeconds = communicationRetryDelaySeconds(job.attempt_count);
         const rescheduled = await retryCommunicationDispatchJob(
           job.id,
@@ -3409,8 +3799,17 @@ async function performCommunicationWorker(options: { skipProviderDispatch?: bool
         }
       } else {
         const errorCode = String((error as { code?: string })?.code ?? 'communication_worker_error').slice(0, 128);
-        await settleCommunicationAdminInventory(job, 'release', errorCode);
         const released = await markTenantCommunicationFailedBestEffort(job.tenant_id, job.communication_id, errorCode);
+        if (!released.updated) {
+          // Tenant DB outage or an unexpected row state: keep the central job
+          // recoverable. Never mark it terminal while Tenant Outbox is unknown.
+          const rescheduled = await retryCommunicationDispatchJob(
+            job.id, COMMUNICATION_WORKER_ID, 600, 'tenant_outbox_terminal_update_pending',
+          );
+          if (rescheduled) result.retried++;
+          return;
+        }
+        await settleCommunicationAdminInventory(job, 'release', errorCode);
         await failCommunicationDispatchJob(job.id, COMMUNICATION_WORKER_ID, errorCode);
         if (released.providerQuotaUnits > 0) {
           await recordCommunicationJobSummaryBestEffort(job, 'quota_released', 'btime-quota-released', released.providerQuotaUnits);

@@ -12,6 +12,7 @@ import { createCustomerAppointmentAccessToken } from '../customerAppointmentAcce
 import { buildAppointmentSms } from '../smsTemplates';
 import { supersedePendingAppointmentCommunicationsBestEffort, writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
 import { cancelCommunicationDispatchJobsBestEffort, dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
+import { recordBusinessActivity, type BusinessActivityOrigin } from '../businessActivity';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +27,7 @@ const ManualAppointmentInput = z.object({
   service_id: z.string().uuid(),
   customer_phone: phoneOptional,
   start_at: localDateTime,
-  notify_customer: z.boolean().default(true),
+  notify_customer: z.boolean().default(false),
 }).strict();
 const AppointmentPatchInput = z.object({
   service_id: z.string().uuid().optional(),
@@ -86,7 +87,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       const biz = (await db.query('SELECT timezone FROM businesses WHERE id = app.current_tenant_id()')).rows[0];
       if (!biz) throw new HttpError(404, 'not_found');
       const appointments = (await db.query(
-        `SELECT a.id, a.lead_id, a.service_id, a.service_name, a.customer_phone AS customer_phone_legacy,
+        `SELECT a.id, a.service_id, a.service_name, a.customer_phone AS customer_phone_legacy,
                 a.customer_phone_encrypted,
                 to_char(a.start_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
                 to_char(a.end_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS end_at,
@@ -148,6 +149,11 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he',
             input.start_at, biz.timezone, duration],
         )).rows[0];
+        await recordBusinessActivity(db, {
+          eventType: 'appointment_created_manually', actor: 'business', origin: 'manual',
+          timezone: biz.timezone, appointmentId: appointment.id, serviceName: service.name,
+          idempotencyKey: 'appointment:' + appointment.id + ':created:manual',
+        });
         const customerLanguage = ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he';
         // The personal appointment link exists independently of SMS eligibility.
         const access = createCustomerAppointmentAccessToken();
@@ -197,7 +203,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0] : null;
         if ((!service || service.kind !== 'service') && patch.status === 'cancelled' && !patch.service_id && !patch.start_at) {
           const cancelled = await db.query(
-            "UPDATE appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version",
+            "UPDATE appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version",
             [id],
           );
           let pushEventId: string | null = null;
@@ -208,6 +214,12 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               "AND target_type = 'appointment' AND target_id = $1) AS found",
               [id],
             );
+            await recordBusinessActivity(db, {
+              eventType: 'appointment_cancelled_by_business', actor: 'business',
+              origin: current.source === 'website' ? 'website' : waitlistOrigin.rows[0]?.found ? 'waitlist' : 'manual',
+              timezone: biz.timezone, appointmentId: id, serviceName: cancelled.rows[0].service_name,
+              idempotencyKey: 'appointment:' + id + ':cancelled:business:' + String(cancelled.rows[0].event_version),
+            });
             const eligible = current.source === 'website' || waitlistOrigin.rows[0]?.found === true;
             if (eligible) {
               const business = (await db.query('SELECT slug FROM businesses WHERE id = app.current_tenant_id()')).rows[0];
@@ -312,7 +324,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           'start_at = ($5::timestamp AT TIME ZONE $6), ' +
           'end_at = (($5::timestamp AT TIME ZONE $6) + ($7::int * interval \'1 minute\')), ' +
           "status = $8, cancelled_by = CASE WHEN $8 = 'cancelled' AND status IS DISTINCT FROM 'cancelled' THEN 'seller' WHEN $8 = 'reserved' THEN NULL ELSE cancelled_by END WHERE id = $9 " +
-          'RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version',
+          'RETURNING id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version',
           [nextServiceId, serviceName, nextLegacyPhone, nextEncryptedPhone, startAt, biz.timezone, duration, status, id],
         );
         let pushEventId: string | null = null;
@@ -320,14 +332,16 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const supersededCommunicationIds = shouldNotifyCustomer
           ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
           : [];
+        let activityOrigin: BusinessActivityOrigin = current.source === 'website' ? 'website' : 'manual';
         if (shouldNotifyCustomer) {
           const waitlistOrigin = await db.query(
-            "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) OR " +
+            "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) AS waitlist_found, " +
             "EXISTS (SELECT 1 FROM public.push_target_link_capabilities WHERE tenant_id = app.current_tenant_id() " +
-            "AND target_type = 'appointment' AND target_id = $1) AS found",
+            "AND target_type = 'appointment' AND target_id = $1) AS push_found",
             [id],
           );
-          const eligible = current.source === 'website' || waitlistOrigin.rows[0]?.found === true;
+          if (waitlistOrigin.rows[0]?.waitlist_found === true) activityOrigin = 'waitlist';
+          const eligible = current.source === 'website' || waitlistOrigin.rows[0]?.push_found === true;
           if (eligible) {
             const business = (await db.query('SELECT slug FROM businesses WHERE id = app.current_tenant_id()')).rows[0];
             pushEventId = await enqueuePushEvent(db, req.tenantId, {
@@ -344,6 +358,21 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           }
         }
         const updatedAppointment = updated.rows[0];
+        if (current.status !== 'cancelled' && status === 'cancelled') {
+          await recordBusinessActivity(db, {
+            eventType: 'appointment_cancelled_by_business', actor: 'business',
+            origin: activityOrigin,
+            timezone: biz.timezone, appointmentId: id,
+            idempotencyKey: 'appointment:' + id + ':cancelled:business:' + String(updatedAppointment.event_version),
+          });
+        } else if (current.status === 'reserved' && status === 'reserved' && startAt !== oldStartAt) {
+          await recordBusinessActivity(db, {
+            eventType: 'appointment_rescheduled', actor: 'business',
+            origin: activityOrigin,
+            timezone: biz.timezone, appointmentId: id,
+            idempotencyKey: 'appointment:' + id + ':rescheduled:business:' + String(updatedAppointment.event_version),
+          });
+        }
         await db.query(
           "UPDATE public.customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE id = $1) " +
           "WHERE tenant_id = app.current_tenant_id() AND appointment_id = $1 AND revoked_at IS NULL",
@@ -389,7 +418,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
     const id = idFrom(req);
     const input = z.object({ notify_customer: z.boolean().optional() }).strict().parse(req.body ?? {});
     const result = await withTenant(req.tenantId, async (db) => {
-      const current = (await db.query('SELECT id, source, status, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at FROM appointments WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      const current = (await db.query('SELECT id, source, status, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, (SELECT timezone FROM businesses WHERE id = app.current_tenant_id()) AS timezone FROM appointments WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!current) throw new HttpError(404, 'not_found');
       const waitlistOrigin = await db.query(
         "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) OR " +
@@ -398,6 +427,14 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         [id],
       );
       const eligible = current.source === 'website' || waitlistOrigin.rows[0]?.found === true;
+      if (current.status === 'reserved') {
+        await recordBusinessActivity(db, {
+          eventType: 'appointment_cancelled_by_business', actor: 'business',
+          origin: current.source === 'website' ? 'website' : waitlistOrigin.rows[0]?.found ? 'waitlist' : 'manual',
+          timezone: current.timezone, appointmentId: id, serviceName: current.service_name,
+          idempotencyKey: 'appointment:' + id + ':cancelled:business:deleted',
+        });
+      }
       const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, id);
       let pushEventId: string | null = null;
       if (current.status === 'reserved' && input.notify_customer !== false) {

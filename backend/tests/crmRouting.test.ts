@@ -13,6 +13,7 @@ test('legacy business-level settings map to the new product and service settings
 test('legacy calendar fallback uses business settings, never per-service booking flags', () => {
   const noWhatsapp = { order_flow: { whatsapp_enabled: false }, crm_enabled: true };
   assert.equal(resolveContactOptions(noWhatsapp).services.calendar_enabled, true);
+  assert.equal(resolveContactOptions(noWhatsapp).services.crm_enabled, false, 'legacy service CRM is disabled when WhatsApp is not enabled');
   const whatsappOnly = {
     site_mode: 'catalog_order',
     order_flow: { whatsapp_enabled: true, site_inquiry_enabled: false },
@@ -58,12 +59,23 @@ test('service reservation and WhatsApp use service CRM independently of product 
   assert.equal(whatsapp.createLead, false);
 });
 
-test('service CRM records all enabled service actions', () => {
+test('stored service CRM is never resolved as active without WhatsApp', () => {
+  const config = { contact_options: {
+    products: { whatsapp_enabled: false, crm_enabled: true },
+    services: { calendar_enabled: true, whatsapp_enabled: false, crm_enabled: true },
+  } };
+  assert.equal(resolveContactOptions(config).services.crm_enabled, false);
+  const whatsapp = resolveLeadRoute(config, 'whatsapp', 'services');
+  assert.equal(whatsapp.routeEnabled, false);
+  assert.equal(whatsapp.createLead, false);
+});
+
+test('service CRM records WhatsApp inquiries only, never calendar reservations', () => {
   const config = { contact_options: {
     products: { whatsapp_enabled: false, crm_enabled: true },
     services: { calendar_enabled: true, whatsapp_enabled: true, crm_enabled: true },
   } };
-  assert.equal(resolveLeadRoute(config, 'reserve', 'services').createLead, true);
+  assert.equal(resolveLeadRoute(config, 'reserve', 'services').createLead, false);
   assert.equal(resolveLeadRoute(config, 'whatsapp', 'services').createLead, true);
 });
 
@@ -73,6 +85,7 @@ test('invalid contact settings cannot leave a domain without a customer route', 
     services: { calendar_enabled: false, whatsapp_enabled: false, crm_enabled: true },
   } }), [
     'products require WhatsApp or CRM website inquiry',
+    'service CRM requires WhatsApp',
     'services require calendar reservation or WhatsApp',
   ]);
   assert.deepEqual(validateContactOptions({ contact_options: {

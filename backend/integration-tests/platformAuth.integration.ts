@@ -413,17 +413,97 @@ test('platform account lifecycle and independent marketing consents', async () =
                 ('communication_quota_counters', 'provider_units_refunded'),
                 ('communication_monthly_summaries', 'provider_units_refunded'),
                 ('communication_provider_event_ledger', 'provider_refunded_units'),
-                ('communication_outbox', 'appointment_start_at_snapshot')
+                ('communication_outbox', 'appointment_start_at_snapshot'),
+                ('communication_outbox', 'appointment_updated_at_snapshot')
               )`,
         );
-        assert.equal(providerAccountingColumns.rowCount, 6,
-          'newly provisioned tenants must receive provider accounting and appointment-start snapshot migrations');
+        assert.equal(providerAccountingColumns.rowCount, 7,
+          'newly provisioned tenants must receive provider accounting and appointment version snapshot migrations');
         const tenantMigrationLedger = await tenantDb.query(
           `SELECT version FROM public.tenant_schema_migrations
-            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql', 'tenant-057-communication-appointment-start-snapshot.sql')`,
+            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql', 'tenant-057-communication-appointment-start-snapshot.sql', 'tenant-058-communication-appointment-updated-at-snapshot.sql', 'tenant-059-customer-reviews.sql', 'tenant-060-business-activity-analytics.sql', 'tenant-061-crm-calendar-independent.sql', 'tenant-062-service-whatsapp-crm-mode.sql')`,
         );
-        assert.equal(tenantMigrationLedger.rowCount, 5,
-          'new tenant provisioning must record the latest communication migrations, including appointment-start snapshots');
+        assert.equal(tenantMigrationLedger.rowCount, 10,
+          'new tenant provisioning must record communication snapshots, reviews, analytics, CRM/calendar separation and service contact modes');
+        const serviceContactDefaults = await tenantDb.query(
+          "SELECT config #>> '{contact_options,services,whatsapp_enabled}' AS whatsapp_enabled, config #>> '{contact_options,services,crm_enabled}' AS crm_enabled FROM public.businesses WHERE id = $1",
+          [provisioned.id],
+        );
+        assert.equal(serviceContactDefaults.rows[0]?.whatsapp_enabled, 'false', 'new businesses start with service WhatsApp disabled');
+        assert.equal(serviceContactDefaults.rows[0]?.crm_enabled, 'false', 'new businesses must not enable service CRM without WhatsApp');
+        // Exercise the real public HTTP routes, not only the visibility helper:
+        // enabled reviews can be submitted/reported, and disabling reviews blocks both.
+        await tenantDb.query(
+          "UPDATE public.businesses SET config = COALESCE(config, '{}'::jsonb) || '{\"reviews\":{\"enabled\":true}}'::jsonb WHERE id = $1",
+          [provisioned.id],
+        );
+        const enabledReview = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/reviews`,
+          payload: { rating: 5, display_name: 'Review integration', body: 'Works while enabled' },
+        });
+        assert.equal(enabledReview.statusCode, 201, enabledReview.body);
+        const reviewId = enabledReview.json().review.id as string;
+        const enabledReviewReport = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/reviews/${reviewId}/report`,
+          payload: { reason: 'other', details: 'Integration test report' },
+        });
+        assert.equal(enabledReviewReport.statusCode, 201, enabledReviewReport.body);
+
+        await tenantDb.query(
+          "UPDATE public.businesses SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{reviews}', '{\"enabled\":false}'::jsonb, true) WHERE id = $1",
+          [provisioned.id],
+        );
+        const disabledReviewSubmission = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/reviews`,
+          payload: { rating: 4, body: 'Must be rejected while disabled' },
+        });
+        assert.equal(disabledReviewSubmission.statusCode, 403, disabledReviewSubmission.body);
+        assert.equal(disabledReviewSubmission.json().error, 'reviews_disabled');
+        const disabledReviewReport = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/reviews/${reviewId}/report`,
+          payload: { reason: 'spam' },
+        });
+        assert.equal(disabledReviewReport.statusCode, 403, disabledReviewReport.body);
+        assert.equal(disabledReviewReport.json().error, 'reviews_disabled');
+
+        // Deleting a CRM inquiry must not delete a future calendar appointment.
+        // It only removes the CRM link; the appointment remains reserved and visible in the calendar.
+        const crmDeleteLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'approved') RETURNING id",
+          [provisioned.id],
+        );
+        const futureCalendarStart = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+        const crmDeleteAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, lead_id, service_name, customer_phone, customer_phone_encrypted,
+              start_at, end_at, source, status)
+           VALUES ($1, $2, 'CRM deletion must preserve calendar booking', NULL, NULL, $3, $4, 'website', 'reserved')
+           RETURNING id`,
+          [provisioned.id, crmDeleteLead.rows[0].id, futureCalendarStart,
+            new Date(futureCalendarStart.getTime() + 30 * 60 * 1000)],
+        );
+        const crmLeadDeletion = await app.inject({
+          method: 'DELETE',
+          url: `/api/manage/${permanentToken}/leads/${crmDeleteLead.rows[0].id}`,
+          headers: { cookie: sessionCookie },
+        });
+        assert.equal(crmLeadDeletion.statusCode, 204, crmLeadDeletion.body);
+        const preservedCalendarAppointment = await tenantDb.query(
+          'SELECT status, lead_id, start_at FROM public.appointments WHERE id = $1',
+          [crmDeleteAppointment.rows[0].id],
+        );
+        assert.equal(preservedCalendarAppointment.rowCount, 1,
+          'CRM lead deletion must not remove the linked calendar appointment');
+        assert.equal(preservedCalendarAppointment.rows[0].status, 'reserved',
+          'future calendar appointment must remain reserved after CRM lead deletion');
+        assert.equal(preservedCalendarAppointment.rows[0].lead_id, null,
+          'the deleted CRM lead must be unlinked without deleting the appointment');
+        assert.equal(new Date(preservedCalendarAppointment.rows[0].start_at).getTime(), futureCalendarStart.getTime(),
+          'the original future appointment time must remain unchanged');
         const genericPreferences = await tenantDb.query(
           `SELECT c.relrowsecurity, c.relforcerowsecurity,
                   count(p.event_type)::int AS preference_count,
@@ -688,6 +768,67 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(providerReadyMessage.rows[0].provider_quota_units_reserved), 1);
         assert.equal(Number(providerReadyMessage.rows[0].provider_quota_units_consumed), 0);
         assert.equal(Number(providerReadyMessage.rows[0].provider_billed_units), 0);
+
+        // Any appointment edit, even a service-name-only change, invalidates older unsent messages.
+        await tenantDb.query("SELECT set_config('app.current_tenant', $1, false)", [provisionedTenantId]);
+        const serviceEditStart = new Date(Date.now() + 61 * 24 * 60 * 60 * 1000);
+        const serviceEditAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status)
+           VALUES ($1, 'Original service snapshot test', NULL, NULL, $2, $3, 'manual', 'reserved')
+           RETURNING id`,
+          [provisionedTenantId, serviceEditStart, new Date(serviceEditStart.getTime() + 30 * 60 * 1000)],
+        );
+        const serviceEditEventKey = 'integration-service-edit-snapshot-' + randomUUID();
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          const savedServiceEditMessage = await writeAuthorizedCommunicationBestEffort(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            {
+              channel: 'sms',
+              appointmentId: serviceEditAppointment.rows[0].id,
+              eventType: 'appointment_confirmation',
+              idempotencyKey: serviceEditEventKey,
+              language: 'he',
+              recipientPhone: '+972501234567',
+              messageText: 'הודעה ישנה לפני שינוי שירות',
+              smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+            },
+          );
+          assert.equal(savedServiceEditMessage, true);
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          await tenantDb.query(
+            `UPDATE public.appointments
+                SET service_name = 'Updated service after Outbox creation'
+              WHERE id = $1`,
+            [serviceEditAppointment.rows[0].id],
+          );
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        await relayTenantCommunicationOutbox(provisionedTenantId);
+        await runCommunicationWorker();
+        const staleServiceEditMessage = await tenantDb.query(
+          `SELECT status, last_error_code, provider_quota_units_reserved, provider_units_reserved
+             FROM public.communication_outbox WHERE idempotency_key = $1`,
+          [serviceEditEventKey],
+        );
+        assert.equal(staleServiceEditMessage.rows[0].status, 'expired',
+          'service-only appointment edits must expire the previous Outbox message');
+        assert.equal(staleServiceEditMessage.rows[0].last_error_code, 'appointment_updated_since_message_created');
+        assert.equal(Number(staleServiceEditMessage.rows[0].provider_quota_units_reserved), 0);
+        assert.equal(Number(staleServiceEditMessage.rows[0].provider_units_reserved), 0);
 
         const acceptedAt = new Date();
         const providerRunId = 'integration-run-' + randomUUID();
@@ -1538,7 +1679,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(rerunCommunicationMigration.rows[0].n, 1, 'communication migration must be safe to re-run');
 
-        // Customer cancellation must update only the CRM inquiry linked to this appointment.
+        // Customer cancellation changes calendar state only; legacy CRM links remain untouched.
         const { encryptCustomerPii } = await import('../src/customerPiiCrypto');
         const linkedLead = await tenantDb.query(
           "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
@@ -1598,7 +1739,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           'SELECT status FROM public.leads WHERE id = $1',
           [linkedLead.rows[0].id],
         );
-        assert.equal(linkedLeadAfterCancel.rows[0].status, 'customer_cancelled');
+        assert.equal(linkedLeadAfterCancel.rows[0].status, 'pending_approval', 'customer appointment cancellation must not change CRM status');
         const preservedNotes = await tenantDb.query(
           'SELECT body FROM public.lead_notes WHERE lead_id = $1',
           [linkedLead.rows[0].id],
@@ -1674,6 +1815,98 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(sellerCancelledView.statusCode, 404, 'seller-cancelled links must also be unavailable');
         assert.equal(sellerCancelledView.json().error, 'appointment_link_unavailable');
+
+        // Seller cancellation must not change the independent CRM inquiry.
+        const crmManageHeaders = { cookie: sessionCookie };
+        const sellerCancelLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'approved') RETURNING id",
+          [provisioned.id],
+        );
+        const sellerRouteAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, lead_id, service_name, customer_phone, customer_phone_encrypted,
+              start_at, end_at, source, status)
+           VALUES ($1, $2, 'Seller cancellation CRM service', NULL, $3, $4, $5, 'website', 'reserved')
+           RETURNING id`,
+          [provisioned.id, sellerCancelLead.rows[0].id,
+            encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            sellerCancelStart, sellerCancelEnd],
+        );
+        const sellerRouteCancel = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${sellerRouteAppointment.rows[0].id}`,
+          headers: { ...crmManageHeaders, 'content-type': 'application/json' },
+          payload: { status: 'cancelled', notify_customer: false },
+        });
+        assert.equal(sellerRouteCancel.statusCode, 200, sellerRouteCancel.body);
+        const sellerCancelledLeadStatus = await tenantDb.query(
+          'SELECT status, retention_closed_at FROM public.leads WHERE id = $1',
+          [sellerCancelLead.rows[0].id],
+        );
+        assert.equal(sellerCancelledLeadStatus.rows[0].status, 'approved');
+        assert.equal(sellerCancelledLeadStatus.rows[0].retention_closed_at, null,
+          'seller cancellation must not close an independent CRM inquiry');
+        
+        // Changing a CRM inquiry status must never cancel an independently managed calendar appointment.
+        const crmOnlyLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'whatsapp', 'whatsapp_initiated') RETURNING id",
+          [provisioned.id],
+        );
+        const crmIndependentStart = new Date(sellerCancelStart.getTime() + 6 * 24 * 60 * 60 * 1000);
+        const crmIndependentEnd = new Date(crmIndependentStart.getTime() + 30 * 60 * 1000);
+        const crmIndependentAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, lead_id, service_name, customer_phone, customer_phone_encrypted,
+              start_at, end_at, source, status)
+           VALUES ($1, $2, 'Independent calendar appointment', NULL, $3, $4, $5, 'manual', 'reserved')
+           RETURNING id`,
+          [provisioned.id, crmOnlyLead.rows[0].id,
+            encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            crmIndependentStart, crmIndependentEnd],
+        );
+        const crmStatusChange = await app.inject({
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/leads/${crmOnlyLead.rows[0].id}`,
+          headers: { ...crmManageHeaders, 'content-type': 'application/json' },
+          payload: { status: 'cancelled' },
+        });
+        assert.equal(crmStatusChange.statusCode, 200, crmStatusChange.body);
+        const appointmentAfterCrmStatusChange = await tenantDb.query(
+          'SELECT status FROM public.appointments WHERE id = $1',
+          [crmIndependentAppointment.rows[0].id],
+        );
+        assert.equal(appointmentAfterCrmStatusChange.rows[0].status, 'reserved',
+          'CRM cancellation must not cancel or otherwise alter a calendar appointment');
+
+        // Hard deletion of an appointment is also a cancellation for CRM purposes.
+        const deletedAppointmentLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'approved') RETURNING id",
+          [provisioned.id],
+        );
+        const deletedAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, lead_id, service_name, customer_phone, customer_phone_encrypted,
+              start_at, end_at, source, status)
+           VALUES ($1, $2, 'Deleted appointment CRM service', NULL, $3, $4, $5, 'website', 'reserved')
+           RETURNING id`,
+          [provisioned.id, deletedAppointmentLead.rows[0].id,
+            encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            sellerCancelStart, sellerCancelEnd],
+        );
+        const sellerDeleteAppointment = await app.inject({
+          method: 'DELETE',
+          url: `/api/manage/${permanentToken}/appointments/${deletedAppointment.rows[0].id}`,
+          headers: { ...crmManageHeaders, 'content-type': 'application/json' },
+          payload: { notify_customer: false },
+        });
+        assert.equal(sellerDeleteAppointment.statusCode, 204, sellerDeleteAppointment.body);
+        const deletedAppointmentLeadStatus = await tenantDb.query(
+          'SELECT status, retention_closed_at FROM public.leads WHERE id = $1',
+          [deletedAppointmentLead.rows[0].id],
+        );
+        assert.equal(deletedAppointmentLeadStatus.rows[0].status, 'approved');
+        assert.equal(deletedAppointmentLeadStatus.rows[0].retention_closed_at, null,
+          'deleting an appointment must not close an independent CRM inquiry');
 
         const snapshotLead = await tenantDb.query(
           "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'pending_approval') RETURNING id",
@@ -1775,6 +2008,7 @@ test('platform account lifecycle and independent marketing consents', async () =
            RETURNING id`,
           [provisioned!.id],
         );
+
         const createSmsIndependenceAppointment = async (daysAhead: number) => {
           const startAt = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
           const endAt = new Date(startAt.getTime() + 30 * 60 * 1000);
@@ -1879,8 +2113,9 @@ test('platform account lifecycle and independent marketing consents', async () =
           },
         });
         assert.equal(publicBooking.statusCode, 201, publicBooking.body);
-        const publicBookingBody = publicBooking.json() as { customer_management_url?: string };
+        const publicBookingBody = publicBooking.json() as { customer_management_url?: string; crm_record_created?: boolean };
         assert.ok(publicBookingBody.customer_management_url, 'personal management link must be returned even without SMS entitlement');
+        assert.equal(publicBookingBody.crm_record_created, false, 'calendar booking must never create a CRM inquiry');
         assert.equal('sms_preview' in publicBookingBody, false, 'public booking must never return a legacy SMS preview to the customer');
         const publicManagementToken = new URL(publicBookingBody.customer_management_url!).pathname.split('/').pop();
         assert.ok(publicManagementToken);
@@ -1907,6 +2142,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           [createHash('sha256').update(publicManagementToken!, 'utf8').digest('hex')],
         );
         assert.equal(publicAccess.rowCount, 1, 'personal link token must be stored independently of SMS');
+        const publicBookingLeadLink = await tenantDb.query('SELECT lead_id FROM public.appointments WHERE id = $1', [publicAccess.rows[0].appointment_id]);
+        assert.equal(publicBookingLeadLink.rows[0].lead_id, null, 'new website calendar bookings must have no CRM link');
         const publicBookingOutbox = await tenantDb.query(
           "SELECT count(*)::int AS n FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' AND channel = 'sms'",
           [publicAccess.rows[0].appointment_id],
@@ -1930,6 +2167,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         const manualBookingBody = manualBooking.json() as { id: string; customer_management_url?: string };
         assert.ok(manualBookingBody.customer_management_url,
           'seller-created appointment must return a management link independently of SMS');
+        const manualBookingLeadLink = await tenantDb.query('SELECT lead_id FROM public.appointments WHERE id = $1', [manualBookingBody.id]);
+        assert.equal(manualBookingLeadLink.rows[0].lead_id, null, 'manual calendar appointments must not be linked to CRM');
         const manualManagementToken = new URL(manualBookingBody.customer_management_url!).pathname.split('/').pop();
         const manualAccess = await tenantDb.query(
           'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
@@ -1990,16 +2229,19 @@ test('platform account lifecycle and independent marketing consents', async () =
           },
         });
         assert.equal(publicSmsBooking.statusCode, 201, publicSmsBooking.body);
-        const publicSmsBookingBody = publicSmsBooking.json() as { customer_management_url?: string };
+        const publicSmsBookingBody = publicSmsBooking.json() as { customer_management_url?: string; crm_record_created?: boolean };
         assert.equal('sms_preview' in publicSmsBookingBody, false,
           'authorized public booking must also keep internal SMS content out of the customer response');
         assert.ok(publicSmsBookingBody.customer_management_url);
+        assert.equal(publicSmsBookingBody.crm_record_created, false, 'calendar bookings remain outside CRM even when service CRM is enabled');
         const publicSmsManagementToken = new URL(publicSmsBookingBody.customer_management_url!).pathname.split('/').pop();
         const publicSmsAccess = await tenantDb.query(
           'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
           [createHash('sha256').update(publicSmsManagementToken!, 'utf8').digest('hex')],
         );
         assert.equal(publicSmsAccess.rowCount, 1);
+        const publicSmsLeadLink = await tenantDb.query('SELECT lead_id FROM public.appointments WHERE id = $1', [publicSmsAccess.rows[0].appointment_id]);
+        assert.equal(publicSmsLeadLink.rows[0].lead_id, null, 'SMS-enabled calendar booking must still have no CRM link');
         const publicSmsOutbox = await tenantDb.query(
           `SELECT id, status FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' AND channel = 'sms'`,
@@ -2035,7 +2277,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(customerUpdateSms.rows[0].n), 0,
           'customer self-rescheduling must not consume SMS quota or create an SMS outbox event');
 
-        // Customer cancellation is also silent and preserves CRM notes while marking the lead.
+        // Customer cancellation is silent and never updates CRM, even for legacy linked rows.
         const customerAppointmentBeforeCancel = await tenantDb.query(
           'SELECT lead_id FROM public.appointments WHERE id = $1',
           [publicAccess.rows[0].appointment_id],
@@ -2080,6 +2322,7 @@ test('platform account lifecycle and independent marketing consents', async () =
             service_id: smsIndependenceService.rows[0].id,
             customer_phone: '0501234567',
             start_at: routeBookingAt,
+            notify_customer: true,
           },
         });
         assert.equal(routeBooking.statusCode, 201, routeBooking.body);
@@ -2138,7 +2381,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           method: 'POST',
           url: `/api/manage/${permanentToken}/appointments`,
           headers: manageHeaders,
-          payload: { service_id: smsIndependenceService.rows[0].id, customer_phone: '0501234567', start_at: manualSilentAt, notify_customer: false },
+          payload: { service_id: smsIndependenceService.rows[0].id, customer_phone: '0501234567', start_at: manualSilentAt },
         });
         assert.equal(manualSilent.statusCode, 201, manualSilent.body);
         const manualSilentId = manualSilent.json().id as string;
@@ -2221,6 +2464,12 @@ test('platform account lifecycle and independent marketing consents', async () =
         }
         assert.equal(waitlistReadyStatus, 'ready_for_provider',
           'waitlist conversion must enqueue and simulate its appointment confirmation');
+        const waitlistAppointmentLeadLink = await tenantDb.query(
+          'SELECT lead_id FROM public.appointments WHERE id = $1',
+          [waitlistAppointmentId],
+        );
+        assert.equal(waitlistAppointmentLeadLink.rows[0].lead_id, null,
+          'appointments converted from waitlist must not be linked to CRM');
 
         // Waitlist scheduling with a per-action opt-out must still create and
         // reserve the appointment and its management link, without an SMS row.
@@ -2246,6 +2495,12 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(silentSchedule.statusCode, 201, silentSchedule.body);
         const silentScheduleAppointmentId = silentSchedule.json().id as string;
+        const silentScheduleLeadLink = await tenantDb.query(
+          'SELECT lead_id FROM public.waitlist_entries WHERE id = $1',
+          [silentScheduleEntryId],
+        );
+        assert.equal(silentScheduleLeadLink.rows[0].lead_id, null,
+          'new waitlist requests must remain independent from CRM');
         assert.ok(silentSchedule.json().customer_management_url,
           'waitlist scheduling opt-out must not suppress the appointment management link');
         assert.equal(await smsOutboxCount(silentScheduleAppointmentId), 0,
@@ -3567,6 +3822,81 @@ test('platform account lifecycle and independent marketing consents', async () =
           'deletion-test-reservation-' + unresolvedCommunicationId],
       );
 
+      const { encryptCustomerPii: encryptDeletionCustomerPii } = await import('../src/customerPiiCrypto');
+      const reservedOutboxCommunicationId = randomUUID();
+      const reservationTenant = new pgModule.default.Client({
+        connectionString: databaseUrl.replace(/\/[^/]*$/, `/${manualDatabase}`),
+      });
+      await reservationTenant.connect();
+      try {
+        await reservationTenant.query("SELECT set_config('app.current_tenant', $1, false)", [manualBusinessId]);
+        await reservationTenant.query(
+          `INSERT INTO public.communication_outbox
+             (id, tenant_id, channel, event_type, language, recipient_phone_encrypted, message_text,
+              encoding, billable_units, fits_single_unit, status, idempotency_key, quota_units,
+              provider_quota_units_reserved, provider_quota_units_reserved_total,
+              provider_units_reserved, provider_units_reserved_total)
+           VALUES ($1, app.current_tenant_id(), 'sms', 'appointment_confirmation', 'he', $2, $3,
+                   'UCS-2', 1, true, 'cancelled', $4, 1, 1, 1, 0, 0)`,
+          [
+            reservedOutboxCommunicationId,
+            encryptDeletionCustomerPii(manualBusinessId, 'communication_outbox', 'recipient_phone', '+972501234567'),
+            encryptDeletionCustomerPii(manualBusinessId, 'communication_outbox', 'message_text', 'Deletion reservation integration row'),
+            'deletion-outbox-reservation-' + reservedOutboxCommunicationId,
+          ],
+        );
+      } finally {
+        await reservationTenant.end();
+      }
+
+      const orphanInventoryCommunicationId = randomUUID();
+      await pool.query(
+        "INSERT INTO public.platform_communication_provider_inventory_events " +
+          "(account_id, tenant_id, communication_id, event_type, idempotency_key, units, available_delta, reserved_delta, reason) " +
+          "VALUES ($1, $2, $3, 'reserve', $4, 1, -1, 1, 'integration_orphan_reservation')",
+        [inventoryAccountId, manualBusinessId, orphanInventoryCommunicationId,
+          'orphan-reservation-' + orphanInventoryCommunicationId],
+      );
+      const outboxOnlySearch = await app.inject({
+        method: 'GET',
+        url: `/api/admin/communication-queue?tenant_id=${manualBusinessId}`,
+        headers: adminHeaders,
+      });
+      assert.equal(outboxOnlySearch.statusCode, 200, outboxOnlySearch.body);
+      assert.ok(outboxOnlySearch.json().outbox_only_rows.some(
+        (row: { communication_id: string; source: string }) =>
+          row.communication_id === reservedOutboxCommunicationId && row.source === 'tenant_outbox',
+      ), 'admin search by business must expose Outbox rows that have no central queue row: ' +
+        JSON.stringify(outboxOnlySearch.json()));
+      const outboxOnlyDetail = await app.inject({
+        method: 'GET',
+        url: `/api/admin/communication-queue/${manualBusinessId}/${reservedOutboxCommunicationId}`,
+        headers: adminHeaders,
+      });
+      assert.equal(outboxOnlyDetail.statusCode, 200, outboxOnlyDetail.body);
+      assert.equal(outboxOnlyDetail.json().central.status, 'central_queue_missing');
+      assert.equal(outboxOnlyDetail.json().outbox.idempotency_key,
+        'deletion-outbox-reservation-' + reservedOutboxCommunicationId);
+      const orphanInventorySearch = await app.inject({
+        method: 'GET',
+        url: '/api/admin/communication-queue?tenant_id=' + manualBusinessId,
+        headers: adminHeaders,
+      });
+      assert.ok(orphanInventorySearch.json().orphan_inventory_rows.some(
+        (row: { communication_id: string; source: string; provider_inventory_reserved_units: number }) =>
+          row.communication_id === orphanInventoryCommunicationId &&
+          row.source === 'orphan_inventory' && Number(row.provider_inventory_reserved_units) === 1,
+      ), 'admin must expose open inventory reservations without a queue row');
+      const orphanInventoryDetail = await app.inject({
+        method: 'GET',
+        url: '/api/admin/communication-queue/' + manualBusinessId + '/' + orphanInventoryCommunicationId,
+        headers: adminHeaders,
+      });
+      assert.equal(orphanInventoryDetail.statusCode, 200, orphanInventoryDetail.body);
+      assert.equal(orphanInventoryDetail.json().central.status, 'manual_review');
+      assert.equal(orphanInventoryDetail.json().central.provider_inventory_reserved_units, 1);
+      assert.equal(orphanInventoryDetail.json().outbox, null);
+
       const originalFetch = globalThis.fetch;
       let revokedGoogleToken: string | null = null;
       let googleRevocationCount = 0;
@@ -3605,7 +3935,86 @@ test('platform account lifecycle and independent marketing consents', async () =
           'DELETE FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = $2',
           [manualBusinessId, unresolvedCommunicationId],
         );
+        const reservationCleanupTenant = new pgModule.default.Client({
+          connectionString: databaseUrl.replace(/\/[^/]*$/, `/${manualDatabase}`),
+        });
+        await reservationCleanupTenant.connect();
+        try {
+          await reservationCleanupTenant.query("SELECT set_config('app.current_tenant', $1, false)", [manualBusinessId]);
+          await reservationCleanupTenant.query(
+            `UPDATE public.communication_outbox
+                SET status = 'cancelled', provider_quota_units_reserved = 0, provider_units_reserved = 0,
+                    last_error_code = 'superseded_by_newer_appointment_event', updated_at = now()
+              WHERE idempotency_key = $1`,
+            ['deletion-outbox-reservation-' + reservedOutboxCommunicationId],
+          );
+        } finally {
+          await reservationCleanupTenant.end();
+        }
+        const blockedByOrphanLedger = await app.inject({
+          method: 'POST',
+          url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { backupVerified: true, backupReference: 'railway-backup-orphan-ledger' },
+        });
+        assert.equal(blockedByOrphanLedger.statusCode, 409,
+          'business deletion must wait for an orphaned inventory ledger reservation even without a queue row');
+        assert.equal(blockedByOrphanLedger.json().error, 'business_communication_unsettled');
 
+        await pool.query(
+          `INSERT INTO public.platform_communication_provider_inventory_events
+             (account_id, tenant_id, communication_id, event_type, idempotency_key,
+              units, available_delta, reserved_delta, reason)
+           VALUES ($1, $2, $3, 'release', $4, 1, 1, -1, 'integration_orphan_reservation_released')`,
+          [inventoryAccountId, manualBusinessId, orphanInventoryCommunicationId,
+            'orphan-reservation-release-' + orphanInventoryCommunicationId],
+        );
+        const reservationRestoreTenant = new pgModule.default.Client({
+          connectionString: databaseUrl.replace(/\/[^/]*$/, `/${manualDatabase}`),
+        });
+        await reservationRestoreTenant.connect();
+        try {
+          await reservationRestoreTenant.query("SELECT set_config('app.current_tenant', $1, false)", [manualBusinessId]);
+          await reservationRestoreTenant.query(
+            `UPDATE public.communication_outbox
+                SET status = 'cancelled', provider_quota_units_reserved = 1,
+                    provider_units_reserved = 0, last_error_code = NULL, updated_at = now()
+              WHERE idempotency_key = $1`,
+            ['deletion-outbox-reservation-' + reservedOutboxCommunicationId],
+          );
+        } finally {
+          await reservationRestoreTenant.end();
+        }
+        const blockedByTenantReservation = await app.inject({
+          method: 'POST',
+          url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { backupVerified: true, backupReference: 'railway-backup-outbox-reservation' },
+        });
+        assert.equal(blockedByTenantReservation.statusCode, 409,
+          'business deletion must also wait for tenant Outbox BTime quota reservations');
+        assert.equal(blockedByTenantReservation.json().error, 'business_communication_unsettled');
+        const databaseWhileTenantReserved = await pool.query(
+          'SELECT 1 FROM pg_database WHERE datname = $1', [manualDatabase],
+        );
+        assert.equal(databaseWhileTenantReserved.rowCount, 1,
+          'tenant Outbox reservations must prevent dropping the business database');
+        const reservationFinalTenant = new pgModule.default.Client({
+          connectionString: databaseUrl.replace(/\/[^/]*$/, `/${manualDatabase}`),
+        });
+        await reservationFinalTenant.connect();
+        try {
+          await reservationFinalTenant.query("SELECT set_config('app.current_tenant', $1, false)", [manualBusinessId]);
+          await reservationFinalTenant.query(
+            `UPDATE public.communication_outbox
+                SET status = 'cancelled', provider_quota_units_reserved = 0, provider_units_reserved = 0,
+                    last_error_code = 'superseded_by_newer_appointment_event', updated_at = now()
+              WHERE idempotency_key = $1`,
+            ['deletion-outbox-reservation-' + reservedOutboxCommunicationId],
+          );
+        } finally {
+          await reservationFinalTenant.end();
+        }
         executedDeletion = await app.inject({
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
@@ -3634,6 +4043,40 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(databaseAfterDeletion.rowCount, 0);
       const businessAfterDeletion = await pool.query('SELECT 1 FROM public.businesses WHERE id = $1', [manualBusinessId]);
       assert.equal(businessAfterDeletion.rowCount, 0);
+      const deletedBusinessOrphanCommunicationId = randomUUID();
+      await pool.query(
+        "INSERT INTO public.platform_communication_provider_inventory_events " +
+          "(account_id, tenant_id, communication_id, event_type, idempotency_key, units, available_delta, reserved_delta, reason) " +
+          "VALUES ($1, $2, $3, 'reserve', $4, 1, -1, 1, 'integration_deleted_business_orphan')",
+        [inventoryAccountId, manualBusinessId, deletedBusinessOrphanCommunicationId,
+          'deleted-business-orphan-' + deletedBusinessOrphanCommunicationId],
+      );
+      const deletedBusinessOrphanSearch = await app.inject({
+        method: 'GET',
+        url: '/api/admin/communication-queue?tenant_id=' + manualBusinessId,
+        headers: adminHeaders,
+      });
+      const deletedBusinessOrphanRow = deletedBusinessOrphanSearch.json().orphan_inventory_rows.find(
+        (row: { communication_id: string }) => row.communication_id === deletedBusinessOrphanCommunicationId,
+      );
+      assert.ok(deletedBusinessOrphanRow, 'admin must retain visibility of open inventory reservations after business deletion');
+      assert.equal(deletedBusinessOrphanRow.business_exists, false);
+      assert.equal(deletedBusinessOrphanRow.business_name, 'עסק שנמחק');
+      const deletedBusinessOrphanDetail = await app.inject({
+        method: 'GET',
+        url: '/api/admin/communication-queue/' + manualBusinessId + '/' + deletedBusinessOrphanCommunicationId,
+        headers: adminHeaders,
+      });
+      assert.equal(deletedBusinessOrphanDetail.statusCode, 200, deletedBusinessOrphanDetail.body);
+      assert.equal(deletedBusinessOrphanDetail.json().central.business_exists, false);
+      assert.equal(deletedBusinessOrphanDetail.json().central.provider_inventory_reserved_units, 1);
+      await pool.query(
+        "INSERT INTO public.platform_communication_provider_inventory_events " +
+          "(account_id, tenant_id, communication_id, event_type, idempotency_key, units, available_delta, reserved_delta, reason) " +
+          "VALUES ($1, $2, $3, 'release', $4, 1, 1, -1, 'integration_deleted_business_orphan_released')",
+        [inventoryAccountId, manualBusinessId, deletedBusinessOrphanCommunicationId,
+          'deleted-business-orphan-release-' + deletedBusinessOrphanCommunicationId],
+      );
       const retainedInventoryHistory = await pool.query(
         `SELECT 1 FROM public.platform_communication_provider_inventory_events
           WHERE account_id = $1 AND tenant_id = $2 AND idempotency_key = $3`,
@@ -3641,6 +4084,17 @@ test('platform account lifecycle and independent marketing consents', async () =
       );
       assert.equal(retainedInventoryHistory.rowCount, 1,
         'business deletion must retain append-only platform provider inventory history');
+      const retainedOrphanReservationHistory = await pool.query(
+        `SELECT event_type, reserved_delta
+           FROM public.platform_communication_provider_inventory_events
+          WHERE account_id = $1 AND tenant_id = $2 AND communication_id = $3
+          ORDER BY created_at, id`,
+        [inventoryAccountId, manualBusinessId, orphanInventoryCommunicationId],
+      );
+      assert.deepEqual(retainedOrphanReservationHistory.rows.map((row: { event_type: string; reserved_delta: number }) =>
+        [row.event_type, Number(row.reserved_delta)],
+      ), [['reserve', 1], ['release', -1]],
+      'deleted businesses must retain the complete reserve/release audit trail');
       const registryResourcesAfter = await pool.query(
         'SELECT ' +
         '(SELECT count(*)::int FROM app.tenant_databases WHERE tenant_id = $1) AS tenant_mapping, ' +

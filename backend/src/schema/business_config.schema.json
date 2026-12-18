@@ -225,6 +225,13 @@
       },
       "additionalProperties": false
     },
+    "reviews": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
     "business_announcement": {
       "type": "object",
       "properties": {
