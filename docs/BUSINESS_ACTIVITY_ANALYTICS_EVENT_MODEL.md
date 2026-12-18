@@ -122,9 +122,11 @@ Implemented in the combined release branch:
 - `backend/migrations/tenant-schema.sql` includes the same tables for newly provisioned tenant databases.
 - `recordBusinessActivity` writes the event and increments its local-month aggregate in one SQL statement. A duplicate tenant-scoped idempotency key inserts no event and therefore does not increment the summary.
 - Events are wired to public customer bookings, seller-created appointments, appointments created from waitlist, customer and seller cancellations, customer and seller reschedules, waitlist requests, rejections, and closures without booking.
-- CRM rejection or cancellation now also cancels any active appointment linked to that lead, updates its event history, supersedes stale pending communications, and schedules the existing customer notification/Google Calendar paths. The optional `notify_customer` field defaults to the existing behavior (notify).
-- Hard-deleting a CRM lead is intentionally different: the delete route sets `appointments.lead_id = NULL` and deletes only the CRM lead. It does not delete or cancel the appointment, so a future reserved appointment remains in the calendar. A dedicated HTTP integration assertion now covers this behavior.
-- A customer cancellation now creates a seller Push notification so the business is informed, in addition to updating the linked CRM lead and calendar appointment.
+- CRM leads and calendar appointments now have independent lifecycles. Changing a CRM lead to `cancelled` or `rejected` changes only the lead; it does not cancel appointments, send appointment notifications, or sync Google Calendar.
+- Appointment cancellation, deletion, or rescheduling changes only the calendar appointment and its own customer notification/Google Calendar paths. It never changes a CRM lead status.
+- New service calendar bookings and waitlist requests do not create CRM leads, even when service CRM is enabled. Service CRM is used only for WhatsApp inquiries. Product CRM retains its separate product setting.
+- Tenant migration `tenant-061-crm-calendar-independent.sql` preserves any legacy appointment service-item snapshots, then clears old appointment/waitlist CRM links without deleting either side's records.
+- A customer cancellation creates a seller Push notification so the business is informed; this notification is independent of CRM.
 
 Not yet implemented:
 
