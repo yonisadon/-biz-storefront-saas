@@ -167,7 +167,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         body: JSON.stringify({ service_id: serviceId, customer_phone: phone, start_at: `${date}T${startTime}`, notify_customer: notifyOnCreate }),
       });
       setCreatedAppointmentManagementUrl(typeof result.customer_management_url === 'string' ? result.customer_management_url : null);
-      setPhone(''); setStartTime(''); setNotifyOnCreate(true);
+      setPhone(''); setStartTime(''); setNotifyOnCreate(false);
       setMessage(t('appointmentSaved'));
       await load();
     } catch (err) {
