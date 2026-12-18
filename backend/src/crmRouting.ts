@@ -37,7 +37,7 @@ export function resolveContactOptions(value: unknown): ContactOptions {
       services: {
         calendar_enabled: stored.services.calendar_enabled === true,
         whatsapp_enabled: stored.services.whatsapp_enabled === true,
-        crm_enabled: stored.services.crm_enabled === true,
+        crm_enabled: stored.services.whatsapp_enabled === true && stored.services.crm_enabled === true,
       },
     };
   }
