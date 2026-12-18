@@ -302,8 +302,8 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
              (tenant_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
            VALUES
              (app.current_tenant_id(), $1, $2, $3, $4::jsonb, NULL, $5, $6,
-              ($7::timestamp AT TIME ZONE $8),
-              (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
+              ($6::timestamp AT TIME ZONE $7),
+              (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
               'manual', 'reserved')
            RETURNING id, start_at, end_at, status`,
           [
