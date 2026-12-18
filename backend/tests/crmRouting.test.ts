@@ -59,6 +59,17 @@ test('service reservation and WhatsApp use service CRM independently of product 
   assert.equal(whatsapp.createLead, false);
 });
 
+test('stored service CRM is never resolved as active without WhatsApp', () => {
+  const config = { contact_options: {
+    products: { whatsapp_enabled: false, crm_enabled: true },
+    services: { calendar_enabled: true, whatsapp_enabled: false, crm_enabled: true },
+  } };
+  assert.equal(resolveContactOptions(config).services.crm_enabled, false);
+  const whatsapp = resolveLeadRoute(config, 'whatsapp', 'services');
+  assert.equal(whatsapp.routeEnabled, false);
+  assert.equal(whatsapp.createLead, false);
+});
+
 test('service CRM records WhatsApp inquiries only, never calendar reservations', () => {
   const config = { contact_options: {
     products: { whatsapp_enabled: false, crm_enabled: true },
