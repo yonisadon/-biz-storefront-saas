@@ -27,6 +27,7 @@ test('calendar booking is resolved only from business-level contact options', ()
     },
   };
   assert.equal(resolveContactOptions(configured).services.calendar_enabled, true);
+  assert.equal(resolveContactOptions(configured).services.crm_enabled, false, 'service CRM cannot resolve as active without WhatsApp');
 
   const legacyWhatsappOnly = {
     site_mode: 'catalog_order',
