@@ -776,15 +776,15 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             try {
               const inserted = await db.query(
                 `INSERT INTO appointments
-                   (tenant_id, lead_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
+                   (tenant_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
                  VALUES
-                   (app.current_tenant_id(), $1, $2, $3, $4::jsonb, NULL, $5, $6,
+                   (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, $5,
                     ($7::timestamp AT TIME ZONE $8),
                     (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
                     'website', 'reserved', $10::uuid)
                  ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                  RETURNING id`,
-                [leadId, found.length === 1 ? found[0].id : null,
+                [found.length === 1 ? found[0].id : null,
                  found.map((item) => item.name).join(' + '), JSON.stringify(found.map((item) => ({ product_id: item.id, quantity: qty.get(item.id) ?? 1 }))),
                  encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', body.customer_phone),
                  body.language, body.appointment_at, biz.timezone, serviceDurationMinutes, body.idempotency_key],
