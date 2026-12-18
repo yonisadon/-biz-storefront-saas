@@ -1,0 +1,69 @@
+name: Tenant service WhatsApp CRM mode migration smoke test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/migrations/tenant-062-service-whatsapp-crm-mode.sql'
+      - '.github/workflows/tenant-service-contact-modes.yml'
+  push:
+    branches: ['**']
+    paths:
+      - 'backend/migrations/tenant-062-service-whatsapp-crm-mode.sql'
+      - '.github/workflows/tenant-service-contact-modes.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  migration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: btime_contact_modes_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d btime_contact_modes_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Seed representative business settings
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_contact_modes_test -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE public.businesses (id uuid PRIMARY KEY, config jsonb NOT NULL);
+          INSERT INTO public.businesses (id, config) VALUES
+            ('00000000-0000-0000-0000-000000000001', '{"contact_options":{"services":{"calendar_enabled":true,"whatsapp_enabled":false,"crm_enabled":true}}}'),
+            ('00000000-0000-0000-0000-000000000002', '{"contact_options":{"services":{"calendar_enabled":true,"whatsapp_enabled":true,"crm_enabled":true}}}'),
+            ('00000000-0000-0000-0000-000000000003', '{"contact_options":{"services":{"calendar_enabled":true,"whatsapp_enabled":false,"crm_enabled":false}}}');
+          SQL
+      - name: Apply migration and verify normalization
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_contact_modes_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-062-service-whatsapp-crm-mode.sql
+          psql -h localhost -U postgres -d btime_contact_modes_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          BEGIN
+            IF (SELECT config #>> '{contact_options,services,crm_enabled}' FROM public.businesses WHERE id = '00000000-0000-0000-0000-000000000001') <> 'false' THEN
+              RAISE EXCEPTION 'CRM must be disabled when service WhatsApp is off';
+            END IF;
+            IF (SELECT config #>> '{contact_options,services,crm_enabled}' FROM public.businesses WHERE id = '00000000-0000-0000-0000-000000000002') <> 'true' THEN
+              RAISE EXCEPTION 'WhatsApp with CRM must remain enabled';
+            END IF;
+            IF (SELECT config #>> '{contact_options,services,crm_enabled}' FROM public.businesses WHERE id = '00000000-0000-0000-0000-000000000003') <> 'false' THEN
+              RAISE EXCEPTION 'WhatsApp without CRM must remain disabled';
+            END IF;
+          END $body$;
+          SQL
+      - name: Re-run migration to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_contact_modes_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-062-service-whatsapp-crm-mode.sql
