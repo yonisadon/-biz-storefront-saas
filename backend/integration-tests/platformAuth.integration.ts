@@ -425,6 +425,79 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(tenantMigrationLedger.rowCount, 7,
           'new tenant provisioning must record the latest tenant migrations, including communication snapshots and customer reviews');
+        // Exercise the real public HTTP routes, not only the visibility helper:
+        // enabled reviews can be submitted/reported, and disabling reviews blocks both.
+        await tenantDb.query(
+          "UPDATE public.businesses SET config = COALESCE(config, '{}'::jsonb) || '{\"reviews\":{\"enabled\":true}}'::jsonb WHERE id = $1",
+          [provisioned.id],
+        );
+        const enabledReview = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/reviews`,
+          payload: { rating: 5, display_name: 'Review integration', body: 'Works while enabled' },
+        });
+        assert.equal(enabledReview.statusCode, 201, enabledReview.body);
+        const reviewId = enabledReview.json().review.id as string;
+        const enabledReviewReport = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/reviews/${reviewId}/report`,
+          payload: { reason: 'other', details: 'Integration test report' },
+        });
+        assert.equal(enabledReviewReport.statusCode, 201, enabledReviewReport.body);
+
+        await tenantDb.query(
+          "UPDATE public.businesses SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{reviews}', '{\"enabled\":false}'::jsonb, true) WHERE id = $1",
+          [provisioned.id],
+        );
+        const disabledReviewSubmission = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/reviews`,
+          payload: { rating: 4, body: 'Must be rejected while disabled' },
+        });
+        assert.equal(disabledReviewSubmission.statusCode, 403, disabledReviewSubmission.body);
+        assert.equal(disabledReviewSubmission.json().error, 'reviews_disabled');
+        const disabledReviewReport = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/reviews/${reviewId}/report`,
+          payload: { reason: 'spam' },
+        });
+        assert.equal(disabledReviewReport.statusCode, 403, disabledReviewReport.body);
+        assert.equal(disabledReviewReport.json().error, 'reviews_disabled');
+
+        // Deleting a CRM inquiry must not delete a future calendar appointment.
+        // It only removes the CRM link; the appointment remains reserved and visible in the calendar.
+        const crmDeleteLead = await tenantDb.query(
+          "INSERT INTO public.leads (tenant_id, submission_channel, status) VALUES ($1, 'site', 'approved') RETURNING id",
+          [provisioned.id],
+        );
+        const futureCalendarStart = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+        const crmDeleteAppointment = await tenantDb.query(
+          `INSERT INTO public.appointments
+             (tenant_id, lead_id, service_name, customer_phone, customer_phone_encrypted,
+              start_at, end_at, source, status)
+           VALUES ($1, $2, 'CRM deletion must preserve calendar booking', NULL, NULL, $3, $4, 'website', 'reserved')
+           RETURNING id`,
+          [provisioned.id, crmDeleteLead.rows[0].id, futureCalendarStart,
+            new Date(futureCalendarStart.getTime() + 30 * 60 * 1000)],
+        );
+        const crmLeadDeletion = await app.inject({
+          method: 'DELETE',
+          url: `/api/manage/${permanentToken}/leads/${crmDeleteLead.rows[0].id}`,
+          headers: { cookie: sessionCookie },
+        });
+        assert.equal(crmLeadDeletion.statusCode, 204, crmLeadDeletion.body);
+        const preservedCalendarAppointment = await tenantDb.query(
+          'SELECT status, lead_id, start_at FROM public.appointments WHERE id = $1',
+          [crmDeleteAppointment.rows[0].id],
+        );
+        assert.equal(preservedCalendarAppointment.rowCount, 1,
+          'CRM lead deletion must not remove the linked calendar appointment');
+        assert.equal(preservedCalendarAppointment.rows[0].status, 'reserved',
+          'future calendar appointment must remain reserved after CRM lead deletion');
+        assert.equal(preservedCalendarAppointment.rows[0].lead_id, null,
+          'the deleted CRM lead must be unlinked without deleting the appointment');
+        assert.equal(new Date(preservedCalendarAppointment.rows[0].start_at).getTime(), futureCalendarStart.getTime(),
+          'the original future appointment time must remain unchanged');
         const genericPreferences = await tenantDb.query(
           `SELECT c.relrowsecurity, c.relforcerowsecurity,
                   count(p.event_type)::int AS preference_count,
