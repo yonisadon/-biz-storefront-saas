@@ -101,7 +101,7 @@ export default function CalendarTimeline({
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-blue-200"/> {t('fromWebsite')}</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-violet-200"/> {t('manualAppointmentTag')}</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-gray-300"/> {t('timeBlock')}</span>
-          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-emerald-500 bg-emerald-100"/> {language === 'he' ? 'זמן פנוי' : language === 'ru' ? 'Свободное время' : 'Free time'}</span>
+          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-emerald-500 bg-emerald-100"/> {language === 'he' ? 'זמן פנוי לשירות שנבחר' : language === 'ru' ? 'Свободное время для выбранной услуги' : 'Free time for selected service'}</span>
         </div>
       </div>
       <div className="overflow-x-auto">
@@ -150,8 +150,8 @@ export default function CalendarTimeline({
                       <div key={'available-' + index}
                         aria-label={label}
                         className="absolute inset-x-1 z-0 overflow-hidden rounded-md border border-dashed border-emerald-300 bg-emerald-50/80 px-1 py-0.5 text-[10px] text-emerald-800"
-                        style={{ top: ((start - bounds.start) / 60) * 64, height: Math.max(18, ((end - start) / 60) * 64) }}>
-                        <span className="block truncate font-medium">{label}</span>
+                        style={{ top: ((start - bounds.start) / 60) * 64, height: ((end - start) / 60) * 64 }}>
+                        {height >= 28 && <span className="block truncate font-medium">{label}</span>}
                       </div>
                     );
                   })}
