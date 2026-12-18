@@ -44,4 +44,5 @@
 - Review the tenant migration and ensure migration smoke tests cover RLS isolation, public submission, reports, soft-hide/restore, and retention independence.
 - Verify Hebrew, English, and Russian review UI in the storefront and moderation UI.
 - Verify the business visibility toggle in all three languages, including that disabled reviews are omitted from the public payload and public submit/report endpoints reject requests, while owner management remains available.
+- The provisioning integration test now exercises the real public HTTP routes: review creation/reporting return 201 while enabled, and both return 403 with `reviews_disabled` after the business turns reviews off.
 - Do not apply `tenant-059-customer-reviews.sql`, deploy, or merge until the user explicitly approves the relevant release step.
