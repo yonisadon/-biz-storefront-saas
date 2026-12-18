@@ -7,7 +7,7 @@ import type { ManageBusiness, MProduct, MProductsResponse } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
 type Appointment = {
-  id: string; lead_id: string | null; service_id: string | null; service_name: string;
+  id: string; service_id: string | null; service_name: string;
   customer_phone: string; start_at: string; end_at: string; source: 'website' | 'manual';
   status: 'reserved' | 'cancelled'; cancelled_by?: 'customer' | 'seller' | 'system' | 'unknown' | null; created_at?: string;
 };
