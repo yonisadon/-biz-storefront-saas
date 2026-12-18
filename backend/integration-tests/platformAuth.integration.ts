@@ -2126,10 +2126,11 @@ test('platform account lifecycle and independent marketing consents', async () =
           },
         });
         assert.equal(manualBooking.statusCode, 201, manualBooking.body);
-        const manualBookingBody = manualBooking.json() as { id: string; customer_management_url?: string; lead_id?: string | null };
+        const manualBookingBody = manualBooking.json() as { id: string; customer_management_url?: string };
         assert.ok(manualBookingBody.customer_management_url,
           'seller-created appointment must return a management link independently of SMS');
-        assert.equal(manualBookingBody.lead_id ?? null, null, 'manual calendar appointments must not be linked to CRM');
+        const manualBookingLeadLink = await tenantDb.query('SELECT lead_id FROM public.appointments WHERE id = $1', [manualBookingBody.id]);
+        assert.equal(manualBookingLeadLink.rows[0].lead_id, null, 'manual calendar appointments must not be linked to CRM');
         const manualManagementToken = new URL(manualBookingBody.customer_management_url!).pathname.split('/').pop();
         const manualAccess = await tenantDb.query(
           'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
@@ -2177,6 +2178,33 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisioned.id],
         );
 
+        // Manual booking confirmation SMS is opt-in per appointment, even when the business has SMS entitlement.
+        const manualNoOptIn = await app.inject({
+          method: 'POST', url: `/api/manage/${permanentToken}/appointments`, headers: manageHeaders,
+          payload: {
+            service_id: smsIndependenceService.rows[0].id,
+            customer_phone: '0501234567',
+            start_at: new Date(Date.now() + 76 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00',
+          },
+        });
+        assert.equal(manualNoOptIn.statusCode, 201, manualNoOptIn.body);
+        const manualNoOptInId = manualNoOptIn.json().id as string;
+        assert.equal(await smsOutboxCount(manualNoOptInId), 0, 'manual appointment must not send SMS unless explicitly selected');
+
+        const manualOptIn = await app.inject({
+          method: 'POST', url: `/api/manage/${permanentToken}/appointments`, headers: manageHeaders,
+          payload: {
+            service_id: smsIndependenceService.rows[0].id,
+            customer_phone: '0501234567',
+            start_at: new Date(Date.now() + 77 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00',
+            notify_customer: true,
+          },
+        });
+        assert.equal(manualOptIn.statusCode, 201, manualOptIn.body);
+        const manualOptInBody = manualOptIn.json() as { id: string; customer_management_url?: string };
+        assert.ok(manualOptInBody.customer_management_url, 'manual opt-in booking still returns its personal management link');
+        assert.equal(await smsOutboxCount(manualOptInBody.id), 1, 'explicit manual SMS approval creates one confirmation event');
+
         // Authorized public booking must use the same outbox -> central queue
         // -> preparation worker path as seller-created appointments.
         const publicSmsBookingAt = new Date(Date.now() + 74 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
@@ -2190,16 +2218,19 @@ test('platform account lifecycle and independent marketing consents', async () =
           },
         });
         assert.equal(publicSmsBooking.statusCode, 201, publicSmsBooking.body);
-        const publicSmsBookingBody = publicSmsBooking.json() as { customer_management_url?: string };
+        const publicSmsBookingBody = publicSmsBooking.json() as { customer_management_url?: string; crm_record_created?: boolean };
         assert.equal('sms_preview' in publicSmsBookingBody, false,
           'authorized public booking must also keep internal SMS content out of the customer response');
         assert.ok(publicSmsBookingBody.customer_management_url);
+        assert.equal(publicSmsBookingBody.crm_record_created, false, 'calendar bookings remain outside CRM even when service CRM is enabled');
         const publicSmsManagementToken = new URL(publicSmsBookingBody.customer_management_url!).pathname.split('/').pop();
         const publicSmsAccess = await tenantDb.query(
           'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
           [createHash('sha256').update(publicSmsManagementToken!, 'utf8').digest('hex')],
         );
         assert.equal(publicSmsAccess.rowCount, 1);
+        const publicSmsLeadLink = await tenantDb.query('SELECT lead_id FROM public.appointments WHERE id = $1', [publicSmsAccess.rows[0].appointment_id]);
+        assert.equal(publicSmsLeadLink.rows[0].lead_id, null, 'SMS-enabled calendar booking must still have no CRM link');
         const publicSmsOutbox = await tenantDb.query(
           `SELECT id, status FROM public.communication_outbox
             WHERE appointment_id = $1 AND event_type = 'appointment_confirmation' AND channel = 'sms'`,
