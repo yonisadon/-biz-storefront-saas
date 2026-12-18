@@ -64,7 +64,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   const [products, setProducts] = useState<MProduct[]>([]);
   const [serviceId, setServiceId] = useState('');
   const [phone, setPhone] = useState('');
-  const [notifyOnCreate, setNotifyOnCreate] = useState(true);
+  const [notifyOnCreate, setNotifyOnCreate] = useState(false);
   const [notifyByAppointment, setNotifyByAppointment] = useState<Record<string, boolean>>({});
   const [startTime, setStartTime] = useState('');
   const [blockStart, setBlockStart] = useState('12:00');
