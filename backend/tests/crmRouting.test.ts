@@ -13,6 +13,7 @@ test('legacy business-level settings map to the new product and service settings
 test('legacy calendar fallback uses business settings, never per-service booking flags', () => {
   const noWhatsapp = { order_flow: { whatsapp_enabled: false }, crm_enabled: true };
   assert.equal(resolveContactOptions(noWhatsapp).services.calendar_enabled, true);
+  assert.equal(resolveContactOptions(noWhatsapp).services.crm_enabled, false, 'legacy service CRM is disabled when WhatsApp is not enabled');
   const whatsappOnly = {
     site_mode: 'catalog_order',
     order_flow: { whatsapp_enabled: true, site_inquiry_enabled: false },
@@ -73,6 +74,7 @@ test('invalid contact settings cannot leave a domain without a customer route', 
     services: { calendar_enabled: false, whatsapp_enabled: false, crm_enabled: true },
   } }), [
     'products require WhatsApp or CRM website inquiry',
+    'service CRM requires WhatsApp',
     'services require calendar reservation or WhatsApp',
   ]);
   assert.deepEqual(validateContactOptions({ contact_options: {
