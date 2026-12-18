@@ -729,5 +729,6 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
       );
       return updated.rows[0];
     });
+    return result;
   });
 };
