@@ -102,7 +102,7 @@ export async function provisionBusinessForOwner(
             storefront_language: input.storefront_language,
             contact_options: {
               products: { whatsapp_enabled: false, crm_enabled: true },
-              services: { calendar_enabled: true, whatsapp_enabled: false, crm_enabled: true },
+              services: { calendar_enabled: true, whatsapp_enabled: false, crm_enabled: false },
             },
             opening_hours: {
               days: { sun: [], mon: [], tue: [], wed: [], thu: [], fri: [], sat: [] },
