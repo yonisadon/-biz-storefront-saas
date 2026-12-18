@@ -138,6 +138,7 @@ export default function CalendarTimeline({
                     const start = Math.max(bounds.start, minuteOnDay(window.start, day));
                     const end = Math.min(bounds.end, minuteOnDay(window.end, day));
                     if (end <= start) return null;
+                    const height = ((end - start) / 60) * 64;
                     const duration = end - start;
                     const hoursCount = Math.floor(duration / 60);
                     const minutesCount = duration % 60;
