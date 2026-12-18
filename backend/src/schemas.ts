@@ -61,7 +61,7 @@ export const LeadListQuery = z.object({
 export const SELLER_EDITABLE_LEAD_STATUSES = [
   'whatsapp_initiated', 'pending_approval', 'approved', 'rejected', 'completed', 'cancelled',
 ] as const;
-export const LeadStatusPatch = z.object({ status: z.enum(SELLER_EDITABLE_LEAD_STATUSES), notify_customer: z.boolean().optional() }).strict();
+export const LeadStatusPatch = z.object({ status: z.enum(SELLER_EDITABLE_LEAD_STATUSES) }).strict();
 
 export const LeadNoteInput = z.object({ body: z.string().trim().min(1).max(2000) }).strict();
 
