@@ -1000,14 +1000,6 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           timezone: current.timezone, appointmentId: current.id, serviceName: current.service_name,
           idempotencyKey: 'appointment:' + current.id + ':cancelled:customer:' + current.access_id,
         });
-        // Preserve the CRM record and seller notes, but clearly mark the linked inquiry
-        // as customer-cancelled. The lead remains available for the seller to inspect/delete.
-        if (current.lead_id) {
-          await db.query(
-            "UPDATE leads SET status = 'customer_cancelled' WHERE id = $1",
-            [current.lead_id],
-          );
-        }
         await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
         const pushEventId = await enqueuePushEvent(db, req.tenantId, {
           audience: 'seller', eventType: 'seller.appointment_cancelled_by_customer',
