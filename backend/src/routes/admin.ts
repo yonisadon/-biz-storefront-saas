@@ -2066,7 +2066,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               ...(input.branding ? { branding: input.branding } : {}),
               contact_options: {
                 products: { whatsapp_enabled: false, crm_enabled: true },
-                services: { calendar_enabled: true, whatsapp_enabled: false, crm_enabled: true },
+                services: { calendar_enabled: true, whatsapp_enabled: false, crm_enabled: false },
               },
               opening_hours: {
                 days: { sun: [], mon: [], tue: [], wed: [], thu: [], fri: [], sat: [] },
