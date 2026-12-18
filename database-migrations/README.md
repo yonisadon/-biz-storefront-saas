@@ -32,7 +32,7 @@ For per-tenant schema changes:
 - Manually created calendar appointments always receive a personal customer-management link. Their confirmation SMS is off by default and is queued only when the business explicitly opts in for that appointment.
 - CRM leads, appointments and waitlist requests have independent statuses, retention and deletion. The nullable link columns remain only for schema/backward compatibility and are no longer used by active workflows.
 
-The `migrate-tenant-schemas` command preflights all mapped tenant databases first. It performs a dry run by default. Actual changes require both `APPLY_TENANT_MIGRATIONS=true` and `TENANT_MIGRATION_BACKUP_CONFIRMED=true`, after a restorable backup has been verified and explicit approval has been granted.
+The `migrate-tenant-schemas` command preflights all mapped tenant databases first. It performs a dry run by default; actual application requires the explicit `--apply` flag. With a verified restorable backup, set `TENANT_MIGRATION_BACKUP_CONFIRMED=true`. Without a backup, a one-time `workflow_dispatch` input `proceed_without_backup=true` is required (or the explicitly configured Railway operator flag `TENANT_MIGRATION_ALLOW_WITHOUT_BACKUP=true`). Automatic push/deploy events cannot use the GitHub no-backup approval input.
 
 
 ## Central Platform Registry migrations
