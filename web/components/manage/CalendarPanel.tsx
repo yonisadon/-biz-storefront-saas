@@ -69,8 +69,8 @@ function openingRangesForDate(openingDays: Record<string, unknown> | null | unde
 
 // Return contiguous free intervals, not suggested appointment start slots.
 // Keep exact minute boundaries; the 15-minute booking grid belongs only to booking controls.
-function availableWindowsFor(date: string, ranges: OpeningRange[], appointments: Appointment[], blocks: TimeBlock[], localNow: string): AvailableWindow[] {
-  if (date < localNow.slice(0, 10)) return [];
+function availableWindowsFor(date: string, duration: number, ranges: OpeningRange[], appointments: Appointment[], blocks: TimeBlock[], localNow: string): AvailableWindow[] {
+  if (duration <= 0 || date < localNow.slice(0, 10)) return [];
   const mins = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
   const eventMinute = (value: string) => {
     const eventDate = value.slice(0, 10);
@@ -92,11 +92,17 @@ function availableWindowsFor(date: string, ranges: OpeningRange[], appointments:
       const start = Math.max(open, blocker.start);
       const end = Math.min(close, blocker.end);
       if (end <= cursor || start >= close) continue;
-      if (start > cursor) result.push({ start: format(cursor), end: format(start) });
+      if (start > cursor) {
+        const firstBookableStart = Math.ceil(cursor / 15) * 15;
+        if (firstBookableStart + duration <= start) result.push({ start: format(cursor), end: format(start) });
+      }
       cursor = Math.max(cursor, end);
       if (cursor >= close) break;
     }
-    if (close > cursor) result.push({ start: format(cursor), end: format(close) });
+    if (close > cursor) {
+      const firstBookableStart = Math.ceil(cursor / 15) * 15;
+      if (firstBookableStart + duration <= close) result.push({ start: format(cursor), end: format(close) });
+    }
   }
   return result;
 }
@@ -198,14 +204,15 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     : [], [service, calendar, selectedAppointments, selectedBlocks, date, ranges, localNow]);
   const availableRangesByDate = useMemo(() => {
     const result: Record<string, AvailableWindow[]> = {};
-    if (!calendar) return result;
+    if (!service || !calendar) return result;
+    const duration = service.appointment_duration_minutes || 30;
     for (const day of timelineDates) {
       const dayAppointments = calendar.appointments.filter((item) => item.start_at.slice(0, 10) <= day && item.end_at.slice(0, 10) >= day);
       const dayBlocks = calendar.blocks.filter((item) => item.start_at.slice(0, 10) <= day && item.end_at.slice(0, 10) >= day);
-      result[day] = availableWindowsFor(day, openingRangesForDate(openingDays, day), dayAppointments, dayBlocks, localNow);
+      result[day] = availableWindowsFor(day, duration, openingRangesForDate(openingDays, day), dayAppointments, dayBlocks, localNow);
     }
     return result;
-  }, [calendar, timelineDates, openingDays, localNow]);
+  }, [service, calendar, timelineDates, openingDays, localNow]);
 
   async function createAppointment() {
     if (!serviceId || !phone.trim() || !startTime) return setError(t('selectServicePhoneTime'));
