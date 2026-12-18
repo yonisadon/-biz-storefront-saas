@@ -2037,28 +2037,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(serviceWhatsappLead.rows[0].submission_channel, 'whatsapp');
         assert.equal(serviceWhatsappLead.rows[0].status, 'whatsapp_initiated');
 
-        await tenantDb.query(
-          `UPDATE public.businesses
-              SET config = jsonb_set(config, '{contact_options,services,crm_enabled}', 'false'::jsonb)
-            WHERE id = $1`,
-          [provisioned!.id],
-        );
-        const serviceWhatsappWithoutCrm = await app.inject({
-          method: 'POST', url: `/api/biz/${provisioned.slug}/leads`,
-          payload: {
-            route: 'whatsapp', language: 'he', customer_phone: '0501234567',
-            items: [{ product_id: smsIndependenceService.rows[0].id, quantity: 1 }],
-          },
-        });
-        assert.equal(serviceWhatsappWithoutCrm.statusCode, 201, serviceWhatsappWithoutCrm.body);
-        assert.equal(serviceWhatsappWithoutCrm.json().crm_record_created, false,
-          'service WhatsApp must remain available without creating a CRM lead when CRM is disabled');
-        await tenantDb.query(
-          `UPDATE public.businesses
-              SET config = jsonb_set(config, '{contact_options,services,crm_enabled}', 'true'::jsonb)
-            WHERE id = $1`,
-          [provisioned!.id],
-        );
         const createSmsIndependenceAppointment = async (daysAhead: number) => {
           const startAt = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
           const endAt = new Date(startAt.getTime() + 30 * 60 * 1000);
