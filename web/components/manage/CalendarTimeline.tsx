@@ -24,6 +24,7 @@ type Props = {
   openingDays: Record<string, unknown> | null;
   availableRanges?: Record<string, AvailableWindow[]>;
   availabilityDurationMinutes?: number;
+  availabilityServiceName?: string;
   onSelectDate: (date: string) => void;
   onSelectAppointment: (id: string, date: string) => void;
 };
@@ -47,7 +48,7 @@ function clockLabel(value: string) {
 }
 
 export default function CalendarTimeline({
-  mode, dates, selectedDate, appointments, blocks, openingDays, availableRanges = {}, availabilityDurationMinutes, onSelectDate, onSelectAppointment,
+  mode, dates, selectedDate, appointments, blocks, openingDays, availableRanges = {}, availabilityDurationMinutes, availabilityServiceName, onSelectDate, onSelectAppointment,
 }: Props) {
   const { language, t } = usePlatformLanguage();
   const locale = language === 'he' ? 'he-IL' : language === 'ru' ? 'ru-RU' : 'en-US';
@@ -100,7 +101,7 @@ export default function CalendarTimeline({
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-blue-200"/> {t('fromWebsite')}</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-violet-200"/> {t('manualAppointmentTag')}</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-gray-300"/> {t('timeBlock')}</span>
-          {availabilityDurationMinutes && <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-emerald-500 bg-emerald-100"/> {language === 'he' ? 'אפשר להתחיל תור · ' + availabilityDurationMinutes + ' דק׳' : language === 'ru' ? 'Время начала записи · ' + availabilityDurationMinutes + ' мин.' : 'Available start times · ' + availabilityDurationMinutes + ' min'}</span>}
+          {availabilityDurationMinutes && <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-emerald-500 bg-emerald-100"/> {language === 'he' ? 'תחילת תור אפשרית · ' + (availabilityServiceName || '') + ' · ' + availabilityDurationMinutes + ' דק׳' : language === 'ru' ? 'Начало записи · ' + (availabilityServiceName || '') + ' · ' + availabilityDurationMinutes + ' мин.' : 'Appointment starts · ' + (availabilityServiceName || '') + ' · ' + availabilityDurationMinutes + ' min'}</span>}
         </div>
       </div>
       <div className="overflow-x-auto">
