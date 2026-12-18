@@ -2145,25 +2145,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(publicBookingOutbox.rows[0].n), 0,
           'public booking without entitlement must not create an SMS Outbox row');
 
-        // Waitlist requests are calendar operations, not CRM inquiries.
-        const waitlistRequest = await app.inject({
-          method: 'POST',
-          url: `/api/biz/${provisioned.slug}/waitlist`,
-          payload: {
-            language: 'he',
-            customer_phone: '0507654321',
-            service_ids: [smsIndependenceService.rows[0].id],
-            preferred_date: new Date(Date.now() + 80 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-            preferred_time: '12:00',
-          },
-        });
-        assert.equal(waitlistRequest.statusCode, 201, waitlistRequest.body);
-        const waitlistRequestId = waitlistRequest.json().id as string;
-        const waitlistCrmLink = await tenantDb.query(
-          'SELECT lead_id FROM public.waitlist_entries WHERE id = $1',
-          [waitlistRequestId],
-        );
-        assert.equal(waitlistCrmLink.rows[0].lead_id, null, 'new waitlist requests must never create or link CRM leads');
         // Seller-created appointments also get a personal link even when SMS is disabled.
         const manualBookingAt = new Date(Date.now() + 65 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
         const manualBooking = await app.inject({
@@ -2508,6 +2489,12 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(silentSchedule.statusCode, 201, silentSchedule.body);
         const silentScheduleAppointmentId = silentSchedule.json().id as string;
+        const silentScheduleLeadLink = await tenantDb.query(
+          'SELECT lead_id FROM public.waitlist_entries WHERE id = $1',
+          [silentScheduleEntryId],
+        );
+        assert.equal(silentScheduleLeadLink.rows[0].lead_id, null,
+          'new waitlist requests must remain independent from CRM');
         assert.ok(silentSchedule.json().customer_management_url,
           'waitlist scheduling opt-out must not suppress the appointment management link');
         assert.equal(await smsOutboxCount(silentScheduleAppointmentId), 0,
