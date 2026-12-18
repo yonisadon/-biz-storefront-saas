@@ -55,7 +55,7 @@ function slotsFor(date: string, duration: number, ranges: OpeningRange[], appoin
   return result;
 }
 
-type AvailableWindow = { start: string; end: string };
+type AvailableWindow = { start: string; lastStart: string; end: string };
 
 function openingRangesForDate(openingDays: Record<string, unknown> | null | undefined, date: string): OpeningRange[] {
   if (!openingDays) return [];
@@ -82,6 +82,11 @@ function availableWindowsFor(date: string, duration: number, ranges: OpeningRang
     ...blocks.map((item) => ({ start: eventMinute(item.start_at), end: eventMinute(item.end_at) })),
   ].filter((item) => item.end > item.start).sort((a, b) => a.start - b.start);
   const result: AvailableWindow[] = [];
+  const addWindow = (start: number, gapEnd: number) => {
+    const lastStart = Math.floor((gapEnd - duration) / 15) * 15;
+    if (lastStart < start) return;
+    result.push({ start: format(start), lastStart: format(lastStart), end: format(Math.min(gapEnd, lastStart + 15)) });
+  };
   for (const range of ranges) {
     const open = mins(range.open), close = mins(range.close);
     if (!Number.isFinite(open) || !Number.isFinite(close) || close <= open) continue;
@@ -91,11 +96,11 @@ function availableWindowsFor(date: string, duration: number, ranges: OpeningRang
       const start = Math.max(open, blocker.start);
       const end = Math.min(close, blocker.end);
       if (end <= cursor || start >= close) continue;
-      if (start - cursor >= duration) result.push({ start: format(cursor), end: format(start) });
+      if (start - cursor >= duration) addWindow(cursor, start);
       cursor = Math.max(cursor, Math.ceil(end / 15) * 15);
       if (cursor >= close) break;
     }
-    if (close - cursor >= duration) result.push({ start: format(cursor), end: format(close) });
+    if (close - cursor >= duration) addWindow(cursor, close);
   }
   return result;
 }
