@@ -27,7 +27,7 @@ const ManualAppointmentInput = z.object({
   service_id: z.string().uuid(),
   customer_phone: phoneOptional,
   start_at: localDateTime,
-  notify_customer: z.boolean().default(true),
+  notify_customer: z.boolean().default(false),
 }).strict();
 const AppointmentPatchInput = z.object({
   service_id: z.string().uuid().optional(),
