@@ -25,7 +25,10 @@ For per-tenant schema changes:
 - `tenant-016-retire-service-booking-trigger.sql` removes the obsolete per-service booking-mode trigger and function. Migration 033 subsequently removes both obsolete columns.
 - `tenant-017-decouple-appointment-crm-link.sql` changes the optional `appointments.lead_id` foreign key to `ON DELETE SET NULL`, so deleting a CRM lead never deletes its calendar appointment.
 - `tenant-033-remove-per-item-booking-fields.sql` removes `products.booking_mode` and `products.requires_appointment` after migration 015 has preserved each tenant's effective booking settings in business-level `config.contact_options`. Service duration remains per service; products do not have booking settings.
-- CRM leads, appointments and waitlist requests have independent statuses, retention and deletion. Their nullable links are technical only; deleting one record type only nulls links from surviving records.
+- `tenant-061-crm-calendar-independent.sql` preserves legacy appointment service-item snapshots, then clears historical `appointments.lead_id` and `waitlist_entries.lead_id` associations. It keeps existing CRM leads, appointments and waitlist requests; it does not delete or cancel records.
+- New service CRM records are created only for WhatsApp inquiries when service CRM is enabled. Calendar reservations and waitlist requests never create CRM leads. Appointment cancellation/rescheduling/deletion never changes CRM status, and CRM status changes never change appointments.
+- Product CRM behavior remains controlled by the product CRM setting. Product WhatsApp requests create CRM leads only when that setting is enabled; website inquiries remain CRM-backed when enabled.
+- CRM leads, appointments and waitlist requests have independent statuses, retention and deletion. The nullable link columns remain only for schema/backward compatibility and are no longer used by active workflows.
 
 The `migrate-tenant-schemas` command preflights all mapped tenant databases first. It performs a dry run by default. Actual changes require both `APPLY_TENANT_MIGRATIONS=true` and `TENANT_MIGRATION_BACKUP_CONFIRMED=true`, after a restorable backup has been verified and explicit approval has been granted.
 
