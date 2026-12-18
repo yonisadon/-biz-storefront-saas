@@ -15,12 +15,6 @@ import { hashPushCapability, isSupportedPushEndpoint, type BrowserPushSubscripti
 import { savePushSubscription } from '../pushService';
 import { customerLeadQueryTokens, decryptCustomerPii, normalizeCustomerSearchText } from '../customerPiiCrypto';
 import { CRM_LEADS_LIST_SQL } from '../crmLeadsQuery';
-import { enqueuePushEvent, dispatchPushEventAfterCommit } from '../pushService';
-import { processGoogleCalendarJobs } from '../googleCalendarService';
-import { buildAppointmentSms } from '../smsTemplates';
-import { recordBusinessActivity } from '../businessActivity';
-import { supersedePendingAppointmentCommunicationsBestEffort, writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
-import { cancelCommunicationDispatchJobsBestEffort, dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 
 export const manageRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('preHandler', resolveByToken);
