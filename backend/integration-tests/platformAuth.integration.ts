@@ -2006,7 +2006,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         // Exercise the service contact matrix: WhatsApp creates a CRM inquiry only when service CRM is enabled.
         await tenantDb.query(
           `UPDATE public.businesses
-              SET whatsapp_number = '0501234567',
+              SET whatsapp_number = '+972501234567',
                   config = jsonb_set(
                     COALESCE(config, '{}'::jsonb),
                     '{contact_options}',
