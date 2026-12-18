@@ -729,109 +729,15 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/leads/:id', async (req) => {
     const id = (req.params as { id: string }).id;
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, 'not_found');
-    const { status, notify_customer } = LeadStatusPatch.parse(req.body);
+    const { status } = LeadStatusPatch.parse(req.body);
     const result = await withTenant(req.tenantId, async (db) => {
-      const lead = (await db.query('SELECT id, status FROM leads WHERE id = $1 FOR UPDATE', [id])).rows[0];
-      if (!lead) throw new HttpError(404, 'not_found'); // also hit for other tenants' ids
-      const cancelledAppointments = [];
-      const pushEventIds: string[] = [];
-      const supersededCommunicationIds: string[] = [];
-
-      // Rejecting or cancelling an appointment-linked CRM record must not leave
-      // its customer appointment reserved. Calendar state remains the source of truth.
-      if (status === 'cancelled' || status === 'rejected') {
-        const business = (await db.query(
-          'SELECT name, slug, timezone FROM businesses WHERE id = app.current_tenant_id()',
-        )).rows[0];
-        if (!business) throw new HttpError(404, 'not_found');
-        const linked = (await db.query(
-          `SELECT id, source, service_name, customer_phone, customer_phone_encrypted,
-                  customer_language, start_at
-             FROM appointments
-            WHERE lead_id = $1 AND status = 'reserved'
-            ORDER BY start_at
-            FOR UPDATE`,
-          [id],
-        )).rows;
-        for (const appointment of linked) {
-          const cancelled = await db.query(
-            `UPDATE appointments
-                SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now()
-              WHERE id = $1 AND status = 'reserved'
-              RETURNING id, service_name, customer_phone, customer_phone_encrypted,
-                        customer_language, start_at, xmin::text AS event_version`,
-            [appointment.id],
-          );
-          if (!cancelled.rows[0]) continue;
-          const current = cancelled.rows[0];
-          const waitlistOrigin = (await db.query(
-            'SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) AS found',
-            [appointment.id],
-          )).rows[0]?.found === true;
-          await recordBusinessActivity(db, {
-            eventType: 'appointment_cancelled_by_business', actor: 'business',
-            origin: appointment.source === 'website' ? 'website' : waitlistOrigin ? 'waitlist' : 'manual',
-            timezone: business.timezone, appointmentId: appointment.id, serviceName: current.service_name,
-            idempotencyKey: 'appointment:' + appointment.id + ':cancelled:business:' + String(current.event_version),
-          });
-          const superseded = await supersedePendingAppointmentCommunicationsBestEffort(db, appointment.id);
-          supersededCommunicationIds.push(...superseded);
-
-          if (appointment.source === 'website' || waitlistOrigin) {
-            const pushEventId = await enqueuePushEvent(db, req.tenantId, {
-              audience: 'customer', eventType: 'customer.appointment_cancelled',
-              targetType: 'appointment', targetId: appointment.id,
-              payload: { title: 'BTime', body: 'התור שלך בוטל', url: '/biz/' + business.slug },
-            });
-            if (pushEventId) pushEventIds.push(pushEventId);
-          }
-          if (notify_customer !== false) {
-            const phone = decryptCustomerPii(
-              req.tenantId, 'appointments', 'customer_phone',
-              current.customer_phone_encrypted, current.customer_phone,
-            );
-            if (phone) {
-              const local = (await db.query(
-                'SELECT to_char($1::timestamptz AT TIME ZONE $2, \'YYYY-MM-DD"T"HH24:MI\') AS value',
-                [current.start_at, business.timezone],
-              )).rows[0].value as string;
-              const language = current.customer_language ?? 'he';
-              const sms = buildAppointmentSms('appointment_cancelled', {
-                language, businessName: business.name,
-                localDate: local.slice(8, 10) + '/' + local.slice(5, 7),
-                localTime: local.slice(11, 16),
-              });
-              await writeAuthorizedCommunicationBestEffort(db, req.tenantId, {
-                channel: 'sms', appointmentId: appointment.id, eventType: 'appointment_cancelled',
-                idempotencyKey: 'appointment:' + appointment.id + ':appointment_cancelled:' + String(current.event_version),
-                language, recipientPhone: phone, messageText: sms.text, smsLength: sms.length,
-              });
-            }
-          }
-          cancelledAppointments.push(appointment.id);
-        }
-      }
-
+      const lead = (await db.query('SELECT id FROM leads WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!lead) throw new HttpError(404, 'not_found');
       const updated = await db.query(
         'UPDATE leads SET status = $1 WHERE id = $2 RETURNING id, status, updated_at',
         [status, id],
       );
-      return {
-        lead: updated.rows[0],
-        cancelledAppointmentIds: cancelledAppointments,
-        pushEventIds,
-        supersededCommunicationIds,
-      };
+      return updated.rows[0];
     });
-    if (result.supersededCommunicationIds.length) {
-      void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.supersededCommunicationIds);
-    }
-    if (result.cancelledAppointmentIds.length) {
-      void processGoogleCalendarJobs(req.tenantId, 5).catch((error) =>
-        req.log.warn({ err: error }, 'Google Calendar sync after CRM cancellation failed'));
-    }
-    if (result.cancelledAppointmentIds.length) void dispatchCommunicationOutboxAfterCommit(req.tenantId);
-    for (const eventId of result.pushEventIds) await dispatchPushEventAfterCommit(req.tenantId, eventId, req.log);
-    return result.lead;
   });
 };
