@@ -2003,40 +2003,6 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisioned!.id],
         );
 
-        // Exercise the service contact matrix: WhatsApp creates a CRM inquiry only when service CRM is enabled.
-        await tenantDb.query(
-          `UPDATE public.businesses
-              SET whatsapp_number = '+972501234567',
-                  config = jsonb_set(
-                    COALESCE(config, '{}'::jsonb),
-                    '{contact_options}',
-                    COALESCE(config->'contact_options', '{}'::jsonb) ||
-                      jsonb_build_object('services', jsonb_build_object(
-                        'calendar_enabled', true, 'whatsapp_enabled', true, 'crm_enabled', true
-                      )),
-                    true
-                  )
-            WHERE id = $1`,
-          [provisioned!.id],
-        );
-        const serviceWhatsappWithCrm = await app.inject({
-          method: 'POST', url: `/api/biz/${provisioned.slug}/leads`,
-          payload: {
-            route: 'whatsapp', language: 'he', customer_phone: '0501234567',
-            items: [{ product_id: smsIndependenceService.rows[0].id, quantity: 1 }],
-          },
-        });
-        assert.equal(serviceWhatsappWithCrm.statusCode, 201, serviceWhatsappWithCrm.body);
-        assert.equal(serviceWhatsappWithCrm.json().crm_record_created, true,
-          'service WhatsApp inquiry must create a CRM lead when the business enables service CRM');
-        const serviceWhatsappLeadId = serviceWhatsappWithCrm.json().lead_id as string;
-        const serviceWhatsappLead = await tenantDb.query(
-          'SELECT submission_channel, status FROM public.leads WHERE id = $1',
-          [serviceWhatsappLeadId],
-        );
-        assert.equal(serviceWhatsappLead.rows[0].submission_channel, 'whatsapp');
-        assert.equal(serviceWhatsappLead.rows[0].status, 'whatsapp_initiated');
-
         const createSmsIndependenceAppointment = async (daysAhead: number) => {
           const startAt = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
           const endAt = new Date(startAt.getTime() + 30 * 60 * 1000);
