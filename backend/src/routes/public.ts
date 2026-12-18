@@ -946,9 +946,6 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 a.service_id,
                 COALESCE(
                   NULLIF(a.service_items_snapshot, '[]'::jsonb),
-                  (SELECT jsonb_agg(jsonb_build_object('product_id', li.product_id, 'quantity', li.quantity) ORDER BY li.product_id)
-                     FROM lead_items li
-                    WHERE li.tenant_id = a.tenant_id AND li.lead_id = a.lead_id AND li.product_id IS NOT NULL),
                   CASE WHEN a.service_id IS NOT NULL
                     THEN jsonb_build_array(jsonb_build_object('product_id', a.service_id, 'quantity', 1))
                     ELSE '[]'::jsonb END
@@ -976,7 +973,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
-          `SELECT c.id AS access_id, a.id, a.lead_id, a.status, a.end_at, a.source, a.service_name, b.timezone,
+          `SELECT c.id AS access_id, a.id, a.status, a.end_at, a.source, a.service_name, b.timezone,
                   EXISTS (SELECT 1 FROM waitlist_entries w WHERE w.appointment_id = a.id) AS from_waitlist
              FROM customer_appointment_access c
              JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
@@ -1023,7 +1020,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       const input = z.object({ start_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/) }).strict().parse(req.body);
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
-          `SELECT c.id AS access_id, c.language, a.id, a.lead_id, a.service_id, a.service_items_snapshot, a.status, a.service_name,
+          `SELECT c.id AS access_id, c.language, a.id, a.service_id, a.service_items_snapshot, a.status, a.service_name,
                   a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at, a.source,
                   to_char(a.start_at AT TIME ZONE b.timezone, 'YYYY-MM-DD\"T\"HH24:MI') AS start_at_local,
                   EXISTS (SELECT 1 FROM waitlist_entries w WHERE w.appointment_id = a.id) AS from_waitlist,
@@ -1040,13 +1037,9 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           throw new HttpError(404, 'appointment_link_unavailable');
         }
         const snapshotItems = Array.isArray(current.service_items_snapshot) ? current.service_items_snapshot : [];
-        const linkedItems = snapshotItems.length ? snapshotItems : current.lead_id
-          ? (await db.query(
-              'SELECT product_id, quantity FROM lead_items WHERE tenant_id = app.current_tenant_id() AND lead_id = $1 ORDER BY product_id',
-              [current.lead_id],
-            )).rows
-          : [];
-        const serviceItems = linkedItems.length ? linkedItems : current.service_id ? [{ product_id: current.service_id, quantity: 1 }] : [];
+        const serviceItems = snapshotItems.length
+          ? snapshotItems
+          : current.service_id ? [{ product_id: current.service_id, quantity: 1 }] : [];
         if (!serviceItems.length) throw new HttpError(409, 'appointment_reschedule_unavailable');
         const activeServices = await db.query(
           "SELECT id, kind FROM products WHERE is_active = true AND id = ANY($1::uuid[])",
