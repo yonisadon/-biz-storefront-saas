@@ -51,7 +51,7 @@ export function resolveContactOptions(value: unknown): ContactOptions {
     services: {
       calendar_enabled: !legacyWhatsapp || (legacyCalendarAllowed && flow.site_inquiry_enabled === true),
       whatsapp_enabled: legacyWhatsapp,
-      crm_enabled: legacyCrm,
+      crm_enabled: legacyWhatsapp && legacyCrm,
     },
   };
 }
@@ -68,6 +68,9 @@ export function validateContactOptions(value: unknown): string[] {
   const errors: string[] = [];
   if (!options.products.whatsapp_enabled && !options.products.crm_enabled) {
     errors.push('products require WhatsApp or CRM website inquiry');
+  }
+  if (!options.services.whatsapp_enabled && options.services.crm_enabled) {
+    errors.push('service CRM requires WhatsApp');
   }
   if (!options.services.calendar_enabled && !options.services.whatsapp_enabled) {
     errors.push('services require calendar reservation or WhatsApp');
