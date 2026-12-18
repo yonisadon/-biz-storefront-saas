@@ -190,7 +190,7 @@ export const PLATFORM_MESSAGES = {
     appointmentUpdated: 'פרטי התור עודכנו.', appointmentDeleted: 'התור נמחק.', selectDate: 'בחירת תאריך',
 
         calendarSubtitle: 'תורים משוריינים, שעות פנויות וחסימות חריגות.', today: 'היום', weekdayMon: 'ב׳', weekdayTue: 'ג׳', weekdayWed: 'ד׳', weekdayThu: 'ה׳', weekdayFri: 'ו׳', weekdaySat: 'ש׳', weekdaySun: 'א׳',
-    appointmentsCount: 'תורים', manualAppointment: 'קביעת תור ידני', manualAppointmentHint: 'התור נשמר ביומן בלבד, ללא יצירת פנייה נפרדת.',
+    appointmentsCount: 'תורים', manualAppointment: 'קביעת תור ידני', manualAppointmentHint: 'התור נשמר ביומן בלבד, ללא יצירת פנייה ב-CRM. קישור אישי ללקוח נוצר תמיד; SMS נשלח רק אם מסמנים זאת במפורש.',
     serviceLabel: 'שירות', chooseService: 'בחירת שירות', customerPhone: 'טלפון לקוח', availableHours: 'שעות פנויות', chooseServiceHint: 'בחרו שירות כדי לראות שעות פנויות.',
     noAvailableHours: 'אין שעות פנויות לפי שעות הפעילות, התורים והחסימות.', saveAppointment: 'שמירת תור ביומן', timeBlock: 'חסימת זמן',
     timeBlockHint: 'חסימה מונעת תורים חדשים. תורים קיימים נשארים משוריינים ומוצגת אזהרה.', fullDayBlock: 'חסימת יום מלא', fromTime: 'משעה', untilTime: 'עד שעה',
@@ -484,7 +484,7 @@ export const PLATFORM_MESSAGES = {
     appointmentUpdated: 'Appointment details updated.', appointmentDeleted: 'Appointment deleted.', selectDate: 'Choose date',
 
         calendarSubtitle: 'Booked appointments, available times and exceptional blocks.', today: 'Today', weekdayMon: 'Mon', weekdayTue: 'Tue', weekdayWed: 'Wed', weekdayThu: 'Thu', weekdayFri: 'Fri', weekdaySat: 'Sat', weekdaySun: 'Sun',
-    appointmentsCount: 'appointments', manualAppointment: 'Add manual appointment', manualAppointmentHint: 'This appointment is saved only in the calendar; no separate inquiry is created.',
+    appointmentsCount: 'appointments', manualAppointment: 'Add manual appointment', manualAppointmentHint: 'This appointment is saved only in the calendar, without a CRM inquiry. A personal customer link is always created; SMS is sent only when explicitly selected.',
     serviceLabel: 'Service', chooseService: 'Choose service', customerPhone: 'Customer phone', availableHours: 'Available times', chooseServiceHint: 'Choose a service to see available times.',
     noAvailableHours: 'No available times based on business hours, appointments and blocks.', saveAppointment: 'Save appointment', timeBlock: 'Block time',
     timeBlockHint: 'A block prevents new appointments. Existing appointments remain booked and a warning is shown.', fullDayBlock: 'Block full day', fromTime: 'From', untilTime: 'Until',
@@ -778,7 +778,7 @@ export const PLATFORM_MESSAGES = {
     appointmentUpdated: 'Данные записи обновлены.', appointmentDeleted: 'Запись удалена.', selectDate: 'Выбрать дату',
 
         calendarSubtitle: 'Запланированные записи, свободное время и специальные блокировки.', today: 'Сегодня', weekdayMon: 'Пн', weekdayTue: 'Вт', weekdayWed: 'Ср', weekdayThu: 'Чт', weekdayFri: 'Пт', weekdaySat: 'Сб', weekdaySun: 'Вс',
-    appointmentsCount: 'записей', manualAppointment: 'Добавить запись вручную', manualAppointmentHint: 'Запись сохраняется только в календаре; отдельное обращение не создаётся.',
+    appointmentsCount: 'записей', manualAppointment: 'Добавить запись вручную', manualAppointmentHint: 'Запись сохраняется только в календаре, без обращения в CRM. Личная ссылка для клиента создаётся всегда; SMS отправляется только при явном выборе.',
     serviceLabel: 'Услуга', chooseService: 'Выбрать услугу', customerPhone: 'Телефон клиента', availableHours: 'Свободное время', chooseServiceHint: 'Выберите услугу, чтобы увидеть свободное время.',
     noAvailableHours: 'Нет свободного времени с учётом часов работы, записей и блокировок.', saveAppointment: 'Сохранить запись', timeBlock: 'Блокировка времени',
     timeBlockHint: 'Блокировка запрещает новые записи. Существующие записи сохраняются, отображается предупреждение.', fullDayBlock: 'Заблокировать весь день', fromTime: 'С', untilTime: 'До',
