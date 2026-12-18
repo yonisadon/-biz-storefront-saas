@@ -707,8 +707,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     const id = (req.params as { id: string }).id;
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, 'not_found');
     await withTenant(req.tenantId, async (db) => {
-      // This tenant database is isolated to one business. Clear calendar links before deleting the CRM lead.
-      await db.query('UPDATE public.appointments SET lead_id = NULL WHERE lead_id = $1', [id]);
+      // Calendar appointments are independent records; the legacy nullable link is not used by active workflows.
       const result = await db.query('DELETE FROM leads WHERE id = $1 RETURNING id', [id]);
       if (!result.rowCount) throw new HttpError(404, 'not_found');
     });
