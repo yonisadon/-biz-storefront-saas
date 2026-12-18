@@ -2220,28 +2220,6 @@ test('platform account lifecycle and independent marketing consents', async () =
           [waitlistRequestId],
         );
         assert.equal(waitlistCrmLink.rows[0].lead_id, null, 'new waitlist requests must never create or link CRM leads');
-
-        const waitlistSchedule = await app.inject({
-          method: 'POST',
-          url: `/api/manage/${permanentToken}/waitlist/${waitlistRequestId}/schedule`,
-          headers: manageHeaders,
-          payload: {
-            start_at: new Date(Date.now() + 82 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T13:00',
-            notify_customer: false,
-          },
-        });
-        assert.equal(waitlistSchedule.statusCode, 201, waitlistSchedule.body);
-        const convertedWaitlistAppointment = await tenantDb.query(
-          `SELECT a.lead_id
-             FROM public.appointments a
-             JOIN public.waitlist_entries w ON w.appointment_id = a.id
-            WHERE w.id = $1`,
-          [waitlistRequestId],
-        );
-        assert.equal(convertedWaitlistAppointment.rowCount, 1);
-        assert.equal(convertedWaitlistAppointment.rows[0].lead_id, null,
-          'an appointment created from a waitlist request must remain outside CRM');
-
         // Seller-created appointments also get a personal link even when SMS is disabled.
         const manualBookingAt = new Date(Date.now() + 65 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00';
         const manualBooking = await app.inject({
@@ -2306,33 +2284,6 @@ test('platform account lifecycle and independent marketing consents', async () =
             WHERE tenant_id = $1 AND event_type IN ('appointment_confirmation', 'appointment_updated')`,
           [provisioned.id],
         );
-
-        // Manual booking confirmation SMS is opt-in per appointment, even when the business has SMS entitlement.
-        const manualNoOptIn = await app.inject({
-          method: 'POST', url: `/api/manage/${permanentToken}/appointments`, headers: manageHeaders,
-          payload: {
-            service_id: smsIndependenceService.rows[0].id,
-            customer_phone: '0501234567',
-            start_at: new Date(Date.now() + 76 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00',
-          },
-        });
-        assert.equal(manualNoOptIn.statusCode, 201, manualNoOptIn.body);
-        const manualNoOptInId = manualNoOptIn.json().id as string;
-        assert.equal(await smsOutboxCount(manualNoOptInId), 0, 'manual appointment must not send SMS unless explicitly selected');
-
-        const manualOptIn = await app.inject({
-          method: 'POST', url: `/api/manage/${permanentToken}/appointments`, headers: manageHeaders,
-          payload: {
-            service_id: smsIndependenceService.rows[0].id,
-            customer_phone: '0501234567',
-            start_at: new Date(Date.now() + 77 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T12:00',
-            notify_customer: true,
-          },
-        });
-        assert.equal(manualOptIn.statusCode, 201, manualOptIn.body);
-        const manualOptInBody = manualOptIn.json() as { id: string; customer_management_url?: string };
-        assert.ok(manualOptInBody.customer_management_url, 'manual opt-in booking still returns its personal management link');
-        assert.equal(await smsOutboxCount(manualOptInBody.id), 1, 'explicit manual SMS approval creates one confirmation event');
 
         // Authorized public booking must use the same outbox -> central queue
         // -> preparation worker path as seller-created appointments.
@@ -2440,6 +2391,7 @@ test('platform account lifecycle and independent marketing consents', async () =
             service_id: smsIndependenceService.rows[0].id,
             customer_phone: '0501234567',
             start_at: routeBookingAt,
+            notify_customer: true,
           },
         });
         assert.equal(routeBooking.statusCode, 201, routeBooking.body);
@@ -2498,7 +2450,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           method: 'POST',
           url: `/api/manage/${permanentToken}/appointments`,
           headers: manageHeaders,
-          payload: { service_id: smsIndependenceService.rows[0].id, customer_phone: '0501234567', start_at: manualSilentAt, notify_customer: false },
+          payload: { service_id: smsIndependenceService.rows[0].id, customer_phone: '0501234567', start_at: manualSilentAt },
         });
         assert.equal(manualSilent.statusCode, 201, manualSilent.body);
         const manualSilentId = manualSilent.json().id as string;
@@ -2581,6 +2533,12 @@ test('platform account lifecycle and independent marketing consents', async () =
         }
         assert.equal(waitlistReadyStatus, 'ready_for_provider',
           'waitlist conversion must enqueue and simulate its appointment confirmation');
+        const waitlistAppointmentLeadLink = await tenantDb.query(
+          'SELECT lead_id FROM public.appointments WHERE id = $1',
+          [waitlistAppointmentId],
+        );
+        assert.equal(waitlistAppointmentLeadLink.rows[0].lead_id, null,
+          'appointments converted from waitlist must not be linked to CRM');
 
         // Waitlist scheduling with a per-action opt-out must still create and
         // reserve the appointment and its management link, without an SMS row.
