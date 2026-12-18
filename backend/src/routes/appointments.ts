@@ -87,7 +87,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       const biz = (await db.query('SELECT timezone FROM businesses WHERE id = app.current_tenant_id()')).rows[0];
       if (!biz) throw new HttpError(404, 'not_found');
       const appointments = (await db.query(
-        `SELECT a.id, a.lead_id, a.service_id, a.service_name, a.customer_phone AS customer_phone_legacy,
+        `SELECT a.id, a.service_id, a.service_name, a.customer_phone AS customer_phone_legacy,
                 a.customer_phone_encrypted,
                 to_char(a.start_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
                 to_char(a.end_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS end_at,
@@ -203,7 +203,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0] : null;
         if ((!service || service.kind !== 'service') && patch.status === 'cancelled' && !patch.service_id && !patch.start_at) {
           const cancelled = await db.query(
-            "UPDATE appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version",
+            "UPDATE appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version",
             [id],
           );
           let pushEventId: string | null = null;
@@ -324,7 +324,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           'start_at = ($5::timestamp AT TIME ZONE $6), ' +
           'end_at = (($5::timestamp AT TIME ZONE $6) + ($7::int * interval \'1 minute\')), ' +
           "status = $8, cancelled_by = CASE WHEN $8 = 'cancelled' AND status IS DISTINCT FROM 'cancelled' THEN 'seller' WHEN $8 = 'reserved' THEN NULL ELSE cancelled_by END WHERE id = $9 " +
-          'RETURNING id, lead_id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version',
+          'RETURNING id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version',
           [nextServiceId, serviceName, nextLegacyPhone, nextEncryptedPhone, startAt, biz.timezone, duration, status, id],
         );
         let pushEventId: string | null = null;
@@ -418,7 +418,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
     const id = idFrom(req);
     const input = z.object({ notify_customer: z.boolean().optional() }).strict().parse(req.body ?? {});
     const result = await withTenant(req.tenantId, async (db) => {
-      const current = (await db.query('SELECT id, lead_id, source, status, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, (SELECT timezone FROM businesses WHERE id = app.current_tenant_id()) AS timezone FROM appointments WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      const current = (await db.query('SELECT id, source, status, service_name, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, (SELECT timezone FROM businesses WHERE id = app.current_tenant_id()) AS timezone FROM appointments WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!current) throw new HttpError(404, 'not_found');
       const waitlistOrigin = await db.query(
         "SELECT EXISTS (SELECT 1 FROM waitlist_entries WHERE appointment_id = $1) OR " +
