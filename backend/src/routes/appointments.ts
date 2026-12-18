@@ -230,12 +230,6 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               });
             }
           }
-          if (cancelled.rows[0]?.lead_id) {
-            await db.query(
-              "UPDATE leads SET status = 'cancelled' WHERE id = $1 AND status NOT IN ('cancelled', 'customer_cancelled', 'rejected', 'completed')",
-              [cancelled.rows[0].lead_id],
-            );
-          }
           const cancelledAppointment = cancelled.rows[0] ?? current;
           const supersededCommunicationIds = cancelled.rows[0]
             ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
@@ -379,12 +373,6 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             idempotencyKey: 'appointment:' + id + ':rescheduled:business:' + String(updatedAppointment.event_version),
           });
         }
-        if (status === 'cancelled' && current.status !== 'cancelled' && updatedAppointment.lead_id) {
-          await db.query(
-            "UPDATE leads SET status = 'cancelled' WHERE id = $1 AND status NOT IN ('cancelled', 'customer_cancelled', 'rejected', 'completed')",
-            [updatedAppointment.lead_id],
-          );
-        }
         await db.query(
           "UPDATE public.customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE id = $1) " +
           "WHERE tenant_id = app.current_tenant_id() AND appointment_id = $1 AND revoked_at IS NULL",
@@ -446,12 +434,6 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           timezone: current.timezone, appointmentId: id, serviceName: current.service_name,
           idempotencyKey: 'appointment:' + id + ':cancelled:business:deleted',
         });
-      }
-      if (current.lead_id) {
-        await db.query(
-          "UPDATE leads SET status = 'cancelled' WHERE id = $1 AND status NOT IN ('cancelled', 'customer_cancelled', 'rejected', 'completed')",
-          [current.lead_id],
-        );
       }
       const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, id);
       let pushEventId: string | null = null;
