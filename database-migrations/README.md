@@ -28,6 +28,7 @@ For per-tenant schema changes:
 - `tenant-061-crm-calendar-independent.sql` preserves legacy appointment service-item snapshots, then clears historical `appointments.lead_id` and `waitlist_entries.lead_id` associations. It keeps existing CRM leads, appointments and waitlist requests; it does not delete or cancel records.
 - New service CRM records are created only for WhatsApp inquiries when service CRM is enabled. Calendar reservations and waitlist requests never create CRM leads. Appointment cancellation/rescheduling/deletion never changes CRM status, and CRM status changes never change appointments.
 - Product CRM behavior remains controlled by the product CRM setting. Product WhatsApp requests create CRM leads only when that setting is enabled; website inquiries remain CRM-backed when enabled.
+- Manually created calendar appointments always receive a personal customer-management link. Their confirmation SMS is off by default and is queued only when the business explicitly opts in for that appointment.
 - CRM leads, appointments and waitlist requests have independent statuses, retention and deletion. The nullable link columns remain only for schema/backward compatibility and are no longer used by active workflows.
 
 The `migrate-tenant-schemas` command preflights all mapped tenant databases first. It performs a dry run by default. Actual changes require both `APPLY_TENANT_MIGRATIONS=true` and `TENANT_MIGRATION_BACKUP_CONFIRMED=true`, after a restorable backup has been verified and explicit approval has been granted.
