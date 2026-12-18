@@ -779,9 +779,9 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                    (tenant_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
                  VALUES
                    (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, $5,
-                    ($7::timestamp AT TIME ZONE $8),
-                    (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
-                    'website', 'reserved', $10::uuid)
+                    ($6::timestamp AT TIME ZONE $7),
+                    (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
+                    'website', 'reserved', $9::uuid)
                  ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                  RETURNING id`,
                 [found.length === 1 ? found[0].id : null,
