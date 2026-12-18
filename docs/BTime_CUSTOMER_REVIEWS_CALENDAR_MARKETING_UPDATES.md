@@ -1,8 +1,8 @@
 # BTime product updates — customer reviews, calendar attention, and marketing page
 
-**Branch:** `feature/customer-reviews-calendar-alerts-marketing-demo`  
+**Branch:** `feature/btime-combined-release`  
 **Base:** `main` at `7e5d1d61464f2e3e721f541c6fb5b8329b3035f0`  
-**Status:** Implementation branch only. Not merged, not deployed, and tenant migration not applied.
+**Status:** Combined release candidate. Production deployment and tenant migration remain separate release steps.
 
 ## Customer reviews
 
@@ -17,6 +17,12 @@
 - Reviews and reports live in dedicated tenant-scoped tables, separate from CRM leads and appointments, so CRM/appointment retention cleanup does not remove them.
 - Tenant isolation is enforced through RLS. Business deletion cascades to the tenant's review data.
 - New tenant migration: `tenant-059-customer-reviews.sql`. It has not been run.
+
+## Business calendar free-time display
+
+- The business day/week calendar displays contiguous free intervals as durations only (for example, “שעה פנויה”), not suggested start times or 15-minute start-time ranges.
+- A free interval appears only when the selected service duration fits at least one valid start on the existing 15-minute booking grid. The label describes the full continuous free interval.
+- The calculation respects business opening hours, the current local time, reserved appointments and blocked intervals. The customer's booking calendar is not changed by this business-side display.
 
 ## Calendar attention strip
 
@@ -45,4 +51,5 @@
 - Verify Hebrew, English, and Russian review UI in the storefront and moderation UI.
 - Verify the business visibility toggle in all three languages, including that disabled reviews are omitted from the public payload and public submit/report endpoints reject requests, while owner management remains available.
 - The provisioning integration test now exercises the real public HTTP routes: review creation/reporting return 201 while enabled, and both return 403 with `reviews_disabled` after the business turns reviews off.
-- Do not apply `tenant-059-customer-reviews.sql`, deploy, or merge until the user explicitly approves the relevant release step.
+- The combined release includes tenant migrations 059–062 and Registry migration 041. CI migration smoke tests run against disposable databases; they do not apply changes to production.
+- Apply Registry and tenant migrations only through their dedicated manual migration workflows after the relevant release approval. Merging code does not itself authorize a manual production migration.
