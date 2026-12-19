@@ -22,6 +22,7 @@ type MarketingContent = {
   announcementBody: string;
   announcements: Array<{ title: string; body: string }>;
   heroImageUrl: string | null;
+  heroImageUrls: string[];
   screenshotUrls: string[];
   demoBusinessEnabled: boolean;
   demoBusinessSlug: string | null;
@@ -126,7 +127,7 @@ const DEFAULT_MARKETING: MarketingContent = {
   heroEyebrow: 'העסק שלך. פשוט יותר.',
   heroTitle: 'כל מה שהעסק שלך צריך כדי להיות נוכח ולהתנהל.',
   heroDescription: 'אתר עסקי שאפשר לשתף עם לקוחות, יחד עם כלים נוחים להצגת מוצרים ושירותים, לקבלת פניות ולניהול תורים — בלי להסתבך עם בניית אתר.',
-  announcementEnabled: false, announcementTitle: '', announcementBody: '', announcements: [], heroImageUrl: null, screenshotUrls: [],
+  announcementEnabled: false, announcementTitle: '', announcementBody: '', announcements: [], heroImageUrl: null, heroImageUrls: [], screenshotUrls: [],
   demoBusinessEnabled: false, demoBusinessSlug: null, demoBusinessTitle: '', demoBusinessDescription: '',
   translations: {
     he: {
@@ -159,6 +160,7 @@ function normalizeMarketingContent(value: Partial<MarketingContent> | null | und
   };
   return {
     ...merged,
+    heroImageUrls: Array.isArray(value?.heroImageUrls) ? value.heroImageUrls.filter((url): url is string => typeof url === 'string').slice(0, 5) : (merged.heroImageUrl ? [merged.heroImageUrl] : []),
     defaultLanguage: value?.defaultLanguage === 'en' || value?.defaultLanguage === 'ru' ? value.defaultLanguage : 'he',
     translations: {
       he,
@@ -372,7 +374,7 @@ export default function PlatformAdminContent() {
       const response = await fetch('/api/admin/platform-media', { method: 'POST', body: form, cache: 'no-store' });
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.url) throw new Error(errorMessage(data, 'העלאת התמונה נכשלה.'));
-      if (target === 'hero') updateMarketing('heroImageUrl', data.url);
+      if (target === 'hero') updateMarketing('heroImageUrls', [...marketing.heroImageUrls, data.url].slice(0, 5));
       else updateMarketing('screenshotUrls', [...marketing.screenshotUrls, data.url].slice(0, 7));
       setMessage('התמונה הועלתה. כדי לפרסם אותה באתר יש לשמור את התוכן.');
     } catch (err) { setError(err instanceof Error ? err.message : 'העלאת התמונה נכשלה.'); }
@@ -512,8 +514,8 @@ export default function PlatformAdminContent() {
           ))}
           <div className="bac-media-field">
             <div><b>תמונה ראשית (אופציונלי)</b><p>JPEG, PNG או WebP עד 8MB. התמונה תעבור אופטימיזציה ותישמר כ-JPEG.</p></div>
-            {marketing.heroImageUrl&&<div className="bac-image-preview"><Image src={marketing.heroImageUrl} alt="תמונה ראשית נוכחית" width={560} height={360} unoptimized /><button type="button" onClick={()=>updateMarketing('heroImageUrl',null)}>הסרת תמונה</button></div>}
-            <label className="bac-upload">העלאת תמונה<input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={e=>void uploadImage(e,'hero')} /></label>
+            <div className="bac-screenshot-previews">{marketing.heroImageUrls.map((url,index)=><figure key={url}><Image src={url} alt={'תמונה ראשית '+(index+1)} width={900} height={560} unoptimized /><button type="button" onClick={()=>updateMarketing('heroImageUrls',marketing.heroImageUrls.filter(item=>item!==url))}>הסרה</button></figure>)}</div>
+            {marketing.heroImageUrls.length<5&&<label className="bac-upload">הוספת תמונה ראשית ({marketing.heroImageUrls.length}/5)<input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={e=>void uploadImage(e,'hero')} /></label>}
           </div>
           <div className="bac-media-field">
             <div><b>צילומי מסך להצגת המערכת</b><p>עד 7 תמונות. אפשר להעלות צילומי מסך אמיתיים של BTime; באתר הן יוצגו בגלילה אופקית.</p></div>
