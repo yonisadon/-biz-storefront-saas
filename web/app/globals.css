@@ -3255,3 +3255,32 @@ html[dir="rtl"] { direction: rtl; }
   background: transparent !important;
   color: #168a52 !important;
 }
+
+
+/* Compact edge-mounted accessibility handle: expand only on interaction. */
+.brand-root .storefront-accessibility-toolbar > button:first-child {
+  width: 1.75rem;
+  min-width: 1.75rem;
+  height: 3rem;
+  min-height: 3rem;
+  padding: .35rem;
+  border-start-start-radius: 9999px;
+  border-end-start-radius: 9999px;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.brand-root .storefront-accessibility-toolbar > button:first-child:hover,
+.brand-root .storefront-accessibility-toolbar > button:first-child:focus-visible,
+.brand-root .storefront-accessibility-toolbar[data-open="true"] > button:first-child {
+  width: 2.75rem;
+  min-width: 2.75rem;
+}
+@media (min-width: 640px) {
+  .brand-root .storefront-accessibility-toolbar > button:first-child {
+    width: 2.75rem;
+    min-width: 2.75rem;
+    height: 2.75rem;
+    min-height: 2.75rem;
+    border-radius: 9999px;
+  }
+}
