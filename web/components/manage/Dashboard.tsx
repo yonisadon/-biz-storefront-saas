@@ -330,31 +330,31 @@ export default function Dashboard({ token, publicBaseUrl }: {
           </div>
         </header>
 
-        {biz && <section className="seller-public-link-card mt-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
-          <h2 className="text-sm font-extrabold text-ink">{t('publicVsManagement')}</h2>
-          <details className="group mt-2">
-            <summary className="inline-flex cursor-pointer list-none text-sm font-semibold text-black underline decoration-1 underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
-              <span className="group-open:hidden">{t('readMore')}</span>
-              <span className="hidden group-open:inline">{t('readLess')}</span>
-            </summary>
-            <p className="mt-3 text-sm leading-6 text-ink/75">{t('publicVsManagementDescription')}</p>
-          </details>
-          <div className="mt-3">
-            <label htmlFor="seller-public-site-link" className="mb-1 block text-xs font-semibold text-ink/65">{t('openCustomerSite')}</label>
-            <input id="seller-public-site-link" aria-label={t('copyCustomerSite')} readOnly value={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} onFocus={(event) => event.currentTarget.select()} className="min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink" dir="ltr" />
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button type="button" onClick={shareCustomerLink} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-semibold text-primary transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4" /></svg>
-                <span>{t('shareCustomerSite')}</span>
-              </button>
-              <button type="button" onClick={copyCustomerLink} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-ink/15 bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></svg>
-                <span>{t('copyCustomerSite')}</span>
-              </button>
+        {biz && <details className="seller-public-link-card group mt-4 rounded-2xl border border-ink/10 bg-white p-3 shadow-sm">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-extrabold text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
+            <span>{t('publicVsManagement')}</span>
+            <span className="shrink-0 text-xs font-semibold text-primary group-open:hidden">{t('readMore')}</span>
+            <span className="hidden shrink-0 text-xs font-semibold text-primary group-open:inline">{t('readLess')}</span>
+          </summary>
+          <div className="mt-3 border-t border-ink/10 pt-3">
+            <p className="text-sm leading-6 text-ink/75">{t('publicVsManagementDescription')}</p>
+            <div className="mt-3">
+              <label htmlFor="seller-public-site-link" className="mb-1 block text-xs font-semibold text-ink/65">{t('openCustomerSite')}</label>
+              <input id="seller-public-site-link" aria-label={t('copyCustomerSite')} readOnly value={`${publicBaseUrl.replace(/\\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} onFocus={(event) => event.currentTarget.select()} className="min-h-11 w-full rounded-lg border border-ink/15 bg-surface px-3 text-left text-sm font-semibold text-ink" dir="ltr" />
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button type="button" onClick={shareCustomerLink} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-semibold text-primary transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4" /></svg>
+                  <span>{t('shareCustomerSite')}</span>
+                </button>
+                <button type="button" onClick={copyCustomerLink} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-ink/15 bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></svg>
+                  <span>{t('copyCustomerSite')}</span>
+                </button>
+              </div>
             </div>
+            {customerLinkFeedback && <p role="status" className="mt-3 text-sm text-ink/75">{customerLinkFeedback}</p>}
           </div>
-          {customerLinkFeedback && <p role="status" className="mt-3 text-sm text-ink/75">{customerLinkFeedback}</p>}
-        </section>}
+        </details>}
         {biz && claimState === 'claimable' && <section className="mt-4 rounded-2xl border border-ink/15 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -439,10 +439,10 @@ export default function Dashboard({ token, publicBaseUrl }: {
           </div>
         )}
 
-        <nav className="seller-dashboard-tabs sticky top-2 z-30 mt-4 flex gap-2 overflow-x-auto rounded-2xl border border-ink/10 bg-surface/95 p-2 pb-2 shadow-sm backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label={t('navigation')}>
+        <nav className="seller-dashboard-tabs sticky top-2 z-30 mt-4 flex snap-x snap-proximity gap-2 overflow-x-auto rounded-2xl border border-ink/10 bg-surface/95 p-2 pb-2 shadow-sm backdrop-blur [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-ink/25" aria-label={t('navigation')}>
           {TABS.map(([id, label]) => (
             <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
-              className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${tab === id ? 'border-primary/40 bg-transparent text-primary underline decoration-2 underline-offset-4' : 'border-transparent bg-transparent text-ink/70 hover:border-ink/10 hover:text-ink'}`}>
+              className={`min-h-11 shrink-0 snap-start whitespace-nowrap rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${tab === id ? 'border-primary/40 bg-transparent text-primary underline decoration-2 underline-offset-4' : 'border-transparent bg-transparent text-ink/70 hover:border-ink/10 hover:text-ink'}`}>
               {t(label)}
             </button>
           ))}
