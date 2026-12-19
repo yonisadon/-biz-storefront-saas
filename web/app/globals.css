@@ -3180,3 +3180,43 @@ html[dir="rtl"] { direction: rtl; }
     gap: 1.25rem !important;
   }
 }
+
+
+/* Booking conversion and touch targets: primary actions must win over secondary routes. */
+.brand-root .storefront-order-bar > button:last-child {
+  min-height: 2.75rem;
+  background: var(--brand-primary) !important;
+  color: var(--brand-primary-fg) !important;
+  font-weight: 800 !important;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--brand-primary) 22%, transparent);
+}
+.brand-root .customer-order-dialog {
+  overscroll-behavior: contain;
+}
+.brand-root .customer-order-dialog form:has(button[type="submit"]) > div:last-child {
+  position: sticky;
+  bottom: -.75rem;
+  z-index: 2;
+  margin-inline: -.75rem;
+  padding: .75rem;
+  background: color-mix(in srgb, var(--brand-background) 94%, transparent);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--brand-border);
+}
+@media (max-width: 639px) {
+  .brand-root .customer-order-dialog {
+    width: calc(100vw - 1rem) !important;
+    max-width: 30rem !important;
+    max-height: calc(100dvh - .75rem) !important;
+    padding: .75rem !important;
+    border-radius: 1.15rem !important;
+  }
+  .brand-root .customer-order-dialog form:has(button[type="submit"]) > div:last-child {
+    margin-inline: -.75rem;
+    padding: .75rem;
+    padding-bottom: max(.75rem, env(safe-area-inset-bottom));
+  }
+  .brand-root .customer-order-dialog [role="group"] button {
+    touch-action: manipulation;
+  }
+}
