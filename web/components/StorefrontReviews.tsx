@@ -79,15 +79,15 @@ export default function StorefrontReviews({ apiBase, initial }: { apiBase: strin
 
   return (
     <section className="mt-5 rounded-[1.5rem] border border-ink/10 bg-white p-4 sm:p-6" aria-labelledby="customer-reviews-title">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div className="flex flex-col items-center gap-3 text-center">
+        <div className="text-center">
           <h2 id="customer-reviews-title" className="text-xl font-bold">{copy.title}</h2>
           {count > 0 && <p className="mt-1 text-sm text-ink/65" aria-label={average.toFixed(1) + ' ' + copy.stars}>
             <span className="text-amber-500" aria-hidden="true">{'★'.repeat(Math.round(average))}{'☆'.repeat(5 - Math.round(average))}</span>
             {' '}{average.toFixed(1)} · {count} {copy.count}
           </p>}
         </div>
-        <button type="button" onClick={() => setFormOpen(value => !value)} className="min-h-10 rounded-full border border-primary/30 px-4 py-2 text-sm font-semibold text-primary">{copy.add}</button>
+        <button type="button" onClick={() => setFormOpen(value => !value)} className="min-h-10 rounded-full border-0 bg-transparent px-4 py-2 text-center text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{copy.add}</button>
       </div>
       {count > 0 && <div className="mt-4 divide-y divide-ink/10">
           {items.map(review => <article key={review.id} className="py-4 first:pt-0 last:pb-0">
