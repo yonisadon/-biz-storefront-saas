@@ -353,14 +353,22 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   const field = 'min-h-10 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm';
   return <section dir={language === "he" ? "rtl" : "ltr"} aria-label={t("tabCalendar")} className="space-y-4">
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0"><h2 className="text-lg font-bold">{t('calendarTitle')}</h2><p className="mt-1 text-sm text-gray-600">{t('calendarSubtitle')}</p></div>
+      <div className="min-w-0"><h2 className="text-lg font-bold">{t('calendarTitle')}</h2><p className="mt-1 hidden text-sm text-gray-600 sm:block">{t('calendarSubtitle')}</p></div>
       <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:w-auto sm:min-w-[420px]">
-        <div className="flex justify-center rounded-full border bg-gray-50 p-1 sm:justify-start" role="group" aria-label={t("calendarTitle")}>{([['day',t('calendarViewDay')],['week',t('calendarViewWeek')],['month',t('calendarViewMonth')]] as const).map(([mode,label]) => <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)} className={`flex-1 rounded-full px-3 py-2 text-sm sm:flex-none ${viewMode === mode ? 'bg-white font-bold shadow-sm' : 'text-gray-600'}`}>{label}</button>)}</div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-[170px] flex-1 justify-center rounded-full border bg-gray-50 p-1 sm:justify-start" role="group" aria-label={t("calendarTitle")}>{([['day',t('calendarViewDay')],['week',t('calendarViewWeek')],['month',t('calendarViewMonth')]] as const).map(([mode,label]) => <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)} className={`flex-1 rounded-full px-2 py-2 text-xs sm:px-3 sm:text-sm sm:flex-none ${viewMode === mode ? 'bg-white font-bold shadow-sm' : 'text-gray-600'}`}>{label}</button>)}</div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button type="button" onClick={() => {setDate(todayInTimezone(calendarTimezone));setViewMode('day');}} className="min-h-10 rounded-full border border-gray-300 bg-white px-3 py-2 text-xs font-semibold sm:px-4 sm:text-sm">{t('today')}</button>
+            <button type="button" onClick={() => void load()} disabled={busy} aria-label={t('refresh')} title={t('refresh')} className="grid h-10 w-10 place-items-center rounded-full border border-gray-300 bg-white text-sm disabled:opacity-50"><span aria-hidden="true">↻</span></button>
+          </div>
+        </div>
         <div className="grid min-w-0 grid-cols-[40px_minmax(0,1fr)_40px] items-center gap-2">
           <button type="button" onClick={() => moveDate(-1)} aria-label={t('previous')} className="grid h-10 w-10 place-items-center rounded-full border border-gray-300 bg-white">‹</button>
           <div className="min-w-0 text-center"><p className="truncate text-sm font-semibold">{viewMode === 'month' ? new Intl.DateTimeFormat(locale,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(date.slice(0,7)+'-01T12:00:00Z')) : selectedDateLabel}</p><label className="sr-only" htmlFor="seller-calendar-date">{t('selectDate')}</label><input id="seller-calendar-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={`${field} mt-1 w-full max-w-48`}/></div>
           <button type="button" onClick={() => moveDate(1)} aria-label={t('next')} className="grid h-10 w-10 place-items-center rounded-full border border-gray-300 bg-white">›</button>
         </div>
+      </div>
+    </div>
         <div className="flex items-center gap-2"><button type="button" onClick={() => {setDate(todayInTimezone(calendarTimezone));setViewMode('day');}} className="min-h-10 flex-1 rounded-full border border-gray-300 bg-white px-4 py-2 text-sm font-semibold">{t('today')}</button><button type="button" onClick={() => void load()} disabled={busy} className="min-h-10 flex-1 rounded-full border border-gray-300 bg-white px-4 py-2 text-sm">{t('refresh')}</button></div>
       </div>
     </div>
