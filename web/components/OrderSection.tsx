@@ -763,7 +763,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
           </div>
           <button ref={openerRef} type="button" onClick={openContinuation}
             className="min-h-11 shrink-0 rounded-full border-0 bg-primary/10 px-4 py-2.5 text-sm font-medium text-primary transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:px-6">
-            {kind === 'product' ? t('continueToInquiry') : t('appointmentBooking')}
+            {kind === 'product' ? t('continueToInquiry') : calendarEnabled ? t('appointmentBooking') : t('chooseCoordinationMethod')}
           </button>
         </div>
       )}
@@ -771,7 +771,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       {/* Order Modal */}
       <dialog ref={dlg} aria-labelledby={`order-dialog-title-${kind}`} onClose={() => (openerRef.current ?? sectionHeadingRef.current)?.focus()} className="customer-order-dialog m-auto box-border max-h-[calc(100dvh-1rem)] w-[calc(100%-1.5rem)] max-w-[30rem] min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-surface p-3 text-start shadow-xl backdrop:bg-black/50 sm:max-h-[calc(100dvh-2rem)] sm:p-6">
         <div className="mb-4 flex min-w-0 items-center justify-between gap-2">
-          <h3 id={`order-dialog-title-${kind}`} className="min-w-0 text-xl font-bold">{kind === 'product' ? t('contactAboutProducts') : step === 'reserve' ? t('bookingStepDetails') : t('appointmentBooking')}</h3>
+          <h3 id={`order-dialog-title-${kind}`} className="min-w-0 text-xl font-bold">{kind === 'product' ? t('contactAboutProducts') : step === 'reserve' ? t('bookingStepDetails') : calendarEnabled ? t('appointmentBooking') : t('chooseCoordinationMethod')}</h3>
           <button type="button" onClick={() => dlg.current?.close()} aria-label={done ? t('closeConfirmation') : t('closeOrderDialog')} className="min-h-11 min-w-11 rounded-lg border border-ink/20 p-2 text-xl focus-visible:outline-2 focus-visible:outline-offset-2">✕</button>
         </div>
 
@@ -1031,7 +1031,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             </label>
             <div className="flex gap-2">
               <button type="button" onClick={() => { setError(null); setStep('choose'); }} className="min-h-12 flex-1 rounded-xl border border-ink/20 px-4 py-3">{t('back')}</button>
-              <button type="submit" disabled={busy !== null || !appointmentDate || !appointmentTime || !hasAppointmentHours} className="min-h-12 flex-1 rounded-xl bg-primary/10 px-4 py-3 font-medium text-primary disabled:opacity-50">
+              <button type="submit" disabled={busy !== null || !appointmentDate || !appointmentTime || !hasAppointmentHours} className="min-h-12 flex-1 rounded-xl bg-primary px-4 py-3 font-bold text-primary-fg shadow-sm disabled:opacity-50">
                 {busy === 'reserve' ? t('savingAppointment') : t('confirmAppointment')}
               </button>
             </div>
