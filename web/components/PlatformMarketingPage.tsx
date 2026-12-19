@@ -100,8 +100,7 @@ export default function PlatformMarketingPage() {
             <p className="bm-eyebrow">{pageContent.heroEyebrow}</p>
             <h1>{pageContent.heroTitle}</h1>
             <p className="bm-hero-lead">{pageContent.heroDescription}</p>
-            <div className="bm-hero-actions"><Link href="/register" className="bm-button">{t('openAccount')} <span aria-hidden="true">{language === 'he' ? '←' : '→'}</span></Link>{content.demoBusinessEnabled && content.demoBusinessSlug && <Link href={'/biz/' + content.demoBusinessSlug} target="_blank" rel="noreferrer" className="bm-demo-hero-link">{t('viewSite')}</Link>}</div>
-            <p className="bm-reassurance">{t('trial')}</p>
+            <div className="bm-hero-actions"><Link href="#contact" className="bm-button">{t('openAccount')} <span aria-hidden="true">{language === 'he' ? '←' : '→'}</span></Link>{content.demoBusinessEnabled && content.demoBusinessSlug && <Link href={'/biz/' + content.demoBusinessSlug} target="_blank" rel="noreferrer" className="bm-demo-hero-link">{t('viewSite')}</Link>}</div>
           </div>
           <div className="bm-hero-visual">
             {content.heroImageUrl
