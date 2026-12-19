@@ -35,8 +35,10 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, tim
   }
 }
 
-const TABS: [Tab, PlatformMessageKey][] = [
-['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['reviews', 'tabReviews'], ['products', 'tabProducts'], ['gallery', 'tabGallery'], ['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush'],
+const TAB_GROUPS: { id: string; label: { he: string; en: string; ru: string }; tabs: [Tab, PlatformMessageKey][] }[] = [
+  { id: 'daily', label: { he: 'עבודה יומית', en: 'Daily work', ru: 'Рабочие задачи' }, tabs: [['calendar', 'tabCalendar'], ['leads', 'tabLeads'], ['waitlist', 'tabWaitlist'], ['reviews', 'tabReviews']] },
+  { id: 'storefront', label: { he: 'תוכן האתר', en: 'Storefront', ru: 'Витрина' }, tabs: [['products', 'tabProducts'], ['gallery', 'tabGallery']] },
+  { id: 'settings', label: { he: 'הגדרות העסק', en: 'Business settings', ru: 'Настройки бизнеса' }, tabs: [['hours', 'tabHours'], ['business', 'tabBusiness'], ['design', 'tabDesign'], ['legal', 'tabLegal'], ['push', 'tabPush']] },
 ];
 
 export default function Dashboard({ token, publicBaseUrl }: {
@@ -290,7 +292,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
       data-seller-dashboard="true"
     >
       <div className="seller-dashboard-shell mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-7">
-        <header className="seller-dashboard-header relative z-30 flex flex-wrap items-center justify-between gap-4 rounded-[1.5rem] border border-ink/10 bg-white px-4 py-5 shadow-sm sm:rounded-[1.75rem] sm:px-6 sm:py-6">
+        <header className="seller-dashboard-header relative z-30 flex flex-wrap items-center justify-between gap-4 rounded-[1.25rem] border border-ink/10 bg-white px-4 py-3 shadow-sm sm:rounded-[1.5rem] sm:px-5 sm:py-4">
           <div>
             <p className="text-xs font-semibold text-ink/55">{t('sellerArea')}</p>
             <h1 className="mt-1 text-xl font-extrabold tracking-tight">{biz?.name ?? 'BTime'}</h1>
@@ -439,12 +441,19 @@ export default function Dashboard({ token, publicBaseUrl }: {
           </div>
         )}
 
-        <nav className="seller-dashboard-tabs sticky top-2 z-30 mt-4 flex snap-x snap-proximity gap-2 overflow-x-auto rounded-2xl border border-ink/10 bg-surface/95 p-2 pb-2 shadow-sm backdrop-blur [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-ink/25" aria-label={t('navigation')}>
-          {TABS.map(([id, label]) => (
-            <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
-              className={`min-h-11 shrink-0 snap-start whitespace-nowrap rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${tab === id ? 'border-primary/40 bg-transparent text-primary underline decoration-2 underline-offset-4' : 'border-transparent bg-transparent text-ink/70 hover:border-ink/10 hover:text-ink'}`}>
-              {t(label)}
-            </button>
+        <nav className="seller-dashboard-tabs sticky top-2 z-30 mt-4 grid gap-2 rounded-2xl border border-ink/10 bg-surface/95 p-2 shadow-sm backdrop-blur md:grid-cols-[1.35fr_.75fr_1.5fr]" aria-label={t('navigation')}>
+          {TAB_GROUPS.map((group) => (
+            <section key={group.id} className="min-w-0 rounded-xl bg-white/70 p-2">
+              <h2 className="mb-1.5 px-2 text-[11px] font-bold tracking-wide text-ink/50">{group.label[language as 'he' | 'en' | 'ru'] ?? group.label.en}</h2>
+              <div className="flex flex-wrap gap-1.5">
+                {group.tabs.map(([id, label]) => (
+                  <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} aria-pressed={tab === id} onClick={() => setTab(id)}
+                    className={`min-h-10 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${tab === id ? 'border-primary/30 bg-primary/10 text-primary shadow-sm' : 'border-transparent bg-transparent text-ink/70 hover:border-ink/10 hover:bg-ink/[0.03] hover:text-ink'}`}>
+                    {t(label)}
+                  </button>
+                ))}
+              </div>
+            </section>
           ))}
         </nav>
 
