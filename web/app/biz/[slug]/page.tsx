@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import StorefrontAccessibilityToolbar from '@/components/StorefrontAccessibilityToolbar';
-import StorefrontPwaInstallButton from '@/components/StorefrontPwaInstallButton';
 import StorefrontContactLinks from '@/components/StorefrontContactLinks';
 import StorefrontGallery from '@/components/StorefrontGallery';
 import StorefrontReviews from '@/components/StorefrontReviews';
