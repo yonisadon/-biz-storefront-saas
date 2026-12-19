@@ -105,7 +105,7 @@ export default function AccessibilityToolbar({ statementHref, translate }: { sta
   );
 
   return (
-    <div className="storefront-accessibility-toolbar relative z-50 flex justify-end px-3 pt-2 sm:fixed sm:bottom-auto sm:end-2 sm:top-24 sm:block">
+    <div data-open={open ? 'true' : 'false'} className="storefront-accessibility-toolbar fixed bottom-24 end-0 z-50 sm:bottom-auto sm:end-0 sm:top-24">
       <button
         ref={triggerRef}
         type="button"
