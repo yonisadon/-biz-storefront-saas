@@ -364,7 +364,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         </div>
         <div className="grid min-w-0 grid-cols-[40px_minmax(0,1fr)_40px] items-center gap-2">
           <button type="button" onClick={() => moveDate(-1)} aria-label={t('previous')} className="grid h-10 w-10 place-items-center rounded-full border border-gray-300 bg-white">‹</button>
-          <div className="min-w-0 text-center"><p className="truncate text-sm font-semibold">{viewMode === 'month' ? new Intl.DateTimeFormat(locale,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(date.slice(0,7)+'-01T12:00:00Z')) : selectedDateLabel}</p><label className="sr-only" htmlFor="seller-calendar-date">{t('selectDate')}</label><input id="seller-calendar-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={`${field} mt-1 w-full max-w-48`}/></div>
+          <div className="min-w-0 text-center"><p className="truncate text-sm font-semibold">{viewMode === 'month' ? new Intl.DateTimeFormat(locale,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(date.slice(0,7)+'-01T12:00:00Z')) : selectedDateLabel}</p><label className="sr-only" htmlFor="seller-calendar-date">{t('selectDate')}</label><input id="seller-calendar-date" type="date" lang={locale} dir="ltr" value={date} onChange={(e) => setDate(e.target.value)} className={`${field} mt-1 w-full max-w-48`}/></div>
           <button type="button" onClick={() => moveDate(1)} aria-label={t('next')} className="grid h-10 w-10 place-items-center rounded-full border border-gray-300 bg-white">›</button>
         </div>
       </div>
@@ -429,7 +429,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         <h3 className="font-bold">{t('timeBlock')}</h3><p className="mt-1 text-xs text-gray-500">{t('timeBlockHint')}</p>
         <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={allDayBlock} onChange={(e) => setAllDayBlock(e.target.checked)}/> {t('fullDayBlock')}</label>
         <div className="mt-3 grid grid-cols-2 gap-3">
-          <label className="text-sm">{t('fromTime')}<input type="time" disabled={allDayBlock} className={`${field} mt-1 w-full disabled:opacity-50`} value={blockStart} onChange={(e) => setBlockStart(e.target.value)}/></label>
+          <label className="text-sm">{t('fromTime')}<input type="time" lang={locale} dir="ltr" disabled={allDayBlock} className={`${field} mt-1 w-full disabled:opacity-50`} value={blockStart} onChange={(e) => setBlockStart(e.target.value)}/></label>
           <label className="text-sm">{t('untilTime')}<input type="time" disabled={allDayBlock} className={`${field} mt-1 w-full disabled:opacity-50`} value={blockEnd} onChange={(e) => setBlockEnd(e.target.value)}/></label>
         </div>
         <label className="mt-3 block text-sm">{t('reasonOptional')}<input className={`${field} mt-1 w-full`} value={blockReason} onChange={(e) => setBlockReason(e.target.value)} maxLength={300} placeholder={t('reasonExample')}/></label>
