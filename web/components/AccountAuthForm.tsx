@@ -42,6 +42,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
   const [password, setPassword] = useState('');
   const [legalAccepted, setLegalAccepted] = useState(false);
   const [legalDocumentsAvailable, setLegalDocumentsAvailable] = useState(false);
+  const [legalDocumentsLoading, setLegalDocumentsLoading] = useState(true);
   const [legalDocumentsLoadFailed, setLegalDocumentsLoadFailed] = useState(false);
   const [legalDocumentsVersion, setLegalDocumentsVersion] = useState<string | null>(null);
   const [legalDocumentsLanguage, setLegalDocumentsLanguage] = useState<'he' | 'en' | 'ru' | null>(null);
@@ -58,6 +59,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
     let active = true;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 15_000);
+    setLegalDocumentsLoading(true);
     setLegalDocumentsAvailable(false);
     setLegalDocumentsLoadFailed(false);
     setLegalDocumentsVersion(null);
@@ -82,7 +84,10 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
           setLegalDocumentsLoadFailed(true);
           setLegalDocumentsVersion(null);
         }
-      }).finally(() => window.clearTimeout(timeout));
+      }).finally(() => {
+        window.clearTimeout(timeout);
+        if (active) setLegalDocumentsLoading(false);
+      });
     return () => { active = false; controller.abort(); window.clearTimeout(timeout); };
   }, [isRegister, language]);
 
@@ -92,7 +97,9 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
     setError('');
     if (isRegister && password !== confirmPassword) { setError(t('passwordMismatch')); return; }
     if (isRegister && !legalDocumentsAvailable) {
-      setError(legalDocumentsLoadFailed ? t('legalDocumentsLoadFailed') : t('legalDocumentsNotPublished'));
+      setError(legalDocumentsLoading
+        ? (language === 'he' ? 'המסמכים המשפטיים עדיין נטענים. אפשר לנסות שוב בעוד רגע.' : language === 'en' ? 'The legal documents are still loading. Please try again in a moment.' : 'Юридические документы ещё загружаются. Повторите попытку через мгновение.')
+        : legalDocumentsLoadFailed ? t('legalDocumentsLoadFailed') : t('legalDocumentsNotPublished'));
       return;
     }
     setLoading(true);
@@ -234,7 +241,10 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
               onChange={setConfirmPassword} autoComplete="new-password" minLength={10} />
             <p className="mt-1 text-xs text-slate-500">{t('passwordHint')}</p>
             <div className="space-y-3 rounded-xl border border-slate-200 p-3 text-sm">
-              {!legalDocumentsAvailable && <p role="alert" className="rounded-lg bg-amber-50 p-2 text-xs leading-5 text-amber-900">
+              {legalDocumentsLoading && <p role="status" className="rounded-lg bg-slate-50 p-2 text-xs leading-5 text-slate-600">
+                {language === 'he' ? 'טוענים את המסמכים המשפטיים…' : language === 'en' ? 'Loading legal documents…' : 'Загрузка юридических документов…'}
+              </p>}
+              {!legalDocumentsLoading && !legalDocumentsAvailable && <p role="alert" className="rounded-lg bg-amber-50 p-2 text-xs leading-5 text-amber-900">
                 {legalDocumentsLoadFailed ? t('legalDocumentsLoadFailed') : t('legalDocumentsNotPublished')}
               </p>}
               {legalDocumentsAvailable && legalDocumentsLanguage && legalDocumentsLanguage !== language && <p role="status" className="rounded-lg bg-blue-50 p-2 text-xs leading-5 text-blue-900">
@@ -264,7 +274,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
           </>}
           {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
           {message && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
-          <button type="submit" disabled={loading || (isRegister && !legalDocumentsAvailable)} className="w-full rounded-xl bg-slate-900 px-4 py-3 font-semibold text-white disabled:opacity-60">
+          <button type="submit" disabled={loading} className="w-full rounded-xl bg-slate-900 px-4 py-3 font-semibold text-white disabled:opacity-60">
             {loading ? t('loading') : isRegister ? t('createAccount') : t('loginAction')}
           </button>
           {!isRegister && error === t('emailNotVerified') && <button type="button" disabled={loading || !email}
