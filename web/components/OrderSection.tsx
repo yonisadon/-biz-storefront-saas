@@ -942,8 +942,16 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             <p ref={successRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true" className="mb-4 text-lg font-medium focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
               {done.message}
             </p>
+            {done.route === 'reserve' && (
+              <div className="mb-4 rounded-xl border border-primary/20 bg-primary/5 p-3 text-start" dir={storefrontDirection}>
+                <p className="font-semibold">{t('appointmentSummary')}</p>
+                <p className="mt-1 text-sm">{reservedAppointmentLines.map(({ p, q }) => `${p.name}${q > 1 ? ` × ${q}` : ''}`).join(', ')}</p>
+                {appointmentDate && appointmentTime && <p className="mt-1 text-sm">{new Intl.DateTimeFormat(storefrontLocale, { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${appointmentDate}T12:00:00Z`))} · {appointmentTime}</p>}
+                <p className="mt-1 text-sm text-ink/65">{t('appointmentDuration')}: {reservedAppointmentDurationMinutes} {t('minutes')} · {t('priceLabel')}: {totalText || t('quotePrice')}</p>
+              </div>
+            )}
             {done.route === 'reserve' && <div className="mb-4 flex justify-center"><StorefrontPwaInstallButton /></div>}
-            {done.route === 'reserve' && done.customerManagementUrl && <div> className="mx-auto mt-2 grid w-full max-w-md grid-cols-3 gap-2" dir={storefrontDirection}>
+            {done.route === 'reserve' && done.customerManagementUrl && <div className="mx-auto mt-2 grid w-full max-w-md grid-cols-3 gap-2" dir={storefrontDirection}>
               <button type="button" aria-label={t('appointmentShareLink')} title={t('appointmentShareLink')} onClick={async () => { setManagementLinkShareStatus(null); setManagementLinkCopyError(false); try { if (typeof navigator.share === 'function') { await navigator.share({ title: t('appointmentShareTitle'), text: t('appointmentShareText'), url: done.customerManagementUrl! }); setManagementLinkShareStatus('shared'); return; } if (!navigator.clipboard?.writeText) throw new Error('share_unavailable'); await navigator.clipboard.writeText(done.customerManagementUrl!); setManagementLinkShareStatus('copied'); } catch (shareError) { if (shareError instanceof Error && shareError.name === 'AbortError') return; try { if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable'); await navigator.clipboard.writeText(done.customerManagementUrl!); setManagementLinkShareStatus('copied'); } catch { setManagementLinkCopyError(true); } } }} className="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl border border-primary/25 bg-primary/5 px-2 py-2 text-xs font-semibold text-primary shadow-sm transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                 <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4" /></svg>
                 <span>{managementLinkShareStatus === 'shared' ? t('appointmentShareCompleted') : managementLinkShareStatus === 'copied' ? t('appointmentLinkCopied') : t('appointmentShareShort')}</span>
@@ -1029,7 +1037,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             <label className="block text-sm font-medium">{t('bookingPhone')}
               <input name="tel" autoComplete="tel" dir="ltr" type="tel" required className={input} value={form.phone} onChange={setField('phone')} placeholder="0500000000" />
             </label>
-            <div className="flex gap-2">
+            <div className="customer-booking-submit sticky bottom-0 z-20 -mx-3 mt-3 flex gap-2 border-t border-ink/10 bg-surface/95 px-3 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-0">
               <button type="button" onClick={() => { setError(null); setStep('choose'); }} className="min-h-12 flex-1 rounded-xl border border-ink/20 px-4 py-3">{t('back')}</button>
               <button type="submit" disabled={busy !== null || !appointmentDate || !appointmentTime || !hasAppointmentHours} className="min-h-12 flex-1 rounded-xl bg-primary px-4 py-3 font-bold text-primary-fg shadow-sm disabled:opacity-50">
                 {busy === 'reserve' ? t('savingAppointment') : t('confirmAppointment')}
