@@ -16,7 +16,7 @@ const DEFAULT_CONTENT: MarketingContent = {
   heroTitle: 'כל מה שהעסק שלך צריך, במקום אחד.',
   heroDescription: 'אתר עסקי להצגת השירותים והמוצרים שלך, יחד עם כלים פשוטים לניהול פניות ותורים.',
   announcementEnabled: false, announcementTitle: '', announcementBody: '', announcements: [],
-  heroImageUrl: null, screenshotUrls: [], demoBusinessEnabled: false, demoBusinessSlug: null,
+  heroImageUrl: null, heroImageUrls: [], screenshotUrls: [], demoBusinessEnabled: false, demoBusinessSlug: null,
   demoBusinessTitle: '', demoBusinessDescription: '',
 };
 
@@ -28,6 +28,7 @@ export default function PlatformMarketingPage() {
   const [activeAnnouncementIndex, setActiveAnnouncementIndex] = useState(0);
   const [announcementPaused, setAnnouncementPaused] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [activeHeroImageIndex, setActiveHeroImageIndex] = useState(0);
 
   useEffect(() => {
     if (!lightboxImage) return;
@@ -113,11 +114,20 @@ export default function PlatformMarketingPage() {
             <div className="bm-hero-actions">{content.demoBusinessEnabled && content.demoBusinessSlug && <Link href={'/biz/' + content.demoBusinessSlug} target="_blank" rel="noreferrer" className="bm-button">{t('viewSite')} <span aria-hidden="true">↗</span></Link>}<Link href="/register" className="bm-button">{t('openAccount')} <span aria-hidden="true">{language === 'he' ? '←' : '→'}</span></Link></div>
           </div>
           <div className="bm-hero-visual">
-            {content.heroImageUrl
-              ? <button type="button" className="block w-full cursor-zoom-in" onClick={() => setLightboxImage(content.heroImageUrl)} aria-label={t('heroAlt')}>
-                  <Image src={content.heroImageUrl} alt={t('heroAlt')} width={900} height={650} priority sizes="(max-width: 700px) 100vw, 48vw" unoptimized />
+            {(content.heroImageUrls?.length ? content.heroImageUrls : content.heroImageUrl ? [content.heroImageUrl] : []).length > 0 ? (() => {
+              const heroImages = content.heroImageUrls?.length ? content.heroImageUrls : content.heroImageUrl ? [content.heroImageUrl] : [];
+              const safeIndex = activeHeroImageIndex % heroImages.length;
+              return <div className="bm-hero-carousel">
+                <button type="button" className="block w-full cursor-zoom-in" onClick={() => setLightboxImage(heroImages[safeIndex])} aria-label={t('heroAlt')}>
+                  <Image src={heroImages[safeIndex]} alt={t('heroAlt')} width={900} height={650} priority sizes="(max-width: 700px) 100vw, 48vw" unoptimized />
                 </button>
-              : <div className="bm-hero-placeholder" aria-hidden="true"><span>BTime</span><b>{t('demoSite')}</b><i /><i /><i /></div>}
+                {heroImages.length > 1 && <div className="bm-hero-carousel-controls" aria-label={t('galleryLabel')}>
+                  <button type="button" onClick={() => setActiveHeroImageIndex(index => (index - 1 + heroImages.length) % heroImages.length)} aria-label={t('previous')}>‹</button>
+                  <span>{safeIndex + 1}/{heroImages.length}</span>
+                  <button type="button" onClick={() => setActiveHeroImageIndex(index => (index + 1) % heroImages.length)} aria-label={t('next')}>›</button>
+                </div>}
+              </div>;
+            })() : <div className="bm-hero-placeholder" aria-hidden="true"><span>BTime</span><b>{t('demoSite')}</b><i /><i /><i /></div>}
           </div>
         </div>
       </section>
