@@ -134,7 +134,7 @@ export default function HoursPanel({ token, biz, onSaved }: {
           className={`mt-3 rounded-lg p-2 text-sm ${msg.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>{msg.text}</p>
       )}
       <button type="button" onClick={save} disabled={busy}
-        className="mt-3 rounded-full bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
+        className="seller-sticky-save mt-3 rounded-full bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
         {busy ? t('saving') : t('save')}
       </button>
     </section>
