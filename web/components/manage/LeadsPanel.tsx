@@ -128,6 +128,17 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
     }
   }
 
+  const statusTone = (status: LeadStatus) => status === 'pending_approval'
+    ? 'border-amber-300 bg-amber-50 text-amber-900'
+    : status === 'approved' || status === 'completed'
+      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+      : status === 'rejected' || status === 'cancelled' || status === 'customer_cancelled'
+        ? 'border-gray-300 bg-gray-100 text-gray-700'
+        : 'border-blue-200 bg-blue-50 text-blue-900';
+  const quickStatusLabel = (status: 'approved' | 'rejected') => status === 'approved'
+    ? (language === 'he' ? 'אישור' : language === 'ru' ? 'Одобрить' : 'Approve')
+    : (language === 'he' ? 'דחייה' : language === 'ru' ? 'Отклонить' : 'Reject');
+
   const th = 'px-3 py-2 text-start font-medium';
 
   return (
@@ -190,13 +201,20 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
                 <p className="break-words font-bold text-gray-900">{l.customer_name || (l.submission_channel === 'whatsapp' ? t('continueOnWhatsapp') : t('newInquiry'))}</p>
                 <p className="mt-1 text-xs text-gray-500" suppressHydrationWarning>{fmtDate(l.created_at)}</p>
               </div>
-              <span className="shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700">{l.submission_channel === 'whatsapp' ? 'WhatsApp' : t('viaWebsite')}</span>
+              <div className="flex shrink-0 flex-col items-end gap-1.5">
+                <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700">{l.submission_channel === 'whatsapp' ? 'WhatsApp' : t('viaWebsite')}</span>
+                <span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${statusTone(l.status)}`}>{statusLabels[l.status]}</span>
+              </div>
             </div>
             <label className="mt-3 block text-sm font-semibold text-gray-700">{t('treatmentStatus')}
               <select value={l.status} aria-label={`${t('leadStatusFor')} ${l.customer_name || t('continueOnWhatsapp')}`} onChange={(e) => changeStatus(l.id, e.target.value as LeadStatus)} className="mt-1 min-h-11 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-base">
                 {EDITABLE_LEAD_STATUSES.map((s) => <option key={s} value={s}>{statusLabels[s]}</option>)}
               </select>
             </label>
+            {l.status === 'pending_approval' && <div className="mt-2 grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => changeStatus(l.id, 'approved')} className="min-h-11 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white transition hover:bg-emerald-800">{quickStatusLabel('approved')}</button>
+              <button type="button" onClick={() => changeStatus(l.id, 'rejected')} className="min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50">{quickStatusLabel('rejected')}</button>
+            </div>}
             {l.customer_phone && <div className="mt-3 flex flex-wrap gap-2">
               <a dir="ltr" className="inline-flex min-h-10 items-center rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-800" href={`tel:${toLocalPhone(l.customer_phone)}`}>{toLocalPhone(l.customer_phone)}</a>
               <a className="inline-flex min-h-10 items-center rounded-lg bg-green-50 px-3 text-sm font-semibold text-green-800" href={waLink(l.customer_phone)} target="_blank" rel="noopener noreferrer">{t('openWhatsapp')}</a>
@@ -259,11 +277,18 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
                 </td>
                 <td className="px-3 py-2">{l.submission_channel === 'whatsapp' ? t('whatsapp') : t('website')}</td>
                 <td className="px-3 py-2">
-                  <select value={l.status} aria-label={`${t('leadStatusFor')} ${l.customer_name || t('continueOnWhatsapp')}`}
+                  <div className="flex min-w-36 flex-col items-start gap-2">
+                    <span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${statusTone(l.status)}`}>{statusLabels[l.status]}</span>
+                    <select value={l.status} aria-label={`${t('leadStatusFor')} ${l.customer_name || t('continueOnWhatsapp')}`}
                     onChange={(e) => changeStatus(l.id, e.target.value as LeadStatus)}
-                    className="rounded-lg border border-gray-300 bg-white px-2 py-1.5">
+                    className={`rounded-lg border px-2 py-1.5 ${statusTone(l.status)}`}>
                     {EDITABLE_LEAD_STATUSES.map((s) => <option key={s} value={s}>{statusLabels[s]}</option>)}
-                  </select>
+                    </select>
+                    {l.status === 'pending_approval' && <div className="flex gap-1.5">
+                      <button type="button" onClick={() => changeStatus(l.id, 'approved')} className="rounded-md bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white">{quickStatusLabel('approved')}</button>
+                      <button type="button" onClick={() => changeStatus(l.id, 'rejected')} className="rounded-md border border-gray-300 px-2.5 py-1.5 text-xs font-semibold text-gray-700">{quickStatusLabel('rejected')}</button>
+                    </div>}
+                  </div>
                 </td>
                 <td className="px-3 py-2"><button type="button" onClick={() => deleteLead(l.id)} className="rounded-lg border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700">{t('delete')}</button></td>
               </tr>
