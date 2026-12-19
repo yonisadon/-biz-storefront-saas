@@ -389,3 +389,21 @@
   .btime-marketing .bm-features-grid h3 { font-size:15px; }
   .btime-marketing .bm-features-grid p { font-size:12px; }
 }
+
+@media(max-width:760px) {
+  .btime-marketing .bm-header-inner { gap:8px; }
+  .btime-marketing .bm-language-switcher {
+    flex:0 0 auto;
+    min-width:0;
+    max-width:118px;
+    gap:4px;
+    padding-inline:7px;
+    white-space:nowrap;
+    font-size:12px;
+  }
+  .btime-marketing .bm-language-switcher select {
+    min-width:0;
+    max-width:72px;
+    font-size:12px;
+  }
+}
