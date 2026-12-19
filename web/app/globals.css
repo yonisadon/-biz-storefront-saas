@@ -3220,3 +3220,20 @@ html[dir="rtl"] { direction: rtl; }
     touch-action: manipulation;
   }
 }
+
+
+/* Catalog action hierarchy: selection is primary; WhatsApp details remain secondary. */
+.brand-root .storefront-card-action.storefront-card-select-action {
+  border: 1px solid var(--brand-primary) !important;
+  background: var(--brand-primary) !important;
+  color: var(--brand-primary-fg) !important;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--brand-primary) 18%, transparent);
+}
+.brand-root .storefront-card-action.storefront-card-select-action:hover {
+  background: color-mix(in srgb, var(--brand-primary) 88%, #000) !important;
+}
+.brand-root .storefront-card-action.storefront-card-whatsapp-action {
+  border: 1px solid color-mix(in srgb, #168a52 45%, transparent) !important;
+  background: transparent !important;
+  color: #168a52 !important;
+}
