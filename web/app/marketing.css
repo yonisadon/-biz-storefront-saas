@@ -300,3 +300,92 @@
     max-height: none;
   }
 }
+
+
+/* Public marketing page refinements: clear primary action and benefit-led content. */
+.btime-marketing .bm-hero-actions { display:flex; align-items:center; flex-wrap:wrap; gap:14px; }
+.btime-marketing .bm-button {
+  color:#fff;
+  background:#17365d;
+  border-color:#17365d;
+  box-shadow:0 8px 18px rgb(23 54 93 / 18%);
+}
+.btime-marketing .bm-button:hover {
+  color:#fff;
+  background:#102947;
+  border-color:#102947;
+  box-shadow:0 10px 22px rgb(23 54 93 / 22%);
+  transform:translateY(-1px);
+}
+.btime-marketing .bm-demo-hero-link {
+  min-height:44px;
+  display:inline-flex;
+  align-items:center;
+  color:#17365d;
+  font-size:14px;
+  font-weight:700;
+  text-decoration:underline;
+  text-underline-offset:4px;
+}
+.btime-marketing .bm-features {
+  width:min(1180px,calc(100% - 48px));
+  margin:0 auto;
+  padding:64px 0 70px;
+}
+.btime-marketing .bm-features-heading { max-width:650px; margin-bottom:25px; }
+.btime-marketing .bm-features-heading h2 {
+  margin:0;
+  color:#14243a;
+  font-size:clamp(25px,3vw,34px);
+  line-height:1.2;
+  letter-spacing:-.035em;
+}
+.btime-marketing .bm-features-grid {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:14px;
+}
+.btime-marketing .bm-features-grid article {
+  min-width:0;
+  padding:21px 19px;
+  border:1px solid #e5eaf1;
+  border-radius:13px;
+  background:#fff;
+}
+.btime-marketing .bm-feature-number {
+  display:inline-flex;
+  margin-bottom:18px;
+  color:#7890ad;
+  font-size:12px;
+  font-weight:800;
+  font-variant-numeric:tabular-nums;
+}
+.btime-marketing .bm-features-grid h3 {
+  margin:0 0 9px;
+  color:#17365d;
+  font-size:17px;
+  font-weight:800;
+  line-height:1.35;
+}
+.btime-marketing .bm-features-grid p {
+  margin:0;
+  color:#596b82;
+  font-size:13px;
+  line-height:1.75;
+}
+@media(max-width:900px) {
+  .btime-marketing .bm-features-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:760px) {
+  .btime-marketing .bm-hero-actions { gap:11px; }
+  .btime-marketing .bm-hero-actions .bm-button { min-height:48px; }
+  .btime-marketing .bm-features {
+    width:calc(100% - 32px);
+    padding:43px 0 48px;
+  }
+  .btime-marketing .bm-features-grid { gap:10px; }
+  .btime-marketing .bm-features-grid article { padding:16px 14px; border-radius:11px; }
+  .btime-marketing .bm-feature-number { margin-bottom:12px; }
+  .btime-marketing .bm-features-grid h3 { font-size:15px; }
+  .btime-marketing .bm-features-grid p { font-size:12px; }
+}
