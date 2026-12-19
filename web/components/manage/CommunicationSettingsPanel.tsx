@@ -45,9 +45,10 @@ const LABELS = {
     noQuota: 'אין מכסה זמינה לערוץ זה',
     noSubscription: 'הערוץ אינו זמין כרגע במסגרת המנוי',
     usageTitle: 'מכסה ושימוש חודשי',
+    period: 'תקופת דיווח',
     quota: 'מכסה חודשית',
-    accepted: 'הודעות שאושרו על ידי הספק',
-    used: 'יחידות מכסה שנצרכו',
+    accepted: 'הודעות שהתקבלו אצל הספק',
+    used: 'יחידות שנצרכו מהמכסה',
     remaining: 'יתרה זמינה',
     reportNote: 'הנתונים כוללים רק הודעות שאושרו על ידי ספק התקשורת ויחידות מכסה שנצרכו בפועל. הודעות שנחסמו או שפג תוקפן, וניסיונות שלא אושרו, אינן נכללות.',
     noProvider: 'אין כרגע ספק תקשורת מחובר. לכן לא נשלחות הודעות SMS בפועל; ההגדרות נשמרות והבדיקות הפנימיות אינן מגיעות ללקוחות.',
@@ -70,8 +71,9 @@ const LABELS = {
     noQuota: 'No quota is available for this channel',
     noSubscription: 'This channel is not currently available under the subscription',
     usageTitle: 'Monthly quota and usage',
+    period: 'Reporting period',
     quota: 'Monthly quota',
-    accepted: 'Provider-accepted messages',
+    accepted: 'Messages accepted by provider',
     used: 'Quota units consumed',
     remaining: 'Available balance',
     reportNote: 'This report includes only messages accepted by the communications provider and quota units actually consumed. Blocked or expired messages and unaccepted attempts are excluded.',
@@ -95,6 +97,7 @@ const LABELS = {
     noQuota: 'Для этого канала нет доступной квоты',
     noSubscription: 'Канал сейчас недоступен в рамках подписки',
     usageTitle: 'Месячная квота и использование',
+    period: 'Отчётный период',
     quota: 'Месячная квота',
     accepted: 'Сообщения, принятые провайдером',
     used: 'Использовано единиц квоты',
@@ -108,6 +111,14 @@ const LABELS = {
     loading: 'Загрузка настроек…',
   },
 } as const;
+
+function formatReportingDate(value: string, language: string): string {
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+  if (!year || !month || !day) return value.slice(0, 10);
+  const locale = language === 'he' ? 'he-IL' : language === 'ru' ? 'ru-RU' : 'en-GB';
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jerusalem' })
+    .format(new Date(Date.UTC(year, month - 1, day, 12)));
+}
 
 export default function CommunicationSettingsPanel({ token }: { token: string }) {
   const { language } = usePlatformLanguage();
@@ -170,12 +181,12 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
               return (
                 <div key={channel} className="rounded-lg border border-ink/10 bg-white p-3">
                   <p className="text-sm font-bold">{t[channel]}</p>
-                  <p className="mt-1 text-xs text-ink/55">{usage.period_start.slice(0, 10)} – {usage.period_end.slice(0, 10)} (UTC)</p>
-                  <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
-                    <div><span className="block text-xs text-ink/55">{t.quota}</span><strong>{usage.monthly_quota.toLocaleString()}</strong></div>
-                    <div><span className="block text-xs text-ink/55">{t.accepted}</span><strong>{usage.provider_accepted_count.toLocaleString()}</strong></div>
-                    <div><span className="block text-xs text-ink/55">{t.used}</span><strong>{usage.provider_quota_units_used.toLocaleString()}</strong></div>
-                    <div><span className="block text-xs text-ink/55">{t.remaining}</span><strong>{usage.remaining_units.toLocaleString()}</strong></div>
+                  <p className="mt-1 text-xs text-ink/55">{t.period}: {formatReportingDate(usage.period_start, language)} – {formatReportingDate(usage.period_end, language)}</p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                    <div className="rounded-lg border border-ink/10 bg-surface p-3"><span className="block text-xs text-ink/55">{t.quota}</span><strong className="mt-1 block text-lg tabular-nums">{usage.monthly_quota.toLocaleString()}</strong></div>
+                    <div className="rounded-lg border border-primary/25 bg-primary/5 p-3"><span className="block text-xs font-semibold text-primary">{t.remaining}</span><strong className="mt-1 block text-xl tabular-nums text-primary">{usage.remaining_units.toLocaleString()}</strong></div>
+                    <div className="rounded-lg border border-ink/10 bg-surface p-3"><span className="block text-xs text-ink/55">{t.accepted}</span><strong className="mt-1 block text-lg tabular-nums">{usage.provider_accepted_count.toLocaleString()}</strong></div>
+                    <div className="rounded-lg border border-ink/10 bg-surface p-3"><span className="block text-xs text-ink/55">{t.used}</span><strong className="mt-1 block text-lg tabular-nums">{usage.provider_quota_units_used.toLocaleString()}</strong></div>
                   </div>
                 </div>
               );
