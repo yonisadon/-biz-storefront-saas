@@ -100,7 +100,7 @@ export default function PlatformMarketingPage() {
             <p className="bm-eyebrow">{pageContent.heroEyebrow}</p>
             <h1>{pageContent.heroTitle}</h1>
             <p className="bm-hero-lead">{pageContent.heroDescription}</p>
-            <Link href="/register" className="bm-button">{t('openAccount')} <span aria-hidden="true">{language === 'he' ? '←' : '→'}</span></Link>
+            <div className="bm-hero-actions"><Link href="/register" className="bm-button">{t('openAccount')} <span aria-hidden="true">{language === 'he' ? '←' : '→'}</span></Link>{content.demoBusinessEnabled && content.demoBusinessSlug && <Link href={'/biz/' + content.demoBusinessSlug} target="_blank" rel="noreferrer" className="bm-demo-hero-link">{t('viewSite')}</Link>}</div>
             <p className="bm-reassurance">{t('trial')}</p>
           </div>
           <div className="bm-hero-visual">
@@ -113,6 +113,16 @@ export default function PlatformMarketingPage() {
 
       <section className="bm-quick-points" id="quick-points" aria-label={t('benefits')}>
         <span>{t('ownSite')}</span><i /><span>{t('productsServices')}</span><i /><span>{t('inquiriesAppointments')}</span><i /><span>{t('mobileManagement')}</span>
+      </section>
+
+      <section className="bm-features" aria-labelledby="bm-features-title">
+        <div className="bm-features-heading"><p className="bm-eyebrow">{t('benefits')}</p><h2 id="bm-features-title">{t('featuresTitle')}</h2></div>
+        <div className="bm-features-grid">
+          <article><span className="bm-feature-number">01</span><h3>{t('featureAppointmentsTitle')}</h3><p>{t('featureAppointmentsDescription')}</p></article>
+          <article><span className="bm-feature-number">02</span><h3>{t('featureInquiriesTitle')}</h3><p>{t('featureInquiriesDescription')}</p></article>
+          <article><span className="bm-feature-number">03</span><h3>{t('featureCatalogTitle')}</h3><p>{t('featureCatalogDescription')}</p></article>
+          <article><span className="bm-feature-number">04</span><h3>{t('featureMobileTitle')}</h3><p>{t('featureMobileDescription')}</p></article>
+        </div>
       </section>
 
       {content.screenshotUrls.length > 0 && <section className="bm-gallery" id="gallery" aria-label={t('galleryLabel')}>
