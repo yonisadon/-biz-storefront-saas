@@ -17,6 +17,8 @@ export function resolveRequestHost(headers: { get(name: string): string | null }
   const platformValues = [
     process.env.PLATFORM_HOSTS ?? '',
     process.env.VERCEL_URL ?? '',
+    'btime-app.vercel.app',
+    'biz-storefront-saas.vercel.app',
     'localhost',
     '127.0.0.1',
   ];

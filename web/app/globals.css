@@ -105,6 +105,24 @@ html.a11y-reduce-motion *, html.a11y-reduce-motion *::before, html.a11y-reduce-m
 }
 
 
+@media (max-width: 639px) {
+  .seller-dashboard-panel .seller-sticky-save {
+    position: sticky;
+    bottom: 0;
+    z-index: 25;
+    display: flex;
+    width: 100%;
+    min-height: 3.25rem;
+    margin-inline: 0;
+    justify-content: center;
+    border-radius: .75rem;
+    padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom));
+    background: rgb(255 255 255 / 96%);
+    box-shadow: 0 -8px 18px rgb(15 23 42 / 9%);
+    backdrop-filter: blur(10px);
+  }
+}
+
 /* Shared storefront polish and reduced-motion support. */
 .brand-root {
   accent-color: var(--brand-primary);
@@ -3179,4 +3197,61 @@ html[dir="rtl"] { direction: rtl; }
   .brand-root .storefront-universal-content {
     gap: 1.25rem !important;
   }
+}
+
+
+/* Booking conversion and touch targets: primary actions must win over secondary routes. */
+.brand-root .storefront-order-bar > button:last-child {
+  min-height: 2.75rem;
+  background: var(--brand-primary) !important;
+  color: var(--brand-primary-fg) !important;
+  font-weight: 800 !important;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--brand-primary) 22%, transparent);
+}
+.brand-root .customer-order-dialog {
+  overscroll-behavior: contain;
+}
+.brand-root .customer-order-dialog form:has(button[type="submit"]) > div:last-child {
+  position: sticky;
+  bottom: -.75rem;
+  z-index: 2;
+  margin-inline: -.75rem;
+  padding: .75rem;
+  background: color-mix(in srgb, var(--brand-background) 94%, transparent);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--brand-border);
+}
+@media (max-width: 639px) {
+  .brand-root .customer-order-dialog {
+    width: calc(100vw - 1rem) !important;
+    max-width: 30rem !important;
+    max-height: calc(100dvh - .75rem) !important;
+    padding: .75rem !important;
+    border-radius: 1.15rem !important;
+  }
+  .brand-root .customer-order-dialog form:has(button[type="submit"]) > div:last-child {
+    margin-inline: -.75rem;
+    padding: .75rem;
+    padding-bottom: max(.75rem, env(safe-area-inset-bottom));
+  }
+  .brand-root .customer-order-dialog [role="group"] button {
+    touch-action: manipulation;
+  }
+}
+
+
+/* Catalog action hierarchy: selection is primary; WhatsApp details remain secondary. */
+.brand-root .storefront-card-action.storefront-card-select-action {
+  border: 1px solid var(--brand-primary) !important;
+  background: var(--brand-primary) !important;
+  color: var(--brand-primary-fg) !important;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--brand-primary) 18%, transparent);
+}
+.brand-root .storefront-card-action.storefront-card-select-action:hover {
+  background: color-mix(in srgb, var(--brand-primary) 88%, #000) !important;
+}
+.brand-root .storefront-card-action.storefront-card-whatsapp-action {
+  border: 1px solid color-mix(in srgb, #168a52 45%, transparent) !important;
+  background: transparent !important;
+  color: #168a52 !important;
 }

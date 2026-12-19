@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import StorefrontAccessibilityToolbar from '@/components/StorefrontAccessibilityToolbar';
-import StorefrontPwaInstallButton from '@/components/StorefrontPwaInstallButton';
 import StorefrontContactLinks from '@/components/StorefrontContactLinks';
 import StorefrontGallery from '@/components/StorefrontGallery';
 import StorefrontReviews from '@/components/StorefrontReviews';
@@ -97,7 +96,10 @@ export default async function StorefrontPage({ params, searchParams }: Props) {
           <header className="storefront-hero mx-auto mb-0 max-w-4xl px-4 py-4 text-center sm:px-10 sm:py-6">
             <div aria-hidden="true" className="mx-auto mb-3 h-1 w-14 rounded-full" style={{ background: 'var(--brand-accent)' }} />
             <h1 dir="auto" className="business-title text-3xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-6xl">{b?.name}</h1>
+            {oh?.open_now === true && <span className="mt-3 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" /><StorefrontText message="openNow" /></span>}
+            {oh?.open_now === false && <span className="mt-3 inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-slate-400" /><StorefrontText message="closedNow" /></span>}
             {data.about?.trim() && <div dir="auto"><ReadMoreText text={data.about.trim()} moreLabel={<StorefrontText message="readMore" />} lessLabel={<StorefrontText message="readLess" />} className="storefront-description mx-auto mt-3 max-w-2xl text-base font-medium leading-7 text-ink/80 sm:mt-4 sm:text-lg sm:leading-8" /></div>}
+            {!manageToken && data.catalog.services.total > 0 && data.contact_options.services.calendar_enabled && <div className="mt-4"><a href="#services-section" className="inline-flex min-h-12 w-full max-w-xs items-center justify-center rounded-full bg-primary px-6 py-3 text-base font-bold text-primary-fg shadow-sm transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-primary"><StorefrontText message="appointmentBooking" /></a></div>}
             {hasBusinessInfo && <div className="storefront-hero-actions mt-4"><a href="#contact-section" className="storefront-hero-action text-sm font-semibold text-black underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"><StorefrontText message="contact" /></a></div>}
           </header>
     
@@ -159,12 +161,10 @@ export default async function StorefrontPage({ params, searchParams }: Props) {
     <a href="#storefront-main" className="sr-only z-[100] rounded-md bg-white px-4 py-3 font-bold text-black focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:outline-4 focus:outline-offset-2 focus:outline-black"><StorefrontText message="skipToMainContent" /></a>
     <StorefrontLanguageSwitcher />
     <StorefrontAccessibilityToolbar statementHref={ctx.base ? `${ctx.base}/legal#accessibility_statement` : '/biz/_site/legal#accessibility_statement'} />
-    <div className="mx-auto max-w-4xl px-4 pt-1 text-center">
-      <StorefrontPwaInstallButton />
-    </div>
     {announcement?.enabled && announcement.message.trim() && <aside className="storefront-business-announcement" role="status"><p dir="auto">{announcement.message.trim()}</p></aside>}
     <StorefrontPageComposition
-      hasGallery={data.gallery.length > 0}
+      hasGallery={data.gallery.length > 0 && !manageToken}
+      customerManagement={Boolean(manageToken)}
       identity={identitySlot}
       gallery={gallerySlot}
       services={servicesSlot}

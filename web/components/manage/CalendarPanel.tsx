@@ -353,15 +353,30 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   const field = 'min-h-10 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm';
   return <section dir={language === "he" ? "rtl" : "ltr"} aria-label={t("tabCalendar")} className="space-y-4">
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0"><h2 className="text-lg font-bold">{t('calendarTitle')}</h2><p className="mt-1 text-sm text-gray-600">{t('calendarSubtitle')}</p></div>
+      <div className="min-w-0"><h2 className="text-lg font-bold">{t('calendarTitle')}</h2><p className="mt-1 hidden text-sm text-gray-600 sm:block">{t('calendarSubtitle')}</p></div>
       <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:w-auto sm:min-w-[420px]">
-        <div className="flex justify-center rounded-full border bg-gray-50 p-1 sm:justify-start" role="group" aria-label={t("calendarTitle")}>{([['day',t('calendarViewDay')],['week',t('calendarViewWeek')],['month',t('calendarViewMonth')]] as const).map(([mode,label]) => <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)} className={`flex-1 rounded-full px-3 py-2 text-sm sm:flex-none ${viewMode === mode ? 'bg-white font-bold shadow-sm' : 'text-gray-600'}`}>{label}</button>)}</div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-[170px] flex-1 justify-center rounded-full border bg-gray-50 p-1 sm:justify-start" role="group" aria-label={t("calendarTitle")}>{([['day',t('calendarViewDay')],['week',t('calendarViewWeek')],['month',t('calendarViewMonth')]] as const).map(([mode,label]) => <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)} className={`flex-1 rounded-full px-2 py-2 text-xs sm:px-3 sm:text-sm sm:flex-none ${viewMode === mode ? 'bg-white font-bold shadow-sm' : 'text-gray-600'}`}>{label}</button>)}</div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button type="button" onClick={() => {setDate(todayInTimezone(calendarTimezone));setViewMode('day');}} className="min-h-10 rounded-full border border-gray-300 bg-white px-3 py-2 text-xs font-semibold sm:px-4 sm:text-sm">{t('today')}</button>
+            <button type="button" onClick={() => void load()} disabled={busy} aria-label={t('refresh')} title={t('refresh')} className="grid h-10 w-10 place-items-center rounded-full border border-gray-300 bg-white text-sm disabled:opacity-50"><span aria-hidden="true">↻</span></button>
+          </div>
+        </div>
         <div className="grid min-w-0 grid-cols-[40px_minmax(0,1fr)_40px] items-center gap-2">
           <button type="button" onClick={() => moveDate(-1)} aria-label={t('previous')} className="grid h-10 w-10 place-items-center rounded-full border border-gray-300 bg-white">‹</button>
-          <div className="min-w-0 text-center"><p className="truncate text-sm font-semibold">{viewMode === 'month' ? new Intl.DateTimeFormat(locale,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(date.slice(0,7)+'-01T12:00:00Z')) : selectedDateLabel}</p><label className="sr-only" htmlFor="seller-calendar-date">{t('selectDate')}</label><input id="seller-calendar-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={`${field} mt-1 w-full max-w-48`}/></div>
+          <div className="min-w-0 text-center"><p className="truncate text-sm font-semibold">{viewMode === 'month' ? new Intl.DateTimeFormat(locale,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(date.slice(0,7)+'-01T12:00:00Z')) : selectedDateLabel}</p><label className="sr-only" htmlFor="seller-calendar-date">{t('selectDate')}</label><input id="seller-calendar-date" type="date" lang={locale} dir="ltr" value={date} onChange={(e) => setDate(e.target.value)} className={`${field} mt-1 w-full max-w-48`}/></div>
           <button type="button" onClick={() => moveDate(1)} aria-label={t('next')} className="grid h-10 w-10 place-items-center rounded-full border border-gray-300 bg-white">›</button>
         </div>
-        <div className="flex items-center gap-2"><button type="button" onClick={() => {setDate(todayInTimezone(calendarTimezone));setViewMode('day');}} className="min-h-10 flex-1 rounded-full border border-gray-300 bg-white px-4 py-2 text-sm font-semibold">{t('today')}</button><button type="button" onClick={() => void load()} disabled={busy} className="min-h-10 flex-1 rounded-full border border-gray-300 bg-white px-4 py-2 text-sm">{t('refresh')}</button></div>
+      </div>
+    </div>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/15 bg-primary/[0.045] px-3 py-2.5">
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-ink/60">{language === 'he' ? 'סדר היום לתאריך הנבחר' : language === 'ru' ? 'Расписание на выбранную дату' : 'Schedule for selected date'}</p>
+        <p className="mt-0.5 text-sm font-bold text-ink">{selectedDateLabel}</p>
+      </div>
+      <div className="flex items-center gap-2 rounded-lg bg-white px-3 py-2">
+        <span className="text-xl font-extrabold tabular-nums text-primary">{selectedAppointments.filter((item) => item.status === 'reserved').length}</span>
+        <span className="text-xs font-semibold text-ink/65">{language === 'he' ? 'תורים ביומן' : language === 'ru' ? 'записей в календаре' : 'appointments'}</span>
       </div>
     </div>
     {viewMode === 'month' && <div className="rounded-2xl border border-gray-200 bg-white p-3"><div className="mb-2 grid grid-cols-7 gap-1 text-center text-xs font-semibold text-gray-500">{[t('weekdaySun'),t('weekdayMon'),t('weekdayTue'),t('weekdayWed'),t('weekdayThu'),t('weekdayFri'),t('weekdaySat')].map((x) => <span key={x}>{x}</span>)}</div><div className="grid grid-cols-7 gap-1">{visibleDates.map((day) => { const events = (calendar?.appointments ?? []).filter((a) => a.start_at.slice(0,10) === day && a.status === 'reserved'); return <button key={day} type="button" onClick={() => {setDate(day);setViewMode('day');}} aria-pressed={date === day} className={`min-h-16 rounded-xl border p-1 text-center ${date === day ? 'border-gray-900 bg-primary text-primary-fg' : 'border-gray-100 bg-white'}`}><span className="text-sm font-semibold">{Number(day.slice(8,10))}</span><span className={`mt-1 block text-[10px] ${date === day ? 'text-primary-fg/75' : 'text-gray-500'}`}>{events.length ? `${events.length} ${t('appointmentsCount')}` : '—'}</span>{events.slice(0,2).map((event) => <span key={event.id} className={`mt-1 block truncate rounded px-1 text-[9px] ${date === day ? 'bg-white/15' : 'bg-blue-50 text-blue-800'}`}>{localLabel(event.start_at)} {event.service_name}</span>)}</button>;})}</div></div>}
@@ -414,7 +429,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         <h3 className="font-bold">{t('timeBlock')}</h3><p className="mt-1 text-xs text-gray-500">{t('timeBlockHint')}</p>
         <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={allDayBlock} onChange={(e) => setAllDayBlock(e.target.checked)}/> {t('fullDayBlock')}</label>
         <div className="mt-3 grid grid-cols-2 gap-3">
-          <label className="text-sm">{t('fromTime')}<input type="time" disabled={allDayBlock} className={`${field} mt-1 w-full disabled:opacity-50`} value={blockStart} onChange={(e) => setBlockStart(e.target.value)}/></label>
+          <label className="text-sm">{t('fromTime')}<input type="time" lang={locale} dir="ltr" disabled={allDayBlock} className={`${field} mt-1 w-full disabled:opacity-50`} value={blockStart} onChange={(e) => setBlockStart(e.target.value)}/></label>
           <label className="text-sm">{t('untilTime')}<input type="time" disabled={allDayBlock} className={`${field} mt-1 w-full disabled:opacity-50`} value={blockEnd} onChange={(e) => setBlockEnd(e.target.value)}/></label>
         </div>
         <label className="mt-3 block text-sm">{t('reasonOptional')}<input className={`${field} mt-1 w-full`} value={blockReason} onChange={(e) => setBlockReason(e.target.value)} maxLength={300} placeholder={t('reasonExample')}/></label>

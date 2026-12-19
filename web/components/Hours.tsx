@@ -40,7 +40,7 @@ export default function Hours({
                 <div key={key} className="contents">
                   <dt className="font-medium">{multilingual ? <StorefrontDayName day={key} /> : label}</dt>
                   <dd>
-                    {!d || d === 'closed'
+                    {!d || d === 'closed' || (Array.isArray(d) && d.length === 0)
                       ? (multilingual ? <StorefrontText message="closed" /> : 'סגור')
                       : d.map((r, i) => (
                           <span key={i} dir="ltr" className="me-3 inline-block whitespace-nowrap">

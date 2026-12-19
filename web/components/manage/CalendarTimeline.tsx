@@ -96,7 +96,7 @@ export default function CalendarTimeline({
     <section className="rounded-2xl border border-gray-200 bg-white p-3" aria-label={mode === 'day' ? t('calendarDayBoard') : t('calendarWeekBoard')}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-bold">{mode === 'day' ? t('calendarDayBoard') : t('calendarWeekBoard')}</h3>
-        {mode === 'week' && <p className="text-xs text-gray-500 sm:hidden">{t('scrollHorizontally')}</p>}
+        {mode === 'week' && <p className="text-xs text-gray-500">{t('scrollHorizontally')}</p>}
         <div className="flex flex-wrap gap-3 text-xs text-gray-600">
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-blue-200"/> {t('fromWebsite')}</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-violet-200"/> {t('manualAppointmentTag')}</span>

@@ -17,7 +17,7 @@ const DEFAULT: Record<string, Day> = {
 export default function HoursPanel({ token, biz, onSaved }: {
   token: string; biz: ManageBusiness; onSaved: (b: ManageBusiness) => void;
 }) {
-  const { t } = usePlatformLanguage();
+  const { t, language } = usePlatformLanguage();
   const dayLabels: Record<string, string> = { sun: t('daySun'), mon: t('dayMon'), tue: t('dayTue'), wed: t('dayWed'), thu: t('dayThu'), fri: t('dayFri'), sat: t('daySat') };
   const oh = biz.config.opening_hours ?? {};
   const [days, setDays] = useState<Record<string, Day>>(oh.days ?? DEFAULT);
@@ -95,10 +95,10 @@ export default function HoursPanel({ token, biz, onSaved }: {
                 <div className="min-w-0 flex-1 space-y-1.5">
                   {d.map((r, i) => (
                     <div key={i} className="flex items-center gap-2" dir="ltr">
-                      <input type="time" className={time} value={r.open} aria-label={`${label}: ${t("openingTime")}`}
+                      <input type="time" lang={language === 'he' ? 'he-IL' : language === 'ru' ? 'ru-RU' : 'en-GB'} dir="ltr" className={time} value={r.open} aria-label={`${label}: ${t("openingTime")}`}
                         onChange={(e) => setRange(k, i, { open: e.target.value })} />
                       <span>–</span>
-                      <input type="time" className={time} value={r.close} aria-label={`${label}: ${t("closingTime")}`}
+                      <input type="time" lang={language === 'he' ? 'he-IL' : language === 'ru' ? 'ru-RU' : 'en-GB'} dir="ltr" className={time} value={r.close} aria-label={`${label}: ${t("closingTime")}`}
                         onChange={(e) => setRange(k, i, { close: e.target.value })} />
                       {d.length > 1 && (
                         <button type="button" aria-label={t("removeRange")} className="px-2 text-lg text-red-700"
@@ -134,7 +134,7 @@ export default function HoursPanel({ token, biz, onSaved }: {
           className={`mt-3 rounded-lg p-2 text-sm ${msg.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>{msg.text}</p>
       )}
       <button type="button" onClick={save} disabled={busy}
-        className="mt-3 rounded-full bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
+        className="seller-sticky-save mt-3 rounded-full bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
         {busy ? t('saving') : t('save')}
       </button>
     </section>

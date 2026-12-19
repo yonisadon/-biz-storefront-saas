@@ -128,11 +128,48 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
     }
   }
 
+  const statusTone = (status: LeadStatus) => status === 'pending_approval'
+    ? 'border-amber-300 bg-amber-50 text-amber-900'
+    : status === 'approved' || status === 'completed'
+      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+      : status === 'rejected' || status === 'cancelled' || status === 'customer_cancelled'
+        ? 'border-gray-300 bg-gray-100 text-gray-700'
+        : 'border-blue-200 bg-blue-50 text-blue-900';
+  const quickStatusLabel = (status: 'approved' | 'rejected') => status === 'approved'
+    ? (language === 'he' ? 'אישור' : language === 'ru' ? 'Одобрить' : 'Approve')
+    : (language === 'he' ? 'דחייה' : language === 'ru' ? 'Отклонить' : 'Reject');
+
   const th = 'px-3 py-2 text-start font-medium';
 
   return (
     <section aria-label={t('tabLeads')}>
-      <div className="flex flex-wrap items-end gap-3">
+      <details className="mb-3 rounded-xl border border-gray-200 bg-white md:hidden">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-3 text-sm font-semibold text-gray-800">
+          <span>{t('searchNamePhone')} · {data.total} {t('inquiriesCount')}</span>
+          <span className="text-primary">⌄</span>
+        </summary>
+        <div className="grid gap-3 border-t border-gray-100 p-3">
+          <label className="block text-sm">{t('searchNamePhone')}
+            <input value={searchInput} maxLength={100} onChange={(e) => setSearchInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const next = searchInput.trim(); setSearch(next); setSelectedIds(new Set()); load(filter, 0, next); } }} placeholder={t('customerOrPhone')} className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 py-2" />
+          </label>
+          <div className="flex gap-2">
+            <button type="button" disabled={loading} onClick={() => { const next = searchInput.trim(); setSearch(next); setSelectedIds(new Set()); load(filter, 0, next); }} className="min-h-11 flex-1 rounded-full bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{t('search')}</button>
+            {(search || searchInput) && <button type="button" disabled={loading} onClick={() => { setSearchInput(''); setSearch(''); setSelectedIds(new Set()); load(filter, 0, ''); }} className="min-h-11 rounded-full border border-gray-300 px-3 py-2 text-sm">{t('clear')}</button>}
+          </div>
+          <label className="block text-sm">{t('filterByStatus')}
+            <select value={filter} disabled={loading} onChange={(e) => { const v = e.target.value as LeadStatus | ''; setFilter(v); setSelectedIds(new Set()); load(v, 0, search); }} className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 py-2">
+              <option value="">{t('all')}</option>
+              {LEAD_STATUSES.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
+            </select>
+          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" onClick={exportExcel} disabled={exporting || loading} className="min-h-11 flex-1 rounded-full border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-800 disabled:opacity-50">{exporting ? t('exporting') : selectedIds.size ? `${t('exportSelected')} (${selectedIds.size})` : t('exportFiltered')}</button>
+            {data.leads.length > 0 && <label className="inline-flex min-h-11 items-center gap-2 text-sm text-gray-600"><input type="checkbox" checked={data.leads.every((lead) => selectedIds.has(lead.id))} onChange={(e) => setSelectedIds((prev) => { const next = new Set(prev); data.leads.forEach((lead) => { if (e.target.checked) next.add(lead.id); else next.delete(lead.id); }); return next; })} />{t('selectAllOnPage')}</label>}
+          </div>
+          {loading && <span role="status" className="text-sm text-gray-500">{t('loading')}</span>}
+        </div>
+      </details>
+      <div className="hidden flex-wrap items-end gap-3 md:flex">
         <label className="min-w-[220px] flex-1 text-sm">{t('searchNamePhone')}
           <input value={searchInput} maxLength={100} onChange={(e) => setSearchInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const next = searchInput.trim(); setSearch(next); setSelectedIds(new Set()); load(filter, 0, next); } }} placeholder={t('customerOrPhone')} className="mt-1 min-h-10 w-full rounded-lg border border-gray-300 bg-white px-3 py-2" />
         </label>
@@ -164,8 +201,20 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
                 <p className="break-words font-bold text-gray-900">{l.customer_name || (l.submission_channel === 'whatsapp' ? t('continueOnWhatsapp') : t('newInquiry'))}</p>
                 <p className="mt-1 text-xs text-gray-500" suppressHydrationWarning>{fmtDate(l.created_at)}</p>
               </div>
-              <span className="shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700">{l.submission_channel === 'whatsapp' ? 'WhatsApp' : t('viaWebsite')}</span>
+              <div className="flex shrink-0 flex-col items-end gap-1.5">
+                <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700">{l.submission_channel === 'whatsapp' ? 'WhatsApp' : t('viaWebsite')}</span>
+                <span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${statusTone(l.status)}`}>{statusLabels[l.status]}</span>
+              </div>
             </div>
+            <label className="mt-3 block text-sm font-semibold text-gray-700">{t('treatmentStatus')}
+              <select value={l.status} aria-label={`${t('leadStatusFor')} ${l.customer_name || t('continueOnWhatsapp')}`} onChange={(e) => changeStatus(l.id, e.target.value as LeadStatus)} className="mt-1 min-h-11 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-base">
+                {EDITABLE_LEAD_STATUSES.map((s) => <option key={s} value={s}>{statusLabels[s]}</option>)}
+              </select>
+            </label>
+            {l.status === 'pending_approval' && <div className="mt-2 grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => changeStatus(l.id, 'approved')} className="min-h-11 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white transition hover:bg-emerald-800">{quickStatusLabel('approved')}</button>
+              <button type="button" onClick={() => changeStatus(l.id, 'rejected')} className="min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50">{quickStatusLabel('rejected')}</button>
+            </div>}
             {l.customer_phone && <div className="mt-3 flex flex-wrap gap-2">
               <a dir="ltr" className="inline-flex min-h-10 items-center rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-800" href={`tel:${toLocalPhone(l.customer_phone)}`}>{toLocalPhone(l.customer_phone)}</a>
               <a className="inline-flex min-h-10 items-center rounded-lg bg-green-50 px-3 text-sm font-semibold text-green-800" href={waLink(l.customer_phone)} target="_blank" rel="noopener noreferrer">{t('openWhatsapp')}</a>
@@ -185,11 +234,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
             </div>
             <LeadNotes token={token} leadId={l.id} />
             <button type="button" onClick={() => deleteLead(l.id)} className="mt-3 min-h-10 rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-700">{t('deleteLead')}</button>
-            <label className="mt-4 block text-sm font-semibold text-gray-700">{t('treatmentStatus')}
-              <select value={l.status} aria-label={`${t('leadStatusFor')} ${l.customer_name || t('continueOnWhatsapp')}`} onChange={(e) => changeStatus(l.id, e.target.value as LeadStatus)} className="mt-1 min-h-11 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-base">
-                {EDITABLE_LEAD_STATUSES.map((s) => <option key={s} value={s}>{statusLabels[s]}</option>)}
-              </select>
-            </label>
+
           </li>
         ))}
       </ul>
@@ -232,11 +277,18 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
                 </td>
                 <td className="px-3 py-2">{l.submission_channel === 'whatsapp' ? t('whatsapp') : t('website')}</td>
                 <td className="px-3 py-2">
-                  <select value={l.status} aria-label={`${t('leadStatusFor')} ${l.customer_name || t('continueOnWhatsapp')}`}
+                  <div className="flex min-w-36 flex-col items-start gap-2">
+                    <span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${statusTone(l.status)}`}>{statusLabels[l.status]}</span>
+                    <select value={l.status} aria-label={`${t('leadStatusFor')} ${l.customer_name || t('continueOnWhatsapp')}`}
                     onChange={(e) => changeStatus(l.id, e.target.value as LeadStatus)}
-                    className="rounded-lg border border-gray-300 bg-white px-2 py-1.5">
+                    className={`rounded-lg border px-2 py-1.5 ${statusTone(l.status)}`}>
                     {EDITABLE_LEAD_STATUSES.map((s) => <option key={s} value={s}>{statusLabels[s]}</option>)}
-                  </select>
+                    </select>
+                    {l.status === 'pending_approval' && <div className="flex gap-1.5">
+                      <button type="button" onClick={() => changeStatus(l.id, 'approved')} className="rounded-md bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white">{quickStatusLabel('approved')}</button>
+                      <button type="button" onClick={() => changeStatus(l.id, 'rejected')} className="rounded-md border border-gray-300 px-2.5 py-1.5 text-xs font-semibold text-gray-700">{quickStatusLabel('rejected')}</button>
+                    </div>}
+                  </div>
                 </td>
                 <td className="px-3 py-2"><button type="button" onClick={() => deleteLead(l.id)} className="rounded-lg border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700">{t('delete')}</button></td>
               </tr>

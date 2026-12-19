@@ -123,7 +123,7 @@ export default function LegalPanel({ token, biz, onSaved }: {
       })}
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={save} disabled={saving}
-          className="min-h-11 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-primary-fg disabled:opacity-50">
+          className="seller-sticky-save min-h-11 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-primary-fg disabled:opacity-50">
           {saving ? t('saving') : t('save')}
         </button>
         {message && <p role="status" className="text-sm text-ink/75">{message}</p>}
