@@ -27,6 +27,7 @@ export default function PlatformMarketingPage() {
   const [contact, setContact] = useState<ContactDetails>({ email: null, phone: null });
   const [activeAnnouncementIndex, setActiveAnnouncementIndex] = useState(0);
   const [announcementPaused, setAnnouncementPaused] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const { announcements, localizedContent } = resolvePlatformMarketingContent(content, language);
   // If the public content API is unavailable, use the localized built-in copy
   // instead of leaking the Hebrew source text into an English/Russian page.
@@ -104,7 +105,9 @@ export default function PlatformMarketingPage() {
           </div>
           <div className="bm-hero-visual">
             {content.heroImageUrl
-              ? <Image src={content.heroImageUrl} alt={t('heroAlt')} width={900} height={650} priority sizes="(max-width: 700px) 100vw, 48vw" unoptimized />
+              ? <button type="button" className="block w-full cursor-zoom-in" onClick={() => setLightboxImage(content.heroImageUrl)} aria-label={t('heroAlt')}>
+                  <Image src={content.heroImageUrl} alt={t('heroAlt')} width={900} height={650} priority sizes="(max-width: 700px) 100vw, 48vw" unoptimized />
+                </button>
               : <div className="bm-hero-placeholder" aria-hidden="true"><span>BTime</span><b>{t('demoSite')}</b><i /><i /><i /></div>}
           </div>
         </div>
@@ -126,9 +129,11 @@ export default function PlatformMarketingPage() {
 
       {content.screenshotUrls.length > 0 && <section className="bm-gallery" id="gallery" aria-label={t('galleryLabel')}>
         <div className="bm-gallery-heading"><p className="bm-eyebrow">{t('galleryEyebrow')}</p><h2>{t('galleryTitle')}</h2></div>
-        <div className="bm-gallery-grid" role="list" aria-label={t('galleryLabel')}>
-          {content.screenshotUrls.map((url, index) => <figure key={url} role="listitem">
-            <Image src={url} alt={t('screenshotAlt').replace('{index}', String(index + 1))} width={1200} height={850} sizes="(max-width: 700px) 92vw, 45vw" unoptimized />
+        <div className="bm-gallery-grid flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-4" role="list" aria-label={t('galleryLabel')} style={{ scrollPaddingInline: '1rem' }}>
+          {content.screenshotUrls.map((url, index) => <figure key={url} role="listitem" className="w-[85%] shrink-0 snap-center sm:w-[70%] lg:w-[48%]">
+            <button type="button" className="block w-full cursor-zoom-in" onClick={() => setLightboxImage(url)} aria-label={t('screenshotAlt').replace('{index}', String(index + 1))}>
+              <Image src={url} alt={t('screenshotAlt').replace('{index}', String(index + 1))} width={1200} height={850} sizes="(max-width: 700px) 85vw, 48vw" unoptimized />
+            </button>
           </figure>)}
         </div>
       </section>}
@@ -138,6 +143,13 @@ export default function PlatformMarketingPage() {
           {pageContent.demoBusinessDescription && <p>{pageContent.demoBusinessDescription}</p>}</div>
         <Link href={'/biz/' + content.demoBusinessSlug} target="_blank" rel="noreferrer" className="bm-text-link">{t('viewSite')} <span aria-hidden="true">↗</span></Link>
       </section>}
+
+      {lightboxImage && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4" role="dialog" aria-modal="true" aria-label={t('galleryLabel')} onClick={() => setLightboxImage(null)}>
+        <button type="button" className="absolute end-4 top-4 z-10 rounded-full bg-white px-4 py-2 text-lg font-bold text-black shadow" onClick={() => setLightboxImage(null)} aria-label="Close">×</button>
+        <div className="flex max-h-[90vh] max-w-[95vw] items-center justify-center" onClick={event => event.stopPropagation()}>
+          <Image src={lightboxImage} alt={t('galleryLabel')} width={1800} height={1400} className="max-h-[88vh] w-auto max-w-[95vw] object-contain" unoptimized />
+        </div>
+      </div>}
 
       <footer className="bm-footer" id="contact">
         <div className="bm-footer-brand"><Link href="/" className="bm-brand"><span className="bm-brand-mark" aria-hidden="true">B</span><span>BTime</span></Link>
