@@ -17,7 +17,7 @@ const DEFAULT: Record<string, Day> = {
 export default function HoursPanel({ token, biz, onSaved }: {
   token: string; biz: ManageBusiness; onSaved: (b: ManageBusiness) => void;
 }) {
-  const { t } = usePlatformLanguage();
+  const { t, language } = usePlatformLanguage();
   const dayLabels: Record<string, string> = { sun: t('daySun'), mon: t('dayMon'), tue: t('dayTue'), wed: t('dayWed'), thu: t('dayThu'), fri: t('dayFri'), sat: t('daySat') };
   const oh = biz.config.opening_hours ?? {};
   const [days, setDays] = useState<Record<string, Day>>(oh.days ?? DEFAULT);
