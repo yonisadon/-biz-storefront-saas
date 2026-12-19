@@ -95,10 +95,10 @@ export default function HoursPanel({ token, biz, onSaved }: {
                 <div className="min-w-0 flex-1 space-y-1.5">
                   {d.map((r, i) => (
                     <div key={i} className="flex items-center gap-2" dir="ltr">
-                      <input type="time" className={time} value={r.open} aria-label={`${label}: ${t("openingTime")}`}
+                      <input type="time" lang={language === 'he' ? 'he-IL' : language === 'ru' ? 'ru-RU' : 'en-GB'} dir="ltr" className={time} value={r.open} aria-label={`${label}: ${t("openingTime")}`}
                         onChange={(e) => setRange(k, i, { open: e.target.value })} />
                       <span>–</span>
-                      <input type="time" className={time} value={r.close} aria-label={`${label}: ${t("closingTime")}`}
+                      <input type="time" lang={language === 'he' ? 'he-IL' : language === 'ru' ? 'ru-RU' : 'en-GB'} dir="ltr" className={time} value={r.close} aria-label={`${label}: ${t("closingTime")}`}
                         onChange={(e) => setRange(k, i, { close: e.target.value })} />
                       {d.length > 1 && (
                         <button type="button" aria-label={t("removeRange")} className="px-2 text-lg text-red-700"
