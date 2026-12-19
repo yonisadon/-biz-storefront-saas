@@ -59,7 +59,7 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
       <QuantityStepper quantity={catalogAction.quantity} label={`${t('itemQuantity')}: ${product.name}`} canRemove={catalogAction.canRemove} onChange={catalogAction.onQuantityChange} t={t} />
     ) : (
       <button type="button" onClick={() => catalogAction.onQuantityChange(1)}
-        className="storefront-card-action inline-flex h-11 min-h-11 shrink-0 items-center gap-1.5 rounded-full border-0 bg-transparent px-2.5 text-sm font-semibold text-ink/85 transition hover:bg-primary/5">
+        className="storefront-card-action storefront-card-select-action inline-flex h-11 min-h-11 shrink-0 items-center gap-1.5 rounded-full border-0 px-3 text-sm font-bold transition">
         <span>{product.kind === 'service' ? t('selectService') : t('selectProduct')}</span>
         <span aria-hidden="true" className="text-base leading-none">{direction === 'rtl' ? '←' : '→'}</span>
       </button>
@@ -67,7 +67,7 @@ export default function StorefrontCatalogItem({ product, quoteLabel, action, ite
   ) : null;
 
   const whatsappControl = action.type === 'whatsapp' && action.href ? (
-    <a href={action.href} target="_blank" rel="noopener noreferrer" className="storefront-card-action inline-flex h-11 min-h-11 shrink-0 items-center gap-1.5 rounded-full border-0 bg-transparent px-2.5 text-sm font-semibold text-ink/85 transition hover:bg-primary/5">
+    <a href={action.href} target="_blank" rel="noopener noreferrer" className="storefront-card-action storefront-card-whatsapp-action inline-flex h-11 min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold transition">
       <span>{t('itemWhatsAppDetails')}</span><span aria-hidden="true" className="text-base leading-none">{direction === 'rtl' ? '←' : '→'}</span>
     </a>
   ) : null;
