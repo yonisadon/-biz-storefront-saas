@@ -9,21 +9,21 @@ type ReviewSummary = { count: number; average_rating: number; items: Review[] };
 export default function StorefrontReviews({ apiBase, initial }: { apiBase: string; initial: ReviewSummary }) {
   const { language } = useStorefrontLanguage();
   const copy = language === 'he' ? {
-    title: 'חוות דעת של לקוחות', add: 'כתיבת חוות דעת', first: 'כתיבת חוות הדעת הראשונה',
+    title: 'חוות דעת של לקוחות', add: 'הוספת חוות דעת',
     rating: 'דירוג', name: 'שם לתצוגה (לא חובה)', body: 'מה תרצו לשתף? (עד 500 תווים)',
     submit: 'שליחת חוות דעת', cancel: 'ביטול', sending: 'שולחים…', anonymous: 'לקוח/ה',
     report: 'דיווח', reported: 'הדיווח התקבל', reportFailed: 'לא ניתן לשלוח דיווח כרגע.',
     sent: 'תודה! חוות הדעת נשלחה ומופיעה בעמוד.', failed: 'לא הצלחנו לשלוח. נסו שוב.',
     count: 'חוות דעת', stars: 'כוכבים', reportConfirm: 'לדווח על חוות הדעת הזו?',
   } : language === 'ru' ? {
-    title: 'Отзывы клиентов', add: 'Оставить отзыв', first: 'Оставить первый отзыв',
+    title: 'Отзывы клиентов', add: 'Оставить отзыв',
     rating: 'Оценка', name: 'Имя для отображения (необязательно)', body: 'Ваш отзыв (до 500 символов)',
     submit: 'Отправить отзыв', cancel: 'Отмена', sending: 'Отправка…', anonymous: 'Клиент',
     report: 'Пожаловаться', reported: 'Жалоба отправлена', reportFailed: 'Не удалось отправить жалобу.',
     sent: 'Спасибо! Отзыв отправлен и опубликован.', failed: 'Не удалось отправить отзыв. Попробуйте снова.',
     count: 'отзывов', stars: 'звёзд', reportConfirm: 'Пожаловаться на этот отзыв?',
   } : {
-    title: 'Customer reviews', add: 'Write a review', first: 'Write the first review',
+    title: 'Customer reviews', add: 'Add a review',
     rating: 'Rating', name: 'Display name (optional)', body: 'Your review (up to 500 characters)',
     submit: 'Submit review', cancel: 'Cancel', sending: 'Submitting…', anonymous: 'Customer',
     report: 'Report', reported: 'Report received', reportFailed: 'Could not submit the report.',
@@ -79,18 +79,17 @@ export default function StorefrontReviews({ apiBase, initial }: { apiBase: strin
 
   return (
     <section className="mt-5 rounded-[1.5rem] border border-ink/10 bg-white p-4 sm:p-6" aria-labelledby="customer-reviews-title">
-      {count > 0 ? <>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 id="customer-reviews-title" className="text-xl font-bold">{copy.title}</h2>
-            <p className="mt-1 text-sm text-ink/65" aria-label={average.toFixed(1) + ' ' + copy.stars}>
-              <span className="text-amber-500" aria-hidden="true">{'★'.repeat(Math.round(average))}{'☆'.repeat(5 - Math.round(average))}</span>
-              {' '}{average.toFixed(1)} · {count} {copy.count}
-            </p>
-          </div>
-          <button type="button" onClick={() => setFormOpen(value => !value)} className="min-h-10 rounded-full border border-primary/30 px-4 py-2 text-sm font-semibold text-primary">{copy.add}</button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 id="customer-reviews-title" className="text-xl font-bold">{copy.title}</h2>
+          {count > 0 && <p className="mt-1 text-sm text-ink/65" aria-label={average.toFixed(1) + ' ' + copy.stars}>
+            <span className="text-amber-500" aria-hidden="true">{'★'.repeat(Math.round(average))}{'☆'.repeat(5 - Math.round(average))}</span>
+            {' '}{average.toFixed(1)} · {count} {copy.count}
+          </p>}
         </div>
-        <div className="mt-4 divide-y divide-ink/10">
+        <button type="button" onClick={() => setFormOpen(value => !value)} className="min-h-10 rounded-full border border-primary/30 px-4 py-2 text-sm font-semibold text-primary">{copy.add}</button>
+      </div>
+      {count > 0 && <div className="mt-4 divide-y divide-ink/10">
           {items.map(review => <article key={review.id} className="py-4 first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-semibold">{review.display_name?.trim() || copy.anonymous}</p>
@@ -100,11 +99,7 @@ export default function StorefrontReviews({ apiBase, initial }: { apiBase: strin
             {review.body && <p dir="auto" className="mt-2 whitespace-pre-wrap text-sm leading-6 text-ink/80">{review.body}</p>}
             <div className="mt-2 text-end"><button type="button" disabled={reported.includes(review.id)} onClick={() => void report(review.id)} className="text-xs text-ink/50 underline underline-offset-2 disabled:no-underline">{reported.includes(review.id) ? copy.reported : copy.report}</button></div>
           </article>)}
-        </div>
-      </> : <div className="flex items-center justify-between gap-3">
-        <span className="text-sm text-ink/70">{copy.title}</span>
-        <button type="button" onClick={() => setFormOpen(value => !value)} className="min-h-10 rounded-full border border-primary/30 px-4 py-2 text-sm font-semibold text-primary">{copy.first}</button>
-      </div>}
+        </div>}
       {formOpen && <form onSubmit={submit} className="mt-4 grid gap-3 rounded-xl bg-surface p-4">
         <fieldset>
           <legend className="mb-2 text-sm font-semibold">{copy.rating}</legend>
