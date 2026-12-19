@@ -13,21 +13,26 @@ type Props = {
   contact: ReactNode;
   reviews: ReactNode;
   footer: ReactNode;
+  customerManagement?: boolean;
 };
 
 /** One shared storefront composition for every business category. */
-export default function StorefrontPageComposition({ hasGallery, identity, gallery, services, catalog, contact, reviews, footer }: Props) {
+export default function StorefrontPageComposition({ hasGallery, identity, gallery, services, catalog, contact, reviews, footer, customerManagement = false }: Props) {
   const t = useStorefrontTranslation();
   return (
     <StorefrontPushManagementProvider>
     <main id="storefront-main" tabIndex={-1} className="mx-auto max-w-6xl px-3 pb-28 pt-2 sm:px-6 sm:pb-10 sm:pt-4">
-      <section className="storefront-universal-hero" data-has-gallery={hasGallery ? "true" : "false"} aria-label={t('pushFooterAria')}>
-        <div className="storefront-universal-hero-copy">{identity}</div>
-      </section>
-      <div className="storefront-universal-content">
-        {services}
-      </div>
-      {hasGallery && <div className="storefront-universal-hero-media storefront-gallery-after-services">{gallery}</div>}
+      {customerManagement ? (
+        <div className="storefront-universal-content">{services}</div>
+      ) : (
+        <>
+          <section className="storefront-universal-hero" data-has-gallery={hasGallery ? "true" : "false"} aria-label={t('pushFooterAria')}>
+            <div className="storefront-universal-hero-copy">{identity}</div>
+          </section>
+          <div className="storefront-universal-content">{services}</div>
+          {hasGallery && <div className="storefront-universal-hero-media storefront-gallery-after-services">{gallery}</div>}
+        </>
+      )}
       <div className="storefront-universal-content">
         {catalog}
       </div>
