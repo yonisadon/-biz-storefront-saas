@@ -28,6 +28,15 @@ export default function PlatformMarketingPage() {
   const [activeAnnouncementIndex, setActiveAnnouncementIndex] = useState(0);
   const [announcementPaused, setAnnouncementPaused] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!lightboxImage) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setLightboxImage(null);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [lightboxImage]);
   const { announcements, localizedContent } = resolvePlatformMarketingContent(content, language);
   // If the public content API is unavailable, use the localized built-in copy
   // instead of leaking the Hebrew source text into an English/Russian page.
