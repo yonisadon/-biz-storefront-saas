@@ -291,6 +291,10 @@ export default function PlatformAdminContent() {
       if (key === 'announcements') he.announcements = value as Array<{ title: string; body: string }>;
       if (key === 'demoBusinessTitle') he.demoBusinessTitle = value as string;
       if (key === 'demoBusinessDescription') he.demoBusinessDescription = value as string;
+      if (key === 'heroImageUrls') {
+        const urls = value as string[];
+        return { ...current, heroImageUrls: urls, heroImageUrl: urls[0] ?? null, translations: { ...current.translations, he } };
+      }
       return { ...current, [key]: value, translations: { ...current.translations, he } };
     });
   }
