@@ -407,3 +407,16 @@
     font-size:12px;
   }
 }
+
+
+/* Confirmed launch price is visible beside the primary signup action. */
+.btime-marketing .bm-reassurance {
+  margin-top: 13px;
+  color: #17365d;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.6;
+}
+@media (max-width: 760px) {
+  .btime-marketing .bm-reassurance { font-size: 13px; }
+}
