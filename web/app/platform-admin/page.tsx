@@ -436,7 +436,7 @@ export default function PlatformAdminPage() {
           <h2 className="text-lg font-bold">שיתוף הדף הראשי של BTime</h2>
           <p className="mt-1 text-sm leading-6 text-slate-600">זהו הקישור הציבורי הראשי של BTime לשיתוף עם בעלי עסקים ולקוחות — לא קישור הניהול של החשבון שלך ולא אתר של עסק מסוים.</p>
           <label htmlFor="platform-homepage-url" className="mb-1 mt-3 block text-xs font-semibold text-slate-600">קישור לדף הראשי</label>
-          <input id="platform-homepage-url" readOnly value="https://biz-storefront-saas.vercel.app" dir="ltr" onFocus={(event) => event.currentTarget.select()} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-3 text-left text-sm font-semibold" />
+          <input id="platform-homepage-url" readOnly value="https://btime-app.vercel.app" dir="ltr" onFocus={(event) => event.currentTarget.select()} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-3 text-left text-sm font-semibold" />
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button type="button" onClick={async () => {
               const url = 'https://biz-storefront-saas.vercel.app';
