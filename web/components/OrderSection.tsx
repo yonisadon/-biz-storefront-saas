@@ -1,6 +1,7 @@
 'use client';
 
 import StorefrontCatalogItem from '@/components/StorefrontCatalogItem';
+import StorefrontPwaInstallButton from '@/components/StorefrontPwaInstallButton';
 import { useStorefrontTranslation, useStorefrontLocale, useStorefrontDirection, useStorefrontLanguage } from '@/components/StorefrontLanguageProvider';
 import type { StorefrontMessageKey } from '@/lib/storefrontI18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -757,11 +758,12 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             <div className="min-w-0">
               <div className="text-xs text-ink/70">{count} {kind === 'product' ? t('selectedProducts') : t('selectedServices')}</div>
               <div className="font-bold text-lg">{totalText}</div>
+              {kind === 'service' && <div className="text-xs text-ink/65">{t('appointmentDuration')}: {reservedAppointmentDurationMinutes} {t('minutes')}</div>}
             </div>
           </div>
           <button ref={openerRef} type="button" onClick={openContinuation}
             className="min-h-11 shrink-0 rounded-full border-0 bg-primary/10 px-4 py-2.5 text-sm font-medium text-primary transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:px-6">
-            {kind === 'product' ? t('continueToInquiry') : t('chooseCoordinationMethod')}
+            {kind === 'product' ? t('continueToInquiry') : t('appointmentBooking')}
           </button>
         </div>
       )}
@@ -769,7 +771,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       {/* Order Modal */}
       <dialog ref={dlg} aria-labelledby={`order-dialog-title-${kind}`} onClose={() => (openerRef.current ?? sectionHeadingRef.current)?.focus()} className="customer-order-dialog m-auto box-border max-h-[calc(100dvh-1rem)] w-[calc(100%-1.5rem)] max-w-[30rem] min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-surface p-3 text-start shadow-xl backdrop:bg-black/50 sm:max-h-[calc(100dvh-2rem)] sm:p-6">
         <div className="mb-4 flex min-w-0 items-center justify-between gap-2">
-          <h3 id={`order-dialog-title-${kind}`} className="min-w-0 text-xl font-bold">{kind === 'product' ? t('contactAboutProducts') : t('chooseCoordinationMethod')}</h3>
+          <h3 id={`order-dialog-title-${kind}`} className="min-w-0 text-xl font-bold">{kind === 'product' ? t('contactAboutProducts') : step === 'reserve' ? t('bookingStepDetails') : t('appointmentBooking')}</h3>
           <button type="button" onClick={() => dlg.current?.close()} aria-label={done ? t('closeConfirmation') : t('closeOrderDialog')} className="min-h-11 min-w-11 rounded-lg border border-ink/20 p-2 text-xl focus-visible:outline-2 focus-visible:outline-offset-2">✕</button>
         </div>
 
@@ -940,7 +942,8 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             <p ref={successRef} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true" className="mb-4 text-lg font-medium focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
               {done.message}
             </p>
-            {done.route === 'reserve' && done.customerManagementUrl && <div className="mx-auto mt-2 grid w-full max-w-md grid-cols-3 gap-2" dir={storefrontDirection}>
+            {done.route === 'reserve' && <div className="mb-4 flex justify-center"><StorefrontPwaInstallButton /></div>}
+            {done.route === 'reserve' && done.customerManagementUrl && <div> className="mx-auto mt-2 grid w-full max-w-md grid-cols-3 gap-2" dir={storefrontDirection}>
               <button type="button" aria-label={t('appointmentShareLink')} title={t('appointmentShareLink')} onClick={async () => { setManagementLinkShareStatus(null); setManagementLinkCopyError(false); try { if (typeof navigator.share === 'function') { await navigator.share({ title: t('appointmentShareTitle'), text: t('appointmentShareText'), url: done.customerManagementUrl! }); setManagementLinkShareStatus('shared'); return; } if (!navigator.clipboard?.writeText) throw new Error('share_unavailable'); await navigator.clipboard.writeText(done.customerManagementUrl!); setManagementLinkShareStatus('copied'); } catch (shareError) { if (shareError instanceof Error && shareError.name === 'AbortError') return; try { if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable'); await navigator.clipboard.writeText(done.customerManagementUrl!); setManagementLinkShareStatus('copied'); } catch { setManagementLinkCopyError(true); } } }} className="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl border border-primary/25 bg-primary/5 px-2 py-2 text-xs font-semibold text-primary shadow-sm transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                 <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4" /></svg>
                 <span>{managementLinkShareStatus === 'shared' ? t('appointmentShareCompleted') : managementLinkShareStatus === 'copied' ? t('appointmentLinkCopied') : t('appointmentShareShort')}</span>
@@ -996,12 +999,12 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             {kind === 'service' ? (
               <>
                 {calendarEnabled && hasAppointmentHours && <button type="button" disabled={busy !== null} onClick={() => { setError(null); setStep('reserve'); }}
-                  className="min-h-12 w-full rounded-xl bg-primary/10 px-4 py-3 font-medium text-primary disabled:opacity-50">{t('appointmentBooking')}</button>}
+                  className="min-h-12 w-full rounded-xl bg-primary px-4 py-3 font-bold text-primary-fg shadow-sm disabled:opacity-50">{t('appointmentBooking')}</button>}
                 {calendarEnabled && !hasAppointmentHours && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{t('businessNoHours')}</p>}
                 {calendarEnabled && !hasAppointmentHours && <button type="button" onClick={openWaitlist}
                   className="min-h-12 w-full rounded-xl border border-primary/25 px-4 py-3 font-medium text-primary">{t('waitlistRequest')}</button>}
                 {whatsappEnabled && <button type="button" disabled={busy !== null} onClick={() => submit('whatsapp')}
-                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#168A52]/10 px-4 py-3 font-medium text-[#168A52] disabled:opacity-50">
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#168A52]/45 bg-surface px-4 py-3 font-medium text-[#168A52] disabled:opacity-50">
                   {busy === 'whatsapp' ? t('prepareWhatsApp') : t('whatsappContact')}
                 </button>}
               </>
@@ -1020,6 +1023,9 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         ) : step === 'reserve' ? (
           <form onInvalid={(event) => { const field = event.target as HTMLInputElement | HTMLTextAreaElement; field.setCustomValidity(field.validity.valueMissing ? t('requiredField') : field.type === 'email' && field.validity.typeMismatch ? t('invalidEmail') : t('invalidField')); }} onInput={(event) => { (event.target as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(''); }} onSubmit={(e) => { e.preventDefault(); submit('reserve'); }} className="space-y-3">
             {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+            <label className="block text-sm font-medium">{t('customerNameOptional')}
+              <input name="name" autoComplete="name" type="text" maxLength={100} className={input} value={form.name} onChange={setField('name')} />
+            </label>
             <label className="block text-sm font-medium">{t('bookingPhone')}
               <input name="tel" autoComplete="tel" dir="ltr" type="tel" required className={input} value={form.phone} onChange={setField('phone')} placeholder="0500000000" />
             </label>
