@@ -121,11 +121,7 @@ export default function PlatformMarketingPage() {
             <h1>{pageContent.heroTitle}</h1>
             <p className="bm-hero-lead">{pageContent.heroDescription}</p>
             <div className="bm-hero-actions">
-              <Link href="/register" className="bm-button">{language === 'he' ? 'פתיחת עסק' : t('openAccount')} <span aria-hidden="true">{language === 'he' ? '←' : '→'}</span></Link>
-              {content.demoBusinessEnabled && content.demoBusinessSlug
-                ? <Link href={'/biz/' + content.demoBusinessSlug} target="_blank" rel="noreferrer" className="bm-hero-secondary-link">{language === 'he' ? 'לצפייה באתר לדוגמה' : t('viewSite')} ↗</Link>
-                : <a href="#contact" className="bm-hero-secondary-link">{language === 'he' ? 'יש לכם שאלות? דברו איתנו' : t('navContact')}</a>}
-            </div>
+              <Link href="/register" className="bm-button">{language === 'he' ? 'פתיחת עסק' : t('openAccount')} <span aria-hidden="true">{language === 'he' ? '←' : '→'}</span></Link></div>
           </div>
           <div className="bm-hero-visual">
             {(content.heroImageUrls?.length ? content.heroImageUrls : content.heroImageUrl ? [content.heroImageUrl] : []).length > 0 ? (() => {
@@ -191,15 +187,7 @@ export default function PlatformMarketingPage() {
           <article><span className="bm-feature-number">03</span><h3>{t('featureCatalogTitle')}</h3><p>{t('featureCatalogDescription')}</p></article>
           <article><span className="bm-feature-number">04</span><h3>{t('featureMobileTitle')}</h3><p>{t('featureMobileDescription')}</p></article>
         </div>
-      </section>
-
-      {content.demoBusinessEnabled && content.demoBusinessSlug && <section className="bm-demo">
-        <div><p className="bm-eyebrow">{t('demoEyebrow')}</p><h2>{pageContent.demoBusinessTitle || t('demoFallback')}</h2>
-          {pageContent.demoBusinessDescription && <p>{pageContent.demoBusinessDescription}</p>}</div>
-        <Link href={'/biz/' + content.demoBusinessSlug} target="_blank" rel="noreferrer" className="bm-text-link">{t('viewSite')} <span aria-hidden="true">↗</span></Link>
-      </section>}
-
-      {lightboxImage && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4" role="dialog" aria-modal="true" aria-label={t('galleryLabel')} onClick={() => setLightboxImage(null)}>
+      </section>{lightboxImage && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4" role="dialog" aria-modal="true" aria-label={t('galleryLabel')} onClick={() => setLightboxImage(null)}>
         <button type="button" className="absolute end-4 top-4 z-10 rounded-full bg-white px-4 py-2 text-lg font-bold text-black shadow" onClick={() => setLightboxImage(null)} aria-label="Close">×</button>
         <div className="flex max-h-[90vh] max-w-[95vw] items-center justify-center" onClick={event => event.stopPropagation()}>
           <Image src={lightboxImage} alt={t('galleryLabel')} width={1800} height={1400} className="max-h-[88vh] w-auto max-w-[95vw] object-contain" unoptimized />
