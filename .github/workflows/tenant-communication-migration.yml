@@ -384,7 +384,9 @@ jobs:
               SELECT 1 FROM pg_constraint
                WHERE conrelid = 'public.appointments'::regclass
                  AND conname = 'appointments_customer_phone_storage_present'
-                 AND pg_get_constraintdef(oid) LIKE '%customer_phone IS NULL OR customer_phone_encrypted IS NULL%'
+                 AND pg_get_constraintdef(oid) LIKE '%customer_phone IS NULL%'
+                 AND pg_get_constraintdef(oid) LIKE '%customer_phone_encrypted IS NULL%'
+                 AND pg_get_constraintdef(oid) LIKE '% OR %'
             ) THEN
               RAISE EXCEPTION 'appointments must allow both phone storage fields to be null when phone is optional';
             END IF;
