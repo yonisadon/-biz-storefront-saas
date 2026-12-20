@@ -673,6 +673,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           }
 
           const shouldCreateLead = routeSettings.createLead;
+          // WhatsApp without CRM opens the chat directly. With CRM, a callback
+          // number is required even for clients bypassing the storefront form.
+          if (body.route === 'whatsapp' && shouldCreateLead && !body.customer_phone) {
+            throw new HttpError(400, 'contact_required');
+          }
           const status = body.route === 'whatsapp' ? 'whatsapp_initiated' : 'pending_approval';
           let leadId: string | null = null;
           if (shouldCreateLead) {
