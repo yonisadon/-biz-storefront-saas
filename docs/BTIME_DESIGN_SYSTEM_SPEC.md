@@ -740,3 +740,10 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - אישור תנאי השימוש ומדיניות הפרטיות נשאר תנאי להרשמה, עם הצגת הגרסה המשפטית העדכנית.
 - הסכמה לדיוור שיווקי אינה חלק מטופס ההרשמה ואינה תנאי לפתיחת חשבון. ברירת המחדל היא ללא הסכמה.
 - לאחר אימות כתובת הדוא״ל והכניסה לחשבון, המשתמש יכול לבחור בנפרד העדפות דיוור בדוא״ל וב־SMS באזור החשבון ולשנות אותן בכל עת.
+
+
+## CRM WhatsApp callback and gallery margins — 2026-12-20
+
+- WhatsApp with CRM requires a valid customer phone before creating the inquiry; name remains optional. The phone is saved in the CRM lead and included in the prepared WhatsApp message. The server enforces the requirement as well.
+- WhatsApp without CRM opens the existing flow without collecting customer details or creating a CRM lead.
+- Customer gallery images remain fully contained without cropping. Unused space uses a neutral light/dark slate background.
