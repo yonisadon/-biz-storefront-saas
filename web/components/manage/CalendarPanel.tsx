@@ -250,7 +250,8 @@ export default function CalendarPanel({ token, biz, attention }: { token: string
   }, [service, calendar, timelineDates, openingDays, localNow]);
 
   async function createAppointment() {
-    if (!serviceId || !startTime) return setError(t('selectServiceTime'));
+    if (!serviceId) return setError(t('chooseService'));
+    if (!startTime) return setError(t('chooseDateTime'));
     setBusy(true); setError(null); setActionFeedback(null);
     setCreatedAppointmentManagementUrl(null); setCreatedAppointmentLinkFeedback(null); setCreatedAppointmentLinkError(false);
     try {
