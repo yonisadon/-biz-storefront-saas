@@ -581,6 +581,18 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     });
   });
 
+  app.delete('/reviews/:id', async (req) => {
+    const id = (req.params as { id: string }).id;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      throw new HttpError(404, 'not_found');
+    }
+    return withTenant(req.tenantId, async (db) => {
+      const result = await db.query('DELETE FROM customer_reviews WHERE id = $1 RETURNING id', [id]);
+      if (!result.rowCount) throw new HttpError(404, 'not_found');
+      return { deleted: true };
+    });
+  });
+
   // ---- Leads ----
   app.get('/leads', async (req) => {
     const q = LeadListQuery.parse(req.query);
