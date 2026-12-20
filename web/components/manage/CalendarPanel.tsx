@@ -251,7 +251,7 @@ export default function CalendarPanel({ token, biz, attention }: { token: string
 
   async function createAppointment() {
     if (!serviceId) return setError(t('chooseService'));
-    if (!phone.trim()) return setError(t('israelPhoneRequired'));
+    if (!phone.trim()) return setError(t('requiredField'));
     if (!startTime) return setError(t('chooseDateTime'));
     setBusy(true); setError(null); setActionFeedback(null);
     setCreatedAppointmentManagementUrl(null); setCreatedAppointmentLinkFeedback(null); setCreatedAppointmentLinkError(false);
