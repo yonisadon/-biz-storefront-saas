@@ -32,7 +32,6 @@ const ManualAppointmentInput = z.object({
 }).strict();
 const AppointmentPatchInput = z.object({
   service_id: z.string().uuid().optional(),
-  customer_name: z.string().trim().max(100).nullable().optional().transform((value) => value?.trim() || (value === null ? null : undefined)),
   customer_phone: phoneInput.optional(),
   start_at: localDateTime.optional(),
   status: z.enum(['reserved', 'cancelled']).optional(),
