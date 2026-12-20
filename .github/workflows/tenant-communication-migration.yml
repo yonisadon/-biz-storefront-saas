@@ -391,7 +391,8 @@ jobs:
             IF NOT EXISTS (
               SELECT 1 FROM pg_constraint
                WHERE conrelid = 'public.appointments'::regclass
-                 AND conname = 'appointments_customer_name_storage_exclusive'
+                 AND conname = 'appointments_customer_name_encrypted_only'
+                 AND pg_get_constraintdef(oid) LIKE '%customer_name IS NULL%'
             ) THEN
               RAISE EXCEPTION 'appointments is missing the exclusive plaintext/ciphertext constraint';
             END IF;
