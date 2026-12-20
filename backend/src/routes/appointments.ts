@@ -25,12 +25,14 @@ const phoneInput = z.string().trim().min(1).max(40).transform((value, ctx) => {
 const phoneOptional = z.string().max(40).nullable().optional().transform((value) => normalizeILPhone(value ?? '') ?? undefined);
 const ManualAppointmentInput = z.object({
   service_id: z.string().uuid(),
+  customer_name: z.string().trim().max(100).optional().transform((value) => value || undefined),
   customer_phone: phoneOptional,
   start_at: localDateTime,
   notify_customer: z.boolean().default(false),
 }).strict();
 const AppointmentPatchInput = z.object({
   service_id: z.string().uuid().optional(),
+  customer_name: z.string().trim().max(100).nullable().optional().transform((value) => value?.trim() || (value === null ? null : undefined)),
   customer_phone: phoneInput.optional(),
   start_at: localDateTime.optional(),
   status: z.enum(['reserved', 'cancelled']).optional(),
@@ -87,7 +89,8 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       const biz = (await db.query('SELECT timezone FROM businesses WHERE id = app.current_tenant_id()')).rows[0];
       if (!biz) throw new HttpError(404, 'not_found');
       const appointments = (await db.query(
-        `SELECT a.id, a.service_id, a.service_name, a.customer_phone AS customer_phone_legacy,
+        `SELECT a.id, a.service_id, a.service_name, a.customer_name AS customer_name_legacy,
+                a.customer_name_encrypted, a.customer_phone AS customer_phone_legacy,
                 a.customer_phone_encrypted,
                 to_char(a.start_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
                 to_char(a.end_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS end_at,
@@ -110,8 +113,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           ORDER BY start_at`,
         [from, to, biz.timezone],
       )).rows;
-      const decryptedAppointments = appointments.map(({ customer_phone_legacy, customer_phone_encrypted, ...appointment }) => ({
+      const decryptedAppointments = appointments.map(({ customer_name_legacy, customer_name_encrypted, customer_phone_legacy, customer_phone_encrypted, ...appointment }) => ({
         ...appointment,
+        customer_name: decryptCustomerPii(req.tenantId, 'appointments', 'customer_name', customer_name_encrypted, customer_name_legacy),
         customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, customer_phone_legacy),
       }));
       return { date: from, from, to, timezone: biz.timezone, appointments: decryptedAppointments, blocks };
@@ -137,14 +141,15 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         validateSlot({ startAt: input.start_at, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone });
         const appointment = (await db.query(
           `INSERT INTO appointments
-             (tenant_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
+             (tenant_id, service_id, service_name, service_items_snapshot, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
            VALUES
-             (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, $5,
-              ($6::timestamp AT TIME ZONE $7),
-              (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
+             (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, NULL, $5, $6,
+              ($7::timestamp AT TIME ZONE $8),
+              (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
               'manual', 'reserved')
-           RETURNING id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status`,
+           RETURNING id, service_id, service_name, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, start_at, end_at, source, status`,
           [service.id, service.name, JSON.stringify([{ product_id: service.id, quantity: 1 }]),
+            encryptCustomerPii(req.tenantId, 'appointments', 'customer_name', input.customer_name),
             encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', input.customer_phone),
             ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he',
             input.start_at, biz.timezone, duration],
@@ -176,8 +181,10 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             messageText: sms.text, managementUrl, smsLength: sms.length,
           });
         }
-        const { customer_phone_encrypted, ...safeAppointment } = appointment;
-        return { ...safeAppointment, customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, appointment.customer_phone), customer_management_url: managementUrl };
+        const { customer_name_encrypted, customer_phone_encrypted, ...safeAppointment } = appointment;
+        return { ...safeAppointment,
+          customer_name: decryptCustomerPii(req.tenantId, 'appointments', 'customer_name', customer_name_encrypted, appointment.customer_name),
+          customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, appointment.customer_phone), customer_management_url: managementUrl };
       });
       void dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment create failed'));
