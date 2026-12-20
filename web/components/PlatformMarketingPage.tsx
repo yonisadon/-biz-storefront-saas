@@ -162,11 +162,11 @@ export default function PlatformMarketingPage() {
                 </div>
                 {heroImages.length > 1 && <>
                   <p className="bm-hero-gallery-hint">{language === 'he' ? 'החליקו או גללו כדי לראות תמונות נוספות' : 'Swipe or scroll to see more images'}</p>
-                  <div className="bm-hero-carousel-controls" aria-label={t('galleryLabel')}>
-                    <button type="button" onClick={() => scrollHeroTo((activeHeroImageIndex - 1 + heroImages.length) % heroImages.length)} aria-label={t('previous')}>{language === 'he' ? '›' : '‹'}</button>
+                  <div className="bm-hero-carousel-controls" dir="ltr" aria-label={t('galleryLabel')}>
+                    <button type="button" onClick={() => scrollHeroTo((activeHeroImageIndex - 1 + heroImages.length) % heroImages.length)} aria-label={t('previous')}>‹</button>
                     <span className="bm-hero-counter">{activeHeroImageIndex + 1} / {heroImages.length}</span>
                     <div className="bm-hero-dots" dir="ltr">{heroImages.map((_, index) => <button key={index} type="button" className={index === activeHeroImageIndex ? 'bm-hero-dot active' : 'bm-hero-dot'} aria-label={String(index + 1) + ' / ' + heroImages.length} aria-current={index === activeHeroImageIndex ? 'true' : undefined} onClick={() => scrollHeroTo(index)} />)}</div>
-                    <button type="button" onClick={() => scrollHeroTo((activeHeroImageIndex + 1) % heroImages.length)} aria-label={t('next')}>{language === 'he' ? '‹' : '›'}</button>
+                    <button type="button" onClick={() => scrollHeroTo((activeHeroImageIndex + 1) % heroImages.length)} aria-label={t('next')}>›</button>
                   </div>
                 </>}
               </div>;
