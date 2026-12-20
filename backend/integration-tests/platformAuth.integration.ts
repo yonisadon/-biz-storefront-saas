@@ -1755,17 +1755,17 @@ test('platform account lifecycle and independent marketing consents', async () =
           'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
           [customerAppointment.rows[0].id],
         );
-        assert.ok(cancelledAccess.rows[0].revoked_at, 'customer appointment link must be revoked immediately after cancellation');
+        assert.equal(cancelledAccess.rows[0].revoked_at, null,
+          'a cancelled appointment link remains available for read-only status confirmation');
         const cancelledAppointmentView = await app.inject({
           method: 'GET',
           url: `/api/biz/${provisioned.slug}/customer-appointments/${customerToken}`,
         });
-        assert.equal(cancelledAppointmentView.statusCode, 404, cancelledAppointmentView.body);
-        assert.equal(cancelledAppointmentView.json().error, 'appointment_link_unavailable');
-        for (const sensitiveField of ['business_name', 'service_name', 'start_at', 'end_at', 'customer_phone']) {
-          assert.equal(cancelledAppointmentView.json()[sensitiveField], undefined,
-            'a cancelled appointment link must not expose appointment or customer details');
-        }
+        assert.equal(cancelledAppointmentView.statusCode, 200, cancelledAppointmentView.body);
+        assert.equal(cancelledAppointmentView.json().status, 'cancelled');
+        assert.equal(cancelledAppointmentView.json().cancelled_by, 'customer');
+        assert.equal(cancelledAppointmentView.json().customer_phone, undefined,
+          'the read-only cancellation view must not expose the customer phone');
         const invalidAppointmentView = await app.inject({
           method: 'GET', url: `/api/biz/${provisioned.slug}/customer-appointments/${randomBytes(12).toString('base64url')}`,
         });
@@ -1808,13 +1808,14 @@ test('platform account lifecycle and independent marketing consents', async () =
           'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
           [sellerCancelledAppointment.rows[0].id],
         );
-        assert.ok(sellerCancelledAccess.rows[0].revoked_at,
-          'seller cancellation must also revoke the customer appointment link');
+        assert.equal(sellerCancelledAccess.rows[0].revoked_at, null,
+          'seller cancellation keeps the customer link available for read-only status confirmation');
         const sellerCancelledView = await app.inject({
           method: 'GET', url: `/api/biz/${provisioned.slug}/customer-appointments/${sellerCancelToken}`,
         });
-        assert.equal(sellerCancelledView.statusCode, 404, 'seller-cancelled links must also be unavailable');
-        assert.equal(sellerCancelledView.json().error, 'appointment_link_unavailable');
+        assert.equal(sellerCancelledView.statusCode, 200, sellerCancelledView.body);
+        assert.equal(sellerCancelledView.json().status, 'cancelled');
+        assert.equal(sellerCancelledView.json().cancelled_by, 'seller');
 
         // Seller cancellation must not change the independent CRM inquiry.
         const crmManageHeaders = { cookie: sessionCookie };
