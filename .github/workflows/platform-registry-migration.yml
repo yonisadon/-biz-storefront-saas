@@ -46,6 +46,7 @@ on:
       - 'backend/migrations/039_reconcile_accepted_provider_runs.sql'
       - 'backend/migrations/040_communication_manual_review_monitoring_index.sql'
       - 'backend/migrations/041_platform_communication_inventory_settlement_state.sql'
+      - 'backend/migrations/042_platform_optional_registration_phone.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'

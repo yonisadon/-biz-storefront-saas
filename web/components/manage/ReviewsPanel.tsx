@@ -45,17 +45,6 @@ export default function ReviewsPanel({ token }: { token: string }) {
     } finally { setBusyId(null); }
   }
 
-  async function deleteAll() {
-    if (!window.confirm(he ? 'למחוק לצמיתות את כל חוות הדעת של העסק?' : ru ? 'Безвозвратно удалить все отзывы бизнеса?' : 'Permanently delete all business reviews?')) return;
-    setBusyId('all'); setError('');
-    try {
-      await mcallWithTimeout(token, 'reviews', { method: 'DELETE' });
-      setReviews([]);
-    } catch {
-      setError(he ? 'לא ניתן למחוק את כל חוות הדעת.' : ru ? 'Не удалось удалить все отзывы.' : 'Could not delete all reviews.');
-    } finally { setBusyId(null); }
-  }
-
   async function deleteReview(review: Review) {
     if (!window.confirm(he ? 'למחוק את חוות הדעת לצמיתות?' : ru ? 'Удалить отзыв безвозвратно?' : 'Permanently delete this review?')) return;
     setBusyId(review.id); setError('');
@@ -72,7 +61,6 @@ export default function ReviewsPanel({ token }: { token: string }) {
       <div><h2 className="text-xl font-bold">{he ? 'חוות דעת לקוחות' : ru ? 'Отзывы клиентов' : 'Customer reviews'}</h2>
         <p className="mt-1 text-sm text-ink/60">{he ? 'אפשר להסתיר חוות דעת ולהחזיר אותן לפרסום. הסתרה אינה מוחקת את הרשומה.' : ru ? 'Отзывы можно скрывать и возвращать. Скрытие не удаляет запись.' : 'Hide reviews and restore them later. Hiding does not delete the record.'}</p></div>
       <div className="flex flex-wrap items-center gap-2">
-        {reviews.length > 0 && <button type="button" onClick={() => void deleteAll()} disabled={loading || busyId === 'all'} className="rounded-full border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">{busyId === 'all' ? (he ? 'מוחק…' : ru ? 'Удаление…' : 'Deleting…') : (he ? 'מחיקת כל הביקורות' : ru ? 'Удалить все отзывы' : 'Delete all reviews')}</button>}
         <button type="button" onClick={() => void load()} disabled={loading} className="rounded-full border border-ink/20 px-3 py-2 text-sm">{he ? 'רענון' : ru ? 'Обновить' : 'Refresh'}</button>
       </div>
     </div>

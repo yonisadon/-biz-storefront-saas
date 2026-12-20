@@ -608,12 +608,18 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       setServerAppointmentSlots([]);
       if (route === 'whatsapp') {
         if (!data?.whatsapp_url) return setError(t('whatsappLinkFailed'));
+        // Without CRM there is no inquiry to review or confirm: continue
+        // directly to WhatsApp after the server confirms the saved details.
+        if (!crmEnabled) {
+          window.location.assign(data.whatsapp_url);
+          return;
+        }
         setDone({ route: 'whatsapp', url: data.whatsapp_url, message: t('inquirySavedWhatsapp'), pushCapabilityToken: data.push_capability_token });
       } else {
         setManagementLinkCopied(false);
         setManagementLinkCopyError(false);
         setManagementLinkShareStatus(null);
-        setDone({ route, message: route === 'reserve' ? t('appointmentSavedWithManagement') : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, customerManagementUrl: route === 'reserve' ? data?.customer_management_url : undefined, appointmentSummary });
+        setDone({ route, message: route === 'reserve' ? t('appointmentSavedDetails') : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, customerManagementUrl: route === 'reserve' ? data?.customer_management_url : undefined, appointmentSummary });
       }
     } catch {
       setError(t('networkError'));
@@ -1071,10 +1077,12 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
               <label htmlFor={`${kind}-lead-phone`} className="block text-sm font-medium">{t('phoneRequired')}</label>
               <input id={`${kind}-lead-phone`} name="tel" autoComplete="tel" dir="ltr" type="tel" required className={input} value={form.phone} onChange={setField('phone')} placeholder="0500000000" />
             </div>
-            <div>
-              <label htmlFor={`${kind}-lead-email`} className="block text-sm font-medium">{t('emailOptional')}</label>
-              <input id={`${kind}-lead-email`} name="email" autoComplete="email" dir="ltr" type="email" className={input} value={form.email} onChange={setField('email')} />
-            </div>
+            {step === 'site' && (
+              <div>
+                <label htmlFor={`${kind}-lead-email`} className="block text-sm font-medium">{t('emailOptional')}</label>
+                <input id={`${kind}-lead-email`} name="email" autoComplete="email" dir="ltr" type="email" className={input} value={form.email} onChange={setField('email')} />
+              </div>
+            )}
             <div className="flex gap-2 pt-2">
               {(whatsappEnabled || step === 'whatsapp') && <button type="button" onClick={() => { setError(null); setStep('choose'); }}
                 className="min-h-12 flex-1 rounded-xl px-4 py-3 font-medium text-ink/70 transition hover:bg-ink/5">{t('back')}</button>}
