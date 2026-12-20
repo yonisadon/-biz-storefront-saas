@@ -443,3 +443,39 @@
 .btime-marketing .bm-hero-carousel-controls .bm-hero-dot { width:24px; height:32px; border:0; background:transparent; position:relative; }
 .btime-marketing .bm-hero-dot::after { content:""; width:9px; height:9px; border-radius:50%; background:#a7b3c4; }
 .btime-marketing .bm-hero-dot.active::after { background:#1769c2; }
+
+
+/* Marketing hero: one clear primary action and a swipeable image gallery. */
+.btime-marketing .bm-hero-actions { display:flex; align-items:center; flex-wrap:wrap; gap:18px; }
+.btime-marketing .bm-hero-secondary-link {
+  display:inline-flex; align-items:center; min-height:44px; color:#17365d;
+  font-size:14px; font-weight:700; text-decoration:underline; text-underline-offset:4px;
+}
+.btime-marketing .bm-hero-carousel-track {
+  display:flex; gap:14px; width:100%; overflow-x:auto; overflow-y:hidden;
+  scroll-snap-type:x mandatory; scroll-behavior:smooth; overscroll-behavior-inline:contain;
+  -webkit-overflow-scrolling:touch; scrollbar-width:thin; scrollbar-color:#9aabc0 #edf1f6;
+  padding:0 0 10px;
+}
+.btime-marketing .bm-hero-carousel-slide {
+  flex:0 0 88%; min-width:0; scroll-snap-align:start; cursor:zoom-in;
+  padding:0; border:0; background:transparent;
+}
+.btime-marketing .bm-hero-carousel-slide img {
+  display:block; width:100%; height:auto; max-height:460px; aspect-ratio:16 / 11;
+  object-fit:contain; border-radius:12px; background:#f8fafc;
+}
+.btime-marketing .bm-hero-gallery-hint {
+  margin:2px 0 0; color:#667386; font-size:12px; text-align:center;
+}
+.btime-marketing .bm-hero-counter { min-width:42px; text-align:center; font-size:12px; font-weight:700; color:#667386; }
+@media(min-width:761px) {
+  .btime-marketing .bm-hero-carousel-slide { flex-basis:94%; }
+}
+@media(max-width:760px) {
+  .btime-marketing .bm-hero-actions { align-items:flex-start; flex-direction:column; gap:8px; }
+  .btime-marketing .bm-hero-secondary-link { min-height:32px; }
+  .btime-marketing .bm-hero-carousel-track { gap:10px; }
+  .btime-marketing .bm-hero-carousel-slide { flex-basis:88%; }
+  .btime-marketing .bm-hero-carousel-slide img { aspect-ratio:4 / 3; }
+}

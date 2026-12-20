@@ -42,7 +42,7 @@ function ProductDialog({ token, product, onClosed, onChanged }: {
   const { t } = usePlatformLanguage();
   const ref = useRef<HTMLDialogElement>(null);
   const [current, setCurrent] = useState<MProduct | null>(product); // set once created
-  const [kind, setKind] = useState<'product' | 'service'>(product?.kind ?? 'product');
+  const [kind, setKind] = useState<'product' | 'service'>(product?.kind ?? 'service');
   const [name, setName] = useState(product?.name ?? '');
   const [description, setDescription] = useState(product?.description ?? '');
   const [details, setDetails] = useState<{ label: string; value: string }[]>(product?.details ?? []);

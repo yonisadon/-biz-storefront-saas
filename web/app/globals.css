@@ -117,9 +117,7 @@ html.a11y-reduce-motion *, html.a11y-reduce-motion *::before, html.a11y-reduce-m
     justify-content: center;
     border-radius: .75rem;
     padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom));
-    background: rgb(255 255 255 / 96%);
     box-shadow: 0 -8px 18px rgb(15 23 42 / 9%);
-    backdrop-filter: blur(10px);
   }
 }
 
@@ -752,7 +750,10 @@ html.a11y-reduce-motion .brand-root .storefront-gallery-wrap * {
   box-shadow: none !important;
 }
 .brand-root .customer-order-dialog button[aria-pressed="true"] {
-  color: var(--brand-primary);
+  /* Selected day/time must remain legible: the foreground cannot match the fill. */
+  color: var(--brand-primary-fg) !important;
+  background-color: var(--brand-primary) !important;
+  border-color: var(--brand-primary) !important;
 }
 .brand-root .customer-order-dialog button:focus-visible {
   outline: 2px solid var(--brand-primary);

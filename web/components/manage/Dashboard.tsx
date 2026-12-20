@@ -292,7 +292,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
       data-seller-dashboard="true"
     >
       <div className="seller-dashboard-shell mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-7">
-        <header className="seller-dashboard-header relative z-30 flex flex-wrap items-center justify-between gap-4 rounded-[1.25rem] border border-ink/10 bg-white px-4 py-3 shadow-sm sm:rounded-[1.5rem] sm:px-5 sm:py-4">
+        <header className="seller-dashboard-header relative z-40 flex flex-wrap items-center justify-between gap-4 rounded-[1.25rem] border border-ink/10 bg-white px-4 py-3 shadow-sm sm:rounded-[1.5rem] sm:px-5 sm:py-4">
           <div>
             <p className="text-xs font-semibold text-ink/55">{t('sellerArea')}</p>
             <h1 className="mt-1 text-xl font-extrabold tracking-tight">{biz?.name ?? 'BTime'}</h1>
@@ -449,7 +449,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
                 <div className="grid grid-cols-3 gap-1">
                   {TAB_GROUPS.map((group) => (
                     <button key={group.id} type="button" aria-pressed={activeGroup.id === group.id} onClick={() => setTab(group.tabs[0][0])}
-                      className={`min-h-10 rounded-lg px-2 py-2 text-xs font-bold transition-colors ${activeGroup.id === group.id ? 'bg-white text-primary shadow-sm' : 'text-ink/60 hover:bg-white/60'}`}>
+                      className={`min-h-10 rounded-lg border px-2 py-2 text-xs transition-all ${activeGroup.id === group.id ? 'border-primary/30 bg-white text-primary font-extrabold shadow-sm ring-1 ring-primary/15' : 'border-transparent text-ink/60 font-medium hover:bg-white/60'}`}>
                       {group.label[language as 'he' | 'en' | 'ru'] ?? group.label.en}
                     </button>
                   ))}
@@ -465,8 +465,8 @@ export default function Dashboard({ token, publicBaseUrl }: {
               </nav>
               <nav className="seller-dashboard-tabs sticky top-2 z-30 mt-4 hidden grid-cols-1 gap-2 rounded-2xl border border-ink/10 bg-surface/95 p-2 shadow-sm backdrop-blur md:grid md:grid-cols-[1.35fr_.75fr_1.5fr]" aria-label={t('navigation')}>
                 {TAB_GROUPS.map((group) => (
-                  <section key={group.id} className="min-w-0 rounded-xl bg-white/70 p-2">
-                    <h2 className="mb-1.5 px-2 text-[11px] font-bold tracking-wide text-ink/50">{group.label[language as 'he' | 'en' | 'ru'] ?? group.label.en}</h2>
+                  <section key={group.id} aria-current={activeGroup.id === group.id ? 'true' : undefined} className={`min-w-0 rounded-xl border p-2 transition-colors ${activeGroup.id === group.id ? 'border-primary/25 bg-primary/[0.06] shadow-sm' : 'border-transparent bg-white/70'}`}>
+                    <h2 className={`mb-1.5 rounded-md px-2 py-1 text-[11px] tracking-wide transition-colors ${activeGroup.id === group.id ? 'bg-white font-extrabold text-primary' : 'font-semibold text-ink/50'}`}>{group.label[language as 'he' | 'en' | 'ru'] ?? group.label.en}</h2>
                     <div className="flex flex-wrap gap-1.5">
                       {group.tabs.map(([id, label]) => (
                         <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} aria-pressed={tab === id} onClick={() => setTab(id)}

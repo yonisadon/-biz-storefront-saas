@@ -942,7 +942,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
       const appointment = await withTenant(req.tenantId, async (db) => (await db.query(
         `SELECT b.name AS business_name, b.slug AS business_slug,
-                a.status, a.cancelled_by,
+                a.status, a.cancelled_by, a.source,
                 CASE WHEN c.revoked_at IS NULL AND a.status = 'reserved' THEN b.timezone END AS timezone,
                 CASE WHEN c.revoked_at IS NULL AND a.status = 'reserved' THEN c.language END AS language,
                 CASE WHEN c.revoked_at IS NULL AND a.status = 'reserved' THEN (a.end_at <= now()) ELSE false END AS is_past,
