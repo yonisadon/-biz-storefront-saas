@@ -531,7 +531,7 @@ export default function PlatformAdminContent() {
             </details>
           ))}
           <div className="bac-media-field">
-            <div><b>תמונה ראשית (אופציונלי)</b><p>JPEG, PNG או WebP עד 8MB. התמונה תעבור אופטימיזציה ותישמר כ-JPEG.</p></div>
+            <div><b>תמונה ראשית (אופציונלי)</b><p>JPEG, PNG או WebP עד 8MB. כל תמונה שעולה נשמרת ומתפרסמת אוטומטית בגלריה.</p></div>
             <div className="bac-screenshot-previews">{marketing.heroImageUrls.map((url,index)=><figure key={url}><Image src={url} alt={'תמונה ראשית '+(index+1)} width={900} height={560} unoptimized /><button type="button" onClick={()=>updateMarketing('heroImageUrls',marketing.heroImageUrls.filter(item=>item!==url))}>הסרה</button></figure>)}</div>
             {marketing.heroImageUrls.length<5&&<label className="bac-upload">הוספת תמונה ראשית ({marketing.heroImageUrls.length}/5)<input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={e=>void uploadImage(e,'hero')} /></label>}
           </div>
