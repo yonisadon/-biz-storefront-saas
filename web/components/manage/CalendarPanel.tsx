@@ -169,6 +169,26 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
 
   useEffect(() => { void load(); }, [load]);
 
+  // Refresh the visible calendar when the seller returns to the tab.
+  // No polling: keep form inputs and the selected date intact.
+  useEffect(() => {
+    let active = true;
+    let pending = false;
+    const refreshOnReturn = async () => {
+      if (document.visibilityState !== 'visible' || pending) return;
+      pending = true;
+      try {
+        const query = range.from === range.to ? `appointments?date=${range.from}` : `appointments?from=${range.from}&to=${range.to}`;
+        const result = await mcallWithTimeout<CalendarResponse>(token, query);
+        if (active) setCalendar(result);
+      } catch {
+        // The existing manual refresh button remains available on failure.
+      } finally { pending = false; }
+    };
+    window.addEventListener('focus', refreshOnReturn);
+    return () => { active = false; window.removeEventListener('focus', refreshOnReturn); };
+  }, [token, range.from, range.to]);
+
   const moveDate = (delta: number) => {
     const next = new Date(date + 'T12:00:00Z');
     if (viewMode === 'month') { next.setUTCDate(1); next.setUTCMonth(next.getUTCMonth() + delta); }
