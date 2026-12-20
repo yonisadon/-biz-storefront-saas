@@ -11,38 +11,11 @@ export default function StorefrontGallery({ images, heroId, layout = 'slider' }:
   const slides = images.slice(0, 7);
   const heroIndex = Math.max(0, slides.findIndex((image) => image.id === heroId));
   const [active, setActive] = useState(heroIndex);
-  const [autoPlay, setAutoPlay] = useState(false);
   const touchStart = useRef<number | null>(null);
 
   useEffect(() => {
     setActive(Math.max(0, slides.findIndex((image) => image.id === heroId)));
   }, [heroId, images]);
-
-  useEffect(() => {
-    if (layout === 'thumbnails' || slides.length < 2) { setAutoPlay(false); return; }
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const stopForReducedMotion = () => {
-      if (media.matches || document.documentElement.classList.contains('a11y-reduce-motion')) {
-        setAutoPlay(false);
-      }
-    };
-    if (!media.matches && !document.documentElement.classList.contains('a11y-reduce-motion')) {
-      setAutoPlay(true);
-    }
-    const observer = new MutationObserver(stopForReducedMotion);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    media.addEventListener('change', stopForReducedMotion);
-    return () => {
-      observer.disconnect();
-      media.removeEventListener('change', stopForReducedMotion);
-    };
-  }, [slides.length, layout]);
-
-  useEffect(() => {
-    if (layout === 'thumbnails' || !autoPlay || slides.length < 2) return;
-    const timer = window.setInterval(() => setActive((current) => (current + 1) % slides.length), 5000);
-    return () => window.clearInterval(timer);
-  }, [autoPlay, slides.length, layout]);
 
   if (!slides[active]) return null;
 
@@ -53,7 +26,7 @@ export default function StorefrontGallery({ images, heroId, layout = 'slider' }:
       style={{ transform: `translateX(${(index - active) * (direction === 'rtl' ? -100 : 100)}%)` }}
       aria-hidden={index !== active}
     >
-      <Image src={image.url} alt={image.alt || image.caption || t('galleryAlt')} fill priority={priority} sizes="(max-width: 640px) 100vw, 1024px" className="object-cover" />
+      <Image src={image.url} alt={image.alt || image.caption || t('galleryAlt')} fill priority={priority} sizes="(max-width: 640px) 100vw, 1024px" className="object-contain" />
       {image.caption && <p dir="auto" className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-4 pb-4 pt-8 text-sm font-medium text-white">{image.caption}</p>}
     </div>
   );
@@ -83,6 +56,7 @@ export default function StorefrontGallery({ images, heroId, layout = 'slider' }:
             <Image src={image.url} alt="" fill sizes="112px" className="object-cover" />
           </button>)}
         </div>}
+        {slides.length > 1 && <p dir="ltr" aria-live="polite" className="text-center text-xs font-semibold tabular-nums text-ink/60">{active + 1} / {slides.length}</p>}
       </section>
     );
   }
@@ -96,6 +70,7 @@ export default function StorefrontGallery({ images, heroId, layout = 'slider' }:
             <div className="flex items-center justify-center gap-1.5" role="group" aria-label={t('galleryChooseImage')}>
               {slides.map((image, index) => <button key={image.id} type="button" aria-label={`${t('galleryImage')} ${index + 1} / ${slides.length}`} aria-current={index === active ? 'true' : undefined} onClick={() => setActive(index)} className={'h-3 min-w-3 rounded-full transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ' + (index === active ? 'w-6 bg-white' : 'w-3 bg-white/75 hover:bg-white')} />)}
             </div>
+            <span dir="ltr" aria-live="polite" className="min-w-10 text-center text-xs font-semibold tabular-nums text-white">{active + 1} / {slides.length}</span>
           </div>
         )}
       </div>
