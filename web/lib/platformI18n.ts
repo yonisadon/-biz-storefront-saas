@@ -144,7 +144,7 @@ export const PLATFORM_MESSAGES = {
     whatsappNumberRequired: 'כדי להפעיל WhatsApp יש להזין מספר WhatsApp.',
 
         editItem: 'עריכת פריט', newItem: 'פריט חדש', close: 'סגירה', type: 'סוג', name: 'שם', description: 'תיאור', extraDetails: 'פרטים נוספים (רשות)',
-    attribute: 'מאפיין', attributeValue: 'ערך', addAttribute: 'הוספת מאפיין', attributeHint: 'אפשר להוסיף מאפיינים חופשיים כמו מותג, דגם, צבע, חומר או מידות.',
+    attribute: 'מאפיין', attributeValue: 'ערך', addAttribute: 'הוספת מאפיין', attributeHint: 'אפשר להוסיף מאפיינים חופשיים כמו מותג, דגם, צבע, חומר או מידות.', serviceAttributeHint: 'אפשר להוסיף פרטים נוספים שרלוונטיים לשירות.', serviceBookingHintEnabled: 'שירות פעיל שמוצג באתר ניתן לקביעה ביומן. השעות הפנויות מחושבות לפי משך השירות ושעות הפעילות שהוגדרו.', serviceBookingHintDisabled: 'כדי לאפשר ללקוחות לקבוע את השירות ביומן, יש להפעיל קביעה ביומן בהגדרות העסק ולהגדיר שעות פעילות.', goToOpeningHours: 'מעבר לשעות פעילות',
     price: 'מחיר', quoteNoFixedPrice: 'הצעת מחיר (ללא מחיר קבוע)', priceShekels: 'מחיר בשקלים', productImages: 'תמונות מוצר (עד 3)',
     chooseImage: 'בחירת תמונה', replaceImage: 'החלפת תמונה', removeImage: 'הסרת תמונה', removeExtraImage: 'הסרת תמונה נוספת',
     addExtraImage: 'הוספת תמונה נוספת', pendingImageRemoval: 'הסרת התמונות תתבצע רק לאחר שמירת פרטי המוצר.',
@@ -192,7 +192,7 @@ export const PLATFORM_MESSAGES = {
     appointmentUpdated: 'פרטי התור עודכנו.', appointmentDeleted: 'התור נמחק.', selectDate: 'בחירת תאריך',
 
         calendarSubtitle: 'תורים משוריינים, שעות פנויות וחסימות חריגות.', today: 'היום', weekdayMon: 'ב׳', weekdayTue: 'ג׳', weekdayWed: 'ד׳', weekdayThu: 'ה׳', weekdayFri: 'ו׳', weekdaySat: 'ש׳', weekdaySun: 'א׳',
-    appointmentsCount: 'תורים', manualAppointment: 'קביעת תור ידני', manualAppointmentHint: 'התור נשמר ביומן בלבד, ללא יצירת פנייה ב-CRM. קישור אישי ללקוח נוצר תמיד; SMS נשלח רק אם מסמנים זאת במפורש.',
+    appointmentsCount: 'תורים', manualAppointment: 'קביעת תור ידני', manualAppointmentHint: 'התור נשמר ביומן בלבד, ללא יצירת פנייה ב-CRM. קישור אישי ללקוח נוצר תמיד.', dailyScheduleSummary: 'סדר היום', pendingInquiries: 'פניות שממתינות לאישור', waitlistRequests: 'ממתינים ברשימת המתנה', cancelledAppointments: 'ביטולים', nextAppointment: 'התור הבא', noUpcomingAppointments: 'אין תור נוסף בהמשך היום', openingHoursLabel: 'שעות פעילות', noOpeningHoursForDate: 'לא הוגדרו שעות פעילות לתאריך זה',
     serviceLabel: 'שירות', chooseService: 'בחירת שירות', customerPhone: 'טלפון לקוח', availableHours: 'שעות פנויות', chooseServiceHint: 'בחרו שירות כדי לראות שעות פנויות.',
     noAvailableHours: 'אין שעות פנויות לפי שעות הפעילות, התורים והחסימות.', saveAppointment: 'שמירת תור ביומן', timeBlock: 'חסימת זמן',
     timeBlockHint: 'חסימה מונעת תורים חדשים. תורים קיימים נשארים משוריינים ומוצגת אזהרה.', fullDayBlock: 'חסימת יום מלא', fromTime: 'משעה', untilTime: 'עד שעה',
@@ -228,7 +228,7 @@ export const PLATFORM_MESSAGES = {
     deviceSubscribedHint: 'המכשיר הזה רשום לקבלת התראות.', enableDeviceHint: 'אפשר להפעיל התראות במכשיר הזה.',
     disableOnDevice: 'כיבוי במכשיר הזה', enableOnDevice: 'הפעלת התראות במכשיר הזה',
 
-        leadLoadFailed: 'לא הצלחנו לטעון את הפניות.', exportFailed: 'ייצוא הפניות נכשל. נסו שוב.', leadStatusUpdateFailed: 'עדכון הסטטוס נכשל.',
+        leadsCalendarSeparationHint: 'פנייה שממתינה לאישור היא פנייה ב-CRM בלבד — היא אינה תור ששוריין ביומן. תור שנקבע דרך היומן נשמר אוטומטית ואינו דורש אישור ידני.', leadLoadFailed: 'לא הצלחנו לטעון את הפניות.', exportFailed: 'ייצוא הפניות נכשל. נסו שוב.', leadStatusUpdateFailed: 'עדכון הסטטוס נכשל.',
     deleteLeadConfirm: 'למחוק את הפנייה לצמיתות? הפריטים וההערות הקשורים אליה יימחקו גם הם.', leadDeleteFailed: 'מחיקת הפנייה נכשלה. נסו שוב.',
     leadDate: 'תאריך', customerName: 'שם לקוח', channel: 'ערוץ', status: 'סטטוס', customerMessage: 'הודעת לקוח', items: 'פריטים',
     estimatedAmount: 'סכום משוער (₪)', appointmentTime: 'מועד תור', appointmentDuration: 'משך תור (דקות)', sellerNotes: 'הערות מוכר',
@@ -440,7 +440,7 @@ export const PLATFORM_MESSAGES = {
     whatsappNumberRequired: 'Enter a WhatsApp number to enable WhatsApp.',
 
         editItem: 'Edit item', newItem: 'New item', close: 'Close', type: 'Type', name: 'Name', description: 'Description', extraDetails: 'Additional details (optional)',
-    attribute: 'Attribute', attributeValue: 'Value', addAttribute: 'Add attribute', attributeHint: 'Add custom attributes such as brand, model, color, material or dimensions.',
+    attribute: 'Attribute', attributeValue: 'Value', addAttribute: 'Add attribute', attributeHint: 'Add custom attributes such as brand, model, color, material or dimensions.', serviceAttributeHint: 'Add any extra details that are relevant to this service.', serviceBookingHintEnabled: 'An active service shown on the website can be booked in the calendar. Available times are calculated from the service duration and opening hours.', serviceBookingHintDisabled: 'To let customers book this service in the calendar, enable calendar booking in business settings and configure opening hours.', goToOpeningHours: 'Go to opening hours',
     price: 'Price', quoteNoFixedPrice: 'Quote (no fixed price)', priceShekels: 'Price in ILS', productImages: 'Product images (up to 3)',
     chooseImage: 'Choose image', replaceImage: 'Replace image', removeImage: 'Remove image', removeExtraImage: 'Remove additional image',
     addExtraImage: 'Add another image', pendingImageRemoval: 'Images will be removed only after the product details are saved.',
@@ -488,7 +488,7 @@ export const PLATFORM_MESSAGES = {
     appointmentUpdated: 'Appointment details updated.', appointmentDeleted: 'Appointment deleted.', selectDate: 'Choose date',
 
         calendarSubtitle: 'Booked appointments, available times and exceptional blocks.', today: 'Today', weekdayMon: 'Mon', weekdayTue: 'Tue', weekdayWed: 'Wed', weekdayThu: 'Thu', weekdayFri: 'Fri', weekdaySat: 'Sat', weekdaySun: 'Sun',
-    appointmentsCount: 'appointments', manualAppointment: 'Add manual appointment', manualAppointmentHint: 'This appointment is saved only in the calendar, without a CRM inquiry. A personal customer link is always created; SMS is sent only when explicitly selected.',
+    appointmentsCount: 'appointments', manualAppointment: 'Add manual appointment', manualAppointmentHint: 'This appointment is saved only in the calendar, without a CRM inquiry. A personal customer link is always created.', dailyScheduleSummary: 'Daily summary', pendingInquiries: 'Inquiries awaiting approval', waitlistRequests: 'Waitlist requests', cancelledAppointments: 'Cancellations', nextAppointment: 'Next appointment', noUpcomingAppointments: 'No later appointment today', openingHoursLabel: 'Opening hours', noOpeningHoursForDate: 'No opening hours are set for this date',
     serviceLabel: 'Service', chooseService: 'Choose service', customerPhone: 'Customer phone', availableHours: 'Available times', chooseServiceHint: 'Choose a service to see available times.',
     noAvailableHours: 'No available times based on business hours, appointments and blocks.', saveAppointment: 'Save appointment', timeBlock: 'Block time',
     timeBlockHint: 'A block prevents new appointments. Existing appointments remain booked and a warning is shown.', fullDayBlock: 'Block full day', fromTime: 'From', untilTime: 'Until',
@@ -524,7 +524,7 @@ export const PLATFORM_MESSAGES = {
     deviceSubscribedHint: 'This device is registered to receive notifications.', enableDeviceHint: 'You can enable notifications on this device.',
     disableOnDevice: 'Disable on this device', enableOnDevice: 'Enable notifications on this device',
 
-        leadLoadFailed: 'We could not load inquiries.', exportFailed: 'Inquiry export failed. Please try again.', leadStatusUpdateFailed: 'Could not update the status.',
+        leadsCalendarSeparationHint: 'An inquiry awaiting approval is a CRM inquiry only — it is not an appointment reserved in the calendar. Appointments booked through the calendar are saved automatically and do not require manual approval.', leadLoadFailed: 'We could not load inquiries.', exportFailed: 'Inquiry export failed. Please try again.', leadStatusUpdateFailed: 'Could not update the status.',
     deleteLeadConfirm: 'Delete this inquiry permanently? Its related items and notes will also be deleted.', leadDeleteFailed: 'Could not delete the inquiry. Please try again.',
     leadDate: 'Date', customerName: 'Customer name', channel: 'Channel', status: 'Status', customerMessage: 'Customer message', items: 'Items',
     estimatedAmount: 'Estimated amount (₪)', appointmentTime: 'Appointment time', appointmentDuration: 'Appointment duration (minutes)', sellerNotes: 'Seller notes',
@@ -736,7 +736,7 @@ export const PLATFORM_MESSAGES = {
     whatsappNumberRequired: 'Чтобы включить WhatsApp, укажите номер WhatsApp.',
 
         editItem: 'Редактировать элемент', newItem: 'Новый элемент', close: 'Закрыть', type: 'Тип', name: 'Название', description: 'Описание', extraDetails: 'Дополнительные сведения (необязательно)',
-    attribute: 'Характеристика', attributeValue: 'Значение', addAttribute: 'Добавить характеристику', attributeHint: 'Можно добавить любые характеристики: бренд, модель, цвет, материал или размеры.',
+    attribute: 'Характеристика', attributeValue: 'Значение', addAttribute: 'Добавить характеристику', attributeHint: 'Можно добавить любые характеристики: бренд, модель, цвет, материал или размеры.', serviceAttributeHint: 'Добавьте дополнительные сведения, относящиеся к услуге.', serviceBookingHintEnabled: 'Активную услугу, опубликованную на сайте, можно забронировать в календаре. Свободное время рассчитывается по длительности услуги и часам работы.', serviceBookingHintDisabled: 'Чтобы клиенты могли бронировать услугу в календаре, включите запись в настройках бизнеса и задайте часы работы.', goToOpeningHours: 'Перейти к часам работы',
     price: 'Цена', quoteNoFixedPrice: 'По запросу (без фиксированной цены)', priceShekels: 'Цена в шекелях', productImages: 'Изображения товара (до 3)',
     chooseImage: 'Выбрать изображение', replaceImage: 'Заменить изображение', removeImage: 'Удалить изображение', removeExtraImage: 'Удалить дополнительное изображение',
     addExtraImage: 'Добавить ещё изображение', pendingImageRemoval: 'Изображения будут удалены только после сохранения данных товара.',
@@ -784,7 +784,7 @@ export const PLATFORM_MESSAGES = {
     appointmentUpdated: 'Данные записи обновлены.', appointmentDeleted: 'Запись удалена.', selectDate: 'Выбрать дату',
 
         calendarSubtitle: 'Запланированные записи, свободное время и специальные блокировки.', today: 'Сегодня', weekdayMon: 'Пн', weekdayTue: 'Вт', weekdayWed: 'Ср', weekdayThu: 'Чт', weekdayFri: 'Пт', weekdaySat: 'Сб', weekdaySun: 'Вс',
-    appointmentsCount: 'записей', manualAppointment: 'Добавить запись вручную', manualAppointmentHint: 'Запись сохраняется только в календаре, без обращения в CRM. Личная ссылка для клиента создаётся всегда; SMS отправляется только при явном выборе.',
+    appointmentsCount: 'записей', manualAppointment: 'Добавить запись вручную', manualAppointmentHint: 'Запись сохраняется только в календаре, без обращения в CRM. Личная ссылка для клиента создаётся всегда.', dailyScheduleSummary: 'Сводка дня', pendingInquiries: 'Обращения, ожидающие подтверждения', waitlistRequests: 'Заявки листа ожидания', cancelledAppointments: 'Отмены', nextAppointment: 'Следующая запись', noUpcomingAppointments: 'Позже сегодня записей нет', openingHoursLabel: 'Часы работы', noOpeningHoursForDate: 'На эту дату часы работы не заданы',
     serviceLabel: 'Услуга', chooseService: 'Выбрать услугу', customerPhone: 'Телефон клиента', availableHours: 'Свободное время', chooseServiceHint: 'Выберите услугу, чтобы увидеть свободное время.',
     noAvailableHours: 'Нет свободного времени с учётом часов работы, записей и блокировок.', saveAppointment: 'Сохранить запись', timeBlock: 'Блокировка времени',
     timeBlockHint: 'Блокировка запрещает новые записи. Существующие записи сохраняются, отображается предупреждение.', fullDayBlock: 'Заблокировать весь день', fromTime: 'С', untilTime: 'До',
@@ -820,7 +820,7 @@ export const PLATFORM_MESSAGES = {
     deviceSubscribedHint: 'Это устройство зарегистрировано для получения уведомлений.', enableDeviceHint: 'Можно включить уведомления на этом устройстве.',
     disableOnDevice: 'Отключить на этом устройстве', enableOnDevice: 'Включить уведомления на этом устройстве',
 
-        leadLoadFailed: 'Не удалось загрузить обращения.', exportFailed: 'Не удалось экспортировать обращения. Попробуйте снова.', leadStatusUpdateFailed: 'Не удалось обновить статус.',
+        leadsCalendarSeparationHint: 'Обращение, ожидающее подтверждения, существует только в CRM — это не запись, зарезервированная в календаре. Записи, созданные через календарь, сохраняются автоматически и не требуют ручного подтверждения.', leadLoadFailed: 'Не удалось загрузить обращения.', exportFailed: 'Не удалось экспортировать обращения. Попробуйте снова.', leadStatusUpdateFailed: 'Не удалось обновить статус.',
     deleteLeadConfirm: 'Удалить обращение навсегда? Связанные товары и заметки также будут удалены.', leadDeleteFailed: 'Не удалось удалить обращение. Попробуйте снова.',
     leadDate: 'Дата', customerName: 'Имя клиента', channel: 'Канал', status: 'Статус', customerMessage: 'Сообщение клиента', items: 'Товары',
     estimatedAmount: 'Примерная сумма (₪)', appointmentTime: 'Время записи', appointmentDuration: 'Длительность записи (мин)', sellerNotes: 'Заметки продавца',
