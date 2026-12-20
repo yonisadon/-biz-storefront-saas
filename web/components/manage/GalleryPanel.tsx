@@ -75,20 +75,29 @@ export default function GalleryPanel({ token }: { token: string }) {
       await mcallWithTimeout(token, `gallery/${img.id}`, { method: 'DELETE' });
       const nextItems = (items ?? []).filter((x) => x.id !== img.id);
       setItems(nextItems);
-      if (heroId === img.id) {
-        const nextHeroId = nextItems[0]?.id ?? null;
+
+      const heroDeleted = heroId === img.id;
+      const iconDeleted = iconId === img.id;
+      if (heroDeleted || iconDeleted) {
+        const nextHeroId = heroDeleted ? nextItems[0]?.id ?? null : heroId;
+        const nextIconId = iconDeleted ? null : iconId;
         setHeroId(nextHeroId);
-        if (nextHeroId) {
-          try {
-            const biz = await mcallWithTimeout<ManageBusiness>(token, 'business');
-            await mcallWithTimeout<ManageBusiness>(token, 'business', {
-              method: 'PATCH',
-              body: JSON.stringify({ config: { branding: { ...(biz.config?.branding ?? {}), hero_gallery_image_id: nextHeroId } } }),
-            });
-          } catch {
-            // Public rendering falls back to the first remaining gallery image if this preference cannot be saved.
-            setMsg(t('saveFailed'));
+        setIconId(nextIconId);
+        try {
+          const biz = await mcallWithTimeout<ManageBusiness>(token, 'business');
+          const branding = { ...(biz.config?.branding ?? {}) };
+          if (heroDeleted) {
+            if (nextHeroId) branding.hero_gallery_image_id = nextHeroId;
+            else delete branding.hero_gallery_image_id;
           }
+          if (iconDeleted) delete branding.icon_gallery_image_id;
+          await mcallWithTimeout<ManageBusiness>(token, 'business', {
+            method: 'PATCH',
+            body: JSON.stringify({ config: { branding } }),
+          });
+        } catch {
+          // The gallery deletion succeeded, but the selected-image preference could not be saved.
+          setMsg(t('saveFailed'));
         }
       }
     } catch { setMsg(t('deleteFailed')); }
