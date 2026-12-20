@@ -7,7 +7,7 @@ import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 type ReviewResponse = { available?: boolean; reviews: Review[] };
 type Review = {
   id: string; rating: number; display_name: string | null; body: string;
-  is_hidden: boolean; created_at: string; report_count: number;
+  is_hidden: boolean; created_at: string;
 };
 
 export default function ReviewsPanel({ token }: { token: string }) {
@@ -45,7 +45,7 @@ export default function ReviewsPanel({ token }: { token: string }) {
     } finally { setBusyId(null); }
   }
 
-  async function deleteReview(review: Review) {
+  async function deleteAll() {\n    if (!window.confirm(he ? 'למחוק לצמיתות את כל חוות הדעת של העסק?' : ru ? 'Безвозвратно удалить все отзывы бизнеса?' : 'Permanently delete all business reviews?')) return;\n    setBusyId('all'); setError('');\n    try {\n      await mcallWithTimeout(token, 'reviews', { method: 'DELETE' });\n      setReviews([]);\n    } catch {\n      setError(he ? 'לא ניתן למחוק את כל חוות הדעת.' : ru ? 'Не удалось удалить все отзывы.' : 'Could not delete all reviews.');\n    } finally { setBusyId(null); }\n  }\n\n  async function deleteReview(review: Review) {
     if (!window.confirm(he ? 'למחוק את חוות הדעת לצמיתות?' : ru ? 'Удалить отзыв безвозвратно?' : 'Permanently delete this review?')) return;
     setBusyId(review.id); setError('');
     try {
@@ -60,7 +60,7 @@ export default function ReviewsPanel({ token }: { token: string }) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-bold">{he ? 'חוות דעת לקוחות' : ru ? 'Отзывы клиентов' : 'Customer reviews'}</h2>
         <p className="mt-1 text-sm text-ink/60">{he ? 'אפשר להסתיר חוות דעת ולהחזיר אותן לפרסום. הסתרה אינה מוחקת את הרשומה.' : ru ? 'Отзывы можно скрывать и возвращать. Скрытие не удаляет запись.' : 'Hide reviews and restore them later. Hiding does not delete the record.'}</p></div>
-      <button type="button" onClick={() => void load()} disabled={loading} className="rounded-full border border-ink/20 px-3 py-2 text-sm">{he ? 'רענון' : ru ? 'Обновить' : 'Refresh'}</button>
+      <div className="flex flex-wrap items-center gap-2">\n        {reviews.length > 0 && <button type="button" onClick={() => void deleteAll()} disabled={loading || busyId === 'all'} className="rounded-full border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">{busyId === 'all' ? (he ? 'מוחק…' : ru ? 'Удаление…' : 'Deleting…') : (he ? 'מחיקת כל הביקורות' : ru ? 'Удалить все отзывы' : 'Delete all reviews')}</button>}\n        <button type="button" onClick={() => void load()} disabled={loading} className="rounded-full border border-ink/20 px-3 py-2 text-sm">{he ? 'רענון' : ru ? 'Обновить' : 'Refresh'}</button>\n      </div>
     </div>
     {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
     {!loading && !available ? <p className="mt-4 text-sm text-ink/60">{he ? 'תכונת הביקורות תופעל לאחר עדכון מסד הנתונים.' : ru ? 'Отзывы станут доступны после обновления базы данных.' : 'Reviews will be available after the tenant database migration.'}</p>
