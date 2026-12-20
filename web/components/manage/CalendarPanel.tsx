@@ -251,6 +251,7 @@ export default function CalendarPanel({ token, biz, attention }: { token: string
 
   async function createAppointment() {
     if (!serviceId) return setError(t('chooseService'));
+    if (!phone.trim()) return setError(t('israelPhoneRequired'));
     if (!startTime) return setError(t('chooseDateTime'));
     setBusy(true); setError(null); setActionFeedback(null);
     setCreatedAppointmentManagementUrl(null); setCreatedAppointmentLinkFeedback(null); setCreatedAppointmentLinkError(false);
@@ -465,7 +466,7 @@ export default function CalendarPanel({ token, biz, attention }: { token: string
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">{t('serviceLabel')}<select className={`${field} mt-1 w-full`} value={serviceId} onChange={(e) => { setServiceId(e.target.value); setStartTime(''); }}><option value="">{t('chooseService')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.appointment_duration_minutes} {t('minutesAbbr')}</option>)}</select></label>
           <label className="text-sm">{language === 'he' ? 'שם הלקוח (לא חובה)' : language === 'ru' ? 'Имя клиента (необязательно)' : 'Customer name (optional)'}<input className={`${field} mt-1 w-full`} value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={100}/></label>
-          <label className="text-sm">{t('customerPhone')}<input className={`${field} mt-1 w-full`} dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05X-XXXXXXX"/></label>
+          <label className="text-sm">{t('customerPhone')} *<input className={`${field} mt-1 w-full`} dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05X-XXXXXXX"/></label>
           {smsAccess?.entitled && <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" disabled={!smsAccess.available || smsAccess.remaining_units <= 0} checked={notifyOnCreate} onChange={(e) => setNotifyOnCreate(e.target.checked)}/>{language === 'he' ? 'שלח SMS אישור ללקוח' : language === 'ru' ? 'Отправить клиенту SMS-подтверждение' : 'Send SMS confirmation to customer'}</label>}
           {smsAccess?.entitled && (!smsAccess.available || smsAccess.remaining_units <= 0) && <p role="status" className="text-sm text-amber-800">{language === 'he' ? 'אין כרגע מכסת SMS זמינה לשליחה.' : language === 'ru' ? 'Сейчас нет доступной квоты SMS.' : 'No SMS quota is currently available.'}</p>}
         </div>
