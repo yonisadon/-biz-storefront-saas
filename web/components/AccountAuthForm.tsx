@@ -38,7 +38,6 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
   const safeReturnTo = returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//')
     && !returnTo.includes('\\') && !/[\r\n]/.test(returnTo) ? returnTo : null;
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [legalAccepted, setLegalAccepted] = useState(false);
   const [legalDocumentsAvailable, setLegalDocumentsAvailable] = useState(false);
@@ -46,9 +45,6 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
   const [legalDocumentsLoadFailed, setLegalDocumentsLoadFailed] = useState(false);
   const [legalDocumentsVersion, setLegalDocumentsVersion] = useState<string | null>(null);
   const [legalDocumentsLanguage, setLegalDocumentsLanguage] = useState<'he' | 'en' | 'ru' | null>(null);
-  const [marketingEmail, setMarketingEmail] = useState(false);
-  const [marketingSms, setMarketingSms] = useState(false);
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -95,7 +91,6 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
     event.preventDefault();
     setMessage('');
     setError('');
-    if (isRegister && password !== confirmPassword) { setError(t('passwordMismatch')); return; }
     if (isRegister && !legalDocumentsAvailable) {
       setError(legalDocumentsLoading
         ? (language === 'he' ? 'המסמכים המשפטיים עדיין נטענים. אפשר לנסות שוב בעוד רגע.' : language === 'en' ? 'The legal documents are still loading. Please try again in a moment.' : 'Юридические документы ещё загружаются. Повторите попытку через мгновение.')
@@ -108,7 +103,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
       const response = await fetch(`/api/auth/${isRegister ? 'register' : 'login'}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password, ...(isRegister ? { phone, termsAccepted: legalAccepted, privacyAccepted: legalAccepted, consentLocale: language, consentVersion: legalDocumentsVersion, preferredLanguage: language, marketingEmail, marketingSms } : {}) }),
+        body: JSON.stringify({ email, password, ...(isRegister ? { termsAccepted: legalAccepted, privacyAccepted: legalAccepted, consentLocale: language, consentVersion: legalDocumentsVersion, preferredLanguage: language } : {}) }),
         cache: 'no-store',
       });
       const data = await response.json().catch(() => null);
@@ -131,7 +126,6 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
       if (isRegister) {
         setMessage(t('registrationSuccess'));
         setPassword('');
-        setConfirmPassword('');
       } else {
         if (data?.role === 'super_admin') {
           navigating = true;
@@ -227,18 +221,9 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
               onChange={(event) => setEmail(event.target.value)}
               className="w-full rounded-xl border border-slate-300 px-3 py-3 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" dir="ltr" />
           </div>
-          {isRegister && <div>
-            <label htmlFor="account-phone" className="mb-1.5 block text-sm font-semibold">{t('phone')}</label>
-            <input id="account-phone" type="tel" required autoComplete="tel" value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-3 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" dir="ltr" placeholder="+972501234567 / +14155552671" />
-            <p className="mt-1 text-xs text-slate-500">{t('phoneHint')}</p>
-          </div>}
           <PasswordField id="account-password" label={t('password')} value={password} onChange={setPassword}
             autoComplete={isRegister ? 'new-password' : 'current-password'} minLength={isRegister ? 10 : 1} />
           {isRegister && <>
-            <PasswordField id="account-confirm-password" label={t('confirmPassword')} value={confirmPassword}
-              onChange={setConfirmPassword} autoComplete="new-password" minLength={10} />
             <p className="mt-1 text-xs text-slate-500">{t('passwordHint')}</p>
             <div className="space-y-3 rounded-xl border border-slate-200 p-3 text-sm">
               {legalDocumentsLoading && <p role="status" className="rounded-lg bg-slate-50 p-2 text-xs leading-5 text-slate-600">
@@ -258,18 +243,6 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
                 <input type="checkbox" required checked={legalAccepted} disabled={!legalDocumentsAvailable} onChange={e=>setLegalAccepted(e.target.checked)} className="mt-1 h-4 w-4" />
                 <span>{t('termsIntro')} <Link href={`/platform-legal?returnTo=${legalReturnTo}#terms_of_use`} target="_blank" className="font-semibold text-blue-700 underline">{t('terms')}</Link> {t('and')} <Link href={`/platform-legal?returnTo=${legalReturnTo}#privacy_policy`} target="_blank" className="font-semibold text-blue-700 underline">{t('privacy')}</Link> {t('ofBtime')} <Link href={`/platform-legal?returnTo=${legalReturnTo}#accessibility_statement`} target="_blank" className="font-semibold text-blue-700 underline">{language === 'he' ? 'הצהרת הנגישות' : language === 'en' ? 'Accessibility statement' : 'Заявление о доступности'}</Link>.</span>
               </label>
-              <div className="border-t border-slate-200 pt-3">
-                <p className="mb-2 font-semibold">{t('marketingOptional')}</p>
-                <label className="mb-2 flex items-start gap-2">
-                  <input type="checkbox" checked={marketingEmail} onChange={e=>setMarketingEmail(e.target.checked)} className="mt-1 h-4 w-4" />
-                  <span>{t('marketingEmail')}</span>
-                </label>
-                <label className="flex items-start gap-2">
-                  <input type="checkbox" checked={marketingSms} onChange={e=>setMarketingSms(e.target.checked)} className="mt-1 h-4 w-4" />
-                  <span>{t('marketingSms')}</span>
-                </label>
-                <p className="mt-2 text-xs text-slate-500">{t('consentHint')}</p>
-              </div>
             </div>
           </>}
           {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
