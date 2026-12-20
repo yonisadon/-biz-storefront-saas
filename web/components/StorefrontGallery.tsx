@@ -48,7 +48,7 @@ export default function StorefrontGallery({ images, heroId, layout = 'slider' }:
   if (layout === 'thumbnails') {
     return (
       <section aria-label={t('galleryBusinessImages')} className="mx-auto max-w-5xl space-y-3">
-        <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[1.5rem] bg-ink/5 sm:aspect-[16/7] sm:rounded-[2rem]" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
+        <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[1.5rem] bg-slate-100 dark:bg-slate-800 sm:aspect-[16/7] sm:rounded-[2rem]" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
           {slides.map((image, index) => slideTrack(image, index, index === heroIndex))}
         </div>
         {slides.length > 1 && <div className="flex gap-2 overflow-x-auto pb-2" role="group" aria-label={t('galleryChooseImage')}>
@@ -63,7 +63,7 @@ export default function StorefrontGallery({ images, heroId, layout = 'slider' }:
 
   return (
     <section aria-label={t('galleryBusinessImages')} className="mx-auto max-w-5xl">
-      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[1.5rem] bg-ink/5 shadow-md sm:aspect-[16/7] sm:rounded-[2rem]" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
+      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[1.5rem] bg-slate-100 shadow-md dark:bg-slate-800 sm:aspect-[16/7] sm:rounded-[2rem]" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
         {slides.map((image, index) => slideTrack(image, index, index === heroIndex))}
         {slides.length > 1 && (
           <div className="absolute inset-x-0 bottom-0 z-20 flex flex-wrap items-center justify-center gap-2 bg-gradient-to-t from-black/60 to-transparent px-4 pb-3 pt-8" aria-label={t('galleryControls')}>
