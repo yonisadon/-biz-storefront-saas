@@ -53,7 +53,7 @@ export default function StorefrontGallery({ images, heroId, layout = 'slider' }:
         </div>
         {slides.length > 1 && <div className="flex gap-2 overflow-x-auto pb-2" role="group" aria-label={t('galleryChooseImage')}>
           {slides.map((image, index) => <button key={image.id} type="button" aria-label={`${t('galleryImage')} ${index + 1} / ${slides.length}`} aria-current={index === active ? 'true' : undefined} onClick={() => setActive(index)} className={'relative h-12 w-16 shrink-0 overflow-hidden rounded-lg border-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:h-14 sm:w-20 ' + (index === active ? 'border-primary' : 'border-transparent opacity-75 hover:opacity-100')}>
-            <Image src={image.url} alt="" fill sizes="112px" className="object-cover" />
+            <Image src={image.url} alt="" fill sizes="112px" className="object-contain" />
           </button>)}
         </div>}
         {slides.length > 1 && <p dir="ltr" aria-live="polite" className="text-center text-xs font-semibold tabular-nums text-ink/60">{active + 1} / {slides.length}</p>}
