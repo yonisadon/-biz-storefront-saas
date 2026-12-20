@@ -9,6 +9,7 @@ type Appointment = {
   business_slug: string;
   language: 'he' | 'en' | 'ru';
   status: 'reserved' | 'cancelled' | string;
+  cancelled_by?: 'customer' | 'seller' | 'system' | 'unknown' | null;
   is_past: boolean;
   timezone: string;
   service_id: string | null;
@@ -99,7 +100,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
     fetch(endpoint, { cache: 'no-store', referrerPolicy: 'no-referrer' })
       .then(async (response) => {
         const data = await response.json().catch(() => null) as Appointment | null;
-        if (!response.ok || !data || !('business_name' in data) || data.status !== 'reserved') throw new Error('unavailable');
+        if (!response.ok || !data || !('business_name' in data) || !['reserved', 'cancelled'].includes(data.status)) throw new Error('unavailable');
         if (!active) return;
         setAppointment(data);
         setMonth(data.start_at.slice(0, 7));
@@ -196,7 +197,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
       });
       if (!response.ok && response.status === 404) { await refreshAppointment(); return; }
       if (!response.ok) throw new Error('request');
-      setAppointment(null); setError('unavailable');
+      await refreshAppointment();
     } catch { setError('request'); }
     finally { setBusy(false); }
   }
@@ -222,6 +223,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
             <p className="font-semibold">{appointment.business_name}</p>
             <p className="mt-1 text-sm text-ink/70">{t.service}: {appointment.service_name}</p>
             <p className="mt-2 text-sm font-medium">{t.current}: {new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(appointment.start_at + ':00Z'))} · {appointment.start_at.slice(11, 16)}</p>
+            {appointment.status === 'cancelled' && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{language === 'he' ? (appointment.cancelled_by === 'seller' ? 'התור בוטל על ידי העסק' : appointment.cancelled_by === 'customer' ? 'התור בוטל על ידך' : 'התור בוטל') : language === 'ru' ? (appointment.cancelled_by === 'seller' ? 'Запись отменена бизнесом' : appointment.cancelled_by === 'customer' ? 'Вы отменили запись' : 'Запись отменена') : (appointment.cancelled_by === 'seller' ? 'Appointment cancelled by the business' : appointment.cancelled_by === 'customer' ? 'You cancelled this appointment' : 'Appointment cancelled')}</p>}
             {appointment.is_past && <p className="mt-3 rounded-lg bg-surface p-3 text-sm text-ink/70">{t.endedStatus}</p>}
           </div>
           {appointment.status === 'reserved' && !appointment.is_past && <><h2 className="mt-6 font-semibold">{t.change}</h2>
