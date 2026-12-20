@@ -350,7 +350,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
 
   async function deleteAppointment(item: Appointment) {
     if (!confirm(`${t('appointmentDeleteConfirm')} ${item.customer_phone}?`)) return;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setMessage(null);
     try { await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'DELETE', body: JSON.stringify({ notify_customer: notifyByAppointment[item.id] === true }) }); setMessage(t('appointmentDeleted')); await load(); }
     catch { setError(t('appointmentDeleteFailed')); }
     finally { setBusy(false); }
