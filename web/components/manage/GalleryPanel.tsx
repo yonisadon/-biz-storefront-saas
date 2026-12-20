@@ -46,7 +46,7 @@ export default function GalleryPanel({ token }: { token: string }) {
         const blob = await prepareImage(batch[i]);
         const item = await mupload<MGalleryImage>(token, 'gallery', blob, batch[i].name);
         setItems((cur) => [...(cur ?? []), item]);
-        if (i === 0 && (!heroId || !(items ?? []).some((existing) => existing.id === heroId))) {
+        if (i === 0 && (items ?? []).length === 0 && !heroId) {
           await setHero(item);
         }
       } catch (err) {
