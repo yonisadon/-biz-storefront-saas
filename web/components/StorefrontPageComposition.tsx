@@ -33,9 +33,9 @@ export default function StorefrontPageComposition({ hasGallery, identity, galler
           <div className="storefront-universal-content">{services}</div>
         </>
       )}
-      <div className="storefront-universal-content">
+      {!customerManagement && <div className="storefront-universal-content">
         {catalog}
-      </div>
+      </div>}
       {contact}
       {reviews}
       {footer}
