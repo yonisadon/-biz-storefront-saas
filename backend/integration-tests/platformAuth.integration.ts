@@ -107,8 +107,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         privacyAccepted: true,
         consentLocale: 'he',
         consentVersion: 'stale-version',
-        marketingEmail: false,
-        marketingSms: false,
       },
     });
     assert.equal(staleLegalRegistration.statusCode, 409);
@@ -128,8 +126,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         consentLocale: 'en',
         consentVersion: '2026-12-02-sms-v1',
         preferredLanguage: 'en',
-        marketingEmail: false,
-        marketingSms: false,
       },
     });
     assert.equal(englishFallbackRegistration.statusCode, 202, 'English visitors can register after being shown the complete Hebrew fallback');
@@ -163,13 +159,10 @@ test('platform account lifecycle and independent marketing consents', async () =
       url: '/api/auth/register',
       payload: {
         email,
-        phone: '0501234567',
         password: 'correct-horse-battery',
         termsAccepted: true,
         privacyAccepted: true,
         consentVersion: '2026-12-02-sms-v1',
-        marketingEmail: false,
-        marketingSms: false,
       },
     });
     assert.equal(registration.statusCode, 202);
@@ -183,6 +176,8 @@ test('platform account lifecycle and independent marketing consents', async () =
     );
     assert.equal(registrationRow.rowCount, 1);
     assert.equal(registrationRow.rows[0].email_verified_at, null);
+    const registrationPhone = await pool.query('SELECT phone FROM public.platform_users WHERE id = $1', [registrationRow.rows[0].id]);
+    assert.equal(registrationPhone.rows[0].phone, null, 'owner registration must work without collecting a phone number');
     const userId = registrationRow.rows[0].id as string;
 
     const initialConsents = await pool.query(
@@ -3352,8 +3347,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         privacyAccepted: true,
         consentVersion: '2026-12-02-sms-v1',
         preferredLanguage: 'ru',
-        marketingEmail: false,
-        marketingSms: false,
       },
     });
     assert.equal(superAdminRegistration.statusCode, 202);
@@ -3425,8 +3418,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         privacyAccepted: true,
         consentVersion: '2026-12-02-sms-v1',
         preferredLanguage: 'ru',
-        marketingEmail: false,
-        marketingSms: false,
       },
     });
     assert.equal(claimRegistration.statusCode, 202);
