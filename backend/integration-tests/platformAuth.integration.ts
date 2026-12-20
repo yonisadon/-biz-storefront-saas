@@ -1875,7 +1875,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           method: 'PATCH',
           url: `/api/manage/${permanentToken}/leads/${crmOnlyLead.rows[0].id}`,
           headers: { ...crmManageHeaders, 'content-type': 'application/json' },
-          payload: { status: 'cancelled' },
+          payload: { status: 'cancelled', notify_customer: true },
         });
         assert.equal(crmStatusChange.statusCode, 200, crmStatusChange.body);
         const appointmentAfterCrmStatusChange = await tenantDb.query(
@@ -2642,7 +2642,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           method: 'PATCH',
           url: `/api/manage/${permanentToken}/appointments/${routeAppointment.id}`,
           headers: manageHeaders,
-          payload: { start_at: sellerUpdateAt },
+          payload: { start_at: sellerUpdateAt, notify_customer: true },
         });
         assert.equal(sellerUpdate.statusCode, 200, sellerUpdate.body);
         let sellerUpdateStatus = '';
