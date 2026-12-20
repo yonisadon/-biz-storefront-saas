@@ -9,6 +9,7 @@ type Appointment = {
   business_slug: string;
   language: 'he' | 'en' | 'ru';
   status: 'reserved' | 'cancelled' | string;
+  source?: 'website' | 'manual' | string;
   cancelled_by?: 'customer' | 'seller' | 'system' | 'unknown' | null;
   is_past: boolean;
   timezone?: string | null;
@@ -21,7 +22,7 @@ type Appointment = {
 
 const copy = {
   he: {
-    title: 'פרטי התור שלך', service: 'שירות', current: 'מועד התור', change: 'שינוי מועד התור', endedStatus: 'התור הסתיים', newBooking: 'לקביעת תור חדש',
+    title: 'פרטי התור שלך', service: 'שירות', current: 'מועד התור', change: 'שינוי מועד התור', endedStatus: 'התור הסתיים', newBooking: 'לקביעת תור חדש', createdByBusiness: 'התור נקבע על ידי העסק. אפשר לנהל אותו דרך הקישור הזה.',
     cancel: 'ביטול התור', confirmCancel: 'האם לבטל את התור? לאחר הביטול לא ניתן יהיה לשנות אותו.', confirmCancelAction: 'כן, לבטל את התור', keepAppointment: 'להשאיר את התור', cancelling: 'מבטל את התור…', saving: 'שומר את המועד…', loading: 'טוען את פרטי התור…', unavailable: 'לא ניתן להציג את התור. ייתכן שהוא בוטל או שאינו זמין יותר.',
     updated: 'מועד התור עודכן.', error: 'לא ניתן להשלים את הפעולה כרגע. נסו שוב.',
     conflict: 'המועד כבר אינו פנוי. בחרו מועד אחר.', serviceUnavailable: 'השירות כבר אינו זמין לשינוי תור. יש לפנות לעסק.', missingService: 'לא נמצא שירות משויך לתור ולכן לא ניתן לשנות את המועד. יש לפנות לעסק.', calendarDisabled: 'העסק אינו מאפשר כרגע שינוי מועד דרך האתר. יש לפנות לעסק.', noSlots: 'אין מועדים פנויים ביום הזה.',
@@ -31,7 +32,7 @@ const copy = {
     weekdays: ['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'], previous: 'חודש קודם', next: 'חודש הבא',
   },
   en: {
-    title: 'Your appointment details', service: 'Service', current: 'Appointment time', change: 'Change appointment time', endedStatus: 'This appointment has ended', newBooking: 'Book a new appointment',
+    title: 'Your appointment details', service: 'Service', current: 'Appointment time', change: 'Change appointment time', endedStatus: 'This appointment has ended', newBooking: 'Book a new appointment', createdByBusiness: 'This appointment was created by the business. You can manage it using this link.',
     cancel: 'Cancel appointment', confirmCancel: 'Are you sure you want to cancel this appointment? It cannot be changed after cancellation.', confirmCancelAction: 'Yes, cancel appointment', keepAppointment: 'Keep appointment', cancelling: 'Cancelling appointment…', saving: 'Saving new time…', loading: 'Loading appointment…', unavailable: 'This appointment cannot be displayed. It may have been cancelled or is no longer available.',
     updated: 'Your appointment time was updated.', error: 'The action could not be completed. Please try again.',
     conflict: 'That time is no longer available. Choose another time.', serviceUnavailable: 'This service is no longer available for rescheduling. Please contact the business.', missingService: 'This appointment is missing its service details, so it cannot be rescheduled online. Please contact the business.', calendarDisabled: 'The business has disabled online rescheduling. Please contact the business.', noSlots: 'No available times on this day.',
@@ -41,7 +42,7 @@ const copy = {
     weekdays: ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], previous: 'Previous month', next: 'Next month',
   },
   ru: {
-    title: 'Информация о записи', service: 'Услуга', current: 'Время записи', change: 'Изменить время записи', endedStatus: 'Запись завершена', newBooking: 'Записаться снова',
+    title: 'Информация о записи', service: 'Услуга', current: 'Время записи', change: 'Изменить время записи', endedStatus: 'Запись завершена', newBooking: 'Записаться снова', createdByBusiness: 'Запись создана бизнесом. Вы можете управлять ею по этой ссылке.',
     cancel: 'Отменить запись', confirmCancel: 'Вы уверены, что хотите отменить запись? После отмены её нельзя будет изменить.', confirmCancelAction: 'Да, отменить запись', keepAppointment: 'Оставить запись', cancelling: 'Отмена записи…', saving: 'Сохранение нового времени…', loading: 'Загрузка записи…', unavailable: 'Не удалось показать запись. Возможно, она отменена или больше недоступна.',
     updated: 'Время записи изменено.', error: 'Не удалось выполнить действие. Попробуйте ещё раз.',
     conflict: 'Это время больше недоступно. Выберите другое.', serviceUnavailable: 'Эта услуга больше недоступна для переноса записи. Свяжитесь с бизнесом.', missingService: 'Для записи не найдена связанная услуга, поэтому изменить время онлайн нельзя. Свяжитесь с бизнесом.', calendarDisabled: 'Бизнес временно отключил изменение времени онлайн. Свяжитесь с бизнесом.', noSlots: 'В этот день нет свободного времени.',
@@ -221,6 +222,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
         {appointment && <>
           <div data-appointment-summary="true" className="mt-5 rounded-2xl bg-surface p-4">
             <p className="font-semibold">{appointment.business_name}</p>
+            {appointment.status === 'reserved' && appointment.source === 'manual' && <p role="status" className="mt-2 rounded-lg border border-primary/15 bg-primary/5 p-3 text-sm text-ink/80">{t.createdByBusiness}</p>}
             {appointment.status === 'reserved' && appointment.start_at && <>
               <p className="mt-1 text-sm text-ink/70">{t.service}: {appointment.service_name}</p>
               <p className="mt-2 text-sm font-medium">{t.current}: {new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(appointment.start_at + ':00Z'))} · {appointment.start_at.slice(11, 16)}</p>
