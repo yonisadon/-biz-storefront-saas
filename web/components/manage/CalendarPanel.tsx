@@ -106,7 +106,7 @@ function availableWindowsFor(date: string, duration: number, ranges: OpeningRang
   }
   return result;
 }
-export default function CalendarPanel({ token, biz }: { token: string; biz: ManageBusiness }) {
+export default function CalendarPanel({ token, biz, attention }: { token: string; biz: ManageBusiness; attention?: { waitlist: number; pending_leads: number } | null }) {
   const [date, setDate] = useState(() => todayInTimezone(biz.timezone || 'Asia/Jerusalem'));
   const { language, t } = usePlatformLanguage();
   const locale = language === 'he' ? 'he-IL' : language === 'ru' ? 'ru-RU' : 'en-US';
@@ -227,6 +227,12 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   const ranges = useMemo(() => openingRangesForDate(openingDays, date), [openingDays, date]);
   const calendarTimezone = calendar?.timezone || biz.timezone || 'Asia/Jerusalem';
   const localNow = dateTimeInTimezone(calendarTimezone);
+  const nextAppointment = useMemo(
+    () => selectedAppointments
+      .filter((item) => item.status === 'reserved' && item.start_at >= localNow)
+      .sort((a, b) => a.start_at.localeCompare(b.start_at))[0] ?? null,
+    [selectedAppointments, localNow],
+  );
   const freeSlots = useMemo(() => service && calendar
     ? slotsFor(date, service.appointment_duration_minutes || 30, ranges, selectedAppointments, selectedBlocks, localNow)
     : [], [service, calendar, selectedAppointments, selectedBlocks, date, ranges, localNow]);
@@ -411,16 +417,27 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
       </div>
     </div>
     {error && <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-800"><span aria-hidden="true">⚠</span>{error}</p>}
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/15 bg-primary/[0.045] px-3 py-2.5">
-      <div className="min-w-0">
-        <p className="text-xs font-medium text-ink/60">{language === 'he' ? 'סדר היום לתאריך הנבחר' : language === 'ru' ? 'Расписание на выбранную дату' : 'Schedule for selected date'}</p>
-        <p className="mt-0.5 text-sm font-bold text-ink">{selectedDateLabel}</p>
+    <section className="space-y-2 rounded-xl border border-primary/15 bg-primary/[0.045] px-3 py-3" aria-label={t('dailyScheduleSummary')}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-ink/60">{t('dailyScheduleSummary')}</p>
+          <p className="mt-0.5 text-sm font-bold text-ink">{selectedDateLabel}</p>
+        </div>
+        <p className="text-xs text-ink/65">{t('openingHoursLabel')}: {ranges.length ? ranges.map((item) => item.open + '–' + item.close).join(', ') : t('noOpeningHoursForDate')}</p>
       </div>
-      <div className="flex items-center gap-2 rounded-lg bg-white px-3 py-2">
-        <span className="text-xl font-extrabold tabular-nums text-primary">{selectedAppointments.filter((item) => item.status === 'reserved').length}</span>
-        <span className="text-xs font-semibold text-ink/65">{language === 'he' ? 'תורים ביומן' : language === 'ru' ? 'записей в календаре' : 'appointments'}</span>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          { label: t('appointmentsCount'), value: selectedAppointments.filter((item) => item.status === 'reserved').length },
+          { label: t('pendingInquiries'), value: attention?.pending_leads ?? 0 },
+          { label: t('waitlistRequests'), value: attention?.waitlist ?? 0 },
+          { label: t('cancelledAppointments'), value: selectedAppointments.filter((item) => item.status === 'cancelled').length },
+        ].map((item) => <div key={item.label} className="rounded-lg bg-white px-3 py-2">
+          <span className="block text-lg font-extrabold tabular-nums text-primary">{item.value}</span>
+          <span className="block text-xs font-semibold text-ink/65">{item.label}</span>
+        </div>)}
       </div>
-    </div>
+      <p className="text-xs text-ink/70">{t('nextAppointment')}: <strong>{nextAppointment ? localLabel(nextAppointment.start_at) + ' · ' + nextAppointment.service_name : t('noUpcomingAppointments')}</strong></p>
+    </section>
     {viewMode === 'month' && <div className="rounded-2xl border border-gray-200 bg-white p-3"><div className="mb-2 grid grid-cols-7 gap-1 text-center text-xs font-semibold text-gray-500">{[t('weekdaySun'),t('weekdayMon'),t('weekdayTue'),t('weekdayWed'),t('weekdayThu'),t('weekdayFri'),t('weekdaySat')].map((x) => <span key={x}>{x}</span>)}</div><div className="grid grid-cols-7 gap-1">{visibleDates.map((day) => { const events = (calendar?.appointments ?? []).filter((a) => a.start_at.slice(0,10) === day && a.status === 'reserved'); return <button key={day} type="button" onClick={() => {setDate(day);setViewMode('day');}} aria-pressed={date === day} className={`min-h-16 rounded-xl border p-1 text-center ${date === day ? 'border-gray-900 bg-primary text-primary-fg' : 'border-gray-100 bg-white'}`}><span className="text-sm font-semibold">{Number(day.slice(8,10))}</span><span className={`mt-1 block text-[10px] ${date === day ? 'text-primary-fg/75' : 'text-gray-500'}`}>{events.length ? `${events.length} ${t('appointmentsCount')}` : '—'}</span>{events.slice(0,2).map((event) => <span key={event.id} className={`mt-1 block truncate rounded px-1 text-[9px] ${date === day ? 'bg-white/15' : 'bg-blue-50 text-blue-800'}`}>{localLabel(event.start_at)} {event.service_name}</span>)}</button>;})}</div></div>}
     {timelineDates.length > 0 && (
       <CalendarTimeline
