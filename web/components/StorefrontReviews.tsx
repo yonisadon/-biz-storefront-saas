@@ -11,19 +11,19 @@ export default function StorefrontReviews({ apiBase, initial }: { apiBase: strin
   const copy = language === 'he' ? {
     title: 'חוות דעת של לקוחות', add: 'הוספת חוות דעת',
     rating: 'דירוג', name: 'שם לתצוגה (לא חובה)', body: 'מה תרצו לשתף? (עד 500 תווים)',
-    submit: 'שליחת חוות דעת', cancel: 'ביטול', sending: 'שולחים…', anonymous: 'לקוח/ה'
+    submit: 'שליחת חוות דעת', cancel: 'ביטול', sending: 'שולחים…', anonymous: 'לקוח/ה',
     sent: 'תודה! חוות הדעת נשלחה ומופיעה בעמוד.', failed: 'לא הצלחנו לשלוח. נסו שוב.',
     count: 'חוות דעת', stars: 'כוכבים',
   } : language === 'ru' ? {
     title: 'Отзывы клиентов', add: 'Оставить отзыв',
     rating: 'Оценка', name: 'Имя для отображения (необязательно)', body: 'Ваш отзыв (до 500 символов)',
-    submit: 'Отправить отзыв', cancel: 'Отмена', sending: 'Отправка…', anonymous: 'Клиент'
+    submit: 'Отправить отзыв', cancel: 'Отмена', sending: 'Отправка…', anonymous: 'Клиент',
     sent: 'Спасибо! Отзыв отправлен и опубликован.', failed: 'Не удалось отправить отзыв. Попробуйте снова.',
     count: 'отзывов', stars: 'звёзд',
   } : {
     title: 'Customer reviews', add: 'Add a review',
     rating: 'Rating', name: 'Display name (optional)', body: 'Your review (up to 500 characters)',
-    submit: 'Submit review', cancel: 'Cancel', sending: 'Submitting…', anonymous: 'Customer'
+    submit: 'Submit review', cancel: 'Cancel', sending: 'Submitting…', anonymous: 'Customer',
     sent: 'Thank you! Your review has been published.', failed: 'Could not submit the review. Please try again.',
     count: 'reviews', stars: 'stars',
   };
