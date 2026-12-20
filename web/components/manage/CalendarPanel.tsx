@@ -433,7 +433,6 @@ export default function CalendarPanel({ token, biz, attention }: { token: string
           { label: t('appointmentsCount'), value: selectedAppointments.filter((item) => item.status === 'reserved').length },
           { label: t('pendingInquiries'), value: attention?.pending_leads ?? 0 },
           { label: t('waitlistRequests'), value: attention?.waitlist ?? 0 },
-          { label: t('cancelledAppointments'), value: selectedAppointments.filter((item) => item.status === 'cancelled').length },
         ].map((item) => <div key={item.label} className="rounded-lg bg-white px-3 py-2">
           <span className="block text-lg font-extrabold tabular-nums text-primary">{item.value}</span>
           <span className="block text-xs font-semibold text-ink/65">{item.label}</span>
