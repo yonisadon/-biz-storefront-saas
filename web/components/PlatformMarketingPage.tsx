@@ -86,7 +86,7 @@ export default function PlatformMarketingPage() {
             <span className="bm-brand-mark" aria-hidden="true">B</span><span>BTime</span>
           </Link>
           <nav className="bm-nav" aria-label={t('navBenefits')}>
-            <a href="#gallery">{t('navGallery')}</a><a href="#quick-points">{t('navBenefits')}</a><a href="#contact">{t('navContact')}</a>
+            <a href="#hero">{t('navGallery')}</a><a href="#quick-points">{t('navBenefits')}</a><a href="#contact">{t('navContact')}</a>
           </nav>
           <Link href="/login" className="bm-login">{t('login')}</Link>
           <PlatformLanguageSwitcher className="bm-language-switcher" />
@@ -105,7 +105,7 @@ export default function PlatformMarketingPage() {
         </div>}
       </aside>}
 
-      <section className="bm-hero">
+      <section className="bm-hero" id="hero">
         <div className="bm-hero-inner">
           <div className="bm-hero-copy">
             <p className="bm-eyebrow">{pageContent.heroEyebrow}</p>
@@ -145,17 +145,6 @@ export default function PlatformMarketingPage() {
           <article><span className="bm-feature-number">04</span><h3>{t('featureMobileTitle')}</h3><p>{t('featureMobileDescription')}</p></article>
         </div>
       </section>
-
-      {content.screenshotUrls.length > 0 && <section className="bm-gallery" id="gallery" aria-label={t('galleryLabel')}>
-        <div className="bm-gallery-heading"><p className="bm-eyebrow">{t('galleryEyebrow')}</p><h2>{t('galleryTitle')}</h2></div>
-        <div className="bm-gallery-grid flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-4" role="list" aria-label={t('galleryLabel')} style={{ scrollPaddingInline: '1rem' }}>
-          {content.screenshotUrls.map((url, index) => <figure key={url} role="listitem" className="w-[85%] shrink-0 snap-center sm:w-[70%] lg:w-[48%]">
-            <button type="button" className="block w-full cursor-zoom-in" onClick={() => setLightboxImage(url)} aria-label={t('screenshotAlt').replace('{index}', String(index + 1))}>
-              <Image src={url} alt={t('screenshotAlt').replace('{index}', String(index + 1))} width={1200} height={850} sizes="(max-width: 700px) 85vw, 48vw" unoptimized />
-            </button>
-          </figure>)}
-        </div>
-      </section>}
 
       {content.demoBusinessEnabled && content.demoBusinessSlug && <section className="bm-demo">
         <div><p className="bm-eyebrow">{t('demoEyebrow')}</p><h2>{pageContent.demoBusinessTitle || t('demoFallback')}</h2>
