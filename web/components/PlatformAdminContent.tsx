@@ -367,19 +367,40 @@ export default function PlatformAdminContent() {
     }));
   }
 
+  async function persistMarketingContent(nextMarketing: MarketingContent) {
+    const response = await fetch('/api/admin/platform-content/marketing_page', {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...nextMarketing,
+        announcementTitle: nextMarketing.announcements[0]?.title ?? '',
+        announcementBody: nextMarketing.announcements[0]?.body ?? '',
+        announcementEnabled: nextMarketing.announcementEnabled && nextMarketing.announcements.length > 0,
+      }),
+      cache: 'no-store',
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(errorMessage(data, 'שמירת העמוד השיווקי נכשלה.'));
+    const saved = normalizeMarketingContent(data.content);
+    setMarketing(saved);
+    return saved;
+  }
+
   async function uploadImage(event: ChangeEvent<HTMLInputElement>, target: 'hero') {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
     setSaving(true); setError(''); setMessage('');
     try {
+      if (marketing.heroImageUrls.length >= 5) throw new Error('אפשר להעלות עד 5 תמונות.');
       const form = new FormData();
       form.append('file', file);
       const response = await fetch('/api/admin/platform-media', { method: 'POST', body: form, cache: 'no-store' });
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.url) throw new Error(errorMessage(data, 'העלאת התמונה נכשלה.'));
-      if (target === 'hero') updateMarketing('heroImageUrls', [...marketing.heroImageUrls, data.url].slice(0, 5));
-      setMessage('התמונה הועלתה. כדי לפרסם אותה באתר יש לשמור את התוכן.');
+      const nextUrls = [...marketing.heroImageUrls, data.url].slice(0, 5);
+      const nextMarketing = { ...marketing, heroImageUrls: nextUrls, heroImageUrl: nextUrls[0] ?? null };
+      if (target === 'hero') await persistMarketingContent(nextMarketing);
+      setMessage('התמונה הועלתה ונשמרה בעמוד השיווקי.');
     } catch (err) { setError(err instanceof Error ? err.message : 'העלאת התמונה נכשלה.'); }
     finally { setSaving(false); }
   }
@@ -387,13 +408,7 @@ export default function PlatformAdminContent() {
   async function saveMarketing(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError(''); setMessage('');
     try {
-      const response = await fetch('/api/admin/platform-content/marketing_page', {
-        method: 'PUT', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...marketing, announcementTitle: marketing.announcements[0]?.title ?? '', announcementBody: marketing.announcements[0]?.body ?? '', announcementEnabled: marketing.announcementEnabled && marketing.announcements.length > 0 }), cache: 'no-store',
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(errorMessage(data, 'שמירת העמוד השיווקי נכשלה.'));
-      setMarketing(normalizeMarketingContent(data.content));
+      await persistMarketingContent(marketing);
       setMessage('תוכן העמוד השיווקי נשמר.');
     } catch (err) { setError(err instanceof Error ? err.message : 'השמירה נכשלה.'); }
     finally { setSaving(false); }
