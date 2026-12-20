@@ -11,12 +11,12 @@ type Appointment = {
   status: 'reserved' | 'cancelled' | string;
   cancelled_by?: 'customer' | 'seller' | 'system' | 'unknown' | null;
   is_past: boolean;
-  timezone: string;
-  service_id: string | null;
-  service_items: ServiceItem[];
-  service_name: string;
-  start_at: string;
-  end_at: string;
+  timezone?: string | null;
+  service_id?: string | null;
+  service_items?: ServiceItem[] | null;
+  service_name?: string | null;
+  start_at?: string | null;
+  end_at?: string | null;
 };
 
 const copy = {
@@ -103,7 +103,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
         if (!response.ok || !data || !('business_name' in data) || !['reserved', 'cancelled'].includes(data.status)) throw new Error('unavailable');
         if (!active) return;
         setAppointment(data);
-        setMonth(data.start_at.slice(0, 7));
+        setMonth(data.start_at?.slice(0, 7) ?? '');
       })
       .catch(() => { if (active) setError('unavailable'); })
       .finally(() => { if (active) setLoading(false); });
@@ -152,7 +152,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
         return false;
       }
       setAppointment(data);
-      setMonth(data.start_at.slice(0, 7));
+      setMonth(data.start_at?.slice(0, 7) ?? '');
       setSelectedDate('');
       setSelectedTime('');
       setError('');
@@ -221,8 +221,10 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
         {appointment && <>
           <div data-appointment-summary="true" className="mt-5 rounded-2xl bg-surface p-4">
             <p className="font-semibold">{appointment.business_name}</p>
-            <p className="mt-1 text-sm text-ink/70">{t.service}: {appointment.service_name}</p>
-            <p className="mt-2 text-sm font-medium">{t.current}: {new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(appointment.start_at + ':00Z'))} · {appointment.start_at.slice(11, 16)}</p>
+            {appointment.status === 'reserved' && appointment.start_at && <>
+              <p className="mt-1 text-sm text-ink/70">{t.service}: {appointment.service_name}</p>
+              <p className="mt-2 text-sm font-medium">{t.current}: {new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(appointment.start_at + ':00Z'))} · {appointment.start_at.slice(11, 16)}</p>
+            </>}
             {appointment.status === 'cancelled' && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{language === 'he' ? (appointment.cancelled_by === 'seller' ? 'התור בוטל על ידי העסק' : appointment.cancelled_by === 'customer' ? 'התור בוטל על ידך' : 'התור בוטל') : language === 'ru' ? (appointment.cancelled_by === 'seller' ? 'Запись отменена бизнесом' : appointment.cancelled_by === 'customer' ? 'Вы отменили запись' : 'Запись отменена') : (appointment.cancelled_by === 'seller' ? 'Appointment cancelled by the business' : appointment.cancelled_by === 'customer' ? 'You cancelled this appointment' : 'Appointment cancelled')}</p>}
             {appointment.is_past && <p className="mt-3 rounded-lg bg-surface p-3 text-sm text-ink/70">{t.endedStatus}</p>}
           </div>
