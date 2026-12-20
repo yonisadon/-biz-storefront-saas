@@ -5,6 +5,7 @@ import { ApiError, mcallWithTimeout } from '@/lib/manageApi';
 import CalendarTimeline from '@/components/manage/CalendarTimeline';
 import type { ManageBusiness, MProduct, MProductsResponse } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import { Copy, ExternalLink, Share2 } from 'lucide-react';
 
 type Appointment = {
   id: string; service_id: string | null; service_name: string;
@@ -264,12 +265,20 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     } finally { setBusy(false); }
   }
 
+  function createdAppointmentShareText() {
+    return language === 'he'
+      ? 'קבעתי עבורך תור. בקישור אפשר לצפות בפרטי התור ולנהל אותו:'
+      : language === 'ru'
+        ? 'Я записал(а) вас на приём. По ссылке можно посмотреть детали и управлять записью:'
+        : 'I booked an appointment for you. Use this link to view the details and manage it:';
+  }
+
   async function copyCreatedAppointmentLink() {
     if (!createdAppointmentManagementUrl) return;
     setCreatedAppointmentLinkError(false);
     try {
       if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable');
-      await navigator.clipboard.writeText(createdAppointmentManagementUrl);
+      await navigator.clipboard.writeText(createdAppointmentShareText() + '\n' + createdAppointmentManagementUrl);
       setCreatedAppointmentLinkFeedback('copied');
     } catch {
       setCreatedAppointmentLinkError(true);
@@ -283,20 +292,20 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
       if (typeof navigator.share === 'function') {
         await navigator.share({
           title: language === 'he' ? 'קישור לניהול התור' : language === 'ru' ? 'Ссылка для управления записью' : 'Appointment management link',
-          text: language === 'he' ? 'אפשר לפתוח את הקישור כדי לצפות בפרטי התור ולנהל אותו.' : language === 'ru' ? 'Откройте ссылку, чтобы просмотреть запись и управлять ею.' : 'Open this link to view and manage the appointment.',
+          text: createdAppointmentShareText(),
           url: createdAppointmentManagementUrl,
         });
         setCreatedAppointmentLinkFeedback('shared');
         return;
       }
       if (!navigator.clipboard?.writeText) throw new Error('share_unavailable');
-      await navigator.clipboard.writeText(createdAppointmentManagementUrl);
+      await navigator.clipboard.writeText(createdAppointmentShareText() + '\n' + createdAppointmentManagementUrl);
       setCreatedAppointmentLinkFeedback('copied');
     } catch (shareError) {
       if (shareError instanceof Error && shareError.name === 'AbortError') return;
       try {
         if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable');
-        await navigator.clipboard.writeText(createdAppointmentManagementUrl);
+        await navigator.clipboard.writeText(createdAppointmentShareText() + '\n' + createdAppointmentManagementUrl);
         setCreatedAppointmentLinkFeedback('copied');
       } catch {
         setCreatedAppointmentLinkError(true);
@@ -372,7 +381,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   }
 
   async function deleteBlock(block: TimeBlock) {
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setMessage(null);
     try { await mcallWithTimeout(token, `appointment-blocks/${block.id}`, { method: 'DELETE' }); setMessage(t('blockRemoved')); await load(); }
     catch { setError(t('blockRemoveFailed')); }
     finally { setBusy(false); }
@@ -397,6 +406,8 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         </div>
       </div>
     </div>
+    {error && <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-800"><span aria-hidden="true">⚠</span>{error}</p>}
+    {message && <p role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-900"><span aria-hidden="true">✓</span>{message}</p>}
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/15 bg-primary/[0.045] px-3 py-2.5">
       <div className="min-w-0">
         <p className="text-xs font-medium text-ink/60">{language === 'he' ? 'סדר היום לתאריך הנבחר' : language === 'ru' ? 'Расписание на выбранную дату' : 'Schedule for selected date'}</p>
@@ -425,8 +436,6 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         }}
       />
     )}
-    {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    {message && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">{message}</p>}
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="rounded-2xl border border-gray-200 bg-white p-4">
         <h3 className="font-bold">{t('manualAppointment')}</h3>
@@ -440,16 +449,10 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         <div className="mt-3"><p className="text-sm font-medium">{t('availableHours')}</p>
           {!service && <p className="mt-2 text-sm text-gray-500">{t('chooseServiceHint')}</p>}
           {service && !freeSlots.length && <p className="mt-2 text-sm text-gray-500">{t('noAvailableHours')}</p>}
-          <div className="mt-2 flex flex-wrap gap-2">{freeSlots.map((slot) => <button type="button" key={slot} onClick={() => setStartTime(localLabel(slot))} className={`rounded-full px-3 py-2 text-sm ring-1 ${startTime === localLabel(slot) ? 'bg-primary text-primary-fg ring-gray-900' : 'bg-white ring-gray-300'}`}>{localLabel(slot)}</button>)}</div>
-        </div>
-        <button type="button" onClick={() => void createAppointment()} disabled={busy || !service || !phone.trim() || !startTime} className="mt-4 min-h-11 w-full rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg disabled:opacity-50">{t('saveAppointment')}</button>
-        {createdAppointmentManagementUrl && <div className="mt-3 rounded-xl border border-primary/20 bg-primary/5 p-3">
-          <p className="text-sm font-semibold">{language === 'he' ? 'קישור אישי ללקוח לניהול התור' : language === 'ru' ? 'Личная ссылка клиента для управления записью' : "Customer's personal appointment management link"}</p>
-          <p className="mt-1 break-all text-xs text-gray-600" dir="ltr">{createdAppointmentManagementUrl}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => void copyCreatedAppointmentLink()} className="inline-flex min-h-9 items-center rounded-lg border border-primary/30 bg-white px-3 text-xs font-semibold text-primary">{createdAppointmentLinkFeedback === 'copied' ? (language === 'he' ? 'הקישור הועתק' : language === 'ru' ? 'Ссылка скопирована' : 'Link copied') : (language === 'he' ? 'העתקת הקישור' : language === 'ru' ? 'Скопировать ссылку' : 'Copy link')}</button>
-            <button type="button" onClick={() => void shareCreatedAppointmentLink()} className="inline-flex min-h-9 items-center rounded-lg border border-primary/30 bg-white px-3 text-xs font-semibold text-primary">{createdAppointmentLinkFeedback === 'shared' ? (language === 'he' ? 'השיתוף הושלם' : language === 'ru' ? 'Ссылка отправлена' : 'Shared') : (language === 'he' ? 'שיתוף הקישור' : language === 'ru' ? 'Поделиться ссылкой' : 'Share link')}</button>
-            <a href={createdAppointmentManagementUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center rounded-lg border border-primary/30 bg-white px-3 text-xs font-semibold text-primary">{language === 'he' ? 'פתיחת הקישור' : language === 'ru' ? 'Открыть ссылку' : 'Open link'}</a>
+          <div className="mt-3 grid grid-cols-3 gap-2" role="group" aria-label={language === 'he' ? 'פעולות קישור ניהול התור' : language === 'ru' ? 'Действия со ссылкой записи' : 'Appointment link actions'}>
+            <button type="button" onClick={() => void shareCreatedAppointmentLink()} title={language === 'he' ? 'שליחת הודעה ללקוח' : language === 'ru' ? 'Отправить клиенту' : 'Send to customer'} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-primary/30 bg-white px-2 text-xs font-semibold text-primary"><Share2 size={15} aria-hidden="true"/><span>{language === 'he' ? 'שליחה' : language === 'ru' ? 'Отправить' : 'Share'}</span></button>
+            <button type="button" onClick={() => void copyCreatedAppointmentLink()} title={language === 'he' ? 'העתקת הודעה וקישור' : language === 'ru' ? 'Скопировать текст и ссылку' : 'Copy message and link'} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-primary/30 bg-white px-2 text-xs font-semibold text-primary"><Copy size={15} aria-hidden="true"/><span>{createdAppointmentLinkFeedback === 'copied' ? (language === 'he' ? 'הועתק' : language === 'ru' ? 'Скопировано' : 'Copied') : (language === 'he' ? 'העתקה' : language === 'ru' ? 'Копировать' : 'Copy')}</span></button>
+            <a href={createdAppointmentManagementUrl} target="_blank" rel="noopener noreferrer" title={language === 'he' ? 'פתיחת קישור ניהול התור' : language === 'ru' ? 'Открыть ссылку записи' : 'Open appointment link'} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-primary/30 bg-white px-2 text-xs font-semibold text-primary"><ExternalLink size={15} aria-hidden="true"/><span>{language === 'he' ? 'פתיחה' : language === 'ru' ? 'Открыть' : 'Open'}</span></a>
           </div>
           {createdAppointmentLinkError && <p role="alert" className="mt-2 text-xs text-red-700">{language === 'he' ? 'לא ניתן לשתף או להעתיק את הקישור במכשיר הזה.' : language === 'ru' ? 'Не удалось поделиться ссылкой или скопировать её на этом устройстве.' : 'Could not share or copy the link on this device.'}</p>}
         </div>}
