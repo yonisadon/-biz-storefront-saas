@@ -13,7 +13,8 @@ import type { ContactOptions, DayHours, Product, PublicCatalogPage } from '@/lib
 type Layout = 'cards' | 'gallery' | 'list' | 'grid' | 'carousel' | 'luxury_catalog';
 type Props = { apiBase: string; items: Product[]; quoteLabel: string; contactOptions: ContactOptions; kind: 'product' | 'service'; businessTimezone: string; openingHours: Record<string, DayHours> | null; catalogTotal: number; hasMore: boolean; productLayout: Layout; serviceLayout: Layout };
 type Route = 'whatsapp' | 'site' | 'reserve';
-type Done = { route: 'site' | 'reserve'; message: string; pushCapabilityToken?: string; customerManagementUrl?: string } | { route: 'whatsapp'; url: string; message: string; pushCapabilityToken?: string };
+type AppointmentSummarySnapshot = { services: string; date: string; time: string; durationMinutes: number; priceText: string };
+type Done = { route: 'site' | 'reserve'; message: string; pushCapabilityToken?: string; customerManagementUrl?: string; appointmentSummary?: AppointmentSummarySnapshot } | { route: 'whatsapp'; url: string; message: string; pushCapabilityToken?: string };
 type Step = 'choose' | 'site' | 'reserve';
 
 type ApiErrorPayload = { issues?: { message: string }[]; error?: string; route?: string; whatsapp_url?: string; success_message?: string; push_capability_token?: string; customer_management_url?: string };
@@ -588,6 +589,16 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       const data = await res.json().catch(() => null) as ApiErrorPayload | null;
       if (!res.ok) return setError(errorText(res.status, data, t));
 
+      // Snapshot the confirmed booking before clearing the form state. The
+      // success screen must describe the appointment that was actually submitted.
+      const appointmentSummary: AppointmentSummarySnapshot | undefined = route === 'reserve' ? {
+        services: reservedAppointmentLines.map(({ p, q }) => `${p.name}${q > 1 ? ` × ${q}` : ''}`).join(', '),
+        date: appointmentDate,
+        time: appointmentTime,
+        durationMinutes: reservedAppointmentDurationMinutes,
+        priceText: totalText || t('quotePrice'),
+      } : undefined;
+
       // The server has confirmed persistence. Clear the order immediately so
       // returning from WhatsApp cannot accidentally submit the same cart again.
       setIdempotencyKey('');
@@ -602,7 +613,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         setManagementLinkCopied(false);
         setManagementLinkCopyError(false);
         setManagementLinkShareStatus(null);
-        setDone({ route, message: route === 'reserve' ? t('appointmentSavedWithManagement') : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, customerManagementUrl: route === 'reserve' ? data?.customer_management_url : undefined });
+        setDone({ route, message: route === 'reserve' ? t('appointmentSavedWithManagement') : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, customerManagementUrl: route === 'reserve' ? data?.customer_management_url : undefined, appointmentSummary });
       }
     } catch {
       setError(t('networkError'));
@@ -945,9 +956,9 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             {done.route === 'reserve' && (
               <div className="mb-4 rounded-xl border border-primary/20 bg-primary/5 p-3 text-start" dir={storefrontDirection}>
                 <p className="font-semibold">{t('appointmentSummary')}</p>
-                <p className="mt-1 text-sm">{reservedAppointmentLines.map(({ p, q }) => `${p.name}${q > 1 ? ` × ${q}` : ''}`).join(', ')}</p>
-                {appointmentDate && appointmentTime && <p className="mt-1 text-sm">{new Intl.DateTimeFormat(storefrontLocale, { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${appointmentDate}T12:00:00Z`))} · {appointmentTime}</p>}
-                <p className="mt-1 text-sm text-ink/65">{t('appointmentDuration')}: {reservedAppointmentDurationMinutes} {t('minutes')} · {t('priceLabel')}: {totalText || t('quotePrice')}</p>
+                <p className="mt-1 text-sm">{done.appointmentSummary?.services ?? ''}</p>
+                {done.appointmentSummary?.date && done.appointmentSummary.time && <p className="mt-1 text-sm">{new Intl.DateTimeFormat(storefrontLocale, { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${done.appointmentSummary.date}T12:00:00Z`))} · {done.appointmentSummary.time}</p>}
+                <p className="mt-1 text-sm text-ink/65">{t('appointmentDuration')}: {done.appointmentSummary?.durationMinutes ?? 0} {t('minutes')} · {t('priceLabel')}: {done.appointmentSummary?.priceText ?? t('quotePrice')}</p>
               </div>
             )}
             {done.route === 'reserve' && <div className="mb-4 flex justify-center"><StorefrontPwaInstallButton /></div>}
