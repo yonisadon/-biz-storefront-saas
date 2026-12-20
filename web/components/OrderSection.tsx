@@ -608,6 +608,12 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       setServerAppointmentSlots([]);
       if (route === 'whatsapp') {
         if (!data?.whatsapp_url) return setError(t('whatsappLinkFailed'));
+        // Without CRM there is no inquiry to review or confirm: continue
+        // directly to WhatsApp after the server confirms the saved details.
+        if (!crmEnabled) {
+          window.location.assign(data.whatsapp_url);
+          return;
+        }
         setDone({ route: 'whatsapp', url: data.whatsapp_url, message: t('inquirySavedWhatsapp'), pushCapabilityToken: data.push_capability_token });
       } else {
         setManagementLinkCopied(false);
