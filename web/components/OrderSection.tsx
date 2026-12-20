@@ -563,7 +563,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
     if (count === 0) return setError(kind === 'product' ? t('chooseProduct') : t('chooseService'));
     if (route === 'reserve' && !hasAppointmentHours) return setError(t('noBookingHours'));
     if (route === 'reserve' && (!appointmentDate || !appointmentTime)) return setError(t('chooseDateTime'));
-    if ((route === 'reserve' || route === 'site' || (route === 'whatsapp' && crmEnabled)) && !phone) return setError(t('israelPhoneRequired'));
+    if ((route === 'site' || (route === 'whatsapp' && crmEnabled)) && !phone) return setError(t('israelPhoneRequired'));
 
     setBusy(route);
     try {
