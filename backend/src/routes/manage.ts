@@ -593,6 +593,11 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     });
   });
 
+  app.delete('/reviews', async (req) => withTenant(req.tenantId, async (db) => {
+    const result = await db.query('DELETE FROM customer_reviews');
+    return { deleted: result.rowCount ?? 0 };
+  }));
+
   // ---- Leads ----
   app.get('/leads', async (req) => {
     const q = LeadListQuery.parse(req.query);
