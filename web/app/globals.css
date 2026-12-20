@@ -117,9 +117,7 @@ html.a11y-reduce-motion *, html.a11y-reduce-motion *::before, html.a11y-reduce-m
     justify-content: center;
     border-radius: .75rem;
     padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom));
-    background: transparent;
-    box-shadow: none;
-    backdrop-filter: none;
+    box-shadow: 0 -8px 18px rgb(15 23 42 / 9%);
   }
 }
 
