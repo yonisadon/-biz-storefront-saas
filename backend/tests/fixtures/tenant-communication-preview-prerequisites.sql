@@ -29,7 +29,9 @@ CREATE TABLE public.appointments (
   tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
   customer_phone text,
   customer_phone_encrypted text,
-  start_at timestamptz NOT NULL
+  start_at timestamptz NOT NULL,
+  CONSTRAINT appointments_customer_phone_storage_present
+    CHECK (customer_phone IS NULL OR customer_phone_encrypted IS NULL)
 );
 
 INSERT INTO public.appointments (id, tenant_id, start_at)
