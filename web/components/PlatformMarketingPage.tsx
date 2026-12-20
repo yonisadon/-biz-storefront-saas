@@ -130,7 +130,6 @@ export default function PlatformMarketingPage() {
           <div className="bm-hero-visual">
             {(content.heroImageUrls?.length ? content.heroImageUrls : content.heroImageUrl ? [content.heroImageUrl] : []).length > 0 ? (() => {
               const heroImages = content.heroImageUrls?.length ? content.heroImageUrls : content.heroImageUrl ? [content.heroImageUrl] : [];
-              const safeIndex = activeHeroImageIndex % heroImages.length;
               return <div className="bm-hero-carousel">
                 <div
                   className="bm-hero-carousel-track"
