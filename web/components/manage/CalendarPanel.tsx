@@ -127,7 +127,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   const [editingServices, setEditingServices] = useState<Record<string, string>>({});
   const [activeAppointmentId, setActiveAppointmentId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{ key: string; kind: 'success' | 'error'; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [createdAppointmentManagementUrl, setCreatedAppointmentManagementUrl] = useState<string | null>(null);
   const [createdAppointmentLinkFeedback, setCreatedAppointmentLinkFeedback] = useState<'copied' | 'shared' | null>(null);
@@ -244,7 +244,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
 
   async function createAppointment() {
     if (!serviceId || !phone.trim() || !startTime) return setError(t('selectServicePhoneTime'));
-    setBusy(true); setError(null); setMessage(null);
+    setBusy(true); setError(null); setActionFeedback(null);
     setCreatedAppointmentManagementUrl(null); setCreatedAppointmentLinkFeedback(null); setCreatedAppointmentLinkError(false);
     try {
       const result = await mcallWithTimeout<{ customer_management_url?: string }>(token, 'appointments', {
@@ -253,14 +253,14 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
       });
       setCreatedAppointmentManagementUrl(typeof result.customer_management_url === 'string' ? result.customer_management_url : null);
       setPhone(''); setStartTime(''); setNotifyOnCreate(false);
-      setMessage(t('appointmentSaved'));
+      setActionFeedback({ key: 'manual-appointment', kind: 'success', text: t('appointmentSaved') });
       await load();
     } catch (err) {
-      setError(err instanceof Error && err.name === 'AbortError'
+      setActionFeedback({ key: 'manual-appointment', kind: 'error', text: err instanceof Error && err.name === 'AbortError'
         ? t('appointmentDelayed')
         : err instanceof Error && err.message.includes('409')
           ? t('appointmentConflict')
-          : t('appointmentSaveFailed'));
+          : t('appointmentSaveFailed') });
     } finally { setBusy(false); }
   }
 
@@ -313,21 +313,21 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   }
 
   async function changeStatus(item: Appointment, status: 'reserved' | 'cancelled') {
-    setBusy(true); setError(null); setMessage(null);
+    setBusy(true); setError(null); setActionFeedback(null);
     try {
       await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status, notify_customer: notifyByAppointment[item.id] === true }) });
       setNotifyByAppointment((v) => ({ ...v, [item.id]: true }));
-      setMessage(status === 'cancelled' ? t('appointmentCanceled') : t('appointmentRestored'));
+      setActionFeedback({ key: `appointment:${item.id}`, kind: 'success', text: status === 'cancelled' ? t('appointmentCanceled') : t('appointmentRestored') });
       await load();
     } catch (err) {
       const code = err instanceof ApiError ? err.body?.error : null;
-      setError(code === 'appointment_blocked'
+      setActionFeedback({ key: `appointment:${item.id}`, kind: 'error', text: code === 'appointment_blocked'
         ? t('appointmentBlocked')
         : code === 'invalid_appointment_time'
           ? t('appointmentRestorePast')
           : code === 'slot_taken' || (err instanceof ApiError && err.status === 409)
             ? t('appointmentConflict')
-            : t('updateAppointmentFailed'));
+            : t('updateAppointmentFailed') });
     } finally { setBusy(false); }
   }
 
@@ -335,29 +335,29 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     const start_at = editingTimes[item.id] || undefined;
     const service_id = editingServices[item.id] || item.service_id || undefined;
     if (!start_at && !editingServices[item.id]) return;
-    setBusy(true); setError(null); setMessage(null);
+    setBusy(true); setError(null); setActionFeedback(null);
     try {
       await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ ...(start_at ? { start_at } : {}), ...(service_id ? { service_id } : {}), notify_customer: notifyByAppointment[item.id] === true }) });
       setNotifyByAppointment((v) => ({ ...v, [item.id]: true }));
-      setMessage(t('appointmentUpdated'));
+      setActionFeedback({ key: `appointment:${item.id}`, kind: 'success', text: t('appointmentUpdated') });
       setEditingTimes((v) => { const n = { ...v }; delete n[item.id]; return n; });
       setEditingServices((v) => { const n = { ...v }; delete n[item.id]; return n; });
       await load();
-    } catch { setError(t('appointmentUpdateConflict')); }
+    } catch { setActionFeedback({ key: `appointment:${item.id}`, kind: 'error', text: t('appointmentUpdateConflict') }); }
     finally { setBusy(false); }
   }
 
   async function deleteAppointment(item: Appointment) {
     if (!confirm(`${t('appointmentDeleteConfirm')} ${item.customer_phone}?`)) return;
-    setBusy(true); setError(null); setMessage(null);
-    try { await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'DELETE', body: JSON.stringify({ notify_customer: notifyByAppointment[item.id] === true }) }); setMessage(t('appointmentDeleted')); await load(); }
-    catch { setError(t('appointmentDeleteFailed')); }
+    setBusy(true); setError(null); setActionFeedback(null);
+    try { await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'DELETE', body: JSON.stringify({ notify_customer: notifyByAppointment[item.id] === true }) }); setActionFeedback({ key: `appointment:${item.id}`, kind: 'success', text: t('appointmentDeleted') }); await load(); }
+    catch { setActionFeedback({ key: `appointment:${item.id}`, kind: 'error', text: t('appointmentDeleteFailed') }); }
     finally { setBusy(false); }
   }
 
   async function createBlock() {
     if (!allDayBlock && (!blockStart || !blockEnd || blockEnd <= blockStart)) return setError(t('blockEndAfterStart'));
-    setBusy(true); setError(null); setMessage(null);
+    setBusy(true); setError(null); setActionFeedback(null);
     try {
       const nextDateValue = new Date(`${date}T12:00:00Z`);
       nextDateValue.setUTCDate(nextDateValue.getUTCDate() + 1);
@@ -370,23 +370,28 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
           reason: blockReason,
         }),
       });
-      setMessage(result.conflicting_appointments
+      setActionFeedback({ key: 'time-block', kind: 'success', text: result.conflicting_appointments
         ? `${t('blockSavedConflicts')} (${result.conflicting_appointments})`
-        : t('blockSaved'));
+        : t('blockSaved') });
       setBlockReason(''); setAllDayBlock(false);
       await load();
-    } catch { setError(t('blockSaveFailed')); }
+    } catch { setActionFeedback({ key: 'time-block', kind: 'error', text: t('blockSaveFailed') }); }
     finally { setBusy(false); }
   }
 
   async function deleteBlock(block: TimeBlock) {
-    setBusy(true); setError(null); setMessage(null);
-    try { await mcallWithTimeout(token, `appointment-blocks/${block.id}`, { method: 'DELETE' }); setMessage(t('blockRemoved')); await load(); }
-    catch { setError(t('blockRemoveFailed')); }
+    setBusy(true); setError(null); setActionFeedback(null);
+    try { await mcallWithTimeout(token, `appointment-blocks/${block.id}`, { method: 'DELETE' }); setActionFeedback({ key: `block:${block.id}`, kind: 'success', text: t('blockRemoved') }); await load(); }
+    catch { setActionFeedback({ key: `block:${block.id}`, kind: 'error', text: t('blockRemoveFailed') }); }
     finally { setBusy(false); }
   }
 
   const field = 'min-h-10 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm';
+  const renderActionFeedback = (key: string) => actionFeedback?.key === key ? (
+    <p role={actionFeedback.kind === 'error' ? 'alert' : 'status'} className={`mt-2 rounded-lg border px-3 py-2 text-sm font-medium ${actionFeedback.kind === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>
+      {actionFeedback.kind === 'error' ? '⚠ ' : '✓ '}{actionFeedback.text}
+    </p>
+  ) : null;
   return <section dir={language === "he" ? "rtl" : "ltr"} aria-label={t("tabCalendar")} className="space-y-4">
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0"><h2 className="text-lg font-bold">{t('calendarTitle')}</h2><p className="mt-1 hidden text-sm text-gray-600 sm:block">{t('calendarSubtitle')}</p></div>
@@ -406,7 +411,6 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
       </div>
     </div>
     {error && <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-800"><span aria-hidden="true">⚠</span>{error}</p>}
-    {message && <p role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-900"><span aria-hidden="true">✓</span>{message}</p>}
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/15 bg-primary/[0.045] px-3 py-2.5">
       <div className="min-w-0">
         <p className="text-xs font-medium text-ink/60">{language === 'he' ? 'סדר היום לתאריך הנבחר' : language === 'ru' ? 'Расписание на выбранную дату' : 'Schedule for selected date'}</p>
@@ -451,6 +455,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
           <div className="mt-2 flex flex-wrap gap-2">{freeSlots.map((slot) => <button type="button" key={slot} onClick={() => setStartTime(localLabel(slot))} className={`rounded-full px-3 py-2 text-sm ring-1 ${startTime === localLabel(slot) ? 'bg-primary text-primary-fg ring-gray-900' : 'bg-white ring-gray-300'}`}>{localLabel(slot)}</button>)}</div>
         </div>
         <button type="button" onClick={() => void createAppointment()} disabled={busy || !service || !phone.trim() || !startTime} className="mt-4 min-h-11 w-full rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-fg disabled:opacity-50">{t('saveAppointment')}</button>
+        {renderActionFeedback('manual-appointment')}
         {createdAppointmentManagementUrl && <div className="mt-3 rounded-xl border border-primary/20 bg-primary/5 p-3">
           <p className="text-sm font-semibold">{language === 'he' ? 'קישור אישי ללקוח לניהול התור' : language === 'ru' ? 'Личная ссылка клиента для управления записью' : "Customer's personal appointment management link"}</p>
           <p className="mt-1 break-all text-xs text-gray-600" dir="ltr">{createdAppointmentManagementUrl}</p>
@@ -471,6 +476,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         </div>
         <label className="mt-3 block text-sm">{t('reasonOptional')}<input className={`${field} mt-1 w-full`} value={blockReason} onChange={(e) => setBlockReason(e.target.value)} maxLength={300} placeholder={t('reasonExample')}/></label>
         <button type="button" onClick={() => void createBlock()} disabled={busy} className="mt-3 min-h-11 w-full rounded-full border border-gray-300 bg-white px-4 py-2 text-sm font-semibold">{t('saveBlock')}</button>
+        {renderActionFeedback('time-block')}
       </div>
     </div>
     <div className="rounded-2xl border border-gray-200 bg-white p-4">
@@ -486,12 +492,13 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
           <label className="text-xs text-gray-600">{t('newDateTime')}<input type="datetime-local" aria-label={t('newDateTime')} className={field} value={editingTimes[item.id] ?? ''} onChange={(e) => setEditingTimes((v) => ({ ...v, [item.id]: e.target.value }))}/></label>
           <button type="button" disabled={busy || (!editingTimes[item.id] && !editingServices[item.id])} onClick={() => void saveAppointment(item)} className="self-end rounded-full bg-primary px-3 py-2 text-xs font-semibold text-primary-fg disabled:opacity-50">{t('saveChanges')}</button>
         </div>}
+        {renderActionFeedback(`appointment:${item.id}`)}
       </div>)}</div>
     </div>
     <div className="rounded-2xl border border-gray-200 bg-white p-4">
       <h3 className="font-bold">{t('blocksForDate')}</h3>
       {!selectedBlocks.length && <p className="mt-2 text-sm text-gray-500">{t('noBlocks')}</p>}
-      <div className="mt-2 space-y-2">{selectedBlocks.map((block) => <div key={block.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 p-3 text-sm"><span>{localLabel(block.start_at)}–{localLabel(block.end_at)}{block.reason ? ` · ${block.reason}` : ''}</span><button type="button" disabled={busy} onClick={() => void deleteBlock(block)} className="text-red-700 underline">{t('removeBlock')}</button></div>)}</div>
+      <div className="mt-2 space-y-2">{selectedBlocks.map((block) => <div key={block.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 p-3 text-sm"><span>{localLabel(block.start_at)}–{localLabel(block.end_at)}{block.reason ? ` · ${block.reason}` : ''}</span><button type="button" disabled={busy} onClick={() => void deleteBlock(block)} className="text-red-700 underline">{t('removeBlock')}</button>{renderActionFeedback(`block:${block.id}`)}</div>)}</div>
     </div>
   </section>;
 }
