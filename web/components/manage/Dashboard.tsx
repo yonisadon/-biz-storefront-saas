@@ -52,7 +52,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
   const [businessLoadAttempt, setBusinessLoadAttempt] = useState(0);
   const [businessLoadError, setBusinessLoadError] = useState('');
   const [retention, setRetention] = useState<CrmRetentionSummary | null>(null);
-  const [calendarAttention, setCalendarAttention] = useState<{ waitlist: number } | null>(null);
+  const [calendarAttention, setCalendarAttention] = useState<{ waitlist: number; pending_leads: number } | null>(null);
   const [claimState, setClaimState] = useState<'checking' | 'claimable' | 'connected_self_registered' | 'connected_admin_created' | 'platform_admin'>('checking');
   const [claiming, setClaiming] = useState(false);
   const [claimMessage, setClaimMessage] = useState('');
@@ -95,7 +95,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
     if (tab !== 'calendar') return;
     let cancelled = false;
     const loadAttention = () => {
-      mcallWithTimeout<{ waitlist: number }>(token, 'calendar/attention')
+      mcallWithTimeout<{ waitlist: number; pending_leads: number }>(token, 'calendar/attention')
         .then((result) => { if (!cancelled) setCalendarAttention(result); })
         .catch(() => { if (!cancelled) setCalendarAttention(null); });
     };
@@ -292,11 +292,11 @@ export default function Dashboard({ token, publicBaseUrl }: {
       data-seller-dashboard="true"
     >
       <div className="seller-dashboard-shell mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-7">
-        <header className="seller-dashboard-header relative z-40 flex flex-wrap items-center justify-between gap-4 rounded-[1.25rem] border border-ink/10 bg-white px-4 py-3 shadow-sm sm:rounded-[1.5rem] sm:px-5 sm:py-4">
+        <header className="seller-dashboard-header relative z-40 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ink/10 bg-white px-3 py-2.5 shadow-sm sm:gap-3 sm:rounded-2xl sm:px-4 sm:py-3">
           <div>
             <p className="text-xs font-semibold text-ink/55">{t('sellerArea')}</p>
-            <h1 className="mt-1 text-xl font-extrabold tracking-tight">{biz?.name ?? 'BTime'}</h1>
-            <p className="mt-1 text-sm text-ink/65">{t('sellerManagementSubtitle')}</p>
+            <h1 className="mt-0.5 text-lg font-extrabold tracking-tight">{biz?.name ?? 'BTime'}</h1>
+            <p className="mt-0.5 text-xs text-ink/60">{t('sellerManagementSubtitle')}</p>
           </div>
           <div className="flex items-center gap-2">
             <div className="relative">
@@ -332,7 +332,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           </div>
         </header>
 
-        {biz && <details className="seller-public-link-card group mt-4 rounded-2xl border border-ink/10 bg-white p-3 shadow-sm">
+        {biz && <details className="seller-public-link-card group mt-2 rounded-xl border border-ink/10 bg-white px-3 py-2 shadow-sm">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-extrabold text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
             <span>{t('publicVsManagement')}</span>
             <span className="shrink-0 text-xs font-semibold text-primary group-open:hidden">{t('readMore')}</span>
@@ -420,14 +420,13 @@ export default function Dashboard({ token, publicBaseUrl }: {
 
         {onboardingCompleted && onboardingMessage && <p role="status" className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{onboardingMessage}</p>}
 
-        {retention && (retention.due_within_7_days > 0 || retention.overdue > 0) && (
-          <section role="status" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-            <p className="font-bold">{t('retentionReminder')}</p>
-            {retention.overdue > 0 && <p className="mt-1">{retention.overdue} {t('retentionOverdue')}</p>}
-            {retention.overdue === 0 && retention.due_within_24_hours > 0 && <p className="mt-1">{retention.due_within_24_hours} {t('retention24Hours')}</p>}
-            {retention.overdue === 0 && retention.due_within_24_hours === 0 && retention.due_within_7_days > 0 && <p className="mt-1">{retention.due_within_7_days} {t('retention7Days')}</p>}
-            <p className="mt-1">{t('exportBeforeDelete')}</p>
-            <button type="button" onClick={() => setTab('leads')} className="mt-2 rounded-full border border-amber-700 px-3 py-1.5 font-semibold">{t('goToLeads')}</button>
+        {tab === 'leads' && retention && (retention.due_within_7_days > 0 || retention.overdue > 0) && (
+          <section role="status" className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+            <strong>{t('retentionReminder')}</strong>
+            {retention.overdue > 0 && <span>{retention.overdue} {t('retentionOverdue')}</span>}
+            {retention.overdue === 0 && retention.due_within_24_hours > 0 && <span>{retention.due_within_24_hours} {t('retention24Hours')}</span>}
+            {retention.overdue === 0 && retention.due_within_24_hours === 0 && retention.due_within_7_days > 0 && <span>{retention.due_within_7_days} {t('retention7Days')}</span>}
+            <span>{t('exportBeforeDelete')}</span>
           </section>
         )}
 
@@ -458,7 +457,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
                   {activeGroup.tabs.map(([id, label]) => (
                     <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} aria-pressed={tab === id} onClick={() => setTab(id)}
                       className={`min-h-10 shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${tab === id ? 'border-primary/30 bg-primary/10 text-primary shadow-sm' : 'border-transparent bg-transparent text-ink/70 hover:border-ink/10 hover:bg-white/70 hover:text-ink'}`}>
-                      {t(label)}
+                      {t(label)}{(id === 'leads' ? calendarAttention?.pending_leads ?? 0 : id === 'waitlist' ? calendarAttention?.waitlist ?? 0 : 0) > 0 && <span className="ms-1 inline-flex min-w-5 items-center justify-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-amber-900">{id === 'leads' ? calendarAttention?.pending_leads : calendarAttention?.waitlist}</span>}
                     </button>
                   ))}
                 </div>
@@ -471,7 +470,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
                       {group.tabs.map(([id, label]) => (
                         <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} aria-pressed={tab === id} onClick={() => setTab(id)}
                           className={`min-h-10 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${tab === id ? 'border-primary/30 bg-primary/10 text-primary shadow-sm' : 'border-transparent bg-transparent text-ink/70 hover:border-ink/10 hover:bg-ink/[0.03] hover:text-ink'}`}>
-                          {t(label)}
+                          {t(label)}{(id === 'leads' ? calendarAttention?.pending_leads ?? 0 : id === 'waitlist' ? calendarAttention?.waitlist ?? 0 : 0) > 0 && <span className="ms-1 inline-flex min-w-5 items-center justify-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-amber-900">{id === 'leads' ? calendarAttention?.pending_leads : calendarAttention?.waitlist}</span>}
                         </button>
                       ))}
                     </div>
@@ -486,17 +485,11 @@ export default function Dashboard({ token, publicBaseUrl }: {
         {businessLoadError && <p role="alert" className="mt-5 text-sm text-red-700">{businessLoadError}</p>}
         {businessLoadError && <button type="button" onClick={() => { businessRequestStarted.current = false; setBusinessLoadAttempt((attempt) => attempt + 1); }} className="mt-2 rounded-full border border-ink/20 px-3 py-2 text-sm font-semibold">{t('retry')}</button>}
         <div className="seller-dashboard-panel mt-5">
-          {tab === 'calendar' && calendarAttention && calendarAttention.waitlist > 0 && (
-            <section aria-label={language === 'he' ? 'בקשות המתנה שממתינות לטיפול' : language === 'ru' ? 'Заявки ожидания, требующие внимания' : 'Waitlist requests needing attention'} className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-950">
-              <span className="font-semibold">{language === 'he' ? 'ממתינים לטיפול:' : language === 'ru' ? 'Ожидают обработки:' : 'Needs attention:'}</span>
-              <button type="button" onClick={() => setTab('waitlist')} className="rounded-full border border-amber-300 bg-white px-3 py-1.5 font-semibold hover:bg-amber-100">{calendarAttention.waitlist} {language === 'he' ? 'בקשות המתנה' : language === 'ru' ? 'заявок ожидания' : 'waitlist requests'} ←</button>
-            </section>
-          )}
           {tab === 'leads' && <LeadsPanel token={token} />}
-          {tab === 'calendar' && biz && <>{GOOGLE_CALENDAR_UI_ENABLED && <GoogleCalendarPanel token={token} />}<CalendarPanel token={token} biz={biz} /></>}
+          {tab === 'calendar' && biz && <>{GOOGLE_CALENDAR_UI_ENABLED && <GoogleCalendarPanel token={token} />}<CalendarPanel token={token} biz={biz} attention={calendarAttention} /></>}
           {tab === 'waitlist' && <WaitlistPanel token={token} />}
           {tab === 'reviews' && <ReviewsPanel token={token} />}
-          {tab === 'products' && <ProductsPanel token={token} />}
+          {tab === 'products' && <ProductsPanel token={token} calendarBookingEnabled={biz?.config?.contact_options?.services?.calendar_enabled === true} onOpenHours={() => setTab('hours')} />}
           {tab === 'gallery' && <GalleryPanel token={token} />}
           {tab === 'hours' && biz && <HoursPanel token={token} biz={biz} onSaved={setBiz} />}
           {tab === 'business' && biz && <BusinessPanel token={token} biz={biz} onSaved={setBiz} />}

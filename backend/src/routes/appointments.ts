@@ -22,10 +22,11 @@ const phoneInput = z.string().trim().min(1).max(40).transform((value, ctx) => {
   if (!phone) { ctx.addIssue({ code: 'custom', message: 'invalid_il_phone' }); return z.NEVER; }
   return phone;
 });
-const phoneOptional = z.string().max(40).nullable().optional().transform((value) => normalizeILPhone(value ?? '') ?? undefined);
+const phoneRequired = phoneInput;
 const ManualAppointmentInput = z.object({
   service_id: z.string().uuid(),
-  customer_phone: phoneOptional,
+  customer_name: z.string().trim().max(100).optional().transform((value) => value || undefined),
+  customer_phone: phoneRequired,
   start_at: localDateTime,
   notify_customer: z.boolean().default(false),
 }).strict();
@@ -87,7 +88,8 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       const biz = (await db.query('SELECT timezone FROM businesses WHERE id = app.current_tenant_id()')).rows[0];
       if (!biz) throw new HttpError(404, 'not_found');
       const appointments = (await db.query(
-        `SELECT a.id, a.service_id, a.service_name, a.customer_phone AS customer_phone_legacy,
+        `SELECT a.id, a.service_id, a.service_name, a.customer_name AS customer_name_legacy,
+                a.customer_name_encrypted, a.customer_phone AS customer_phone_legacy,
                 a.customer_phone_encrypted,
                 to_char(a.start_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
                 to_char(a.end_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS end_at,
@@ -95,7 +97,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
            FROM appointments a
           WHERE a.start_at < (($2::date + interval '1 day')::timestamp AT TIME ZONE $3)
             AND a.end_at > ($1::date::timestamp AT TIME ZONE $3)
-            AND a.status = 'reserved'
+            AND a.status IN ('reserved', 'cancelled')
           ORDER BY a.start_at`,
         [from, to, biz.timezone],
       )).rows;
@@ -110,8 +112,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           ORDER BY start_at`,
         [from, to, biz.timezone],
       )).rows;
-      const decryptedAppointments = appointments.map(({ customer_phone_legacy, customer_phone_encrypted, ...appointment }) => ({
+      const decryptedAppointments = appointments.map(({ customer_name_legacy, customer_name_encrypted, customer_phone_legacy, customer_phone_encrypted, ...appointment }) => ({
         ...appointment,
+        customer_name: decryptCustomerPii(req.tenantId, 'appointments', 'customer_name', customer_name_encrypted, customer_name_legacy),
         customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, customer_phone_legacy),
       }));
       return { date: from, from, to, timezone: biz.timezone, appointments: decryptedAppointments, blocks };
@@ -137,14 +140,15 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         validateSlot({ startAt: input.start_at, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone });
         const appointment = (await db.query(
           `INSERT INTO appointments
-             (tenant_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
+             (tenant_id, service_id, service_name, service_items_snapshot, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
            VALUES
-             (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, $5,
-              ($6::timestamp AT TIME ZONE $7),
-              (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
+             (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, NULL, $5, $6,
+              ($7::timestamp AT TIME ZONE $8),
+              (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
               'manual', 'reserved')
-           RETURNING id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status`,
+           RETURNING id, service_id, service_name, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, start_at, end_at, source, status`,
           [service.id, service.name, JSON.stringify([{ product_id: service.id, quantity: 1 }]),
+            encryptCustomerPii(req.tenantId, 'appointments', 'customer_name', input.customer_name),
             encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', input.customer_phone),
             ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he',
             input.start_at, biz.timezone, duration],
@@ -165,7 +169,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         );
         if (input.customer_phone && input.notify_customer) {
           const sms = buildAppointmentSms('appointment_confirmation', {
-            language: customerLanguage, businessName: biz.name, serviceName: service.name,
+            language: customerLanguage, businessName: biz.name, customerName: input.customer_name ?? null, serviceName: service.name,
             localDate: input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7),
             localTime: input.start_at.slice(11, 16), managementUrl,
           });
@@ -176,8 +180,10 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             messageText: sms.text, managementUrl, smsLength: sms.length,
           });
         }
-        const { customer_phone_encrypted, ...safeAppointment } = appointment;
-        return { ...safeAppointment, customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, appointment.customer_phone), customer_management_url: managementUrl };
+        const { customer_name_encrypted, customer_phone_encrypted, ...safeAppointment } = appointment;
+        return { ...safeAppointment,
+          customer_name: decryptCustomerPii(req.tenantId, 'appointments', 'customer_name', customer_name_encrypted, appointment.customer_name),
+          customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, appointment.customer_phone), customer_management_url: managementUrl };
       });
       void dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment create failed'));
@@ -203,7 +209,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0] : null;
         if ((!service || service.kind !== 'service') && patch.status === 'cancelled' && !patch.service_id && !patch.start_at) {
           const cancelled = await db.query(
-            "UPDATE appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version",
+            "UPDATE appointments SET status = 'cancelled', cancelled_by = 'seller', status_changed_at = now() WHERE id = $1 AND status IS DISTINCT FROM 'cancelled' RETURNING id, service_id, service_name, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version",
             [id],
           );
           let pushEventId: string | null = null;
@@ -253,11 +259,12 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               });
 }
           }
-          const { customer_phone_encrypted, ...safeCancelledAppointmentWithVersion } = cancelledAppointment;
+          const { customer_name_encrypted, customer_phone_encrypted, ...safeCancelledAppointmentWithVersion } = cancelledAppointment;
           const safeCancelledAppointment = Object.fromEntries(Object.entries(safeCancelledAppointmentWithVersion).filter(([key]) => key !== 'event_version'));
           return {
             appointment: {
               ...safeCancelledAppointment,
+              customer_name: decryptCustomerPii(req.tenantId, 'appointments', 'customer_name', customer_name_encrypted, cancelledAppointment.customer_name),
               customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, cancelledAppointment.customer_phone),
             },
             push_event_id: pushEventId,
@@ -324,7 +331,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           'start_at = ($5::timestamp AT TIME ZONE $6), ' +
           'end_at = (($5::timestamp AT TIME ZONE $6) + ($7::int * interval \'1 minute\')), ' +
           "status = $8, cancelled_by = CASE WHEN $8 = 'cancelled' AND status IS DISTINCT FROM 'cancelled' THEN 'seller' WHEN $8 = 'reserved' THEN NULL ELSE cancelled_by END WHERE id = $9 " +
-          'RETURNING id, service_id, service_name, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version',
+          'RETURNING id, service_id, service_name, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version',
           [nextServiceId, serviceName, nextLegacyPhone, nextEncryptedPhone, startAt, biz.timezone, duration, status, id],
         );
         let pushEventId: string | null = null;
@@ -394,11 +401,12 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             });
 }
         }
-        const { customer_phone_encrypted, ...safeAppointmentWithVersion } = updatedAppointment;
+        const { customer_name_encrypted, customer_phone_encrypted, ...safeAppointmentWithVersion } = updatedAppointment;
         const safeAppointment = Object.fromEntries(Object.entries(safeAppointmentWithVersion).filter(([key]) => key !== 'event_version'));
         return {
           appointment: {
             ...safeAppointment,
+            customer_name: decryptCustomerPii(req.tenantId, 'appointments', 'customer_name', customer_name_encrypted, updatedAppointment.customer_name),
             customer_phone: decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', customer_phone_encrypted, updatedAppointment.customer_phone),
           },
           push_event_id: pushEventId,

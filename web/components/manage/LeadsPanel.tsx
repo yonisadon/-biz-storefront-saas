@@ -143,6 +143,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
 
   return (
     <section aria-label={t('tabLeads')}>
+      <p className="mb-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-950">{t('leadsCalendarSeparationHint')}</p>
       <details className="mb-3 rounded-xl border border-gray-200 bg-white md:hidden">
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-3 text-sm font-semibold text-gray-800">
           <span>{t('searchNamePhone')} · {data.total} {t('inquiriesCount')}</span>

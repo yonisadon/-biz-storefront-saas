@@ -31,6 +31,18 @@ test('customer PII encryption uses fresh nonces and binds ciphertext to tenant a
   assert.throws(() => decryptCustomerPii('tenant-a', 'waitlist_entries', 'customer_name', a));
 });
 
+test('appointment customer names use their own tenant-bound encrypted field context', () => {
+  process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
+  const name = 'דנה לוי';
+  const encrypted = encryptCustomerPii('tenant-a', 'appointments', 'customer_name', name);
+  assert.ok(encrypted?.startsWith('btime-pii:v1:'));
+  assert.notEqual(encrypted, name);
+  assert.equal(decryptCustomerPii('tenant-a', 'appointments', 'customer_name', encrypted), name);
+  assert.throws(() => decryptCustomerPii('tenant-a', 'appointments', 'customer_phone', encrypted));
+  assert.throws(() => decryptCustomerPii('tenant-b', 'appointments', 'customer_name', encrypted));
+  assert.equal(encryptCustomerPii('tenant-a', 'appointments', 'customer_name', null), null);
+});
+
 test('legacy plaintext remains readable and null remains null', () => {
   assert.equal(decryptCustomerPii('tenant-a', 'leads', 'customer_name', null, 'legacy'), 'legacy');
   assert.equal(decryptCustomerPii('tenant-a', 'leads', 'customer_name', null), null);

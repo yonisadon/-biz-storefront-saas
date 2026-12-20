@@ -51,6 +51,7 @@ const migrations = [
   'migrations/039_reconcile_accepted_provider_runs.sql',
   'migrations/040_communication_manual_review_monitoring_index.sql',
   'migrations/041_platform_communication_inventory_settlement_state.sql',
+  'migrations/042_platform_optional_registration_phone.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {

@@ -623,6 +623,9 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           if (body.route !== 'reserve' && body.appointment_at) throw new HttpError(400, 'invalid_contact_flow');
 
           const routeSettings = resolveLeadRoute(biz.config, body.route, domain);
+          if ((body.route !== 'whatsapp' || routeSettings.options[domain].crm_enabled) && !body.customer_phone) {
+            throw new HttpError(400, 'contact_required');
+          }
           if (!routeSettings.routeEnabled) throw new HttpError(403, 'route_disabled');
           if (body.route === 'whatsapp' && !biz.whatsapp_number) throw new HttpError(409, 'whatsapp_not_configured');
 
@@ -673,6 +676,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           }
 
           const shouldCreateLead = routeSettings.createLead;
+          // WhatsApp without CRM opens the chat directly. With CRM, a callback
+          // number is required even for clients bypassing the storefront form.
+          if (body.route === 'whatsapp' && shouldCreateLead && !body.customer_phone) {
+            throw new HttpError(400, 'contact_required');
+          }
           const status = body.route === 'whatsapp' ? 'whatsapp_initiated' : 'pending_approval';
           let leadId: string | null = null;
           if (shouldCreateLead) {
@@ -776,16 +784,17 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             try {
               const inserted = await db.query(
                 `INSERT INTO appointments
-                   (tenant_id, service_id, service_name, service_items_snapshot, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
+                   (tenant_id, service_id, service_name, service_items_snapshot, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
                  VALUES
-                   (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, $5,
-                    ($6::timestamp AT TIME ZONE $7),
-                    (($6::timestamp AT TIME ZONE $7) + ($8::int * interval '1 minute')),
-                    'website', 'reserved', $9::uuid)
+                   (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, NULL, $5, $6,
+                    ($7::timestamp AT TIME ZONE $8),
+                    (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
+                    'website', 'reserved', $10::uuid)
                  ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                  RETURNING id`,
                 [found.length === 1 ? found[0].id : null,
                  found.map((item) => item.name).join(' + '), JSON.stringify(found.map((item) => ({ product_id: item.id, quantity: qty.get(item.id) ?? 1 }))),
+                 encryptCustomerPii(req.tenantId, 'appointments', 'customer_name', body.customer_name ?? null),
                  encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', body.customer_phone),
                  body.language, body.appointment_at, biz.timezone, serviceDurationMinutes, body.idempotency_key],
               );

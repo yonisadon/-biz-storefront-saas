@@ -7,7 +7,7 @@ import type { MProduct, MProductsResponse } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 const PAGE = 25;
 const btn = 'min-h-10 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-gray-300 transition-colors hover:bg-gray-50 disabled:opacity-40 sm:min-h-9 sm:rounded-full sm:py-1.5';
-export default function ProductsPanel({ token }: { token: string }) {
+export default function ProductsPanel({ token, calendarBookingEnabled, onOpenHours }: { token: string; calendarBookingEnabled: boolean; onOpenHours: () => void }) {
  const { t } = usePlatformLanguage();
  const [data,setData]=useState<MProductsResponse|null>(null); const [error,setError]=useState<string|null>(null); const [editing,setEditing]=useState<MProduct|'new'|null>(null);
  const [searchInput,setSearchInput]=useState(''); const [search,setSearch]=useState(''); const [status,setStatus]=useState<'all'|'active'|'inactive'>('all'); const [loading,setLoading]=useState(false);
@@ -32,13 +32,11 @@ export default function ProductsPanel({ token }: { token: string }) {
    <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:flex-wrap sm:justify-end"><button type="button" className={btn} onClick={()=>move(p,'up')} disabled={loading||data.offset+i===0||Boolean(search)||status!=='all'} aria-label={`${t('moveUp')} ${p.name}`}>↑</button><button type="button" className={btn} onClick={()=>move(p,'down')} disabled={loading||data.offset+i>=data.total-1||Boolean(search)||status!=='all'} aria-label={`${t('moveDown')} ${p.name}`}>↓</button><button type="button" className={btn} onClick={()=>setEditing(p)}>{t('edit')}</button><button type="button" className={btn} onClick={()=>toggleActive(p)} disabled={loading}>{p.is_active?t('hide'):t('show')}</button><button type="button" className={`${btn} text-red-700`} onClick={()=>remove(p)} disabled={loading}>{t('delete')}</button></div>
   </li>)}</ul>
   {data&&data.total>0&&<div className="mt-4 flex items-center justify-center gap-4"><button type="button" disabled={loading||data.offset===0} onClick={()=>void load(Math.max(0,data.offset-PAGE))} className="rounded-full bg-white px-4 py-2 text-sm ring-1 ring-gray-300 disabled:opacity-40">{t('previousPage')}</button><span className="text-sm text-gray-500">{data.offset+1}–{Math.min(data.offset+data.items.length,data.total)} {t('of')} {data.total}</span><button type="button" disabled={loading||data.offset+data.items.length>=data.total} onClick={()=>void load(data.offset+PAGE)} className="rounded-full bg-white px-4 py-2 text-sm ring-1 ring-gray-300 disabled:opacity-40">{t('nextPage')}</button></div>}
-  {editing&&<ProductDialog key={editing==='new'?'new':editing.id} token={token} product={editing==='new'?null:editing} onClosed={()=>setEditing(null)} onChanged={()=>{void load(data?.offset??0);}}/>}
+  {editing&&<ProductDialog key={editing==='new'?'new':editing.id} token={token} product={editing==='new'?null:editing} calendarBookingEnabled={calendarBookingEnabled} onOpenHours={onOpenHours} onClosed={()=>setEditing(null)} onChanged={()=>{void load(data?.offset??0);}}/>}
  </section>;
 }
 
-function ProductDialog({ token, product, onClosed, onChanged }: {
-  token: string; product: MProduct | null; onClosed: () => void; onChanged: () => void;
-}) {
+function ProductDialog({ token, product, calendarBookingEnabled, onOpenHours, onClosed, onChanged }: { token: string; product: MProduct | null; calendarBookingEnabled: boolean; onOpenHours: () => void; onClosed: () => void; onChanged: () => void; }) {
   const { t } = usePlatformLanguage();
   const ref = useRef<HTMLDialogElement>(null);
   const [current, setCurrent] = useState<MProduct | null>(product); // set once created
@@ -222,7 +220,7 @@ function ProductDialog({ token, product, onClosed, onChanged }: {
             </div>
           ))}
           {details.length < 20 && <button type="button" onClick={() => setDetails((items) => [...items, { label: '', value: '' }])} className="rounded-lg border border-gray-300 px-3 py-2 text-sm">+ {t('addAttribute')}</button>}
-          <p className="text-xs text-gray-500">{t('attributeHint')}</p>
+          <p className="text-xs text-gray-500">{kind === 'service' ? t('serviceAttributeHint') : t('attributeHint')}</p>
         </fieldset>
 
         <fieldset>
@@ -290,6 +288,7 @@ function ProductDialog({ token, product, onClosed, onChanged }: {
         </div>
 
         {kind === 'service' && (
+          <>
           <label className="block text-sm font-medium">{t('serviceDuration')}
             <select className={input} value={appointmentDurationMinutes} onChange={(e) => setAppointmentDurationMinutes(Number(e.target.value))}>
               <option value={15}>{t('minutes15')}</option>
@@ -303,6 +302,11 @@ function ProductDialog({ token, product, onClosed, onChanged }: {
             </select>
             <span className="mt-1 block text-xs font-normal text-gray-500">{t('serviceDurationHint')}</span>
           </label>
+          <div className="rounded-lg bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-950">
+            <p>{calendarBookingEnabled ? t('serviceBookingHintEnabled') : t('serviceBookingHintDisabled')}</p>
+            <button type="button" onClick={() => { ref.current?.close(); onOpenHours(); }} className="mt-1 font-semibold text-blue-800 underline underline-offset-2">{t('goToOpeningHours')}</button>
+          </div>
+          </>
         )}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> {t('shownOnSite')}

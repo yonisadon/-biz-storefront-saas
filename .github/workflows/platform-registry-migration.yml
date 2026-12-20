@@ -209,6 +209,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/014_platform_business_communication_allowances.sql
+      - name: Allow optional platform registration phone
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/042_platform_optional_registration_phone.sql
       - name: Re-run per-business communication allowance ledger to verify idempotence
         env:
           PGPASSWORD: postgres

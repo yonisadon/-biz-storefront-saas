@@ -532,7 +532,7 @@ export default function PlatformAdminContent() {
           ))}
           <div className="bac-media-field">
             <div><b>תמונה ראשית (אופציונלי)</b><p>JPEG, PNG או WebP עד 8MB. כל תמונה שעולה נשמרת ומתפרסמת אוטומטית בגלריה.</p></div>
-            <div className="bac-screenshot-previews">{marketing.heroImageUrls.map((url,index)=><figure key={url}><Image src={url} alt={'תמונה ראשית '+(index+1)} width={900} height={560} unoptimized /><button type="button" onClick={()=>updateMarketing('heroImageUrls',marketing.heroImageUrls.filter(item=>item!==url))}>הסרה</button></figure>)}</div>
+            <div className="bac-screenshot-previews">{marketing.heroImageUrls.map((url,index)=><figure key={url}><Image src={url} alt={'תמונה '+(index+1)} width={900} height={560} unoptimized /><div className="flex flex-wrap items-center gap-2"><span className="text-xs font-semibold">{index===0?'תמונה ראשית':'תמונה '+(index+1)}</span>{index>0&&<button type="button" disabled={saving} onClick={()=>updateMarketing('heroImageUrls',[url,...marketing.heroImageUrls.filter(item=>item!==url)])}>קבע כתמונה ראשית</button>}<button type="button" disabled={saving} onClick={()=>updateMarketing('heroImageUrls',marketing.heroImageUrls.filter(item=>item!==url))}>הסרה</button></div></figure>)}</div>
             {marketing.heroImageUrls.length<5&&<label className="bac-upload">הוספת תמונה ראשית ({marketing.heroImageUrls.length}/5)<input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={e=>void uploadImage(e,'hero')} /></label>}
           </div>
           <div className="bac-media-field">

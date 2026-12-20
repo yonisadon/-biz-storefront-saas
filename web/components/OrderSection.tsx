@@ -15,7 +15,7 @@ type Props = { apiBase: string; items: Product[]; quoteLabel: string; contactOpt
 type Route = 'whatsapp' | 'site' | 'reserve';
 type AppointmentSummarySnapshot = { services: string; date: string; time: string; durationMinutes: number; priceText: string };
 type Done = { route: 'site' | 'reserve'; message: string; pushCapabilityToken?: string; customerManagementUrl?: string; appointmentSummary?: AppointmentSummarySnapshot } | { route: 'whatsapp'; url: string; message: string; pushCapabilityToken?: string };
-type Step = 'choose' | 'site' | 'reserve';
+type Step = 'choose' | 'site' | 'reserve' | 'whatsapp';
 
 type ApiErrorPayload = { issues?: { message: string }[]; error?: string; route?: string; whatsapp_url?: string; success_message?: string; push_capability_token?: string; customer_management_url?: string };
 
@@ -563,7 +563,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
     if (count === 0) return setError(kind === 'product' ? t('chooseProduct') : t('chooseService'));
     if (route === 'reserve' && !hasAppointmentHours) return setError(t('noBookingHours'));
     if (route === 'reserve' && (!appointmentDate || !appointmentTime)) return setError(t('chooseDateTime'));
-    if ((route === 'reserve' || route === 'site') && !phone) return setError(t('israelPhoneRequired'));
+    if ((route !== 'whatsapp' || crmEnabled) && !phone) return setError(t('israelPhoneRequired'));
 
     setBusy(route);
     try {
@@ -782,7 +782,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       {/* Order Modal */}
       <dialog ref={dlg} aria-labelledby={`order-dialog-title-${kind}`} onClose={() => (openerRef.current ?? sectionHeadingRef.current)?.focus()} className="customer-order-dialog m-auto box-border max-h-[calc(100dvh-1rem)] w-[calc(100%-1.5rem)] max-w-[30rem] min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-surface p-3 text-start shadow-xl backdrop:bg-black/50 sm:max-h-[calc(100dvh-2rem)] sm:p-6">
         <div className="mb-4 flex min-w-0 items-center justify-between gap-2">
-          <h3 id={`order-dialog-title-${kind}`} className="min-w-0 text-xl font-bold">{kind === 'product' ? t('contactAboutProducts') : step === 'reserve' ? t('bookingStepDetails') : calendarEnabled ? t('appointmentBooking') : t('chooseCoordinationMethod')}</h3>
+          <h3 id={`order-dialog-title-${kind}`} className="min-w-0 text-xl font-bold">{kind === 'product' ? t('contactAboutProducts') : step === 'reserve' ? t('bookingStepDetails') : step === 'whatsapp' ? t('whatsappContact') : calendarEnabled ? t('appointmentBooking') : t('chooseCoordinationMethod')}</h3>
           <button type="button" onClick={() => dlg.current?.close()} aria-label={done ? t('closeConfirmation') : t('closeOrderDialog')} className="min-h-11 min-w-11 rounded-lg border border-ink/20 p-2 text-xl focus-visible:outline-2 focus-visible:outline-offset-2">✕</button>
         </div>
 
@@ -1022,7 +1022,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
                 {calendarEnabled && !hasAppointmentHours && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{t('businessNoHours')}</p>}
                 {calendarEnabled && !hasAppointmentHours && <button type="button" onClick={openWaitlist}
                   className="min-h-12 w-full rounded-xl border border-primary/25 px-4 py-3 font-medium text-primary">{t('waitlistRequest')}</button>}
-                {whatsappEnabled && <button type="button" disabled={busy !== null} onClick={() => submit('whatsapp')}
+                {whatsappEnabled && <button type="button" disabled={busy !== null} onClick={() => { if (crmEnabled) { setError(null); setStep('whatsapp'); } else { void submit('whatsapp'); } }}
                   className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#168A52]/45 bg-surface px-4 py-3 font-medium text-[#168A52] disabled:opacity-50">
                   {busy === 'whatsapp' ? t('prepareWhatsApp') : t('whatsappContact')}
                 </button>}
@@ -1037,7 +1037,11 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
                   className="min-h-12 w-full rounded-xl bg-primary/10 px-4 py-3 font-medium text-primary">{t('siteInquiry')}</button>}
               </>
             )}
-            <p className="text-center text-xs leading-5 text-ink/60">{kind === 'service' ? t('chooseOneMethod') : t('productsInquiryNote')}</p>
+            {kind === 'product' ? (
+              <p className="text-center text-xs leading-5 text-ink/60">{t('productsInquiryNote')}</p>
+            ) : calendarEnabled && whatsappEnabled ? (
+              <p className="text-center text-xs leading-5 text-ink/60">{t('chooseOneMethod')}</p>
+            ) : null}
           </div>
         ) : step === 'reserve' ? (
           <form onInvalid={(event) => { const field = event.target as HTMLInputElement | HTMLTextAreaElement; field.setCustomValidity(field.validity.valueMissing ? t('requiredField') : field.type === 'email' && field.validity.typeMismatch ? t('invalidEmail') : t('invalidField')); }} onInput={(event) => { (event.target as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(''); }} onSubmit={(e) => { e.preventDefault(); submit('reserve'); }} className="space-y-3">
@@ -1056,7 +1060,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             </div>
           </form>
         ) : (
-          <form onInvalid={(event) => { const field = event.target as HTMLInputElement | HTMLTextAreaElement; field.setCustomValidity(field.validity.valueMissing ? t('requiredField') : field.type === 'email' && field.validity.typeMismatch ? t('invalidEmail') : t('invalidField')); }} onInput={(event) => { (event.target as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(''); }} onSubmit={(e) => { e.preventDefault(); submit('site'); }} className="space-y-3">
+          <form onInvalid={(event) => { const field = event.target as HTMLInputElement | HTMLTextAreaElement; field.setCustomValidity(field.validity.valueMissing ? t('requiredField') : field.type === 'email' && field.validity.typeMismatch ? t('invalidEmail') : t('invalidField')); }} onInput={(event) => { (event.target as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(''); }} onSubmit={(e) => { e.preventDefault(); void submit(step === 'whatsapp' ? 'whatsapp' : 'site'); }} className="space-y-3">
             {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
             <input type="text" tabIndex={-1} className="hidden" value={form.hp} onChange={setField('hp')} autoComplete="off" />
             <div>
@@ -1072,11 +1076,11 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
               <input id={`${kind}-lead-email`} name="email" autoComplete="email" dir="ltr" type="email" className={input} value={form.email} onChange={setField('email')} />
             </div>
             <div className="flex gap-2 pt-2">
-              {whatsappEnabled && <button type="button" onClick={() => { setError(null); setStep('choose'); }}
+              {(whatsappEnabled || step === 'whatsapp') && <button type="button" onClick={() => { setError(null); setStep('choose'); }}
                 className="min-h-12 flex-1 rounded-xl px-4 py-3 font-medium text-ink/70 transition hover:bg-ink/5">{t('back')}</button>}
               <button type="submit" disabled={busy !== null}
                 className="min-h-12 flex-1 rounded-xl bg-primary/10 px-4 py-3 font-medium text-primary disabled:opacity-50">
-                {busy === 'site' ? t('saving') : t('sendInquiry')}
+                {busy ? t('saving') : step === 'whatsapp' ? t('continueWhatsApp') : t('sendInquiry')}
               </button>
             </div>
           </form>

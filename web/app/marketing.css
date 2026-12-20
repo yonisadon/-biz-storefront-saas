@@ -529,3 +529,135 @@
     aspect-ratio: auto;
   }
 }
+
+
+/* Stable, bounded marketing hero gallery: source image dimensions must never
+   determine the page height. Images are contained inside a shared viewport. */
+.btime-marketing .bm-hero-carousel {
+  width: 100%;
+  min-width: 0;
+}
+.btime-marketing .bm-hero-carousel-track {
+  width: 100%;
+  gap: 0;
+  padding: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.btime-marketing .bm-hero-carousel-track::-webkit-scrollbar {
+  display: none;
+}
+.btime-marketing .bm-hero-carousel-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  height: clamp(240px, 30vw, 350px);
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid #e4e9f2;
+  border-radius: 16px;
+  background: #fff;
+  cursor: zoom-in;
+}
+.btime-marketing .bm-hero-carousel-slide img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+  object-fit: contain;
+  border: 0;
+  border-radius: inherit;
+  box-shadow: none;
+  background: #fff;
+}
+.btime-marketing .bm-hero-carousel-controls {
+  direction: ltr;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 42px;
+  margin-top: 10px;
+}
+.btime-marketing .bm-hero-carousel-controls > button:not(.bm-hero-dot) {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid #d8e0eb;
+  border-radius: 50%;
+  background: #fff;
+  color: #24364f;
+  font-size: 22px;
+  font-family: Arial, sans-serif;
+  line-height: 1;
+}
+.btime-marketing .bm-hero-counter {
+  min-width: 42px;
+  color: #526176;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.btime-marketing .bm-hero-dots {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.btime-marketing .bm-hero-carousel-controls .bm-hero-dot {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 32px;
+  min-width: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.btime-marketing .bm-hero-dot::after {
+  content: "";
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #aab5c4;
+  transition: width .18s ease, border-radius .18s ease, background-color .18s ease;
+}
+.btime-marketing .bm-hero-dot.active::after {
+  width: 19px;
+  border-radius: 99px;
+  background: #3456d1;
+}
+.btime-marketing .bm-hero-gallery-hint {
+  margin: 8px 0 0;
+  color: #66758b;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+@media (max-width: 760px) {
+  .btime-marketing .bm-hero-carousel-slide {
+    height: clamp(190px, 62vw, 260px);
+    border-radius: 13px;
+  }
+  .btime-marketing .bm-hero-carousel-controls {
+    gap: 9px;
+  }
+  .btime-marketing .bm-hero-carousel-controls > button:not(.bm-hero-dot) {
+    flex-basis: 34px;
+    width: 34px;
+    height: 34px;
+  }
+}
