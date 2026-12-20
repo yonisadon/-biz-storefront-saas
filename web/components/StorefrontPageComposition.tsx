@@ -29,13 +29,13 @@ export default function StorefrontPageComposition({ hasGallery, identity, galler
           <section className="storefront-universal-hero" data-has-gallery={hasGallery ? "true" : "false"} aria-label={t('pushFooterAria')}>
             <div className="storefront-universal-hero-copy">{identity}</div>
           </section>
+          {hasGallery && <div className="storefront-universal-hero-media storefront-gallery-after-identity">{gallery}</div>}
           <div className="storefront-universal-content">{services}</div>
-          {hasGallery && <div className="storefront-universal-hero-media storefront-gallery-after-services">{gallery}</div>}
         </>
       )}
-      <div className="storefront-universal-content">
+      {!customerManagement && <div className="storefront-universal-content">
         {catalog}
-      </div>
+      </div>}
       {contact}
       {reviews}
       {footer}

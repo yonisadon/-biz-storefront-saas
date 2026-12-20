@@ -439,7 +439,7 @@ export default function PlatformAdminPage() {
           <input id="platform-homepage-url" readOnly value="https://btime-app.vercel.app" dir="ltr" onFocus={(event) => event.currentTarget.select()} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-3 text-left text-sm font-semibold" />
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button type="button" onClick={async () => {
-              const url = 'https://biz-storefront-saas.vercel.app';
+              const url = 'https://btime-app.vercel.app';
               if (typeof navigator.share === 'function') {
                 try { await navigator.share({ title: 'BTime', text: 'הכירו את BTime', url }); }
                 catch (error) { if (error instanceof Error && error.name !== 'AbortError') setAdminMessage('לא ניתן לשתף את הקישור כרגע.'); }
@@ -449,7 +449,7 @@ export default function PlatformAdminPage() {
               }
             }} className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-3 text-sm font-semibold text-blue-800">שיתוף</button>
             <button type="button" onClick={async () => {
-              try { await navigator.clipboard.writeText('https://biz-storefront-saas.vercel.app'); setAdminMessage('הקישור לדף הראשי של BTime הועתק.'); }
+              try { await navigator.clipboard.writeText('https://btime-app.vercel.app'); setAdminMessage('הקישור לדף הראשי של BTime הועתק.'); }
               catch { setAdminMessage('לא ניתן להעתיק את הקישור.'); }
             }} className="rounded-xl border border-slate-300 px-3 py-3 text-sm font-semibold">העתקת קישור</button>
           </div>

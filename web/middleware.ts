@@ -23,6 +23,7 @@ function configuredPlatformHosts(): Set<string> {
     process.env.VERCEL_URL ?? '',
     'btime-app.vercel.app',
     'biz-storefront-saas.vercel.app',
+    'yonibiztest.runs-at.dev',
     'localhost',
     '127.0.0.1',
   ];

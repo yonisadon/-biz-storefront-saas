@@ -105,7 +105,7 @@ export default function AccessibilityToolbar({ statementHref, translate }: { sta
   );
 
   return (
-    <div className="storefront-accessibility-toolbar relative z-50 flex justify-end px-3 pt-2 sm:fixed sm:bottom-auto sm:end-2 sm:top-24 sm:block">
+    <div data-open={open ? 'true' : 'false'} className="storefront-accessibility-toolbar fixed bottom-24 end-0 z-50 sm:bottom-auto sm:end-0 sm:top-24">
       <button
         ref={triggerRef}
         type="button"
@@ -114,12 +114,15 @@ export default function AccessibilityToolbar({ statementHref, translate }: { sta
         aria-haspopup="dialog"
         aria-controls="a11y-panel"
         onClick={() => setOpen((value) => !value)}
-        className="flex h-11 w-11 min-h-11 min-w-11 items-center justify-center rounded-full border border-ink/20 bg-surface p-2 text-ink shadow-md ring-1 ring-black/5 transition hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2"
+        className={`flex h-12 min-h-12 min-w-0 items-center justify-center rounded-s-full rounded-e-none border border-e-0 border-ink/20 bg-surface p-1.5 text-ink shadow-md ring-1 ring-black/5 transition-[width] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 ${open ? 'w-11' : 'w-7 hover:w-11 focus-visible:w-11'}`}
         style={{ color: 'var(--brand-primary)' }}
       >
-        <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="h-6 w-6 shrink-0">
-          <path d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1" />
-          <path d="M8 3.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2M3 6a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-3l-.5 3.5 1.5 3a.5.5 0 0 1-.9.4L8 10.5l-1.6 2.9a.5.5 0 0 1-.9-.4l1.5-3L6.5 6.5h-3A.5.5 0 0 1 3 6" />
+        <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="h-5 w-5 shrink-0">
+          <circle cx="8" cy="8" r="7.4" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          <g fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="7.1" cy="3.5" r="1.15" fill="currentColor" stroke="none" />
+            <path d="M7 5.5l.7 4h3.4l1.5 2.7 1.2-.6M7.5 7.4h3M5.8 7.1a3.4 3.4 0 1 0 4.3 4.5" />
+          </g>
         </svg>
       </button>
       {open && (

@@ -234,7 +234,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           const supersededCommunicationIds = cancelled.rows[0]
             ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
             : [];
-          if (cancelled.rows[0] && patch.notify_customer !== false) {
+          if (cancelled.rows[0] && patch.notify_customer === true) {
             const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
             if (phone) {
               const local = (await db.query(
@@ -378,7 +378,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           "WHERE tenant_id = app.current_tenant_id() AND appointment_id = $1 AND revoked_at IS NULL",
           [id],
         );
-        if (shouldNotifyCustomer && patch.notify_customer !== false) {
+        if (shouldNotifyCustomer && patch.notify_customer === true) {
           const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', updatedAppointment.customer_phone_encrypted, updatedAppointment.customer_phone);
           if (phone) {
             const smsEvent = status === 'cancelled' && current.status !== 'cancelled' ? 'appointment_cancelled' : 'appointment_updated_by_business';
@@ -437,7 +437,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       }
       const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, id);
       let pushEventId: string | null = null;
-      if (current.status === 'reserved' && input.notify_customer !== false) {
+      if (current.status === 'reserved' && input.notify_customer === true) {
         const phone = decryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', current.customer_phone_encrypted, current.customer_phone);
         if (phone) {
           const business = (await db.query('SELECT name, timezone FROM businesses WHERE id = app.current_tenant_id()')).rows[0];

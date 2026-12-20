@@ -441,21 +441,46 @@ export default function Dashboard({ token, publicBaseUrl }: {
           </div>
         )}
 
-        <nav className="seller-dashboard-tabs sticky top-2 z-30 mt-4 grid gap-2 rounded-2xl border border-ink/10 bg-surface/95 p-2 shadow-sm backdrop-blur md:grid-cols-[1.35fr_.75fr_1.5fr]" aria-label={t('navigation')}>
-          {TAB_GROUPS.map((group) => (
-            <section key={group.id} className="min-w-0 rounded-xl bg-white/70 p-2">
-              <h2 className="mb-1.5 px-2 text-[11px] font-bold tracking-wide text-ink/50">{group.label[language as 'he' | 'en' | 'ru'] ?? group.label.en}</h2>
-              <div className="flex flex-wrap gap-1.5">
-                {group.tabs.map(([id, label]) => (
-                  <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} aria-pressed={tab === id} onClick={() => setTab(id)}
-                    className={`min-h-10 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${tab === id ? 'border-primary/30 bg-primary/10 text-primary shadow-sm' : 'border-transparent bg-transparent text-ink/70 hover:border-ink/10 hover:bg-ink/[0.03] hover:text-ink'}`}>
-                    {t(label)}
-                  </button>
+        {(() => {
+          const activeGroup = TAB_GROUPS.find((group) => group.tabs.some(([id]) => id === tab)) ?? TAB_GROUPS[0];
+          return (
+            <>
+              <nav className="seller-dashboard-tabs sticky top-2 z-30 mt-4 rounded-2xl border border-ink/10 bg-surface/95 p-2 shadow-sm backdrop-blur md:hidden" aria-label={t('navigation')}>
+                <div className="grid grid-cols-3 gap-1">
+                  {TAB_GROUPS.map((group) => (
+                    <button key={group.id} type="button" aria-pressed={activeGroup.id === group.id} onClick={() => setTab(group.tabs[0][0])}
+                      className={`min-h-10 rounded-lg px-2 py-2 text-xs font-bold transition-colors ${activeGroup.id === group.id ? 'bg-white text-primary shadow-sm' : 'text-ink/60 hover:bg-white/60'}`}>
+                      {group.label[language as 'he' | 'en' | 'ru'] ?? group.label.en}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
+                  {activeGroup.tabs.map(([id, label]) => (
+                    <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} aria-pressed={tab === id} onClick={() => setTab(id)}
+                      className={`min-h-10 shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${tab === id ? 'border-primary/30 bg-primary/10 text-primary shadow-sm' : 'border-transparent bg-transparent text-ink/70 hover:border-ink/10 hover:bg-white/70 hover:text-ink'}`}>
+                      {t(label)}
+                    </button>
+                  ))}
+                </div>
+              </nav>
+              <nav className="seller-dashboard-tabs sticky top-2 z-30 mt-4 hidden grid-cols-1 gap-2 rounded-2xl border border-ink/10 bg-surface/95 p-2 shadow-sm backdrop-blur md:grid md:grid-cols-[1.35fr_.75fr_1.5fr]" aria-label={t('navigation')}>
+                {TAB_GROUPS.map((group) => (
+                  <section key={group.id} className="min-w-0 rounded-xl bg-white/70 p-2">
+                    <h2 className="mb-1.5 px-2 text-[11px] font-bold tracking-wide text-ink/50">{group.label[language as 'he' | 'en' | 'ru'] ?? group.label.en}</h2>
+                    <div className="flex flex-wrap gap-1.5">
+                      {group.tabs.map(([id, label]) => (
+                        <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} aria-pressed={tab === id} onClick={() => setTab(id)}
+                          className={`min-h-10 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${tab === id ? 'border-primary/30 bg-primary/10 text-primary shadow-sm' : 'border-transparent bg-transparent text-ink/70 hover:border-ink/10 hover:bg-ink/[0.03] hover:text-ink'}`}>
+                          {t(label)}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
                 ))}
-              </div>
-            </section>
-          ))}
-        </nav>
+              </nav>
+            </>
+          );
+        })()}
 
         {businessLoading && <p role="status" className="mt-5 text-sm text-ink/65">{t('loading')}</p>}
         {businessLoadError && <p role="alert" className="mt-5 text-sm text-red-700">{businessLoadError}</p>}

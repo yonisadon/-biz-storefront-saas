@@ -19,6 +19,7 @@ export type PlatformMarketingContent = {
   announcementBody: string;
   announcements: Array<{ title: string; body: string }>;
   heroImageUrl: string | null;
+  heroImageUrls?: string[];
   screenshotUrls: string[];
   demoBusinessEnabled: boolean;
   demoBusinessSlug: string | null;

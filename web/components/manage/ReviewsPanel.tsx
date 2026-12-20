@@ -45,6 +45,17 @@ export default function ReviewsPanel({ token }: { token: string }) {
     } finally { setBusyId(null); }
   }
 
+  async function deleteReview(review: Review) {
+    if (!window.confirm(he ? 'למחוק את חוות הדעת לצמיתות?' : ru ? 'Удалить отзыв безвозвратно?' : 'Permanently delete this review?')) return;
+    setBusyId(review.id); setError('');
+    try {
+      await mcallWithTimeout(token, 'reviews/' + review.id, { method: 'DELETE' });
+      setReviews(current => current.filter(item => item.id !== review.id));
+    } catch {
+      setError(he ? 'לא ניתן למחוק את חוות הדעת.' : ru ? 'Не удалось удалить отзыв.' : 'Could not delete the review.');
+    } finally { setBusyId(null); }
+  }
+
   return <section className="rounded-2xl border border-ink/10 bg-white p-4 sm:p-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-bold">{he ? 'חוות דעת לקוחות' : ru ? 'Отзывы клиентов' : 'Customer reviews'}</h2>
@@ -70,6 +81,7 @@ export default function ReviewsPanel({ token }: { token: string }) {
           <button type="button" disabled={busyId === review.id} onClick={() => void setHidden(review, !review.is_hidden)} className="mt-3 min-h-9 rounded-full border border-ink/20 px-3 py-1.5 text-xs font-semibold disabled:opacity-50">
             {busyId === review.id ? (he ? 'שומר…' : ru ? 'Сохранение…' : 'Saving…') : review.is_hidden ? (he ? 'החזרה לפרסום' : ru ? 'Вернуть публикацию' : 'Restore') : (he ? 'הסתרת חוות הדעת' : ru ? 'Скрыть отзыв' : 'Hide review')}
           </button>
+          <button type="button" disabled={busyId === review.id} onClick={() => void deleteReview(review)} className="ms-2 mt-3 min-h-9 rounded-full border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 disabled:opacity-50">{he ? 'מחיקה' : ru ? 'Удалить' : 'Delete'}</button>
         </article>)}
       </div>}
   </section>;
