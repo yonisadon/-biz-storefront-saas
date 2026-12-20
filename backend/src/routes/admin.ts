@@ -138,6 +138,7 @@ const PlatformMarketingContentInput = z.object({
   announcementBody: z.string().trim().max(500),
   announcements: z.array(z.object({ title: z.string().trim().max(100), body: z.string().trim().max(500) }).strict()).max(5),
   heroImageUrl: PlatformMediaUrl.nullable(),
+  heroImageUrls: z.array(PlatformMediaUrl).max(5).default([]),
   screenshotUrls: z.array(PlatformMediaUrl).max(7),
   demoBusinessEnabled: z.boolean(),
   demoBusinessSlug: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).nullable(),
