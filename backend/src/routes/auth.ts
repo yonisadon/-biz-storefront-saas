@@ -18,15 +18,13 @@ const RESET_MINUTES = 30;
 
 const RegisterInput = z.object({
   email: z.string().trim().email().max(254),
-  phone: z.string().trim().min(8).max(40),
+  phone: z.string().trim().min(8).max(40).optional(),
   password: z.string().min(10).max(128),
   termsAccepted: z.literal(true),
   privacyAccepted: z.literal(true),
   consentLocale: z.enum(['he', 'en', 'ru']).default('he'),
   consentVersion: z.string().trim().min(1).max(64),
   preferredLanguage: z.enum(['he', 'en', 'ru']).default('he'),
-  marketingEmail: z.boolean().default(false),
-  marketingSms: z.boolean().default(false),
 }).strict();
 
 const LoginInput = z.object({
@@ -253,8 +251,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const input = RegisterInput.parse(req.body);
     if (!env.BREVO_API_KEY || !env.EMAIL_FROM || !env.PUBLIC_BASE_URL) throw new HttpError(503, 'email_service_not_configured');
     const email = input.email.toLowerCase();
-    const phone = normalizeInternationalPhone(input.phone);
-    if (!phone) throw new HttpError(400, 'invalid_phone');
+    const phone = input.phone ? normalizeInternationalPhone(input.phone) : null;
+    if (input.phone && !phone) throw new HttpError(400, 'invalid_phone');
     const legalDocuments = await getPublishedLegalDocuments(input.consentLocale);
     if (!legalDocuments.available || !legalDocuments.version) throw new HttpError(409, 'legal_documents_unavailable');
     if (input.consentVersion !== legalDocuments.version) throw new HttpError(409, 'legal_documents_version_changed');
@@ -273,9 +271,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         `INSERT INTO public.platform_user_consents (user_id, consent_type, granted, consent_version, consent_locale, source)
          VALUES ($1, 'terms_of_use', true, $2, $3, 'registration'),
                 ($1, 'privacy_policy', true, $2, $3, 'registration'),
-                ($1, 'marketing_email', $4, $2, NULL, 'registration'),
-                ($1, 'marketing_sms', $5, $2, NULL, 'registration')`,
-        [userId, consentVersion, legalDocuments.language, input.marketingEmail, input.marketingSms],
+                ($1, 'marketing_email', false, $2, NULL, 'registration'),
+                ($1, 'marketing_sms', false, $2, NULL, 'registration')`,
+        [userId, consentVersion, legalDocuments.language],
       );
       // Keep account creation, consent records and verification token atomic.
       // Only connection acquisition/health check is retried; this transaction is not.
