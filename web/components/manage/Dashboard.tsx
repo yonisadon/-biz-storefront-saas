@@ -292,7 +292,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
       data-seller-dashboard="true"
     >
       <div className="seller-dashboard-shell mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-7">
-        <header className="seller-dashboard-header relative z-30 flex flex-wrap items-center justify-between gap-4 rounded-[1.25rem] border border-ink/10 bg-white px-4 py-3 shadow-sm sm:rounded-[1.5rem] sm:px-5 sm:py-4">
+        <header className="seller-dashboard-header relative z-40 flex flex-wrap items-center justify-between gap-4 rounded-[1.25rem] border border-ink/10 bg-white px-4 py-3 shadow-sm sm:rounded-[1.5rem] sm:px-5 sm:py-4">
           <div>
             <p className="text-xs font-semibold text-ink/55">{t('sellerArea')}</p>
             <h1 className="mt-1 text-xl font-extrabold tracking-tight">{biz?.name ?? 'BTime'}</h1>
