@@ -623,6 +623,9 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           if (body.route !== 'reserve' && body.appointment_at) throw new HttpError(400, 'invalid_contact_flow');
 
           const routeSettings = resolveLeadRoute(biz.config, body.route, domain);
+          if ((body.route !== 'whatsapp' || routeSettings.options[domain].crm_enabled) && !body.customer_phone) {
+            throw new HttpError(400, 'contact_required');
+          }
           if (!routeSettings.routeEnabled) throw new HttpError(403, 'route_disabled');
           if (body.route === 'whatsapp' && !biz.whatsapp_number) throw new HttpError(409, 'whatsapp_not_configured');
 
