@@ -275,7 +275,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
                 <button type="button" disabled={busy} onClick={() => setConfirmingCancel(false)} className="min-h-10 rounded-full border border-ink/20 px-4 text-sm font-semibold">{t.keepAppointment}</button>
               </div>
             </div>}</>}
-          {appointment.is_past && <a href={'/biz/' + encodeURIComponent(appointment.business_slug)} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-center font-semibold text-white">{t.newBooking}</a>}
+          {(appointment.status === 'cancelled' || appointment.is_past) && <a href={'/biz/' + encodeURIComponent(appointment.business_slug)} data-appointment-new-booking="true" className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-center font-semibold text-white">{t.newBooking}</a>}
         </>}
         {message && <p role="status" className="mt-5 rounded-xl bg-green-50 p-4 text-sm text-green-900">{message === 'updated' ? t.updated : message}</p>}
       </section>
