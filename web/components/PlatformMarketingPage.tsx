@@ -86,7 +86,7 @@ export default function PlatformMarketingPage() {
             <span className="bm-brand-mark" aria-hidden="true">B</span><span>BTime</span>
           </Link>
           <nav className="bm-nav" aria-label={t('navBenefits')}>
-            <a href="#hero">{t('navGallery')}</a><a href="#quick-points">{t('navBenefits')}</a><a href="#contact">{t('navContact')}</a>
+            <a href="#hero">{t('homeLabel')}</a><a href="#quick-points">{t('navBenefits')}</a><a href="#contact">{t('navContact')}</a>
           </nav>
           <Link href="/login" className="bm-login">{t('login')}</Link>
           <PlatformLanguageSwitcher className="bm-language-switcher" />
