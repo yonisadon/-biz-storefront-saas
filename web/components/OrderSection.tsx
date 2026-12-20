@@ -1037,7 +1037,11 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
                   className="min-h-12 w-full rounded-xl bg-primary/10 px-4 py-3 font-medium text-primary">{t('siteInquiry')}</button>}
               </>
             )}
-            <p className="text-center text-xs leading-5 text-ink/60">{kind === 'service' ? t('chooseOneMethod') : t('productsInquiryNote')}</p>
+            {kind === 'product' ? (
+              <p className="text-center text-xs leading-5 text-ink/60">{t('productsInquiryNote')}</p>
+            ) : calendarEnabled && whatsappEnabled ? (
+              <p className="text-center text-xs leading-5 text-ink/60">{t('chooseOneMethod')}</p>
+            ) : null}
           </div>
         ) : step === 'reserve' ? (
           <form onInvalid={(event) => { const field = event.target as HTMLInputElement | HTMLTextAreaElement; field.setCustomValidity(field.validity.valueMissing ? t('requiredField') : field.type === 'email' && field.validity.typeMismatch ? t('invalidEmail') : t('invalidField')); }} onInput={(event) => { (event.target as HTMLInputElement | HTMLTextAreaElement).setCustomValidity(''); }} onSubmit={(e) => { e.preventDefault(); submit('reserve'); }} className="space-y-3">
