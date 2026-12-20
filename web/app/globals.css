@@ -750,7 +750,10 @@ html.a11y-reduce-motion .brand-root .storefront-gallery-wrap * {
   box-shadow: none !important;
 }
 .brand-root .customer-order-dialog button[aria-pressed="true"] {
-  color: var(--brand-primary);
+  /* Selected day/time must remain legible: the foreground cannot match the fill. */
+  color: var(--brand-primary-fg) !important;
+  background-color: var(--brand-primary) !important;
+  border-color: var(--brand-primary) !important;
 }
 .brand-root .customer-order-dialog button:focus-visible {
   outline: 2px solid var(--brand-primary);
