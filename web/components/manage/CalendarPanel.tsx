@@ -115,6 +115,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   const [products, setProducts] = useState<MProduct[]>([]);
   const [serviceId, setServiceId] = useState('');
   const [phone, setPhone] = useState('');
+  const [smsAccess, setSmsAccess] = useState<{ entitled: boolean; available: boolean; remaining_units: number } | null>(null);
   const [notifyOnCreate, setNotifyOnCreate] = useState(false);
   const [notifyByAppointment, setNotifyByAppointment] = useState<Record<string, boolean>>({});
   const [startTime, setStartTime] = useState('');
@@ -168,6 +169,13 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   }, [token, range.from, range.to, t]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    void mcallWithTimeout<{ channels: { sms: { entitled: boolean; available: boolean; remaining_units: number } } }>(token, 'communication/settings')
+      .then(result => { if (active) setSmsAccess(result.channels.sms); })
+      .catch(() => { if (active) setSmsAccess(null); });
+    return () => { active = false; };
+  }, [token]);
 
   // Refresh the visible calendar when the seller returns to the tab.
   // No polling: keep form inputs and the selected date intact.
@@ -426,7 +434,8 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">{t('serviceLabel')}<select className={`${field} mt-1 w-full`} value={serviceId} onChange={(e) => { setServiceId(e.target.value); setStartTime(''); }}><option value="">{t('chooseService')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.appointment_duration_minutes} {t('minutesAbbr')}</option>)}</select></label>
           <label className="text-sm">{t('customerPhone')}<input className={`${field} mt-1 w-full`} dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05X-XXXXXXX"/></label>
-          <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={notifyOnCreate} onChange={(e) => setNotifyOnCreate(e.target.checked)}/>{language === 'he' ? 'שלח SMS אישור ללקוח' : language === 'ru' ? 'Отправить клиенту SMS-подтверждение' : 'Send SMS confirmation to customer'}</label>
+          {smsAccess?.entitled && <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" disabled={!smsAccess.available || smsAccess.remaining_units <= 0} checked={notifyOnCreate} onChange={(e) => setNotifyOnCreate(e.target.checked)}/>{language === 'he' ? 'שלח SMS אישור ללקוח' : language === 'ru' ? 'Отправить клиенту SMS-подтверждение' : 'Send SMS confirmation to customer'}</label>}
+          {smsAccess?.entitled && (!smsAccess.available || smsAccess.remaining_units <= 0) && <p role="status" className="text-sm text-amber-800">{language === 'he' ? 'אין כרגע מכסת SMS זמינה לשליחה.' : language === 'ru' ? 'Сейчас нет доступной квоты SMS.' : 'No SMS quota is currently available.'}</p>}
         </div>
         <div className="mt-3"><p className="text-sm font-medium">{t('availableHours')}</p>
           {!service && <p className="mt-2 text-sm text-gray-500">{t('chooseServiceHint')}</p>}
@@ -462,7 +471,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
       {!selectedAppointments.length && <p className="mt-3 text-sm text-gray-500">{t('noAppointmentsForDate')}</p>}
       <div className="mt-3 space-y-3">{selectedAppointments.map((item) => <div id={'appointment-details-' + item.id} key={item.id} className={'rounded-xl border p-3 ' + (activeAppointmentId === item.id ? 'border-primary ring-2 ring-primary/20' : 'border-gray-200')}>
         <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{localLabel(item.start_at)}–{localLabel(item.end_at)} · {item.service_name}</p><p className="mt-1 text-sm text-gray-600" dir="ltr">{item.customer_phone} · {item.source === 'manual' ? t('manualAppointmentTag') : t('fromWebsite')}</p><p className="mt-1 text-xs text-gray-500">{item.status === 'reserved' ? t('reserved') : item.cancelled_by === 'customer' ? (language === 'he' ? 'בוטל על ידי הלקוח' : language === 'ru' ? 'Отменено клиентом' : 'Cancelled by customer') : item.cancelled_by === 'seller' ? (language === 'he' ? 'בוטל על ידי העסק' : language === 'ru' ? 'Отменено бизнесом' : 'Cancelled by business') : (language === 'he' ? 'ביטול ישן – לא תועד מי ביטל' : language === 'ru' ? 'Старая отмена — причина не записана' : 'Legacy cancellation — actor not recorded')}</p></div>
-          <div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-1 text-xs text-gray-600"><input type="checkbox" checked={notifyByAppointment[item.id] === true} onChange={(e) => setNotifyByAppointment((v) => ({ ...v, [item.id]: e.target.checked }))}/>{language === 'he' ? 'שלח הודעה ללקוח' : language === 'ru' ? 'Отправить сообщение клиенту' : 'Send message to customer'}</label><button type="button" disabled={busy} onClick={() => void changeStatus(item, item.status === 'reserved' ? 'cancelled' : 'reserved')} className="rounded-full border border-gray-300 px-3 py-1.5 text-xs">{item.status === 'reserved' ? t('cancelRelease') : t('restoreToCalendar')}</button><button type="button" disabled={busy} onClick={() => void deleteAppointment(item)} className="rounded-full border border-red-200 px-3 py-1.5 text-xs text-red-700">{t('delete')}</button></div>
+          <div className="flex flex-wrap items-center gap-2">{smsAccess?.entitled && <label className="flex items-center gap-1 text-xs text-gray-600"><input type="checkbox" disabled={!smsAccess.available || smsAccess.remaining_units <= 0} checked={notifyByAppointment[item.id] === true} onChange={(e) => setNotifyByAppointment((v) => ({ ...v, [item.id]: e.target.checked }))}/>{language === 'he' ? 'שלח הודעה ללקוח' : language === 'ru' ? 'Отправить сообщение клиенту' : 'Send message to customer'}</label>}<button type="button" disabled={busy} onClick={() => void changeStatus(item, item.status === 'reserved' ? 'cancelled' : 'reserved')} className="rounded-full border border-gray-300 px-3 py-1.5 text-xs">{item.status === 'reserved' ? t('cancelRelease') : t('restoreToCalendar')}</button><button type="button" disabled={busy} onClick={() => void deleteAppointment(item)} className="rounded-full border border-red-200 px-3 py-1.5 text-xs text-red-700">{t('delete')}</button></div>
         </div>
         {item.status === 'reserved' && <div className="mt-3 flex flex-wrap gap-2">
           <label className="text-xs text-gray-600">{t('serviceLabel')}<select aria-label={t('newService')} className={field} value={editingServices[item.id] ?? item.service_id ?? ''} onChange={(e) => setEditingServices((v) => ({ ...v, [item.id]: e.target.value }))}><option value="">{t('serviceUnavailable')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.appointment_duration_minutes} {t('minutesAbbr')}</option>)}</select></label>
