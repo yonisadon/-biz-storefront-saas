@@ -942,7 +942,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
       const appointment = await withTenant(req.tenantId, async (db) => (await db.query(
         `SELECT b.name AS business_name, b.slug AS business_slug, b.timezone, c.language, a.id,
-                a.status, (a.end_at <= now()) AS is_past,
+                a.status, a.cancelled_by, (a.end_at <= now()) AS is_past,
                 a.service_id,
                 COALESCE(
                   NULLIF(a.service_items_snapshot, '[]'::jsonb),
@@ -958,7 +958,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
            JOIN businesses b ON b.id = a.tenant_id
           WHERE c.tenant_id = app.current_tenant_id()
             AND c.token_hash = $1 AND c.expires_at > now()
-            AND c.revoked_at IS NULL AND a.status = 'reserved'
+            AND c.revoked_at IS NULL AND a.status IN ('reserved', 'cancelled')
           LIMIT 1`,
         [tokenHash],
       )).rows[0]);
@@ -997,7 +997,6 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           timezone: current.timezone, appointmentId: current.id, serviceName: current.service_name,
           idempotencyKey: 'appointment:' + current.id + ':cancelled:customer:' + current.access_id,
         });
-        await db.query("UPDATE customer_appointment_access SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1", [current.access_id]);
         const pushEventId = await enqueuePushEvent(db, req.tenantId, {
           audience: 'seller', eventType: 'seller.appointment_cancelled_by_customer',
           targetType: 'appointment', targetId: current.id,
