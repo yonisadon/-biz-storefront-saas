@@ -619,7 +619,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         setManagementLinkCopied(false);
         setManagementLinkCopyError(false);
         setManagementLinkShareStatus(null);
-        setDone({ route, message: route === 'reserve' ? t('appointmentSavedWithManagement') : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, customerManagementUrl: route === 'reserve' ? data?.customer_management_url : undefined, appointmentSummary });
+        setDone({ route, message: route === 'reserve' ? t('appointmentSavedDetails') : t('inquirySent'), pushCapabilityToken: data?.push_capability_token, customerManagementUrl: route === 'reserve' ? data?.customer_management_url : undefined, appointmentSummary });
       }
     } catch {
       setError(t('networkError'));
