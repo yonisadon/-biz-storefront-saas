@@ -170,7 +170,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         );
         if (input.customer_phone && input.notify_customer) {
           const sms = buildAppointmentSms('appointment_confirmation', {
-            language: customerLanguage, businessName: biz.name, serviceName: service.name,
+            language: customerLanguage, businessName: biz.name, customerName: input.customer_name ?? null, serviceName: service.name,
             localDate: input.start_at.slice(8, 10) + '/' + input.start_at.slice(5, 7),
             localTime: input.start_at.slice(11, 16), managementUrl,
           });
