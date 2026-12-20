@@ -90,6 +90,8 @@ jobs:
             backend/migrations/014_platform_business_communication_allowances.sql; do
             psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f "$migration"
           done
+          # Owner registration no longer requires a phone number.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/042_platform_optional_registration_phone.sql
           # The seed migration intentionally ships Hebrew-only legal content.
           # Populate unpublished EN/RU fixture bodies so the operational SMS
           # migration can verify all supported locales without publishing them.
