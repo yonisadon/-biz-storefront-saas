@@ -38,6 +38,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
   const safeReturnTo = returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//')
     && !returnTo.includes('\\') && !/[\r\n]/.test(returnTo) ? returnTo : null;
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [legalAccepted, setLegalAccepted] = useState(false);
   const [legalDocumentsAvailable, setLegalDocumentsAvailable] = useState(false);
@@ -103,7 +104,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
       const response = await fetch(`/api/auth/${isRegister ? 'register' : 'login'}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password, ...(isRegister ? { termsAccepted: legalAccepted, privacyAccepted: legalAccepted, consentLocale: language, consentVersion: legalDocumentsVersion, preferredLanguage: language } : {}) }),
+        body: JSON.stringify({ email, password, ...(isRegister ? { ...(phone.trim() ? { phone: phone.trim() } : {}), termsAccepted: legalAccepted, privacyAccepted: legalAccepted, consentLocale: language, consentVersion: legalDocumentsVersion, preferredLanguage: language } : {}) }),
         cache: 'no-store',
       });
       const data = await response.json().catch(() => null);
@@ -221,6 +222,12 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
               onChange={(event) => setEmail(event.target.value)}
               className="w-full rounded-xl border border-slate-300 px-3 py-3 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" dir="ltr" />
           </div>
+          {isRegister && <div>
+            <label htmlFor="account-phone" className="mb-1.5 block text-sm font-semibold">{language === 'he' ? 'מספר טלפון (לא חובה)' : language === 'en' ? 'Phone number (optional)' : 'Номер телефона (необязательно)'}</label>
+            <input id="account-phone" type="tel" maxLength={40} autoComplete="tel" value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-3 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" dir="ltr" />
+          </div>}
           <PasswordField id="account-password" label={t('password')} value={password} onChange={setPassword}
             autoComplete={isRegister ? 'new-password' : 'current-password'} minLength={isRegister ? 10 : 1} />
           {isRegister && <>
