@@ -5,6 +5,7 @@ const ENVELOPE_PREFIX = 'btime-pii:v1:';
 const FIELD_CONTEXTS = new Set([
   'leads.customer_name',
   'leads.customer_phone',
+  'appointments.customer_name',
   'appointments.customer_phone',
   'sms_outbox.recipient_phone',
   'communication_outbox.recipient_phone',
