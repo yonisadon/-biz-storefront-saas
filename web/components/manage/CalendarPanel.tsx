@@ -350,8 +350,8 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
   async function deleteAppointment(item: Appointment) {
     if (!confirm(`${t('appointmentDeleteConfirm')} ${item.customer_phone}?`)) return;
     setBusy(true); setError(null); setActionFeedback(null);
-    try { await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'DELETE', body: JSON.stringify({ notify_customer: notifyByAppointment[item.id] === true }) }); setActionFeedback({ key: `appointment:${item.id}`, kind: 'success', text: t('appointmentDeleted') }); await load(); }
-    catch { setActionFeedback({ key: `appointment:${item.id}`, kind: 'error', text: t('appointmentDeleteFailed') }); }
+    try { await mcallWithTimeout(token, `appointments/${item.id}`, { method: 'DELETE', body: JSON.stringify({ notify_customer: notifyByAppointment[item.id] === true }) }); setActionFeedback({ key: 'appointments-list', kind: 'success', text: t('appointmentDeleted') }); await load(); }
+    catch { setActionFeedback({ key: 'appointments-list', kind: 'error', text: t('appointmentDeleteFailed') }); }
     finally { setBusy(false); }
   }
 
@@ -381,8 +381,8 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
 
   async function deleteBlock(block: TimeBlock) {
     setBusy(true); setError(null); setActionFeedback(null);
-    try { await mcallWithTimeout(token, `appointment-blocks/${block.id}`, { method: 'DELETE' }); setActionFeedback({ key: `block:${block.id}`, kind: 'success', text: t('blockRemoved') }); await load(); }
-    catch { setActionFeedback({ key: `block:${block.id}`, kind: 'error', text: t('blockRemoveFailed') }); }
+    try { await mcallWithTimeout(token, `appointment-blocks/${block.id}`, { method: 'DELETE' }); setActionFeedback({ key: 'blocks-list', kind: 'success', text: t('blockRemoved') }); await load(); }
+    catch { setActionFeedback({ key: 'blocks-list', kind: 'error', text: t('blockRemoveFailed') }); }
     finally { setBusy(false); }
   }
 
@@ -481,6 +481,7 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     </div>
     <div className="rounded-2xl border border-gray-200 bg-white p-4">
       <h3 className="font-bold">{t('appointmentsForDate')}</h3>
+      {renderActionFeedback('appointments-list')}
       {busy && !calendar && <p className="mt-3 text-sm text-gray-500">{t('loading')}</p>}
       {!selectedAppointments.length && <p className="mt-3 text-sm text-gray-500">{t('noAppointmentsForDate')}</p>}
       <div className="mt-3 space-y-3">{selectedAppointments.map((item) => <div id={'appointment-details-' + item.id} key={item.id} className={'rounded-xl border p-3 ' + (activeAppointmentId === item.id ? 'border-primary ring-2 ring-primary/20' : 'border-gray-200')}>
@@ -497,8 +498,9 @@ export default function CalendarPanel({ token, biz }: { token: string; biz: Mana
     </div>
     <div className="rounded-2xl border border-gray-200 bg-white p-4">
       <h3 className="font-bold">{t('blocksForDate')}</h3>
+      {renderActionFeedback('blocks-list')}
       {!selectedBlocks.length && <p className="mt-2 text-sm text-gray-500">{t('noBlocks')}</p>}
-      <div className="mt-2 space-y-2">{selectedBlocks.map((block) => <div key={block.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 p-3 text-sm"><span>{localLabel(block.start_at)}–{localLabel(block.end_at)}{block.reason ? ` · ${block.reason}` : ''}</span><button type="button" disabled={busy} onClick={() => void deleteBlock(block)} className="text-red-700 underline">{t('removeBlock')}</button>{renderActionFeedback(`block:${block.id}`)}</div>)}</div>
+      <div className="mt-2 space-y-2">{selectedBlocks.map((block) => <div key={block.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 p-3 text-sm"><span>{localLabel(block.start_at)}–{localLabel(block.end_at)}{block.reason ? ` · ${block.reason}` : ''}</span><button type="button" disabled={busy} onClick={() => void deleteBlock(block)} className="text-red-700 underline">{t('removeBlock')}</button></div>)}</div>
     </div>
   </section>;
 }
