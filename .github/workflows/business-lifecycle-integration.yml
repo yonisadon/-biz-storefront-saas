@@ -160,6 +160,7 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/036_platform_communication_external_provider_model.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/037_platform_communication_inventory_ledger_immutable.sql
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/041_platform_communication_inventory_settlement_state.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/042_platform_optional_registration_phone.sql
       - name: Test fair central communication queue claims and lease recovery
         working-directory: backend
         env:
