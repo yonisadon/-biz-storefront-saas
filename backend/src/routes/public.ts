@@ -941,24 +941,31 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       try { tokenHash = hashCustomerAppointmentAccessToken(rawToken); }
       catch { throw new HttpError(404, 'appointment_link_unavailable'); }
       const appointment = await withTenant(req.tenantId, async (db) => (await db.query(
-        `SELECT b.name AS business_name, b.slug AS business_slug, b.timezone, c.language, a.id,
-                a.status, a.cancelled_by, (a.end_at <= now()) AS is_past,
-                a.service_id,
-                COALESCE(
-                  NULLIF(a.service_items_snapshot, '[]'::jsonb),
-                  CASE WHEN a.service_id IS NOT NULL
-                    THEN jsonb_build_array(jsonb_build_object('product_id', a.service_id, 'quantity', 1))
-                    ELSE '[]'::jsonb END
-                ) AS service_items,
-                a.service_name,
-                to_char(a.start_at AT TIME ZONE b.timezone, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
-                to_char(a.end_at AT TIME ZONE b.timezone, 'YYYY-MM-DD"T"HH24:MI') AS end_at
+        `SELECT b.name AS business_name, b.slug AS business_slug,
+                a.status, a.cancelled_by,
+                CASE WHEN c.revoked_at IS NULL AND a.status = 'reserved' THEN b.timezone END AS timezone,
+                CASE WHEN c.revoked_at IS NULL AND a.status = 'reserved' THEN c.language END AS language,
+                CASE WHEN c.revoked_at IS NULL AND a.status = 'reserved' THEN (a.end_at <= now()) ELSE false END AS is_past,
+                CASE WHEN c.revoked_at IS NULL AND a.status = 'reserved' THEN a.service_id END AS service_id,
+                CASE WHEN c.revoked_at IS NULL AND a.status = 'reserved' THEN
+                  COALESCE(
+                    NULLIF(a.service_items_snapshot, '[]'::jsonb),
+                    CASE WHEN a.service_id IS NOT NULL
+                      THEN jsonb_build_array(jsonb_build_object('product_id', a.service_id, 'quantity', 1))
+                      ELSE '[]'::jsonb END
+                  ) ELSE NULL END AS service_items,
+                CASE WHEN c.revoked_at IS NULL AND a.status = 'reserved' THEN a.service_name END AS service_name,
+                CASE WHEN c.revoked_at IS NULL AND a.status = 'reserved'
+                  THEN to_char(a.start_at AT TIME ZONE b.timezone, 'YYYY-MM-DD"T"HH24:MI') END AS start_at,
+                CASE WHEN c.revoked_at IS NULL AND a.status = 'reserved'
+                  THEN to_char(a.end_at AT TIME ZONE b.timezone, 'YYYY-MM-DD"T"HH24:MI') END AS end_at
            FROM customer_appointment_access c
            JOIN appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
            JOIN businesses b ON b.id = a.tenant_id
           WHERE c.tenant_id = app.current_tenant_id()
             AND c.token_hash = $1 AND c.expires_at > now()
-            AND c.revoked_at IS NULL AND a.status IN ('reserved', 'cancelled')
+            AND (c.revoked_at IS NULL OR a.status = 'cancelled')
+            AND a.status IN ('reserved', 'cancelled')
           LIMIT 1`,
         [tokenHash],
       )).rows[0]);
