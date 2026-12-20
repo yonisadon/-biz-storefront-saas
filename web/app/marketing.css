@@ -479,3 +479,53 @@
   .btime-marketing .bm-hero-carousel-slide { flex-basis:88%; }
   .btime-marketing .bm-hero-carousel-slide img { aspect-ratio:4 / 3; }
 }
+
+
+/* Final hero gallery correction: preserve the original image scale and make
+   horizontal navigation explicit on touch devices and desktop. */
+.btime-marketing .bm-hero-inner {
+  width: min(960px, calc(100% - 48px));
+}
+.btime-marketing .bm-hero-carousel-track {
+  overflow-x: scroll;
+  overflow-y: hidden;
+  scrollbar-width: auto;
+  scrollbar-color: #8297b2 #e8edf3;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  touch-action: pan-x pan-y;
+  overscroll-behavior-x: contain;
+}
+.btime-marketing .bm-hero-carousel-slide {
+  flex: 0 0 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.btime-marketing .bm-hero-carousel-slide img {
+  width: 100%;
+  height: auto;
+  max-height: none;
+  aspect-ratio: auto;
+  object-fit: contain;
+}
+.btime-marketing .bm-hero-gallery-hint {
+  display: block;
+  margin-top: 8px;
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .btime-marketing .bm-hero-inner {
+    width: calc(100% - 32px);
+  }
+  .btime-marketing .bm-hero-carousel-track {
+    gap: 12px;
+    padding-bottom: 12px;
+  }
+  .btime-marketing .bm-hero-carousel-slide {
+    flex-basis: 100%;
+  }
+  .btime-marketing .bm-hero-carousel-slide img {
+    max-height: none;
+    aspect-ratio: auto;
+  }
+}
