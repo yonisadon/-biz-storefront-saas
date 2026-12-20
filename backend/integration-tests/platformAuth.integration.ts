@@ -2755,6 +2755,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           method: 'DELETE',
           url: `/api/manage/${permanentToken}/appointments/${deleteAppointmentId}`,
           headers: manageHeaders,
+          payload: { notify_customer: true },
         });
         assert.equal(deleteAppointment.statusCode, 204, deleteAppointment.body);
         let deleteCancellationStatus = '';
