@@ -37,10 +37,10 @@ export const LeadInput = z.object({
   company_website: z.string().max(200).optional(), // honeypot: real users leave it empty
 }).strict()
   // Public site inquiries and service reservations both require a valid Israeli phone.
-  .refine((v) => v.route !== 'site' || !!v.customer_phone, {
+  .refine((v) => v.route === 'whatsapp' || !!v.customer_phone, {
     message: 'contact_required', path: ['customer_phone'],
   })
-  .refine((v) => v.route !== 'reserve' || (!!v.appointment_at && !!v.idempotency_key), {
+  .refine((v) => v.route !== 'reserve' || (!!v.customer_phone && !!v.appointment_at && !!v.idempotency_key), {
     message: 'appointment_required', path: ['appointment_at'],
   })
   .refine((v) => v.items.length > 0 || !!v.message, {
