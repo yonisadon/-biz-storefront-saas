@@ -122,9 +122,9 @@ export default function PlatformMarketingPage() {
                   <Image src={heroImages[safeIndex]} alt={t('heroAlt')} width={900} height={650} priority sizes="(max-width: 700px) 100vw, 48vw" unoptimized />
                 </button>
                 {heroImages.length > 1 && <div className="bm-hero-carousel-controls" aria-label={t('galleryLabel')}>
-                  <button type="button" onClick={() => setActiveHeroImageIndex(index => (index - 1 + heroImages.length) % heroImages.length)} aria-label={t('previous')}>‹</button>
-                  <span>{safeIndex + 1}/{heroImages.length}</span>
-                  <button type="button" onClick={() => setActiveHeroImageIndex(index => (index + 1) % heroImages.length)} aria-label={t('next')}>›</button>
+                  <button type="button" onClick={() => setActiveHeroImageIndex(index => (index - 1 + heroImages.length) % heroImages.length)} aria-label={t('previous')}>{language === 'he' ? '›' : '‹'}</button>
+                  <div className="bm-hero-dots" dir="ltr">{heroImages.map((_, index) => <button key={index} type="button" className={index === safeIndex ? 'bm-hero-dot active' : 'bm-hero-dot'} aria-label={String(index + 1) + ' / ' + heroImages.length} aria-current={index === safeIndex ? 'true' : undefined} onClick={() => setActiveHeroImageIndex(index)} />)}</div>
+                  <button type="button" onClick={() => setActiveHeroImageIndex(index => (index + 1) % heroImages.length)} aria-label={t('next')}>{language === 'he' ? '‹' : '›'}</button>
                 </div>}
               </div>;
             })() : <div className="bm-hero-placeholder" aria-hidden="true"><span>BTime</span><b>{t('demoSite')}</b><i /><i /><i /></div>}
