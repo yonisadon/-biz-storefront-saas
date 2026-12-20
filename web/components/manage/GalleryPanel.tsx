@@ -46,6 +46,9 @@ export default function GalleryPanel({ token }: { token: string }) {
         const blob = await prepareImage(batch[i]);
         const item = await mupload<MGalleryImage>(token, 'gallery', blob, batch[i].name);
         setItems((cur) => [...(cur ?? []), item]);
+        if (i === 0 && (!heroId || !(items ?? []).some((existing) => existing.id === heroId))) {
+          await setHero(item);
+        }
       } catch (err) {
         notes.push(`${batch[i].name}: ${uploadErrorText(err)}`);
       }
@@ -75,15 +78,17 @@ export default function GalleryPanel({ token }: { token: string }) {
       if (heroId === img.id) {
         const nextHeroId = nextItems[0]?.id ?? null;
         setHeroId(nextHeroId);
-        try {
-          const biz = await mcallWithTimeout<ManageBusiness>(token, 'business');
-          await mcallWithTimeout<ManageBusiness>(token, 'business', {
-            method: 'PATCH',
-            body: JSON.stringify({ config: { branding: { ...(biz.config?.branding ?? {}), hero_gallery_image_id: nextHeroId } } }),
-          });
-        } catch {
-          // Public rendering falls back to the first remaining gallery image if this preference cannot be saved.
-          setMsg(t('saveFailed'));
+        if (nextHeroId) {
+          try {
+            const biz = await mcallWithTimeout<ManageBusiness>(token, 'business');
+            await mcallWithTimeout<ManageBusiness>(token, 'business', {
+              method: 'PATCH',
+              body: JSON.stringify({ config: { branding: { ...(biz.config?.branding ?? {}), hero_gallery_image_id: nextHeroId } } }),
+            });
+          } catch {
+            // Public rendering falls back to the first remaining gallery image if this preference cannot be saved.
+            setMsg(t('saveFailed'));
+          }
         }
       }
     } catch { setMsg(t('deleteFailed')); }
