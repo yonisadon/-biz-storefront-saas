@@ -288,6 +288,7 @@ function ProductDialog({ token, product, calendarBookingEnabled, onOpenHours, on
         </div>
 
         {kind === 'service' && (
+          <>
           <label className="block text-sm font-medium">{t('serviceDuration')}
             <select className={input} value={appointmentDurationMinutes} onChange={(e) => setAppointmentDurationMinutes(Number(e.target.value))}>
               <option value={15}>{t('minutes15')}</option>
@@ -305,6 +306,7 @@ function ProductDialog({ token, product, calendarBookingEnabled, onOpenHours, on
             <p>{calendarBookingEnabled ? t('serviceBookingHintEnabled') : t('serviceBookingHintDisabled')}</p>
             <button type="button" onClick={() => { ref.current?.close(); onOpenHours(); }} className="mt-1 font-semibold text-blue-800 underline underline-offset-2">{t('goToOpeningHours')}</button>
           </div>
+          </>
         )}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> {t('shownOnSite')}
