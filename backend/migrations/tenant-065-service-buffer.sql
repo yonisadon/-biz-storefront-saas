@@ -6,6 +6,6 @@ DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.products'::regclass AND conname = 'products_appointment_buffer_check') THEN
     ALTER TABLE public.products ADD CONSTRAINT products_appointment_buffer_check
-      CHECK (appointment_buffer_minutes BETWEEN 0 AND 120 AND appointment_buffer_minutes % 15 = 0);
+      CHECK (appointment_buffer_minutes BETWEEN 0 AND 60);
   END IF;
 END $$;
