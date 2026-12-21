@@ -21,7 +21,7 @@ export const ProductCreate = z.object({
   price_agorot: price.default(null),
   is_active: z.boolean().default(true),
   appointment_duration_minutes: appointmentDuration.default(30),
-  appointment_buffer_minutes: z.number().int().min(0).max(120).multipleOf(15).default(0),
+  appointment_buffer_minutes: z.number().int().min(0).max(60).default(0),
 }).strict();
 
 export const ProductPatch = z.object({
@@ -32,7 +32,7 @@ export const ProductPatch = z.object({
   price_agorot: price.optional(),
   is_active: z.boolean().optional(),
   appointment_duration_minutes: appointmentDuration.optional(),
-  appointment_buffer_minutes: z.number().int().min(0).max(120).multipleOf(15).optional(),
+  appointment_buffer_minutes: z.number().int().min(0).max(60).optional(),
 }).strict().refine((o) => Object.values(o).some((v) => v !== undefined), { message: 'empty_patch' });
 
 export const OrderBody = z.object({
