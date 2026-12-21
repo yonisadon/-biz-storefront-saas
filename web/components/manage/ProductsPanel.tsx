@@ -8,7 +8,7 @@ import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 const PAGE = 25;
 const btn = 'min-h-10 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-gray-300 transition-colors hover:bg-gray-50 disabled:opacity-40 sm:min-h-9 sm:rounded-full sm:py-1.5';
 export default function ProductsPanel({ token, calendarBookingEnabled, onOpenHours }: { token: string; calendarBookingEnabled: boolean; onOpenHours: () => void }) {
- const { t } = usePlatformLanguage();
+ const { t, language } = usePlatformLanguage();
  const [data,setData]=useState<MProductsResponse|null>(null); const [error,setError]=useState<string|null>(null); const [editing,setEditing]=useState<MProduct|'new'|null>(null);
  const [searchInput,setSearchInput]=useState(''); const [search,setSearch]=useState(''); const [status,setStatus]=useState<'all'|'active'|'inactive'>('all'); const [loading,setLoading]=useState(false);
  const load=useCallback(async(offset=0,term=search,state=status)=>{setLoading(true);try{const qs=new URLSearchParams({limit:String(PAGE),offset:String(offset),search:term,status:state});setData(await mcallWithTimeout<MProductsResponse>(token,`products?${qs}`));setError(null);}catch{setError(t('productLoadFailed'));}finally{setLoading(false);}},[token,search,status,t]);
@@ -37,7 +37,7 @@ export default function ProductsPanel({ token, calendarBookingEnabled, onOpenHou
 }
 
 function ProductDialog({ token, product, calendarBookingEnabled, onOpenHours, onClosed, onChanged }: { token: string; product: MProduct | null; calendarBookingEnabled: boolean; onOpenHours: () => void; onClosed: () => void; onChanged: () => void; }) {
-  const { t } = usePlatformLanguage();
+  const { t, language } = usePlatformLanguage();
   const ref = useRef<HTMLDialogElement>(null);
   const [current, setCurrent] = useState<MProduct | null>(product); // set once created
   const [kind, setKind] = useState<'product' | 'service'>(product?.kind ?? 'service');
