@@ -112,7 +112,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     }).strict().refine((value) => Object.values(value).some((item) => item !== undefined)).parse(req.body);
     return withTenant(req.tenantId, async (db) => {
       const currentRows = (await db.query(
-        `SELECT event_type, channel, enabled
+        `SELECT event_type, channel, enabled, reminder_lead_minutes
            FROM customer_communication_preferences
           WHERE tenant_id = app.current_tenant_id() FOR UPDATE`,
       )).rows as Array<{ event_type: string; channel: 'sms' | 'whatsapp'; enabled: boolean }>;
@@ -246,7 +246,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         period_end: access.period_end,
       };
     };
-    const eventTypes = ['appointment_confirmation', 'appointment_updated', 'appointment_cancelled', 'waitlist_rejected'] as const;
+    const eventTypes = ['appointment_confirmation', 'appointment_reminder', 'appointment_updated', 'appointment_cancelled', 'waitlist_rejected'] as const;
     const preferences = Object.fromEntries(eventTypes.map((eventType) => {
       const row = preferenceMap.get(eventType);
       return [eventType, row?.enabled === true && row.channel === 'sms' ? 'sms' : null];
@@ -254,6 +254,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     return {
       channels: { sms: channelUsage(smsAccess) },
       preferences,
+      reminder_lead_minutes: Number((preferenceMap.get('appointment_reminder') as { reminder_lead_minutes?: number | null } | undefined)?.reminder_lead_minutes ?? 120),
       usage_available: tenantData.usageAvailable,
       provider_delivery_available: false,
     };
@@ -261,9 +262,11 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch('/communication/settings', async (req) => {
     const input = z.object({
-      event_type: z.enum(['appointment_confirmation', 'appointment_updated', 'appointment_cancelled', 'waitlist_rejected']),
+      event_type: z.enum(['appointment_confirmation', 'appointment_reminder', 'appointment_updated', 'appointment_cancelled', 'waitlist_rejected']),
       channel: z.literal('sms').nullable(),
+      reminder_lead_minutes: z.number().int().min(1).max(10080).optional(),
     }).strict().parse(req.body);
+    if (input.reminder_lead_minutes !== undefined && input.event_type !== 'appointment_reminder') throw new HttpError(400, 'invalid_reminder_setting');
     if (input.channel) {
       const access = await getCommunicationChannelAccess(req.tenantId, input.channel);
       if (!access.available) throw new HttpError(403, 'communication_channel_not_available');
@@ -280,6 +283,9 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
                updated_at = now()`,
         [input.event_type, input.channel],
       );
+      if (input.event_type === 'appointment_reminder' && input.reminder_lead_minutes !== undefined) {
+        await db.query('UPDATE public.customer_communication_preferences SET reminder_lead_minutes = $1 WHERE tenant_id = app.current_tenant_id() AND event_type = \'appointment_reminder\'', [input.reminder_lead_minutes]);
+      }
     });
     return { event_type: input.event_type, channel: input.channel };
   });
