@@ -1,3 +1,6 @@
+/** Default lead time when the business has not configured one. */
+export const DEFAULT_APPOINTMENT_REMINDER_LEAD_MINUTES = 120;
+
 /** Pure timing policy for appointment reminders. Dispatch must re-check the
  * current appointment, preferences, entitlement and quota independently.
  * A changed start time represents a new reminder, even if an earlier one
@@ -7,17 +10,18 @@
 export function appointmentReminderTiming(input: {
   startAt: Date;
   now: Date;
-  leadMinutes: number;
+  leadMinutes?: number | null;
   active: boolean;
 }): { dueAt: Date; state: 'inactive' | 'scheduled' | 'due' | 'past' } {
+  const leadMinutes = input.leadMinutes ?? DEFAULT_APPOINTMENT_REMINDER_LEAD_MINUTES;
   const start = input.startAt.getTime();
   const now = input.now.getTime();
   if (!Number.isFinite(start) || !Number.isFinite(now) ||
-      !Number.isSafeInteger(input.leadMinutes) || input.leadMinutes < 1 ||
-      input.leadMinutes > 10080) {
+      !Number.isSafeInteger(leadMinutes) || leadMinutes < 1 ||
+      leadMinutes > 10080) {
     throw new Error('invalid_appointment_reminder_timing');
   }
-  const due = start - input.leadMinutes * 60_000;
+  const due = start - leadMinutes * 60_000;
   const dueAt = new Date(due);
   if (!input.active) return { dueAt, state: 'inactive' };
   if (now >= start) return { dueAt, state: 'past' };
