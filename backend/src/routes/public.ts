@@ -37,7 +37,7 @@ function defaultWhatsappIntro(language: StorefrontLanguage, serviceOnly = false)
     : 'Hello, I would like more information about the following products or services:';
 }
 function defaultQuoteLabel(language: StorefrontLanguage): string {
-  return language === 'he' ? 'המחיר יימסר בהצעת מחיר' : language === 'ru' ? 'Цена по запросу' : 'Price on request';
+  return language === 'he' ? 'המחיר מול העסק' : language === 'ru' ? 'Цена по запросу' : 'Price on request';
 }
 
 const PUBLIC_CATALOG_PAGE_SIZE = 12;
