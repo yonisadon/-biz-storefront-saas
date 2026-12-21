@@ -53,6 +53,7 @@ function ProductDialog({ token, product, calendarBookingEnabled, onOpenHours, on
   const [priceStr, setPriceStr] = useState(product?.price_agorot != null ? String(product.price_agorot / 100) : '');
   const [active, setActive] = useState(product?.is_active ?? true);
   const [appointmentDurationMinutes, setAppointmentDurationMinutes] = useState(product?.appointment_duration_minutes ?? 30);
+  const [bufferMinutes, setBufferMinutes] = useState(product?.appointment_buffer_minutes ?? 0);
   const [file, setFile] = useState<Blob | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -127,7 +128,7 @@ function ProductDialog({ token, product, calendarBookingEnabled, onOpenHours, on
       }
       price = Math.round(v * 100);
     }
-    const payload = { kind, name: n, description: description.trim() || null, details: details.filter((item) => item.label.trim() && item.value.trim()), price_agorot: price, is_active: active, appointment_duration_minutes: kind === 'service' ? appointmentDurationMinutes : 30 };
+    const payload = { kind, name: n, description: description.trim() || null, details: details.filter((item) => item.label.trim() && item.value.trim()), price_agorot: price, is_active: active, appointment_duration_minutes: kind === 'service' ? appointmentDurationMinutes : 30, appointment_buffer_minutes: kind === 'service' ? bufferMinutes : 0 };
 
     setBusy(true); setMsg(null);
     let id = current?.id;
@@ -301,6 +302,11 @@ function ProductDialog({ token, product, calendarBookingEnabled, onOpenHours, on
               <option value={240}>{t('minutes240')}</option>
             </select>
             <span className="mt-1 block text-xs font-normal text-gray-500">{t('serviceDurationHint')}</span>
+          </label>
+          <label className="block text-sm font-medium">{language === 'he' ? 'זמן התארגנות אחרי השירות (דקות)' : language === 'ru' ? 'Время подготовки после услуги (минуты)' : 'Buffer after service (minutes)'}
+            <select className={input} value={bufferMinutes} onChange={(e) => setBufferMinutes(Number(e.target.value))}>
+              {[0,15,30,45,60,75,90,105,120].map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
           </label>
           <div className="rounded-lg bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-950">
             <p>{calendarBookingEnabled ? t('serviceBookingHintEnabled') : t('serviceBookingHintDisabled')}</p>
