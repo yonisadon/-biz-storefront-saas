@@ -24,3 +24,17 @@ describe('appointment reminder timing', () => {
     expect(() => appointmentReminderTiming({ startAt: at('13:00'), now: at('12:00'), leadMinutes: 0, active: true })).toThrow();
   });
 });
+
+describe('default reminder window', () => {
+  it('defaults to two hours when the business has not configured a lead time', () => {
+    const startAt = at('15:00');
+    expect(appointmentReminderTiming({ startAt, now: at('12:59'), active: true }).state).toBe('scheduled');
+    expect(appointmentReminderTiming({ startAt, now: at('13:00'), active: true }).state).toBe('due');
+    expect(appointmentReminderTiming({ startAt, now: at('15:00'), active: true }).state).toBe('past');
+  });
+  it('uses the business lead time instead of the default', () => {
+    const startAt = at('15:00');
+    expect(appointmentReminderTiming({ startAt, now: at('13:00'), leadMinutes: 60, active: true }).state).toBe('scheduled');
+    expect(appointmentReminderTiming({ startAt, now: at('14:00'), leadMinutes: 60, active: true }).state).toBe('due');
+  });
+});
