@@ -21,8 +21,6 @@ export default function HoursPanel({ token, biz, onSaved }: {
   const dayLabels: Record<string, string> = { sun: t('daySun'), mon: t('dayMon'), tue: t('dayTue'), wed: t('dayWed'), thu: t('dayThu'), fri: t('dayFri'), sat: t('daySat') };
   const oh = biz.config.opening_hours ?? {};
   const [days, setDays] = useState<Record<string, Day>>(oh.days ?? DEFAULT);
-  const [bannerOn, setBannerOn] = useState<boolean>(oh.out_of_hours_banner?.enabled !== false);
-  const [bannerMsg, setBannerMsg] = useState<string>(oh.out_of_hours_banner?.message ?? '');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -56,11 +54,11 @@ export default function HoursPanel({ token, biz, onSaved }: {
       const saved = await mcallWithTimeout<Partial<ManageBusiness> & { warnings?: { future_reserved_appointments: number } }>(token, 'business', {
         method: 'PATCH',
         body: JSON.stringify({
-          // Replaces the whole opening_hours section, so send days AND banner together
+          // Preserve other opening-hours settings while updating days.
           config: {
             opening_hours: {
+              ...oh,
               days,
-              out_of_hours_banner: { enabled: bannerOn, ...(bannerMsg.trim() ? { message: bannerMsg.trim() } : {}) },
             },
           },
         }),
@@ -115,18 +113,6 @@ export default function HoursPanel({ token, biz, onSaved }: {
             </div>
           );
         })}
-      </div>
-
-      <div className="mt-3 space-y-2 border-t border-gray-100 pt-3">
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <input type="checkbox" checked={bannerOn} onChange={(e) => setBannerOn(e.target.checked)} />
-          {t("showOutOfHoursBanner")}
-        </label>
-        {bannerOn && (
-          <input className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" maxLength={200}
-            placeholder={t("bannerPlaceholder")}
-            aria-label={t("bannerMessage")} value={bannerMsg} onChange={(e) => setBannerMsg(e.target.value)} />
-        )}
       </div>
 
       {msg && (
