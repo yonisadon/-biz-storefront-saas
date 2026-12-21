@@ -304,9 +304,7 @@ function ProductDialog({ token, product, calendarBookingEnabled, onOpenHours, on
             <span className="mt-1 block text-xs font-normal text-gray-500">{t('serviceDurationHint')}</span>
           </label>
           <label className="block text-sm font-medium">{language === 'he' ? 'זמן התארגנות אחרי השירות (דקות)' : language === 'ru' ? 'Время подготовки после услуги (минуты)' : 'Buffer after service (minutes)'}
-            <select className={input} value={bufferMinutes} onChange={(e) => setBufferMinutes(Number(e.target.value))}>
-              {[0,15,30,45,60,75,90,105,120].map(n => <option key={n} value={n}>{n}</option>)}
-            </select>
+            <input className={input} type="number" min={0} max={60} step={1} value={bufferMinutes} onChange={(e) => setBufferMinutes(Math.min(60, Math.max(0, Number(e.target.value) || 0)))} />
           </label>
           <div className="rounded-lg bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-950">
             <p>{calendarBookingEnabled ? t('serviceBookingHintEnabled') : t('serviceBookingHintDisabled')}</p>
