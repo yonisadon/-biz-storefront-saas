@@ -37,7 +37,7 @@ function defaultWhatsappIntro(language: StorefrontLanguage, serviceOnly = false)
     : 'Hello, I would like more information about the following products or services:';
 }
 function defaultQuoteLabel(language: StorefrontLanguage): string {
-  return language === 'he' ? 'להצעת מחיר' : language === 'ru' ? 'Цена по запросу' : 'Price on request';
+  return language === 'he' ? 'המחיר יימסר בהצעת מחיר' : language === 'ru' ? 'Цена по запросу' : 'Price on request';
 }
 
 const PUBLIC_CATALOG_PAGE_SIZE = 12;
@@ -156,8 +156,8 @@ async function buildPublicPayload(db: pg.PoolClient) {
     opening_hours: {
       days: hours.days ?? null,
       open_now: openNow,
-      show_out_of_hours_banner: hours.out_of_hours_banner?.enabled !== false && openNow === false,
-      banner_message: hours.out_of_hours_banner?.message ?? null,
+      show_out_of_hours_banner: false,
+      banner_message: null,
     },
     catalog: { quote_label: cfg.catalog?.quote_label ?? defaultQuoteLabel(language), products, services },
     gallery,                                      // [] => component hidden
