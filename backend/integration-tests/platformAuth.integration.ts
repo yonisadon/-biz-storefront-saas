@@ -926,6 +926,71 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisionedTenantId],
         );
 
+        // Verify the same reminder stops at the existing no-provider block,
+        // without consuming quota or pretending a provider accepted the message.
+        await pool.query(
+          "UPDATE public.platform_communication_provider_channel_routes SET enabled = false WHERE channel = 'sms'",
+        );
+        const noProviderStart = new Date(Date.now() + 119 * 60 * 1000);
+        let noProviderReminderAppointmentId = '';
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          await tenantDb.query(
+            "UPDATE public.customer_communication_preferences SET enabled = true WHERE tenant_id = app.current_tenant_id() AND event_type = 'appointment_reminder'",
+          );
+          const insertedNoProviderReminder = await tenantDb.query(
+            `INSERT INTO public.appointments
+               (tenant_id, service_name, customer_phone, customer_phone_encrypted, customer_language,
+                start_at, end_at, source, status)
+             VALUES ($1, 'Reminder no-provider integration', NULL, $2, 'en', $3, $4, 'manual', 'reserved')
+             RETURNING id`,
+            [provisionedTenantId, encryptReminderWorkerPhone(provisionedTenantId, 'appointments', 'customer_phone', '+972501234570'),
+             noProviderStart, new Date(noProviderStart.getTime() + 30 * 60 * 1000)],
+          );
+          noProviderReminderAppointmentId = insertedNoProviderReminder.rows[0].id as string;
+          assert.equal(await scheduleWorkerReminder(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            noProviderReminderAppointmentId,
+            { allowDueNow: true },
+          ), true);
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        assert.equal(await relayTenantCommunicationOutbox(provisionedTenantId), 1,
+          'the due reminder must enter the existing central queue before provider routing');
+        await runCommunicationWorker();
+        const noProviderReminder = await tenantDb.query(
+          `SELECT id, status, last_error_code, provider_status,
+                  provider_quota_units_reserved, provider_quota_units_consumed, provider_billed_units
+             FROM public.communication_outbox
+            WHERE appointment_id = $1 AND event_type = 'appointment_reminder'`,
+          [noProviderReminderAppointmentId],
+        );
+        assert.equal(noProviderReminder.rowCount, 1);
+        assert.equal(noProviderReminder.rows[0].status, 'blocked');
+        assert.equal(noProviderReminder.rows[0].last_error_code, 'no_active_provider_route');
+        assert.equal(noProviderReminder.rows[0].provider_status, null);
+        assert.equal(Number(noProviderReminder.rows[0].provider_quota_units_reserved), 0);
+        assert.equal(Number(noProviderReminder.rows[0].provider_quota_units_consumed), 0);
+        assert.equal(Number(noProviderReminder.rows[0].provider_billed_units), 0);
+        await pool.query(
+          "UPDATE public.platform_communication_provider_channel_routes SET enabled = true WHERE channel = 'sms'",
+        );
+        await pool.query(
+          "DELETE FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = $2",
+          [provisionedTenantId, noProviderReminder.rows[0].id],
+        );
+        await tenantDb.query('DELETE FROM public.communication_outbox WHERE id = $1', [noProviderReminder.rows[0].id]);
+        await tenantDb.query('DELETE FROM public.appointments WHERE id = $1', [noProviderReminderAppointmentId]);
+        await tenantDb.query(
+          "UPDATE public.customer_communication_preferences SET enabled = false WHERE tenant_id = $1 AND event_type = 'appointment_reminder'",
+          [provisionedTenantId],
+        );
+
         // Any appointment edit, even a service-name-only change, invalidates older unsent messages.
         await tenantDb.query("SELECT set_config('app.current_tenant', $1, false)", [provisionedTenantId]);
         const serviceEditStart = new Date(Date.now() + 61 * 24 * 60 * 60 * 1000);
