@@ -264,7 +264,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
     const input = z.object({
       event_type: z.enum(['appointment_confirmation', 'appointment_reminder', 'appointment_updated', 'appointment_cancelled', 'waitlist_rejected']),
       channel: z.literal('sms').nullable(),
-      reminder_lead_minutes: z.number().int().min(1).max(10080).optional(),
+      reminder_lead_minutes: z.number().int().min(30).max(240).optional(),
     }).strict().parse(req.body);
     if (input.reminder_lead_minutes !== undefined && input.event_type !== 'appointment_reminder') throw new HttpError(400, 'invalid_reminder_setting');
     if (input.channel) {
