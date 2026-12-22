@@ -1039,7 +1039,7 @@ PR #150 מוזג ל־`main` ב־16.12.2026, ב־commit `b46547eaca19195a20bbba48
 ### עיקרון ארכיטקטוני
 
 - `appointment_reminder` הוא אירוע תקשורת נוסף בלבד. הוא משתמש באותו Tenant Outbox, Relay, Registry dispatch queue, Worker, הרשאות, העדפות, מכסות, שריון מלאי, retry, ביטול, reconciliation וניקוי. אין טבלת תזכורות נפרדת, Queue נפרד, Worker נפרד או סטטוסים חדשים.
-- Tenant Outbox מקבל `dispatch_not_before` אופציונלי. כל שאר האירועים משאירים אותו NULL ומתנהגים כמו קודם. Relay מעביר את ההפניה לתור המרכזי מיד, וקובע `available_at = GREATEST(now(), dispatch_not_before)`.
+- Tenant Outbox מקבל `dispatch_not_before` אופציונלי. כל שאר האירועים משאירים אותו NULL ומתנהגים כמו קודם. Relay מעביר את ההפניה לתור המרכזי מיד, וקובע `available_at = GREATEST(now(), dispatch_not_before)`; לתזכורת עתידית מתווספת דקת בטיחות לצמצום פערי שעון בין מסדי הנתונים. תזכורת שכבר בתוך חלון האיחור אינה נדחית בדקה נוספת.
 - תזכורת עתידית במצב `pending` אינה משתתפת בבחירת ראש התור של אותו Tenant עד ש-`available_at` מגיע. כך תזכורת רחוקה אינה חוסמת אישור/ביטול/עדכון אחר. לאחר שהגיעה זמנה היא חוזרת לסדר ה-FIFO הרגיל.
 - Runner ה-Worker הקיים בודק את התור המרכזי כל 10 דקות ומעיר את ה-API רק אם קיימת עבודה שמועד הטיפול שלה הגיע. אין סריקה של מסדי Tenant ואין Runner חדש.
 
