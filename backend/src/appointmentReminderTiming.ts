@@ -35,3 +35,35 @@ export function appointmentReminderKey(appointmentId: string, startAt: Date): st
   }
   return 'appointment:' + appointmentId + ':reminder:' + startAt.toISOString();
 }
+
+/** Business-facing reminder policy. Existing appointments retain their lead
+ * time snapshot; the dispatch path must also check current preferences.
+ */
+export const MIN_REMINDER_LEAD_MINUTES = 30;
+export const MAX_REMINDER_LEAD_MINUTES = 240;
+
+export function isValidBusinessReminderLeadMinutes(value: number): boolean {
+  return Number.isSafeInteger(value) &&
+    value >= MIN_REMINDER_LEAD_MINUTES && value <= MAX_REMINDER_LEAD_MINUTES;
+}
+
+/** A reminder may be dispatched only in the first half of its lead window.
+ * The caller must additionally check current appointment state, consent,
+ * entitlement and quota immediately before provider submission.
+ */
+export function appointmentReminderDispatchWindow(input: {
+  startAt: Date;
+  now: Date;
+  leadMinutes?: number | null;
+}): 'invalid' | 'early' | 'eligible' | 'expired' {
+  const lead = input.leadMinutes ?? DEFAULT_APPOINTMENT_REMINDER_LEAD_MINUTES;
+  const start = input.startAt.getTime();
+  const now = input.now.getTime();
+  if (!isValidBusinessReminderLeadMinutes(lead) ||
+      !Number.isFinite(start) || !Number.isFinite(now)) return 'invalid';
+  const due = start - lead * 60_000;
+  const latest = start - lead * 30_000;
+  if (now < due) return 'early';
+  if (now > latest) return 'expired';
+  return 'eligible';
+}
