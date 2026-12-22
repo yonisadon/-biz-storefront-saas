@@ -21,6 +21,7 @@ import { buildAppointmentSms } from '../smsTemplates';
 import { isCustomerReviewsEnabled } from '../customerReviews';
 import { recordBusinessActivity } from '../businessActivity';
 import { supersedePendingAppointmentCommunicationsBestEffort, writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
+import { scheduleAppointmentReminder } from '../appointmentReminderScheduling';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -889,6 +890,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 messageText: sms.text, managementUrl: customerManagementUrl, smsLength: sms.length,
               });
             }
+            await scheduleAppointmentReminder(db, req.tenantId, appointmentId);
           }
           const out: Record<string, unknown> = {
             ...(pushCapabilityToken ? { push_capability_token: pushCapabilityToken } : {}),
