@@ -1124,7 +1124,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         return { ok: true, language: current.language, start_at: updated.start_at, end_at: updated.end_at, superseded_communication_ids: supersededCommunicationIds };
       });
       void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
-      await dispatchCommunicationOutboxAfterCommit(req.tenantId, req.log);
+      await dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer appointment update failed'));
       const { superseded_communication_ids: _supersededCommunicationIds, ...safeResult } = result;
       return safeResult;
