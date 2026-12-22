@@ -265,7 +265,7 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
                   );
                 })}
               </div>
-              {availableChannels.length === 0 && (
+              {!data.channels.sms.available && (
                 <p className="mt-2 text-xs leading-5 text-ink/45">{!data.channels.sms.subscription_accessible ? t.noSubscription : data.channels.sms.entitled ? t.noQuota : t.unavailable}</p>
               )}
             </div>
