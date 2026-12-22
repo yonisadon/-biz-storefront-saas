@@ -122,7 +122,7 @@ export async function relayTenantCommunicationOutbox(
       const inserted = await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
            (tenant_id, communication_id, channel, event_type, priority, quota_units, available_at)
-         VALUES ($1, $2, $3, $4, $5, $6, GREATEST(now(), COALESCE($7::timestamptz, now())) + CASE WHEN $7 IS NULL THEN interval '0 seconds' ELSE interval '1 minute' END)
+         VALUES ($1, $2, $3, $4, $5, $6, GREATEST(now(), COALESCE($7::timestamptz, now())) + CASE WHEN $7 IS NULL OR $7 <= now() THEN interval '0 seconds' ELSE interval '1 minute' END)
          ON CONFLICT (tenant_id, communication_id) DO NOTHING
          RETURNING id, updated_at, status`,
         [
