@@ -420,8 +420,8 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           superseded_communication_ids: supersededCommunicationIds,
         };
       });
-      void cancelCommunicationDispatchJobsBestEffort(req.tenantId, updateResult.superseded_communication_ids ?? []);
-      void dispatchCommunicationOutboxAfterCommit(req.tenantId);
+      await cancelCommunicationDispatchJobsBestEffort(req.tenantId, updateResult.superseded_communication_ids ?? []);
+      await dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment update failed'));
       const response = updateResult as { appointment: Record<string, unknown>; push_event_id: string | null; superseded_communication_ids?: string[] };
       if (response.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, response.push_event_id, req.log);
@@ -493,9 +493,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       if (!deleted.rowCount) throw new HttpError(404, 'not_found');
       return { ...deleted.rows[0], push_event_id: pushEventId, superseded_communication_ids: supersededCommunicationIds };
     });
-    void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids ?? []);
+    await cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids ?? []);
     void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment delete failed'));
-    void dispatchCommunicationOutboxAfterCommit(req.tenantId);
+    await dispatchCommunicationOutboxAfterCommit(req.tenantId);
     if (result.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, result.push_event_id, req.log);
     // A hard-deleted appointment no longer needs a device-target link. Keep it
     // only while an associated Push event/delivery is still pending or processing.
