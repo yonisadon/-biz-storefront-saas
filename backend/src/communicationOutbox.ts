@@ -852,6 +852,7 @@ export async function writeAuthorizedCommunicationBestEffort(
 export async function supersedePendingAppointmentCommunicationsBestEffort(
   db: DbClient,
   appointmentId: string,
+  options: { preserveReminderForSameStart?: boolean } = {},
 ): Promise<string[]> {
   const savepoint = 'btime_supersede_appointment_messages';
   try {
@@ -873,6 +874,7 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
          SELECT id, channel, COALESCE(provider_quota_period_start, date_trunc('month', created_at AT TIME ZONE 'UTC')::date) AS period_start, provider_quota_units_reserved, provider_units_reserved
            FROM communication_outbox
           WHERE appointment_id = $1
+            AND (event_type <> 'appointment_reminder' OR NOT $2::boolean)
             AND status IN ('pending_dispatch', 'queued', 'processing', 'waiting_for_capacity', 'ready_for_provider')
             AND provider_status IS NULL
             AND event_type IN (
@@ -912,7 +914,7 @@ export async function supersedePendingAppointmentCommunicationsBestEffort(
           RETURNING c.channel
        )
        SELECT cancelled.id FROM cancelled`,
-      [appointmentId],
+      [appointmentId, options.preserveReminderForSameStart === true],
     );
     await db.query('RELEASE SAVEPOINT ' + savepoint);
     return cancelled.rows.map((row: { id: string }) => String(row.id));
