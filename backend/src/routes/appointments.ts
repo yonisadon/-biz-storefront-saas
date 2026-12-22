@@ -339,7 +339,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         let pushEventId: string | null = null;
         const shouldNotifyCustomer = customerRelevantChange && (current.status !== 'cancelled' || status !== 'cancelled');
         const supersededCommunicationIds = shouldNotifyCustomer
-          ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
+          ? await supersedePendingAppointmentCommunicationsBestEffort(db, id, {
+              preserveReminderForSameStart: current.status === 'reserved' && status === 'reserved' && startAt === oldStartAt,
+            })
           : [];
         let activityOrigin: BusinessActivityOrigin = current.source === 'website' ? 'website' : 'manual';
         if (shouldNotifyCustomer) {
