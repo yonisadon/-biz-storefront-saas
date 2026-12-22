@@ -300,8 +300,15 @@ test('appointment supersession cancels unsent messages, including provider-ready
   assert.match(calls[2].sql, /provider_quota_units_reserved = 0/);
   assert.match(calls[2].sql, /provider_units_reserved = 0/);
   assert.match(calls[2].sql, /appointment_id = \$1/);
-  assert.deepEqual(calls[2].values, ['appointment-a']);
+  assert.deepEqual(calls[2].values, ['appointment-a', false]);
   assert.equal(calls[3].sql, 'RELEASE SAVEPOINT btime_supersede_appointment_messages');
+});
+
+test('service-only edits preserve a pending reminder when the appointment start is unchanged', async () => {
+  const { db, calls } = fakeSupersessionDb();
+  await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a', { preserveReminderForSameStart: true });
+  assert.match(calls[2].sql, /event_type <> 'appointment_reminder' OR NOT \$2::boolean/);
+  assert.deepEqual(calls[2].values, ['appointment-a', true]);
 });
 
 test('appointment supersession skips an in-flight provider dispatch without blocking the appointment action', async () => {
