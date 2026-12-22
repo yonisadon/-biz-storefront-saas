@@ -875,7 +875,10 @@ test('platform account lifecycle and independent marketing consents', async () =
         const relayed = await relayTenantCommunicationOutbox(provisionedTenantId);
         assert.equal(relayed, 2, 'confirmation and reminder Outbox events must be relayed to the same central queue');
         const workerResult = await runCommunicationWorker();
-        assert.equal(workerResult.readyForProvider, 2, 'the shared Worker must prepare both confirmation and reminder for provider without sending');
+        assert.equal(workerResult.readyForProvider, 1, 'the shared Worker must prepare the first tenant-head message without sending');
+        const reminderWorkerResult = await runCommunicationWorker();
+        assert.equal(reminderWorkerResult.readyForProvider, 1,
+          'the same Worker must process the reminder on the next tenant FIFO turn without a provider');
         const providerReadyMessage = await tenantDb.query(
           `SELECT status, provider_status, provider_quota_units_reserved,
                   provider_quota_units_consumed, provider_billed_units
