@@ -350,13 +350,6 @@ test('platform account lifecycle and independent marketing consents', async () =
       try {
         const { assertTenantRlsSecurity } = await import('../src/tenantRlsPostflight');
         await assertTenantRlsSecurity(tenantDb, provisioned.database);
-        // This lifecycle suite exercises confirmations/updates independently;
-        // keep the default-on reminder preference off here to avoid background
-        // scheduled messages racing the disposable tenant database teardown.
-        await tenantDb.query(
-          "UPDATE public.customer_communication_preferences SET enabled = false WHERE tenant_id = $1 AND event_type = 'appointment_reminder'",
-          [provisioned.id],
-        );
         const pushSettings = await tenantDb.query(
           'SELECT seller_enabled, customer_enabled FROM public.push_settings WHERE tenant_id = $1',
           [provisioned.id],
@@ -526,6 +519,13 @@ test('platform account lifecycle and independent marketing consents', async () =
           'all supported appointment and waitlist events must receive one channel selection');
         assert.equal(genericPreferences.rows[0].default_sms_selected, true,
           'existing seller behavior must migrate to SMS without changing defaults');
+        // This lifecycle suite exercises confirmations/updates independently;
+        // keep the default-on reminder preference off here to avoid background
+        // scheduled messages racing the disposable tenant database teardown.
+        await tenantDb.query(
+          "UPDATE public.customer_communication_preferences SET enabled = false WHERE tenant_id = $1 AND event_type = 'appointment_reminder'",
+          [provisioned.id],
+        );
         const legacySmsSettingsTable = await tenantDb.query(
           "SELECT to_regclass('public.customer_sms_settings') AS legacy_table",
         );
