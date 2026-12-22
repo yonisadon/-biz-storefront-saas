@@ -599,6 +599,9 @@ export async function claimCommunicationDispatchJobsWithClient(
                 q.created_at, q.priority
            FROM public.platform_communication_dispatch_queue q
           WHERE q.status IN ('pending', 'waiting_for_capacity', 'processing')
+            -- Future reminders are scheduled work, not FIFO blockers; they join
+            -- the tenant's normal order when their available_at time arrives.
+            AND NOT (q.event_type = 'appointment_reminder' AND q.status = 'pending' AND q.available_at > now())
           ORDER BY q.tenant_id, q.created_at, q.priority DESC, q.id
        ),
        ranked AS (
