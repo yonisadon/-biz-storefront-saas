@@ -2921,6 +2921,18 @@ async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunicatio
                  CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
                       ELSE a.status = 'cancelled' AND a.start_at > now()
                         AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
+               WHEN o.event_type = 'appointment_reminder' THEN
+                 a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                 AND o.appointment_start_at_snapshot = a.start_at
+                 AND o.dispatch_not_before IS NOT NULL AND o.dispatch_not_before < a.start_at
+                 AND now() >= o.dispatch_not_before
+                 AND now() <= o.dispatch_not_before + ((a.start_at - o.dispatch_not_before) * 0.5)
+                 AND EXISTS (
+                   SELECT 1 FROM public.customer_communication_preferences p
+                    WHERE p.tenant_id = app.current_tenant_id()
+                      AND p.event_type = 'appointment_reminder' AND p.enabled = true
+                      AND p.channel = o.channel
+                 )
                ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
                  AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
                  AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
@@ -2979,6 +2991,18 @@ async function dispatchOneVibrateSmsUnlocked(job: ProviderReadyCommunication): P
                  CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
                       ELSE a.status = 'cancelled' AND a.start_at > now()
                         AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
+               WHEN o.event_type = 'appointment_reminder' THEN
+                 a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                 AND o.appointment_start_at_snapshot = a.start_at
+                 AND o.dispatch_not_before IS NOT NULL AND o.dispatch_not_before < a.start_at
+                 AND now() >= o.dispatch_not_before
+                 AND now() <= o.dispatch_not_before + ((a.start_at - o.dispatch_not_before) * 0.5)
+                 AND EXISTS (
+                   SELECT 1 FROM public.customer_communication_preferences p
+                    WHERE p.tenant_id = app.current_tenant_id()
+                      AND p.event_type = 'appointment_reminder' AND p.enabled = true
+                      AND p.channel = o.channel
+                 )
                ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
                  AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
                  AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
@@ -3442,6 +3466,18 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
                 CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
                      ELSE a.status = 'cancelled' AND a.start_at > now()
                        AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
+              WHEN o.event_type = 'appointment_reminder' THEN
+                a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                AND o.appointment_start_at_snapshot = a.start_at
+                AND o.dispatch_not_before IS NOT NULL AND o.dispatch_not_before < a.start_at
+                AND now() >= o.dispatch_not_before
+                AND now() <= o.dispatch_not_before + ((a.start_at - o.dispatch_not_before) * 0.5)
+                AND EXISTS (
+                 SELECT 1 FROM public.customer_communication_preferences p
+                  WHERE p.tenant_id = app.current_tenant_id()
+                    AND p.event_type = 'appointment_reminder' AND p.enabled = true
+                    AND p.channel = o.channel
+                )
               ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
                 AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
                 AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
