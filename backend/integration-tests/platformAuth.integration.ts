@@ -769,6 +769,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const { encryptCustomerPii: encryptReminderWorkerPhone } = await import('../src/customerPiiCrypto');
         const { cancelCommunicationDispatchJobsBestEffort, expireStaleProviderReadyMessages, relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
         const providerReadyEventKey = 'integration-provider-ready-' + randomUUID();
+        let reminderWorkerAppointmentId = '';
         await tenantDb.query('BEGIN');
         try {
           await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
@@ -801,7 +802,7 @@ test('platform account lifecycle and independent marketing consents', async () =
             [provisionedTenantId, encryptReminderWorkerPhone(provisionedTenantId, 'appointments', 'customer_phone', '+972501234569'),
              reminderWorkerStart, new Date(reminderWorkerStart.getTime() + 30 * 60 * 1000)],
           );
-          const reminderWorkerAppointmentId = reminderWorkerAppointment.rows[0].id as string;
+          reminderWorkerAppointmentId = reminderWorkerAppointment.rows[0].id as string;
           assert.equal(await scheduleWorkerReminder(
             tenantDb as unknown as import('pg').PoolClient,
             provisionedTenantId,
