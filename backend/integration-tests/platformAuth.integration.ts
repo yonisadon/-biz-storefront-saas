@@ -451,7 +451,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           );
           const appointmentId = inserted.rows[0].id as string;
           assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), true);
-          assert.equal(await scheduleAppointmentReminder(db, provisioned.id, appointmentId), false,
+          assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), false,
             'retries for the same appointment start must not create duplicate reminder Outbox rows');
           const firstReminder = await db.query(
             `SELECT event_type, language, idempotency_key, dispatch_not_before, status
@@ -479,7 +479,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           const newStart = new Date(reminderStart.getTime() + 60 * 60 * 1000);
           await db.query('UPDATE public.appointments SET start_at = $1, end_at = $2 WHERE id = $3',
             [newStart, new Date(newStart.getTime() + 30 * 60 * 1000), appointmentId]);
-          assert.equal(await scheduleAppointmentReminder(db, provisioned.id, appointmentId, { allowDueNow: true }), true);
+          assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId, { allowDueNow: true }), true);
           const remindersAfterReschedule = await db.query(
             `SELECT status, idempotency_key, dispatch_not_before
                FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_reminder'
