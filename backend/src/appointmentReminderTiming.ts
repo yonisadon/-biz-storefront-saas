@@ -17,8 +17,8 @@ export function appointmentReminderTiming(input: {
   const start = input.startAt.getTime();
   const now = input.now.getTime();
   if (!Number.isFinite(start) || !Number.isFinite(now) ||
-      !Number.isSafeInteger(leadMinutes) || leadMinutes < 1 ||
-      leadMinutes > 10080) {
+      !Number.isSafeInteger(leadMinutes) || leadMinutes < 30 ||
+      leadMinutes > 240) {
     throw new Error('invalid_appointment_reminder_timing');
   }
   const due = start - leadMinutes * 60_000;
