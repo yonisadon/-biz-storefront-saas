@@ -682,6 +682,21 @@ test('platform account lifecycle and independent marketing consents', async () =
           await db.query(
             "UPDATE public.customer_communication_preferences SET enabled = true WHERE tenant_id = app.current_tenant_id() AND event_type = 'appointment_reminder'",
           );
+          assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, noPhoneAppointment.rows[0].id), false,
+            'appointments without a phone number must not receive reminders');
+          const nearStart = new Date(Date.now() + 60 * 60 * 1000);
+          const nearAppointment = await db.query(
+            `INSERT INTO public.appointments
+               (tenant_id, service_name, customer_phone, customer_phone_encrypted, customer_language,
+                start_at, end_at, source, status)
+             VALUES ($1, 'Near-window reminder integration', NULL, $2, 'en', $3, $4, 'manual', 'reserved')
+             RETURNING id`,
+            [provisioned!.id, encryptReminderCustomerPii(provisioned!.id, 'appointments', 'customer_phone', '+972501234568'),
+             nearStart, new Date(nearStart.getTime() + 30 * 60 * 1000)],
+          );
+          assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, nearAppointment.rows[0].id), false,
+            'an initial booking inside the lead window must not receive an immediate second message');
+          await db.query('DELETE FROM public.appointments WHERE id = $1', [nearAppointment.rows[0].id]);
           const inserted = await db.query(
             `INSERT INTO public.appointments
                (tenant_id, service_name, customer_phone, customer_phone_encrypted, customer_language,
