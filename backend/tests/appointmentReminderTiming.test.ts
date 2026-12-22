@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appointmentReminderKey, appointmentReminderTiming } from '../src/appointmentReminderTiming';
+import { appointmentReminderKey, appointmentReminderTiming, appointmentReminderDispatchWindow, isValidBusinessReminderLeadMinutes } from '../src/appointmentReminderTiming';
 
 const at = (time: string) => new Date('2026-12-20T' + time + ':00Z');
 
@@ -36,5 +36,21 @@ describe('default reminder window', () => {
     const startAt = at('15:00');
     expect(appointmentReminderTiming({ startAt, now: at('13:00'), leadMinutes: 60, active: true }).state).toBe('scheduled');
     expect(appointmentReminderTiming({ startAt, now: at('14:00'), leadMinutes: 60, active: true }).state).toBe('due');
+  });
+});
+
+describe('relative reminder dispatch window', () => {
+  const startAt = at('15:00');
+  it('accepts only whole minutes between 30 and 240', () => {
+    for (const n of [30, 60, 120, 240]) expect(isValidBusinessReminderLeadMinutes(n)).toBe(true);
+    for (const n of [0, 15, 29, 241, 30.5]) expect(isValidBusinessReminderLeadMinutes(n)).toBe(false);
+  });
+  it('allows up to half the lead time late, including the boundary', () => {
+    const window = (time: string) => appointmentReminderDispatchWindow({ startAt, now: at(time), leadMinutes: 120 });
+    expect(window('12:59')).toBe('early');
+    expect(window('13:00')).toBe('eligible');
+    expect(window('14:00')).toBe('eligible');
+    expect(window('14:01')).toBe('expired');
+    expect(appointmentReminderDispatchWindow({ startAt, now: at('14:46'), leadMinutes: 30 })).toBe('expired');
   });
 });
