@@ -17,6 +17,8 @@ export interface CommunicationInput {
   messageText: string;
   managementUrl?: string | null;
   smsLength?: SmsLength;
+  /** Original scheduled time; NULL preserves immediate dispatch for existing events. */
+  dispatchNotBefore?: Date | null;
 }
 
 async function hasCommunicationEntitlement(tenantId: string, channel: CommunicationChannel): Promise<boolean> {
@@ -106,7 +108,7 @@ export async function writeCommunicationOutbox(
   // are reserved later by the central worker in one guarded dispatch step.
   const inserted = await db.query(
     `INSERT INTO communication_outbox
-       (tenant_id, appointment_id, appointment_start_at_snapshot, appointment_updated_at_snapshot,
+       (tenant_id, appointment_id, appointment_start_at_snapshot, appointment_updated_at_snapshot, dispatch_not_before,
         channel, event_type, language, recipient_phone_encrypted,
         message_text, management_url, encoding, billable_units, fits_single_unit,
         status, idempotency_key, quota_units,
@@ -115,12 +117,14 @@ export async function writeCommunicationOutbox(
        (app.current_tenant_id(), $1,
         (SELECT a.start_at FROM public.appointments a WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()),
         (SELECT a.updated_at FROM public.appointments a WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()),
-        $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        'pending_dispatch', $11, $12, 0, 0)
+        $2,
+        $3, $4, $5, $6, $7, $8, $9, $10, $11,
+        'pending_dispatch', $12, $13, 0, 0)
      ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
      RETURNING id`,
     [
       input.appointmentId,
+      input.dispatchNotBefore ?? null,
       input.channel,
       input.eventType,
       input.language,
