@@ -240,8 +240,8 @@ test('invalid phone is blocked, while multi-segment SMS intent is retained for c
   }));
   assert.equal(multiSegmentSaved, true, 'valid multi-segment messages must not be silently dropped');
   assert.equal(multiSegment.calls.length, 3);
-  assert.equal(multiSegment.calls[2].values[8], 2);
-  assert.equal(multiSegment.calls[2].values[11], 2);
+  assert.equal(multiSegment.calls[2].values[9], 2);
+  assert.equal(multiSegment.calls[2].values[12], 2);
   assert.equal(multiSegment.calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 
   const insufficient = fakeDb();
