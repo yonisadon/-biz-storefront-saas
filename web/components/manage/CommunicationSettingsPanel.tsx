@@ -177,7 +177,7 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
   async function saveReminderLead() {
     if (!data || savingEvent) return;
     const minutes = Number(leadMinutes);
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 10080) {
+    if (!Number.isInteger(minutes) || minutes < 30 || minutes > 240) {
       setMessage(t.saveFailed);
       return;
     }
@@ -240,7 +240,7 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
               <p className="text-sm font-semibold text-ink">{t[eventType]}</p>
               {eventType === 'appointment_reminder' && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <label className="text-sm">{t.reminderLead} <input type="number" min={1} max={10080} step={1} value={leadMinutes} onChange={(e) => setLeadMinutes(e.target.value)} className="w-24 rounded border px-2 py-1" /></label>
+                  <label className="text-sm">{t.reminderLead} <input type="number" min={30} max={240} step={1} value={leadMinutes} onChange={(e) => setLeadMinutes(e.target.value)} className="w-24 rounded border px-2 py-1" /></label>
                   <button type="button" disabled={savingEvent !== null} onClick={() => void saveReminderLead()} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">{t.saveLead}</button>
                 </div>
               )}
