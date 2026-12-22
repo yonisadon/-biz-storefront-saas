@@ -129,7 +129,7 @@ test('Outbox encrypts SMS data and records eligible intent without reserving quo
   assert.doesNotMatch(calls[2].sql, /delivery_mode|simulation/);
   assert.ok(calls[2].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
   assert.match(calls[2].sql, /provider_quota_units_reserved/);
-  assert.match(calls[2].sql, /'pending_dispatch'.*\$11, \$12, 0, 0/s);
+  assert.match(calls[2].sql, /'pending_dispatch'.*\$12, \$13, 0, 0/s);
   assert.equal(calls[2].values[1], null, 'existing immediate events have no scheduled dispatch timestamp');
   assert.equal(calls[2].values[2], 'sms');
   assert.equal(calls[2].values[8], 'UCS-2');
@@ -139,8 +139,8 @@ test('Outbox encrypts SMS data and records eligible intent without reserving quo
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false,
     'quota is reserved later by the central worker');
   assert.equal(calls.some((call) => /simulation_units|delivery_mode/.test(call.sql)), false);
-  assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', calls[2].values[4] as string), '+972501234567');
-  assert.equal(decryptCommunicationPii('tenant-a', 'message_text', calls[2].values[5] as string), 'תור 02/12 16:00');
+  assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', calls[2].values[5] as string), '+972501234567');
+  assert.equal(decryptCommunicationPii('tenant-a', 'message_text', calls[2].values[6] as string), 'תור 02/12 16:00');
   assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[2].values[7] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
   assert.equal(calls[2].values[1], null);
 });
