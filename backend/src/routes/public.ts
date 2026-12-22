@@ -1123,7 +1123,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         const updated = (await db.query('SELECT to_char(start_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS start_at, to_char(end_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS end_at FROM appointments WHERE id = $1', [current.id, current.timezone])).rows[0];
         return { ok: true, language: current.language, start_at: updated.start_at, end_at: updated.end_at, superseded_communication_ids: supersededCommunicationIds };
       });
-      void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
+      await cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
       await dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer appointment update failed'));
       const { superseded_communication_ids: _supersededCommunicationIds, ...safeResult } = result;
