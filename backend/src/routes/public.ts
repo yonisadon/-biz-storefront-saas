@@ -1004,9 +1004,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         if (!current || current.status !== 'reserved' || new Date(current.end_at).getTime() <= Date.now()) {
           throw new HttpError(404, 'appointment_link_unavailable');
         }
-        const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, current.id, {
-          preserveReminderForSameStart: input.start_at === current.start_at_local,
-        });
+        const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, current.id);
         await db.query(
           "UPDATE appointments SET status = 'cancelled', cancelled_by = 'customer', status_changed_at = now() WHERE id = $1",
           [current.id],
@@ -1093,7 +1091,9 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           [current.id, input.start_at, current.timezone, duration],
         )).rows[0]?.conflict;
         if (conflict) throw new HttpError(409, 'slot_taken');
-        const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, current.id);
+        const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, current.id, {
+          preserveReminderForSameStart: input.start_at === current.start_at_local,
+        });
         const rescheduled = await db.query(
           `UPDATE appointments
               SET start_at = ($1::timestamp AT TIME ZONE $2),
