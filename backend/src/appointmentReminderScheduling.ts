@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import { decryptCustomerPii } from './customerPiiCrypto';
-import { appointmentReminderDispatchWindow, appointmentReminderKey, DEFAULT_APPOINTMENT_REMINDER_LEAD_MINUTES, isValidBusinessReminderLeadMinutes } from './appointmentReminderTiming';
+import { appointmentReminderDispatchWindow, appointmentReminderKey, appointmentReminderTiming, DEFAULT_APPOINTMENT_REMINDER_LEAD_MINUTES, isValidBusinessReminderLeadMinutes } from './appointmentReminderTiming';
 import { writeAuthorizedCommunicationBestEffort } from './communicationOutbox';
 import { buildAppointmentSms } from './smsTemplates';
 
@@ -59,13 +59,13 @@ export async function scheduleAppointmentReminder(
   }
 
   const startAt = new Date(row.start_at);
-  const dueAt = new Date(startAt.getTime() - leadMinutes * 60_000);
   const now = new Date();
-  if (dueAt.getTime() <= now.getTime()) {
-    if (!options.allowDueNow ||
-        appointmentReminderDispatchWindow({ startAt, now, leadMinutes }) !== 'eligible') {
-      return false;
-    }
+  const timing = appointmentReminderTiming({ startAt, now, leadMinutes, active: true });
+  const dueAt = timing.dueAt;
+  if (timing.state === 'past') return false;
+  if (timing.state === 'due' && (!options.allowDueNow ||
+      appointmentReminderDispatchWindow({ startAt, now, leadMinutes }) !== 'eligible')) {
+    return false;
   }
 
   const language = row.customer_language === 'en' || row.customer_language === 'ru'
