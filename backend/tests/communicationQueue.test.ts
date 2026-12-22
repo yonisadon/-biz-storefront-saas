@@ -3,7 +3,7 @@ import test from 'node:test';
 import type pg from 'pg';
 import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, mapCentralQueueStatusToTenantOutbox, mapTenantOutboxStatusToCentralQueue, shouldSuppressUnknownProviderReplay, shouldReplayUnknownProviderRequest, providerStatusReconciliationDelaySeconds, canReconcileProviderStatus, mapVibrateRunStatus, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
 
-function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number; provider_quota_units_reserved?: number }>) {
+function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number; provider_quota_units_reserved?: number; dispatch_not_before?: Date | null }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const db = {
     query: async (sql: string, values: unknown[] = []) => {
