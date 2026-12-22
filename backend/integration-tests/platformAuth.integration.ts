@@ -921,6 +921,15 @@ test('platform account lifecycle and independent marketing consents', async () =
           throw error;
         }
         await cancelCommunicationDispatchJobsBestEffort(provisionedTenantId, reminderSupersededIds);
+        await pool.query(
+          "DELETE FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])",
+          [provisionedTenantId, reminderSupersededIds],
+        );
+        await tenantDb.query(
+          "DELETE FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_reminder'",
+          [reminderWorkerAppointmentId],
+        );
+        await tenantDb.query('DELETE FROM public.appointments WHERE id = $1', [reminderWorkerAppointmentId]);
         await tenantDb.query(
           "UPDATE public.customer_communication_preferences SET enabled = false WHERE tenant_id = $1 AND event_type = 'appointment_reminder'",
           [provisionedTenantId],
