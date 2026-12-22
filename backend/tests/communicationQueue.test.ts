@@ -169,6 +169,8 @@ test('central terminal states preserve Outbox expiry semantics during reconcilia
   assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'waiting_for_capacity_expired'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'appointment_date_passed_before_dispatch'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'appointment_reference_missing_before_dispatch'), 'expired');
+  assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'appointment_reminder_window_expired'), 'expired');
+  assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'appointment_reminder_schedule_invalid'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('cancelled', 'provider_ready_expired'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('cancelled', 'appointment_date_passed_before_provider_dispatch'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('cancelled', 'appointment_reference_missing_before_provider_dispatch'), 'expired');
