@@ -434,9 +434,9 @@ test('platform account lifecycle and independent marketing consents', async () =
         const { withTenant } = await import('../src/db');
         const { scheduleAppointmentReminder } = await import('../src/appointmentReminderScheduling');
         const { supersedePendingAppointmentCommunicationsBestEffort } = await import('../src/communicationOutbox');
-        const { encryptCustomerPii } = await import('../src/customerPiiCrypto');
+        const { encryptCustomerPii: encryptReminderCustomerPii } = await import('../src/customerPiiCrypto');
         const reminderStart = new Date(Date.now() + 4 * 60 * 60 * 1000);
-        const reminderAppointmentId = await withTenant(provisioned.id, async (db) => {
+        const reminderAppointmentId = await withTenant(provisioned!.id, async (db) => {
           await db.query(
             "UPDATE public.customer_communication_preferences SET enabled = true WHERE tenant_id = app.current_tenant_id() AND event_type = 'appointment_reminder'",
           );
@@ -446,11 +446,11 @@ test('platform account lifecycle and independent marketing consents', async () =
                 start_at, end_at, source, status)
              VALUES ($1, 'Reminder integration', NULL, $2, 'ru', $3, $4, 'manual', 'reserved')
              RETURNING id`,
-            [provisioned.id, encryptCustomerPii(provisioned.id, 'appointments', 'customer_phone', '+972501234567'),
+            [provisioned!.id, encryptReminderCustomerPii(provisioned!.id, 'appointments', 'customer_phone', '+972501234567'),
              reminderStart, new Date(reminderStart.getTime() + 30 * 60 * 1000)],
           );
           const appointmentId = inserted.rows[0].id as string;
-          assert.equal(await scheduleAppointmentReminder(db, provisioned.id, appointmentId), true);
+          assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), true);
           assert.equal(await scheduleAppointmentReminder(db, provisioned.id, appointmentId), false,
             'retries for the same appointment start must not create duplicate reminder Outbox rows');
           const firstReminder = await db.query(
