@@ -725,7 +725,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           const remindersAfterReschedule = await db.query(
             `SELECT status, idempotency_key, dispatch_not_before
                FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_reminder'
-              ORDER BY created_at`,
+              ORDER BY dispatch_not_before`,
             [appointmentId],
           );
           assert.equal(remindersAfterReschedule.rowCount, 2);
