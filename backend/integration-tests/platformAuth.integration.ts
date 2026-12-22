@@ -2061,6 +2061,12 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(cancellationLedger.rowCount, 0,
           'a customer cancelling their own appointment must not receive a redundant cancellation SMS');
+        // Restore the production default for the settings API assertion; keep it
+        // disabled again for the remaining lifecycle tests to avoid background relays.
+        await tenantDb.query(
+          "UPDATE public.customer_communication_preferences SET enabled = true WHERE tenant_id = $1 AND event_type = 'appointment_reminder'",
+          [provisioned!.id],
+        );
         const manageHeaders = { cookie: sessionCookie };
         const initialSmsSettings = await app.inject({
           method: 'GET', url: `/api/manage/${permanentToken}/sms/settings`, headers: manageHeaders,
@@ -2081,6 +2087,10 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(disableConfirmationSms.json().settings.appointment_confirmation, false);
         assert.equal(disableConfirmationSms.json().settings.appointment_cancelled, true,
           'changing one SMS event preference must not change the other events');
+        await tenantDb.query(
+          "UPDATE public.customer_communication_preferences SET enabled = false WHERE tenant_id = $1 AND event_type = 'appointment_reminder'",
+          [provisioned!.id],
+        );
 
         // Give the disposable integration business deterministic opening hours so
         // the reschedule endpoint validates real, bookable wall-clock times.
