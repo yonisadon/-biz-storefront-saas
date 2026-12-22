@@ -40,6 +40,22 @@ function fakeRegistryClient(options: {
 }
 
 
+test('Relay reads and preserves a future scheduled dispatch timestamp from Outbox', async () => {
+  const dueAt = new Date('2026-12-22T11:00:00.000Z');
+  const { db, calls } = fakeTenantDb([{
+    id: 'reminder-a', channel: 'sms', event_type: 'appointment_reminder',
+    quota_units: 1, provider_quota_units_reserved: 0, dispatch_not_before: dueAt,
+  }]);
+  let relayed: { dispatch_not_before?: Date | null } | null = null;
+  const result = await relayPendingCommunicationRows(db, 'tenant-a', async (_tenantId, message) => {
+    relayed = message;
+    return null;
+  });
+  assert.equal(result.relayed, 1);
+  assert.equal(relayed?.dispatch_not_before, dueAt);
+  assert.match(calls[0].sql, /created_at, dispatch_not_before/);
+});
+
 test('provider mirror updates provider fields without changing internal queue status', async () => {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const client = {
@@ -181,6 +197,7 @@ test('central claim takes one due job per tenant with a lease and fair cursor', 
   assert.ok(calls[2].sql.includes('last_dispatched_tenant_id'));
   assert.ok(calls[2].sql.includes("active.status = 'processing'"));
   assert.ok(calls[2].sql.includes('active.locked_until > now()'));
+  assert.match(calls[2].sql, /NOT \(q\.event_type = 'appointment_reminder' AND q\.status = 'pending' AND q\.available_at > now\(\)\)/);
   assert.deepEqual(calls[2].values, [20, 'tenant-0', 45, 'worker-ci']);
   assert.equal(calls.at(-1)?.sql, 'COMMIT');
 });
