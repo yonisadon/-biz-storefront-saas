@@ -122,7 +122,7 @@ export async function relayTenantCommunicationOutbox(
       const inserted = await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
            (tenant_id, communication_id, channel, event_type, priority, quota_units, available_at)
-         VALUES ($1, $2, $3, $4, $5, $6, GREATEST(now(), COALESCE($7::timestamptz, now())))
+         VALUES ($1, $2, $3, $4, $5, $6, GREATEST(now(), COALESCE($7::timestamptz, now())) + CASE WHEN $7 IS NULL THEN interval '0 seconds' ELSE interval '1 minute' END)
          ON CONFLICT (tenant_id, communication_id) DO NOTHING
          RETURNING id, updated_at, status`,
         [
@@ -785,7 +785,7 @@ export function mapCentralQueueStatusToTenantOutbox(
   lastErrorCode: string | null,
 ): TenantOutboxReconciledStatus | null {
   if (status === 'completed') return 'ready_for_provider';
-  if (status === 'failed' && ['waiting_for_capacity_expired', 'appointment_date_passed_before_dispatch', 'appointment_reference_missing_before_dispatch'].includes(lastErrorCode ?? '')) {
+  if (status === 'failed' && ['waiting_for_capacity_expired', 'appointment_date_passed_before_dispatch', 'appointment_reference_missing_before_dispatch', 'appointment_reminder_window_expired', 'appointment_reminder_schedule_invalid', 'appointment_reminder_not_due'].includes(lastErrorCode ?? '')) {
     return 'expired';
   }
   if (status === 'cancelled' && ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch', 'appointment_no_longer_active_before_provider_dispatch'].includes(lastErrorCode ?? '')) return 'expired';
