@@ -47,6 +47,7 @@ test('platform account lifecycle and independent marketing consents', async () =
   const pool = new Pool({ connectionString: databaseUrl });
   let inventoryAccountId: string | null = null;
   let emptyInventoryAccountId: string | null = null;
+  let reminderWorkerAppointmentId = '';
   const inventoryProviderCode = 'integration_test_provider';
   const email = `platform-test-${randomUUID()}@example.test`;
   let app: Awaited<ReturnType<typeof buildServer>> | undefined;
@@ -764,12 +765,11 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.ok(reminderAppointmentId);
 
-        const { writeAuthorizedCommunicationBestEffort, supersedePendingAppointmentCommunicationsBestEffort } = await import('../src/communicationOutbox');
+        const { writeAuthorizedCommunicationBestEffort } = await import('../src/communicationOutbox');
         const { scheduleAppointmentReminder: scheduleWorkerReminder } = await import('../src/appointmentReminderScheduling');
         const { encryptCustomerPii: encryptReminderWorkerPhone } = await import('../src/customerPiiCrypto');
         const { cancelCommunicationDispatchJobsBestEffort, expireStaleProviderReadyMessages, relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
         const providerReadyEventKey = 'integration-provider-ready-' + randomUUID();
-        let reminderWorkerAppointmentId = '';
         await tenantDb.query('BEGIN');
         try {
           await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
