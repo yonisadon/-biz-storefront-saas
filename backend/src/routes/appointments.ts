@@ -13,6 +13,7 @@ import { buildAppointmentSms } from '../smsTemplates';
 import { supersedePendingAppointmentCommunicationsBestEffort, writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
 import { cancelCommunicationDispatchJobsBestEffort, dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 import { recordBusinessActivity, type BusinessActivityOrigin } from '../businessActivity';
+import { scheduleAppointmentReminder } from '../appointmentReminderScheduling';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -180,6 +181,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             messageText: sms.text, managementUrl, smsLength: sms.length,
           });
         }
+        await scheduleAppointmentReminder(db, req.tenantId, appointment.id);
         const { customer_name_encrypted, customer_phone_encrypted, ...safeAppointment } = appointment;
         return { ...safeAppointment,
           customer_name: decryptCustomerPii(req.tenantId, 'appointments', 'customer_name', customer_name_encrypted, appointment.customer_name),
@@ -400,6 +402,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
               messageText: sms.text, smsLength: sms.length,
             });
 }
+        }
+        if (status === 'reserved' && (current.status !== 'reserved' || startAt !== oldStartAt)) {
+          await scheduleAppointmentReminder(db, req.tenantId, id, { allowDueNow: true });
         }
         const { customer_name_encrypted, customer_phone_encrypted, ...safeAppointmentWithVersion } = updatedAppointment;
         const safeAppointment = Object.fromEntries(Object.entries(safeAppointmentWithVersion).filter(([key]) => key !== 'event_version'));
