@@ -138,7 +138,7 @@ test('generated-start validation permits exact opening time and only duration-ba
   assert.equal(isServiceDurationStartAllowed('2026-10-19T13:05', hours, 30), false);
   assert.equal(isServiceDurationStartAllowed('2026-10-19T13:35', hours, 30), true);
   assert.equal(isServiceDurationStartAllowed('2026-10-19T13:40', hours, 30), false);
-  assert.equal(isServiceDurationStartAllowed('2026-10-19T14:05', hours, 30, 5, [{ start: 13 * 60 + 2, end: 13 * 60 + 37 }]), true);
+  assert.equal(isServiceDurationStartAllowed('2026-10-19T13:40', hours, 30, 5, [{ start: 13 * 60 + 2, end: 13 * 60 + 37 }]), true);
 });
 
 test('a combined duration above the supported eight-hour limit has no valid slots', () => {
