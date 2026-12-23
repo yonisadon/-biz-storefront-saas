@@ -300,7 +300,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0].value;
         const preservedDuration = Math.round((new Date(current.end_at).getTime() - new Date(current.start_at).getTime()) / 60_000);
         const duration = service?.appointment_duration_minutes ?? (isMultiServiceAppointment ? preservedDuration : 30);
-        const bufferMinutes = patch.service_id !== undefined
+        const bufferMinutes = patch.service_id !== undefined && patch.service_id !== current.service_id
           ? (service?.appointment_buffer_minutes ?? 0)
           : (current.appointment_buffer_minutes_snapshot ?? 0);
         const serviceName = service?.name ?? current.service_name;
