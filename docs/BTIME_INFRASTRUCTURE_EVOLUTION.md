@@ -339,6 +339,35 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 7. שמירת server_id ו-database_name ב-snapshot של בקשת מחיקה.
 8. API עם הרשאות super-admin ואימות server IDs בצד השרת. אין לסמוך על בחירה שמגיעה מה-Frontend.
 
+### 5.1 מפת קבצים לפי חבילת שינוי
+
+זו מפת העבודה הראשונית לפי הקוד שנמצא. היא אינה אישור לשנות את הקבצים; לפני כל PR יש לבצע diff מול main ולוודא שלא השתנה המבנה.
+
+| חבילת שינוי | קבצים מרכזיים | מה משתנה |
+|---|---|---|
+| Registry schema | backend/migrations/000_tenant_registry.sql וקובצי Registry migration חדשים | טבלת שרתים, default server, server_id במיפוי Tenant, אינדקסים/constraints ו-backfill לשרת הקיים. |
+| Connection configuration | backend/src/config.ts, backend/.env.example | Registry bootstrap חיצוני, פרופילי Tenant runtime/admin לכל שרת, TLS ו-validation של הגדרות. |
+| Resolver/pools | backend/src/db.ts, backend/src/tenant.ts | lookup של server_id + database_name, connection resolver, pool cache, fail-closed ו-invalidation. |
+| Provisioning | backend/src/provisioning.ts, backend/src/routes/auth.ts, backend/src/routes/admin.ts | שירות תשתית משותף, server selection קבוע, state/idempotency ו-compensation; שמירת flows נפרדים. |
+| Tenant migrations | backend/src/tenantMigrations.ts, backend/scripts/migrate-tenant-schemas.ts | שמירת מנגנון migration per DB, בחירת admin connection לפי שרת, grouping, reports ו-retry. |
+| Registry migrations | backend/scripts/migrate-platform-registry.ts, backend/scripts/migrate-platform-registry.ts וה-workflow המתאים | Registry admin עצמאי; הסרת בדיקת same host/port; bootstrap נפרד. |
+| Admin API | backend/src/routes/admin.ts, backend/src/routes/platformContent.ts | התאמת כל חיבור Tenant ישיר, תצוגת שרת, server management API ו-snapshot למחיקה. |
+| Admin UI | web/app/platform-admin/page.tsx | ניהול שרתים, default, בחירה בהקמה, תצוגת שרת לעסק והפעלת העברה מבוקרת. |
+| תקשורת ותהליכי רקע | backend/src/communicationQueue.ts, communicationOutbox.ts, communicationRunner.ts, crmCommunicationRunner.ts, pushRecovery.ts, pushService.ts, mediaCleanup.ts, businessActivity.ts, appointmentReminderScheduling.ts, googleCalendarService.ts | לוודא שכל קריאה ל-Tenant משתמשת ב-resolver; לשמור תזמונים, quotas, retries ו-idempotency. |
+| Webhooks | backend/src/routes/brevoWebhook.ts, backend/src/routes/vibrateWebhook.ts | Registry bootstrap עצמאי וניתוב Tenant לפי mapping. |
+| Scripts | backend/scripts/cleanup-expired-crm.ts, backfill-customer-pii-indexes.ts, grant-lead-delete.ts, migrate-tenants-to-databases.ts, sync-google-calendar.ts, process-push-outbox.ts, process-communication-relay.ts, issue-token.ts, bootstrap-superadmin.ts | התאמת כל חיבור, grants ו-Registry bootstrap; סימון legacy scripts שאינם כלי transfer. |
+| CI/workflows | כל 14 ה-workflows המפורטים בסעיף 2.7 | CI עם Registry ושני PostgreSQL services; migrations לפי שרת; הפרדה בין smoke test לבין deployment. |
+| בדיקות | backend/tests, backend/integration-tests ו-workflow fixtures | unit, integration, failure injection, lifecycle, RLS, migration, deletion ו-transfer. |
+
+### 5.2 גבולות בין חבילות העבודה
+
+- אין לבצע שינוי resolver לפני שמודל Registry ו-backfill מתוכננים יחד.
+- אין לשנות provisioning לפני שקיים resolver שמסוגל לחבר לשרת שנבחר.
+- אין לשנות את Admin UI כך שיציג בחירת שרת לפני שה-API מאמת ומקבע server_id בצד השרת.
+- אין להעביר Tenant לפני שכל השירותים, ה-workers, ה-webhooks, ה-scripts וה-migrations יודעים לפתור את השרת שלו.
+- אין להפעיל multi-server production לפני שה-CI בודק שני PostgreSQL services עצמאיים.
+- אם המימוש יתבצע ב-PR אחד, יש לשמור commits/changesets לוגיים לפי החבילות, כך שניתן יהיה לבדוק, לתעד ולבצע rollback בלי לאבד את סדר התלויות.
+
 ## 6. תוכנית ביצוע ואימות — שערים מחייבים
 
 ### שלב 0 — השלמת inventory ותנאי סביבה
