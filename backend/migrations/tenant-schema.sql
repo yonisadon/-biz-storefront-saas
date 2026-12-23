@@ -247,6 +247,7 @@ CREATE TABLE IF NOT EXISTS public.appointments (
   customer_phone_encrypted text,
   start_at       timestamptz NOT NULL,
   end_at         timestamptz NOT NULL,
+  appointment_buffer_minutes_snapshot integer NOT NULL DEFAULT 0 CHECK (appointment_buffer_minutes_snapshot BETWEEN 0 AND 60),
   source          text NOT NULL CHECK (source IN ('website', 'manual')),
   status          text NOT NULL DEFAULT 'reserved' CHECK (status IN ('reserved', 'cancelled')),
   created_at      timestamptz NOT NULL DEFAULT now(),
