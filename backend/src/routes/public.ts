@@ -561,7 +561,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         }
 
         // Evaluate all candidate slots in one round trip instead of issuing one
-        // overlap query per quarter-hour. The half-open ranges preserve the exact
+        // overlap query per five-minute slot. The half-open ranges preserve the exact
         // boundary behavior used by booking and appointment-block validation.
         const uniqueCandidates = [...new Set(candidateSlots)];
         if (!uniqueCandidates.length) return { date: query.date, duration_minutes: duration, slots: [] };
