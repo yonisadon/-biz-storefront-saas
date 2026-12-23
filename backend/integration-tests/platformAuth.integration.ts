@@ -2390,6 +2390,7 @@ test('platform account lifecycle and independent marketing consents', async () =
 
         const mixedDurationBookingKey = randomUUID();
         const mixedDurationBooking = await app.inject({
+          remoteAddress: '127.0.0.10',
           method: 'POST',
           url: `/api/biz/${provisioned.slug}/leads`,
           payload: {
@@ -2444,6 +2445,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const concurrentDate = new Date(Date.now() + 81 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const concurrentRequests = await Promise.all([
           app.inject({
+            remoteAddress: '127.0.0.11',
             method: 'POST',
             url: `/api/biz/${provisioned.slug}/leads`,
             payload: {
@@ -2453,6 +2455,7 @@ test('platform account lifecycle and independent marketing consents', async () =
             },
           }),
           app.inject({
+            remoteAddress: '127.0.0.12',
             method: 'POST',
             url: `/api/biz/${provisioned.slug}/leads`,
             payload: {
@@ -2471,6 +2474,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         // the new service buffer while validating the new generated start.
         const sellerDurationDate = new Date(Date.now() + 83 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const sellerDurationBooking = await app.inject({
+          remoteAddress: '127.0.0.13',
           method: 'POST',
           url: `/api/biz/${provisioned.slug}/leads`,
           payload: {
@@ -2507,6 +2511,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         // even when the customer's original appointment is otherwise valid.
         const customerMoveDate = new Date(Date.now() + 82 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const customerMoveBooking = await app.inject({
+          remoteAddress: '127.0.0.14',
           method: 'POST',
           url: `/api/biz/${provisioned.slug}/leads`,
           payload: {
@@ -2580,6 +2585,7 @@ test('platform account lifecycle and independent marketing consents', async () =
             payload: { start_at: concurrentWaitlistDate + 'T09:00', notify_customer: false },
           }),
           app.inject({
+            remoteAddress: '127.0.0.15',
             method: 'POST',
             url: `/api/biz/${provisioned.slug}/leads`,
             payload: {
