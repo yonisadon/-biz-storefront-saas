@@ -4,7 +4,8 @@ import { withTenant } from '../db';
 import { env } from '../config';
 import { HttpError } from '../errors';
 import { normalizeILPhone } from '../util';
-import { validateAppointmentSelection, validateCalendarDateRange } from '../appointmentRules';
+import { hasConfiguredOpeningHours, isServiceDurationStartAllowed, validateAppointmentSelection, validateCalendarDateRange } from '../appointmentRules';
+import { loadBusyMinuteRanges } from '../appointmentAvailability';
 import { processGoogleCalendarJobs } from '../googleCalendarService';
 import { cleanupDeletedAppointmentPushTargets, dispatchPushEventAfterCommit, enqueuePushEvent } from '../pushService';
 import { decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
@@ -60,6 +61,7 @@ function validateSlot(args: {
     bufferMinutes: args.bufferMinutes ?? 0,
     openingHoursDays: args.openingHours as Record<string, unknown> | null,
     timezone: args.timezone,
+    requireFiveMinute: false,
   });
   if (error) throw new HttpError(400, error);
 }
@@ -142,6 +144,13 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const bufferMinutes = service.appointment_buffer_minutes ?? 0;
         validateSlot({ startAt: input.start_at, duration, bufferMinutes, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone });
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))");
+        const openingDays = biz.config?.opening_hours?.days;
+        if (hasConfiguredOpeningHours(openingDays)) {
+          const busyByDate = await loadBusyMinuteRanges(db, input.start_at.slice(0, 10), input.start_at.slice(0, 10), biz.timezone);
+          if (!isServiceDurationStartAllowed(input.start_at, openingDays, duration, bufferMinutes, busyByDate.get(input.start_at.slice(0, 10)) ?? [])) {
+            throw new HttpError(400, 'invalid_appointment_time');
+          }
+        }
         const conflict = await db.query(
           `SELECT EXISTS (
              SELECT 1 FROM appointments a
@@ -317,6 +326,13 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           await db.query(
             "SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))",
           );
+          const openingDays = biz.config?.opening_hours?.days;
+          if (hasConfiguredOpeningHours(openingDays)) {
+            const busyByDate = await loadBusyMinuteRanges(db, startAt.slice(0, 10), startAt.slice(0, 10), biz.timezone, id);
+            if (!isServiceDurationStartAllowed(startAt, openingDays, duration, bufferMinutes, busyByDate.get(startAt.slice(0, 10)) ?? [])) {
+              throw new HttpError(400, 'invalid_appointment_time');
+            }
+          }
           const blocked = await db.query(
             `SELECT EXISTS (
                SELECT 1 FROM appointment_blocks
