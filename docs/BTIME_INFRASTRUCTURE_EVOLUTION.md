@@ -350,7 +350,7 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 | Resolver/pools | backend/src/db.ts, backend/src/tenant.ts | lookup של server_id + database_name, connection resolver, pool cache, fail-closed ו-invalidation. |
 | Provisioning | backend/src/provisioning.ts, backend/src/routes/auth.ts, backend/src/routes/admin.ts | שירות תשתית משותף, server selection קבוע, state/idempotency ו-compensation; שמירת flows נפרדים. |
 | Tenant migrations | backend/src/tenantMigrations.ts, backend/scripts/migrate-tenant-schemas.ts | שמירת מנגנון migration per DB, בחירת admin connection לפי שרת, grouping, reports ו-retry. |
-| Registry migrations | backend/scripts/migrate-platform-registry.ts, backend/scripts/migrate-platform-registry.ts וה-workflow המתאים | Registry admin עצמאי; הסרת בדיקת same host/port; bootstrap נפרד. |
+| Registry migrations | backend/scripts/migrate-platform-registry.ts, .github/workflows/platform-registry-migrations.yml | Registry admin עצמאי; הסרת בדיקת same host/port; bootstrap נפרד. |
 | Admin API | backend/src/routes/admin.ts, backend/src/routes/platformContent.ts | התאמת כל חיבור Tenant ישיר, תצוגת שרת, server management API ו-snapshot למחיקה. |
 | Admin UI | web/app/platform-admin/page.tsx | ניהול שרתים, default, בחירה בהקמה, תצוגת שרת לעסק והפעלת העברה מבוקרת. |
 | תקשורת ותהליכי רקע | backend/src/communicationQueue.ts, communicationOutbox.ts, communicationRunner.ts, crmCommunicationRunner.ts, pushRecovery.ts, pushService.ts, mediaCleanup.ts, businessActivity.ts, appointmentReminderScheduling.ts, googleCalendarService.ts | לוודא שכל קריאה ל-Tenant משתמשת ב-resolver; לשמור תזמונים, quotas, retries ו-idempotency. |
