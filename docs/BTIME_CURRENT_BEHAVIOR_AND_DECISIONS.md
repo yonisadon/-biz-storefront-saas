@@ -243,6 +243,7 @@
 - [Registry migration workflow run #15](https://github.com/yonisadon/-biz-storefront-saas/actions/runs/50632245302)
 - [Tenant migration workflow run #14](https://github.com/yonisadon/-biz-storefront-saas/actions/runs/50625484530)
 - [SYSTEM_SPEC.md](../SYSTEM_SPEC.md)
+- [BTIME_INFRASTRUCTURE_EVOLUTION.md](./BTIME_INFRASTRUCTURE_EVOLUTION.md)
 - [BTIME_DESIGN_SYSTEM_SPEC.md](./BTIME_DESIGN_SYSTEM_SPEC.md)
 
 
@@ -312,5 +313,5 @@
 - `appointments.end_at` נשאר סוף הטיפול. הבאפר נשמר בעמודה נפרדת `appointment_buffer_minutes_snapshot`, ומשפיע על זמינות, בדיקות חפיפה, קביעה ציבורית, קביעה ידנית, שינוי תור ושיבוץ מרשימת המתנה.
 - הבאפר נשמר כצילום מצב בתור. שינוי הגדרת השירות בהמשך אינו משנה בדיעבד את הבאפר של תורים שכבר נקבעו.
 - כשכמה שירותים נקבעים יחד באותו תור, חל באפר אחד בסוף הביקור המשותף — הגדול מבין הבאפרים של השירותים שנבחרו. הוא אינו מוכפל לפי הכמות.
-- `tenant-066-appointment-buffer-snapshot.sql` מוסיפה את צילום הבאפר וממלאת אותו לתורים קיימים לפי השירותים השמורים בהם. `tenant-schema.sql` עודכן גם לעסקים חדשים.
+- `tenant-066-appointment-buffer-snapshot.sql` מוסיפה את צילום הבאפר וממלאת אותו לתורים קיימים לפי השירותים השמורים בהם. מאחר שבעבר לא נשמר צילום באפר בתור, המיגרציה משתמשת בהגדרת השירות הנוכחית בזמן ההרצה; אם ההגדרה שונתה מאז שהתור נקבע, לא ניתן לשחזר את הערך ההיסטורי. `tenant-schema.sql` עודכן גם לעסקים חדשים.
 - מצב: הקוד והמיגרציה בענף `fix/buffer-slots-booking-flow-storage-readiness` בלבד. טרם הורצו מיגרציות Production, טרם עברו CI ובדיקות UI. נדרשת הרצת Tenant schema migrations לאחר אישור נפרד, עם גיבוי תקין.
