@@ -92,16 +92,8 @@ test('a free window after a reservation begins at its exact end or buffer-rounde
   assert.deepEqual(serviceDurationStartMinutes(13 * 60 + 2, 15 * 60, 30), [13 * 60 + 2, 13 * 60 + 35, 14 * 60 + 5, 14 * 60 + 35]);
 });
 
-test('appointment starts use a fixed five-minute grid independent of service duration', () => {
+test('time validation accepts exact minutes; generated-start validation controls customer slot cadence', () => {
   const hours = { mon: [{ open: '09:00', close: '12:00' }] };
-  assert.equal(validateAppointmentSelection({
-    needsAppointment: true,
-    appointmentAt: '2026-10-19T09:45',
-    durationMinutes: 45,
-    openingHoursDays: hours,
-    timezone: 'Asia/Jerusalem',
-    now: new Date('2026-10-19T06:39:00.000Z'),
-  }), null);
   assert.equal(validateAppointmentSelection({
     needsAppointment: true,
     appointmentAt: '2026-10-19T09:43',
@@ -109,7 +101,7 @@ test('appointment starts use a fixed five-minute grid independent of service dur
     openingHoursDays: hours,
     timezone: 'Asia/Jerusalem',
     now: new Date('2026-10-19T06:39:00.000Z'),
-  }), 'invalid_appointment_time');
+  }), null);
 });
 
 test('a combined reserved duration may end exactly at closing but not exceed it', () => {
@@ -178,7 +170,6 @@ test('seller waitlist scheduling ignores opening hours while retaining date/time
     openingHoursDays: { mon: [{ open: '09:00', close: '18:00' }] },
     timezone: 'Asia/Jerusalem',
     now: new Date('2026-10-19T06:00:00.000Z'),
-    requireFiveMinute: false,
     ignoreOpeningHours: true,
   };
   assert.equal(validateAppointmentSelection(args), null);
