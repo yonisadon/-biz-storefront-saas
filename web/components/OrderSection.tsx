@@ -139,6 +139,27 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const whatsappEnabled = contactSettings.whatsapp_enabled;
   const crmEnabled = contactSettings.crm_enabled;
   const calendarEnabled = kind === 'service' && contactOptions.services.calendar_enabled;
+  const whatsappResumeKey = () => `btime:whatsapp-resume:${kind}:${apiBase}:${window.location.pathname}`;
+  const clearWhatsAppResume = () => {
+    try { window.sessionStorage.removeItem(whatsappResumeKey()); } catch { /* storage may be unavailable */ }
+  };
+
+  useEffect(() => {
+    try {
+      const key = whatsappResumeKey();
+      const raw = window.sessionStorage.getItem(key);
+      if (!raw) return;
+      window.sessionStorage.removeItem(key);
+      const saved = JSON.parse(raw) as { createdAt?: number; cart?: Record<string, number>; selectedProducts?: Record<string, Product> };
+      if (!saved.createdAt || Date.now() - saved.createdAt > 2 * 60 * 60 * 1000 || !saved.cart || typeof saved.cart !== 'object') return;
+      const validCart = Object.fromEntries(Object.entries(saved.cart).filter(([id, quantity]) =>
+        typeof id === 'string' && Number.isInteger(quantity) && quantity > 0 && quantity <= 50));
+      if (!Object.keys(validCart).length) return;
+      setCart(validCart);
+      if (saved.selectedProducts && typeof saved.selectedProducts === 'object') setSelectedProducts(saved.selectedProducts);
+      setWhatsappCompleted(true);
+    } catch { /* malformed or unavailable session storage must not block booking */ }
+  }, [apiBase, kind]);
 
   useEffect(() => {
     if (done) successRef.current?.focus();
@@ -538,6 +559,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const setQty = (product: Product, q: number) => {
     // A card tap can explicitly deselect even the final selected item.
     const id = product.id;
+    clearWhatsAppResume();
     setWhatsappCompleted(false);
     setIdempotencyKey('');
     setAppointmentTime('');
@@ -556,6 +578,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const setField = (k: keyof typeof form) =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       setIdempotencyKey('');
+      clearWhatsAppResume();
       setWhatsappCompleted(false);
       setForm((f) => ({ ...f, [k]: e.target.value }));
     };
@@ -613,11 +636,19 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         setAppointmentTime('');
         setServerAppointmentSlots([]);
         if (!crmEnabled) {
+          try {
+            window.sessionStorage.setItem(whatsappResumeKey(), JSON.stringify({
+              createdAt: Date.now(),
+              cart,
+              selectedProducts,
+            }));
+          } catch { /* the in-memory cart remains available when navigation is restored */ }
           window.location.assign(data.whatsapp_url);
           return;
         }
         setDone({ route: 'whatsapp', url: data.whatsapp_url, message: t('inquirySavedWhatsapp'), pushCapabilityToken: data.push_capability_token });
       } else {
+        clearWhatsAppResume();
         setIdempotencyKey('');
         setCart({});
         setWhatsappCompleted(false);
@@ -773,7 +804,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
-              onClick={() => { setCart({}); setWhatsappCompleted(false); setStep('choose'); setError(null); }}
+              onClick={() => { clearWhatsAppResume(); setCart({}); setWhatsappCompleted(false); setStep('choose'); setError(null); }}
               aria-label={kind === 'product' ? t('clearProductSelection') : t('clearServiceSelection')}
               title={kind === 'product' ? t('clearProducts') : t('clearServices')}
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xl text-ink/65 transition hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
