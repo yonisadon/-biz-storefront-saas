@@ -303,8 +303,15 @@ function ProductDialog({ token, product, calendarBookingEnabled, onOpenHours, on
             </select>
             <span className="mt-1 block text-xs font-normal text-gray-500">{t('serviceDurationHint')}</span>
           </label>
-          <label className="block text-sm font-medium">{language === 'he' ? 'זמן התארגנות אחרי השירות (דקות)' : language === 'ru' ? 'Время подготовки после услуги (минуты)' : 'Buffer after service (minutes)'}
-            <input className={input} type="number" min={0} max={60} step={1} value={bufferMinutes} onChange={(e) => setBufferMinutes(Math.min(60, Math.max(0, Number(e.target.value) || 0)))} />
+          <label className="block text-sm font-medium">{language === 'he' ? 'זמן התארגנות אחרי השירות' : language === 'ru' ? 'Время подготовки после услуги' : 'Buffer after service'}
+            <select className={input} value={bufferMinutes} onChange={(e) => setBufferMinutes(Number(e.target.value))}>
+              {!([0, 5, 10, 15, 30].includes(bufferMinutes)) && <option value={bufferMinutes}>{language === 'he' ? `ערך קיים: ${bufferMinutes} דקות` : language === 'ru' ? `Текущее значение: ${bufferMinutes} мин.` : `Existing value: ${bufferMinutes} min`}</option>}
+              <option value={0}>{language === 'he' ? 'ללא' : language === 'ru' ? 'Нет' : 'None'}</option>
+              <option value={5}>5 {language === 'he' ? 'דקות' : language === 'ru' ? 'мин.' : 'min'}</option>
+              <option value={10}>10 {language === 'he' ? 'דקות' : language === 'ru' ? 'мин.' : 'min'}</option>
+              <option value={15}>15 {language === 'he' ? 'דקות' : language === 'ru' ? 'мин.' : 'min'}</option>
+              <option value={30}>30 {language === 'he' ? 'דקות' : language === 'ru' ? 'мин.' : 'min'}</option>
+            </select>
           </label>
           <div className="rounded-lg bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-950">
             <p>{calendarBookingEnabled ? t('serviceBookingHintEnabled') : t('serviceBookingHintDisabled')}</p>
