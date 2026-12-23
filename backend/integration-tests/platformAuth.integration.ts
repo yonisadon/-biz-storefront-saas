@@ -2527,6 +2527,72 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(customerMove.json().error, 'slot_taken',
           'customer rescheduling must not overlap another appointment including its buffer');
 
+
+        // Waitlist conversion uses the combined service duration and the maximum
+        // service buffer, and competes safely with an ordinary public booking.
+        const waitlistConversionDate = new Date(Date.now() + 84 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const waitlistRequest = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/waitlist`,
+          payload: {
+            language: 'he', customer_phone: '0501234567',
+            service_ids: [service60BufferId], preferred_date: waitlistConversionDate,
+          },
+        });
+        assert.equal(waitlistRequest.statusCode, 201, waitlistRequest.body);
+        const waitlistSchedule = await app.inject({
+          method: 'POST',
+          url: `/api/manage/${permanentToken}/waitlist/${waitlistRequest.json().id}/schedule`,
+          headers: manageHeaders,
+          payload: { start_at: waitlistConversionDate + 'T12:15', notify_customer: false },
+        });
+        assert.equal(waitlistSchedule.statusCode, 201, waitlistSchedule.body);
+        const convertedWaitlistAppointment = await tenantDb.query(
+          `SELECT a.appointment_buffer_minutes_snapshot,
+                  to_char(a.end_at AT TIME ZONE $2, 'YYYY-MM-DD"T"HH24:MI') AS local_end_at,
+                  w.status AS waitlist_status
+             FROM public.appointments a
+             JOIN public.waitlist_entries w ON w.appointment_id = a.id
+            WHERE w.id = $1`,
+          [waitlistRequest.json().id, businessTimezone],
+        );
+        assert.equal(convertedWaitlistAppointment.rowCount, 1);
+        assert.equal(convertedWaitlistAppointment.rows[0].appointment_buffer_minutes_snapshot, 5);
+        assert.equal(convertedWaitlistAppointment.rows[0].local_end_at, waitlistConversionDate + 'T13:15');
+        assert.equal(convertedWaitlistAppointment.rows[0].waitlist_status, 'closed');
+
+        const concurrentWaitlistDate = new Date(Date.now() + 85 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const concurrentWaitlist = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/waitlist`,
+          payload: {
+            language: 'he', customer_phone: '0501234569',
+            service_ids: [service60BufferId], preferred_date: concurrentWaitlistDate,
+          },
+        });
+        assert.equal(concurrentWaitlist.statusCode, 201, concurrentWaitlist.body);
+        const waitlistVsPublic = await Promise.all([
+          app.inject({
+            method: 'POST',
+            url: `/api/manage/${permanentToken}/waitlist/${concurrentWaitlist.json().id}/schedule`,
+            headers: manageHeaders,
+            payload: { start_at: concurrentWaitlistDate + 'T09:00', notify_customer: false },
+          }),
+          app.inject({
+            method: 'POST',
+            url: `/api/biz/${provisioned.slug}/leads`,
+            payload: {
+              route: 'reserve', language: 'he', customer_phone: '0501234570',
+              items: [{ product_id: service45Id, quantity: 1 }],
+              appointment_at: concurrentWaitlistDate + 'T09:00', idempotency_key: randomUUID(),
+            },
+          }),
+        ]);
+        assert.equal(waitlistVsPublic.filter((response) => response.statusCode === 201).length, 1,
+          'only one of waitlist conversion and public booking may reserve the same overlapping time');
+        assert.equal(waitlistVsPublic.filter((response) => response.statusCode === 409 && response.json().error === 'slot_taken').length, 1,
+          'the losing waitlist/public reservation must receive slot_taken');
+
         // Public booking must persist a personal management link even when SMS is not authorized.
         await setSmsEntitlement(false);
         const publicBookingDate = new Date(Date.now() + 70 * 24 * 60 * 60 * 1000);
