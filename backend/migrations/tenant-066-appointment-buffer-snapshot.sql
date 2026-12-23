@@ -6,25 +6,33 @@ ALTER TABLE public.appointments
 -- Backfill from the service selection saved on the appointment. For combined
 -- services, one cleanup period follows the combined visit: use the largest
 -- configured buffer among its selected services, not the sum.
+WITH appointment_buffers AS (
+  SELECT a.id,
+         COALESCE(
+           (
+             SELECT MAX(COALESCE(p.appointment_buffer_minutes, 0))
+               FROM jsonb_array_elements(
+                 CASE WHEN jsonb_typeof(a.service_items_snapshot) = 'array'
+                      THEN a.service_items_snapshot ELSE '[]'::jsonb END
+               ) AS selected(item)
+               JOIN public.products p
+                 ON p.id = (selected.item ->> 'product_id')::uuid
+                AND p.tenant_id = a.tenant_id
+           ),
+           (
+             SELECT p.appointment_buffer_minutes
+               FROM public.products p
+              WHERE p.id = a.service_id AND p.tenant_id = a.tenant_id
+           ),
+           0
+         )::integer AS buffer_minutes
+    FROM public.appointments a
+)
 UPDATE public.appointments a
-   SET appointment_buffer_minutes_snapshot = COALESCE(
-     (
-       SELECT MAX(COALESCE(p.appointment_buffer_minutes, 0))
-         FROM jsonb_array_elements(
-           CASE WHEN jsonb_typeof(a.service_items_snapshot) = 'array'
-                THEN a.service_items_snapshot ELSE '[]'::jsonb END
-         ) AS selected(item)
-         JOIN public.products p
-           ON p.id = (selected.item ->> 'product_id')::uuid
-          AND p.tenant_id = a.tenant_id
-     ),
-     (
-       SELECT p.appointment_buffer_minutes
-         FROM public.products p
-        WHERE p.id = a.service_id AND p.tenant_id = a.tenant_id
-     ),
-     0
-   );
+   SET appointment_buffer_minutes_snapshot = b.buffer_minutes
+  FROM appointment_buffers b
+ WHERE a.id = b.id
+   AND b.buffer_minutes > 0;
 
 DO $$
 BEGIN
