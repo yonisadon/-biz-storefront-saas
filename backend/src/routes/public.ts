@@ -457,7 +457,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         const busyByDate = await loadBusyMinuteRanges(db, monthStart.toISOString().slice(0, 10), lastDate, biz.timezone);
         const availableDates = new Set<string>();
         const toMinutes = (value: unknown) => {
-          if (typeof value !== 'string' || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(value)) return Number.NaN;
+          if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return Number.NaN;
           return Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
         };
         for (let day = 1; day <= daysInMonth; day++) {
@@ -524,12 +524,9 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         const ranges = days && typeof days === 'object' ? days[dayKey] : undefined;
         if (!Array.isArray(ranges)) return { date: query.date, duration_minutes: duration, slots: [] };
 
+
         const toMinutes = (value: unknown) => {
           if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return Number.NaN;
-          return Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
-        };
-        const toMinutes = (value: unknown) => {
-          if (typeof value !== 'string' || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(value)) return Number.NaN;
           return Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
         };
         const busyByDate = await loadBusyMinuteRanges(db, query.date, query.date, biz.timezone);
