@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasConfiguredOpeningHours, fiveMinuteStartMinutes, validateAppointmentSelection, validateCalendarDateRange } from '../src/appointmentRules';
+import { hasConfiguredOpeningHours, serviceDurationStartMinutes, validateAppointmentSelection, validateCalendarDateRange } from '../src/appointmentRules';
 
 const mondayHours = { mon: [{ open: '12:00', close: '16:00' }] };
 const futureNow = new Date('2026-10-18T00:00:00.000Z');
@@ -62,7 +62,7 @@ test('buffer time is included when checking closing time without changing treatm
   const hours = { mon: [{ open: '12:00', close: '17:05' }] };
   assert.equal(validateAppointmentSelection({ needsAppointment: true, appointmentAt: '2026-10-19T16:00', durationMinutes: 60, bufferMinutes: 5, openingHoursDays: hours, timezone: 'Asia/Jerusalem', now: futureNow }), null);
   assert.equal(validateAppointmentSelection({ needsAppointment: true, appointmentAt: '2026-10-19T16:05', durationMinutes: 60, bufferMinutes: 5, openingHoursDays: hours, timezone: 'Asia/Jerusalem', now: futureNow }), 'invalid_appointment_time');
-  assert.deepEqual(fiveMinuteStartMinutes(16 * 60, 17 * 60 + 5, 60, 5), [16 * 60]);
+  assert.deepEqual(serviceDurationStartMinutes(16 * 60, 17 * 60 + 5, 60, 5), [16 * 60]);
 });
 
 test('past appointment requests are rejected', () => {
@@ -77,13 +77,19 @@ test('past appointment requests are rejected', () => {
 });
 
 
-test('slot candidates round up to the next five-minute mark and advance by five minutes', () => {
-  assert.deepEqual(
-    fiveMinuteStartMinutes(9 * 60 + 43, 12 * 60, 45),
-    [9 * 60 + 45, 9 * 60 + 50, 9 * 60 + 55, 10 * 60, 10 * 60 + 5, 10 * 60 + 10, 10 * 60 + 15, 10 * 60 + 20, 10 * 60 + 25, 10 * 60 + 30, 10 * 60 + 35, 10 * 60 + 40, 10 * 60 + 45, 10 * 60 + 50, 10 * 60 + 55, 11 * 60, 11 * 60 + 5, 11 * 60 + 10, 11 * 60 + 15],
-  );
-  assert.deepEqual(fiveMinuteStartMinutes(9 * 60, 10 * 60, 60), [9 * 60]);
-  assert.deepEqual(fiveMinuteStartMinutes(9 * 60, 10 * 60, 61), []);
+test('customer slots advance by service duration and buffer, not fixed five-minute steps', () => {
+  assert.deepEqual(serviceDurationStartMinutes(13 * 60, 17 * 60, 60), [13 * 60, 14 * 60, 15 * 60, 16 * 60]);
+  assert.deepEqual(serviceDurationStartMinutes(13 * 60, 17 * 60 + 5, 60, 5), [13 * 60, 14 * 60 + 5, 15 * 60 + 10, 16 * 60 + 15]);
+  assert.deepEqual(serviceDurationStartMinutes(13 * 60, 16 * 60, 30), [13 * 60, 13 * 60 + 30, 14 * 60, 14 * 60 + 30, 15 * 60, 15 * 60 + 30]);
+  assert.deepEqual(serviceDurationStartMinutes(13 * 60, 16 * 60, 85, 5), [13 * 60, 14 * 60 + 30]);
+  assert.deepEqual(serviceDurationStartMinutes(9 * 60, 10 * 60, 61), []);
+});
+
+test('a free window after a reservation begins at its exact end or buffer-rounded boundary', () => {
+  assert.deepEqual(serviceDurationStartMinutes(13 * 60, 17 * 60, 60, 0, [{ start: 13 * 60, end: 14 * 60 }]), [14 * 60, 15 * 60, 16 * 60]);
+  assert.deepEqual(serviceDurationStartMinutes(13 * 60, 17 * 60 + 5, 60, 5, [{ start: 13 * 60, end: 14 * 60 + 5 }]), [14 * 60 + 5, 15 * 60 + 10, 16 * 60 + 15]);
+  assert.deepEqual(serviceDurationStartMinutes(13 * 60, 17 * 60, 30, 0, [{ start: 13 * 60, end: 13 * 60 + 37 }]), [13 * 60 + 40, 14 * 60 + 10, 14 * 60 + 40, 15 * 60 + 10, 15 * 60 + 40, 16 * 60 + 10]);
+  assert.deepEqual(serviceDurationStartMinutes(13 * 60 + 2, 15 * 60, 30), [13 * 60 + 2, 13 * 60 + 35, 14 * 60 + 10, 14 * 60 + 45]);
 });
 
 test('appointment starts use a fixed five-minute grid independent of service duration', () => {
@@ -127,7 +133,7 @@ test('a combined reserved duration may end exactly at closing but not exceed it'
 });
 
 test('a combined duration above the supported eight-hour limit has no valid slots', () => {
-  assert.deepEqual(fiveMinuteStartMinutes(9 * 60, 18 * 60, 481), []);
+  assert.deepEqual(serviceDurationStartMinutes(9 * 60, 18 * 60, 481), []);
 });
 
 test('a selected appointment time is rejected for items that do not require appointments', () => {
