@@ -155,7 +155,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
 
   useEffect(() => {
     try {
-      const key = whatsappResumeKey();
+      const key = `btime:whatsapp-resume:${kind}:${apiBase}:${window.location.pathname}`;
       const raw = window.sessionStorage.getItem(key);
       if (!raw) return;
       window.sessionStorage.removeItem(key);
