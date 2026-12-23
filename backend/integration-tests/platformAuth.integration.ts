@@ -2469,13 +2469,14 @@ test('platform account lifecycle and independent marketing consents', async () =
 
         // Seller rescheduling may change service duration and buffer, and must snapshot
         // the new service buffer while validating the new generated start.
+        const sellerDurationDate = new Date(Date.now() + 83 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const sellerDurationBooking = await app.inject({
           method: 'POST',
           url: `/api/biz/${provisioned.slug}/leads`,
           payload: {
             route: 'reserve', language: 'he', customer_phone: '0501234567',
             items: [{ product_id: service45Id, quantity: 1 }],
-            appointment_at: concurrentDate + 'T10:30', idempotency_key: randomUUID(),
+            appointment_at: sellerDurationDate + 'T10:30', idempotency_key: randomUUID(),
           },
         });
         assert.equal(sellerDurationBooking.statusCode, 201, sellerDurationBooking.body);
@@ -2488,16 +2489,18 @@ test('platform account lifecycle and independent marketing consents', async () =
           method: 'PATCH',
           url: `/api/manage/${permanentToken}/appointments/${sellerDurationAccess.rows[0].appointment_id}`,
           headers: manageHeaders,
-          payload: { service_id: service60BufferId, start_at: concurrentDate + 'T11:10', notify_customer: false },
+          payload: { service_id: service60BufferId, start_at: sellerDurationDate + 'T11:10', notify_customer: false },
         });
         assert.equal(sellerDurationUpdate.statusCode, 200, sellerDurationUpdate.body);
         const sellerDurationSnapshot = await tenantDb.query(
-          'SELECT appointment_buffer_minutes_snapshot, end_at FROM public.appointments WHERE id = $1',
-          [sellerDurationAccess.rows[0].appointment_id],
+          `SELECT appointment_buffer_minutes_snapshot,
+                  to_char(end_at AT TIME ZONE $2, 'YYYY-MM-DD"T"HH24:MI') AS local_end_at
+             FROM public.appointments WHERE id = $1`,
+          [sellerDurationAccess.rows[0].appointment_id, businessTimezone],
         );
         assert.equal(sellerDurationSnapshot.rows[0].appointment_buffer_minutes_snapshot, 5,
           'changing the service must update the appointment buffer snapshot');
-        assert.equal(new Date(sellerDurationSnapshot.rows[0].end_at).getTime() - new Date(concurrentDate + 'T11:10:00+02:00').getTime(), 60 * 60_000,
+        assert.equal(sellerDurationSnapshot.rows[0].local_end_at, sellerDurationDate + 'T12:10',
           'end_at must remain treatment duration only; the five-minute buffer is stored separately');
 
         // Customer rescheduling into an occupied range must return the conflict,
