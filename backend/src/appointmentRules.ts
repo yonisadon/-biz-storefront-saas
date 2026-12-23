@@ -41,15 +41,14 @@ function localNow(now: Date, timezone: string): string {
   return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
 }
 
-/**
- * Candidate start times use a fixed wall-clock quarter-hour grid. Duration only
- * determines whether the appointment fits before closing; it never controls cadence.
- */
-export function quarterHourStartMinutes(openMinutes: number, closeMinutes: number, durationMinutes: number): number[] {
+/** Candidate starts use a fixed five-minute wall-clock grid. */
+export function fiveMinuteStartMinutes(openMinutes: number, closeMinutes: number, durationMinutes: number, bufferMinutes = 0): number[] {
   if (!Number.isFinite(openMinutes) || !Number.isFinite(closeMinutes)
-    || !Number.isInteger(durationMinutes) || durationMinutes <= 0 || durationMinutes > 480) return [];
+    || !Number.isInteger(durationMinutes) || durationMinutes <= 0 || durationMinutes > 480
+    || !Number.isInteger(bufferMinutes) || bufferMinutes < 0 || bufferMinutes > 60) return [];
+  const occupiedMinutes = durationMinutes + bufferMinutes;
   const slots: number[] = [];
-  for (let minute = Math.ceil(openMinutes / 15) * 15; minute + durationMinutes <= closeMinutes; minute += 15) {
+  for (let minute = Math.ceil(openMinutes / 5) * 5; minute + occupiedMinutes <= closeMinutes; minute += 5) {
     slots.push(minute);
   }
   return slots;
@@ -66,8 +65,10 @@ export function validateAppointmentSelection(args: {
   allowOutsideOpeningHours?: boolean;
   /** Seller-controlled waitlist scheduling ignores business opening hours entirely. */
   ignoreOpeningHours?: boolean;
-  /** Public booking uses the quarter-hour grid; seller manual scheduling can opt out. */
-  requireQuarterHour?: boolean;
+  /** Public and manual bookings use a five-minute grid; seller waitlist scheduling may opt out. */
+  requireFiveMinute?: boolean;
+  /** Cleanup time after the service; it blocks availability but does not extend the displayed treatment duration. */
+  bufferMinutes?: number;
 }): string | null {
   const { needsAppointment, appointmentAt, durationMinutes, openingHoursDays, timezone } = args;
   if (!needsAppointment) return appointmentAt ? 'appointment_not_applicable' : null;
@@ -86,7 +87,9 @@ export function validateAppointmentSelection(args: {
   const ranges = openingHoursDays && typeof openingHoursDays === 'object'
     ? openingHoursDays[dayKey]
     : undefined;
-  const validDuration = Number.isInteger(durationMinutes) && durationMinutes > 0 && durationMinutes <= 480;
+  const bufferMinutes = args.bufferMinutes ?? 0;
+  const validDuration = Number.isInteger(durationMinutes) && durationMinutes > 0 && durationMinutes <= 480
+    && Number.isInteger(bufferMinutes) && bufferMinutes >= 0 && bufferMinutes <= 60;
   const withinOpeningHours = hasHours && Array.isArray(ranges)
     && ranges.some((range) => {
       if (!range || typeof range !== 'object') return false;
@@ -94,10 +97,10 @@ export function validateAppointmentSelection(args: {
       const close = toMinutes(String((range as OpeningRange).close ?? ''));
       return Number.isFinite(open) && Number.isFinite(close)
         && requestedMinutes >= open
-        && requestedMinutes + durationMinutes <= close;
+        && requestedMinutes + durationMinutes + bufferMinutes <= close;
     });
-  const onQuarterHour = args.requireQuarterHour !== false ? requestedMinutes % 15 === 0 : true;
-  if (!validDuration || !onQuarterHour) return 'invalid_appointment_time';
+  const onFiveMinuteGrid = args.requireFiveMinute !== false ? requestedMinutes % 5 === 0 : true;
+  if (!validDuration || !onFiveMinuteGrid) return 'invalid_appointment_time';
 
   // When the caller explicitly opts into seller-controlled validation, distinguish
   // an out-of-hours time from malformed/past input so the UI can ask for confirmation.

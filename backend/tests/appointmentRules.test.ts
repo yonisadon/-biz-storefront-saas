@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasConfiguredOpeningHours, quarterHourStartMinutes, validateAppointmentSelection, validateCalendarDateRange } from '../src/appointmentRules';
+import { hasConfiguredOpeningHours, fiveMinuteStartMinutes, validateAppointmentSelection, validateCalendarDateRange } from '../src/appointmentRules';
 
 const mondayHours = { mon: [{ open: '12:00', close: '16:00' }] };
 const futureNow = new Date('2026-10-18T00:00:00.000Z');
@@ -58,6 +58,13 @@ test('an appointment that ends after closing is rejected', () => {
   }), 'invalid_appointment_time');
 });
 
+test('buffer time is included when checking closing time without changing treatment duration', () => {
+  const hours = { mon: [{ open: '12:00', close: '17:05' }] };
+  assert.equal(validateAppointmentSelection({ needsAppointment: true, appointmentAt: '2026-10-19T16:00', durationMinutes: 60, bufferMinutes: 5, openingHoursDays: hours, timezone: 'Asia/Jerusalem', now: futureNow }), null);
+  assert.equal(validateAppointmentSelection({ needsAppointment: true, appointmentAt: '2026-10-19T16:05', durationMinutes: 60, bufferMinutes: 5, openingHoursDays: hours, timezone: 'Asia/Jerusalem', now: futureNow }), 'invalid_appointment_time');
+  assert.deepEqual(fiveMinuteStartMinutes(16 * 60, 17 * 60 + 5, 60, 5), [16 * 60]);
+});
+
 test('past appointment requests are rejected', () => {
   assert.equal(validateAppointmentSelection({
     needsAppointment: true,
@@ -70,16 +77,16 @@ test('past appointment requests are rejected', () => {
 });
 
 
-test('slot candidates round up to the next clock quarter and advance by 15 minutes', () => {
+test('slot candidates round up to the next five-minute mark and advance by five minutes', () => {
   assert.deepEqual(
-    quarterHourStartMinutes(9 * 60 + 43, 12 * 60, 45),
-    [9 * 60 + 45, 10 * 60, 10 * 60 + 15, 10 * 60 + 30, 10 * 60 + 45, 11 * 60, 11 * 60 + 15],
+    fiveMinuteStartMinutes(9 * 60 + 43, 12 * 60, 45),
+    [9 * 60 + 45, 9 * 60 + 50, 9 * 60 + 55, 10 * 60, 10 * 60 + 5, 10 * 60 + 10, 10 * 60 + 15, 10 * 60 + 20, 10 * 60 + 25, 10 * 60 + 30, 10 * 60 + 35, 10 * 60 + 40, 10 * 60 + 45, 10 * 60 + 50, 10 * 60 + 55, 11 * 60, 11 * 60 + 5, 11 * 60 + 10, 11 * 60 + 15],
   );
-  assert.deepEqual(quarterHourStartMinutes(9 * 60, 10 * 60, 60), [9 * 60]);
-  assert.deepEqual(quarterHourStartMinutes(9 * 60, 10 * 60, 61), []);
+  assert.deepEqual(fiveMinuteStartMinutes(9 * 60, 10 * 60, 60), [9 * 60]);
+  assert.deepEqual(fiveMinuteStartMinutes(9 * 60, 10 * 60, 61), []);
 });
 
-test('appointment starts use a fixed 15-minute grid independent of service duration', () => {
+test('appointment starts use a fixed five-minute grid independent of service duration', () => {
   const hours = { mon: [{ open: '09:00', close: '12:00' }] };
   assert.equal(validateAppointmentSelection({
     needsAppointment: true,
@@ -120,7 +127,7 @@ test('a combined reserved duration may end exactly at closing but not exceed it'
 });
 
 test('a combined duration above the supported eight-hour limit has no valid slots', () => {
-  assert.deepEqual(quarterHourStartMinutes(9 * 60, 18 * 60, 481), []);
+  assert.deepEqual(fiveMinuteStartMinutes(9 * 60, 18 * 60, 481), []);
 });
 
 test('a selected appointment time is rejected for items that do not require appointments', () => {
@@ -135,7 +142,7 @@ test('a selected appointment time is rejected for items that do not require appo
 });
 
 
-test('seller waitlist scheduling accepts an exact minute inside opening hours without changing the public quarter-hour grid', () => {
+test('seller waitlist scheduling accepts an exact minute inside opening hours without changing the public five-minute grid', () => {
   const args = {
     needsAppointment: true,
     appointmentAt: '2026-10-19T17:13',
@@ -145,7 +152,7 @@ test('seller waitlist scheduling accepts an exact minute inside opening hours wi
     now: new Date('2026-10-19T06:00:00.000Z'),
   };
   assert.equal(validateAppointmentSelection(args), 'invalid_appointment_time');
-  assert.equal(validateAppointmentSelection({ ...args, requireQuarterHour: false, allowOutsideOpeningHours: false }), null);
+  assert.equal(validateAppointmentSelection({ ...args, requireFiveMinute: false, allowOutsideOpeningHours: false }), null);
 });
 
 test('seller waitlist scheduling ignores opening hours while retaining date/time validation', () => {
@@ -156,7 +163,7 @@ test('seller waitlist scheduling ignores opening hours while retaining date/time
     openingHoursDays: { mon: [{ open: '09:00', close: '18:00' }] },
     timezone: 'Asia/Jerusalem',
     now: new Date('2026-10-19T06:00:00.000Z'),
-    requireQuarterHour: false,
+    requireFiveMinute: false,
     ignoreOpeningHours: true,
   };
   assert.equal(validateAppointmentSelection(args), null);
@@ -172,7 +179,7 @@ test('seller waitlist scheduling requires confirmation for a time outside openin
     openingHoursDays: { mon: [{ open: '09:00', close: '18:00' }] },
     timezone: 'Asia/Jerusalem',
     now: new Date('2026-10-19T06:00:00.000Z'),
-    requireQuarterHour: false,
+    requireFiveMinute: false,
   };
   assert.equal(validateAppointmentSelection({ ...args, allowOutsideOpeningHours: false }), 'outside_business_hours');
   assert.equal(validateAppointmentSelection({ ...args, allowOutsideOpeningHours: true }), null);
@@ -186,7 +193,7 @@ test('seller can explicitly confirm a manually chosen time when opening hours ar
     openingHoursDays: {},
     timezone: 'Asia/Jerusalem',
     now: new Date('2026-10-19T06:00:00.000Z'),
-    requireQuarterHour: false,
+    requireFiveMinute: false,
   };
   assert.equal(validateAppointmentSelection({ ...args, allowOutsideOpeningHours: false }), 'outside_business_hours');
   assert.equal(validateAppointmentSelection({ ...args, allowOutsideOpeningHours: true }), null);
@@ -200,7 +207,7 @@ test('today future booking is accepted, while earlier today and yesterday are re
 });
 
 test('seller waitlist scheduling allows outside hours but still rejects past times', () => {
-  const args = { needsAppointment: true, durationMinutes: 45, openingHoursDays: { mon: [{ open: '09:00', close: '17:00' }] }, timezone: 'Asia/Jerusalem', now: new Date('2026-10-19T06:00:00.000Z'), requireQuarterHour: false, ignoreOpeningHours: true };
+  const args = { needsAppointment: true, durationMinutes: 45, openingHoursDays: { mon: [{ open: '09:00', close: '17:00' }] }, timezone: 'Asia/Jerusalem', now: new Date('2026-10-19T06:00:00.000Z'), requireFiveMinute: false, ignoreOpeningHours: true };
   assert.equal(validateAppointmentSelection({ ...args, appointmentAt: '2026-10-19T22:13' }), null);
   assert.equal(validateAppointmentSelection({ ...args, appointmentAt: '2026-10-19T08:45' }), 'invalid_appointment_time');
   assert.equal(validateAppointmentSelection({ ...args, appointmentAt: '2026-10-18T22:13' }), 'invalid_appointment_time');

@@ -12,23 +12,20 @@ export default function StorefrontReviews({ apiBase, initial }: { apiBase: strin
     title: 'חוות דעת של לקוחות', add: 'הוספת חוות דעת',
     rating: 'דירוג', name: 'שם לתצוגה (לא חובה)', body: 'מה תרצו לשתף? (עד 500 תווים)',
     submit: 'שליחת חוות דעת', cancel: 'ביטול', sending: 'שולחים…', anonymous: 'לקוח/ה',
-    report: 'דיווח', reported: 'הדיווח התקבל', reportFailed: 'לא ניתן לשלוח דיווח כרגע.',
     sent: 'תודה! חוות הדעת נשלחה ומופיעה בעמוד.', failed: 'לא הצלחנו לשלוח. נסו שוב.',
-    count: 'חוות דעת', stars: 'כוכבים', reportConfirm: 'לדווח על חוות הדעת הזו?',
+    count: 'חוות דעת', stars: 'כוכבים',
   } : language === 'ru' ? {
     title: 'Отзывы клиентов', add: 'Оставить отзыв',
     rating: 'Оценка', name: 'Имя для отображения (необязательно)', body: 'Ваш отзыв (до 500 символов)',
     submit: 'Отправить отзыв', cancel: 'Отмена', sending: 'Отправка…', anonymous: 'Клиент',
-    report: 'Пожаловаться', reported: 'Жалоба отправлена', reportFailed: 'Не удалось отправить жалобу.',
     sent: 'Спасибо! Отзыв отправлен и опубликован.', failed: 'Не удалось отправить отзыв. Попробуйте снова.',
-    count: 'отзывов', stars: 'звёзд', reportConfirm: 'Пожаловаться на этот отзыв?',
+    count: 'отзывов', stars: 'звёзд',
   } : {
     title: 'Customer reviews', add: 'Add a review',
     rating: 'Rating', name: 'Display name (optional)', body: 'Your review (up to 500 characters)',
     submit: 'Submit review', cancel: 'Cancel', sending: 'Submitting…', anonymous: 'Customer',
-    report: 'Report', reported: 'Report received', reportFailed: 'Could not submit the report.',
     sent: 'Thank you! Your review has been published.', failed: 'Could not submit the review. Please try again.',
-    count: 'reviews', stars: 'stars', reportConfirm: 'Report this review?',
+    count: 'reviews', stars: 'stars',
   };
   const [items, setItems] = useState(initial.items);
   const [count, setCount] = useState(initial.count);
@@ -39,7 +36,6 @@ export default function StorefrontReviews({ apiBase, initial }: { apiBase: strin
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [reported, setReported] = useState<string[]>([]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,20 +59,6 @@ export default function StorefrontReviews({ apiBase, initial }: { apiBase: strin
     } finally { setBusy(false); }
   }
 
-  async function report(reviewId: string) {
-    if (!window.confirm(copy.reportConfirm)) return;
-    try {
-      const response = await fetch(apiBase + '/reviews/' + reviewId + '/report', {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ reason: 'inappropriate' }), cache: 'no-store',
-      });
-      if (!response.ok) throw new Error('review_report_failed');
-      setReported(current => [...current, reviewId]);
-    } catch {
-      setMessage(copy.reportFailed);
-    }
-  }
-
   return (
     <section className="mt-5 rounded-[1.5rem] border border-ink/10 bg-white p-4 sm:p-6" aria-labelledby="customer-reviews-title">
       <div className="flex flex-col items-center gap-3 text-center">
@@ -97,7 +79,6 @@ export default function StorefrontReviews({ apiBase, initial }: { apiBase: strin
             </div>
             <p className="mt-1 text-sm text-amber-500" aria-label={review.rating + ' ' + copy.stars}>{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</p>
             {review.body && <p dir="auto" className="mt-2 whitespace-pre-wrap text-sm leading-6 text-ink/80">{review.body}</p>}
-            <div className="mt-2 text-end"><button type="button" disabled={reported.includes(review.id)} onClick={() => void report(review.id)} className="text-xs text-ink/50 underline underline-offset-2 disabled:no-underline">{reported.includes(review.id) ? copy.reported : copy.report}</button></div>
           </article>)}
         </div>}
       {formOpen && <form onSubmit={submit} className="mt-4 grid gap-3 rounded-xl bg-surface p-4">

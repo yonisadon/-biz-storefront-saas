@@ -266,7 +266,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         if (!business) throw new HttpError(404, 'not_found');
 
         const services = (await db.query(
-          `SELECT id, name, kind, appointment_duration_minutes
+          `SELECT id, name, kind, appointment_duration_minutes, appointment_buffer_minutes
              FROM products
             WHERE id = ANY($1::uuid[]) AND is_active = true
             ORDER BY id
@@ -282,30 +282,44 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
           (sum, service) => sum + (service.appointment_duration_minutes ?? 30),
           0,
         );
+        const bufferMinutes = Math.max(0, ...services.map((service) => Number(service.appointment_buffer_minutes) || 0));
         const validationError = validateAppointmentSelection({
           needsAppointment: true,
           appointmentAt: input.start_at,
           durationMinutes: duration,
+          bufferMinutes,
           openingHoursDays: business.config?.opening_hours?.days,
           timezone: business.timezone,
-          requireQuarterHour: false,
+          requireFiveMinute: false,
           ignoreOpeningHours: true,
         });
         if (validationError) throw new HttpError(400, validationError);
 
         // Seller-confirmed waitlist scheduling intentionally ignores explicit calendar blocks.
-        // Existing reserved appointments are still protected by the appointments overlap constraint.
+        // Serialize with every other reservation path and still protect appointment buffers.
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))");
+        const conflict = await db.query(
+          `SELECT EXISTS (
+             SELECT 1 FROM appointments a
+              WHERE a.status = 'reserved'
+                AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
+                    tstzrange(($1::timestamp AT TIME ZONE $2),
+                      (($1::timestamp AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute')), '[)')
+           ) AS conflicted`,
+          [input.start_at, business.timezone, duration, bufferMinutes],
+        );
+        if (conflict.rows[0]?.conflicted) throw new HttpError(409, 'slot_taken', 'המועד כבר תפוס. בחרו שעה אחרת.');
 
         const serviceNames = services.map((service) => service.name);
         const waitlistPhone = decryptCustomerPii(req.tenantId, 'waitlist_entries', 'customer_phone', entry.customer_phone_encrypted, entry.customer_phone);
         const appointment = (await db.query(
 `INSERT INTO appointments
-             (tenant_id, service_id, service_name, service_items_snapshot, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
+             (tenant_id, service_id, service_name, service_items_snapshot, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, appointment_buffer_minutes_snapshot, source, status)
            VALUES
              (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, NULL, $5, $6,
               ($7::timestamp AT TIME ZONE $8),
               (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
-              'manual', 'reserved')
+              $10, 'manual', 'reserved')
            RETURNING id, start_at, end_at, status`,
           [
             services.length === 1 ? services[0].id : null,
@@ -317,6 +331,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
             input.start_at,
             business.timezone,
             duration,
+            bufferMinutes,
           ],
         )).rows[0];
 

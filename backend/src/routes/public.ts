@@ -6,7 +6,7 @@ import { pool, withTenant } from '../db';
 import { HttpError } from '../errors';
 import { LeadInput, LegalDoc } from '../schemas';
 import { resolveContactOptions, resolveLeadRoute } from '../crmRouting';
-import { quarterHourStartMinutes, validateAppointmentSelection } from '../appointmentRules';
+import { fiveMinuteStartMinutes, validateAppointmentSelection } from '../appointmentRules';
 import { PublicCatalogQuery } from '../catalogSchemas';
 import { ils, isOpenNow, mediaUrl, toLocalPhone } from '../util';
 import { ogKey as ogVariant } from '../storage'; // <-- 1. הוספת אימפורט זה
@@ -435,7 +435,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         const biz = await loadBusiness(db);
         const ids = selected.map((item) => item.id);
         const rows = (await db.query(
-          'SELECT id, kind, appointment_duration_minutes FROM products WHERE is_active AND id = ANY($1::uuid[])',
+          'SELECT id, kind, appointment_duration_minutes, appointment_buffer_minutes FROM products WHERE is_active AND id = ANY($1::uuid[])',
           [ids],
         )).rows;
         if (rows.length !== ids.length) throw new HttpError(400, 'unknown_product');
@@ -443,6 +443,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         if (!resolveContactOptions(biz.config).services.calendar_enabled) throw new HttpError(403, 'calendar_booking_disabled');
         const qty = new Map(selected.map((item) => [item.id, item.quantity]));
         const duration = rows.reduce((sum, item) => sum + (item.appointment_duration_minutes ?? 30) * (qty.get(item.id) ?? 1), 0);
+        const bufferMinutes = Math.max(0, ...rows.map((item) => Number(item.appointment_buffer_minutes) || 0));
         if (duration <= 0 || duration > 480) throw new HttpError(400, 'invalid_appointment_time');
 
         const days = biz.config?.opening_hours?.days;
@@ -465,9 +466,9 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             const open = toMinutes((range as { open?: unknown }).open);
             const close = toMinutes((range as { close?: unknown }).close);
             if (!Number.isFinite(open) || !Number.isFinite(close)) continue;
-            for (const minute of quarterHourStartMinutes(open, close, duration)) {
+            for (const minute of fiveMinuteStartMinutes(open, close, duration, bufferMinutes)) {
               const slot = `${date}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-              if (!validateAppointmentSelection({ needsAppointment: true, appointmentAt: slot, durationMinutes: duration, openingHoursDays: days, timezone: biz.timezone })) {
+              if (!validateAppointmentSelection({ needsAppointment: true, appointmentAt: slot, durationMinutes: duration, bufferMinutes, openingHoursDays: days, timezone: biz.timezone })) {
                 candidates.push({ date, slot: slot.slice(11) });
               }
             }
@@ -481,16 +482,16 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             WHERE NOT EXISTS (
               SELECT 1 FROM appointments a
                WHERE a.status = 'reserved'
-                 AND tstzrange(a.start_at, a.end_at, '[)') &&
+                 AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
                      tstzrange((candidate.slot::timestamp AT TIME ZONE $2),
-                       ((candidate.slot::timestamp AT TIME ZONE $2) + ($3::int * interval '1 minute')), '[)')
+                       ((candidate.slot::timestamp AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute')), '[)')
             ) AND NOT EXISTS (
               SELECT 1 FROM appointment_blocks b
                WHERE tstzrange(b.start_at, b.end_at, '[)') &&
                      tstzrange((candidate.slot::timestamp AT TIME ZONE $2),
-                       ((candidate.slot::timestamp AT TIME ZONE $2) + ($3::int * interval '1 minute')), '[)')
+                       ((candidate.slot::timestamp AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute')), '[)')
             )`,
-          [candidateSlots, biz.timezone, duration],
+          [candidateSlots, biz.timezone, duration, bufferMinutes],
         );
         const availableDates = new Set<string>(available.rows.map((row: { slot: string }) => String(row.slot).slice(0, 10)));
         return { month: query.month, available_dates: [...availableDates] };
@@ -518,7 +519,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         const biz = await loadBusiness(db);
         const ids = selected.map((item) => item.id);
         const rows = ids.length ? (await db.query(
-          'SELECT id, kind, name, appointment_duration_minutes FROM products WHERE is_active AND id = ANY($1::uuid[])',
+          'SELECT id, kind, name, appointment_duration_minutes, appointment_buffer_minutes FROM products WHERE is_active AND id = ANY($1::uuid[])',
           [ids],
         )).rows : [];
         if (rows.length !== ids.length) throw new HttpError(400, 'unknown_product');
@@ -526,6 +527,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         if (!resolveContactOptions(biz.config).services.calendar_enabled) throw new HttpError(403, 'calendar_booking_disabled');
         const qty = new Map(selected.map((item) => [item.id, item.quantity]));
         const duration = rows.reduce((sum, item) => sum + (item.appointment_duration_minutes ?? 30) * (qty.get(item.id) ?? 1), 0);
+        const bufferMinutes = Math.max(0, ...rows.map((item) => Number(item.appointment_buffer_minutes) || 0));
         if (duration <= 0 || duration > 480) throw new HttpError(400, 'invalid_appointment_time');
 
         const days = biz.config?.opening_hours?.days;
@@ -547,12 +549,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           const open = toMinutes((range as { open?: unknown }).open);
           const close = toMinutes((range as { close?: unknown }).close);
           if (!Number.isFinite(open) || !Number.isFinite(close)) continue;
-          // Offer starts on the wall-clock quarter-hour grid, not every service duration.
-          // Starting at 09:43 therefore rounds up to 09:45 rather than drifting by duration.
-          for (const minute of quarterHourStartMinutes(open, close, duration)) {
+          // Offer starts on a fixed five-minute wall-clock grid, independent of service duration.
+          for (const minute of fiveMinuteStartMinutes(open, close, duration, bufferMinutes)) {
             const slot = `${query.date}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
             if (validateAppointmentSelection({
-              needsAppointment: true, appointmentAt: slot, durationMinutes: duration,
+              needsAppointment: true, appointmentAt: slot, durationMinutes: duration, bufferMinutes,
               openingHoursDays: days, timezone: biz.timezone,
             })) continue;
             candidateSlots.push(slot);
@@ -560,7 +561,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         }
 
         // Evaluate all candidate slots in one round trip instead of issuing one
-        // overlap query per quarter-hour. The half-open ranges preserve the exact
+        // overlap query per five-minute slot. The half-open ranges preserve the exact
         // boundary behavior used by booking and appointment-block validation.
         const uniqueCandidates = [...new Set(candidateSlots)];
         if (!uniqueCandidates.length) return { date: query.date, duration_minutes: duration, slots: [] };
@@ -568,7 +569,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           `WITH candidates AS (
              SELECT local_start,
                     local_start AT TIME ZONE $2 AS starts_at,
-                    (local_start AT TIME ZONE $2) + ($3::int * interval '1 minute') AS ends_at
+                    (local_start AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute') AS ends_at
                FROM (SELECT unnest($1::text[])::timestamp AS local_start) input
            )
            SELECT to_char(c.local_start, 'HH24:MI') AS slot
@@ -576,7 +577,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             WHERE NOT EXISTS (
               SELECT 1 FROM appointments a
                WHERE a.status = 'reserved'
-                 AND tstzrange(a.start_at, a.end_at, '[)') &&
+                 AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
                      tstzrange(c.starts_at, c.ends_at, '[)')
             )
               AND NOT EXISTS (
@@ -585,7 +586,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                        tstzrange(c.starts_at, c.ends_at, '[)')
               )
             ORDER BY c.local_start`,
-          [uniqueCandidates, biz.timezone, duration],
+          [uniqueCandidates, biz.timezone, duration, bufferMinutes],
         );
         return { date: query.date, duration_minutes: duration, slots: available.rows.map((row: { slot: string }) => row.slot) };
       });
@@ -608,7 +609,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           }
           const ids = [...qty.keys()];
           const found = ids.length ? (await db.query(
-            'SELECT id, kind, name, price_agorot, appointment_duration_minutes ' +
+            'SELECT id, kind, name, price_agorot, appointment_duration_minutes, appointment_buffer_minutes ' +
             'FROM products WHERE is_active AND id = ANY($1::uuid[])',
             [ids],
           )).rows : [];
@@ -642,6 +643,9 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           const serviceDurationMinutes = domain === 'services'
             ? found.reduce((sum, item) => sum + (item.appointment_duration_minutes ?? 30) * (qty.get(item.id) ?? 1), 0)
             : 0;
+          const serviceBufferMinutes = domain === 'services'
+            ? Math.max(0, ...found.map((item) => Number(item.appointment_buffer_minutes) || 0))
+            : 0;
           if (body.route === 'reserve') {
             if (!body.appointment_at) throw new HttpError(400, 'appointment_required');
             if (serviceDurationMinutes <= 0 || serviceDurationMinutes > 480) throw new HttpError(400, 'invalid_appointment_time');
@@ -657,18 +661,32 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                  SELECT 1 FROM appointment_blocks b
                   WHERE tstzrange(b.start_at, b.end_at, '[)') &&
                         tstzrange(($1::timestamp AT TIME ZONE $2),
-                          (($1::timestamp AT TIME ZONE $2) + ($3::int * interval '1 minute')), '[)')
+                          (($1::timestamp AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute')), '[)')
                ) AS blocked`,
-              [body.appointment_at, biz.timezone, serviceDurationMinutes],
+              [body.appointment_at, biz.timezone, serviceDurationMinutes, serviceBufferMinutes],
             );
             if (blocked.rows[0]?.blocked === true) {
               throw new HttpError(409, 'slot_blocked', 'המועד נחסם בינתיים. בחרו מועד אחר.');
+            }
+            const appointmentConflict = await db.query(
+              `SELECT EXISTS (
+                 SELECT 1 FROM appointments a
+                  WHERE a.status = 'reserved'
+                    AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
+                        tstzrange(($1::timestamp AT TIME ZONE $2),
+                          (($1::timestamp AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute')), '[)')
+               ) AS conflicted`,
+              [body.appointment_at, biz.timezone, serviceDurationMinutes, serviceBufferMinutes],
+            );
+            if (appointmentConflict.rows[0]?.conflicted === true) {
+              throw new HttpError(409, 'slot_taken', 'המועד נתפס בינתיים. בחרו מועד אחר.');
             }
 
             const appointmentError = validateAppointmentSelection({
               needsAppointment: true,
               appointmentAt: body.appointment_at,
               durationMinutes: serviceDurationMinutes,
+              bufferMinutes: serviceBufferMinutes,
               openingHoursDays: biz.config?.opening_hours?.days,
               timezone: biz.timezone,
             });
@@ -785,19 +803,19 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             try {
               const inserted = await db.query(
                 `INSERT INTO appointments
-                   (tenant_id, service_id, service_name, service_items_snapshot, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status, idempotency_key)
+                   (tenant_id, service_id, service_name, service_items_snapshot, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, appointment_buffer_minutes_snapshot, source, status, idempotency_key)
                  VALUES
                    (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, NULL, $5, $6,
                     ($7::timestamp AT TIME ZONE $8),
                     (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
-                    'website', 'reserved', $10::uuid)
+                    $10, 'website', 'reserved', $11::uuid)
                  ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                  RETURNING id`,
                 [found.length === 1 ? found[0].id : null,
                  found.map((item) => item.name).join(' + '), JSON.stringify(found.map((item) => ({ product_id: item.id, quantity: qty.get(item.id) ?? 1 }))),
                  encryptCustomerPii(req.tenantId, 'appointments', 'customer_name', body.customer_name ?? null),
                  encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', body.customer_phone),
-                 body.language, body.appointment_at, biz.timezone, serviceDurationMinutes, body.idempotency_key],
+                 body.language, body.appointment_at, biz.timezone, serviceDurationMinutes, serviceBufferMinutes, body.idempotency_key],
               );
               if (inserted.rows[0]) {
                 appointmentId = inserted.rows[0].id as string;

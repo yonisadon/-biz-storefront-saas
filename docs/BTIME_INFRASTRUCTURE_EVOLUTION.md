@@ -1,0 +1,148 @@
+# BTime — תשתית מסדי נתונים ואחסון מדיה: מצב קיים ותוכנית התפתחות
+
+עודכן: 23.12.2026
+
+מטרת המסמך היא לתעד מה קיים בפועל בקוד, להפריד בין בידוד לוגי לבין בידוד תשתיתי, ולהגדיר מסלול התפתחות שמאפשר להעביר עסק לשרת PostgreSQL אחר או להעביר תמונות לספק אחסון אחר בלי לשכתב את המוצר.
+
+## 1. מסדי נתונים — המצב הקיים
+
+### מה קיים היום
+
+- לכל עסק יש PostgreSQL database נפרד בשם `biz_<tenant-id>`.
+- ה-Registry המרכזי מחזיק את טבלת `app.tenant_databases`, שבה קיימים כיום `tenant_id` ו-`database_name`.
+- `backend/src/db.ts` מבצע lookup של `database_name` ב-Registry. לאחר מכן הוא בונה את כתובת החיבור על בסיס `APP_DATABASE_URL` ומשנה את שם מסד הנתונים בנתיב ה-URL.
+- כל ה-tenant pools משתמשים באותו connection profile. מטמון ה-pools מזוהה כרגע לפי `database_name` בלבד.
+- לכן מדובר במסדי נתונים לוגיים נפרדים, אך הם נמצאים על אותו PostgreSQL service/host ומשתמשים באותו volume פיזי.
+- ה-Registry עצמו הוא מסד נפרד מתשתית ה-tenant databases.
+- `backend/src/tenantMigrations.ts` מגלה קובצי tenant migration ממוספרים, מנהל ledger בכל מסד ומחיל migrations פעם אחת לכל DB.
+- `backend/scripts/migrate-tenant-schemas.ts` עובר על כל מיפויי ה-tenant, אבל כרגע בונה את כל חיבורי ה-tenant מאותו `DATABASE_ADMIN_URL`. גם תהליך המיגרציות מניח שרת אחד.
+
+### המשמעות
+
+הפרדת DB לכל עסק כבר נותנת גבול נתונים ברור ונוח להעברה. היא אינה נותנת לכל עסק volume או משאבי CPU/RAM נפרדים. מגבלת האחסון והמשאבים היא של PostgreSQL service/volume המשותף.
+
+בבדיקה תפעולית שנעשתה ב-22.12.2026, נפח ה-Postgres ב-Railway הראה כ-279MB מתוך 5GB. זה צילום מצב בלבד, לא מדידת קצב גדילה ולא תחזית.
+
+## 2. מה חסר כדי להעביר עסק לשרת אחר
+
+החוסר המרכזי אינו בכל API עסקי. רוב מסלולי העסק כבר עוברים דרך `withTenant`. החוסר הוא בשכבת הניתוב המרכזית:
+
+- אין כרגע `database_server_id` במיפוי Registry.
+- אין resolver של connection profile לפי שרת.
+- מטמון ה-pools מזוהה לפי DB בלבד ולא לפי זוג שרת+DB.
+- תהליך המיגרציות, יצירת DB, מחיקת עסק, גיבוי/שחזור ומדדי תשתית מניחים כולם שרת PostgreSQL יחיד.
+
+### יעד מומלץ
+
+להרחיב את המיפוי המרכזי למבנה לוגי:
+
+| tenant_id | database_server_id | database_name |
+|---|---|---|
+| עסק א׳ | primary | biz_a |
+| עסק ב׳ | primary | biz_b |
+| עסק גדול | dedicated_01 | biz_large |
+
+ה-API לא יקבל כתובת שרת שונה בכל endpoint. כל בקשה תמשיך לקרוא ל-`withTenant(tenantId)`; ה-resolver יקרא את `database_server_id` ואת `database_name`, יבחר connection profile מתאים ויחזיר pool.
+
+**אין לשמור סיסמאות או connection strings בטבלת ה-Registry.** הטבלה תשמור מזהה שרת לא רגיש בלבד. כתובות חיבור והרשאות יישמרו ב-Secrets של סביבת ההרצה או ב-secret manager.
+
+### כל החלקים שחייבים להתאים יחד
+
+1. Registry migration שמוסיף `database_server_id` עם ברירת מחדל `primary` למיפויים קיימים.
+2. `db.ts`: resolver לפי מזהה שרת, pool key משולב של server+database, timeout/eviction וסגירה תקינים.
+3. Provisioning: יצירת DB ורישום השרת הנכון.
+4. Tenant migrations: בחירת admin connection profile לפי שרת, preflight ו-postflight לכל DB.
+5. Deletion: מחיקת DB מהשרת הנכון, בלי להסתמך על כתובת ברירת מחדל.
+6. Backup/restore: גיבוי ושחזור של DB יחיד בשרת הנכון.
+7. Monitoring: גודל DB לפי tenant, נפח ה-volume, connections, CPU, memory ו-IO.
+8. כלי העברה ייעודי עם dry-run, אימות, rollback ותיעוד.
+
+לא נכון להוסיף רק עמודת שרת ולהכריז שהמערכת ניידת. כל התהליכים התפעוליים חייבים להשתמש באותו resolver. לכן בשלב הנוכחי מתעדים את היעד ולא מכניסים שינוי חלקי שמאפשר ל-API לקרוא משרת אחר אבל משאיר את המיגרציות/הגיבויים מאחור.
+
+## 3. איך תיראה העברת עסק בעתיד
+
+1. בוחרים עסק ומוודאים שהשרת היעד זמין ומגובה.
+2. יוצרים בו DB ריק ומריצים את גרסת ה-tenant schema הנדרשת.
+3. מעתיקים את כל נתוני העסק באמצעות `pg_dump/pg_restore` או שכפול מתאים. בעסק פעיל עם הרבה כתיבות אפשר להשתמש בשכפול/CDC כדי לצמצם downtime.
+4. מבצעים בדיקות התאמה: ספירת טבלאות ורשומות, sequences, indexes, constraints, RLS, הרשאות, מיגרציות והצפנת PII.
+5. עוצרים זמנית כתיבות לעסק או מפעילים חלון מעבר, מסנכרנים את השינויים האחרונים ומוודאים שאין כתיבות שממשיכות לשרת הישן.
+6. מעדכנים ב-Registry את `database_server_id` ואת `database_name`.
+7. מנקים/מחדשים את ה-pool cache ומבצעים בדיקות קריאה וכתיבה מבוקרות.
+8. משאירים את המקור ללא מחיקה עד שהמעבר אומת והגיבוי תקין. רק לאחר מכן מחליטים מתי להסיר אותו.
+
+מכיוון שלכל עסק כבר יש DB משלו, אין צורך לפצל רשומות מתוך DB משותף או לשחזר קשרי tenant_id בין אלפי עסקים. זה מקל על העברה עתידית.
+
+## 4. מדדים לפני שמפרידים עסק
+
+אין צורך לפתוח שרת PostgreSQL נפרד לכל עסק קטן. יש להוסיף מדדים ולפעול לפי שימוש בפועל:
+
+- `pg_database_size(database_name)` לכל עסק.
+- שימוש כולל ב-volume של PostgreSQL ואחוז ניצול.
+- קצב גדילה שבועי/חודשי, לא רק גודל נוכחי.
+- חיבורי DB, זמן שאילתות, slow queries, cache hit, CPU/RAM ו-IO.
+- נפח מדיה לכל עסק בנפרד.
+
+אפשר להשאיר את רוב העסקים בשרת משותף ולהעביר רק לקוחות גדולים או לקוחות עם דרישות בידוד מיוחדות. אפשר גם להעביר בעתיד את כל השרת לספק PostgreSQL אחר בלי לשנות את מודל הנתונים, אם שכבת הניתוב והתפעול תתמוך בכך.
+
+## 5. אחסון תמונות — המצב הקיים
+
+### מה כבר קיים בקוד
+
+- `backend/src/storage.ts` מגדיר ממשק Storage אחיד ל-`put/get/remove`.
+- קיימים שני drivers: אחסון מקומי ו-S3-compatible.
+- `STORAGE_DRIVER` בוחר בין `local` ל-`s3`; ברירת המחדל בקוד היא `local`.
+- אחסון S3 משתמש ב-`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` ו-`S3_SECRET_ACCESS_KEY`.
+- `MEDIA_BASE_URL` משמש ליצירת כתובות התמונות המוצגות בפרונט.
+- מפתחות האובייקטים כוללים prefix של tenant: `<tenant_id>/<asset_id>.jpg` וכן variant של OG. מסד הנתונים שומר את מפתח האובייקט, לא את קובץ התמונה עצמו.
+- `LOCAL_STORAGE_DIR` קובע את ספריית האחסון המקומית, וברירת המחדל בקוד היא `./.storage`.
+- ל-Backend קיים Railway volume נפרד שמחובר ב-`/data`. הערך האפקטיבי של `LOCAL_STORAGE_DIR` לא אומת במסגרת בדיקת הקוד, ולכן אין לקבוע בוודאות שהתמונות נכתבות כרגע ל-`/data` בלי בדיקת הגדרת הסביבה.
+
+כלומר, התמיכה בספק אחסון חיצוני כבר קיימת ברמת ה-driver. המעבר העתידי הוא בעיקר הגדרת ספק, העתקת האובייקטים, אימות ושינוי `MEDIA_BASE_URL`/הגדרות driver.
+
+## 6. מועמד לאחסון תמונות: Cloudflare R2
+
+R2 הוא מועמד מתאים ל-BTime משום שהוא תואם S3 API, לא גובה egress, ויש לו free tier חודשי:
+
+- 10GB-month אחסון Standard.
+- מיליון Class A operations בחודש.
+- 10 מיליון Class B operations בחודש.
+- egress ללא חיוב.
+- מעבר למכסה כרוך בתשלום לפי נפח/פעולות. אין להתייחס ל-10GB כאל אחסון חינמי בלתי מוגבל.
+
+לייצור יש לחבר Custom Domain משלנו ל-bucket. כתובת `r2.dev` מיועדת לפיתוח/בדיקות ומוגבלת בקצב; לא להשתמש בה ככתובת המדיה הקבועה של לקוחות.
+
+ה-driver הקיים כבר משתמש ב-S3 SDK וב-`S3_ENDPOINT`, ולכן R2 לא מחייב ספריית אחסון חדשה. נדרש להגדיר bucket פרטי כברירת מחדל ולפתוח גישה ציבורית לקריאת אובייקטי המדיה רק באמצעות Custom Domain לפי מדיניות מתאימה.
+
+## 7. Cloudinary לעומת R2
+
+- Cloudinary Free מציג כיום 25 credits לחודש. קרדיט שווה, בין היתר, ל-1GB storage או 1GB image bandwidth או 1,000 transformations; השימוש נצבר מתוך מאגר credits אחד. זה נוח לעיבוד/אופטימיזציה של תמונות, אך מכסת החינם קטנה יחסית למוצר SaaS עם לקוחות ותנועה.
+- R2 מספק אחסון אובייקטים זול ופשוט יותר מבחינת נפח ותעבורה, אך אינו מחליף לבדו שירות עיבוד תמונות מתקדם כמו Cloudinary.
+- עבור BTime, שמבצעת כבר resize/processing בשרת לפני האחסון, R2 הוא מועמד ראשון טוב יותר לאחסון קבצים. אפשר להשאיר עיבוד תמונות בקוד הקיים.
+
+## 8. תהליך מעבר מדיה עתידי
+
+1. ליצור bucket ולחבר Custom Domain.
+2. להגדיר credentials כ-Secrets ב-Railway.
+3. להעתיק את האובייקטים מהאחסון המקומי ל-R2 תוך שמירה מדויקת על אותם keys.
+4. להשוות מספר אובייקטים, גדלים ו-hashes, ולבדוק תמונות ו-OG variants.
+5. לבצע בדיקות העלאה, הצגה, החלפה ומחיקה דרך ה-API.
+6. להגדיר `STORAGE_DRIVER=s3`, את פרטי R2 ואת `MEDIA_BASE_URL` ל-Custom Domain.
+7. לנטר את התנועה ולשמור את המקור עד שהמעבר אומת. למחוק קבצים מקומיים רק אחרי גיבוי ואימות.
+
+אין צורך לשנות את `media_assets.storage_key` או להוסיף migration למסד הנתונים רק כדי להחליף ספק אחסון, כל עוד שומרים את אותם keys ואת אותה צורת URL.
+
+## 9. מה לא משנים בשלב הנוכחי
+
+- לא פותחים PostgreSQL נפרד לכל עסק.
+- לא מעבירים כרגע DB או תמונות לספק אחר.
+- לא שומרים connection strings או credentials ב-Registry.
+- לא משנים את מבנה tenant databases לפני שיש תכנון מלא לכל מסלולי provisioning, migration, backup ו-deletion.
+- כן שומרים על DB נפרד לכל עסק ועל ממשק Storage הקיים, כי שניהם מקלים על ניידות עתידית.
+
+## מקורות ספקים
+
+- Cloudflare R2 pricing: https://developers.cloudflare.com/r2/pricing/
+- Cloudflare R2 public buckets/custom domains: https://developers.cloudflare.com/r2/buckets/public-buckets/
+- Cloudflare R2 limits and r2.dev guidance: https://developers.cloudflare.com/r2/platform/limits/
+- Cloudinary pricing: https://cloudinary.com/pricing
+- Cloudinary credits and billing: https://cloudinary.com/documentation/billing_and_plans

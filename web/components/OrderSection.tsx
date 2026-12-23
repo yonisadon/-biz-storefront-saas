@@ -109,6 +109,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [slotsError, setSlotsError] = useState(false);
   const [step, setStep] = useState<Step>('choose');
+  const [whatsappCompleted, setWhatsappCompleted] = useState(false);
   const [busy, setBusy] = useState<Route | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -138,6 +139,36 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const whatsappEnabled = contactSettings.whatsapp_enabled;
   const crmEnabled = contactSettings.crm_enabled;
   const calendarEnabled = kind === 'service' && contactOptions.services.calendar_enabled;
+  const whatsappResumeKey = () => `btime:whatsapp-resume:${kind}:${apiBase}:${window.location.pathname}`;
+  const clearWhatsAppResume = () => {
+    try { window.sessionStorage.removeItem(whatsappResumeKey()); } catch { /* storage may be unavailable */ }
+  };
+  const saveWhatsAppResume = () => {
+    try {
+      window.sessionStorage.setItem(whatsappResumeKey(), JSON.stringify({
+        createdAt: Date.now(),
+        cart,
+        selectedProducts,
+      }));
+    } catch { /* the in-memory cart remains available when navigation is restored */ }
+  };
+
+  useEffect(() => {
+    try {
+      const key = `btime:whatsapp-resume:${kind}:${apiBase}:${window.location.pathname}`;
+      const raw = window.sessionStorage.getItem(key);
+      if (!raw) return;
+      window.sessionStorage.removeItem(key);
+      const saved = JSON.parse(raw) as { createdAt?: number; cart?: Record<string, number>; selectedProducts?: Record<string, Product> };
+      if (!saved.createdAt || Date.now() - saved.createdAt > 2 * 60 * 60 * 1000 || !saved.cart || typeof saved.cart !== 'object') return;
+      const validCart = Object.fromEntries(Object.entries(saved.cart).filter(([id, quantity]) =>
+        typeof id === 'string' && Number.isInteger(quantity) && quantity > 0 && quantity <= 50));
+      if (!Object.keys(validCart).length) return;
+      setCart(validCart);
+      if (saved.selectedProducts && typeof saved.selectedProducts === 'object') setSelectedProducts(saved.selectedProducts);
+      setWhatsappCompleted(true);
+    } catch { /* malformed or unavailable session storage must not block booking */ }
+  }, [apiBase, kind]);
 
   useEffect(() => {
     if (done) successRef.current?.focus();
@@ -537,6 +568,8 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const setQty = (product: Product, q: number) => {
     // A card tap can explicitly deselect even the final selected item.
     const id = product.id;
+    clearWhatsAppResume();
+    setWhatsappCompleted(false);
     setIdempotencyKey('');
     setAppointmentTime('');
     setCart((current) => {
@@ -554,6 +587,8 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const setField = (k: keyof typeof form) =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       setIdempotencyKey('');
+      clearWhatsAppResume();
+      setWhatsappCompleted(false);
       setForm((f) => ({ ...f, [k]: e.target.value }));
     };
 
@@ -599,23 +634,30 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         priceText: totalText || t('quotePrice'),
       } : undefined;
 
-      // The server has confirmed persistence. Clear the order immediately so
-      // returning from WhatsApp cannot accidentally submit the same cart again.
-      setIdempotencyKey('');
-      setCart({});
-      setAppointmentDate('');
-      setAppointmentTime('');
-      setServerAppointmentSlots([]);
       if (route === 'whatsapp') {
         if (!data?.whatsapp_url) return setError(t('whatsappLinkFailed'));
-        // Without CRM there is no inquiry to review or confirm: continue
-        // directly to WhatsApp after the server confirms the saved details.
+        // Keep the selected services so the customer can return from WhatsApp
+        // and continue to calendar booking. Hide the completed WhatsApp action
+        // until the cart or contact details change, preventing accidental repeats.
+        setWhatsappCompleted(true);
+        setIdempotencyKey('');
+        setAppointmentDate('');
+        setAppointmentTime('');
+        setServerAppointmentSlots([]);
+        saveWhatsAppResume();
         if (!crmEnabled) {
           window.location.assign(data.whatsapp_url);
           return;
         }
         setDone({ route: 'whatsapp', url: data.whatsapp_url, message: t('inquirySavedWhatsapp'), pushCapabilityToken: data.push_capability_token });
       } else {
+        clearWhatsAppResume();
+        setIdempotencyKey('');
+        setCart({});
+        setWhatsappCompleted(false);
+        setAppointmentDate('');
+        setAppointmentTime('');
+        setServerAppointmentSlots([]);
         setManagementLinkCopied(false);
         setManagementLinkCopyError(false);
         setManagementLinkShareStatus(null);
@@ -670,6 +712,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       setWaitlistPushCapability(data?.push_capability_token ?? null);
       setWaitlistDone(true);
       setWaitlistOpen(false);
+      clearWhatsAppResume();
       setCart({});
       setSelectedProducts({});
       setIdempotencyKey('');
@@ -765,7 +808,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
-              onClick={() => { setCart({}); setStep('choose'); setError(null); }}
+              onClick={() => { clearWhatsAppResume(); setCart({}); setWhatsappCompleted(false); setStep('choose'); setError(null); }}
               aria-label={kind === 'product' ? t('clearProductSelection') : t('clearServiceSelection')}
               title={kind === 'product' ? t('clearProducts') : t('clearServices')}
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xl text-ink/65 transition hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
@@ -1028,7 +1071,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
                 {calendarEnabled && !hasAppointmentHours && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{t('businessNoHours')}</p>}
                 {calendarEnabled && !hasAppointmentHours && <button type="button" onClick={openWaitlist}
                   className="min-h-12 w-full rounded-xl border border-primary/25 px-4 py-3 font-medium text-primary">{t('waitlistRequest')}</button>}
-                {whatsappEnabled && <button type="button" disabled={busy !== null} onClick={() => { if (crmEnabled) { setError(null); setStep('whatsapp'); } else { void submit('whatsapp'); } }}
+                {whatsappEnabled && !whatsappCompleted && <button type="button" disabled={busy !== null} onClick={() => { if (crmEnabled) { setError(null); setStep('whatsapp'); } else { void submit('whatsapp'); } }}
                   className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#168A52]/45 bg-surface px-4 py-3 font-medium text-[#168A52] disabled:opacity-50">
                   {busy === 'whatsapp' ? t('prepareWhatsApp') : t('whatsappContact')}
                 </button>}

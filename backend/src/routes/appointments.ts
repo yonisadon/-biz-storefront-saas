@@ -51,12 +51,13 @@ function idFrom(req: { params: unknown }): string {
 }
 
 function validateSlot(args: {
-  startAt: string; duration: number; openingHours: unknown; timezone: string;
+  startAt: string; duration: number; bufferMinutes?: number; openingHours: unknown; timezone: string;
 }) {
   const error = validateAppointmentSelection({
     needsAppointment: true,
     appointmentAt: args.startAt,
     durationMinutes: args.duration,
+    bufferMinutes: args.bufferMinutes ?? 0,
     openingHoursDays: args.openingHours as Record<string, unknown> | null,
     timezone: args.timezone,
   });
@@ -94,10 +95,10 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
                 a.customer_phone_encrypted,
                 to_char(a.start_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
                 to_char(a.end_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS end_at,
-                a.source, a.status, a.cancelled_by, a.created_at
+                a.appointment_buffer_minutes_snapshot, a.source, a.status, a.cancelled_by, a.created_at
            FROM appointments a
           WHERE a.start_at < (($2::date + interval '1 day')::timestamp AT TIME ZONE $3)
-            AND a.end_at > ($1::date::timestamp AT TIME ZONE $3)
+            AND a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute') > ($1::date::timestamp AT TIME ZONE $3)
             AND a.status = 'reserved'
           ORDER BY a.start_at`,
         [from, to, biz.timezone],
@@ -131,28 +132,46 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           'SELECT name, slug, timezone, config FROM businesses WHERE id = app.current_tenant_id()',
         )).rows[0];
         const service = (await db.query(
-          `SELECT id, name, kind, appointment_duration_minutes
+          `SELECT id, name, kind, appointment_duration_minutes, appointment_buffer_minutes
              FROM products WHERE id = $1 AND is_active = true FOR SHARE`,
           [input.service_id],
         )).rows[0];
         if (!biz) throw new HttpError(404, 'not_found');
         if (!service || service.kind !== 'service') throw new HttpError(400, 'invalid_service');
         const duration = service.appointment_duration_minutes ?? 30;
-        validateSlot({ startAt: input.start_at, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone });
+        const bufferMinutes = service.appointment_buffer_minutes ?? 0;
+        validateSlot({ startAt: input.start_at, duration, bufferMinutes, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone });
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))");
+        const conflict = await db.query(
+          `SELECT EXISTS (
+             SELECT 1 FROM appointments a
+              WHERE a.status = 'reserved'
+                AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
+                    tstzrange(($1::timestamp AT TIME ZONE $2),
+                      (($1::timestamp AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute')), '[)')
+           ) OR EXISTS (
+             SELECT 1 FROM appointment_blocks b
+              WHERE tstzrange(b.start_at, b.end_at, '[)') &&
+                    tstzrange(($1::timestamp AT TIME ZONE $2),
+                      (($1::timestamp AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute')), '[)')
+           ) AS conflicted`,
+          [input.start_at, biz.timezone, duration, bufferMinutes],
+        );
+        if (conflict.rows[0]?.conflicted === true) throw new HttpError(409, 'slot_taken', 'המועד כבר תפוס. בחרו שעה אחרת.');
         const appointment = (await db.query(
           `INSERT INTO appointments
-             (tenant_id, service_id, service_name, service_items_snapshot, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, source, status)
+             (tenant_id, service_id, service_name, service_items_snapshot, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, appointment_buffer_minutes_snapshot, source, status)
            VALUES
              (app.current_tenant_id(), $1, $2, $3::jsonb, NULL, $4, NULL, $5, $6,
               ($7::timestamp AT TIME ZONE $8),
               (($7::timestamp AT TIME ZONE $8) + ($9::int * interval '1 minute')),
-              'manual', 'reserved')
+              $10, 'manual', 'reserved')
            RETURNING id, service_id, service_name, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, start_at, end_at, source, status`,
           [service.id, service.name, JSON.stringify([{ product_id: service.id, quantity: 1 }]),
             encryptCustomerPii(req.tenantId, 'appointments', 'customer_name', input.customer_name),
             encryptCustomerPii(req.tenantId, 'appointments', 'customer_phone', input.customer_phone),
             ['he', 'en', 'ru'].includes(biz.config?.storefront_language) ? biz.config.storefront_language : 'he',
-            input.start_at, biz.timezone, duration],
+            input.start_at, biz.timezone, duration, bufferMinutes],
         )).rows[0];
         await recordBusinessActivity(db, {
           eventType: 'appointment_created_manually', actor: 'business', origin: 'manual',
@@ -206,7 +225,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         if (!biz) throw new HttpError(404, 'not_found');
         const serviceId = patch.service_id ?? current.service_id;
         const service = serviceId ? (await db.query(
-          'SELECT id, name, kind, appointment_duration_minutes FROM products WHERE id = $1 AND is_active = true FOR SHARE',
+          'SELECT id, name, kind, appointment_duration_minutes, appointment_buffer_minutes FROM products WHERE id = $1 AND is_active = true FOR SHARE',
           [serviceId],
         )).rows[0] : null;
         if ((!service || service.kind !== 'service') && patch.status === 'cancelled' && !patch.service_id && !patch.start_at) {
@@ -281,36 +300,50 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         )).rows[0].value;
         const preservedDuration = Math.round((new Date(current.end_at).getTime() - new Date(current.start_at).getTime()) / 60_000);
         const duration = service?.appointment_duration_minutes ?? (isMultiServiceAppointment ? preservedDuration : 30);
+        const bufferMinutes = patch.service_id !== undefined && patch.service_id !== current.service_id
+          ? (service?.appointment_buffer_minutes ?? 0)
+          : (current.appointment_buffer_minutes_snapshot ?? 0);
         const serviceName = service?.name ?? current.service_name;
         const status = patch.status ?? current.status;
         if (status === 'reserved') {
           validateSlot({
-            startAt, duration, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone,
+            startAt, duration, bufferMinutes, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone,
           });
         }
 
-        // Restoring a cancelled appointment must respect time blocks created
-        // after the original booking. Serialize with block creation and public
-        // booking so the block check cannot race with a new reservation.
-        const restoring = current.status === 'cancelled' && status === 'reserved';
-        if (restoring) {
+        // Serialize every reserved-time mutation with public/manual booking and block creation.
+        // The buffer participates in both the candidate and existing appointment ranges.
+        if (status === 'reserved') {
           await db.query(
             "SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))",
           );
           const blocked = await db.query(
             `SELECT EXISTS (
-               SELECT 1
-                 FROM appointment_blocks
+               SELECT 1 FROM appointment_blocks
                 WHERE tstzrange(start_at, end_at, '[)') &&
                       tstzrange(
                         ($1::timestamp AT TIME ZONE $3),
-                        (($1::timestamp AT TIME ZONE $3) + ($2::int * interval '1 minute')),
+                        (($1::timestamp AT TIME ZONE $3) + (($2::int + $4::int) * interval '1 minute')),
                         '[)'
                       )
              ) AS blocked`,
-            [startAt, duration, biz.timezone],
+            [startAt, duration, biz.timezone, bufferMinutes],
           );
           if (blocked.rows[0]?.blocked) throw new HttpError(409, 'appointment_blocked');
+          const conflict = await db.query(
+            `SELECT EXISTS (
+               SELECT 1 FROM appointments a
+                WHERE a.id <> $5 AND a.status = 'reserved'
+                  AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
+                      tstzrange(
+                        ($1::timestamp AT TIME ZONE $3),
+                        (($1::timestamp AT TIME ZONE $3) + (($2::int + $4::int) * interval '1 minute')),
+                        '[)'
+                      )
+             ) AS conflicted`,
+            [startAt, duration, biz.timezone, bufferMinutes, id],
+          );
+          if (conflict.rows[0]?.conflicted) throw new HttpError(409, 'slot_taken');
         }
         const oldStartAt = (await db.query(
           'SELECT to_char($1::timestamptz AT TIME ZONE $2, \'YYYY-MM-DD"T"HH24:MI\') AS value',
@@ -331,10 +364,10 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const updated = await db.query(
           'UPDATE appointments SET service_id = $1, service_name = $2, customer_phone = $3, customer_phone_encrypted = $4, status_changed_at = CASE WHEN status IS DISTINCT FROM $8 THEN now() ELSE status_changed_at END, ' +
           'start_at = ($5::timestamp AT TIME ZONE $6), ' +
-          'end_at = (($5::timestamp AT TIME ZONE $6) + ($7::int * interval \'1 minute\')), ' +
+          'end_at = (($5::timestamp AT TIME ZONE $6) + ($7::int * interval \'1 minute\')), appointment_buffer_minutes_snapshot = $10, ' +
           "status = $8, cancelled_by = CASE WHEN $8 = 'cancelled' AND status IS DISTINCT FROM 'cancelled' THEN 'seller' WHEN $8 = 'reserved' THEN NULL ELSE cancelled_by END WHERE id = $9 " +
           'RETURNING id, service_id, service_name, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, start_at, end_at, source, status, cancelled_by, xmin::text AS event_version',
-          [nextServiceId, serviceName, nextLegacyPhone, nextEncryptedPhone, startAt, biz.timezone, duration, status, id],
+          [nextServiceId, serviceName, nextLegacyPhone, nextEncryptedPhone, startAt, biz.timezone, duration, status, id, bufferMinutes],
         );
         let pushEventId: string | null = null;
         const shouldNotifyCustomer = customerRelevantChange && (current.status !== 'cancelled' || status !== 'cancelled');
@@ -523,7 +556,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       const conflicts = Number((await db.query(
         `SELECT count(*)::int AS n FROM appointments
           WHERE status = 'reserved'
-            AND tstzrange(start_at, end_at, '[)') &&
+            AND tstzrange(start_at, end_at + (appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
                 tstzrange(($1::timestamp AT TIME ZONE $3), ($2::timestamp AT TIME ZONE $3), '[)')`,
         [input.start_at, input.end_at, biz.timezone],
       )).rows[0].n);
