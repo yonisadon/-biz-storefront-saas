@@ -193,6 +193,7 @@ async function main() {
         const applied = await applyTenantMigrations(db);
         const postflight = await db.query(
           `SELECT to_regclass('public.appointments') AS appointments,
+                  to_regclass('public.idx_appointments_buffered_range') AS buffered_appointment_range_index,
                   to_regclass('public.appointment_blocks') AS appointment_blocks,
                   to_regclass('public.products') AS products,
                   to_regclass('public.product_images') AS product_images,
@@ -208,7 +209,7 @@ async function main() {
                   to_regclass('public.communication_quota_counters') AS communication_quota_counters`,
         );
         const post = postflight.rows[0];
-        if (!post.appointments || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs || !post.customer_appointment_access || !post.communication_outbox || !post.customer_communication_preferences || !post.communication_quota_counters) {
+        if (!post.appointments || !post.buffered_appointment_range_index || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs || !post.customer_appointment_access || !post.communication_outbox || !post.customer_communication_preferences || !post.communication_quota_counters) {
           throw new Error(`Postflight failed for ${tenant.database_name}: expected booking/custom-domain/product-image tables are missing.`);
         }
         const appointmentBufferSnapshot = await db.query(
