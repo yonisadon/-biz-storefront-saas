@@ -2381,6 +2381,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         // An earlier one-hour appointment leaves a free window beginning at 14:50.
         await insertBusyAppointment(durationTestDate + 'T13:50', 60, 0, service45Id);
         const beforeMixedBooking = await app.inject({
+            remoteAddress: '127.0.1.1',
           method: 'GET',
           url: `/api/biz/${provisioned.slug}/availability?date=${durationTestDate}&items=${service45Id}:1`,
         });
@@ -2403,10 +2404,12 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(mixedDurationBooking.statusCode, 201, mixedDurationBooking.body);
 
         const shortServiceAvailability = await app.inject({
+            remoteAddress: '127.0.1.2',
           method: 'GET',
           url: `/api/biz/${provisioned.slug}/availability?date=${durationTestDate}&items=${service45Id}:1`,
         });
         const longServiceAvailability = await app.inject({
+            remoteAddress: '127.0.1.3',
           method: 'GET',
           url: `/api/biz/${provisioned.slug}/availability?date=${durationTestDate}&items=${service60BufferId}:1`,
         });
@@ -2427,6 +2430,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         // Cancellation releases the occupied interval, so the longer service can use
         // the previously unavailable 14:50 start again.
         const cancelMixedBooking = await app.inject({
+            remoteAddress: '127.0.1.4',
           method: 'PATCH',
           url: `/api/manage/${permanentToken}/appointments/${mixedBookingRow.rows[0].id}`,
           headers: manageHeaders,
@@ -2434,6 +2438,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(cancelMixedBooking.statusCode, 200, cancelMixedBooking.body);
         const longServiceAfterCancel = await app.inject({
+            remoteAddress: '127.0.1.5',
           method: 'GET',
           url: `/api/biz/${provisioned.slug}/availability?date=${durationTestDate}&items=${service60BufferId}:1`,
         });
@@ -2490,6 +2495,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           [createHash('sha256').update(sellerDurationToken!, 'utf8').digest('hex')],
         );
         const sellerDurationUpdate = await app.inject({
+            remoteAddress: '127.0.1.6',
           method: 'PATCH',
           url: `/api/manage/${permanentToken}/appointments/${sellerDurationAccess.rows[0].appointment_id}`,
           headers: manageHeaders,
@@ -2524,6 +2530,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const customerMoveToken = new URL(customerMoveBooking.json().customer_management_url).pathname.split('/').pop();
         await insertBusyAppointment(customerMoveDate + 'T11:10', 60, 5, service60BufferId);
         const customerMove = await app.inject({
+            remoteAddress: '127.0.1.7',
           method: 'POST',
           url: `/api/biz/${provisioned.slug}/customer-appointments/${customerMoveToken}/update`,
           payload: { start_at: customerMoveDate + 'T11:15' },
@@ -2555,6 +2562,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         };
         const waitlistRequestId = await createDurationWaitlistEntry(waitlistConversionDate, '+972501234567');
         const waitlistSchedule = await app.inject({
+            remoteAddress: '127.0.1.8',
           method: 'POST',
           url: `/api/manage/${permanentToken}/waitlist/${waitlistRequestId}/schedule`,
           headers: manageHeaders,
@@ -2579,6 +2587,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const concurrentWaitlistId = await createDurationWaitlistEntry(concurrentWaitlistDate, '+972501234569');
         const waitlistVsPublic = await Promise.all([
           app.inject({
+            remoteAddress: '127.0.1.9',
             method: 'POST',
             url: `/api/manage/${permanentToken}/waitlist/${concurrentWaitlistId}/schedule`,
             headers: manageHeaders,
