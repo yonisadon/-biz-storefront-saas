@@ -313,7 +313,10 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           : (current.appointment_buffer_minutes_snapshot ?? 0);
         const serviceName = service?.name ?? current.service_name;
         const status = patch.status ?? current.status;
-        if (status === 'reserved') {
+        const schedulingChanged = patch.start_at !== undefined ||
+          (patch.service_id !== undefined && patch.service_id !== current.service_id) ||
+          current.status !== 'reserved';
+        if (status === 'reserved' && schedulingChanged) {
           validateSlot({
             startAt, duration, bufferMinutes, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone,
           });
@@ -326,7 +329,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             "SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))",
           );
           const openingDays = biz.config?.opening_hours?.days;
-          if (hasConfiguredOpeningHours(openingDays)) {
+          if (schedulingChanged && hasConfiguredOpeningHours(openingDays)) {
             const busyByDate = await loadBusyMinuteRanges(db, startAt.slice(0, 10), startAt.slice(0, 10), biz.timezone, id);
             if (!isServiceDurationStartAllowed(startAt, openingDays, duration, bufferMinutes, busyByDate.get(startAt.slice(0, 10)) ?? [])) {
               throw new HttpError(400, 'invalid_appointment_time');
