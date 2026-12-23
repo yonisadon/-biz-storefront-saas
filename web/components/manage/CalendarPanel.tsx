@@ -9,7 +9,7 @@ import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 type Appointment = {
   id: string; service_id: string | null; service_name: string;
   customer_name: string | null; customer_phone: string | null; start_at: string; end_at: string; source: 'website' | 'manual';
-  status: 'reserved' | 'cancelled'; cancelled_by?: 'customer' | 'seller' | 'system' | 'unknown' | null; created_at?: string;
+  status: 'reserved' | 'cancelled'; appointment_buffer_minutes_snapshot?: number | null; cancelled_by?: 'customer' | 'seller' | 'system' | 'unknown' | null; created_at?: string;
 };
 type TimeBlock = { id: string; start_at: string; end_at: string; reason: string | null; conflicting_appointments?: number };
 type CalendarResponse = { date: string; timezone: string; appointments: Appointment[]; blocks: TimeBlock[] };
@@ -35,19 +35,29 @@ function localLabel(value: string) { return value.slice(11, 16); }
 function overlaps(aStart: string, aEnd: string, bStart: string, bEnd: string) {
   return aStart < bEnd && bStart < aEnd;
 }
-function slotsFor(date: string, duration: number, ranges: OpeningRange[], appointments: Appointment[], blocks: TimeBlock[], localNow: string) {
+function addMinutes(value: string, minutes: number) {
+  const datePart = value.slice(0, 10);
+  const timePart = value.slice(11, 16);
+  const total = Number(timePart.slice(0, 2)) * 60 + Number(timePart.slice(3, 5)) + minutes;
+  const dayOffset = Math.floor(total / (24 * 60));
+  const minuteOfDay = ((total % (24 * 60)) + (24 * 60)) % (24 * 60);
+  const date = new Date(datePart + 'T12:00:00Z');
+  date.setUTCDate(date.getUTCDate() + dayOffset);
+  return date.toISOString().slice(0, 10) + 'T' + String(Math.floor(minuteOfDay / 60)).padStart(2, '0') + ':' + String(minuteOfDay % 60).padStart(2, '0');
+}
+function slotsFor(date: string, duration: number, bufferMinutes: number, ranges: OpeningRange[], appointments: Appointment[], blocks: TimeBlock[], localNow: string) {
   const result: string[] = [];
   const mins = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
   for (const range of ranges) {
     const open = mins(range.open), close = mins(range.close);
     if (!Number.isFinite(open) || !Number.isFinite(close) || duration <= 0) continue;
-    // Keep seller-side suggestions aligned with the API's fixed 15-minute slot grid.
-    for (let m = Math.ceil(open / 15) * 15; m + duration <= close; m += 15) {
+    // Keep seller-side suggestions aligned with the API's fixed five-minute grid and service buffer.
+    for (let m = Math.ceil(open / 5) * 5; m + duration + bufferMinutes <= close; m += 5) {
       const start = `${date}T${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-      const endM = m + duration;
+      const endM = m + duration + bufferMinutes;
       const end = `${date}T${String(Math.floor(endM / 60)).padStart(2, '0')}:${String(endM % 60).padStart(2, '0')}`;
       if (date === localNow.slice(0, 10) && start <= localNow) continue;
-      if (appointments.some((a) => a.status === 'reserved' && overlaps(start, end, a.start_at, a.end_at))) continue;
+      if (appointments.some((a) => a.status === 'reserved' && overlaps(start, end, a.start_at, addMinutes(a.end_at, a.appointment_buffer_minutes_snapshot ?? 0)))) continue;
       if (blocks.some((b) => overlaps(start, end, b.start_at, b.end_at))) continue;
       result.push(start);
     }
@@ -69,7 +79,7 @@ function openingRangesForDate(openingDays: Record<string, unknown> | null | unde
 
 // Return contiguous free intervals, not suggested appointment start slots.
 // Keep exact minute boundaries; the 15-minute booking grid belongs only to booking controls.
-function availableWindowsFor(date: string, duration: number, ranges: OpeningRange[], appointments: Appointment[], blocks: TimeBlock[], localNow: string): AvailableWindow[] {
+function availableWindowsFor(date: string, duration: number, bufferMinutes: number, ranges: OpeningRange[], appointments: Appointment[], blocks: TimeBlock[], localNow: string): AvailableWindow[] {
   if (duration <= 0 || date < localNow.slice(0, 10)) return [];
   const mins = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
   const eventMinute = (value: string) => {
@@ -80,7 +90,7 @@ function availableWindowsFor(date: string, duration: number, ranges: OpeningRang
   };
   const format = (minute: number) => date + 'T' + String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
   const blockers = [
-    ...appointments.filter((item) => item.status === 'reserved').map((item) => ({ start: eventMinute(item.start_at), end: eventMinute(item.end_at) })),
+    ...appointments.filter((item) => item.status === 'reserved').map((item) => ({ start: eventMinute(item.start_at), end: eventMinute(addMinutes(item.end_at, item.appointment_buffer_minutes_snapshot ?? 0)) })),
     ...blocks.map((item) => ({ start: eventMinute(item.start_at), end: eventMinute(item.end_at) })),
   ].filter((item) => item.end > item.start).sort((a, b) => a.start - b.start);
   const result: AvailableWindow[] = [];
@@ -93,15 +103,15 @@ function availableWindowsFor(date: string, duration: number, ranges: OpeningRang
       const end = Math.min(close, blocker.end);
       if (end <= cursor || start >= close) continue;
       if (start > cursor) {
-        const firstBookableStart = Math.ceil(cursor / 15) * 15;
-        if (firstBookableStart + duration <= start) result.push({ start: format(cursor), end: format(start) });
+        const firstBookableStart = Math.ceil(cursor / 5) * 5;
+        if (firstBookableStart + duration + bufferMinutes <= start) result.push({ start: format(cursor), end: format(start) });
       }
       cursor = Math.max(cursor, end);
       if (cursor >= close) break;
     }
     if (close > cursor) {
-      const firstBookableStart = Math.ceil(cursor / 15) * 15;
-      if (firstBookableStart + duration <= close) result.push({ start: format(cursor), end: format(close) });
+      const firstBookableStart = Math.ceil(cursor / 5) * 5;
+      if (firstBookableStart + duration + bufferMinutes <= close) result.push({ start: format(cursor), end: format(close) });
     }
   }
   return result;
@@ -235,16 +245,17 @@ export default function CalendarPanel({ token, biz, attention }: { token: string
     [selectedAppointments, localNow],
   );
   const freeSlots = useMemo(() => service && calendar
-    ? slotsFor(date, service.appointment_duration_minutes || 30, ranges, selectedAppointments, selectedBlocks, localNow)
+    ? slotsFor(date, service.appointment_duration_minutes || 30, service.appointment_buffer_minutes || 0, ranges, selectedAppointments, selectedBlocks, localNow)
     : [], [service, calendar, selectedAppointments, selectedBlocks, date, ranges, localNow]);
   const availableRangesByDate = useMemo(() => {
     const result: Record<string, AvailableWindow[]> = {};
     if (!service || !calendar) return result;
     const duration = service.appointment_duration_minutes || 30;
+    const bufferMinutes = service.appointment_buffer_minutes || 0;
     for (const day of timelineDates) {
       const dayAppointments = calendar.appointments.filter((item) => item.start_at.slice(0, 10) <= day && item.end_at.slice(0, 10) >= day);
       const dayBlocks = calendar.blocks.filter((item) => item.start_at.slice(0, 10) <= day && item.end_at.slice(0, 10) >= day);
-      result[day] = availableWindowsFor(day, duration, openingRangesForDate(openingDays, day), dayAppointments, dayBlocks, localNow);
+      result[day] = availableWindowsFor(day, duration, bufferMinutes, openingRangesForDate(openingDays, day), dayAppointments, dayBlocks, localNow);
     }
     return result;
   }, [service, calendar, timelineDates, openingDays, localNow]);
