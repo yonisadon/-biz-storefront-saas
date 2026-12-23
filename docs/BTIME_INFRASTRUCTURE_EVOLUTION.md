@@ -133,6 +133,26 @@
 
 אין workflow פריסה של Railway/Vercel שנמצא בסריקה. הגדרות הספקים נבדקו בנפרד לקריאה בלבד, אך לא נבדקו Secrets או ערכיהם.
 
+### 2.8 השלמת מיפוי מסלולי Platform Admin
+
+נסרקו כל הגדרות ה-routes בקובץ backend/src/routes/admin.ts (3,336 שורות בגרסה שנבדקה), וכן כל האזכורים של חיבורי DB בקובץ. המיפוי הבא הוא לפי התנהגות, ולא כל endpoint מחייב שינוי:
+
+| מסלולים | טיפול נדרש |
+|---|---|
+| communication-inventory, channel-entitlements, retention-policies, overview, messages, platform-content | פעולות Registry; לשמר את החיבור העצמאי ל-Registry. לא להעביר אוטומטית לשרת Tenant. |
+| communication-queue (רשימה, פרטים, retry, reconcile) | נתוני תור ב-Registry לצד קריאות Tenant ישירות בפרטי הודעה; לנתב את קריאות ה-Tenant לפי mapping מלא. |
+| businesses/:id/communication-allowances, communication-usage, communication-queue/retry | לשמר בדיקת שימוש לפני שינוי מכסה; קריאת Tenant לפי השרת המשויך. כשל בשרת אינו מצדיק הפחתת מכסה. |
+| businesses (יצירה ורשימה) | יצירה בשרת שנבחר וננעל; רשימה תציג server_id ושם שרת. אין שינוי שרת לעסקים קיימים בעת שינוי default. |
+| management-link, owner-email-verification, subscription | לשמר את מסלול Registry הקיים; לבדוק תלות עקיפה לפני שינוי. |
+| businesses/:id/status | עדכון Registry ו-Tenant; להשתמש בשרת המשויך ולתעד כשל חלקי. |
+| deletion-requests ו-businesses/:id/deletion-request | בקשה וסקירה ב-Registry; execute אוסף מדיה ומוחק DB. לשמור snapshot של שרת ומסד ולבצע רק מולו. |
+| businesses/:id/domains, verify, delete | פעולות משולבות Registry ו-Tenant; לבחור שרת לפי mapping ולשמר סדר ו-retry. |
+| platform-media | אחסון פלטפורמה נפרד; אין שינוי driver במסגרת הפרויקט. |
+
+נקודות חיבור ישיר ל-Tenant בקובץ שנבדק: פרטי תקשורת ומכסה (סביב שורות 1157, 1375, 1474, 1716), הקמה (2053–2200), סטטוס (2397), מחיקה (2673–2867), ודומיינים (2929–3047). המספרים הם הפניה לגרסה שנבדקה בלבד; לפני מימוש יש לאמת מול main.
+
+ה-helper getTenantDatabase מחזיר כיום שם מסד בלבד. יש להחליפו בפתרון משותף שמחזיר mapping מלא, ולבחור חיבור runtime/admin בהתאם לפעולה. אין להחליף כל חיבור Registry בחיבור Tenant. בדיקות הקבלה יכללו שני עסקים בשרתים שונים, פעולות אדמין על כל אחד, כשל בשרת אחד והוכחה שהשני ממשיך לפעול.
+
 ## 3. מצב תשתית בפועל — Railway ו-Vercel
 
 ### 3.1 Railway — נבדק לקריאה בלבד
