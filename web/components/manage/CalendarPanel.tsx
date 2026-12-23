@@ -521,7 +521,7 @@ export default function CalendarPanel({ token, biz, attention }: { token: string
         </div>
         {item.status === 'reserved' && <div className="mt-3 flex flex-wrap gap-2">
           <label className="text-xs text-gray-600">{t('serviceLabel')}<select aria-label={t('newService')} className={field} value={editingServices[item.id] ?? item.service_id ?? ''} onChange={(e) => setEditingServices((v) => ({ ...v, [item.id]: e.target.value }))}><option value="">{t('serviceUnavailable')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.appointment_duration_minutes} {t('minutesAbbr')}</option>)}</select></label>
-          <label className="text-xs text-gray-600">{t('newDateTime')}<input type="datetime-local" aria-label={t('newDateTime')} className={field} value={editingTimes[item.id] ?? ''} onChange={(e) => setEditingTimes((v) => ({ ...v, [item.id]: e.target.value }))}/></label>
+          <label className="text-xs text-gray-600">{t('newDateTime')}<input type="datetime-local" step={300} aria-label={t('newDateTime')} className={field} value={editingTimes[item.id] ?? ''} onChange={(e) => setEditingTimes((v) => ({ ...v, [item.id]: e.target.value }))}/></label>
           <button type="button" disabled={busy || (!editingTimes[item.id] && !editingServices[item.id])} onClick={() => void saveAppointment(item)} className="self-end rounded-full bg-primary px-3 py-2 text-xs font-semibold text-primary-fg disabled:opacity-50">{t('saveChanges')}</button>
         </div>}
         {renderActionFeedback(`appointment:${item.id}`)}
