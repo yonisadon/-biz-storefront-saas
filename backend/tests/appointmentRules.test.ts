@@ -79,7 +79,7 @@ test('past appointment requests are rejected', () => {
 
 test('customer slots advance by service duration and buffer, not fixed five-minute steps', () => {
   assert.deepEqual(serviceDurationStartMinutes(13 * 60, 17 * 60, 60), [13 * 60, 14 * 60, 15 * 60, 16 * 60]);
-  assert.deepEqual(serviceDurationStartMinutes(13 * 60, 17 * 60 + 5, 60, 5), [13 * 60, 14 * 60 + 5, 15 * 60 + 10, 16 * 60 + 15]);
+  assert.deepEqual(serviceDurationStartMinutes(13 * 60, 17 * 60 + 5, 60, 5), [13 * 60, 14 * 60 + 5, 15 * 60 + 10]);
   assert.deepEqual(serviceDurationStartMinutes(13 * 60, 16 * 60, 30), [13 * 60, 13 * 60 + 30, 14 * 60, 14 * 60 + 30, 15 * 60, 15 * 60 + 30]);
   assert.deepEqual(serviceDurationStartMinutes(13 * 60, 16 * 60, 85, 5), [13 * 60, 14 * 60 + 30]);
   assert.deepEqual(serviceDurationStartMinutes(9 * 60, 10 * 60, 61), []);
@@ -87,7 +87,7 @@ test('customer slots advance by service duration and buffer, not fixed five-minu
 
 test('a free window after a reservation begins at its exact end or buffer-rounded boundary', () => {
   assert.deepEqual(serviceDurationStartMinutes(13 * 60, 17 * 60, 60, 0, [{ start: 13 * 60, end: 14 * 60 }]), [14 * 60, 15 * 60, 16 * 60]);
-  assert.deepEqual(serviceDurationStartMinutes(13 * 60, 17 * 60 + 5, 60, 5, [{ start: 13 * 60, end: 14 * 60 + 5 }]), [14 * 60 + 5, 15 * 60 + 10, 16 * 60 + 15]);
+  assert.deepEqual(serviceDurationStartMinutes(13 * 60, 17 * 60 + 5, 60, 5, [{ start: 13 * 60, end: 14 * 60 + 5 }]), [14 * 60 + 5, 15 * 60 + 10]);
   assert.deepEqual(serviceDurationStartMinutes(13 * 60, 17 * 60, 30, 0, [{ start: 13 * 60, end: 13 * 60 + 37 }]), [13 * 60 + 40, 14 * 60 + 10, 14 * 60 + 40, 15 * 60 + 10, 15 * 60 + 40, 16 * 60 + 10]);
   assert.deepEqual(serviceDurationStartMinutes(13 * 60 + 2, 15 * 60, 30), [13 * 60 + 2, 13 * 60 + 35, 14 * 60 + 5, 14 * 60 + 35]);
 });
