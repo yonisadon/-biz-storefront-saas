@@ -32,9 +32,6 @@ function todayInTimezone(timezone: string) {
   return dateTimeInTimezone(timezone).slice(0, 10);
 }
 function localLabel(value: string) { return value.slice(11, 16); }
-function overlaps(aStart: string, aEnd: string, bStart: string, bEnd: string) {
-  return aStart < bEnd && bStart < aEnd;
-}
 function addMinutes(value: string, minutes: number) {
   const datePart = value.slice(0, 10);
   const timePart = value.slice(11, 16);
