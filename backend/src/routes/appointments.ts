@@ -95,7 +95,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
                 a.customer_phone_encrypted,
                 to_char(a.start_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS start_at,
                 to_char(a.end_at AT TIME ZONE $3, 'YYYY-MM-DD"T"HH24:MI') AS end_at,
-                a.source, a.status, a.cancelled_by, a.created_at
+                a.appointment_buffer_minutes_snapshot, a.source, a.status, a.cancelled_by, a.created_at
            FROM appointments a
           WHERE a.start_at < (($2::date + interval '1 day')::timestamp AT TIME ZONE $3)
             AND a.end_at > ($1::date::timestamp AT TIME ZONE $3)
