@@ -475,7 +475,6 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               needsAppointment: true,
               appointmentAt: `${date}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
               durationMinutes: duration, bufferMinutes, openingHoursDays: days, timezone: biz.timezone,
-              requireFiveMinute: false,
             }))) availableDates.add(date);
           }
         }
@@ -654,7 +653,6 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               bufferMinutes: serviceBufferMinutes,
               openingHoursDays: openingDays,
               timezone: biz.timezone,
-              requireFiveMinute: false,
             });
             if (appointmentError === 'appointment_required') throw new HttpError(400, 'appointment_required');
             if (appointmentError) throw new HttpError(400, 'invalid_appointment_time');
