@@ -328,13 +328,6 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           await db.query(
             "SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))",
           );
-          const openingDays = biz.config?.opening_hours?.days;
-          if (schedulingChanged && hasConfiguredOpeningHours(openingDays)) {
-            const busyByDate = await loadBusyMinuteRanges(db, startAt.slice(0, 10), startAt.slice(0, 10), biz.timezone, id);
-            if (!isServiceDurationStartAllowed(startAt, openingDays, duration, bufferMinutes, busyByDate.get(startAt.slice(0, 10)) ?? [])) {
-              throw new HttpError(400, 'invalid_appointment_time');
-            }
-          }
           const blocked = await db.query(
             `SELECT EXISTS (
                SELECT 1 FROM appointment_blocks
@@ -362,6 +355,13 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             [startAt, duration, biz.timezone, bufferMinutes, id],
           );
           if (conflict.rows[0]?.conflicted) throw new HttpError(409, 'slot_taken');
+          const openingDays = biz.config?.opening_hours?.days;
+          if (schedulingChanged && hasConfiguredOpeningHours(openingDays)) {
+            const busyByDate = await loadBusyMinuteRanges(db, startAt.slice(0, 10), startAt.slice(0, 10), biz.timezone, id);
+            if (!isServiceDurationStartAllowed(startAt, openingDays, duration, bufferMinutes, busyByDate.get(startAt.slice(0, 10)) ?? [])) {
+              throw new HttpError(400, 'invalid_appointment_time');
+            }
+          }
         }
         const oldStartAt = (await db.query(
           'SELECT to_char($1::timestamptz AT TIME ZONE $2, \'YYYY-MM-DD"T"HH24:MI\') AS value',
