@@ -102,7 +102,7 @@ export function isServiceDurationStartAllowed(
   bufferMinutes = 0,
   busyRanges: BusyMinuteRange[] = [],
 ): boolean {
-  const match = /^(\\d{4}-\\d{2}-\\d{2})T((?:[01]\\d|2[0-3]):[0-5]\\d)$/.exec(appointmentAt);
+  const match = /^(\d{4}-\d{2}-\d{2})T((?:[01]\d|2[0-3]):[0-5]\d)$/.exec(appointmentAt);
   if (!match) return false;
   const date = new Date(`${match[1]}T12:00:00Z`);
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== match[1]) return false;
@@ -112,7 +112,7 @@ export function isServiceDurationStartAllowed(
   const [hour, minute] = match[2].split(':').map(Number);
   const requested = hour * 60 + minute;
   const toMinutes = (value: unknown) => {
-    if (typeof value !== 'string' || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(value)) return Number.NaN;
+    if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return Number.NaN;
     return Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
   };
   return ranges.some((range) => {
