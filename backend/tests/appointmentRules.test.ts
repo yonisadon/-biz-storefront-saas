@@ -158,7 +158,7 @@ test('seller waitlist scheduling accepts an exact minute inside opening hours', 
     timezone: 'Asia/Jerusalem',
     now: new Date('2026-10-19T06:00:00.000Z'),
   };
-  assert.equal(validateAppointmentSelection(args), 'invalid_appointment_time');
+  assert.equal(validateAppointmentSelection(args), null);
   assert.equal(validateAppointmentSelection({ ...args, allowOutsideOpeningHours: false }), null);
 });
 
