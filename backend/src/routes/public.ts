@@ -642,13 +642,22 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               throw new HttpError(409, 'slot_taken', 'המועד נתפס בינתיים. בחרו מועד אחר.');
             }
 
+            const openingDays = biz.config?.opening_hours?.days;
+            if (hasConfiguredOpeningHours(openingDays)) {
+              const busyByDate = await loadBusyMinuteRanges(db, body.appointment_at.slice(0, 10), body.appointment_at.slice(0, 10), biz.timezone);
+              if (!isServiceDurationStartAllowed(
+                body.appointment_at, openingDays, serviceDurationMinutes, serviceBufferMinutes,
+                busyByDate.get(body.appointment_at.slice(0, 10)) ?? [],
+              )) throw new HttpError(400, 'invalid_appointment_time');
+            }
             const appointmentError = validateAppointmentSelection({
               needsAppointment: true,
               appointmentAt: body.appointment_at,
               durationMinutes: serviceDurationMinutes,
               bufferMinutes: serviceBufferMinutes,
-              openingHoursDays: biz.config?.opening_hours?.days,
+              openingHoursDays: openingDays,
               timezone: biz.timezone,
+              requireFiveMinute: false,
             });
             if (appointmentError === 'appointment_required') throw new HttpError(400, 'appointment_required');
             if (appointmentError) throw new HttpError(400, 'invalid_appointment_time');
