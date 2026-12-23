@@ -93,3 +93,16 @@ jobs:
           END
           $body$;
           SQL
+      - name: Verify buffered appointment range index exists
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          BEGIN
+            IF to_regclass('public.idx_appointments_buffered_range') IS NULL THEN
+              RAISE EXCEPTION 'buffered appointment range index is missing';
+            END IF;
+          END
+          $body$;
+          SQL
