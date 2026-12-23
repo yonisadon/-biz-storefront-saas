@@ -94,6 +94,36 @@ export function serviceDurationStartMinutes(
   return [...new Set(slots)].sort((a, b) => a - b);
 }
 
+/** Check that a requested local start is one of the generated starts for its free window. */
+export function isServiceDurationStartAllowed(
+  appointmentAt: string,
+  openingHoursDays: OpeningDays,
+  durationMinutes: number,
+  bufferMinutes = 0,
+  busyRanges: BusyMinuteRange[] = [],
+): boolean {
+  const match = /^(\\d{4}-\\d{2}-\\d{2})T((?:[01]\\d|2[0-3]):[0-5]\\d)$/.exec(appointmentAt);
+  if (!match) return false;
+  const date = new Date(`${match[1]}T12:00:00Z`);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== match[1]) return false;
+  const dayKey = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][date.getUTCDay()];
+  const ranges = openingHoursDays && typeof openingHoursDays === 'object' ? openingHoursDays[dayKey] : undefined;
+  if (!Array.isArray(ranges)) return false;
+  const [hour, minute] = match[2].split(':').map(Number);
+  const requested = hour * 60 + minute;
+  const toMinutes = (value: unknown) => {
+    if (typeof value !== 'string' || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(value)) return Number.NaN;
+    return Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+  };
+  return ranges.some((range) => {
+    if (!range || typeof range !== 'object') return false;
+    const open = toMinutes((range as OpeningRange).open);
+    const close = toMinutes((range as OpeningRange).close);
+    return Number.isFinite(open) && Number.isFinite(close)
+      && serviceDurationStartMinutes(open, close, durationMinutes, bufferMinutes, busyRanges).includes(requested);
+  });
+}
+
 export function validateAppointmentSelection(args: {
   needsAppointment: boolean;
   appointmentAt?: string;
