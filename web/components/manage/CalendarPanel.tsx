@@ -217,7 +217,7 @@ export default function CalendarPanel({ token, biz, attention }: { token: string
   const selectedDateLabel = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
 
   const service = products.find((p) => p.id === serviceId);
-  const selectedAppointments = useMemo(() => (calendar?.appointments ?? []).filter((item) => item.start_at < date + 'T24:00' && item.end_at > date + 'T00:00'), [calendar, date]);
+  const selectedAppointments = useMemo(() => (calendar?.appointments ?? []).filter((item) => item.start_at < date + 'T24:00' && addMinutes(item.end_at, item.appointment_buffer_minutes_snapshot ?? 0) > date + 'T00:00'), [calendar, date]);
   const selectedBlocks = useMemo(() => (calendar?.blocks ?? []).filter((item) => item.start_at < date + 'T24:00' && item.end_at > date + 'T00:00'), [calendar, date]);
 
   useEffect(() => {
@@ -253,7 +253,7 @@ export default function CalendarPanel({ token, biz, attention }: { token: string
     const duration = service.appointment_duration_minutes || 30;
     const bufferMinutes = service.appointment_buffer_minutes || 0;
     for (const day of timelineDates) {
-      const dayAppointments = calendar.appointments.filter((item) => item.start_at.slice(0, 10) <= day && item.end_at.slice(0, 10) >= day);
+      const dayAppointments = calendar.appointments.filter((item) => item.start_at.slice(0, 10) <= day && addMinutes(item.end_at, item.appointment_buffer_minutes_snapshot ?? 0).slice(0, 10) >= day);
       const dayBlocks = calendar.blocks.filter((item) => item.start_at.slice(0, 10) <= day && item.end_at.slice(0, 10) >= day);
       result[day] = availableWindowsFor(day, duration, bufferMinutes, openingRangesForDate(openingDays, day), dayAppointments, dayBlocks, localNow);
     }
