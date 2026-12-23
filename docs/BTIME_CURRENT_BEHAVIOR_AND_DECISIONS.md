@@ -366,4 +366,4 @@
 - שיבוץ מרשימת המתנה שומר משך טיפול ובאפר נכון; שיבוץ מרשימת המתנה והזמנה ציבורית שמתחרים על אותו חלון משתמשים באותה נעילת Tenant, ורק אחד מהם אמור להצליח.
 - תרחישי האינטגרציה רצים בתוך סביבת PostgreSQL זמנית של GitHub Actions דרך test:platform-integration; אין בהם גישה למסד הייצור.
 - ממשק הלקוח מתרגם slot_taken להודעת שעה לא זמינה. לא נטען לרענון אוטומטי של לוח הזמינות לאחר ההתנגשות.
-- תוצאות CI של הגרסה האחרונה יתועדו לאחר השלמת הריצה. אין מיגרציה חדשה ב-PR הזה.
+- CI עבר בהצלחה על commit הקוד `2cad8f3d395d837900ed37c8e825b5065f4e2fa5` ב-23.12.2026: Backend build/tests, Web lint/build, Validate, Provisioning/Deletion integration (כולל כל תרחישי הזמינות וההתנגשות שנוספו), Tenant appointment-buffer migration smoke ו-Platform registry migration smoke. בדיקת האינטגרציה רצה מול PostgreSQL זמני; אין מיגרציה חדשה או שינוי DB ב-PR הזה.
