@@ -13,6 +13,7 @@ import { buildAppointmentSms } from '../smsTemplates';
 import { supersedePendingAppointmentCommunicationsBestEffort, writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
 import { cancelCommunicationDispatchJobsBestEffort, dispatchCommunicationOutboxAfterCommit } from '../communicationQueue';
 import { recordBusinessActivity, type BusinessActivityOrigin } from '../businessActivity';
+import { scheduleAppointmentReminder } from '../appointmentReminderScheduling';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -180,6 +181,7 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             messageText: sms.text, managementUrl, smsLength: sms.length,
           });
         }
+        await scheduleAppointmentReminder(db, req.tenantId, appointment.id);
         const { customer_name_encrypted, customer_phone_encrypted, ...safeAppointment } = appointment;
         return { ...safeAppointment,
           customer_name: decryptCustomerPii(req.tenantId, 'appointments', 'customer_name', customer_name_encrypted, appointment.customer_name),
@@ -337,7 +339,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         let pushEventId: string | null = null;
         const shouldNotifyCustomer = customerRelevantChange && (current.status !== 'cancelled' || status !== 'cancelled');
         const supersededCommunicationIds = shouldNotifyCustomer
-          ? await supersedePendingAppointmentCommunicationsBestEffort(db, id)
+          ? await supersedePendingAppointmentCommunicationsBestEffort(db, id, {
+              preserveReminderForSameStart: current.status === 'reserved' && status === 'reserved' && startAt === oldStartAt,
+            })
           : [];
         let activityOrigin: BusinessActivityOrigin = current.source === 'website' ? 'website' : 'manual';
         if (shouldNotifyCustomer) {
@@ -401,6 +405,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             });
 }
         }
+        if (status === 'reserved' && (current.status !== 'reserved' || startAt !== oldStartAt)) {
+          await scheduleAppointmentReminder(db, req.tenantId, id, { allowDueNow: true });
+        }
         const { customer_name_encrypted, customer_phone_encrypted, ...safeAppointmentWithVersion } = updatedAppointment;
         const safeAppointment = Object.fromEntries(Object.entries(safeAppointmentWithVersion).filter(([key]) => key !== 'event_version'));
         return {
@@ -413,8 +420,8 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           superseded_communication_ids: supersededCommunicationIds,
         };
       });
-      void cancelCommunicationDispatchJobsBestEffort(req.tenantId, updateResult.superseded_communication_ids ?? []);
-      void dispatchCommunicationOutboxAfterCommit(req.tenantId);
+      await cancelCommunicationDispatchJobsBestEffort(req.tenantId, updateResult.superseded_communication_ids ?? []);
+      await dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment update failed'));
       const response = updateResult as { appointment: Record<string, unknown>; push_event_id: string | null; superseded_communication_ids?: string[] };
       if (response.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, response.push_event_id, req.log);
@@ -486,9 +493,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
       if (!deleted.rowCount) throw new HttpError(404, 'not_found');
       return { ...deleted.rows[0], push_event_id: pushEventId, superseded_communication_ids: supersededCommunicationIds };
     });
-    void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids ?? []);
+    await cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids ?? []);
     void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after appointment delete failed'));
-    void dispatchCommunicationOutboxAfterCommit(req.tenantId);
+    await dispatchCommunicationOutboxAfterCommit(req.tenantId);
     if (result.push_event_id) await dispatchPushEventAfterCommit(req.tenantId, result.push_event_id, req.log);
     // A hard-deleted appointment no longer needs a device-target link. Keep it
     // only while an associated Push event/delivery is still pending or processing.

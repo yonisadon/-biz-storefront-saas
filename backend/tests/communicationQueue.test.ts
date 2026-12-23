@@ -3,7 +3,7 @@ import test from 'node:test';
 import type pg from 'pg';
 import { claimCommunicationDispatchJobsWithClient, communicationRetryDelaySeconds, COMMUNICATION_WORKER_LEASE_SECONDS, isRetryableCommunicationInfrastructureError, recordPlatformCommunicationSummaryEventWithClient, relayPendingCommunicationRows, resolveProviderInventoryReconciliation, shouldFinalizeCommunicationDispatchAttempt, mapCentralQueueStatusToTenantOutbox, mapTenantOutboxStatusToCentralQueue, shouldSuppressUnknownProviderReplay, shouldReplayUnknownProviderRequest, providerStatusReconciliationDelaySeconds, canReconcileProviderStatus, mapVibrateRunStatus, syncCommunicationProviderStateToRegistryWithClient } from '../src/communicationQueue';
 
-function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number; provider_quota_units_reserved?: number }>) {
+function fakeTenantDb(rows: Array<{ id: string; channel: 'sms' | 'whatsapp'; event_type: string; quota_units: number; provider_quota_units_reserved?: number; dispatch_not_before?: Date | null }>) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const db = {
     query: async (sql: string, values: unknown[] = []) => {
@@ -39,6 +39,22 @@ function fakeRegistryClient(options: {
   return { client: client as unknown as pg.PoolClient, calls };
 }
 
+
+test('Relay reads and preserves a future scheduled dispatch timestamp from Outbox', async () => {
+  const dueAt = new Date('2026-12-22T11:00:00.000Z');
+  const { db, calls } = fakeTenantDb([{
+    id: 'reminder-a', channel: 'sms', event_type: 'appointment_reminder',
+    quota_units: 1, provider_quota_units_reserved: 0, dispatch_not_before: dueAt,
+  }]);
+  let relayed: { dispatch_not_before?: Date | null } | null = null;
+  const result = await relayPendingCommunicationRows(db, 'tenant-a', async (_tenantId, message) => {
+    relayed = message;
+    return null;
+  });
+  assert.equal(result.relayed, 1);
+  assert.equal(relayed?.dispatch_not_before, dueAt);
+  assert.match(calls[0].sql, /created_at, dispatch_not_before/);
+});
 
 test('provider mirror updates provider fields without changing internal queue status', async () => {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -153,6 +169,8 @@ test('central terminal states preserve Outbox expiry semantics during reconcilia
   assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'waiting_for_capacity_expired'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'appointment_date_passed_before_dispatch'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'appointment_reference_missing_before_dispatch'), 'expired');
+  assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'appointment_reminder_window_expired'), 'expired');
+  assert.equal(mapCentralQueueStatusToTenantOutbox('failed', 'appointment_reminder_schedule_invalid'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('cancelled', 'provider_ready_expired'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('cancelled', 'appointment_date_passed_before_provider_dispatch'), 'expired');
   assert.equal(mapCentralQueueStatusToTenantOutbox('cancelled', 'appointment_reference_missing_before_provider_dispatch'), 'expired');
@@ -181,6 +199,7 @@ test('central claim takes one due job per tenant with a lease and fair cursor', 
   assert.ok(calls[2].sql.includes('last_dispatched_tenant_id'));
   assert.ok(calls[2].sql.includes("active.status = 'processing'"));
   assert.ok(calls[2].sql.includes('active.locked_until > now()'));
+  assert.match(calls[2].sql, /NOT \(q\.event_type = 'appointment_reminder' AND q\.status = 'pending' AND q\.available_at > now\(\)\)/);
   assert.deepEqual(calls[2].values, [20, 'tenant-0', 45, 'worker-ci']);
   assert.equal(calls.at(-1)?.sql, 'COMMIT');
 });

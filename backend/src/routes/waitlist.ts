@@ -15,6 +15,7 @@ import { createCustomerAppointmentAccessToken } from '../customerAppointmentAcce
 import { buildAppointmentSms } from '../smsTemplates';
 import { writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
 import { recordBusinessActivity } from '../businessActivity';
+import { scheduleAppointmentReminder } from '../appointmentReminderScheduling';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = z.string().refine(isValidCalendarDate, { message: 'invalid_date' });
@@ -360,6 +361,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
             messageText: sms.text, managementUrl, smsLength: sms.length,
           });
         }
+        await scheduleAppointmentReminder(db, req.tenantId, appointment.id);
         await db.query(
           "UPDATE waitlist_entries SET status = 'closed', appointment_id = $1, updated_at = now() WHERE id = $2",
           [appointment.id, id],

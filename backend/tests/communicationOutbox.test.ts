@@ -129,18 +129,20 @@ test('Outbox encrypts SMS data and records eligible intent without reserving quo
   assert.doesNotMatch(calls[2].sql, /delivery_mode|simulation/);
   assert.ok(calls[2].sql.includes('ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING'));
   assert.match(calls[2].sql, /provider_quota_units_reserved/);
-  assert.match(calls[2].sql, /'pending_dispatch'.*\$11, \$12, 0, 0/s);
-  assert.equal(calls[2].values[1], 'sms');
-  assert.equal(calls[2].values[7], 'UCS-2');
-  assert.equal(calls[2].values[8], 1);
-  assert.equal(calls[2].values[10], smsInput().idempotencyKey);
-  assert.equal(calls[2].values[11], 1);
+  assert.match(calls[2].sql, /'pending_dispatch'.*\$12, \$13, 0, 0/s);
+  assert.equal(calls[2].values[1], null, 'existing immediate events have no scheduled dispatch timestamp');
+  assert.equal(calls[2].values[2], 'sms');
+  assert.equal(calls[2].values[8], 'UCS-2');
+  assert.equal(calls[2].values[9], 1);
+  assert.equal(calls[2].values[11], smsInput().idempotencyKey);
+  assert.equal(calls[2].values[12], 1);
   assert.equal(calls.some((call) => call.sql.includes('communication_quota_counters')), false,
     'quota is reserved later by the central worker');
   assert.equal(calls.some((call) => /simulation_units|delivery_mode/.test(call.sql)), false);
-  assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', calls[2].values[4] as string), '+972501234567');
-  assert.equal(decryptCommunicationPii('tenant-a', 'message_text', calls[2].values[5] as string), 'תור 02/12 16:00');
-  assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[2].values[6] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
+  assert.equal(decryptCommunicationPii('tenant-a', 'recipient_phone', calls[2].values[5] as string), '+972501234567');
+  assert.equal(decryptCommunicationPii('tenant-a', 'message_text', calls[2].values[6] as string), 'תור 02/12 16:00');
+  assert.equal(decryptCommunicationPii('tenant-a', 'management_url', calls[2].values[7] as string), 'https://btime.co.il/t/demo/abcdefghijklmnop');
+  assert.equal(calls[2].values[1], null);
 });
 
 test('WhatsApp Outbox creation is disabled until a provider adapter is implemented', async () => {
@@ -238,8 +240,8 @@ test('invalid phone is blocked, while multi-segment SMS intent is retained for c
   }));
   assert.equal(multiSegmentSaved, true, 'valid multi-segment messages must not be silently dropped');
   assert.equal(multiSegment.calls.length, 3);
-  assert.equal(multiSegment.calls[2].values[8], 2);
-  assert.equal(multiSegment.calls[2].values[11], 2);
+  assert.equal(multiSegment.calls[2].values[9], 2);
+  assert.equal(multiSegment.calls[2].values[12], 2);
   assert.equal(multiSegment.calls.some((call) => call.sql.includes('communication_quota_counters')), false);
 
   const insufficient = fakeDb();
@@ -298,8 +300,15 @@ test('appointment supersession cancels unsent messages, including provider-ready
   assert.match(calls[2].sql, /provider_quota_units_reserved = 0/);
   assert.match(calls[2].sql, /provider_units_reserved = 0/);
   assert.match(calls[2].sql, /appointment_id = \$1/);
-  assert.deepEqual(calls[2].values, ['appointment-a']);
+  assert.deepEqual(calls[2].values, ['appointment-a', false]);
   assert.equal(calls[3].sql, 'RELEASE SAVEPOINT btime_supersede_appointment_messages');
+});
+
+test('service-only edits preserve a pending reminder when the appointment start is unchanged', async () => {
+  const { db, calls } = fakeSupersessionDb();
+  await supersedePendingAppointmentCommunicationsBestEffort(db, 'appointment-a', { preserveReminderForSameStart: true });
+  assert.match(calls[2].sql, /event_type <> 'appointment_reminder' OR NOT \$2::boolean/);
+  assert.deepEqual(calls[2].values, ['appointment-a', true]);
 });
 
 test('appointment supersession skips an in-flight provider dispatch without blocking the appointment action', async () => {
@@ -320,4 +329,21 @@ test('appointment supersession failure rolls back its savepoint and returns with
   assert.match(calls[1].sql, /pg_try_advisory_xact_lock/);
   assert.equal(calls.at(-2)?.sql, 'ROLLBACK TO SAVEPOINT btime_supersede_appointment_messages');
   assert.equal(calls.at(-1)?.sql, 'RELEASE SAVEPOINT btime_supersede_appointment_messages');
+});
+
+test('scheduled reminder Outbox preserves its original due timestamp without changing immediate defaults', async () => {
+  process.env.CUSTOMER_PII_ENCRYPTION_KEY = encryptionKey;
+  const { db, calls } = fakeDb();
+  const dueAt = new Date('2026-12-22T11:00:00.000Z');
+  const saved = await writeCommunicationOutbox(db, 'tenant-a', smsInput({
+    eventType: 'appointment_reminder',
+    idempotencyKey: 'appointment:appointment-a:reminder:2026-12-22T13:00:00.000Z',
+    dispatchNotBefore: dueAt,
+    messageText: 'Appointment reminder',
+  }));
+  assert.equal(saved, true);
+  const insert = calls.find((call) => call.sql.includes('INSERT INTO communication_outbox'))!;
+  assert.match(insert.sql, /appointment_updated_at_snapshot, dispatch_not_before/);
+  assert.equal(insert.values[1], dueAt);
+  assert.equal(insert.values[3], 'appointment_reminder');
 });

@@ -5,7 +5,7 @@ import { mcall } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
 type Channel = 'sms';
-type EventType = 'appointment_confirmation' | 'appointment_updated' | 'appointment_cancelled' | 'waitlist_rejected';
+type EventType = 'appointment_reminder' | 'appointment_confirmation' | 'appointment_updated' | 'appointment_cancelled' | 'waitlist_rejected';
 type ChannelUsage = {
   entitled: boolean;
   available: boolean;
@@ -19,6 +19,7 @@ type ChannelUsage = {
 };
 type CommunicationSettings = {
   channels: { sms: ChannelUsage };
+  reminder_lead_minutes: number;
   preferences: Record<EventType, Channel | null>;
   usage_available?: boolean;
   provider_delivery_available?: boolean;
@@ -26,6 +27,7 @@ type CommunicationSettings = {
 
 const EVENTS: EventType[] = [
   'appointment_confirmation',
+  'appointment_reminder',
   'appointment_updated',
   'appointment_cancelled',
   'waitlist_rejected',
@@ -35,6 +37,9 @@ const LABELS = {
   he: {
     title: 'הודעות ללקוחות',
     description: 'בחרו אם להפעיל הודעות SMS לכל סוג הודעה. הזמינות והמכסה נקבעות על ידי מנהל הפלטפורמה.',
+    appointment_reminder: 'תזכורת לפני התור',
+    reminderLead: 'זמן לפני התור (בדקות)',
+    saveLead: 'שמירת זמן התזכורת',
     appointment_confirmation: 'אישור קביעת תור',
     appointment_updated: 'עדכון תור על ידי העסק',
     appointment_cancelled: 'ביטול תור',
@@ -61,6 +66,9 @@ const LABELS = {
   en: {
     title: 'Customer messages',
     description: 'Choose whether to enable SMS for each message type. SMS availability and quota are assigned to the business.',
+    appointment_reminder: 'Appointment reminder',
+    reminderLead: 'Time before appointment (minutes)',
+    saveLead: 'Save reminder time',
     appointment_confirmation: 'Appointment confirmation',
     appointment_updated: 'Business-initiated appointment update',
     appointment_cancelled: 'Appointment cancellation',
@@ -87,6 +95,9 @@ const LABELS = {
   ru: {
     title: 'Сообщения клиентам',
     description: 'Выберите, включать ли SMS для каждого типа сообщения. Доступность и квоты назначаются бизнесу.',
+    appointment_reminder: 'Напоминание о записи',
+    reminderLead: 'Время до записи (в минутах)',
+    saveLead: 'Сохранить время',
     appointment_confirmation: 'Подтверждение записи',
     appointment_updated: 'Изменение записи со стороны бизнеса',
     appointment_cancelled: 'Отмена записи',
@@ -127,12 +138,13 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
   const [loading, setLoading] = useState(true);
   const [savingEvent, setSavingEvent] = useState<EventType | null>(null);
   const [message, setMessage] = useState('');
+  const [leadMinutes, setLeadMinutes] = useState('120');
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     mcall<CommunicationSettings>(token, 'communication/settings')
-      .then((result) => { if (!cancelled) setData(result); })
+      .then((result) => { if (!cancelled) { setData(result); setLeadMinutes(String(result.reminder_lead_minutes ?? 120)); } })
       .catch(() => { if (!cancelled) setMessage(t.loadFailed); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -162,7 +174,26 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
     }
   }
 
-  const availableChannels = data?.channels.sms.available ? ['sms'] : [];
+  async function saveReminderLead() {
+    if (!data || savingEvent) return;
+    const minutes = Number(leadMinutes);
+    if (!Number.isInteger(minutes) || minutes < 30 || minutes > 240) {
+      setMessage(t.saveFailed);
+      return;
+    }
+    setSavingEvent('appointment_reminder');
+    setMessage('');
+    try {
+      await mcall(token, 'communication/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ event_type: 'appointment_reminder', channel: data.preferences.appointment_reminder, reminder_lead_minutes: minutes }),
+      });
+      setData({ ...data, reminder_lead_minutes: minutes });
+      setMessage(t.saved);
+    } catch { setMessage(t.saveFailed); }
+    finally { setSavingEvent(null); }
+  }
+
 
   return (
     <section className="space-y-4 rounded-2xl border border-ink/10 bg-white p-4 sm:p-5">
@@ -207,6 +238,12 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
           {EVENTS.map((eventType) => (
             <div key={eventType} className="rounded-xl border border-ink/10 p-3">
               <p className="text-sm font-semibold text-ink">{t[eventType]}</p>
+              {eventType === 'appointment_reminder' && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <label className="text-sm">{t.reminderLead} <input type="number" min={30} max={240} step={1} value={leadMinutes} onChange={(e) => setLeadMinutes(e.target.value)} className="w-24 rounded border px-2 py-1" /></label>
+                  <button type="button" disabled={savingEvent !== null} onClick={() => void saveReminderLead()} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">{t.saveLead}</button>
+                </div>
+              )}
               <div className="mt-2 flex flex-wrap gap-2">
                 <button type="button" disabled={savingEvent !== null}
                   aria-pressed={data.preferences[eventType] === null}
@@ -228,7 +265,7 @@ export default function CommunicationSettingsPanel({ token }: { token: string })
                   );
                 })}
               </div>
-              {availableChannels.length === 0 && (
+              {!data.channels.sms.available && (
                 <p className="mt-2 text-xs leading-5 text-ink/45">{!data.channels.sms.subscription_accessible ? t.noSubscription : data.channels.sms.entitled ? t.noQuota : t.unavailable}</p>
               )}
             </div>

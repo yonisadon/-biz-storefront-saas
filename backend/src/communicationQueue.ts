@@ -23,6 +23,7 @@ type PendingCommunication = {
   message_text: string;
   reservation_version: string;
   created_at: Date;
+  dispatch_not_before: Date | null;
 };
 
 type RelayInsert = (tenantId: string, message: PendingCommunication) => Promise<{ blockedReason: string } | null>;
@@ -44,7 +45,7 @@ export async function relayPendingCommunicationRows(
 ): Promise<RelayBatchResult> {
   const pending = await db.query(
     `SELECT id, channel, event_type, quota_units, provider_quota_units_reserved, provider_quota_period_start, message_text,
-            to_char(updated_at, 'YYYYMMDDHH24MISSUS') AS reservation_version, created_at
+            to_char(updated_at, 'YYYYMMDDHH24MISSUS') AS reservation_version, created_at, dispatch_not_before
        FROM public.communication_outbox
       WHERE status = 'pending_dispatch'
         AND dispatch_enqueued_at IS NULL
@@ -120,8 +121,8 @@ export async function relayTenantCommunicationOutbox(
       // quota reservations are made by the central worker before provider dispatch.
       const inserted = await queryRegistryWithRetry(
         `INSERT INTO public.platform_communication_dispatch_queue
-           (tenant_id, communication_id, channel, event_type, priority, quota_units)
-         VALUES ($1, $2, $3, $4, $5, $6)
+           (tenant_id, communication_id, channel, event_type, priority, quota_units, available_at)
+         VALUES ($1, $2, $3, $4, $5, $6, GREATEST(now(), COALESCE($7::timestamptz, now())) + CASE WHEN $7 IS NULL OR $7 <= now() THEN interval '0 seconds' ELSE interval '1 minute' END)
          ON CONFLICT (tenant_id, communication_id) DO NOTHING
          RETURNING id, updated_at, status`,
         [
@@ -130,6 +131,7 @@ export async function relayTenantCommunicationOutbox(
             : message.event_type === 'appointment_updated' || message.event_type === 'appointment_updated_by_business' ? 10
               : message.event_type === 'appointment_confirmation' ? 5 : 1,
           message.quota_units,
+          message.dispatch_not_before,
         ],
       );
       const existing = inserted.rows[0] ?? (await queryRegistryWithRetry(
@@ -597,6 +599,9 @@ export async function claimCommunicationDispatchJobsWithClient(
                 q.created_at, q.priority
            FROM public.platform_communication_dispatch_queue q
           WHERE q.status IN ('pending', 'waiting_for_capacity', 'processing')
+            -- Future reminders are scheduled work, not FIFO blockers; they join
+            -- the tenant's normal order when their available_at time arrives.
+            AND NOT (q.event_type = 'appointment_reminder' AND q.status = 'pending' AND q.available_at > now())
           ORDER BY q.tenant_id, q.created_at, q.priority DESC, q.id
        ),
        ranked AS (
@@ -780,7 +785,7 @@ export function mapCentralQueueStatusToTenantOutbox(
   lastErrorCode: string | null,
 ): TenantOutboxReconciledStatus | null {
   if (status === 'completed') return 'ready_for_provider';
-  if (status === 'failed' && ['waiting_for_capacity_expired', 'appointment_date_passed_before_dispatch', 'appointment_reference_missing_before_dispatch'].includes(lastErrorCode ?? '')) {
+  if (status === 'failed' && ['waiting_for_capacity_expired', 'appointment_date_passed_before_dispatch', 'appointment_reference_missing_before_dispatch', 'appointment_reminder_window_expired', 'appointment_reminder_schedule_invalid', 'appointment_reminder_not_due'].includes(lastErrorCode ?? '')) {
     return 'expired';
   }
   if (status === 'cancelled' && ['provider_ready_expired', 'appointment_date_passed_before_provider_dispatch', 'appointment_reference_missing_before_provider_dispatch', 'appointment_no_longer_active_before_provider_dispatch'].includes(lastErrorCode ?? '')) return 'expired';
@@ -2316,13 +2321,13 @@ async function prepareCommunicationDispatch(
   const { queryRegistryWithRetry, withTenant } = await import('./db');
   return withTenant<'completed' | 'blocked' | 'failed' | 'missing' | 'cancelled' | 'waiting_for_capacity'>(job.tenant_id, async (db) => {
     const message = (await db.query(
-      `SELECT id, appointment_id, appointment_start_at_snapshot, appointment_updated_at_snapshot, status, channel, event_type, quota_units, message_text, created_at,
+      `SELECT id, appointment_id, appointment_start_at_snapshot, appointment_updated_at_snapshot, dispatch_not_before, status, channel, event_type, quota_units, message_text, created_at,
               provider_status, provider_quota_units_reserved, provider_units_reserved
          FROM public.communication_outbox WHERE id = $1 FOR UPDATE`,
       [job.communication_id],
     )).rows[0] as {
       id: string; appointment_id: string | null; appointment_start_at_snapshot: Date | null;
-      appointment_updated_at_snapshot: Date | null; status: string; channel: string;
+      appointment_updated_at_snapshot: Date | null; dispatch_not_before: Date | null; status: string; channel: string;
       event_type: string; quota_units: number; message_text: string; created_at: Date;
       provider_status: string | null; provider_quota_units_reserved: number;
       provider_units_reserved: number;
@@ -2340,7 +2345,7 @@ async function prepareCommunicationDispatch(
       return 'blocked';
     }
 
-    if (new Date(message.created_at).getTime() <= Date.now() - 24 * 60 * 60 * 1000) {
+    if (message.event_type !== 'appointment_reminder' && new Date(message.created_at).getTime() <= Date.now() - 24 * 60 * 60 * 1000) {
       await db.query(
         `UPDATE public.communication_outbox
             SET status = 'expired', last_error_code = 'waiting_for_capacity_expired', updated_at = now()
@@ -2373,6 +2378,17 @@ async function prepareCommunicationDispatch(
                       WHEN a.id IS NOT NULL AND a.start_at <= now() THEN 'appointment_date_passed_before_dispatch'
                       WHEN a.id IS NOT NULL AND o.appointment_updated_at_snapshot IS NOT NULL
                         AND o.appointment_updated_at_snapshot IS DISTINCT FROM a.updated_at THEN 'appointment_updated_since_message_created'
+                      ELSE NULL
+                    END
+                  WHEN o.event_type = 'appointment_reminder' THEN
+                    CASE
+                      WHEN a.id IS NULL THEN 'appointment_reference_missing_before_dispatch'
+                      WHEN a.status <> 'reserved' THEN 'appointment_no_longer_active_before_dispatch'
+                      WHEN a.start_at <= now() THEN 'appointment_date_passed_before_dispatch'
+                      WHEN o.appointment_start_at_snapshot IS DISTINCT FROM a.start_at THEN 'appointment_time_changed_since_message_created'
+                      WHEN o.dispatch_not_before IS NULL OR o.dispatch_not_before >= a.start_at THEN 'appointment_reminder_schedule_invalid'
+                      WHEN now() < o.dispatch_not_before THEN 'appointment_reminder_not_due'
+                      WHEN now() > o.dispatch_not_before + ((a.start_at - o.dispatch_not_before) * 0.5) THEN 'appointment_reminder_window_expired'
                       ELSE NULL
                     END
                   ELSE
@@ -2908,6 +2924,18 @@ async function isProviderReadyAppointmentEligible(job: ProviderReadyCommunicatio
                  CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
                       ELSE a.status = 'cancelled' AND a.start_at > now()
                         AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
+               WHEN o.event_type = 'appointment_reminder' THEN
+                 a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                 AND o.appointment_start_at_snapshot = a.start_at
+                 AND o.dispatch_not_before IS NOT NULL AND o.dispatch_not_before < a.start_at
+                 AND now() >= o.dispatch_not_before
+                 AND now() <= o.dispatch_not_before + ((a.start_at - o.dispatch_not_before) * 0.5)
+                 AND EXISTS (
+                   SELECT 1 FROM public.customer_communication_preferences p
+                    WHERE p.tenant_id = app.current_tenant_id()
+                      AND p.event_type = 'appointment_reminder' AND p.enabled = true
+                      AND p.channel = o.channel
+                 )
                ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
                  AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
                  AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
@@ -2966,6 +2994,18 @@ async function dispatchOneVibrateSmsUnlocked(job: ProviderReadyCommunication): P
                  CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
                       ELSE a.status = 'cancelled' AND a.start_at > now()
                         AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
+               WHEN o.event_type = 'appointment_reminder' THEN
+                 a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                 AND o.appointment_start_at_snapshot = a.start_at
+                 AND o.dispatch_not_before IS NOT NULL AND o.dispatch_not_before < a.start_at
+                 AND now() >= o.dispatch_not_before
+                 AND now() <= o.dispatch_not_before + ((a.start_at - o.dispatch_not_before) * 0.5)
+                 AND EXISTS (
+                   SELECT 1 FROM public.customer_communication_preferences p
+                    WHERE p.tenant_id = app.current_tenant_id()
+                      AND p.event_type = 'appointment_reminder' AND p.enabled = true
+                      AND p.channel = o.channel
+                 )
                ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
                  AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
                  AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)
@@ -3429,6 +3469,18 @@ async function reconcileOneUnknownVibrateCommunication(job: UnknownVibrateCommun
                 CASE WHEN a.id IS NULL THEN o.appointment_start_at_snapshot > now()
                      ELSE a.status = 'cancelled' AND a.start_at > now()
                        AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at) END
+              WHEN o.event_type = 'appointment_reminder' THEN
+                a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
+                AND o.appointment_start_at_snapshot = a.start_at
+                AND o.dispatch_not_before IS NOT NULL AND o.dispatch_not_before < a.start_at
+                AND now() >= o.dispatch_not_before
+                AND now() <= o.dispatch_not_before + ((a.start_at - o.dispatch_not_before) * 0.5)
+                AND EXISTS (
+                 SELECT 1 FROM public.customer_communication_preferences p
+                  WHERE p.tenant_id = app.current_tenant_id()
+                    AND p.event_type = 'appointment_reminder' AND p.enabled = true
+                    AND p.channel = o.channel
+                )
               ELSE a.id IS NOT NULL AND a.status = 'reserved' AND a.start_at > now()
                 AND (o.appointment_start_at_snapshot IS NULL OR o.appointment_start_at_snapshot = a.start_at)
                 AND (o.appointment_updated_at_snapshot IS NULL OR o.appointment_updated_at_snapshot = a.updated_at)

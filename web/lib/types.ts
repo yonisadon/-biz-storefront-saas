@@ -93,6 +93,7 @@ export type MProduct = {
   image_height?: number | null;
   additional_images: { id: string; url: string; width: number | null; height: number | null; position: number }[];
   appointment_duration_minutes: number;
+  appointment_buffer_minutes: number;
 };
 
 export type MGalleryImage = {

@@ -106,7 +106,7 @@ async function removeTrackedAssets(req: FastifyRequest, assets: PendingMediaAsse
 }
 
 const PRODUCT_SELECT = `
-  SELECT p.id, p.kind, p.name, p.description, p.details, p.price_agorot, p.appointment_duration_minutes, p.is_active, p.sort_order,
+  SELECT p.id, p.kind, p.name, p.description, p.details, p.price_agorot, p.appointment_duration_minutes, p.appointment_buffer_minutes, p.is_active, p.sort_order,
          m.storage_key, m.width, m.height,
          COALESCE((
            SELECT json_agg(json_build_object('id', pi.id, 'storage_key', pm.storage_key, 'width', pm.width, 'height', pm.height, 'position', pi.position) ORDER BY pi.position)
@@ -119,7 +119,7 @@ const PRODUCT_SELECT = `
 
 const shapeProduct = (r: any) => ({
   id: r.id, kind: r.kind, name: r.name, description: r.description, details: r.details ?? [],
-  price_agorot: r.price_agorot, appointment_duration_minutes: r.appointment_duration_minutes ?? 30, is_active: r.is_active, sort_order: r.sort_order,
+  price_agorot: r.price_agorot, appointment_duration_minutes: r.appointment_duration_minutes ?? 30, appointment_buffer_minutes: r.appointment_buffer_minutes ?? 0, is_active: r.is_active, sort_order: r.sort_order,
   image_url: r.storage_key ? mediaUrl(r.storage_key) : null,
   image_width: r.width ?? null, image_height: r.height ?? null,
   additional_images: (r.extra_images ?? []).map((image: any) => ({ id: image.id, url: mediaUrl(image.storage_key), width: image.width, height: image.height, position: image.position })),
@@ -155,11 +155,11 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
       const n = await db.query('SELECT count(*)::int AS n FROM products');
       if (n.rows[0].n >= MAX_PRODUCTS) throw new HttpError(409, 'product_limit');
       const ins = await db.query(
-        `INSERT INTO products (tenant_id, kind, name, description, details, price_agorot, is_active, appointment_duration_minutes, sort_order)
-         VALUES (app.current_tenant_id(), $1, $2, $3, $4::jsonb, $5, $6, $7,
+        `INSERT INTO products (tenant_id, kind, name, description, details, price_agorot, is_active, appointment_duration_minutes, appointment_buffer_minutes, sort_order)
+         VALUES (app.current_tenant_id(), $1, $2, $3, $4::jsonb, $5, $6, $7, $8,
                  (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM products))
          RETURNING id`,
-        [b.kind, b.name, b.description, JSON.stringify(b.details), b.price_agorot, b.is_active, b.kind === 'service' ? b.appointment_duration_minutes : 30],
+        [b.kind, b.name, b.description, JSON.stringify(b.details), b.price_agorot, b.is_active, b.kind === 'service' ? b.appointment_duration_minutes : 30, b.kind === 'service' ? b.appointment_buffer_minutes : 0],
       );
       return (await db.query(`${PRODUCT_SELECT} WHERE p.id = $1`, [ins.rows[0].id])).rows[0];
     });
@@ -209,9 +209,9 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
       // Booking behavior is business-level; only service duration remains per item.
       const normalizedPatch = {
         ...patch,
-        ...(patch.kind === 'product' ? { appointment_duration_minutes: 30 } : {}),
+        ...(patch.kind === 'product' ? { appointment_duration_minutes: 30, appointment_buffer_minutes: 0 } : {}),
       };
-      for (const c of ['kind', 'name', 'description', 'details', 'price_agorot', 'is_active', 'appointment_duration_minutes'] as const) {
+      for (const c of ['kind', 'name', 'description', 'details', 'price_agorot', 'is_active', 'appointment_duration_minutes', 'appointment_buffer_minutes'] as const) {
         if (normalizedPatch[c] !== undefined) {
           vals.push(c === 'details' ? JSON.stringify(normalizedPatch[c]) : normalizedPatch[c]);
           sets.push(productPatchAssignment(c, vals.length));

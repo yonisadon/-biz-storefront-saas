@@ -21,6 +21,7 @@ import { buildAppointmentSms } from '../smsTemplates';
 import { isCustomerReviewsEnabled } from '../customerReviews';
 import { recordBusinessActivity } from '../businessActivity';
 import { supersedePendingAppointmentCommunicationsBestEffort, writeAuthorizedCommunicationBestEffort } from '../communicationOutbox';
+import { scheduleAppointmentReminder } from '../appointmentReminderScheduling';
 
 type StorefrontLanguage = 'he' | 'en' | 'ru';
 function storefrontLanguage(value: unknown): StorefrontLanguage {
@@ -37,7 +38,7 @@ function defaultWhatsappIntro(language: StorefrontLanguage, serviceOnly = false)
     : 'Hello, I would like more information about the following products or services:';
 }
 function defaultQuoteLabel(language: StorefrontLanguage): string {
-  return language === 'he' ? 'להצעת מחיר' : language === 'ru' ? 'Цена по запросу' : 'Price on request';
+  return language === 'he' ? 'המחיר מול העסק' : language === 'ru' ? 'Цена по запросу' : 'Price on request';
 }
 
 const PUBLIC_CATALOG_PAGE_SIZE = 12;
@@ -156,8 +157,8 @@ async function buildPublicPayload(db: pg.PoolClient) {
     opening_hours: {
       days: hours.days ?? null,
       open_now: openNow,
-      show_out_of_hours_banner: hours.out_of_hours_banner?.enabled !== false && openNow === false,
-      banner_message: hours.out_of_hours_banner?.message ?? null,
+      show_out_of_hours_banner: false,
+      banner_message: null,
     },
     catalog: { quote_label: cfg.catalog?.quote_label ?? defaultQuoteLabel(language), products, services },
     gallery,                                      // [] => component hidden
@@ -889,6 +890,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
                 messageText: sms.text, managementUrl: customerManagementUrl, smsLength: sms.length,
               });
             }
+            await scheduleAppointmentReminder(db, req.tenantId, appointmentId);
           }
           const out: Record<string, unknown> = {
             ...(pushCapabilityToken ? { push_capability_token: pushCapabilityToken } : {}),
@@ -1089,7 +1091,9 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           [current.id, input.start_at, current.timezone, duration],
         )).rows[0]?.conflict;
         if (conflict) throw new HttpError(409, 'slot_taken');
-        const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, current.id);
+        const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, current.id, {
+          preserveReminderForSameStart: input.start_at === current.start_at_local,
+        });
         const rescheduled = await db.query(
           `UPDATE appointments
               SET start_at = ($1::timestamp AT TIME ZONE $2),
@@ -1111,12 +1115,16 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           "UPDATE customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE id = $1) WHERE id = $2",
           [current.id, current.access_id],
         );
+        if (input.start_at !== current.start_at_local) {
+          await scheduleAppointmentReminder(db, req.tenantId, current.id, { allowDueNow: true });
+        }
         // Customer-initiated rescheduling is confirmed in the page itself;
         // do not spend the business SMS quota on notifying the customer about their own action.
         const updated = (await db.query('SELECT to_char(start_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS start_at, to_char(end_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS end_at FROM appointments WHERE id = $1', [current.id, current.timezone])).rows[0];
         return { ok: true, language: current.language, start_at: updated.start_at, end_at: updated.end_at, superseded_communication_ids: supersededCommunicationIds };
       });
-      void cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
+      await cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
+      await dispatchCommunicationOutboxAfterCommit(req.tenantId);
       void processGoogleCalendarJobs(req.tenantId, 5).catch((error) => req.log.warn({ err: error }, 'Google Calendar sync after customer appointment update failed'));
       const { superseded_communication_ids: _supersededCommunicationIds, ...safeResult } = result;
       return safeResult;

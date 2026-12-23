@@ -47,6 +47,7 @@ test('platform account lifecycle and independent marketing consents', async () =
   const pool = new Pool({ connectionString: databaseUrl });
   let inventoryAccountId: string | null = null;
   let emptyInventoryAccountId: string | null = null;
+  let reminderWorkerAppointmentId = '';
   const inventoryProviderCode = 'integration_test_provider';
   const email = `platform-test-${randomUUID()}@example.test`;
   let app: Awaited<ReturnType<typeof buildServer>> | undefined;
@@ -409,16 +410,18 @@ test('platform account lifecycle and independent marketing consents', async () =
                 ('communication_monthly_summaries', 'provider_units_refunded'),
                 ('communication_provider_event_ledger', 'provider_refunded_units'),
                 ('communication_outbox', 'appointment_start_at_snapshot'),
-                ('communication_outbox', 'appointment_updated_at_snapshot')
+                ('communication_outbox', 'appointment_updated_at_snapshot'),
+                ('communication_outbox', 'dispatch_not_before'),
+                ('customer_communication_preferences', 'reminder_lead_minutes')
               )`,
         );
-        assert.equal(providerAccountingColumns.rowCount, 7,
+        assert.equal(providerAccountingColumns.rowCount, 9,
           'newly provisioned tenants must receive provider accounting and appointment version snapshot migrations');
         const tenantMigrationLedger = await tenantDb.query(
           `SELECT version FROM public.tenant_schema_migrations
-            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql', 'tenant-057-communication-appointment-start-snapshot.sql', 'tenant-058-communication-appointment-updated-at-snapshot.sql', 'tenant-059-customer-reviews.sql', 'tenant-060-business-activity-analytics.sql', 'tenant-061-crm-calendar-independent.sql', 'tenant-062-service-whatsapp-crm-mode.sql', 'tenant-063-appointment-customer-name-pii.sql')`,
+            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql', 'tenant-057-communication-appointment-start-snapshot.sql', 'tenant-058-communication-appointment-updated-at-snapshot.sql', 'tenant-059-customer-reviews.sql', 'tenant-060-business-activity-analytics.sql', 'tenant-061-crm-calendar-independent.sql', 'tenant-062-service-whatsapp-crm-mode.sql', 'tenant-063-appointment-customer-name-pii.sql', 'tenant-064-appointment-reminder-lead.sql', 'tenant-065-communication-outbox-scheduled-dispatch.sql')`,
         );
-        assert.equal(tenantMigrationLedger.rowCount, 11,
+        assert.equal(tenantMigrationLedger.rowCount, 13,
           'new tenant provisioning must record communication snapshots, reviews, analytics, CRM/calendar separation, service contact modes and appointment PII storage');
         const serviceContactDefaults = await tenantDb.query(
           "SELECT config #>> '{contact_options,services,whatsapp_enabled}' AS whatsapp_enabled, config #>> '{contact_options,services,crm_enabled}' AS crm_enabled FROM public.businesses WHERE id = $1",
@@ -517,6 +520,13 @@ test('platform account lifecycle and independent marketing consents', async () =
           'all supported appointment and waitlist events must receive one channel selection');
         assert.equal(genericPreferences.rows[0].default_sms_selected, true,
           'existing seller behavior must migrate to SMS without changing defaults');
+        // This lifecycle suite exercises confirmations/updates independently;
+        // keep the default-on reminder preference off here to avoid background
+        // scheduled messages racing the disposable tenant database teardown.
+        await tenantDb.query(
+          "UPDATE public.customer_communication_preferences SET enabled = false WHERE tenant_id = $1 AND event_type = 'appointment_reminder'",
+          [provisioned.id],
+        );
         const legacySmsSettingsTable = await tenantDb.query(
           "SELECT to_regclass('public.customer_sms_settings') AS legacy_table",
         );
@@ -662,8 +672,103 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisionedTenantId],
         );
 
+        // Exercise reminder creation, idempotency, rescheduling and cancellation
+        // directly, without waking the background Relay in this disposable test.
+        const { withTenant } = await import('../src/db');
+        const { scheduleAppointmentReminder } = await import('../src/appointmentReminderScheduling');
+        const { supersedePendingAppointmentCommunicationsBestEffort } = await import('../src/communicationOutbox');
+        const { encryptCustomerPii: encryptReminderCustomerPii } = await import('../src/customerPiiCrypto');
+        const reminderStart = new Date(Date.now() + 4 * 60 * 60 * 1000);
+        const reminderAppointmentId = await withTenant(provisioned!.id, async (db) => {
+          await db.query(
+            "UPDATE public.customer_communication_preferences SET enabled = true WHERE tenant_id = app.current_tenant_id() AND event_type = 'appointment_reminder'",
+          );
+          assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, noPhoneAppointment.rows[0].id), false,
+            'appointments without a phone number must not receive reminders');
+          const nearStart = new Date(Date.now() + 60 * 60 * 1000);
+          const nearAppointment = await db.query(
+            `INSERT INTO public.appointments
+               (tenant_id, service_name, customer_phone, customer_phone_encrypted, customer_language,
+                start_at, end_at, source, status)
+             VALUES ($1, 'Near-window reminder integration', NULL, $2, 'en', $3, $4, 'manual', 'reserved')
+             RETURNING id`,
+            [provisioned!.id, encryptReminderCustomerPii(provisioned!.id, 'appointments', 'customer_phone', '+972501234568'),
+             nearStart, new Date(nearStart.getTime() + 30 * 60 * 1000)],
+          );
+          assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, nearAppointment.rows[0].id), false,
+            'an initial booking inside the lead window must not receive an immediate second message');
+          await db.query('DELETE FROM public.appointments WHERE id = $1', [nearAppointment.rows[0].id]);
+          const inserted = await db.query(
+            `INSERT INTO public.appointments
+               (tenant_id, service_name, customer_phone, customer_phone_encrypted, customer_language,
+                start_at, end_at, source, status)
+             VALUES ($1, 'Reminder integration', NULL, $2, 'ru', $3, $4, 'manual', 'reserved')
+             RETURNING id`,
+            [provisioned!.id, encryptReminderCustomerPii(provisioned!.id, 'appointments', 'customer_phone', '+972501234567'),
+             reminderStart, new Date(reminderStart.getTime() + 30 * 60 * 1000)],
+          );
+          const appointmentId = inserted.rows[0].id as string;
+          assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), true);
+          assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), false,
+            'retries for the same appointment start must not create duplicate reminder Outbox rows');
+          const firstReminder = await db.query(
+            `SELECT event_type, language, idempotency_key, dispatch_not_before, status
+               FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_reminder'`,
+            [appointmentId],
+          );
+          assert.equal(firstReminder.rowCount, 1);
+          assert.equal(firstReminder.rows[0].language, 'ru', 'reminder language must follow the stored customer language');
+          assert.equal(firstReminder.rows[0].status, 'pending_dispatch');
+          assert.equal(new Date(firstReminder.rows[0].dispatch_not_before).getTime(),
+            reminderStart.getTime() - 120 * 60 * 1000, 'NULL lead preference must use the two-hour default');
+
+          await db.query("UPDATE public.appointments SET service_name = 'Reminder integration updated' WHERE id = $1", [appointmentId]);
+          const preserved = await supersedePendingAppointmentCommunicationsBestEffort(db, appointmentId, {
+            preserveReminderForSameStart: true,
+          });
+          assert.deepEqual(preserved, [], 'service-only edits must preserve the reminder when start_at is unchanged');
+          const unchangedReminder = await db.query(
+            "SELECT status FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_reminder'",
+            [appointmentId],
+          );
+          assert.equal(unchangedReminder.rows[0].status, 'pending_dispatch');
+
+          await supersedePendingAppointmentCommunicationsBestEffort(db, appointmentId);
+          const newStart = new Date(reminderStart.getTime() + 60 * 60 * 1000);
+          await db.query('UPDATE public.appointments SET start_at = $1, end_at = $2 WHERE id = $3',
+            [newStart, new Date(newStart.getTime() + 30 * 60 * 1000), appointmentId]);
+          assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId, { allowDueNow: true }), true);
+          const remindersAfterReschedule = await db.query(
+            `SELECT status, idempotency_key, dispatch_not_before
+               FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_reminder'
+              ORDER BY dispatch_not_before`,
+            [appointmentId],
+          );
+          assert.equal(remindersAfterReschedule.rowCount, 2);
+          assert.equal(remindersAfterReschedule.rows[0].status, 'cancelled');
+          assert.equal(remindersAfterReschedule.rows[1].status, 'pending_dispatch');
+          assert.notEqual(remindersAfterReschedule.rows[0].idempotency_key, remindersAfterReschedule.rows[1].idempotency_key,
+            'a changed appointment start must receive a new reminder identity');
+
+          await supersedePendingAppointmentCommunicationsBestEffort(db, appointmentId);
+          const cancelledReminder = await db.query(
+            "SELECT status FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_reminder' AND status = 'pending_dispatch'",
+            [appointmentId],
+          );
+          assert.equal(cancelledReminder.rowCount, 0, 'cancelling an appointment must cancel its unsent reminder');
+          await db.query('DELETE FROM public.communication_outbox WHERE appointment_id = $1', [appointmentId]);
+          await db.query('DELETE FROM public.appointments WHERE id = $1', [appointmentId]);
+          await db.query(
+            "UPDATE public.customer_communication_preferences SET enabled = false WHERE tenant_id = app.current_tenant_id() AND event_type = 'appointment_reminder'",
+          );
+          return appointmentId;
+        });
+        assert.ok(reminderAppointmentId);
+
         const { writeAuthorizedCommunicationBestEffort } = await import('../src/communicationOutbox');
-        const { expireStaleProviderReadyMessages, relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
+        const { scheduleAppointmentReminder: scheduleWorkerReminder } = await import('../src/appointmentReminderScheduling');
+        const { encryptCustomerPii: encryptReminderWorkerPhone } = await import('../src/customerPiiCrypto');
+        const { cancelCommunicationDispatchJobsBestEffort, expireStaleProviderReadyMessages, relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
         const providerReadyEventKey = 'integration-provider-ready-' + randomUUID();
         await tenantDb.query('BEGIN');
         try {
@@ -683,6 +788,28 @@ test('platform account lifecycle and independent marketing consents', async () =
             },
           );
           assert.equal(savedCommunication, true, 'authorized communication must persist an Outbox intent without reserving quota');
+
+          await tenantDb.query(
+            "UPDATE public.customer_communication_preferences SET enabled = true WHERE tenant_id = app.current_tenant_id() AND event_type = 'appointment_reminder'",
+          );
+          const reminderWorkerStart = new Date(Date.now() + 119 * 60 * 1000);
+          const reminderWorkerAppointment = await tenantDb.query(
+            `INSERT INTO public.appointments
+               (tenant_id, service_name, customer_phone, customer_phone_encrypted, customer_language,
+                start_at, end_at, source, status)
+             VALUES ($1, 'Reminder worker integration', NULL, $2, 'ru', $3, $4, 'manual', 'reserved')
+             RETURNING id`,
+            [provisionedTenantId, encryptReminderWorkerPhone(provisionedTenantId, 'appointments', 'customer_phone', '+972501234569'),
+             reminderWorkerStart, new Date(reminderWorkerStart.getTime() + 30 * 60 * 1000)],
+          );
+          reminderWorkerAppointmentId = reminderWorkerAppointment.rows[0].id as string;
+          assert.equal(await scheduleWorkerReminder(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            reminderWorkerAppointmentId,
+            { allowDueNow: true },
+          ), true, 'a rescheduled reminder inside the grace window must enter the shared Outbox');
+
           await tenantDb.query('COMMIT');
         } catch (error) {
           await tenantDb.query('ROLLBACK').catch(() => {});
@@ -747,9 +874,12 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
 
         const relayed = await relayTenantCommunicationOutbox(provisionedTenantId);
-        assert.equal(relayed, 1, 'tenant outbox event must be relayed to the central queue');
+        assert.equal(relayed, 2, 'confirmation and reminder Outbox events must be relayed to the same central queue');
         const workerResult = await runCommunicationWorker();
-        assert.equal(workerResult.readyForProvider, 1, 'worker must finish the event in provider-ready mode without a provider');
+        assert.equal(workerResult.readyForProvider, 1, 'the shared Worker must prepare the first tenant-head message without sending');
+        const reminderWorkerResult = await runCommunicationWorker();
+        assert.equal(reminderWorkerResult.readyForProvider, 1,
+          'the same Worker must process the reminder on the next tenant FIFO turn without a provider');
         const providerReadyMessage = await tenantDb.query(
           `SELECT status, provider_status, provider_quota_units_reserved,
                   provider_quota_units_consumed, provider_billed_units
@@ -763,6 +893,112 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(Number(providerReadyMessage.rows[0].provider_quota_units_reserved), 1);
         assert.equal(Number(providerReadyMessage.rows[0].provider_quota_units_consumed), 0);
         assert.equal(Number(providerReadyMessage.rows[0].provider_billed_units), 0);
+        const reminderWorkerOutbox = await tenantDb.query(
+          `SELECT status, provider_status, provider_quota_units_reserved,
+                  provider_quota_units_consumed, provider_billed_units, dispatch_not_before
+             FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_reminder'`,
+          [reminderWorkerAppointmentId],
+        );
+        assert.equal(reminderWorkerOutbox.rowCount, 1);
+        assert.equal(reminderWorkerOutbox.rows[0].status, 'ready_for_provider',
+          'appointment reminders must reach the same provider-ready stage as confirmations');
+        assert.equal(reminderWorkerOutbox.rows[0].provider_status, null,
+          'without an active provider the reminder must not be marked accepted or sent');
+        assert.equal(Number(reminderWorkerOutbox.rows[0].provider_quota_units_reserved), 1);
+        assert.equal(Number(reminderWorkerOutbox.rows[0].provider_quota_units_consumed), 0);
+        assert.equal(Number(reminderWorkerOutbox.rows[0].provider_billed_units), 0);
+
+        await tenantDb.query('BEGIN');
+        let reminderSupersededIds: string[] = [];
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          reminderSupersededIds = await supersedePendingAppointmentCommunicationsBestEffort(
+            tenantDb as unknown as import('pg').PoolClient, reminderWorkerAppointmentId,
+          );
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        await cancelCommunicationDispatchJobsBestEffort(provisionedTenantId, reminderSupersededIds);
+        await pool.query(
+          "DELETE FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])",
+          [provisionedTenantId, reminderSupersededIds],
+        );
+        await tenantDb.query(
+          "DELETE FROM public.communication_outbox WHERE appointment_id = $1 AND event_type = 'appointment_reminder'",
+          [reminderWorkerAppointmentId],
+        );
+        await tenantDb.query('DELETE FROM public.appointments WHERE id = $1', [reminderWorkerAppointmentId]);
+        await tenantDb.query(
+          "UPDATE public.customer_communication_preferences SET enabled = false WHERE tenant_id = $1 AND event_type = 'appointment_reminder'",
+          [provisionedTenantId],
+        );
+
+        // Verify the same reminder stops at the existing no-provider block,
+        // without consuming quota or pretending a provider accepted the message.
+        await pool.query(
+          "UPDATE public.platform_communication_provider_channel_routes SET enabled = false WHERE channel = 'sms'",
+        );
+        const noProviderStart = new Date(Date.now() + 119 * 60 * 1000);
+        let noProviderReminderAppointmentId = '';
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          await tenantDb.query(
+            "UPDATE public.customer_communication_preferences SET enabled = true WHERE tenant_id = app.current_tenant_id() AND event_type = 'appointment_reminder'",
+          );
+          const insertedNoProviderReminder = await tenantDb.query(
+            `INSERT INTO public.appointments
+               (tenant_id, service_name, customer_phone, customer_phone_encrypted, customer_language,
+                start_at, end_at, source, status)
+             VALUES ($1, 'Reminder no-provider integration', NULL, $2, 'en', $3, $4, 'manual', 'reserved')
+             RETURNING id`,
+            [provisionedTenantId, encryptReminderWorkerPhone(provisionedTenantId, 'appointments', 'customer_phone', '+972501234570'),
+             noProviderStart, new Date(noProviderStart.getTime() + 30 * 60 * 1000)],
+          );
+          noProviderReminderAppointmentId = insertedNoProviderReminder.rows[0].id as string;
+          assert.equal(await scheduleWorkerReminder(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            noProviderReminderAppointmentId,
+            { allowDueNow: true },
+          ), true);
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        assert.equal(await relayTenantCommunicationOutbox(provisionedTenantId), 1,
+          'the due reminder must enter the existing central queue before provider routing');
+        await runCommunicationWorker();
+        const noProviderReminder = await tenantDb.query(
+          `SELECT id, status, last_error_code, provider_status,
+                  provider_quota_units_reserved, provider_quota_units_consumed, provider_billed_units
+             FROM public.communication_outbox
+            WHERE appointment_id = $1 AND event_type = 'appointment_reminder'`,
+          [noProviderReminderAppointmentId],
+        );
+        assert.equal(noProviderReminder.rowCount, 1);
+        assert.equal(noProviderReminder.rows[0].status, 'blocked');
+        assert.equal(noProviderReminder.rows[0].last_error_code, 'no_active_provider_route');
+        assert.equal(noProviderReminder.rows[0].provider_status, null);
+        assert.equal(Number(noProviderReminder.rows[0].provider_quota_units_reserved), 0);
+        assert.equal(Number(noProviderReminder.rows[0].provider_quota_units_consumed), 0);
+        assert.equal(Number(noProviderReminder.rows[0].provider_billed_units), 0);
+        await pool.query(
+          "UPDATE public.platform_communication_provider_channel_routes SET enabled = true WHERE channel = 'sms'",
+        );
+        await pool.query(
+          "DELETE FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = $2",
+          [provisionedTenantId, noProviderReminder.rows[0].id],
+        );
+        await tenantDb.query('DELETE FROM public.communication_outbox WHERE id = $1', [noProviderReminder.rows[0].id]);
+        await tenantDb.query('DELETE FROM public.appointments WHERE id = $1', [noProviderReminderAppointmentId]);
+        await tenantDb.query(
+          "UPDATE public.customer_communication_preferences SET enabled = false WHERE tenant_id = $1 AND event_type = 'appointment_reminder'",
+          [provisionedTenantId],
+        );
 
         // Any appointment edit, even a service-name-only change, invalidates older unsent messages.
         await tenantDb.query("SELECT set_config('app.current_tenant', $1, false)", [provisionedTenantId]);
@@ -1959,6 +2195,12 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
         assert.equal(cancellationLedger.rowCount, 0,
           'a customer cancelling their own appointment must not receive a redundant cancellation SMS');
+        // Restore the production default for the settings API assertion; keep it
+        // disabled again for the remaining lifecycle tests to avoid background relays.
+        await tenantDb.query(
+          "UPDATE public.customer_communication_preferences SET enabled = true WHERE tenant_id = $1 AND event_type = 'appointment_reminder'",
+          [provisioned!.id],
+        );
         const manageHeaders = { cookie: sessionCookie };
         const initialSmsSettings = await app.inject({
           method: 'GET', url: `/api/manage/${permanentToken}/sms/settings`, headers: manageHeaders,
@@ -1979,6 +2221,10 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(disableConfirmationSms.json().settings.appointment_confirmation, false);
         assert.equal(disableConfirmationSms.json().settings.appointment_cancelled, true,
           'changing one SMS event preference must not change the other events');
+        await tenantDb.query(
+          "UPDATE public.customer_communication_preferences SET enabled = false WHERE tenant_id = $1 AND event_type = 'appointment_reminder'",
+          [provisioned!.id],
+        );
 
         // Give the disposable integration business deterministic opening hours so
         // the reschedule endpoint validates real, bookable wall-clock times.
