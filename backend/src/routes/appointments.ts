@@ -4,7 +4,8 @@ import { withTenant } from '../db';
 import { env } from '../config';
 import { HttpError } from '../errors';
 import { normalizeILPhone } from '../util';
-import { validateAppointmentSelection, validateCalendarDateRange } from '../appointmentRules';
+import { hasConfiguredOpeningHours, isServiceDurationStartAllowed, validateAppointmentSelection, validateCalendarDateRange } from '../appointmentRules';
+import { loadBusyMinuteRanges } from '../appointmentAvailability';
 import { processGoogleCalendarJobs } from '../googleCalendarService';
 import { cleanupDeletedAppointmentPushTargets, dispatchPushEventAfterCommit, enqueuePushEvent } from '../pushService';
 import { decryptCustomerPii, encryptCustomerPii } from '../customerPiiCrypto';
@@ -158,6 +159,13 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           [input.start_at, biz.timezone, duration, bufferMinutes],
         );
         if (conflict.rows[0]?.conflicted === true) throw new HttpError(409, 'slot_taken', 'המועד כבר תפוס. בחרו שעה אחרת.');
+        const openingDays = biz.config?.opening_hours?.days;
+        if (hasConfiguredOpeningHours(openingDays)) {
+          const busyByDate = await loadBusyMinuteRanges(db, input.start_at.slice(0, 10), input.start_at.slice(0, 10), biz.timezone);
+          if (!isServiceDurationStartAllowed(input.start_at, openingDays, duration, bufferMinutes, busyByDate.get(input.start_at.slice(0, 10)) ?? [])) {
+            throw new HttpError(400, 'invalid_appointment_time');
+          }
+        }
         const appointment = (await db.query(
           `INSERT INTO appointments
              (tenant_id, service_id, service_name, service_items_snapshot, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, appointment_buffer_minutes_snapshot, source, status)
@@ -305,7 +313,10 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           : (current.appointment_buffer_minutes_snapshot ?? 0);
         const serviceName = service?.name ?? current.service_name;
         const status = patch.status ?? current.status;
-        if (status === 'reserved') {
+        const schedulingChanged = patch.start_at !== undefined ||
+          (patch.service_id !== undefined && patch.service_id !== current.service_id) ||
+          current.status !== 'reserved';
+        if (status === 'reserved' && schedulingChanged) {
           validateSlot({
             startAt, duration, bufferMinutes, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone,
           });
@@ -344,6 +355,13 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
             [startAt, duration, biz.timezone, bufferMinutes, id],
           );
           if (conflict.rows[0]?.conflicted) throw new HttpError(409, 'slot_taken');
+          const openingDays = biz.config?.opening_hours?.days;
+          if (schedulingChanged && hasConfiguredOpeningHours(openingDays)) {
+            const busyByDate = await loadBusyMinuteRanges(db, startAt.slice(0, 10), startAt.slice(0, 10), biz.timezone, id);
+            if (!isServiceDurationStartAllowed(startAt, openingDays, duration, bufferMinutes, busyByDate.get(startAt.slice(0, 10)) ?? [])) {
+              throw new HttpError(400, 'invalid_appointment_time');
+            }
+          }
         }
         const oldStartAt = (await db.query(
           'SELECT to_char($1::timestamptz AT TIME ZONE $2, \'YYYY-MM-DD"T"HH24:MI\') AS value',

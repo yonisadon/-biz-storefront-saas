@@ -32,9 +32,6 @@ function todayInTimezone(timezone: string) {
   return dateTimeInTimezone(timezone).slice(0, 10);
 }
 function localLabel(value: string) { return value.slice(11, 16); }
-function overlaps(aStart: string, aEnd: string, bStart: string, bEnd: string) {
-  return aStart < bEnd && bStart < aEnd;
-}
 function addMinutes(value: string, minutes: number) {
   const datePart = value.slice(0, 10);
   const timePart = value.slice(11, 16);
@@ -48,21 +45,46 @@ function addMinutes(value: string, minutes: number) {
 function slotsFor(date: string, duration: number, bufferMinutes: number, ranges: OpeningRange[], appointments: Appointment[], blocks: TimeBlock[], localNow: string) {
   const result: string[] = [];
   const mins = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const eventMinute = (value: string) => {
+    const eventDate = value.slice(0, 10);
+    if (eventDate < date) return 0;
+    if (eventDate > date) return 24 * 60;
+    return mins(value.slice(11, 16));
+  };
+  const blockers = [
+    ...appointments.filter((item) => item.status === 'reserved').map((item) => ({
+      start: eventMinute(item.start_at), end: eventMinute(addMinutes(item.end_at, item.appointment_buffer_minutes_snapshot ?? 0)),
+    })),
+    ...blocks.map((item) => ({ start: eventMinute(item.start_at), end: eventMinute(item.end_at) })),
+  ].filter((item) => item.end > item.start).sort((a, b) => a.start - b.start);
+
   for (const range of ranges) {
     const open = mins(range.open), close = mins(range.close);
-    if (!Number.isFinite(open) || !Number.isFinite(close) || duration <= 0) continue;
-    // Keep seller-side suggestions aligned with the API's fixed five-minute grid and service buffer.
-    for (let m = Math.ceil(open / 5) * 5; m + duration + bufferMinutes <= close; m += 5) {
-      const start = `${date}T${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-      const endM = m + duration + bufferMinutes;
-      const end = `${date}T${String(Math.floor(endM / 60)).padStart(2, '0')}:${String(endM % 60).padStart(2, '0')}`;
-      if (date === localNow.slice(0, 10) && start <= localNow) continue;
-      if (appointments.some((a) => a.status === 'reserved' && overlaps(start, end, a.start_at, addMinutes(a.end_at, a.appointment_buffer_minutes_snapshot ?? 0)))) continue;
-      if (blocks.some((b) => overlaps(start, end, b.start_at, b.end_at))) continue;
-      result.push(start);
+    if (!Number.isFinite(open) || !Number.isFinite(close) || close <= open || duration <= 0) continue;
+    const freeWindows: { start: number; end: number }[] = [];
+    let cursor = open;
+    for (const blocker of blockers) {
+      const blockedStart = Math.max(open, blocker.start);
+      const blockedEnd = Math.min(close, blocker.end);
+      if (blockedEnd <= cursor || blockedStart >= close) continue;
+      if (blockedStart > cursor) freeWindows.push({ start: cursor, end: blockedStart });
+      cursor = Math.max(cursor, blockedEnd);
+      if (cursor >= close) break;
+    }
+    if (cursor < close) freeWindows.push({ start: cursor, end: close });
+
+    for (const window of freeWindows) {
+      let start = window.start === open ? window.start : Math.ceil(window.start / 5) * 5;
+      if (date === localNow.slice(0, 10) && start <= mins(localNow.slice(11, 16))) {
+        start = Math.ceil((mins(localNow.slice(11, 16)) + 1) / 5) * 5;
+      }
+      while (start + duration + bufferMinutes <= window.end) {
+        result.push(date + 'T' + String(Math.floor(start / 60)).padStart(2, '0') + ':' + String(start % 60).padStart(2, '0'));
+        start = Math.ceil((start + duration + bufferMinutes) / 5) * 5;
+      }
     }
   }
-  return result;
+  return [...new Set(result)].sort();
 }
 
 type AvailableWindow = { start: string; end: string };
@@ -78,7 +100,7 @@ function openingRangesForDate(openingDays: Record<string, unknown> | null | unde
 }
 
 // Return contiguous free intervals, not suggested appointment start slots.
-// Keep exact minute boundaries; the five-minute booking grid belongs only to booking controls.
+// A start at the exact opening time is preserved; starts after a blocker are rounded up to five minutes.
 function availableWindowsFor(date: string, duration: number, bufferMinutes: number, ranges: OpeningRange[], appointments: Appointment[], blocks: TimeBlock[], localNow: string): AvailableWindow[] {
   if (duration <= 0 || date < localNow.slice(0, 10)) return [];
   const mins = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
@@ -103,14 +125,16 @@ function availableWindowsFor(date: string, duration: number, bufferMinutes: numb
       const end = Math.min(close, blocker.end);
       if (end <= cursor || start >= close) continue;
       if (start > cursor) {
-        const firstBookableStart = Math.ceil(cursor / 5) * 5;
+        const firstBookableStart = cursor === open && (date !== localNow.slice(0, 10) || mins(localNow.slice(11, 16)) <= open)
+          ? cursor : Math.ceil(cursor / 5) * 5;
         if (firstBookableStart + duration + bufferMinutes <= start) result.push({ start: format(cursor), end: format(start) });
       }
       cursor = Math.max(cursor, end);
       if (cursor >= close) break;
     }
     if (close > cursor) {
-      const firstBookableStart = Math.ceil(cursor / 5) * 5;
+      const firstBookableStart = cursor === open && (date !== localNow.slice(0, 10) || mins(localNow.slice(11, 16)) <= open)
+        ? cursor : Math.ceil(cursor / 5) * 5;
       if (firstBookableStart + duration + bufferMinutes <= close) result.push({ start: format(cursor), end: format(close) });
     }
   }
@@ -521,7 +545,7 @@ export default function CalendarPanel({ token, biz, attention }: { token: string
         </div>
         {item.status === 'reserved' && <div className="mt-3 flex flex-wrap gap-2">
           <label className="text-xs text-gray-600">{t('serviceLabel')}<select aria-label={t('newService')} className={field} value={editingServices[item.id] ?? item.service_id ?? ''} onChange={(e) => setEditingServices((v) => ({ ...v, [item.id]: e.target.value }))}><option value="">{t('serviceUnavailable')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.appointment_duration_minutes} {t('minutesAbbr')}</option>)}</select></label>
-          <label className="text-xs text-gray-600">{t('newDateTime')}<input type="datetime-local" step={300} aria-label={t('newDateTime')} className={field} value={editingTimes[item.id] ?? ''} onChange={(e) => setEditingTimes((v) => ({ ...v, [item.id]: e.target.value }))}/></label>
+          <label className="text-xs text-gray-600">{t('newDateTime')}<input type="datetime-local" step={60} aria-label={t('newDateTime')} className={field} value={editingTimes[item.id] ?? ''} onChange={(e) => setEditingTimes((v) => ({ ...v, [item.id]: e.target.value }))}/></label>
           <button type="button" disabled={busy || (!editingTimes[item.id] && !editingServices[item.id])} onClick={() => void saveAppointment(item)} className="self-end rounded-full bg-primary px-3 py-2 text-xs font-semibold text-primary-fg disabled:opacity-50">{t('saveChanges')}</button>
         </div>}
         {renderActionFeedback(`appointment:${item.id}`)}

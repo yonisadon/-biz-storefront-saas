@@ -6,7 +6,8 @@ import { pool, withTenant } from '../db';
 import { HttpError } from '../errors';
 import { LeadInput, LegalDoc } from '../schemas';
 import { resolveContactOptions, resolveLeadRoute } from '../crmRouting';
-import { fiveMinuteStartMinutes, validateAppointmentSelection } from '../appointmentRules';
+import { hasConfiguredOpeningHours, isServiceDurationStartAllowed, serviceDurationStartMinutes, validateAppointmentSelection } from '../appointmentRules';
+import { loadBusyMinuteRanges } from '../appointmentAvailability';
 import { PublicCatalogQuery } from '../catalogSchemas';
 import { ils, isOpenNow, mediaUrl, toLocalPhone } from '../util';
 import { ogKey as ogVariant } from '../storage'; // <-- 1. הוספת אימפורט זה
@@ -78,6 +79,7 @@ async function loadBusiness(db: pg.PoolClient) {
   if (!rows[0]) throw new HttpError(404, 'not_found');
   return rows[0];
 }
+
 
 async function buildPublicPayload(db: pg.PoolClient) {
   const biz = await loadBusiness(db);
@@ -451,7 +453,9 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         const monthStart = new Date(Date.UTC(year, monthNumber - 1, 1, 12));
         if (!Number.isFinite(monthStart.getTime()) || monthStart.toISOString().slice(0, 7) !== query.month) throw new HttpError(400, 'invalid_month');
         const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
-        const candidates: { date: string; slot: string }[] = [];
+        const lastDate = new Date(Date.UTC(year, monthNumber, 0, 12)).toISOString().slice(0, 10);
+        const busyByDate = await loadBusyMinuteRanges(db, monthStart.toISOString().slice(0, 10), lastDate, biz.timezone);
+        const availableDates = new Set<string>();
         const toMinutes = (value: unknown) => {
           if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return Number.NaN;
           return Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
@@ -466,34 +470,14 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             const open = toMinutes((range as { open?: unknown }).open);
             const close = toMinutes((range as { close?: unknown }).close);
             if (!Number.isFinite(open) || !Number.isFinite(close)) continue;
-            for (const minute of fiveMinuteStartMinutes(open, close, duration, bufferMinutes)) {
-              const slot = `${date}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-              if (!validateAppointmentSelection({ needsAppointment: true, appointmentAt: slot, durationMinutes: duration, bufferMinutes, openingHoursDays: days, timezone: biz.timezone })) {
-                candidates.push({ date, slot: slot.slice(11) });
-              }
-            }
+            const starts = serviceDurationStartMinutes(open, close, duration, bufferMinutes, busyByDate.get(date) ?? []);
+            if (starts.some((minute) => !validateAppointmentSelection({
+              needsAppointment: true,
+              appointmentAt: `${date}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
+              durationMinutes: duration, bufferMinutes, openingHoursDays: days, timezone: biz.timezone,
+            }))) availableDates.add(date);
           }
         }
-        if (!candidates.length) return { month: query.month, available_dates: [] };
-        const candidateSlots = candidates.map((item) => `${item.date}T${item.slot}`);
-        const available = await db.query(
-          `SELECT candidate.slot
-             FROM unnest($1::text[]) AS candidate(slot)
-            WHERE NOT EXISTS (
-              SELECT 1 FROM appointments a
-               WHERE a.status = 'reserved'
-                 AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
-                     tstzrange((candidate.slot::timestamp AT TIME ZONE $2),
-                       ((candidate.slot::timestamp AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute')), '[)')
-            ) AND NOT EXISTS (
-              SELECT 1 FROM appointment_blocks b
-               WHERE tstzrange(b.start_at, b.end_at, '[)') &&
-                     tstzrange((candidate.slot::timestamp AT TIME ZONE $2),
-                       ((candidate.slot::timestamp AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute')), '[)')
-            )`,
-          [candidateSlots, biz.timezone, duration, bufferMinutes],
-        );
-        const availableDates = new Set<string>(available.rows.map((row: { slot: string }) => String(row.slot).slice(0, 10)));
         return { month: query.month, available_dates: [...availableDates] };
       });
     });
@@ -539,56 +523,28 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         const ranges = days && typeof days === 'object' ? days[dayKey] : undefined;
         if (!Array.isArray(ranges)) return { date: query.date, duration_minutes: duration, slots: [] };
 
+
         const toMinutes = (value: unknown) => {
           if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return Number.NaN;
           return Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
         };
+        const busyByDate = await loadBusyMinuteRanges(db, query.date, query.date, biz.timezone);
         const candidateSlots: string[] = [];
         for (const range of ranges) {
           if (!range || typeof range !== 'object') continue;
           const open = toMinutes((range as { open?: unknown }).open);
           const close = toMinutes((range as { close?: unknown }).close);
           if (!Number.isFinite(open) || !Number.isFinite(close)) continue;
-          // Offer starts on a fixed five-minute wall-clock grid, independent of service duration.
-          for (const minute of fiveMinuteStartMinutes(open, close, duration, bufferMinutes)) {
+          const starts = serviceDurationStartMinutes(open, close, duration, bufferMinutes, busyByDate.get(query.date) ?? []);
+          for (const minute of starts) {
             const slot = `${query.date}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-            if (validateAppointmentSelection({
+            if (!validateAppointmentSelection({
               needsAppointment: true, appointmentAt: slot, durationMinutes: duration, bufferMinutes,
               openingHoursDays: days, timezone: biz.timezone,
-            })) continue;
-            candidateSlots.push(slot);
+            })) candidateSlots.push(slot.slice(11));
           }
         }
-
-        // Evaluate all candidate slots in one round trip instead of issuing one
-        // overlap query per five-minute slot. The half-open ranges preserve the exact
-        // boundary behavior used by booking and appointment-block validation.
-        const uniqueCandidates = [...new Set(candidateSlots)];
-        if (!uniqueCandidates.length) return { date: query.date, duration_minutes: duration, slots: [] };
-        const available = await db.query(
-          `WITH candidates AS (
-             SELECT local_start,
-                    local_start AT TIME ZONE $2 AS starts_at,
-                    (local_start AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute') AS ends_at
-               FROM (SELECT unnest($1::text[])::timestamp AS local_start) input
-           )
-           SELECT to_char(c.local_start, 'HH24:MI') AS slot
-             FROM candidates c
-            WHERE NOT EXISTS (
-              SELECT 1 FROM appointments a
-               WHERE a.status = 'reserved'
-                 AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
-                     tstzrange(c.starts_at, c.ends_at, '[)')
-            )
-              AND NOT EXISTS (
-                SELECT 1 FROM appointment_blocks b
-                 WHERE tstzrange(b.start_at, b.end_at, '[)') &&
-                       tstzrange(c.starts_at, c.ends_at, '[)')
-              )
-            ORDER BY c.local_start`,
-          [uniqueCandidates, biz.timezone, duration, bufferMinutes],
-        );
-        return { date: query.date, duration_minutes: duration, slots: available.rows.map((row: { slot: string }) => row.slot) };
+        return { date: query.date, duration_minutes: duration, slots: [...new Set(candidateSlots)].sort() };
       });
     });
 
@@ -682,12 +638,20 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               throw new HttpError(409, 'slot_taken', 'המועד נתפס בינתיים. בחרו מועד אחר.');
             }
 
+            const openingDays = biz.config?.opening_hours?.days;
+            if (hasConfiguredOpeningHours(openingDays)) {
+              const busyByDate = await loadBusyMinuteRanges(db, body.appointment_at.slice(0, 10), body.appointment_at.slice(0, 10), biz.timezone);
+              if (!isServiceDurationStartAllowed(
+                body.appointment_at, openingDays, serviceDurationMinutes, serviceBufferMinutes,
+                busyByDate.get(body.appointment_at.slice(0, 10)) ?? [],
+              )) throw new HttpError(400, 'invalid_appointment_time');
+            }
             const appointmentError = validateAppointmentSelection({
               needsAppointment: true,
               appointmentAt: body.appointment_at,
               durationMinutes: serviceDurationMinutes,
               bufferMinutes: serviceBufferMinutes,
-              openingHoursDays: biz.config?.opening_hours?.days,
+              openingHoursDays: openingDays,
               timezone: biz.timezone,
             });
             if (appointmentError === 'appointment_required') throw new HttpError(400, 'appointment_required');
@@ -1056,7 +1020,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
           `SELECT c.id AS access_id, c.language, a.id, a.service_id, a.service_items_snapshot, a.status, a.service_name,
-                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at, a.source,
+                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at, a.appointment_buffer_minutes_snapshot, a.source,
                   to_char(a.start_at AT TIME ZONE b.timezone, 'YYYY-MM-DD\"T\"HH24:MI') AS start_at_local,
                   EXISTS (SELECT 1 FROM waitlist_entries w WHERE w.appointment_id = a.id) AS from_waitlist,
                   b.name AS business_name, b.timezone, b.config
@@ -1087,28 +1051,35 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           throw new HttpError(403, 'calendar_booking_disabled');
         }
         const duration = Math.round((new Date(current.end_at).getTime() - new Date(current.start_at).getTime()) / 60_000);
-        const selectionError = validateAppointmentSelection({
-          needsAppointment: true, appointmentAt: input.start_at, durationMinutes: duration,
-          openingHoursDays: current.config?.opening_hours?.days, timezone: current.timezone,
-        });
-        if (selectionError) throw new HttpError(400, selectionError);
+        const bufferMinutes = Number(current.appointment_buffer_minutes_snapshot) || 0;
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))");
         const conflict = (await db.query(
           `SELECT EXISTS (
              SELECT 1 FROM appointments a
               WHERE a.id <> $1 AND a.status = 'reserved'
-                AND tstzrange(a.start_at, a.end_at, '[)') &&
+                AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
                     tstzrange(($2::timestamp AT TIME ZONE $3),
-                      (($2::timestamp AT TIME ZONE $3) + ($4::int * interval '1 minute')), '[)')
+                      (($2::timestamp AT TIME ZONE $3) + (($4::int + $5::int) * interval '1 minute')), '[)')
            ) OR EXISTS (
              SELECT 1 FROM appointment_blocks b
               WHERE tstzrange(b.start_at, b.end_at, '[)') &&
                     tstzrange(($2::timestamp AT TIME ZONE $3),
-                      (($2::timestamp AT TIME ZONE $3) + ($4::int * interval '1 minute')), '[)')
+                      (($2::timestamp AT TIME ZONE $3) + (($4::int + $5::int) * interval '1 minute')), '[)')
            ) AS conflict`,
-          [current.id, input.start_at, current.timezone, duration],
+          [current.id, input.start_at, current.timezone, duration, bufferMinutes],
         )).rows[0]?.conflict;
         if (conflict) throw new HttpError(409, 'slot_taken');
+        const busyByDate = await loadBusyMinuteRanges(db, input.start_at.slice(0, 10), input.start_at.slice(0, 10), current.timezone, current.id);
+        const openingDays = current.config?.opening_hours?.days;
+        if (hasConfiguredOpeningHours(openingDays) && !isServiceDurationStartAllowed(
+          input.start_at, openingDays, duration, bufferMinutes,
+          busyByDate.get(input.start_at.slice(0, 10)) ?? [],
+        )) throw new HttpError(400, 'invalid_appointment_time');
+        const selectionError = validateAppointmentSelection({
+          needsAppointment: true, appointmentAt: input.start_at, durationMinutes: duration,
+          bufferMinutes, openingHoursDays: openingDays, timezone: current.timezone,
+        });
+        if (selectionError) throw new HttpError(400, selectionError);
         const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, current.id, {
           preserveReminderForSameStart: input.start_at === current.start_at_local,
         });

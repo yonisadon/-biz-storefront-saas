@@ -2347,6 +2347,268 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(occupiedSlotUpdate.statusCode, 409, occupiedSlotUpdate.body);
         assert.equal(occupiedSlotUpdate.json().error, 'slot_taken');
 
+
+        // Duration-grid integration: different service lengths must receive independent
+        // availability, and a committed booking must remove only overlapping options.
+        const durationServices = await tenantDb.query(
+          `INSERT INTO public.products
+             (tenant_id, kind, name, appointment_duration_minutes, appointment_buffer_minutes, is_active)
+           VALUES
+             ($1, 'service', '45-minute integration service', 45, 0, true),
+             ($1, 'service', '60-minute plus buffer integration service', 60, 5, true)
+           RETURNING id, name, appointment_duration_minutes, appointment_buffer_minutes`,
+          [provisioned!.id],
+        );
+        const service45Id = durationServices.rows.find((row) => row.appointment_duration_minutes === 45)!.id as string;
+        const service60BufferId = durationServices.rows.find((row) => row.appointment_duration_minutes === 60)!.id as string;
+        const durationTestDate = new Date(Date.now() + 80 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const insertBusyAppointment = async (start: string, duration: number, buffer: number, serviceId: string) => {
+          const end = new Date(new Date(start + ':00Z').getTime() + duration * 60_000);
+          return tenantDb.query(
+            `INSERT INTO public.appointments
+               (tenant_id, service_id, service_name, customer_phone, customer_phone_encrypted,
+                customer_language, start_at, end_at, appointment_buffer_minutes_snapshot, source, status)
+             VALUES ($1, $2, 'Duration-grid blocker', NULL, $3, 'he',
+                     ($4::timestamp AT TIME ZONE $5), ($6::timestamp AT TIME ZONE $5),
+                     $7, 'manual', 'reserved')
+             RETURNING id`,
+            [provisioned!.id, serviceId,
+              encryptCustomerPii(provisioned!.id, 'appointments', 'customer_phone', '+972501234567'),
+              start, businessTimezone, end.toISOString().slice(0, 16).replace('T', 'T'), buffer],
+          );
+        };
+
+        // An earlier one-hour appointment leaves a free window beginning at 14:50.
+        await insertBusyAppointment(durationTestDate + 'T13:50', 60, 0, service45Id);
+        const beforeMixedBooking = await app.inject({
+            remoteAddress: '127.0.1.1',
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/availability?date=${durationTestDate}&items=${service45Id}:1`,
+        });
+        assert.equal(beforeMixedBooking.statusCode, 200, beforeMixedBooking.body);
+        assert.ok(beforeMixedBooking.json().slots.includes('14:50'));
+        assert.ok(beforeMixedBooking.json().slots.includes('15:35'));
+
+        const mixedDurationBookingKey = randomUUID();
+        const mixedDurationBooking = await app.inject({
+          remoteAddress: '127.0.0.10',
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/leads`,
+          payload: {
+            route: 'reserve', language: 'he', customer_phone: '0501234567',
+            items: [{ product_id: service45Id, quantity: 1 }],
+            appointment_at: durationTestDate + 'T15:35',
+            idempotency_key: mixedDurationBookingKey,
+          },
+        });
+        assert.equal(mixedDurationBooking.statusCode, 201, mixedDurationBooking.body);
+
+        const shortServiceAvailability = await app.inject({
+            remoteAddress: '127.0.1.2',
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/availability?date=${durationTestDate}&items=${service45Id}:1`,
+        });
+        const longServiceAvailability = await app.inject({
+            remoteAddress: '127.0.1.3',
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/availability?date=${durationTestDate}&items=${service60BufferId}:1`,
+        });
+        assert.equal(shortServiceAvailability.statusCode, 200, shortServiceAvailability.body);
+        assert.equal(longServiceAvailability.statusCode, 200, longServiceAvailability.body);
+        assert.ok(shortServiceAvailability.json().slots.includes('14:50'),
+          'the 45-minute service can still use the 45-minute gap before the next appointment');
+        assert.ok(!longServiceAvailability.json().slots.includes('14:50'),
+          'the 60-minute service plus its 5-minute buffer must not be offered in a 45-minute gap');
+        assert.ok(!longServiceAvailability.json().slots.includes('15:55'),
+          'the 60-minute service plus buffer must not overlap the 15:35–16:20 appointment');
+        const mixedBookingRow = await tenantDb.query(
+          'SELECT id FROM public.appointments WHERE idempotency_key = $1',
+          [mixedDurationBookingKey],
+        );
+        assert.equal(mixedBookingRow.rowCount, 1);
+
+        // Cancellation releases the occupied interval, so the longer service can use
+        // the previously unavailable 14:50 start again.
+        const cancelMixedBooking = await app.inject({
+            remoteAddress: '127.0.1.4',
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${mixedBookingRow.rows[0].id}`,
+          headers: manageHeaders,
+          payload: { status: 'cancelled', notify_customer: false },
+        });
+        assert.equal(cancelMixedBooking.statusCode, 200, cancelMixedBooking.body);
+        const longServiceAfterCancel = await app.inject({
+            remoteAddress: '127.0.1.5',
+          method: 'GET',
+          url: `/api/biz/${provisioned.slug}/availability?date=${durationTestDate}&items=${service60BufferId}:1`,
+        });
+        assert.ok(longServiceAfterCancel.json().slots.includes('14:50'),
+          'cancelling the 45-minute appointment must release the 14:50 window for a 65-minute reservation');
+
+        // Two clients can see the same initially-free start for different service
+        // lengths. The shared tenant advisory lock must allow only one reservation.
+        const concurrentDate = new Date(Date.now() + 81 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const concurrentRequests = await Promise.all([
+          app.inject({
+            remoteAddress: '127.0.0.11',
+            method: 'POST',
+            url: `/api/biz/${provisioned.slug}/leads`,
+            payload: {
+              route: 'reserve', language: 'he', customer_phone: '0501234567',
+              items: [{ product_id: service45Id, quantity: 1 }],
+              appointment_at: concurrentDate + 'T09:00', idempotency_key: randomUUID(),
+            },
+          }),
+          app.inject({
+            remoteAddress: '127.0.0.12',
+            method: 'POST',
+            url: `/api/biz/${provisioned.slug}/leads`,
+            payload: {
+              route: 'reserve', language: 'he', customer_phone: '0501234568',
+              items: [{ product_id: service60BufferId, quantity: 1 }],
+              appointment_at: concurrentDate + 'T09:00', idempotency_key: randomUUID(),
+            },
+          }),
+        ]);
+        assert.equal(concurrentRequests.filter((response) => response.statusCode === 201).length, 1,
+          'exactly one concurrent reservation may commit');
+        assert.equal(concurrentRequests.filter((response) => response.statusCode === 409 && response.json().error === 'slot_taken').length, 1,
+          'the losing overlapping reservation must receive slot_taken');
+
+        // Seller rescheduling may change service duration and buffer, and must snapshot
+        // the new service buffer while validating the new generated start.
+        const sellerDurationDate = new Date(Date.now() + 83 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const sellerDurationBooking = await app.inject({
+          remoteAddress: '127.0.0.13',
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/leads`,
+          payload: {
+            route: 'reserve', language: 'he', customer_phone: '0501234567',
+            items: [{ product_id: service45Id, quantity: 1 }],
+            appointment_at: sellerDurationDate + 'T10:30', idempotency_key: randomUUID(),
+          },
+        });
+        assert.equal(sellerDurationBooking.statusCode, 201, sellerDurationBooking.body);
+        const sellerDurationToken = new URL(sellerDurationBooking.json().customer_management_url).pathname.split('/').pop();
+        const sellerDurationAccess = await tenantDb.query(
+          'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
+          [createHash('sha256').update(sellerDurationToken!, 'utf8').digest('hex')],
+        );
+        const sellerDurationUpdate = await app.inject({
+            remoteAddress: '127.0.1.6',
+          method: 'PATCH',
+          url: `/api/manage/${permanentToken}/appointments/${sellerDurationAccess.rows[0].appointment_id}`,
+          headers: manageHeaders,
+          payload: { service_id: service60BufferId, start_at: sellerDurationDate + 'T11:10', notify_customer: false },
+        });
+        assert.equal(sellerDurationUpdate.statusCode, 200, sellerDurationUpdate.body);
+        const sellerDurationSnapshot = await tenantDb.query(
+          `SELECT appointment_buffer_minutes_snapshot,
+                  to_char(end_at AT TIME ZONE $2, 'YYYY-MM-DD"T"HH24:MI') AS local_end_at
+             FROM public.appointments WHERE id = $1`,
+          [sellerDurationAccess.rows[0].appointment_id, businessTimezone],
+        );
+        assert.equal(sellerDurationSnapshot.rows[0].appointment_buffer_minutes_snapshot, 5,
+          'changing the service must update the appointment buffer snapshot');
+        assert.equal(sellerDurationSnapshot.rows[0].local_end_at, sellerDurationDate + 'T12:10',
+          'end_at must remain treatment duration only; the five-minute buffer is stored separately');
+
+        // Customer rescheduling into an occupied range must return the conflict,
+        // even when the customer's original appointment is otherwise valid.
+        const customerMoveDate = new Date(Date.now() + 82 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const customerMoveBooking = await app.inject({
+          remoteAddress: '127.0.0.14',
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/leads`,
+          payload: {
+            route: 'reserve', language: 'he', customer_phone: '0501234567',
+            items: [{ product_id: service45Id, quantity: 1 }],
+            appointment_at: customerMoveDate + 'T09:00', idempotency_key: randomUUID(),
+          },
+        });
+        assert.equal(customerMoveBooking.statusCode, 201, customerMoveBooking.body);
+        const customerMoveToken = new URL(customerMoveBooking.json().customer_management_url).pathname.split('/').pop();
+        await insertBusyAppointment(customerMoveDate + 'T11:10', 60, 5, service60BufferId);
+        const customerMove = await app.inject({
+            remoteAddress: '127.0.1.7',
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${customerMoveToken}/update`,
+          payload: { start_at: customerMoveDate + 'T11:15' },
+        });
+        assert.equal(customerMove.statusCode, 409, customerMove.body);
+        assert.equal(customerMove.json().error, 'slot_taken',
+          'customer rescheduling must not overlap another appointment including its buffer');
+
+
+        // Waitlist conversion uses the combined service duration and the maximum
+        // service buffer, and competes safely with an ordinary public booking.
+        const waitlistConversionDate = new Date(Date.now() + 84 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const { customerPhoneLookupHash } = await import('../src/customerPiiCrypto');
+        const createDurationWaitlistEntry = async (preferredDate: string, customerPhone: string) => {
+          const entry = await tenantDb.query(
+            `INSERT INTO public.waitlist_entries
+               (tenant_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
+                customer_phone_lookup_hash, service_ids, service_names, preferred_date, preferred_time,
+                note, customer_language, status)
+             VALUES ($1, NULL, NULL, $2, $3, $4, ARRAY[$5::uuid], ARRAY['60-minute plus buffer integration service'],
+                     $6::date, NULL, NULL, 'he', 'waiting')
+             RETURNING id`,
+            [provisioned!.id,
+              encryptCustomerPii(provisioned!.id, 'waitlist_entries', 'customer_name', null),
+              encryptCustomerPii(provisioned!.id, 'waitlist_entries', 'customer_phone', customerPhone),
+              customerPhoneLookupHash(provisioned!.id, customerPhone), service60BufferId, preferredDate],
+          );
+          return entry.rows[0].id as string;
+        };
+        const waitlistRequestId = await createDurationWaitlistEntry(waitlistConversionDate, '+972501234567');
+        const waitlistSchedule = await app.inject({
+            remoteAddress: '127.0.1.8',
+          method: 'POST',
+          url: `/api/manage/${permanentToken}/waitlist/${waitlistRequestId}/schedule`,
+          headers: manageHeaders,
+          payload: { start_at: waitlistConversionDate + 'T12:15', notify_customer: false },
+        });
+        assert.equal(waitlistSchedule.statusCode, 201, waitlistSchedule.body);
+        const convertedWaitlistAppointment = await tenantDb.query(
+          `SELECT a.appointment_buffer_minutes_snapshot,
+                  to_char(a.end_at AT TIME ZONE $2, 'YYYY-MM-DD"T"HH24:MI') AS local_end_at,
+                  w.status AS waitlist_status
+             FROM public.appointments a
+             JOIN public.waitlist_entries w ON w.appointment_id = a.id
+            WHERE w.id = $1`,
+          [waitlistRequestId, businessTimezone],
+        );
+        assert.equal(convertedWaitlistAppointment.rowCount, 1);
+        assert.equal(convertedWaitlistAppointment.rows[0].appointment_buffer_minutes_snapshot, 5);
+        assert.equal(convertedWaitlistAppointment.rows[0].local_end_at, waitlistConversionDate + 'T13:15');
+        assert.equal(convertedWaitlistAppointment.rows[0].waitlist_status, 'closed');
+
+        const concurrentWaitlistDate = new Date(Date.now() + 85 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const concurrentWaitlistId = await createDurationWaitlistEntry(concurrentWaitlistDate, '+972501234569');
+        const waitlistVsPublic = await Promise.all([
+          app.inject({
+            remoteAddress: '127.0.1.9',
+            method: 'POST',
+            url: `/api/manage/${permanentToken}/waitlist/${concurrentWaitlistId}/schedule`,
+            headers: manageHeaders,
+            payload: { start_at: concurrentWaitlistDate + 'T09:00', notify_customer: false },
+          }),
+          app.inject({
+            remoteAddress: '127.0.0.15',
+            method: 'POST',
+            url: `/api/biz/${provisioned.slug}/leads`,
+            payload: {
+              route: 'reserve', language: 'he', customer_phone: '0501234570',
+              items: [{ product_id: service45Id, quantity: 1 }],
+              appointment_at: concurrentWaitlistDate + 'T09:00', idempotency_key: randomUUID(),
+            },
+          }),
+        ]);
+        assert.equal(waitlistVsPublic.filter((response) => response.statusCode === 201).length, 1,
+          'only one of waitlist conversion and public booking may reserve the same overlapping time');
+        assert.equal(waitlistVsPublic.filter((response) => response.statusCode === 409 && response.json().error === 'slot_taken').length, 1,
+          'the losing waitlist/public reservation must receive slot_taken');
+
         // Public booking must persist a personal management link even when SMS is not authorized.
         await setSmsEntitlement(false);
         const publicBookingDate = new Date(Date.now() + 70 * 24 * 60 * 60 * 1000);
