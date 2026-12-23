@@ -1053,17 +1053,6 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         const duration = Math.round((new Date(current.end_at).getTime() - new Date(current.start_at).getTime()) / 60_000);
         const bufferMinutes = Number(current.appointment_buffer_minutes_snapshot) || 0;
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))");
-        const busyByDate = await loadBusyMinuteRanges(db, input.start_at.slice(0, 10), input.start_at.slice(0, 10), current.timezone, current.id);
-        const openingDays = current.config?.opening_hours?.days;
-        if (hasConfiguredOpeningHours(openingDays) && !isServiceDurationStartAllowed(
-          input.start_at, openingDays, duration, bufferMinutes,
-          busyByDate.get(input.start_at.slice(0, 10)) ?? [],
-        )) throw new HttpError(400, 'invalid_appointment_time');
-        const selectionError = validateAppointmentSelection({
-          needsAppointment: true, appointmentAt: input.start_at, durationMinutes: duration,
-          bufferMinutes, openingHoursDays: openingDays, timezone: current.timezone,
-        });
-        if (selectionError) throw new HttpError(400, selectionError);
         const conflict = (await db.query(
           `SELECT EXISTS (
              SELECT 1 FROM appointments a
@@ -1080,6 +1069,17 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           [current.id, input.start_at, current.timezone, duration, bufferMinutes],
         )).rows[0]?.conflict;
         if (conflict) throw new HttpError(409, 'slot_taken');
+        const busyByDate = await loadBusyMinuteRanges(db, input.start_at.slice(0, 10), input.start_at.slice(0, 10), current.timezone, current.id);
+        const openingDays = current.config?.opening_hours?.days;
+        if (hasConfiguredOpeningHours(openingDays) && !isServiceDurationStartAllowed(
+          input.start_at, openingDays, duration, bufferMinutes,
+          busyByDate.get(input.start_at.slice(0, 10)) ?? [],
+        )) throw new HttpError(400, 'invalid_appointment_time');
+        const selectionError = validateAppointmentSelection({
+          needsAppointment: true, appointmentAt: input.start_at, durationMinutes: duration,
+          bufferMinutes, openingHoursDays: openingDays, timezone: current.timezone,
+        });
+        if (selectionError) throw new HttpError(400, selectionError);
         const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, current.id, {
           preserveReminderForSameStart: input.start_at === current.start_at_local,
         });
