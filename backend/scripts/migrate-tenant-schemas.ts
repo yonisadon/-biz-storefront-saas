@@ -211,6 +211,15 @@ async function main() {
         if (!post.appointments || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs || !post.customer_appointment_access || !post.communication_outbox || !post.customer_communication_preferences || !post.communication_quota_counters) {
           throw new Error(`Postflight failed for ${tenant.database_name}: expected booking/custom-domain/product-image tables are missing.`);
         }
+        const appointmentBufferSnapshot = await db.query(
+          `SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'appointments'
+              AND column_name = 'appointment_buffer_minutes_snapshot'
+              AND data_type = 'integer' AND is_nullable = 'NO'`,
+        );
+        if (!appointmentBufferSnapshot.rowCount) {
+          throw new Error(`Postflight failed for ${tenant.database_name}: appointment buffer snapshot column is missing or has an unexpected type.`);
+        }
         const providerAccountingColumns = await db.query(
           `SELECT table_name, column_name
              FROM information_schema.columns
