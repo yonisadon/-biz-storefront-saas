@@ -6,7 +6,7 @@ import { pool, withTenant } from '../db';
 import { HttpError } from '../errors';
 import { LeadInput, LegalDoc } from '../schemas';
 import { resolveContactOptions, resolveLeadRoute } from '../crmRouting';
-import { fiveMinuteStartMinutes, validateAppointmentSelection } from '../appointmentRules';
+import { serviceDurationStartMinutes, validateAppointmentSelection, type BusyMinuteRange } from '../appointmentRules';
 import { PublicCatalogQuery } from '../catalogSchemas';
 import { ils, isOpenNow, mediaUrl, toLocalPhone } from '../util';
 import { ogKey as ogVariant } from '../storage'; // <-- 1. הוספת אימפורט זה
@@ -77,6 +77,53 @@ async function loadBusiness(db: pg.PoolClient) {
   );
   if (!rows[0]) throw new HttpError(404, 'not_found');
   return rows[0];
+}
+
+async function loadBusyMinuteRanges(
+  db: pg.PoolClient,
+  fromDate: string,
+  toDate: string,
+  timezone: string,
+): Promise<Map<string, BusyMinuteRange[]>> {
+  const result = await db.query(
+    `WITH days AS (
+       SELECT day::date AS day
+         FROM generate_series($1::date, $2::date, interval '1 day') AS day
+     ), busy AS (
+       SELECT d.day,
+              GREATEST(a.start_at AT TIME ZONE $3, d.day::timestamp) AS starts_at,
+              LEAST(a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'),
+                    (d.day + 1)::timestamp) AS ends_at
+         FROM days d
+         JOIN appointments a
+           ON a.status = 'reserved'
+          AND a.start_at < ((d.day + 1)::timestamp AT TIME ZONE $3)
+          AND a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute') >
+              (d.day::timestamp AT TIME ZONE $3)
+       UNION ALL
+       SELECT d.day,
+              GREATEST(b.start_at AT TIME ZONE $3, d.day::timestamp),
+              LEAST(b.end_at AT TIME ZONE $3, (d.day + 1)::timestamp)
+         FROM days d
+         JOIN appointment_blocks b
+           ON b.start_at < ((d.day + 1)::timestamp AT TIME ZONE $3)
+          AND b.end_at > (d.day::timestamp AT TIME ZONE $3)
+     )
+     SELECT to_char(day, 'YYYY-MM-DD') AS date,
+            floor(extract(epoch FROM (starts_at - day::timestamp)) / 60)::int AS start_minute,
+            floor(extract(epoch FROM (ends_at - day::timestamp)) / 60)::int AS end_minute
+       FROM busy
+      WHERE ends_at > starts_at
+      ORDER BY day, start_minute`,
+    [fromDate, toDate, timezone],
+  );
+  const byDate = new Map<string, BusyMinuteRange[]>();
+  for (const row of result.rows as { date: string; start_minute: number; end_minute: number }[]) {
+    const ranges = byDate.get(row.date) ?? [];
+    ranges.push({ start: row.start_minute, end: row.end_minute });
+    byDate.set(row.date, ranges);
+  }
+  return byDate;
 }
 
 async function buildPublicPayload(db: pg.PoolClient) {
@@ -451,9 +498,11 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         const monthStart = new Date(Date.UTC(year, monthNumber - 1, 1, 12));
         if (!Number.isFinite(monthStart.getTime()) || monthStart.toISOString().slice(0, 7) !== query.month) throw new HttpError(400, 'invalid_month');
         const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
-        const candidates: { date: string; slot: string }[] = [];
+        const lastDate = new Date(Date.UTC(year, monthNumber, 0, 12)).toISOString().slice(0, 10);
+        const busyByDate = await loadBusyMinuteRanges(db, monthStart.toISOString().slice(0, 10), lastDate, biz.timezone);
+        const availableDates = new Set<string>();
         const toMinutes = (value: unknown) => {
-          if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return Number.NaN;
+          if (typeof value !== 'string' || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(value)) return Number.NaN;
           return Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
         };
         for (let day = 1; day <= daysInMonth; day++) {
@@ -466,34 +515,15 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             const open = toMinutes((range as { open?: unknown }).open);
             const close = toMinutes((range as { close?: unknown }).close);
             if (!Number.isFinite(open) || !Number.isFinite(close)) continue;
-            for (const minute of fiveMinuteStartMinutes(open, close, duration, bufferMinutes)) {
-              const slot = `${date}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-              if (!validateAppointmentSelection({ needsAppointment: true, appointmentAt: slot, durationMinutes: duration, bufferMinutes, openingHoursDays: days, timezone: biz.timezone })) {
-                candidates.push({ date, slot: slot.slice(11) });
-              }
-            }
+            const starts = serviceDurationStartMinutes(open, close, duration, bufferMinutes, busyByDate.get(date) ?? []);
+            if (starts.some((minute) => !validateAppointmentSelection({
+              needsAppointment: true,
+              appointmentAt: `${date}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
+              durationMinutes: duration, bufferMinutes, openingHoursDays: days, timezone: biz.timezone,
+              requireFiveMinute: false,
+            }))) availableDates.add(date);
           }
         }
-        if (!candidates.length) return { month: query.month, available_dates: [] };
-        const candidateSlots = candidates.map((item) => `${item.date}T${item.slot}`);
-        const available = await db.query(
-          `SELECT candidate.slot
-             FROM unnest($1::text[]) AS candidate(slot)
-            WHERE NOT EXISTS (
-              SELECT 1 FROM appointments a
-               WHERE a.status = 'reserved'
-                 AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
-                     tstzrange((candidate.slot::timestamp AT TIME ZONE $2),
-                       ((candidate.slot::timestamp AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute')), '[)')
-            ) AND NOT EXISTS (
-              SELECT 1 FROM appointment_blocks b
-               WHERE tstzrange(b.start_at, b.end_at, '[)') &&
-                     tstzrange((candidate.slot::timestamp AT TIME ZONE $2),
-                       ((candidate.slot::timestamp AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute')), '[)')
-            )`,
-          [candidateSlots, biz.timezone, duration, bufferMinutes],
-        );
-        const availableDates = new Set<string>(available.rows.map((row: { slot: string }) => String(row.slot).slice(0, 10)));
         return { month: query.month, available_dates: [...availableDates] };
       });
     });
@@ -543,52 +573,27 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return Number.NaN;
           return Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
         };
+        const toMinutes = (value: unknown) => {
+          if (typeof value !== 'string' || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(value)) return Number.NaN;
+          return Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+        };
+        const busyByDate = await loadBusyMinuteRanges(db, query.date, query.date, biz.timezone);
         const candidateSlots: string[] = [];
         for (const range of ranges) {
           if (!range || typeof range !== 'object') continue;
           const open = toMinutes((range as { open?: unknown }).open);
           const close = toMinutes((range as { close?: unknown }).close);
           if (!Number.isFinite(open) || !Number.isFinite(close)) continue;
-          // Offer starts on a fixed five-minute wall-clock grid, independent of service duration.
-          for (const minute of fiveMinuteStartMinutes(open, close, duration, bufferMinutes)) {
+          const starts = serviceDurationStartMinutes(open, close, duration, bufferMinutes, busyByDate.get(query.date) ?? []);
+          for (const minute of starts) {
             const slot = `${query.date}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-            if (validateAppointmentSelection({
+            if (!validateAppointmentSelection({
               needsAppointment: true, appointmentAt: slot, durationMinutes: duration, bufferMinutes,
-              openingHoursDays: days, timezone: biz.timezone,
-            })) continue;
-            candidateSlots.push(slot);
+              openingHoursDays: days, timezone: biz.timezone, requireFiveMinute: false,
+            })) candidateSlots.push(slot.slice(11));
           }
         }
-
-        // Evaluate all candidate slots in one round trip instead of issuing one
-        // overlap query per five-minute slot. The half-open ranges preserve the exact
-        // boundary behavior used by booking and appointment-block validation.
-        const uniqueCandidates = [...new Set(candidateSlots)];
-        if (!uniqueCandidates.length) return { date: query.date, duration_minutes: duration, slots: [] };
-        const available = await db.query(
-          `WITH candidates AS (
-             SELECT local_start,
-                    local_start AT TIME ZONE $2 AS starts_at,
-                    (local_start AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute') AS ends_at
-               FROM (SELECT unnest($1::text[])::timestamp AS local_start) input
-           )
-           SELECT to_char(c.local_start, 'HH24:MI') AS slot
-             FROM candidates c
-            WHERE NOT EXISTS (
-              SELECT 1 FROM appointments a
-               WHERE a.status = 'reserved'
-                 AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
-                     tstzrange(c.starts_at, c.ends_at, '[)')
-            )
-              AND NOT EXISTS (
-                SELECT 1 FROM appointment_blocks b
-                 WHERE tstzrange(b.start_at, b.end_at, '[)') &&
-                       tstzrange(c.starts_at, c.ends_at, '[)')
-              )
-            ORDER BY c.local_start`,
-          [uniqueCandidates, biz.timezone, duration, bufferMinutes],
-        );
-        return { date: query.date, duration_minutes: duration, slots: available.rows.map((row: { slot: string }) => row.slot) };
+        return { date: query.date, duration_minutes: duration, slots: [...new Set(candidateSlots)].sort() };
       });
     });
 
