@@ -143,13 +143,6 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
         const bufferMinutes = service.appointment_buffer_minutes ?? 0;
         validateSlot({ startAt: input.start_at, duration, bufferMinutes, openingHours: biz.config?.opening_hours?.days, timezone: biz.timezone });
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))");
-        const openingDays = biz.config?.opening_hours?.days;
-        if (hasConfiguredOpeningHours(openingDays)) {
-          const busyByDate = await loadBusyMinuteRanges(db, input.start_at.slice(0, 10), input.start_at.slice(0, 10), biz.timezone);
-          if (!isServiceDurationStartAllowed(input.start_at, openingDays, duration, bufferMinutes, busyByDate.get(input.start_at.slice(0, 10)) ?? [])) {
-            throw new HttpError(400, 'invalid_appointment_time');
-          }
-        }
         const conflict = await db.query(
           `SELECT EXISTS (
              SELECT 1 FROM appointments a
@@ -166,6 +159,13 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
           [input.start_at, biz.timezone, duration, bufferMinutes],
         );
         if (conflict.rows[0]?.conflicted === true) throw new HttpError(409, 'slot_taken', 'המועד כבר תפוס. בחרו שעה אחרת.');
+        const openingDays = biz.config?.opening_hours?.days;
+        if (hasConfiguredOpeningHours(openingDays)) {
+          const busyByDate = await loadBusyMinuteRanges(db, input.start_at.slice(0, 10), input.start_at.slice(0, 10), biz.timezone);
+          if (!isServiceDurationStartAllowed(input.start_at, openingDays, duration, bufferMinutes, busyByDate.get(input.start_at.slice(0, 10)) ?? [])) {
+            throw new HttpError(400, 'invalid_appointment_time');
+          }
+        }
         const appointment = (await db.query(
           `INSERT INTO appointments
              (tenant_id, service_id, service_name, service_items_snapshot, customer_name, customer_name_encrypted, customer_phone, customer_phone_encrypted, customer_language, start_at, end_at, appointment_buffer_minutes_snapshot, source, status)
