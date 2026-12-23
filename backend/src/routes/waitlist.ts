@@ -290,7 +290,6 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
           bufferMinutes,
           openingHoursDays: business.config?.opening_hours?.days,
           timezone: business.timezone,
-          requireFiveMinute: false,
           ignoreOpeningHours: true,
         });
         if (validationError) throw new HttpError(400, validationError);
