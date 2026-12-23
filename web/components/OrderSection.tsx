@@ -143,6 +143,15 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
   const clearWhatsAppResume = () => {
     try { window.sessionStorage.removeItem(whatsappResumeKey()); } catch { /* storage may be unavailable */ }
   };
+  const saveWhatsAppResume = () => {
+    try {
+      window.sessionStorage.setItem(whatsappResumeKey(), JSON.stringify({
+        createdAt: Date.now(),
+        cart,
+        selectedProducts,
+      }));
+    } catch { /* the in-memory cart remains available when navigation is restored */ }
+  };
 
   useEffect(() => {
     try {
@@ -635,14 +644,8 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         setAppointmentDate('');
         setAppointmentTime('');
         setServerAppointmentSlots([]);
+        saveWhatsAppResume();
         if (!crmEnabled) {
-          try {
-            window.sessionStorage.setItem(whatsappResumeKey(), JSON.stringify({
-              createdAt: Date.now(),
-              cart,
-              selectedProducts,
-            }));
-          } catch { /* the in-memory cart remains available when navigation is restored */ }
           window.location.assign(data.whatsapp_url);
           return;
         }
@@ -709,6 +712,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       setWaitlistPushCapability(data?.push_capability_token ?? null);
       setWaitlistDone(true);
       setWaitlistOpen(false);
+      clearWhatsAppResume();
       setCart({});
       setSelectedProducts({});
       setIdempotencyKey('');
