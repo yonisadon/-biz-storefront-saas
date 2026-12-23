@@ -41,17 +41,57 @@ function localNow(now: Date, timezone: string): string {
   return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
 }
 
-/** Candidate starts use a fixed five-minute wall-clock grid. */
-export function fiveMinuteStartMinutes(openMinutes: number, closeMinutes: number, durationMinutes: number, bufferMinutes = 0): number[] {
-  if (!Number.isFinite(openMinutes) || !Number.isFinite(closeMinutes)
+export type BusyMinuteRange = { start: number; end: number };
+
+/**
+ * Build customer-facing starts from each free window.
+ * The first slot in an opening window respects the exact opening time. A slot
+ * following an existing appointment/block is rounded up to the next five-minute
+ * boundary. Subsequent slots advance by treatment + buffer, then round up.
+ */
+export function serviceDurationStartMinutes(
+  openMinutes: number,
+  closeMinutes: number,
+  durationMinutes: number,
+  bufferMinutes = 0,
+  busyRanges: BusyMinuteRange[] = [],
+): number[] {
+  if (!Number.isFinite(openMinutes) || !Number.isFinite(closeMinutes) || closeMinutes <= openMinutes
     || !Number.isInteger(durationMinutes) || durationMinutes <= 0 || durationMinutes > 480
     || !Number.isInteger(bufferMinutes) || bufferMinutes < 0 || bufferMinutes > 60) return [];
+
   const occupiedMinutes = durationMinutes + bufferMinutes;
-  const slots: number[] = [];
-  for (let minute = Math.ceil(openMinutes / 5) * 5; minute + occupiedMinutes <= closeMinutes; minute += 5) {
-    slots.push(minute);
+  const ranges = busyRanges
+    .filter((range) => Number.isFinite(range.start) && Number.isFinite(range.end) && range.end > range.start)
+    .map((range) => ({ start: Math.max(openMinutes, range.start), end: Math.min(closeMinutes, range.end) }))
+    .filter((range) => range.end > range.start)
+    .sort((a, b) => a.start - b.start);
+  const merged: BusyMinuteRange[] = [];
+  for (const range of ranges) {
+    const previous = merged[merged.length - 1];
+    if (previous && range.start <= previous.end) previous.end = Math.max(previous.end, range.end);
+    else merged.push({ ...range });
   }
-  return slots;
+
+  const freeWindows: BusyMinuteRange[] = [];
+  let cursor = openMinutes;
+  for (const range of merged) {
+    if (range.start > cursor) freeWindows.push({ start: cursor, end: range.start });
+    cursor = Math.max(cursor, range.end);
+  }
+  if (cursor < closeMinutes) freeWindows.push({ start: cursor, end: closeMinutes });
+
+  const slots: number[] = [];
+  for (const window of freeWindows) {
+    let minute = window.start === openMinutes
+      ? window.start
+      : Math.ceil(window.start / 5) * 5;
+    while (minute + occupiedMinutes <= window.end) {
+      slots.push(minute);
+      minute = Math.ceil((minute + occupiedMinutes) / 5) * 5;
+    }
+  }
+  return [...new Set(slots)].sort((a, b) => a - b);
 }
 
 export function validateAppointmentSelection(args: {
