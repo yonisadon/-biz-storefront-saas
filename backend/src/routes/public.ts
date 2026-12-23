@@ -540,7 +540,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
             const slot = `${query.date}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
             if (!validateAppointmentSelection({
               needsAppointment: true, appointmentAt: slot, durationMinutes: duration, bufferMinutes,
-              openingHoursDays: days, timezone: biz.timezone, requireFiveMinute: false,
+              openingHoursDays: days, timezone: biz.timezone,
             })) candidateSlots.push(slot.slice(11));
           }
         }
@@ -1061,7 +1061,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         )) throw new HttpError(400, 'invalid_appointment_time');
         const selectionError = validateAppointmentSelection({
           needsAppointment: true, appointmentAt: input.start_at, durationMinutes: duration,
-          bufferMinutes, openingHoursDays: openingDays, timezone: current.timezone, requireFiveMinute: false,
+          bufferMinutes, openingHoursDays: openingDays, timezone: current.timezone,
         });
         if (selectionError) throw new HttpError(400, selectionError);
         const conflict = (await db.query(
