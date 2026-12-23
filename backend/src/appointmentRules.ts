@@ -135,8 +135,6 @@ export function validateAppointmentSelection(args: {
   allowOutsideOpeningHours?: boolean;
   /** Seller-controlled waitlist scheduling ignores business opening hours entirely. */
   ignoreOpeningHours?: boolean;
-  /** Public and manual bookings use a five-minute grid; seller waitlist scheduling may opt out. */
-  requireFiveMinute?: boolean;
   /** Cleanup time after the service; it blocks availability but does not extend the displayed treatment duration. */
   bufferMinutes?: number;
 }): string | null {
@@ -169,8 +167,7 @@ export function validateAppointmentSelection(args: {
         && requestedMinutes >= open
         && requestedMinutes + durationMinutes + bufferMinutes <= close;
     });
-  const onFiveMinuteGrid = args.requireFiveMinute !== false ? requestedMinutes % 5 === 0 : true;
-  if (!validDuration || !onFiveMinuteGrid) return 'invalid_appointment_time';
+  if (!validDuration) return 'invalid_appointment_time';
 
   // When the caller explicitly opts into seller-controlled validation, distinguish
   // an out-of-hours time from malformed/past input so the UI can ask for confirmation.
