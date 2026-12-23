@@ -136,7 +136,8 @@ function availableWindowsFor(date: string, duration: number, bufferMinutes: numb
       if (cursor >= close) break;
     }
     if (close > cursor) {
-      const firstBookableStart = Math.ceil(cursor / 5) * 5;
+      const firstBookableStart = cursor === open && (date !== localNow.slice(0, 10) || mins(localNow.slice(11, 16)) <= open)
+        ? cursor : Math.ceil(cursor / 5) * 5;
       if (firstBookableStart + duration + bufferMinutes <= close) result.push({ start: format(cursor), end: format(close) });
     }
   }
