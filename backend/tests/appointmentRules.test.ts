@@ -149,7 +149,7 @@ test('a selected appointment time is rejected for items that do not require appo
 });
 
 
-test('seller waitlist scheduling accepts an exact minute inside opening hours without changing the public five-minute grid', () => {
+test('seller waitlist scheduling accepts an exact minute inside opening hours', () => {
   const args = {
     needsAppointment: true,
     appointmentAt: '2026-10-19T17:13',
@@ -159,7 +159,7 @@ test('seller waitlist scheduling accepts an exact minute inside opening hours wi
     now: new Date('2026-10-19T06:00:00.000Z'),
   };
   assert.equal(validateAppointmentSelection(args), 'invalid_appointment_time');
-  assert.equal(validateAppointmentSelection({ ...args, requireFiveMinute: false, allowOutsideOpeningHours: false }), null);
+  assert.equal(validateAppointmentSelection({ ...args, allowOutsideOpeningHours: false }), null);
 });
 
 test('seller waitlist scheduling ignores opening hours while retaining date/time validation', () => {
@@ -185,7 +185,6 @@ test('seller waitlist scheduling requires confirmation for a time outside openin
     openingHoursDays: { mon: [{ open: '09:00', close: '18:00' }] },
     timezone: 'Asia/Jerusalem',
     now: new Date('2026-10-19T06:00:00.000Z'),
-    requireFiveMinute: false,
   };
   assert.equal(validateAppointmentSelection({ ...args, allowOutsideOpeningHours: false }), 'outside_business_hours');
   assert.equal(validateAppointmentSelection({ ...args, allowOutsideOpeningHours: true }), null);
@@ -213,7 +212,7 @@ test('today future booking is accepted, while earlier today and yesterday are re
 });
 
 test('seller waitlist scheduling allows outside hours but still rejects past times', () => {
-  const args = { needsAppointment: true, durationMinutes: 45, openingHoursDays: { mon: [{ open: '09:00', close: '17:00' }] }, timezone: 'Asia/Jerusalem', now: new Date('2026-10-19T06:00:00.000Z'), requireFiveMinute: false, ignoreOpeningHours: true };
+  const args = { needsAppointment: true, durationMinutes: 45, openingHoursDays: { mon: [{ open: '09:00', close: '17:00' }] }, timezone: 'Asia/Jerusalem', now: new Date('2026-10-19T06:00:00.000Z'), ignoreOpeningHours: true };
   assert.equal(validateAppointmentSelection({ ...args, appointmentAt: '2026-10-19T22:13' }), null);
   assert.equal(validateAppointmentSelection({ ...args, appointmentAt: '2026-10-19T08:45' }), 'invalid_appointment_time');
   assert.equal(validateAppointmentSelection({ ...args, appointmentAt: '2026-10-18T22:13' }), 'invalid_appointment_time');
