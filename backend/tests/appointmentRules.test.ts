@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasConfiguredOpeningHours, serviceDurationStartMinutes, validateAppointmentSelection, validateCalendarDateRange } from '../src/appointmentRules';
+import { hasConfiguredOpeningHours, isServiceDurationStartAllowed, serviceDurationStartMinutes, validateAppointmentSelection, validateCalendarDateRange } from '../src/appointmentRules';
 
 const mondayHours = { mon: [{ open: '12:00', close: '16:00' }] };
 const futureNow = new Date('2026-10-18T00:00:00.000Z');
@@ -130,6 +130,15 @@ test('a combined reserved duration may end exactly at closing but not exceed it'
     timezone: 'Asia/Jerusalem',
     now: futureNow,
   }), 'invalid_appointment_time');
+});
+
+test('generated-start validation permits exact opening time and only duration-based starts', () => {
+  const hours = { mon: [{ open: '13:02', close: '16:00' }] };
+  assert.equal(isServiceDurationStartAllowed('2026-10-19T13:02', hours, 30), true);
+  assert.equal(isServiceDurationStartAllowed('2026-10-19T13:05', hours, 30), false);
+  assert.equal(isServiceDurationStartAllowed('2026-10-19T13:35', hours, 30), true);
+  assert.equal(isServiceDurationStartAllowed('2026-10-19T13:40', hours, 30), false);
+  assert.equal(isServiceDurationStartAllowed('2026-10-19T14:05', hours, 30, 5, [{ start: 13 * 60 + 2, end: 13 * 60 + 37 }]), true);
 });
 
 test('a combined duration above the supported eight-hour limit has no valid slots', () => {
