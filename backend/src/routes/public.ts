@@ -1025,7 +1025,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
       const result = await withTenant(req.tenantId, async (db) => {
         const current = (await db.query(
           `SELECT c.id AS access_id, c.language, a.id, a.service_id, a.service_items_snapshot, a.status, a.service_name,
-                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at, a.source,
+                  a.customer_phone, a.customer_phone_encrypted, a.start_at, a.end_at, a.appointment_buffer_minutes_snapshot, a.source,
                   to_char(a.start_at AT TIME ZONE b.timezone, 'YYYY-MM-DD\"T\"HH24:MI') AS start_at_local,
                   EXISTS (SELECT 1 FROM waitlist_entries w WHERE w.appointment_id = a.id) AS from_waitlist,
                   b.name AS business_name, b.timezone, b.config
@@ -1056,26 +1056,33 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           throw new HttpError(403, 'calendar_booking_disabled');
         }
         const duration = Math.round((new Date(current.end_at).getTime() - new Date(current.start_at).getTime()) / 60_000);
+        const bufferMinutes = Number(current.appointment_buffer_minutes_snapshot) || 0;
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))");
+        const busyByDate = await loadBusyMinuteRanges(db, input.start_at.slice(0, 10), input.start_at.slice(0, 10), current.timezone, current.id);
+        const openingDays = current.config?.opening_hours?.days;
+        if (hasConfiguredOpeningHours(openingDays) && !isServiceDurationStartAllowed(
+          input.start_at, openingDays, duration, bufferMinutes,
+          busyByDate.get(input.start_at.slice(0, 10)) ?? [],
+        )) throw new HttpError(400, 'invalid_appointment_time');
         const selectionError = validateAppointmentSelection({
           needsAppointment: true, appointmentAt: input.start_at, durationMinutes: duration,
-          openingHoursDays: current.config?.opening_hours?.days, timezone: current.timezone,
+          bufferMinutes, openingHoursDays: openingDays, timezone: current.timezone, requireFiveMinute: false,
         });
         if (selectionError) throw new HttpError(400, selectionError);
-        await db.query("SELECT pg_advisory_xact_lock(hashtextextended(app.current_tenant_id()::text, 724110))");
         const conflict = (await db.query(
           `SELECT EXISTS (
              SELECT 1 FROM appointments a
               WHERE a.id <> $1 AND a.status = 'reserved'
-                AND tstzrange(a.start_at, a.end_at, '[)') &&
+                AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
                     tstzrange(($2::timestamp AT TIME ZONE $3),
-                      (($2::timestamp AT TIME ZONE $3) + ($4::int * interval '1 minute')), '[)')
+                      (($2::timestamp AT TIME ZONE $3) + (($4::int + $5::int) * interval '1 minute')), '[)')
            ) OR EXISTS (
              SELECT 1 FROM appointment_blocks b
               WHERE tstzrange(b.start_at, b.end_at, '[)') &&
                     tstzrange(($2::timestamp AT TIME ZONE $3),
-                      (($2::timestamp AT TIME ZONE $3) + ($4::int * interval '1 minute')), '[)')
+                      (($2::timestamp AT TIME ZONE $3) + (($4::int + $5::int) * interval '1 minute')), '[)')
            ) AS conflict`,
-          [current.id, input.start_at, current.timezone, duration],
+          [current.id, input.start_at, current.timezone, duration, bufferMinutes],
         )).rows[0]?.conflict;
         if (conflict) throw new HttpError(409, 'slot_taken');
         const supersededCommunicationIds = await supersedePendingAppointmentCommunicationsBestEffort(db, current.id, {
