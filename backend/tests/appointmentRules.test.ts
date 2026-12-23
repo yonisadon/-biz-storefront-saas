@@ -198,7 +198,7 @@ test('seller can explicitly confirm a manually chosen time when opening hours ar
     openingHoursDays: {},
     timezone: 'Asia/Jerusalem',
     now: new Date('2026-10-19T06:00:00.000Z'),
-    requireFiveMinute: false,
+    
   };
   assert.equal(validateAppointmentSelection({ ...args, allowOutsideOpeningHours: false }), 'outside_business_hours');
   assert.equal(validateAppointmentSelection({ ...args, allowOutsideOpeningHours: true }), null);
