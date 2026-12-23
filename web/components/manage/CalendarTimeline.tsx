@@ -10,6 +10,7 @@ type Appointment = {
   end_at: string;
   source: 'website' | 'manual';
   status: 'reserved' | 'cancelled';
+  appointment_buffer_minutes_snapshot?: number | null;
   cancelled_by?: 'customer' | 'seller' | 'system' | 'unknown' | null;
 };
 type TimeBlock = { id: string; start_at: string; end_at: string; reason: string | null };
@@ -46,6 +47,16 @@ function dayLabel(day: string, locale: string) {
 function clockLabel(value: string) {
   return value.slice(11, 16);
 }
+function addMinutes(value: string, minutes: number) {
+  const datePart = value.slice(0, 10);
+  const timePart = value.slice(11, 16);
+  const total = Number(timePart.slice(0, 2)) * 60 + Number(timePart.slice(3, 5)) + minutes;
+  const dayOffset = Math.floor(total / (24 * 60));
+  const minuteOfDay = ((total % (24 * 60)) + (24 * 60)) % (24 * 60);
+  const date = new Date(datePart + 'T12:00:00Z');
+  date.setUTCDate(date.getUTCDate() + dayOffset);
+  return date.toISOString().slice(0, 10) + 'T' + String(Math.floor(minuteOfDay / 60)).padStart(2, '0') + ':' + String(minuteOfDay % 60).padStart(2, '0');
+}
 
 export default function CalendarTimeline({
   mode, dates, selectedDate, appointments, blocks, openingDays, availableRanges = {}, onSelectDate, onSelectAppointment,
@@ -68,9 +79,9 @@ export default function CalendarTimeline({
         }
       }
       for (const item of appointments) {
-        if (item.start_at.slice(0, 10) <= day && item.end_at.slice(0, 10) >= day) {
+        if (item.start_at.slice(0, 10) <= day && addMinutes(item.end_at, item.appointment_buffer_minutes_snapshot ?? 0).slice(0, 10) >= day) {
           earliest = Math.min(earliest, minuteOnDay(item.start_at, day));
-          latest = Math.max(latest, minuteOnDay(item.end_at, day));
+          latest = Math.max(latest, minuteOnDay(addMinutes(item.end_at, item.appointment_buffer_minutes_snapshot ?? 0), day));
         }
       }
       for (const block of blocks) {
