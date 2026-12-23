@@ -651,3 +651,48 @@ R2 הוא מועמד מתאים ל-BTime משום שהוא תואם S3 API, לא
 - migrate-tenants-to-databases.ts: כלי העברה היסטורי ממסד משותף, משתמש בשרת Admin יחיד ומדלג על עסק שכבר ממופה. אינו מנגנון להעברה בין שרתים. אין להשתמש בו כתחליף לתהליך ההעברה החדש; יש לבחון אם להשאירו ככלי legacy מוגבל.
 - migrate-tenant-schemas.ts: כולל preflight ו-postflight מפורטים לכל עסק. יש לשמר אותם, אך לבחור חיבור לפי שרת העסק ולדווח על גרסת הסכמה ותוצאת הריצה לכל יעד. אין לדלג בשקט על שרת לא זמין.
 - כלים אלה לא הורצו במסגרת הסקירה. יש לבדוק גם את workflows המפעילים אותם, הרשאות ההפעלה וההתנהגות בכשל חלקי לפני מימוש.
+
+
+### 18.7 מפת Workflows ובדיקות CI — השלמת הסריקה
+
+נבדקו קובצי ה-workflow שנמצאו במאגר. חשוב להפריד בין בדיקות CI על PostgreSQL זמני לבין workflows שמתחברים לסביבה אמיתית:
+
+| Workflow | תפקיד בפועל | משמעות לפרויקט ריבוי השרתים |
+|---|---|---|
+| `.github/workflows/backend-build.yml` | התקנת backend, audit, build ובדיקות יחידה | חייב להמשיך לעבור לאחר שינוי resolver; אינו בודק חיבור לכמה שרתי DB. |
+| `.github/workflows/web-build.yml` | lint, audit ו-build ל-Frontend | אין תלות ישירה במסדי Tenant; יש לוודא שלא נדרשת פריסה נפרדת לכל עסק. |
+| `.github/workflows/crm-postgres-integration.yml` | בדיקות CRM מול PostgreSQL זמני יחיד | יש להוסיף כיסוי לניתוב tenant לפי server mapping ולכשל שרת מבודד. |
+| `.github/workflows/business-lifecycle-integration.yml` | בדיקות הקמה/מחיקה ותור תקשורת מול PostgreSQL זמני יחיד | להרחיב לתרחיש Registry בשרת אחד ושני שרתי Tenant עצמאיים; לבדוק יצירה בשני מסלולי ההקמה, פעילות, מחיקה וכשלים. |
+| `.github/workflows/platform-registry-migration.yml` | smoke test למיגרציות Registry על PostgreSQL זמני; אינו workflow פריסה | לעדכן את סביבת הבדיקה כך שתוכל לאמת Registry נפרד משרתי Tenant, ואת כללי התאימות של המיגרציות. |
+| `.github/workflows/tenant-customer-reviews-migration.yml` | בדיקת מיגרציית Reviews על DB זמני יחיד | בדיקת schema בלבד; אינה מוכיחה הפצה לכל שרתי Tenant. |
+| `.github/workflows/tenant-service-contact-modes.yml` | בדיקת מיגרציית הגדרות ערוצי קשר על DB זמני יחיד | בדיקת schema בלבד. |
+| `.github/workflows/tenant-communication-migration.yml` | בדיקות מיגרציות Outbox/תקשורת על DB זמני יחיד | יש לשמר את כל בדיקות התאימות וה-idempotence; בהמשך לוודא שהרצת המיגרציה המבצעית מגיעה לכל Tenant בכל שרת. |
+| `.github/workflows/tenant-buffer-migration.yml` | בדיקות מיגרציות הבאפרים וכללי snapshot על DB זמני יחיד | בדיקת schema ולוגיקה; אינה בדיקת multi-server. |
+| `.github/workflows/tenant-web-push-migration.yml` | בדיקות מיגרציות Push, פעילות עסקית ו-retention על DB זמני יחיד | יש להוסיף בדיקת ניתוב והתאוששות מול Tenant בשרת שני. |
+| `.github/workflows/tenant-contact-flow-migration.yml` | בדיקות מיגרציות תהליכי קשר/Waitlist על DB זמני יחיד | בדיקת schema בלבד. |
+| `.github/workflows/platform-accessibility.yml` | build ובדיקות נגישות למסכי חשבון ופלטפורמה | לא תלוי בניתוב Tenant; יש להשאירו כחלק מבדיקות regression. |
+| `.github/workflows/tenant-schema-migrations.yml` | workflow ידני שמריץ את מיגרציות Tenant בסביבה המחוברת לסודות GitHub | כיום מקבל `DATABASE_ADMIN_URL` יחיד. יש להפוך את הסריקה והביצוע למקובצים לפי שרת, עם preflight לכל היעדים, תוצאה לכל Tenant, retry מבוקר ודוח כשל. |
+| `.github/workflows/platform-registry-migrations.yml` | workflow ידני למיגרציות Registry | כיום מקבל חיבורי Admin ו-Superadmin; יש להפריד במפורש את חיבור Registry מחיבורי ניהול שרתי Tenant ולשמר אישור גיבוי. |
+
+#### מסקנות מה-workflows
+
+1. רוב בדיקות המיגרציה הן **בדיקות smoke על PostgreSQL זמני יחיד**. הן מאמתות SQL, מבנה, constraints ו-idempotence, אך אינן מוכיחות שהמערכת עובדת מול כמה שירותי PostgreSQL נפרדים.
+2. בדיקת lifecycle הקיימת משתמשת גם היא בשירות PostgreSQL זמני אחד. היא אינה מכסה Registry בשרת A ו-Tenant בשרת B, שני שרתי Tenant במקביל, כשל של שרת אחד לצד פעילות תקינה בשרת אחר, או מעבר Tenant בין שרתים.
+3. workflows של build ו-test אינם workflows של פריסה. בסריקה לא נמצא workflow שמגדיר או מאמת את פריסת Railway/Vercel בפועל. אין בכך הוכחה שאין הגדרות פריסה אצל הספקים; יש לבדוק אותן ישירות לפני מימוש.
+4. שני workflows המבצעים מיגרציות בסביבה מחוברת הם ידניים ומוגנים בהחלטת גיבוי/אישור ללא גיבוי. יש לשמר את מנגנון האישור, אך להרחיב את היקף הגיבוי וה-preflight לכל שרת רלוונטי.
+5. בדיקות ה-smoke של מיגרציות Tenant אינן תחליף ל-workflow המבצעי שמריץ את כל המיגרציות לכל Tenant. צריך לשמור על ההבחנה הזו בתיעוד ובממשק ההפעלה, כדי שלא תהיה טעות בין "בדיקת SQL עברה" לבין "כל העסקים עודכנו".
+
+### 18.8 פערי אימות שנותרו לאחר סקירת ה-workflows
+
+- [ ] להוסיף סביבת CI עם Registry ושני שירותי PostgreSQL עצמאיים ל-Tenant, ולא רק שני databases באותו שירות.
+- [ ] לבדוק יצירה עצמית והקמה באדמין כאשר ברירת המחדל מצביעה על שרת Tenant שני.
+- [ ] לבדוק הקמה במקביל של עסקים בשרתים שונים, ללא ערבוב pools או cache.
+- [ ] לבדוק כשל/timeout של שרת Tenant אחד כאשר עסקים בשרת האחר ממשיכים לפעול.
+- [ ] לבדוק שכל worker, webhook, cleanup ו-script מקבל את מיפוי השרת הנכון.
+- [ ] להרחיב את workflow המבצעי של Tenant migrations כך שיסרוק את כל המיפויים ב-Registry, יקבץ לפי שרת, יריץ preflight לפני שינוי, יבצע בצורה מבוקרת ויפיק דוח תוצאה לכל Tenant ולכל שרת.
+- [ ] להפריד את חיבורי Registry, Tenant runtime ו-Tenant admin בכל workflows ובכלי התחזוקה; לא להסתמך על משתנה חיבור יחיד.
+- [ ] לאמת מול Railway/Vercel את השירותים, משתני הסביבה, מספר ה-replicas, פקודות start, health checks, volumes, מגבלות חיבורים ומדיניות גיבוי/שחזור.
+- [ ] לבצע שחזור ניסיוני של גיבוי לכל שרת לפני שימוש בשרת השני או העברת נתונים.
+- [ ] לאחר השלמת הסריקה, לאחד את סעיפים 17–18 למסמך תכנון רציף אחד: מצב קיים, החלטות מאושרות, מפת רכיבים, תהליכים ותלויות, תכנון יעד, שלבי ביצוע, בדיקות, rollback ושערי אישור.
+
+הבדיקה הזו עדיין סטטית: קובצי ה-workflow נקראו, אך לא הורצו במסגרת העבודה הזו. לא נבדקו Secrets, ריצות CI בפועל, הגדרות Railway/Vercel, גיבויים או מסדי נתונים חיים.
