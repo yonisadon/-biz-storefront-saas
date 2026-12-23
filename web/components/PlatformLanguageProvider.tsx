@@ -98,7 +98,7 @@ export function PlatformLanguageSwitcher({ className = '' }: { className?: strin
   const { language, setLanguage, t } = usePlatformLanguage();
   return <label className={'inline-flex min-h-9 items-center gap-2 rounded-full border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 ' + className}>
     <span>{t('language')}</span>
-    <select value={language} onChange={event => setLanguage(event.target.value as PlatformLanguage)} className="min-h-8 rounded-md bg-transparent outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500" aria-label={t('language')}>
+    <select value={language} onChange={event => setLanguage(event.target.value as PlatformLanguage)} className="min-h-8 rounded-full bg-transparent px-1 outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-500" aria-label={t('language')}>
       <option value="he">עברית</option><option value="en">English</option><option value="ru">Русский</option>
     </select>
   </label>;
