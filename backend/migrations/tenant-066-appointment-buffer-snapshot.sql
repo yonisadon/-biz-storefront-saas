@@ -38,10 +38,3 @@ BEGIN
       CHECK (appointment_buffer_minutes_snapshot BETWEEN 0 AND 60);
   END IF;
 END $$;
-
--- Availability checks compare the buffered occupied range, not only treatment end_at.
--- Keep the expression identical to the overlap predicates in the booking routes.
-CREATE INDEX IF NOT EXISTS idx_appointments_buffered_range
-  ON public.appointments USING gist (
-    tstzrange(start_at, end_at + (appointment_buffer_minutes_snapshot * interval '1 minute'), '[)')
-  ) WHERE status = 'reserved';
