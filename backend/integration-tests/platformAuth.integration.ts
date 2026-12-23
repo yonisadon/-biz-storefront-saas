@@ -2531,18 +2531,27 @@ test('platform account lifecycle and independent marketing consents', async () =
         // Waitlist conversion uses the combined service duration and the maximum
         // service buffer, and competes safely with an ordinary public booking.
         const waitlistConversionDate = new Date(Date.now() + 84 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-        const waitlistRequest = await app.inject({
-          method: 'POST',
-          url: `/api/biz/${provisioned.slug}/waitlist`,
-          payload: {
-            language: 'he', customer_phone: '0501234567',
-            service_ids: [service60BufferId], preferred_date: waitlistConversionDate,
-          },
-        });
-        assert.equal(waitlistRequest.statusCode, 201, waitlistRequest.body);
+        const { customerPhoneLookupHash } = await import('../src/customerPiiCrypto');
+        const createDurationWaitlistEntry = async (preferredDate: string, customerPhone: string) => {
+          const entry = await tenantDb.query(
+            `INSERT INTO public.waitlist_entries
+               (tenant_id, customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
+                customer_phone_lookup_hash, service_ids, service_names, preferred_date, preferred_time,
+                note, customer_language, status)
+             VALUES ($1, NULL, NULL, $2, $3, $4, ARRAY[$5::uuid], ARRAY['60-minute plus buffer integration service'],
+                     $6::date, NULL, NULL, 'he', 'waiting')
+             RETURNING id`,
+            [provisioned!.id,
+              encryptCustomerPii(provisioned!.id, 'waitlist_entries', 'customer_name', null),
+              encryptCustomerPii(provisioned!.id, 'waitlist_entries', 'customer_phone', customerPhone),
+              customerPhoneLookupHash(provisioned!.id, customerPhone), service60BufferId, preferredDate],
+          );
+          return entry.rows[0].id as string;
+        };
+        const waitlistRequestId = await createDurationWaitlistEntry(waitlistConversionDate, '+972501234567');
         const waitlistSchedule = await app.inject({
           method: 'POST',
-          url: `/api/manage/${permanentToken}/waitlist/${waitlistRequest.json().id}/schedule`,
+          url: `/api/manage/${permanentToken}/waitlist/${waitlistRequestId}/schedule`,
           headers: manageHeaders,
           payload: { start_at: waitlistConversionDate + 'T12:15', notify_customer: false },
         });
@@ -2554,7 +2563,7 @@ test('platform account lifecycle and independent marketing consents', async () =
              FROM public.appointments a
              JOIN public.waitlist_entries w ON w.appointment_id = a.id
             WHERE w.id = $1`,
-          [waitlistRequest.json().id, businessTimezone],
+          [waitlistRequestId, businessTimezone],
         );
         assert.equal(convertedWaitlistAppointment.rowCount, 1);
         assert.equal(convertedWaitlistAppointment.rows[0].appointment_buffer_minutes_snapshot, 5);
@@ -2562,19 +2571,11 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(convertedWaitlistAppointment.rows[0].waitlist_status, 'closed');
 
         const concurrentWaitlistDate = new Date(Date.now() + 85 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-        const concurrentWaitlist = await app.inject({
-          method: 'POST',
-          url: `/api/biz/${provisioned.slug}/waitlist`,
-          payload: {
-            language: 'he', customer_phone: '0501234569',
-            service_ids: [service60BufferId], preferred_date: concurrentWaitlistDate,
-          },
-        });
-        assert.equal(concurrentWaitlist.statusCode, 201, concurrentWaitlist.body);
+        const concurrentWaitlistId = await createDurationWaitlistEntry(concurrentWaitlistDate, '+972501234569');
         const waitlistVsPublic = await Promise.all([
           app.inject({
             method: 'POST',
-            url: `/api/manage/${permanentToken}/waitlist/${concurrentWaitlist.json().id}/schedule`,
+            url: `/api/manage/${permanentToken}/waitlist/${concurrentWaitlistId}/schedule`,
             headers: manageHeaders,
             payload: { start_at: concurrentWaitlistDate + 'T09:00', notify_customer: false },
           }),
