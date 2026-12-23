@@ -80,7 +80,7 @@ test('past appointment requests are rejected', () => {
 test('slot candidates round up to the next five-minute mark and advance by five minutes', () => {
   assert.deepEqual(
     quarterHourStartMinutes(9 * 60 + 43, 12 * 60, 45),
-    [9 * 60 + 45, 9 * 60 + 50, 9 * 60 + 55, 10 * 60, 10 * 60 + 5, 10 * 60 + 10, 10 * 60 + 15, 10 * 60 + 20, 10 * 60 + 25, 10 * 60 + 30, 10 * 60 + 35, 10 * 60 + 40, 10 * 60 + 45, 10 * 60 + 50, 10 * 60 + 55, 11 * 60],
+    [9 * 60 + 45, 9 * 60 + 50, 9 * 60 + 55, 10 * 60, 10 * 60 + 5, 10 * 60 + 10, 10 * 60 + 15, 10 * 60 + 20, 10 * 60 + 25, 10 * 60 + 30, 10 * 60 + 35, 10 * 60 + 40, 10 * 60 + 45, 10 * 60 + 50, 10 * 60 + 55, 11 * 60, 11 * 60 + 5, 11 * 60 + 10, 11 * 60 + 15],
   );
   assert.deepEqual(quarterHourStartMinutes(9 * 60, 10 * 60, 60), [9 * 60]);
   assert.deepEqual(quarterHourStartMinutes(9 * 60, 10 * 60, 61), []);
