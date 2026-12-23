@@ -1,6 +1,13 @@
 import type pg from 'pg';
 import type { BusyMinuteRange } from './appointmentRules';
 
+type LocalBusyRow = {
+  start_date: string;
+  start_time: string;
+  end_date: string;
+  end_time: string;
+};
+
 /** Load appointment + block occupancy as local minute ranges, clipped to each business day. */
 export async function loadBusyMinuteRanges(
   db: pg.PoolClient,
@@ -10,43 +17,45 @@ export async function loadBusyMinuteRanges(
   excludeAppointmentId?: string,
 ): Promise<Map<string, BusyMinuteRange[]>> {
   const result = await db.query(
-    `WITH days AS (
-       SELECT day::date AS day
-         FROM generate_series($1::date, $2::date, interval '1 day') AS day
-     ), busy AS (
-       SELECT d.day,
-              GREATEST(a.start_at AT TIME ZONE $3, d.day::timestamp) AS starts_at,
-              LEAST(a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'),
-                    (d.day + 1)::timestamp) AS ends_at
-         FROM days d
-         JOIN appointments a
-           ON a.status = 'reserved'
-          AND ($4::uuid IS NULL OR a.id <> $4::uuid)
-          AND a.start_at < ((d.day + 1)::timestamp AT TIME ZONE $3)
-          AND a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute') >
-              (d.day::timestamp AT TIME ZONE $3)
-       UNION ALL
-       SELECT d.day,
-              GREATEST(b.start_at AT TIME ZONE $3, d.day::timestamp),
-              LEAST(b.end_at AT TIME ZONE $3, (d.day + 1)::timestamp)
-         FROM days d
-         JOIN appointment_blocks b
-           ON b.start_at < ((d.day + 1)::timestamp AT TIME ZONE $3)
-          AND b.end_at > (d.day::timestamp AT TIME ZONE $3)
-     )
-     SELECT to_char(day, 'YYYY-MM-DD') AS date,
-            floor(extract(epoch FROM (starts_at - day::timestamp)) / 60)::int AS start_minute,
-            floor(extract(epoch FROM (ends_at - day::timestamp)) / 60)::int AS end_minute
-       FROM busy
-      WHERE ends_at > starts_at
-      ORDER BY day, start_minute`,
+    `SELECT to_char(a.start_at AT TIME ZONE $3, 'YYYY-MM-DD') AS start_date,
+            to_char(a.start_at AT TIME ZONE $3, 'HH24:MI') AS start_time,
+            to_char((a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute')) AT TIME ZONE $3, 'YYYY-MM-DD') AS end_date,
+            to_char((a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute')) AT TIME ZONE $3, 'HH24:MI') AS end_time
+       FROM appointments a
+      WHERE a.status = 'reserved'
+        AND ($4::uuid IS NULL OR a.id <> $4::uuid)
+        AND a.start_at < (($2::date + interval '1 day')::timestamp AT TIME ZONE $3)
+        AND a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute') >
+            ($1::date::timestamp AT TIME ZONE $3)
+     UNION ALL
+     SELECT to_char(b.start_at AT TIME ZONE $3, 'YYYY-MM-DD'),
+            to_char(b.start_at AT TIME ZONE $3, 'HH24:MI'),
+            to_char(b.end_at AT TIME ZONE $3, 'YYYY-MM-DD'),
+            to_char(b.end_at AT TIME ZONE $3, 'HH24:MI')
+       FROM appointment_blocks b
+      WHERE b.start_at < (($2::date + interval '1 day')::timestamp AT TIME ZONE $3)
+        AND b.end_at > ($1::date::timestamp AT TIME ZONE $3)
+      ORDER BY start_date, start_time`,
     [fromDate, toDate, timezone, excludeAppointmentId ?? null],
   );
+
   const byDate = new Map<string, BusyMinuteRange[]>();
-  for (const row of result.rows as { date: string; start_minute: number; end_minute: number }[]) {
-    const ranges = byDate.get(row.date) ?? [];
-    ranges.push({ start: row.start_minute, end: row.end_minute });
-    byDate.set(row.date, ranges);
+  const toMinute = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+  const dateAtOrBefore = (left: string, right: string) => left <= right;
+  const rows = result.rows as LocalBusyRow[];
+  const cursor = new Date(`${fromDate}T12:00:00Z`);
+  const last = new Date(`${toDate}T12:00:00Z`);
+  while (cursor <= last) {
+    const date = cursor.toISOString().slice(0, 10);
+    const ranges: BusyMinuteRange[] = [];
+    for (const row of rows) {
+      if (!dateAtOrBefore(row.start_date, date) || !dateAtOrBefore(date, row.end_date)) continue;
+      const start = row.start_date < date ? 0 : toMinute(row.start_time);
+      const end = row.end_date > date ? 24 * 60 : toMinute(row.end_time);
+      if (end > start) ranges.push({ start, end });
+    }
+    if (ranges.length) byDate.set(date, ranges);
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
   return byDate;
 }
