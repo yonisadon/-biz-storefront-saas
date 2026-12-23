@@ -78,7 +78,7 @@ function openingRangesForDate(openingDays: Record<string, unknown> | null | unde
 }
 
 // Return contiguous free intervals, not suggested appointment start slots.
-// Keep exact minute boundaries; the 15-minute booking grid belongs only to booking controls.
+// Keep exact minute boundaries; the five-minute booking grid belongs only to booking controls.
 function availableWindowsFor(date: string, duration: number, bufferMinutes: number, ranges: OpeningRange[], appointments: Appointment[], blocks: TimeBlock[], localNow: string): AvailableWindow[] {
   if (duration <= 0 || date < localNow.slice(0, 10)) return [];
   const mins = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
