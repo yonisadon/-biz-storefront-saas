@@ -61,7 +61,6 @@ function validateSlot(args: {
     bufferMinutes: args.bufferMinutes ?? 0,
     openingHoursDays: args.openingHours as Record<string, unknown> | null,
     timezone: args.timezone,
-    requireFiveMinute: false,
   });
   if (error) throw new HttpError(400, error);
 }
