@@ -710,3 +710,47 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 - בדיקות resolver מכסות slug, custom domain ו-management token ומוודאות שכולם מגיעים לאותו tenantId ולשרת הנכון.
 
 לא בוצעו שינויים בקוד או במסדי נתונים. הממצאים הם תכנון נדרש; כל תרחישי הקבלה עדיין דורשים מימוש והרצה.
+
+
+## 17. סקריפטי מיגרציה, workers ותהליכי רקע — תלות במיקום Tenant
+
+הצלבה סטטית מול:
+- backend/scripts/migrate-tenants-to-databases.ts
+- backend/scripts/migrate-tenant-schemas.ts
+- backend/src/db.ts
+- backend/src/communicationQueue.ts
+
+### ממצאים
+
+1. migrate-tenant-schemas.ts קורא tenant_id,database_name מה-Registry, אך מתחבר לכל Tenant באמצעות DATABASE_ADMIN_URL יחיד. גם preflight וגם apply/postflight חייבים לפתור server_id לכל Tenant ולהתחבר לשרת המתאים. יש לשמר את עקרון ה-preflight הגלובלי: לא להתחיל להחיל migrations לפני שכל היעדים נבדקו.
+2. migrate-tenants-to-databases.ts הוא סקריפט העברת נתונים היסטורי שמניח שרת admin יחיד, מדלג על עסקים שכבר ממופים, ומבצע CREATE/DROP באותו שרת. אין להרחיב אותו אוטומטית למעבר בין שרתים בלי workflow ייעודי, snapshot/verification, נעילה, מעבר מיפוי אטומי ויכולת rollback.
+3. סקריפט העברת הנתונים הנוכחי מעתיק רשומות מטבלאות מוגדרות בסדר FK, אך אינו מהווה מנגנון מלא להעברת Tenant קיים בין שרתי PostgreSQL. מעבר כזה חייב לכלול את כל סכמת Tenant, נתונים, sequences, extensions/roles/grants, migration ledger, אינדקסים, RLS, triggers, פונקציות, נתוני קבצים/אחסון ותלויות חיצוניות; נדרשת השוואת ספירות/בדיקות שלמות לפני cutover.
+4. db.ts הוא נקודת הניתוב המשותפת ל-withTenant. תהליכי רקע המשתמשים ב-withTenant (לרבות relay של Outbox) ירוויחו מניתוב לפי המיפוי העדכני ב-Registry, אך יש לבדוק התנהגות בזמן מעבר: בקשות שכבר מחזיקות pool/transaction לשרת הישן יכולות להמשיך עד סיום. לכן cutover דורש השהיית כניסת עבודות חדשות, drain של transactions/jobs, החלפת mapping ו-version check, ואז פתיחת התנועה.
+5. מפתח tenantPools הנוכחי הוא database_name בלבד. במודל החדש יש להשתמש ב-(server_id,database_name, connection_generation או endpoint_version). לאחר cutover יש לנקז ולסגור pools ישנים באופן מתואם; אין לסגור pool פעיל באמצע transaction.
+6. Relay התקשורת שומר ב-Registry הפניה tenant_id/communication_id, והנתונים עצמם נשארים ב-Outbox המקומי. זהו פיצול נכון שיש לשמר. Worker מרכזי שמבקש לעבד Tenant חייב לפתור בכל פעם את מיקומו הנוכחי דרך resolver יחיד, ולא לשמור connection string ישן בתוך queue/wakeup.
+7. יש להבחין בין תור מרכזי לבין עבודת Tenant מקומית: מיקום התור המרכזי נקבע לפי Registry; מיקום Outbox/appointments/CRM נקבע לפי tenant_id -> server_id. העברת Tenant אינה מעבירה את רשומות התור המרכזי, אך חייבת לשמר את הקישור וה-idempotency מול ה-Outbox.
+8. כל workflow של migrations/backup/restore/maintenance חייב לקבל רשימת יעדים מ-Registry ולבצע פעולה בשרת של כל Tenant, ולא להניח ש-DATABASE_ADMIN_URL יחיד מספיק. Credentials לא יישמרו ב-tenant mapping; ה-Registry ישמור server_id, והסודות ינוהלו בנפרד.
+
+### חוזה מעבר Tenant בין שרתים (נדרש לפני מימוש)
+
+1. Acquire tenant-scoped migration lock/version; לסמן Tenant כ-migrating ולהפסיק זמנית פעולות כתיבה/dispatch.
+2. Drain בקשות פעילות, transactions, workers, scheduled jobs ו-relay מקומי; להגדיר timeout והתנהגות אם drain לא הושלם.
+3. ליצור יעד בשרת החדש באמצעות provisioning מאובטח והרצת schema/migrations באותה גרסה.
+4. להעתיק snapshot עקבי של כל הנתונים והאובייקטים; לשמור mapping ישן פעיל עד שהיעד עבר אימות.
+5. לבצע validation: סכמות וגרסאות migration, ספירות/סכומים, constraints, indexes, sequences, RLS, grants, extensions, triggers, פונקציות, קבצים ו-reference integrity.
+6. לבצע cutover קצר ומבוקר: עדכון Registry אטומי ל-server_id החדש עם generation חדש; אין שלב שבו mapping חסר או מצביע ליעד חלקי.
+7. לרענן/לנקז pools ישנים, לחדש workers ולוודא שכל פעולות הקריאה/כתיבה פונות ליעד החדש.
+8. לשמור מקור ישן במצב read-only/מבודד לתקופת rollback מוגדרת. rollback מחייב עצירת כתיבות ביעד החדש וסנכרון/הכרעה של כל כתיבה שבוצעה מאז cutover; אין להחזיר mapping בלבד וליצור אובדן נתונים.
+9. למחוק את המקור רק לאחר חלון אימות ואישור מפורש, וגיבוי שנבדק.
+
+### תנאי קבלה
+
+- כל migration preflight/apply/postflight פועל מול השרת הנכון לכל Tenant.
+- worker שנכנס לפני cutover אינו כותב לשרת הישן לאחר שה-cutover הושלם; או שהוא נכלל במנגנון drain/lease שמונע זאת.
+- worker שמופעל מחדש אחרי cutover פותר מיקום חדש מה-Registry.
+- wakeup/queue מכילים מזהי Tenant ו-message בלבד, לא כתובת שרת/מסד שעלולה להתיישן.
+- שני תהליכי מעבר מקבילים לאותו Tenant נחסמים; מעברים לעסקים שונים יכולים להתבצע בנפרד תחת מגבלות עומס.
+- rollback מוכיח שמירת כתיבות ולא רק החזרת connection string.
+- אין להריץ migrations או maintenance על שרת שאינו תואם למיפוי Registry המאומת.
+
+לא שונו קוד, workflows, secrets או מסדי נתונים. סעיף זה מתעד פערים ותנאי תכנון; נדרש מימוש ובדיקות ייעודיים.
