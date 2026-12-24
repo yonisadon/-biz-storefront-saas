@@ -1925,3 +1925,64 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 - ה-API proxy והקישורים הציבוריים נשארים זהים מבחינת URL. העברת Tenant אינה משנה slug, custom domain או token.
 
 לא בוצעו ניסיונות ניחוש, לא נשלחו בקשות ל-Production ולא נוצרו/בוטלו קישורי לקוח. הסקירה סטטית בלבד.
+
+
+## 47. Business lifecycle — provisioning, ownership, domains, suspension and deletion under multi-server placement
+
+נבדקו `backend/src/provisioning.ts`, `backend/src/routes/admin.ts`, `backend/src/routes/auth.ts`, `backend/src/db.ts`, `backend/src/tenant.ts`, `backend/src/storage.ts` ו-`backend/src/googleCalendarService.ts`.
+
+### 47.1 ממצא מרכזי — יצירה היא לא כל מחזור החיים
+- קיימים שני מסלולי יצירה: יצירה על ידי Super Admin ב-`admin.ts`, ויצירה על ידי בעל עסק ב-`provisioning.ts`. שניהם משתמשים ב-`DATABASE_ADMIN_URL` יחיד ומפיקים database name מתוך tenant UUID.
+- בשני המסלולים נוצר business ב-Registry במצב suspended, נוצר DB, נטענים schema ומיגרציות, נוצר business row ב-Tenant, נוצרים נתוני ברירת מחדל/קישור ניהול, נרשם mapping, ורק לאחר מכן העסק מופעל. זהו סדר פרסום בטוח שכדאי לשמר.
+- ב-`app.tenant_databases` נשמרים כרגע tenant_id + database_name בלבד. אין server_id, connection profile reference או generation.
+- לכן גם אם נרחיב רק את מסלול ה-provisioning לשרת נוסף, יתר פעולות החיים עדיין יבחרו את השרת היחיד שמוגדר ב-`DATABASE_ADMIN_URL`. multi-server אינו שלם עד שכל מסלול Tenant Admin פותר server_id דרך Registry.
+- מסקנה: יש לבנות שירות תשתיתי משותף ל-Registry admin lookup, Tenant runtime pool ו-Tenant admin connection. אסור שכל route/script ימציא חיבור משלו לפי env גלובלי.
+
+### 47.2 מחיקת עסק — חסם מפורש למצב Registry ו-Tenant בשרתים שונים
+- בקשת מחיקה נשמרת ב-Registry. טבלת `business_deletion_requests` כוללת database_name ו-storage_keys, אבל בעת יצירת הבקשה שנבדקה לא נשמר snapshot מלא של server_id + database_name + generation.
+- בעת execute, אם database_name חסר, הקוד פותר אותו מחדש דרך `app.tenant_databases`. בהמשך בדיקת קיום DB נעשית מול `pg_database` דרך חיבור Registry, ולא דרך חיבור admin לשרת שבו Tenant DB נמצא. זו הנחה של Registry ו-Tenant על אותו PostgreSQL server.
+- בדיקת Outbox, איסוף `media_assets`, שליפת Google refresh token, ביטול OAuth ו-DROP DATABASE כולם מתחברים דרך `DATABASE_ADMIN_URL` היחיד.
+- לכן מחיקת Tenant שממוקם בשרת אחר עלולה לא לזהות את ה-DB, לבדוק את השרת הלא נכון, או לנסות למחוק DB בשרת המקור. אסור להפעיל multi-server לפני שהמסלול הזה server-aware.
+- יש לשמר את מנגנוני ההגנה הקיימים: בקשת מחיקה מאושרת, advisory lock, עצירת מחיקה כשיש הודעות/שריונות לא מוכרעים, בדיקת Outbox, איסוף manifest של media, ביטול OAuth לפני מחיקה, מחיקת אובייקטים, DROP ורישום audit.
+- תכנון נדרש: בעת אישור/התחלת מחיקה ליצור snapshot בלתי משתנה של tenant_id + server_id + database_name + mapping_generation. לפני כל פעולה הרסנית לוודא שה-snapshot עדיין תואם ל-Registry ושאין transfer פעיל. אם העסק עבר שרת מאז בקשת המחיקה, יש לעצור ולדרוש review/refresh מפורש, לא למחוק לפי default או mapping ישן.
+- מחיקה צריכה להשתמש ב-server admin connection המתאים ל-server_id, ולבדוק `pg_database` באותו שרת. אין לבצע fallback לשרת אחר. יש לתמוך ב-retry idempotent גם אם DB כבר הוסר אבל Storage/Registry cleanup עדיין לא הושלם.
+
+### 47.3 דומיינים — Registry authoritative אך Tenant mirror
+- ה-Registry הוא מקור האמת ל-domain resolution; `public.business_domains` נשמר גם ב-Tenant DB, וקוד Admin יוצר/מאמת/מוחק בשני המקומות.
+- פעולות add/verify/delete פותרות כרגע database_name ואז פותחות Tenant connection דרך `DATABASE_ADMIN_URL` יחיד.
+- במצב Registry בשרת A ו-Tenant בשרת B, כתיבת Registry יכולה להצליח אך Tenant mirror להיכשל, או שהקוד יתחבר לשרת A ויחפש DB שאינו שם.
+- יש להחליט אם באמת נדרש mirror ב-Tenant DB. מאחר שה-public resolver קורא רק Registry, ייתכן שה-mirror הוא legacy/compatibility בלבד. אין להסירו בלי לבדוק consumers, אבל יש למנוע ממנו להיות מקור אמת או תנאי לניתוב.
+- אם משמרים mirror: כל פעולת סנכרון תפתור server_id של Tenant, תהיה retryable, ותכלול reconciliation שמתקן partial writes. העברת Tenant חייבת להעתיק את ה-mirror או ליצור אותו מחדש ביעד לפני cutover.
+- Domain verification ב-DNS נשארת בלתי תלויה במיקום DB. DNS, Vercel domain attachment ו-TLS הם משאבים חיצוניים ואינם מועברים אוטומטית עם Tenant DB.
+
+### 47.4 בעלות, השעיה והרשאות
+- Registry מחזיק owner mapping, subscriptions, access tokens, sessions, deletion requests ו-audit. אלה נשארים ב-Registry גם כאשר Tenant DB עובר שרת.
+- Claim business נועל token ו-business, בודק subscription/email match, מוודא שאין owner אחר, ואז מוסיף owner mapping ב-Registry. לא נמצא צורך להעביר את הבעלות ל-Tenant DB.
+- Business suspension מתבצעת ב-Registry ומשפיעה על domain resolver ועל management authorization דרך Registry. יש לוודא שכל route ציבורי ו-worker בודק מצב עסק/נגישות subscription במקום להסתמך רק על Tenant-local business row.
+- בעת transfer, אין לשנות owner, management token, session או public slug. אלה מזהים לוגיים שאינם תלויים בשרת. יש לשמר token hashes/encrypted token records ב-Registry ואת customer capability hashes ב-Tenant.
+- יש להוסיף בדיקות שהשעיה בזמן transfer חוסמת כניסה חדשה, ושחידוש פעילות אחרי cutover פועל מול היעד בלבד.
+
+### 47.5 Storage ומחיקת קבצים
+- `storage.ts` מספק abstraction ל-local ול-S3-compatible storage, אך ה-driver וה-credentials גלובליים לכל המערכת, ולא נבחרים לפי Tenant.
+- מחיקת עסק אוספת keys מ-`media_assets` ומוחקת דרך Storage הגלובלי. זה עובד רק כל עוד כל הקבצים נמצאים באותו storage namespace/provider או שהמפתח עצמו מספיק כדי לפתור אותם.
+- Stage 1 של multi-PostgreSQL יכול להשאיר Storage ללא שינוי, בתנאי שמאמתים שכל ה-Tenants משתמשים באותו Storage backend ושה-keys אינם תלויים בנתיב מקומי של שרת API. אין לערבב שינוי Storage עם מעבר PostgreSQL הראשון.
+- בשלב עתידי של multi-storage צריך Storage catalog/placement נפרד: לכל Tenant או asset manifest יהיה storage_id/provider/bucket/namespace, עם העתקה, checksum, URL compatibility, הרשאות, מחיקה ו-reconciliation. אין לשמור credentials בתוך tenant mapping.
+- מחיקת עסק חייבת למחוק קבצים מה-storage שבו הם באמת נמצאים; אסור להניח שה-global current storage driver הוא בהכרח היעד שבו נוצרו הקבצים ההיסטוריים אם בעתיד יהיו כמה storages.
+
+### 47.6 חוזה lifecycle אחיד ל-multi-server
+1. Registry שומר mapping מלא: tenant_id, server_id, database_name, generation, lifecycle/transfer state.
+2. כל Tenant runtime read/write וכל Tenant admin/script/worker resolve את אותו mapping. אין direct connection מ-`DATABASE_ADMIN_URL` יחיד.
+3. Provisioning בוחר server_id פעם אחת מתוך admin-configured default, שומר אותו במיפוי ומבצע CREATE/GRANT/schema/migrations באותו שרת בלבד.
+4. פעולות status/owner/subscription/deletion request נשארות Registry-only ככל האפשר; כל פעולה שצריכה Tenant DB פותחת חיבור לפי mapping.
+5. Deletion snapshots server placement and generation, checks no transfer, drains work, checks unsettled communications, snapshots media manifest, revokes external integrations, removes objects from correct storage, drops DB on correct server, then finalizes Registry.
+6. Domain operations treat Registry as authoritative; Tenant mirror is explicitly classified as required or legacy and reconciled.
+7. Tenant transfer updates mapping atomically only after destination validation, and keeps stable tenant_id/slug/domain/tokens/owner.
+8. Every lifecycle operation is retry-safe, auditable and refuses ambiguous server identity. No fallback.
+
+### 47.7 מסקנת היתכנות
+- אין כאן מגבלה עקרונית שמונעת את המהלך. ה-Registry הקיים כבר מספק נקודת זהות מרכזית, והקוד כבר מפריד חלק גדול מה-Platform data מ-Tenant data.
+- עם זאת, היישום הנוכחי עדיין single-server מבחינת חיבורי Tenant: database_name נגזר מאותו endpoint, pool cache keyed by databaseName, provisioning/deletion/admin routes משתמשים ב-`DATABASE_ADMIN_URL` יחיד.
+- לכן Stage 1 אפשרי, אך רק אחרי מימוש שכבת server catalog + server-aware connection resolver, והסבת כל נקודות החיבור הישירות. יצירת עסק על שרת שני בלבד אינה מספיקה.
+- הוכחת היתכנות אמיתית תהיה: Registry נשאר בשרת המקורי; עסק test חדש נוצר בשרת השני שאושר; כל API, Admin, workers, webhook, domain, migration ו-deletion dry-run פותרים את שרת העסק השני בלי לגעת ב-DB אחר; אין שינוי ללקוחות קיימים.
+- שרת `btime-temp-backup-postgres` שנבדק בעבר אינו יעד מאושר, ואין לאפס או להשתמש בו בלי אישור מפורש. נדרש יעד test נקי ומאושר לפני שלב ההקמה.
+- לא בוצעו שינויים בקוד/DB/תשתית, לא הועבר עסק ולא נמחקו נתונים.
