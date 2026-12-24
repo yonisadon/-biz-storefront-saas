@@ -1857,3 +1857,32 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 7. להוסיף בדיקות provider event replay אחרי מעבר, כולל אירוע שהגיע לשרת המקור אך ה-retry הגיע אחרי שהמיפוי כבר הוחלף.
 
 הדרישות האלה הן תכנון עתידי, לא מימוש קיים. הן לא משנות את שלב הבדיקה הראשוני: Registry נשאר בשרת המקורי, Tenant בדיקה יוקם רק בשרת השני לאחר אישור מפורש, ולא משתמשים בשרת המשני הקיים או מאפסים אותו.
+
+
+## 45. Tenant resolution, custom-domain host headers and proxy trust boundary
+
+נבדקו `backend/src/tenant.ts`, `backend/src/server.ts`, `web/app/api/[...path]/route.ts` ו-`backend/migrations/000_tenant_registry.sql`.
+
+### 45.1 מנגנון זיהוי Tenant
+- Public route לפי slug מאמת פורמט slug ואז פותר tenant_id דרך Registry function `app.resolve_tenant_by_slug`.
+- Public route לפי custom domain משתמש ב-`resolveByHost`, שמעדיף את `x-original-host`, אחר כך `x-forwarded-host`, ולבסוף `host`; הוא מנרמל hostname ומבצע lookup ב-`app.resolve_tenant_by_domain`.
+- פונקציית Registry מחזירה Tenant רק לדומיין verified ולעסק active. ה-Registry הוא מקור האמת, ולא טבלת domain מקומית ב-Tenant DB.
+- Seller Manage route מאמת מבנה token, מחשב SHA-256, פותר Tenant דרך Registry, ואז קורא `app.authorize_tenant_management` עם hash של session cookie. עסק שטרם נתבע מאפשר token; עסק שכבר נתבע דורש session של בעל העסק. ה-API אינו מסתמך על tenant_id שמגיע מהדפדפן.
+- אלה גבולות תכנון נכונים לשמר גם לאחר multi-server: resolve identity פעם אחת מול Registry, ולאפשר ל-`withTenant(tenantId)` לפתור את server placement העדכני.
+
+### 45.2 נקודת אמון שדורשת אימות — forwarded host
+- ב-Backend מוגדר `trustProxy: true`. המשמעות היא ש-Fastify מסתמך על forwarded headers לצורך מידע proxy כגון client IP ו-protocol. יש לוודא שה-Backend מקבל תעבורה רק דרך שכבת proxy מהימנה, או שה-proxy מסיר/מחליף headers חיצוניים לפני העברתם.
+- ה-Next API proxy מעביר ל-Backend את `x-forwarded-host` שנקרא מהבקשה (או את `host`), אך אינו מעביר `x-original-host`.
+- מנגד, `resolveByHost` ב-Backend מקבל `x-original-host` אם הוא קיים. לכן בקשה ישירה ל-Backend, אם ה-endpoint נגיש מבחוץ, עשויה לבחור hostname דרך header שהלקוח סיפק. לא הוכח שה-endpoint חשוף באופן שמאפשר זאת או שקיימת פגיעה בפועל; נדרש לאמת את מסלול החשיפה ואת התנהגות Railway ingress.
+- ההשפעה האפשרית מוגבלת לנתיבים שנרשמו תחת `/api/site` (public routes) ולא נותנת כשלעצמה הרשאת Manage/Admin. עם זאת, אם ניתן לזייף host, בקשות ציבוריות כגון booking/waitlist/lead עשויות להיות משויכות ל-Tenant של דומיין אחר, ולכן זה עדיין גבול אבטחה/שלמות נתונים שחשוב לאמת.
+- אין להסיק ש-`Host` או `X-Forwarded-Host` מהלקוח הם הוכחת בעלות על דומיין. רק מיפוי verified ב-Registry מוכיח שהדומיין משויך לעסק; שכבת ingress צריכה להוכיח שה-host שהגיע אליה הוא ה-host המקורי האמין.
+
+### 45.3 תנאי אימות ותיקון אפשרי
+1. לאמת אם Railway API public domain נגיש ישירות, אילו proxies יכולים להגיע אליו, והאם ניתן לשלוח אליו `x-original-host`/ `x-forwarded-host` שרירותיים.
+2. לבדוק ב-Production-like test את אותו request דרך Vercel proxy, ישירות ל-Backend, ודרך custom domain; לוודא שכל נתיב מזהה אותו Tenant צפוי.
+3. להגדיר trust boundary יחיד: Backend יקבל forwarded-host רק מ-proxy מהימן שמוחק headers חיצוניים ומייצר אותם מחדש, או ישתמש ב-host header מאומת/חתום. אין להסתמך על header arbitrary.
+4. להגביל גישת רשת ל-Backend כך שרק Vercel/ingress מורשה יוכל להגיע אליו, אם הדבר מתאים לארכיטקטורת הפריסה; אין לבצע שינוי firewall או domain לפני אישור.
+5. להוסיף tests שמנסים spoof של host headers, כולל שני עסקים עם custom domains שונים, ולוודא שלא ניתן ליצור booking/waitlist/lead תחת Tenant אחר באמצעות header מזויף.
+6. לשמר הפרדה: custom domain resolution נשאר Registry-only; אחרי זיהוי tenant_id, כל גישה לנתוני Tenant עוברת דרך resolver מרובה השרתים עם server_id + generation. אין להשתמש ב-host header כדי לבחור DB endpoint.
+
+הממצא מסומן כ-`verification required`, לא כ-vulnerability confirmed. לא בוצעו בקשות ל-Production, לא נשלחו headers מזויפים, ולא שונו DNS, ingress, firewall או קוד.
