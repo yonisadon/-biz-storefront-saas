@@ -1103,3 +1103,41 @@ Vercel Preview מחובר בכוונה ל-Production API לצורך בדיקות
 - יש להתייחס לכל Preview שמחובר ל-Production API כאל ממשק בעל פוטנציאל לבצע פעולות production, ולא להסתמך על comment בלבד.
 - אין לבצע פעולות כתיבה דרך Preview גם אם הכוונה היא רק QA חזותי.
 - לפני שימוש ב-Preview עבור QA מול Production, יש לשקול guardrail טכני ייעודי (למשל API read-only principal או proxy policy שמונע methods/paths משני צדדים), אך שינוי כזה מחוץ להיקף הסקירה ודורש אישור נפרד.
+
+
+## 26. הצלבת שמות Environment Variables ב-Railway מול חוזה הקוד (24.12.2026)
+
+בוצעה הצלבה לקריאה בלבד בין `variableNames` של שירותי Railway לבין `backend/src/config.ts`, `backend/.env.example` וקובצי ה-runner. ערכי משתנים לא נפתחו ולא הועתקו.
+
+### API service
+
+- קיימים שמות: `APP_DATABASE_URL`, `SUPERADMIN_DATABASE_URL`, `DATABASE_ADMIN_URL`, `DATABASE_URL`, `LOCAL_STORAGE_DIR`, `MEDIA_BASE_URL`, `PUBLIC_BASE_URL`, מפתחות PII/management/push, Google OAuth, Brevo API key, communication recovery token, וכן flags בשם `PROCEED_WITHOUT_BACKUP` ו-`TENANT_MIGRATION_ALLOW_WITHOUT_BACKUP`.
+- `DATABASE_SSL` אינו מופיע ברשימת המשתנים. ב-`config.ts` ברירת המחדל היא `false`; לכן הקוד אינו מפעיל TLS דרך משתנה זה בסביבה שבה הוא חסר. נדרש לאמת מול תצורת PostgreSQL/רשת ולהגדיר TLS policy מפורשת לכל Registry/Tenant endpoint. אין להסיק שהחיבור מוצפן רק משום ששירות PostgreSQL משתמש ב-image בשם postgres-ssl.
+- `STORAGE_DRIVER` אינו מופיע, וברירת המחדל בקוד היא `local`. קיימת הגדרת `LOCAL_STORAGE_DIR`, אך ערכה לא נפתח; לכן לא הוכח שהנתיב אכן נמצא בתוך Volume ה-API שמחובר ב-`/data`. יש לאמת התאמה לפני כל restart/migration של API או מעבר ספק.
+- שמות `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` אינם מופיעים ב-service variables. בהתאם לברירת המחדל, אין ראיה ש-S3 driver מוגדר בשירות זה.
+- `VIBRATE_WEBHOOK_SECRET` ו-`BREVO_WEBHOOK_TOKEN` אינם מופיעים ברשימת המשתנים של API. הקוד מתייחס אליהם כאל optional; ללא secret מתאים, webhook authentication לא יוכל לפעול כרגיל. יש להתייחס לכך כמצב תצורה שדורש אישור מול מצב האינטגרציה העסקי, ולא להוסיף/לשנות secrets במסגרת הסקירה.
+- שמות `PROCEED_WITHOUT_BACKUP` ו-`TENANT_MIGRATION_ALLOW_WITHOUT_BACKUP` לא נמצאו ב-schema של `config.ts` שנבדק. ייתכן שהם נצרכים על ידי workflow/תהליך חיצוני או נשארו משימוש קודם; יש לאתר את מקורם והשימוש בהם לפני הסרה. אין להסיר אותם אוטומטית.
+
+### CRM/communication runner
+
+- קיימים שמות `APP_DATABASE_URL`, `COMMUNICATION_API_URL`, `COMMUNICATION_RECOVERY_TOKEN`, `COMMUNICATION_RELAY_WAKEUP_INTERVAL_MS`, `COMMUNICATION_WORKER_INTERVAL_MS`, `CRM_CLEANUP_LOCAL_HOUR`, `CRM_CLEANUP_TIMEZONE`.
+- לא מופיעים `DATABASE_SSL` או פרופילי Tenant server נפרדים. ב-runner code ברירת המחדל של `DATABASE_SSL` היא false; לאחר multi-server יש לספק Registry connection ו-resolver/credentials לכל server_id, בלי לשמור URL ישן או לחבר כל Tenant דרך Registry host.
+- השירות מוגדר עם replica יחיד ו-restart policy ALWAYS. יש לשמר singleton/locks/idempotency כאשר מעבירים workload לספק אחר.
+
+### Google Calendar worker
+
+- קיימים שמות `APP_DATABASE_URL` ומשתני Google OAuth/state/encryption ו-`MEDIA_BASE_URL`.
+- פקודת start החיה שנצפתה היא `echo 'Google Calendar sync is paused'`, עם restart policy NEVER. לכן השירות קיים ומוגדר, אך אינו מפעיל כרגע את סקריפט הסנכרון.
+- אין להפעיל אותו מחדש כחלק מהתאמת multi-server ללא אישור עסקי ותוכנית בדיקות נפרדת.
+
+### השלכות ותנאי קבלה
+
+1. להגדיר Registry TLS בנפרד מכל Tenant server; לא להשתמש ב-`DATABASE_SSL` גלובלי אם נדרשות הגדרות CA/SSL שונות בין ספקים.
+2. לוודא שכל endpoint מאמת תעודת TLS לפי יכולות הספק. אם נשארים זמנית עם `rejectUnauthorized: false`, לתעד זאת כחריג אבטחתי מודע ולא כברירת מחדל רצויה.
+3. לאמת שה-`LOCAL_STORAGE_DIR` בפועל נמצא בתוך Volume מתמיד, ולבדוק כתיבה/קריאה אחרי restart. אין לקרוא את הערך הסודי או לשנות אותו במסגרת הסקירה.
+4. למפות כל environment variable לשירות ול-consumer בקוד, לזהות unused/missing/duplicate variables ולשמור inventory ללא ערכים.
+5. לא להסיק שאינטגרציית webhook פעילה רק משום שקוד endpoint קיים; לאמת secret/provider configuration מול בעל המערכת לפני שינוי.
+6. לשמר את מצב Google Calendar worker כמושהה עד החלטה נפרדת.
+7. לפני מעבר ספק, לוודא שכל service מקבל רק את הסודות וה-connection profiles הנדרשים לו, ולא העתק של כלל secrets לכל workload.
+
+לא בוצעו שינויים ב-Railway או בקוד. ממצאים אלה מבוססים על שמות משתנים בלבד; ערכיהם לא נקראו.
