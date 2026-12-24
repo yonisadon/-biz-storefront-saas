@@ -2316,3 +2316,18 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 5. חלק מהפונקציות מוגדרות מחדש במיגרציות מאוחרות (למשל refresh_communication_monthly_summary ו-refresh_communication_provider_quota_summary). יש לוודא שהגרסה הסופית בשרשרת שומרת על search_path, REVOKE, tenant scoping ועל ה-trigger המתאים; אין לבדוק רק את המיגרציה הראשונה שבה נוצרה הפונקציה.
 6. לא נמצא בסריקה הסטטית דפוס של פונקציית trigger שמקבלת tenant_id חופשי מהלקוח. עם זאת, לא נבדקו בעלות הפונקציות, מצב trigger enabled, grants בפועל או אפשרות invocation ישירה תחת app_runtime ב-DB משוחזר.
 7. **מסקנה:** לא נדרש כרגע שינוי קוד על בסיס הממצאים הסטטיים האלה. יש לכלול את כל פונקציות SECURITY DEFINER וה-triggers ב-catalog postflight, ולבדוק שה-owner הוא role ייעודי/מוגבל, שה-runtime אינו יכול לשנות trigger או להחליף פונקציה, ושה-policy/RLS נשמרים בכל גרסה סופית.
+
+
+### 49.14 השלמת בדיקת CI — תנאי הפעלת Integration והיקף הבדיקות
+
+נבדקו business-lifecycle-integration.yml, ci.yml, backend-build.yml, package.json ותחילת platformAuth.integration.ts.
+
+1. קיים workflow ייעודי עם PostgreSQL 16 זמני בשם business-lifecycle-integration. הוא מריץ provisioning/deletion integration ו-communication queue integration. זו תשתית טובה להרחבת Shared DB tests ללא Production.
+2. workflow זה מופעל לפי רשימת paths מצומצמת. הרשימה כוללת provisioning.ts, routes/admin.ts, routes/auth.ts, routes/public.ts, routes/appointments.ts, routes/waitlist.ts, integration tests, communicationQueue.ts, communicationOutbox.ts ומיגרציות; היא אינה כוללת במפורש את db.ts, tenant.ts, tenantMigrations.ts או tenantRlsPostflight.ts.
+3. backend-build.yml מופעל על כל שינוי תחת backend/**, ולכן שינויים בקבצים אלה עדיין מפעילים build ו-unit tests. עם זאת, הם אינם מפעילים בהכרח את ה-PostgreSQL lifecycle integration. ci.yml מריץ build ו-unit tests בלבד, ללא שירות PostgreSQL. לכן שינוי ב-resolver, ב-pool management או ב-postflight עלול לעבור build/unit tests בלי להריץ את בדיקות ה-DB הייעודיות.
+4. יש להוסיף את הקבצים התשתיתיים האלה ל-path filters של business-lifecycle-integration, או לבטל את סינון ה-paths עבור workflow האינטגרציה אם העלות סבירה. ההחלטה צריכה להבטיח שכל שינוי בנתיב tenant resolution, provisioning, migration runner או RLS postflight מפעיל את בדיקות PostgreSQL.
+5. ב-platformAuth.integration.ts מוגדרים APP_DATABASE_URL, SUPERADMIN_DATABASE_URL ו-DATABASE_ADMIN_URL לאותה כתובת Registry של postgres ב-CI. חיבורי Tenant DB נוצרים באמצעות אותו administrative/superuser URL. לכן בדיקת postflight רצה בהקשר privileged, ופעולות SQL ישירות בבדיקות אינן מוכיחות ש-app_runtime מוגבל בפועל על ידי RLS.
+6. נדרש להפריד בתרחישי הבדיקה בין role שמקים DB/schema ומריץ migrations לבין runtime role שמריץ את פעולות העסק. יש לבצע התחברות בפועל כ-app_runtime (או SET ROLE עם בדיקה שה-role switch אמיתי), להגדיר tenant context transaction-local, ולבצע positive/negative assertions לשני tenants. בדיקות privileged נשארות לצורך setup ו-catalog בלבד.
+7. ה-workflow הנוכחי מכין את Registry על ידי הרצת tenant-schema.sql ואחריו Platform migrations. זה משקף את מבנה ה-test harness הקיים, אך אינו תחליף ליצירת Shared Tenant DB נפרד ולבדיקת resolver שממפה כמה tenants לאותו יעד. יש לבנות את תרחיש Shared בנפרד ולא לשנות את סדר ה-workflow הקיים בלי לוודא תלותים.
+8. **מסקנה:** אין צורך להחליף את תשתית CI. יש להרחיב את ה-workflow הקיים עם trigger paths מלאים ו-job/תרחיש Shared ייעודי, תוך שמירה על תרחישי Dedicated הקיימים. אין כרגע הוכחת RLS runtime, כי הבדיקות הקיימות פועלות בחיבור privileged.
+
