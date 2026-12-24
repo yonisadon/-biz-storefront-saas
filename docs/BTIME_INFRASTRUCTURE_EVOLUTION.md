@@ -1673,3 +1673,40 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 5. לוודא ש-media cleanup, business deletion ו-Tenant transfer שומרים על אותו tenant prefix ועל עקביות DB/object storage.
 
 הבדיקה סטטית. לא הועלו קבצים, לא ניגשנו ל-Bucket או ל-volume ולא שונתה תצורת אחסון.
+
+
+## 40. Seller management links and customer appointment capabilities
+
+נבדקו `managementTokenCrypto.ts`, `customerAppointmentAccess.ts`, `tenant.ts`, `auth.ts`, `public.ts`, מיגרציות Registry 004 ו-Tenant 025/029/031, וכן קטעי integration tests רלוונטיים.
+
+### 40.1 קישור ניהול של העסק
+- קישור הניהול הוא bearer credential ארוך: נוצרים 32 bytes אקראיים (256-bit entropy); במסד Registry נשמר SHA-256 לצורך אימות, ובנוסף ciphertext AES-256-GCM כדי לאפשר הצגה מחדש של אותו קישור למשתמש מורשה.
+- ה-DB אינו שומר את הטוקן הגלוי, אך הוא כן שומר עותק מוצפן שלו. לכן הגנת המפתח `MANAGEMENT_TOKEN_ENCRYPTION_KEY` חשובה לא פחות מהגנת ה-Registry.
+- `tenant.ts` מחשב hash בצד השרת ושולח ל-Registry רק את ה-hash. ה-Registry resolver מאמת token hash, revocation, expiry ו-subscription access.
+- לעסק שעדיין לא שויך לבעלים, הקישור הקבוע לבדו ממשיך להספיק לניהול. לאחר שיוך העסק לחשבון, הפונקציה `authorize_tenant_management` דורשת גם session פעיל של אותו owner, מאומת, לא disabled ובעל role מתאים.
+- קיימים מסלולים ליצירה, שיוך והצגה מחדש של הקישור; לפני הצגה מחדש מפענחים את העותק המוצפן ומשווים שוב את ה-hash השמור.
+- `extractManagementTokenFromUrl` מגבילה שיוך קישור ל-origin של `PUBLIC_BASE_URL`, לנתיב `/manage/<token>` וללא query/hash/credentials בכתובת.
+
+### 40.2 קישור ניהול לקוח של תור
+- נוצר טוקן אקראי של 12 bytes (96-bit entropy); במסד Tenant נשמר רק SHA-256 digest, לא הטוקן עצמו.
+- הטוקן מוגבל ל-appointment יחיד, לא מעניק הרשאות seller, ונבדק יחד עם tenant context, expiry ו-revocation.
+- תוקף הקישור נקבע ל-90 יום לאחר סיום התור. שינוי מועד התור שומר על הקישור הקיים ומעדכן את תאריך התפוגה; שינוי שירות/פרטי קשר מבטל אותו.
+- המיגרציה 031 משנה את התנהגות ה-trigger כך שביטול תור מבטל מיד את פעולות הלקוח, אך שינוי מועד לבדו אינו מבטל את הקישור. הדבר תואם את integration test שבודק שקישור נשאר פעיל לאחר reschedule.
+- לאחר ביטול, GET עדיין מאפשר דף סיום מצומצם שמציג מצב ביטול, אך מסתיר פרטי שירות/מועד/שפה; פעולות POST נשארות חסומות. בדיקות האינטגרציה בודקות זאת.
+- קישור לקוח הוא capability: מי שמחזיק בכתובת יכול לבצע את הפעולות המוגדרות לאותו תור עד expiry/revocation. לכן אסור לכלול בו פרטי לקוח או להשתמש בו כתחליף לאימות בעל העסק.
+
+### 40.3 הגנות חיוביות נוספות
+- `server.ts` מצנזר את נתיב ה-token של `/api/manage/<token>`, `/customer-appointments/<token>` ו-`/t/<slug>/<token>` מתוך URL serializer של בקשות.
+- נתיבי Manage מוסיפים `Cache-Control: no-store` ו-`Referrer-Policy: no-referrer`, כדי לצמצם שמירת דפי ניהול והעברת token דרך Referer.
+- טבלאות `access_tokens` ו-`customer_appointment_access` נשענות על hash verifier ולא על token גלוי; טבלת customer access מוגנת ב-RLS/FORCE RLS לפי migration 025.
+- session של בעל העסק נבדק בנוסף לקישור הניהול אחרי שהעסק נתבע/שויך, כך שקישור ישן שנחשף אינו מספיק לבדו לאחר association.
+
+### 40.4 פערי אימות שנותרו
+1. לוודא ב-live ש-`MANAGEMENT_TOKEN_ENCRYPTION_KEY` מוגדר, נשמר באופן יציב בכל API/worker שזקוק לו, ואינו נחשף ב-logs/CI. לא נבדק ערכו.
+2. להגדיר תהליך versioning/rotation למפתח: פורמט ההצפנה הנוכחי הוא v1, ללא key-id נפרד או AAD ייעודי; rotation מחייב תמיכה בפענוח גרסאות ישנות והצפנה מחדש של `encrypted_token`.
+3. לבדוק שכל עמודי ה-Frontend שמכילים token בנתיב משתמשים במדיניות Referrer מתאימה ושאין analytics/third-party resources שמקבלים את הנתיב המלא.
+4. לאמת rate limiting וניטור על ניסיונות כושלים של customer appointment capabilities. האנטרופיה גבוהה, אך לא נמצאה בסקירה זו מגבלת route ייעודית מעבר ל-rate limit הגלובלי.
+5. לבדוק תרחישי revoke/expiry/claim/owner-session באופן אינטגרטיבי, כולל קישור ישן לאחר association, שינוי owner, ביטול תור, שינוי שירות/טלפון ו-reschedule חוזר.
+6. להוסיף בדיקות שלא מוחזר טוקן או hash ב-API responses, logs, audit events או error details.
+
+הסקירה היא סטטית בקוד ובמיגרציות ובקריאת בדיקות קיימות. לא נוצרו/בוטלו קישורים, לא נעשה שימוש בטוקנים חיים ולא נבדקו secrets.
