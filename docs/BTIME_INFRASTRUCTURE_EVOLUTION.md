@@ -1468,3 +1468,19 @@ E. בדיקת שרת שני רק לאחר אישור מפורש של יעד נק
 ### 33.4 גבולות והצהרת מצב
 
 המסמך מרכז סקירה ארכיטקטונית רחבה, אך אינו תחליף לאישור אבטחה, בדיקות עומס, בדיקות חדירה או בדיקת end-to-end. לא הוקם מנגנון גיבוי חדש ולא הוגדרה כרגע מדיניות גיבוי חדשה. לא בוצעו שינויי קוד, SQL, migrations, secrets, נתונים, Railway או Vercel. כל מימוש, מיזוג או פעולה בייצור דורשים אישור מפורש.
+
+
+## 34. השלמת הצלבת migrations חדשים מול RLS postflight
+
+בהצלבה ממוקדת של migrations 059 ו-060 מול backend/src/tenantRlsPostflight.ts נמצאו ארבע טבלאות Tenant חדשות שמוגדרות עם ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY ו-policy ל-app_runtime במיגרציות, אך אינן מופיעות במערך rlsExpectations של postflight:
+
+- public.customer_reviews
+- public.customer_review_reports
+- public.business_activity_events
+- public.business_activity_monthly_summaries
+
+המשמעות אינה שהטבלאות בהכרח חשופות: המיגרציות שלהן כן יוצרות RLS ו-policy. הפער הוא שבדיקת ה-postflight הקיימת לא תיכשל אם בעתיד policy/FORCE יוסר או ייפגם באחת מהן, כי היא אינה בודקת אותן. זהו ממצא קונקרטי שמחזק את הצורך בגילוי אוטומטי של כל טבלת Tenant ולא ברשימה ידנית בלבד.
+
+מיגרציות 063–066 שנבדקו מוסיפות/משנות עמודות קיימות ב-appointments, customer_communication_preferences, communication_outbox ו-products; לא זוהתה בהן יצירת טבלת Tenant חדשה. יש להמשיך להצליב את יתר שרשרת המיגרציות לפני סגירת audit.
+
+לא שונה קוד או SQL; זהו ממצא תיעודי בלבד.
