@@ -629,3 +629,33 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 - לבדוק שפעולה שנוצרה לפני העברה ומעובדת אחריה נפתרת לפי המיפוי העדכני, תוך שמירת idempotency.
 - יש להשלים מעבר פרטני על יתר נקודות החיבור הישיר, scripts ו-workflows ולתעד לכל אחת ממצא ותוצאת בדיקה. אין לסמן כיסוי מלא על סמך חיפוש טקסט בלבד.
 - פיתוח עתידי יוסיף תרחישים למטריצה לפני מיזוג, ולא יעקוף את שכבת הניתוב המשותפת.
+
+
+## 14. הצלבת scripts ו-workflows מול main
+
+נבדקה רשימת backend/scripts וכל 15 קובצי .github/workflows ב-main (אותה נקודת ייחוס בסעיף 13). ממצאים סטטיים בלבד; לא הורצו scripts או workflows.
+
+| רכיב | ממצא | התאמה נדרשת |
+|---|---|---|
+| migrate-tenant-schemas.ts | בונה URL לכל Tenant מתוך DATABASE_ADMIN_URL | לבחור פרופיל admin לפי server_id; preflight ודוח לכל שרת ועסק. |
+| migrate-platform-registry.ts | דורש כיום host/port זהים ל-Registry ול-Tenant admin | להפריד את הדרישה בהתאם למודל החדש ולשמר אישור גיבוי. |
+| migrate-tenants-to-databases.ts | כלי legacy שיוצר מסדים ומיפויים | לא להשתמש בו ככלי transfer; להתאים לשרת יעד מפורש או להשבית הפעלה עד התאמה. |
+| cleanup-expired-crm.ts | בונה כתובת Tenant מתוך APP_DATABASE_URL | לבחור שרת לפי mapping; לשמר לוחות זמנים, retention ובידוד כשל. |
+| backfill-customer-pii-indexes.ts | בונה כתובת Tenant מתוך Registry URL | להתאים resolver לכל שרת ולשמר בדיקות מקדימות. |
+| grant-lead-delete.ts | משתמש ב-DATABASE_ADMIN_URL יחיד | לבחור admin לפי שרת העסק; לא לשנות הרשאות בשרת אחר. |
+| bootstrap-superadmin.ts, issue-token.ts | משתמשים ב-Registry | לשמר bootstrap עצמאי ולוודא שאינם תלויים בשרת Tenant. |
+| process-communication-relay.ts, process-push-outbox.ts, sync-google-calendar.ts | מפעילים שירותי עיבוד קיימים | לבדוק את השירותים הנקראים ואת כל שרתי ה-Tenant, לא רק את הסקריפט. |
+| generate-web-push-keys.ts | יצירת מפתחות | אין שינוי עסקי מתוכנן; לא להריץ כחלק מהסקירה. |
+
+### Workflows
+
+- platform-registry-migrations ו-tenant-schema-migrations הם מסלולי הפעלה ידניים נפרדים. יש להתאים secrets/config, preflight, דוחות ואישור גיבוי; לא להפעיל במסגרת הסקירה.
+- platform-registry-migration הוא workflow בדיקה נפרד (singular), ולא מסלול המיגרציה הידני לייצור.
+- business-lifecycle-integration ו-crm-postgres-integration משתמשים כיום בשירות PostgreSQL בדיקה אחד כל אחד. נדרש להוסיף תרחיש Registry ושני שרתי Tenant עצמאיים, כולל כשל של אחד מהם.
+- tenant-communication-migration, tenant-buffer-migration, tenant-contact-flow-migration, tenant-customer-reviews-migration, tenant-service-contact-modes, tenant-web-push-migration בודקים מיגרציות ספציפיות עם fixtures. יש לשמר את הבדיקות הקיימות ולהוסיף בדיקות routing נפרדות; בדיקת SQL לבדה אינה הוכחת multi-server.
+- ci, backend-build, web-build, platform-accessibility: לשמר בדיקות build/lint ונגישות; להוסיף בדיקות חוזה התשתית ב-CI בלי לחבר לייצור.
+- יש לבדוק בכל workflow את תנאי ההפעלה, יעד הסודות, מניעת הרצה מקבילה והפרדה בין preview, test ו-production לפני שינויו.
+
+### מסקנת ההצלבה
+
+נמצאו תלות ישירה בכתובת שרת יחיד בסקריפטים ומגבלת same-host במיגרציית Registry. אלה נקודות מימוש מפורשות, לא תקלות שתוקנו כעת. כל שינוי עתידי חייב לעבור גם על scripts ו-workflows ולא רק על API. עדיין נדרש אימות פרטני של מסלולי כשל, תלויות עקיפות ובדיקות ריצה בסביבה מבודדת.
