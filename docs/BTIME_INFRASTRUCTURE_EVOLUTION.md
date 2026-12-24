@@ -678,3 +678,35 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 4. יש לתעד מצב Registry ומצב Tenant בכל שלב ולבדוק ניסיונות חוזרים ללא כפילות.
 
 לא הורצו פעולות, לא שונה קוד ולא בוצע תיקון בפועל. אלה דרישות תכנון ובדיקות שטרם אומתו בריצה.
+
+
+## 16. חוזה resolver, מיפוי Registry ומחיקת עסק
+
+הצלבה סטטית מול:
+- backend/src/db.ts
+- backend/src/tenant.ts
+- backend/migrations/000_tenant_registry.sql
+- backend/src/routes/admin.ts (יצירה ידנית ומחיקה מאושרת)
+
+### ממצאים
+
+1. טבלת app.tenant_databases מכילה כיום tenant_id ו-database_name בלבד. אין server_id או הפניה לרשומת שרת מנוהלת.
+2. poolForTenant מאחזר database_name בלבד, ו-connectionStringForDatabase בונה את החיבור מתוך APP_DATABASE_URL. לכן כל Tenant מנותב כיום לאותו PostgreSQL endpoint.
+3. tenantPools ממופה לפי databaseName בלבד. לאחר הוספת כמה שרתים, מפתח המטמון חייב לכלול מזהה שרת יציב יחד עם database_name; שינוי endpoint/credentials מחייב גם מדיניות invalidation וסגירת pools בטוחה.
+4. בדיקת תקינות המיפוי הנוכחית משווה database_name לתבנית הנגזרת מ-tenant_id. בדיקה זו טובה נגד הפניה למסד של עסק אחר, אך אינה מאמתת שהשרת שייך לרשומת שרת פעילה ומאושרת. יש לשמר את בדיקת הבעלות ולהוסיף אימות server_id ומצב השרת.
+5. tenant.ts פותר slug, domain ו-token מול Registry בלבד ומעביר tenantId ל-withTenant. זהו גבול הפרדה נכון לשימור: resolver הציבורי נשאר Registry-first, ורק שכבת withTenant פותרת את יעד ה-Tenant.
+6. נתיב יצירת עסק ידני ב-routes/admin.ts מקים מסד דרך DATABASE_ADMIN_URL יחיד, שומר mapping, ומפעיל את העסק דרך עדכוני סטטוס נפרדים. הוא חייב לקבל server target מפורש מהגדרת ברירת המחדל בעת תחילת הפעולה, ולשמר אותו בכל שלבי ה-provisioning וה-compensation.
+7. מחיקת עסק מאושרת שומרת כיום database_name בלבד בבקשת המחיקה, בודקת pg_database מול חיבור Registry, מתחברת ל-Tenant ובסוף מבצעת DROP דרך DATABASE_ADMIN_URL יחיד. במודל רב-שרתים כל שלוש הפעולות חייבות להשתמש בשרת ששויך לעסק; בדיקת קיום מסד בשרת Registry אינה תקפה כאשר ה-Tenant נמצא בשרת אחר.
+8. יש לשמר את מנגנוני ההגנה הקיימים במחיקה: אישור גיבוי, advisory lock, בדיקת הודעות/שריונות פתוחים, איסוף מדיה, ביטול OAuth, manifest לפני מחיקה ורישום audit. הרחבת מיקום המסד אינה סיבה לעקוף או להחליש אותם.
+9. בקשת מחיקה חייבת לשמור snapshot של server_id לצד database_name לפני תחילת הפעולות ההרסניות. אם העסק הועבר לאחר פתיחת בקשת המחיקה, יש להגדיר במפורש אם המחיקה פועלת על המיקום הנוכחי בלבד או עוצרת ודורשת רענון manifest; אין להשתמש ב-default החדש.
+
+### תנאי קבלה
+
+- שני עסקים בעלי אותו database_name בשני שרתי PostgreSQL שונים אינם חולקים pool.
+- שינוי default אינו משנה יעד של עסק קיים, provisioning שכבר החל או בקשת מחיקה שכבר אושרה.
+- שרת Tenant לא זמין: פעולות העסק נכשלות באופן סגור; אין ניסיון בשרת אחר ואין fallback ל-Registry.
+- מחיקה בשרת B כאשר Registry בשרת A בודקת קיום, קוראת נתוני Tenant ומוחקת רק בשרת B.
+- העברה בזמן בקשת מחיקה/בזמן provisioning נעצרת או מתואמת באמצעות lock/version check, ללא שימוש ביעד מיושן.
+- בדיקות resolver מכסות slug, custom domain ו-management token ומוודאות שכולם מגיעים לאותו tenantId ולשרת הנכון.
+
+לא בוצעו שינויים בקוד או במסדי נתונים. הממצאים הם תכנון נדרש; כל תרחישי הקבלה עדיין דורשים מימוש והרצה.
