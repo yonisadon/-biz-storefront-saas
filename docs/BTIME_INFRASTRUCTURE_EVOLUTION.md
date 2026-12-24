@@ -1355,3 +1355,116 @@ Server catalog צריך להחזיק server_id יציב, provider/service identi
 המשתמש הבהיר כי כרגע לא יוקם מנגנון גיבוי חדש. מדיניות retention ו-RTO/RPO הוזכרה כהסבר לעתיד בלבד, לא כמשימה מאושרת. אין לבצע שינוי בגיבויים קיימים.
 
 המסמך הוא תכנון בלבד. לא בוצעו שינויי קוד, מיגרציות, נתונים או תשתית.
+
+## 32. סקירת אבטחת מידע — ממצאי קוד, פערי הוכחה ושערי חסימה (24.12.2026)
+
+הסקירה סטטית מול קוד main והמיגרציות. לא בוצעו בדיקות חדירה, לא נפתחו ערכי secrets ולא בוצעו שאילתות הרשאות ב-PostgreSQL החי. הממצאים מתארים מה הקוד מנסה לאכוף ומה עדיין לא הוכח בפריסה.
+
+### 32.1 בידוד Tenant ו-RLS
+
+**ממצאים חיוביים**
+- backend/src/db.ts: withTenant פותח transaction, מגדיר app.current_tenant באמצעות set_config(..., true), ומבצע COMMIT/ROLLBACK לפני שחרור החיבור. כך ה-context transaction-local ואינו אמור לדלוף לשימוש הבא ב-pool.
+- backend/migrations/tenant-schema.sql: app_runtime מוגדר NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOBYPASSRLS. טבלאות Tenant מרכזיות מוגדרות ENABLE + FORCE RLS עם policy הקושר tenant_id ל-app.current_tenant_id().
+- public.access_tokens מוגנת ב-RLS ללא policy ל-app_runtime; הגישה מיועדת דרך פונקציות resolver ולא SELECT ישיר.
+- tenant-022 מצמצמת ארבע policies לתפקיד app_runtime במקום PUBLIC.
+- פונקציות resolver מרכזיות שנבדקו משתמשות ב-SECURITY DEFINER וב-search_path קבוע.
+
+**פערים/חסימות**
+- withTenant אינו מבצע SET ROLE app_runtime; חיבור Tenant נגזר מ-APP_DATABASE_URL. לא נבדק username בפועל. לכן לא הוכח שה-runtime בפריסה מתחבר כ-app_runtime ולא כבעלים/superuser/תפקיד BYPASSRLS. אם החיבור הוא בתפקיד עוקף RLS, FORCE RLS לא יגן מפניו. זהו שער אבטחה חוסם.
+- app_superadmin מוגדר BYPASSRLS במכוון. יש לאמת שהוא משמש רק בנתיבי Super Admin, עם credentials נפרדים, ואינו משמש בנתיבי לקוח/בעל עסק.
+- tenantRlsPostflight.ts בודק רשימת טבלאות ידועה מראש, FORCE RLS ומדיניות צפויה. הוא אינו מוכיח שכל טבלה חדשה עם נתוני Tenant נכללה, ואינו בודק role identity, memberships, owner, superuser/BYPASSRLS או grants מלאים. נדרש postflight שמגלה אוטומטית טבלאות ו-partitioned tables עם tenant_id, מסווג חריגים, ובודק role attributes והרשאות.
+- DB נפרד לכל Tenant הוא גבול בידוד נוסף, אך אינו תחליף להרשאות DB נכונות או לבדיקת RLS.
+- tenant-schema.sql יוצר roles עם סיסמאות placeholder CHANGE_ME_* רק אם role חסר. יש לוודא שתהליך provisioning אינו משאיר credentials אלה בשימוש ושסיסמאות roles מנוהלות מחוץ ל-bootstrap. מצב roles החי לא נבדק.
+
+### 32.2 חיבורי PostgreSQL, TLS והרשאות
+
+- config.ts מגדיר DATABASE_SSL כברירת מחדל false.
+- כאשר TLS מופעל, חיבורי PostgreSQL בקוד משתמשים ב-rejectUnauthorized:false. לכן אין אימות CA/hostname מלא דרך הגדרה זו.
+- בבדיקת שמות משתני Railway לא נמצא DATABASE_SSL בשירות API או CRM runner. אין בכך הוכחה שאין הצפנה ברשת של Railway, אך אין הוכחה שהאפליקציה אוכפת TLS מאומת מקצה לקצה.
+- נדרשת הפרדה בין Registry runtime, Registry admin, Tenant runtime ו-Tenant admin. אין לשתף credentials בעלי הרשאות DDL/BYPASSRLS עם runtime.
+- כל server entry עתידי חייב לכלול TLS/CA policy, role identity ו-secret reference משלו; אין לשמור credentials במיפוי Tenant או בלוגים.
+
+### 32.3 הצפנה, PII ומפתחות
+
+- customerPiiCrypto.ts משתמש ב-AES-256-GCM עם nonce אקראי ו-AAD הכולל tenant_id, entity ו-field; מפתח HMAC לחיפוש נפרד.
+- FIELD_CONTEXTS מגביל שדות נתמכים. נדרש data inventory לכל עמודה רגישה, כולל legacy, טבלאות הודעות, exports ולוגים. קיום helper אינו מוכיח שכל נתיב כתיבה משתמש בו.
+- decryptCustomerPii מאפשר fallback לערך legacy כאשר ciphertext חסר. לכן יש להוכיח שכל נתוני העבר הועברו ושאין נתיבי כתיבה חדשים ל-plaintext לפני הצהרה על הצפנה מלאה.
+- managementTokenCrypto.ts מצפין management token ב-AES-256-GCM עם version v1; נדרש key version/rotation ושמירת מפתחות קודמים בזמן מעבר.
+- pushCrypto.ts, googleCalendarService.ts ו-customerPiiCrypto.ts משתמשים במפתחות שונים למטרות שונות. יש לשמר אותם בכל backend/worker שצריך לפענח מידע; מעבר DB אינו מעתיק מפתחות.
+- נדרשת תוכנית rotation מדורגת: key id/version ב-ciphertext, קריאה זמנית עם מפתח קודם, כתיבה עם חדש, re-encryption/backfill, אימות ורק אז הסרת הישן. אין לבצע rotation במסגרת multi-server ללא אישור נפרד.
+
+### 32.4 זהות, sessions, הרשאות API ו-Webhooks
+
+- auth.ts משתמש ב-scrypt לסיסמאות; session token אקראי נשמר כ-SHA-256 digest ב-Registry; cookie מוגדר HttpOnly ו-SameSite=Lax, וב-production גם Secure. תוקף session בקוד שלושה ימים; verification/reset tokens נשמרים hashed ותוקפם מוגבל.
+- קיימים rate limits ל-login, registration, resend ו-verify, וכן rate limit כללי. נדרשת בדיקת account enumeration, reset abuse, session revocation, multi-device ו-CSRF בכל פעולות state-changing.
+- admin.ts פותר Super Admin לפי session ו-role. נדרש לבדוק כל route בנפרד: authentication, authorization לפי role, tenant scope ופעולות destructive עם audit trail.
+- Vibrate webhook מאמת HMAC על raw body, משווה timing-safe ודוחה timestamp מחוץ לחלון של חמש דקות. נדרשת בדיקת replay/idempotency בסביבת בדיקה.
+- Brevo webhook ונתיבי recovery פנימיים דורשים סקירה של token handling, rotation, replay, rate limits וחשיפת endpoint.
+- trustProxy=true ו-forwarded host/IP משמשים מאחורי Railway/Vercel. יש לאמת שה-proxy boundary מוגדר נכון ושכותרות forwarded אינן ניתנות לזיוף מנתיב ישיר.
+- Vercel Preview מחובר ל-Production API לפי סעיף 25; הערות read-only אינן guard טכני. עד guard שנבדק, אין לבצע כתיבות דרך Preview.
+
+### 32.5 מדיה, קבצים ולוגים
+
+- catalog.ts מגביל העלאה לקובץ יחיד עד 10MB ומעביר תמונות דרך image processing; media.ts מגביל שמות/תבניות UUID ומוסיף nosniff ו-CSP.
+- מדיה נגישה ב-URL ציבורי לפי tenant prefix; יש לוודא שאין מסמכים או קבצים פרטיים במסלול הציבורי.
+- נדרשת בדיקה של metadata/EXIF, decompression bombs, parser limits, MIME sniffing, SSRF דרך URL חיצוני, הרשאות Storage ומחיקה.
+- לוגים חייבים להימנע מ-session tokens, management URLs, OAuth tokens, PII, message bodies, raw webhook bodies ו-connection strings. קיים redaction חלקי ב-URL serializer; נדרש audit לכל logger ו-worker.
+
+### 32.6 שערי אבטחה לפני מעבר multi-server
+
+1. לאמת בפועל את זהות ה-DB role של APP_DATABASE_URL/Tenant runtime בכל סביבה: app_runtime או תפקיד runtime שקול עם NOBYPASSRLS, ללא superuser וללא owner privileges.
+2. לאמת בנפרד Registry runtime/admin ו-Tenant admin; לבדוק rolsuper, rolbypassrls, rolcreaterole, memberships, grants ובעלות.
+3. להרחיב RLS postflight לגילוי אוטומטי של כל טבלת Tenant, policies, FORCE RLS, roles וחריגים מאושרים.
+4. לבצע integration tests עם שני Tenants ושני שרתי PostgreSQL, כולל גישה ללא tenant context, context שגוי, pool reuse, admin role ו-failure isolation.
+5. להשלים TLS verification לכל endpoint.
+6. להשלים inventory PII ולהוכיח שכל נתיבי write/read, export, webhook ו-worker משתמשים בהצפנה הנכונה.
+7. לבדוק routes רגישים, session lifecycle, CSRF, rate limits, webhooks, uploads, SSRF, logs ו-Preview write guard.
+8. לבצע סקירת אבטחה ייעודית ובדיקות מבוקרות בסביבה מבודדת לפני הצגת אישור אבטחה.
+
+**סטטוס אבטחה:** קיימים מנגנוני הגנה משמעותיים בקוד, אך אבטחת מידע מערכתית אינה סגורה. סעיפים 1–3 הם חסמי אימות קריטיים; עד שיוכחו, אין לאשר את RLS כגבול בידוד פעיל בפריסה.
+
+## 33. סיכום מערכת, פערים ותוכנית סגירה
+
+### 33.1 מה נסקר עד כה
+
+| תחום | היקף הסקירה | מצב |
+|---|---|---|
+| Registry ו-Tenant DB | מיפוי, resolver, pools, provisioning, deletion | נסקר; נדרשת התאמת multi-server |
+| Admin ופעולות ישירות | חיבורי Tenant ישירים, quota, Outbox, domains, deletion | נתיבים מרכזיים נסקרו; נדרש server-aware routing |
+| migrations ו-CI | scripts, preflight/postflight, workflows | נסקר; CI דו-שרתים חסר |
+| Booking ו-Waitlist | זרימות עסקיות, זמינות, המרות, עדכונים וביטולים | כללי מערכת ותנאי בדיקה תועדו; נדרשת רגרסיה מלאה אחרי שינוי resolver |
+| CRM ו-retention | cleanup, קשרים, תורים וחיבורי DB | תהליכים מרכזיים נסקרו; נדרשת רגרסיה |
+| הודעות ותזכורות | Outbox, queue, quota, providers, reminders, webhooks | נתיבי רקע נסקרו; נדרשות בדיקות transfer ו-idempotency |
+| Push ו-Google Calendar | workers, OAuth, tokens ו-jobs | נסקרו; Google worker נשאר paused |
+| Media/Storage | העלאה, cleanup, URL ואחסון גלובלי | נסקר; לא חלק משלב 1 |
+| Auth/Identity | accounts, sessions, password/token flows | סקירת קוד חלקית; לא audit מלא |
+| אבטחת מידע | RLS, roles, encryption, TLS, API, logs, uploads | סקירת קוד ראשונית; פתוח וחוסם אישור |
+| Railway/Vercel | שמות משתנים, שירותים, deployments ו-Preview | נבדקו לקריאה בלבד; לא בוצעה בדיקת E2E |
+| גיבויים | מצב קיים וגבולות שחזור | אין משימה להקים מנגנון גיבוי חדש כרגע; אין לשנות מצב קיים |
+
+### 33.2 פערים שנותרו לסגירה
+
+- אימות role identity והרשאות בפועל ב-PostgreSQL, בלי חשיפת סיסמאות.
+- הרחבת RLS postflight לכיסוי אוטומטי של schema עתידי.
+- השלמת סקירת אבטחה לכל endpoints והזרימות הרגישות.
+- הצלבת כל migration/table מול RLS/grants, כולל פונקציות וטריגרים.
+- בדיקת TLS מאומת לכל שרת DB.
+- בדיקות multi-server אוטומטיות ו-failure isolation.
+- רגרסיה מלאה של תהליכים עסקיים לאחר החלפת resolver.
+- אימות CI/tests עדכני לפני הצעת מיזוג; אין להניח שקיימות בדיקות פעילות רק משום שקובצי workflow קיימים.
+
+### 33.3 סדר העבודה מכאן
+
+A. השלמת audit סטטי: מיפוי כל טבלאות, policies, grants, functions, triggers, routes, שימוש ב-secrets ושדות מידע רגיש; תיעוד ללא שינוי קוד.
+
+B. אימות הרשאות בסביבת בדיקה מבודדת: role/RLS ו-TLS; אין לבצע כתיבות או בדיקות חיות בייצור.
+
+C. השלמת design review: הצלבה עם כל התהליכים העסקיים, סגירת סתירות והקפאת חוזה ארכיטקטוני.
+
+D. מימוש בשלבים נפרדים ורק לאחר אישור: server catalog + Registry mapping; resolver/pools; provisioning/Admin/scripts; multi-server tests; ולבסוף transfer.
+
+E. בדיקת שרת שני רק לאחר אישור מפורש של יעד נקי ומבודד. אין להשתמש או לאפס את btime-temp-backup-postgres ללא אישור נפרד.
+
+### 33.4 גבולות והצהרת מצב
+
+המסמך מרכז סקירה ארכיטקטונית רחבה, אך אינו תחליף לאישור אבטחה, בדיקות עומס, בדיקות חדירה או בדיקת end-to-end. לא הוקם מנגנון גיבוי חדש ולא הוגדרה כרגע מדיניות גיבוי חדשה. לא בוצעו שינויי קוד, SQL, migrations, secrets, נתונים, Railway או Vercel. כל מימוש, מיזוג או פעולה בייצור דורשים אישור מפורש.
