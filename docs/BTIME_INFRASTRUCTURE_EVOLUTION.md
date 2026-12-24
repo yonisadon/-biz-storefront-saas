@@ -1251,3 +1251,63 @@ Server catalog צריך להחזיק server_id יציב, provider/service identi
 - `.github/workflows/platform-registry-migrations.yml` משתמש כיום באותם שמות secrets (`DATABASE_ADMIN_URL`, `SUPERADMIN_DATABASE_URL`). יש להפריד Registry-admin secret מ-Tenant-admin credentials כדי שמיגרציית Registry לא תהיה תלויה בשרת Tenant.
 - `.github/workflows/platform-registry-migration.yml` הוא smoke test מול PostgreSQL service זמני יחיד (postgres:16). הוא בודק migrations/idempotence ל-Registry, אך אינו מוכיח Registry ו-Tenant בשני שרתים עצמאיים.
 - לכן נדרשים שני סוגי CI נפרדים: Registry migration tests; ו-multi-server integration tests עם שני PostgreSQL services זמניים, כאשר Registry ב-A ו-Tenant ב-B. בדיקות אלה צריכות לכלול provisioning, resolver, Admin direct connections, migrations ו-failure isolation.
+
+
+## 29. Workers, webhooks ותהליכי רקע — בדיקת נתיב Tenant בזמן multi-server (24.12.2026)
+
+הבדיקה בוצעה מול `main` ב-commit `e70fbc861cd772913fedae1f37532bf690761e8f`. נבדקו מסלולי Communication Relay/Worker, Push Recovery, Media Cleanup, Google Calendar, Vibrate/Brevo webhooks, OAuth callback, ונתיב האחסון. המיקוד הוא האם תהליך מגיע לנתוני Tenant דרך resolver משותף או פותח חיבור DB עצמאי.
+
+### 29.1 ממצאים לפי תהליך
+
+| תהליך | מקור רשימת העסקים/העבודה | גישה לנתוני Tenant | מצב נוכחי והתאמה נדרשת |
+|---|---|---|---|
+| Communication Relay / targeted wakeups | Registry: `platform_communication_relay_wakeups` | `relayTenantCommunicationOutbox` קורא ל-`withTenant(tenantId)`; התור המרכזי נשאר ב-Registry | מבנה מתאים עקרונית. לאחר הוספת server_id ל-resolver, כל wakeup יגיע לשרת הנוכחי של העסק. יש לעצור/לנקז wakeups בזמן transfer, ולשמר generation/lease והתאוששות. |
+| Communication Worker | Registry: `platform_communication_dispatch_queue` claims jobs לפי tenant_id ו-lease | `prepareCommunicationDispatch` ומסלולי reconciliation משתמשים ב-`withTenant(job.tenant_id)` ל-Outbox העסקי | מתאים עקרונית אך רגיש במיוחד להעברה: worker עשוי לבצע כמה טרנזקציות Registry/Tenant נפרדות ולהמשיך לספק חיצוני. בזמן transfer יש לחסום claim חדש לעסק, להמתין לסיום/expiry של leases, לוודא שלא נותר provider dispatch פעיל, ולהשאיר reconciliation אפשרי לאחר cutover. |
+| Vibrate webhook | Registry: חיפוש `tenant_id, communication_id` לפי `provider_run_id` בתור המרכזי | `recordCommunicationProviderResponse` ו-refund נכנסים ל-`withTenant(tenantId)` | אין חיבור Tenant עצמאי. Webhook שמגיע בזמן transfer חייב להמתין/להיכשל retryably עד שהמיפוי והנתונים ביעד עקביים; לאחר cutover עליו לעדכן את ה-Outbox בשרת החדש. אין לאבד provider event או לבצע settlement כפול. |
+| Brevo webhook | Registry: `SUPERADMIN_DATABASE_URL`, עדכון `platform_message_recipients` | אין גישת Tenant | Registry-only; אינו תלוי בשרת Tenant. יש לשמור את חיבור Registry מופרד. |
+| Push Recovery | Registry: סריקת `app.tenant_databases` + עסקים פעילים | `processPushOutboxForTenant` ו-`processPushOutboxEvent` משתמשים ב-`withTenant` | מתאים עקרונית. הסריקה עוברת על tenant IDs בלבד. יש לעצור recovery לעסק בזמן העברה ולנקז ניסיונות שליחה פעילים; לאחר מכן להריץ recovery מול המיפוי החדש. כרגע סריקת 24 שעות אינה מופעלת בשרת; קיים script חד-פעמי בלבד. |
+| Media Cleanup | Registry: סריקת Tenant IDs לעסקים פעילים | בחירת media rows ומחיקת metadata דרך `withTenant`; מחיקת אובייקטים דרך Storage abstraction | Tenant DB routing מתאים עקרונית; האחסון נשאר גלובלי ואינו עובר עם DB בשלב 1. יש לנקז cleanup טרנזקציות לפני transfer כדי שלא יימחק object בזמן העתקת/אימות metadata. ה-scheduler רץ בתהליך API כל 24 שעות. |
+| Google Calendar sync | Registry: script סורק Tenant IDs פעילים | `processGoogleCalendarJobs`, token refresh ועדכון job status משתמשים ב-`withTenant` | מתאים עקרונית מבחינת routing. ה-worker ב-Railway כרגע paused; אין להפעילו כחלק מהמעבר. אם יופעל בעתיד, יש לנקז jobs פעילים ולוודא external idempotency מול Google לפני cutover. |
+| Google OAuth callback | Tenant ID מתוך state חתום; OAuth state נצרך/נשמר דרך `withTenant` | כל קריאה/כתיבה ל-OAuth state ו-connection דרך `withTenant` | callback יכול להגיע בזמן transfer. יש לשמור את tenant_id וה-state, להחזיר retry בטוח בכשל זמני, ולבצע cutover רק לאחר ניקוז callbacks/טרנזקציות או להבטיח שהנתונים הועתקו באופן עקבי. אין להכניס server endpoint ל-state החתום; השרת נפתר ב-Registry בזמן callback. |
+| Appointment reminders | תזכורת נכתבת ל-Tenant Outbox בתוך הטרנזקציה העסקית; dispatch מתבצע דרך התור המרכזי | `scheduleAppointmentReminder` מקבל את db transaction הקיים; Worker/Relay ניגשים בהמשך דרך `withTenant` | אין worker נפרד שמתחבר ל-DB. יש לכלול Outbox ותור מרכזי בהעתקה/consistency checks ולנקז dispatch בזמן transfer, כדי שלא תישלח תזכורת כפולה/ישנה. |
+| Media delivery | URL מכיל tenantId + asset filename; `routes/media.ts` קורא Storage ישירות | אין PostgreSQL query בזמן GET media | אינו תלוי בשרת Tenant. נשען על Storage גלובלי ו-key prefix של tenant. שינוי שרת DB לא אמור לשנות URL או object key. |
+
+### 29.2 תובנות תפעוליות
+
+1. **ה-Registry queue הוא control plane, לא מאגר נתוני העסק.** Communication dispatch jobs ו-wakeups מחזיקים tenant_id ו-reference ל-communication_id; גוף ההודעה וסטטוס Outbox נשארים ב-Tenant DB. Transfer חייב לשמור את הקשר בין שני הצדדים.
+2. **אין pinning של server_id ב-job כרגע.** זה רצוי עבור עבודה רגילה: ניסיון חדש צריך לפתור את המיפוי העדכני. אבל job שכבר claimed אינו יכול להמשיך באופן חופשי בזמן cutover. נדרש tenant transfer state/lock שמונע claim חדש, ומנגנון drain שממתין לעבודה קיימת.
+3. **אין transaction חוצה Registry/Tenant.** תהליכי Communication מבצעים עדכונים בשני הצדדים בנפרד ומסתמכים על idempotency, leases ו-reconciliation. אין לשנות את הסדר/הנחות האלה כחלק מהוספת server_id בלי תכנון נפרד.
+4. **Webhook חיצוני אינו נשלט על ידי pause של worker.** Vibrate יכול לשלוח delivery/failure event בזמן transfer. יש לשמור אפשרות retry, לא לאבד event, ולא לאפשר עדכון Tenant ישן אחרי cutover.
+5. **יש תהליכים שמבצעים כמה withTenant נפרדים.** למשל Push Recovery בוחר IDs בטרנזקציה אחת ומעבד כל event בטרנזקציה אחרת; Google Calendar claim, קריאת Google ועדכון job נעשים בשלבים נפרדים. לכן בדיקת in-flight צריכה לכלול גם external calls ו-leases, ולא רק חיבורי DB פתוחים.
+6. **Locks הקיימים אינם Transfer Locks.** advisory locks של Media Cleanup ו-Push Recovery מונעים ריצה כפולה של אותו תהליך, אך אינם נועלים עסק יחיד מול migration. Communication leases מגנים על job ולא על כל Tenant. נדרש מנגנון ייעודי ברמת Tenant.
+7. **Suspension אינה תחליף ל-transfer state.** Push בודק סטטוס עסק לפני dispatch, אך לא כל תהליכי הרקע חולקים אותו gate; העברה צריכה מצב מפורש שמכסה API writes, workers, webhooks, callbacks ו-admin operations.
+
+### 29.3 חוזה Transfer הנדרש לתהליכי רקע
+
+לפני שינוי Registry mapping לעסק:
+
+- לסמן Tenant כ-`migrating` ב-Registry באמצעות lock/version אטומי; למנוע provisioning, שינויי Admin, בקשות עסקיות חדשות ו-claim של jobs חדשים עבור העסק.
+- לעצור/לסנן targeted Relay wakeups ו-Communication Worker claims לעסק. אין לעצור בהכרח את ה-worker הגלובלי לעסקים אחרים.
+- להמתין ל-Communication jobs שכבר ב-`processing` ול-leases שלהם; לוודא שלא מתבצעת שליחה חיצונית פעילה. עבור provider status לא ודאי יש לבצע reconciliation לפי המדיניות הקיימת לפני החלטת cutover, או להשאיר את ה-Tenant בהמתנה.
+- לנקז Push deliveries, Media Cleanup, Google Calendar jobs/OAuth callbacks וטרנזקציות API קיימות. Google Calendar נשאר paused בשלב הנוכחי.
+- לשמור webhook events שמגיעים בזמן החלון באמצעות retry מצד הספק או inbox מרכזי durable; לא לאשר event כמעובד אם עדכון ה-Tenant נכשל.
+- לבצע snapshot/copy עקבי של כל נתוני Tenant, כולל Outbox, push, OAuth, reminders, ledgers ו-migration ledger; לשמר IDs ו-idempotency keys.
+- לבצע cutover אטומי של `server_id + generation`; לאחר מכן כל ניסיון חדש פותר את השרת החדש. יש למנוע כתיבה לשרת הישן ולוודא שכל pool/transaction ישן נוקז.
+- לחדש jobs/wakeups/processing מול השרת החדש. Reconciliation חייב לזהות פערים בין Registry queue לבין Tenant Outbox בלי ליצור הודעה או חיוב כפולים.
+- להשאיר את מקור הנתונים הישן מבודד/read-only עד השלמת בדיקות; rollback מחייב reconciliation של כל writes/events שנוצרו ביעד החדש.
+
+### 29.4 בדיקות קבלה ייעודיות ל-workers ול-webhooks
+
+- Communication Relay: wakeup קיים בזמן העברה, generation מתעדכן, lease פג, worker נכשל לפני/אחרי כתיבת Outbox, ואין איבוד או כפילות.
+- Communication Worker: job pending/processing/waiting_for_capacity, provider response unknown, webhook sent/delivered/failed שמגיע לפני/אחרי cutover, settlement/refund, וכל מכסות ה-BTime והספק.
+- Push: event pending/processing, retry, subscription disable/consent revoke, והעברה באמצע recovery.
+- Media: cleanup מחזיק row lock ומחכה ל-Storage; transfer ממתין לסיום; media URL/key נשארים זהים.
+- Google Calendar: job claimed, token refresh, external request הצליח אך DB commit נכשל, callback OAuth בזמן transfer. אין להפעיל את ה-worker בייצור כחלק מבדיקה זו.
+- Failure isolation: שרת Tenant A לא זמין בעוד Tenant B ממשיך לעבוד; כל עבודה של A נשארת retryable ואינה נשלחת ל-B או ל-Registry.
+- Observability: לוגים/metrics יכללו tenant_id, server_id, mapping generation, worker/job ID ופעולת transfer — ללא connection strings, tokens, PII או תוכן הודעות.
+
+### מסקנה
+
+במסלולי Workers/Webhooks שנבדקו לא נמצא חיבור PostgreSQL עצמאי חדש ל-Tenant מחוץ לשכבת `withTenant`; רובם משתמשים בגבול הנכון. עם זאת, המוכנות להעברה אינה נובעת מכך בלבד: jobs ו-webhooks פועלים על פני כמה טרנזקציות ולעיתים side effects חיצוניים. לכן נדרש Transfer Lock/State ייעודי ברמת Tenant, drain של leases ועבודות פעילות, retry durable ל-webhooks ו-cutover אטומי עם generation. ה-Registry נשאר control plane; נתוני העסק נשארים במסד Tenant שלו.
+
+הסקירה והתיעוד בלבד. לא בוצעו שינויי קוד, workers, schedules, secrets, SQL, migrations, Railway/Vercel או פעולות על מסדי נתונים.
