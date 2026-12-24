@@ -2072,3 +2072,56 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 - אין להעביר את Registry, Backend, Redis או מדיה כחלק משינוי זה.
 - אין להוסיף מערכת CDC/replication מורכבת לפני שהוכח שהיא נחוצה. יש לבחור מנגנון העברה פשוט ובטוח שמתאים להיקף הנתונים בפועל.
 - אין לשנות התנהגות מוצרית או עסקית שאינה נדרשת ישירות לאחסון.
+
+
+## 49. סקירת התאמה ממוקדת לקוד הקיים — ממצאים ותהליך מומלץ
+
+הסקירה בוצעה מול `main` הנוכחי, בדגש על `db.ts`, `tenant.ts`, `provisioning.ts`, `routes/admin.ts`, `tenant-schema.sql`, Registry migrations, tenant migrations, workers וסקריפט העברת ה-Tenants. זהו מיפוי סטטי; לא הורצו בדיקות מול DB חי ולא בוצעו שינויים בקוד או בנתונים.
+
+### 49.1 מסקנה
+
+המעבר אפשרי בלי לשכתב את הלוגיקה העסקית, אבל Shared DB אינו נתמך כיום. יש בסיס טוב לשימוש חוזר: `withTenant` כבר מגדיר `app.current_tenant` בתוך transaction באמצעות `set_config(..., true)`, ורבות מטבלאות העסק כבר כוללות `tenant_id`, קשרים מורכבים ו-RLS. עם זאת, כמה הנחות מפורשות בקוד ובסכמה מניחות Database יחיד לעסק.
+
+לכן השינוי צריך להתמקד בשכבת מיקום/חיבור, provisioning, התאמת הסכמה ואבטחת tenant isolation. אין צורך לשנות את מסכי העסק או את הלוגיקה העסקית אם שכבת הגישה לנתונים תשמור על אותו חוזה.
+
+### 49.2 חסמים ודברים שחייבים להתאים
+
+1. **Registry mapping:** `app.tenant_databases.database_name` מוגדר כיום UNIQUE ובעל CHECK שמאפשר רק שם `biz_<tenant-id>`. כך אי אפשר לרשום כמה עסקים לאותו Shared DB. נדרש מודל מיפוי שמאפשר ליותר מ-Tenant אחד להצביע לאותו יעד Shared, ובמקביל לשמור יעד ייחודי לעסק ב-Dedicated. המודל יכלול הבחנה בין מצב האחסון לבין מיקום השרת/מסד; אין לקבע שמות שדות לפני תכנון migration תואם.
+2. **Tenant resolver ו-pools:** `db.ts` מאמת כיום ששם המסד נגזר מ-tenant_id ומזהה Pool לפי database name בלבד. יש להעביר את ההחלטה ל-resolver שמחזיר יעד מאומת לפי Registry. מפתח Pool חייב לזהות את יעד החיבור בפועל (שרת + מסד), לא את tenant_id בלבד ולא database name בלבד. אפשר לשתף Pool בין עסקים באותו Shared DB, משום ש-`withTenant` קובע tenant context transaction-local בכל בקשה. כשל mapping חייב להמשיך להיכשל סגור; אין fallback ל-Registry או למסד אחר.
+3. **Provisioning:** `provisioning.ts` ומסלול יצירת עסק ב-`admin.ts` יוצרים כיום DB, מריצים עליו schema ומיגרציות, מעתיקים business row, ומכניסים mapping. יש לשמור על שני מסלולי היצירה וההרשאות שלהם, אך להעביר את בחירת מצב האחסון ל-provisioning service משותף: ב-Shared יוצרים/מאתחלים את רשומות העסק בתוך ה-Shared DB הקיים; ב-Dedicated משמרים יצירה של DB חדש. אין ליצור DB חדש לכל עסק במסלול Shared.
+4. **Tenant schema:** רוב טבלאות הנתונים העסקיים כבר כוללות `tenant_id`, ובחלקן יש composite FK/unique שמונעים קשרים בין עסקים. עם זאת, יש לבצע inventory מלא של כל הטבלאות שנוצרו ב-`tenant-schema.sql` ובכל migrations 001–066, ולא להסתמך על בדיקה חלקית של קובץ ה-bootstrap.
+5. **חסם concurrency בסכמה:** `appointments_no_reserved_overlap` מוגדר כיום כ-exclusion constraint על טווח הזמנים בלבד, בלי `tenant_id`. במסד נפרד זה תקין; ב-Shared DB הוא עלול למנוע משני עסקים שונים לקבוע תור באותו זמן. לפני Shared DB יש להחליף אותו בכלל שמגביל חפיפה רק כאשר `tenant_id` שווה (למשל באמצעות `btree_gist` ו-`tenant_id WITH =` יחד עם טווח הזמן). יש לבדוק גם את מנגנון הבאפרים והאילוצים העדכניים כדי שלא תהיה נסיגה במניעת double booking בתוך אותו עסק.
+6. **Unique constraints ואינדקסים:** יש לסווג כל PK, UNIQUE, partial UNIQUE, exclusion constraint ואינדקס. אילוצים גלובליים מכוונים כגון slug/domain יכולים להישאר גלובליים; כל אילוץ שמייצג ייחודיות בתוך עסק חייב לכלול tenant_id. יש לבחון גם אינדקסים שמתחילים בזמן/סטטוס ללא tenant_id, כדי שעבודת Shared DB לא תסרוק נתוני עסקים אחרים שלא לצורך.
+7. **RLS ו-role separation:** קיימים `FORCE ROW LEVEL SECURITY` ו-`app.current_tenant_id()` עבור חלק ניכר מטבלאות ה-Tenant, כולל `businesses`. יש להשוות את כל הטבלאות בפועל מול `tenantRlsPostflight.ts` וכל migrations המאוחרות, לוודא שאין טבלה עסקית ללא tenant_id או ללא RLS, ולבדוק שכל נתיב runtime/worker משתמש ב-role שאינו BYPASSRLS. חיבורי Super Admin/DDL צריכים להישאר מוגבלים לפעולות ניהול מפורשות ולא לשמש כתחליף לנתיב runtime.
+8. **SECURITY DEFINER ופונקציות SQL:** יש לעבור על כל פונקציה שמבצעת lookup או כתיבה חוצת-tenant. פונקציות resolver רשאיות לחשוף רק את המינימום הדרוש לניתוב; אין להרחיב אותן להחזרת נתוני עסק. כל פונקציה שמקבלת tenant_id חייבת לוודא שהפעולה מורשית ושאינה מאפשרת לבחור tenant שרירותי.
+9. **נתיבי Admin ישירים:** `routes/admin.ts` כולל helper שמחזיר כיום database_name בלבד, וכן חיבורי Tenant ישירים עבור פרטי תקשורת, בדיקת שימוש, יצירת עסק, מחיקה, דומיינים ופעולות ניהול נוספות. יש להחליף את החיבור הידני ב-helper מרכזי שמקבל tenant_id, פותר Registry mapping ופותח חיבור Admin ליעד הנכון. אין להשאיר route שמרכיב URL לפי `DATABASE_ADMIN_URL` יחיד.
+10. **Workers ותהליכי רקע:** communication relay, push recovery, Google Calendar ותהליכי תורים כבר משתמשים ברובם ב-`withTenant` או עוברים על מיפויי Registry. יש לוודא שכל סריקת tenants ממשיכה לעבד כל עסק פעם אחת בלבד, גם כאשר כמה tenants מצביעים לאותו Shared DB; כל קריאת Tenant חייבת להגדיר context נפרד בטרנזקציה. אין לשתף context בין משימות או להחזיק transaction פתוחה בין עסקים.
+11. **מיגרציות:** `tenantMigrations.ts` מנהל ledger ברמת Database ומריץ כל קובץ פעם אחת לכל מסד. זה מתאים למיגרציות schema משותפות, אבל אינו מספיק לפעולות נתונים שצריכות להתבצע לכל עסק חדש. יש להפריד בין (א) schema migrations שרצות פעם אחת לכל Shared DB, לבין (ב) יצירת ברירות מחדל/נתוני tenant שרצה בכל provisioning של עסק. יש לסקור כל migration קיימת ולזהות backfills או UPDATE-ים שמניחים שיש רק עסק אחד במסד.
+12. **Postflight ובדיקות:** `tenantRlsPostflight.ts` מחזיק רשימה סטטית של טבלאות ומדיניות. יש להתאים אותה לרשימת הטבלאות המלאה והעדכנית, ולהוסיף בדיקות cross-tenant שליליות, בדיקות FK, בדיקות unique/exclusion ובדיקות concurrency.
+
+### 49.3 מיגרציה — מה קיים ומה לא
+
+- `migrate-tenants-to-databases.ts` הוא סקריפט legacy בכיוון Registry → Dedicated DB. הוא מעביר רשימה מוגבלת של טבלאות ותיקה, יוצר DB נפרד, משעה עסק לזמן קבוע ומעדכן mapping. הוא **אינו** כלי להעברת Dedicated DB ל-Shared DB, אינו מעתיק את כל הטבלאות שנוספו לאורך מחזור חיי המוצר, וההמתנה הקבועה אינה תחליף ל-drain מאומת.
+- אין להשתמש בסקריפט הזה למיגרציה החדשה ואין לשנות את משמעותו בלי צורך נפרד. יש ליצור כלי ייעודי Dedicated → Shared, עם inventory דינמי/מוגדר של כל הטבלאות והקשרים, dry-run, ספירות ובדיקות, גיבוי, עצירת כתיבות וניקוז workers, העתקה, postflight ו-cutover.
+- Registry-owned data נשאר ב-Registry: בעלות, sessions, subscriptions, access tokens, audit, domain resolution, communication provider inventory/dispatch והגדרות פלטפורמה. יש לאמת כל טבלה לפי מקור האמת שלה; לא להעתיק נתוני Platform ל-Shared DB רק משום שהם קשורים ל-tenant.
+- נתוני Tenant עוברים ל-Shared DB לפי tenant_id, כולל טבלאות שנוספו במיגרציות מאוחרות, נתוני הצפנה ו-blind indexes, תורים/outboxes, Push, Google Calendar, Reviews, Analytics ונתוני retention. יש להגדיר במפורש מה נשאר ב-Registry ומה עובר.
+- לא מוחקים Dedicated DB מקור לפני אימות מלא ואישור מפורש. ה-cutover משנה את Registry mapping; לאחר מכן מנקים pools ישנים בכל מופעי API/workers. מחיקת המקור היא פעולה נפרדת.
+
+### 49.4 סדר מימוש פשוט ומבוקר
+
+1. **שלב A — חוזה מיקום:** להגדיר Registry mapping שתומך ב-Shared וב-Dedicated ובמיקום שרת/מסד, בלי לשנות עדיין התנהגות עסקית.
+2. **שלב B — resolver וחיבורים:** להתאים את `db.ts` ואת חיבורי Admin/Workers לפתרון יעד מרכזי אחד. לשמר fail-closed ו-transaction-local tenant context.
+3. **שלב C — schema ו-security:** לתקן את אילוץ חפיפת התורים, לסווג constraints/indexes, להשלים RLS לכל טבלה עסקית ולעדכן postflight.
+4. **שלב D — provisioning:** להפעיל Shared DB כברירת מחדל בשני מסלולי יצירת העסק; להשאיר Dedicated DB זמין ולבדוק יצירה בשני המצבים.
+5. **שלב E — בדיקות:** לפחות שני עסקים באותו Shared DB; בדיקות קריאה/כתיבה חוצות-tenant שנכשלות; בדיקת תורים מקבילים בשני עסקים שונים שמצליחה, ובאותו עסק שחפיפה בו נדחית; בדיקת workers/queue ו-Admin.
+6. **שלב F — העברת עסק קיים:** לבנות ולהריץ כלי Dedicated → Shared בסביבת בדיקה בלבד, עם עסק בדיקה משוחזר. רק לאחר הצלחה להציע חלון העברה לעסק אמיתי.
+
+### 49.5 מה לא נדרש עכשיו
+
+- אין צורך לשכתב את כל ה-Backend או Frontend.
+- אין צורך להעביר את Registry, Redis, media storage או ספקי הודעות.
+- אין צורך לממש כרגע Shared → Dedicated; רק לשמור שהמיפוי וה-resolver לא יחסמו אפשרות זו.
+- אין צורך ב-CDC או dual-write כברירת מחדל. תחילה נבדוק את נפח הנתונים ואת האפשרות לחלון תחזוקה קצר, בטוח ומאומת.
+- אין לשנות התנהגות מוצרית או תהליכים עסקיים שאינם מושפעים ישירות מהפרדת האחסון.
+
+**שער בטיחות:** PR 167 נשאר תיעוד/תכנון בלבד. לאחר אישור המסמך, המימוש יבוצע בענף קוד נפרד, בשלבים קטנים, עם בדיקות לכל שלב. אין מיזוג ל-main, migration לייצור, שינוי Registry פעיל, העברת עסק או מחיקת DB ללא אישור מפורש.
