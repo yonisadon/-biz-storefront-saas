@@ -1141,3 +1141,23 @@ Vercel Preview מחובר בכוונה ל-Production API לצורך בדיקות
 7. לפני מעבר ספק, לוודא שכל service מקבל רק את הסודות וה-connection profiles הנדרשים לו, ולא העתק של כלל secrets לכל workload.
 
 לא בוצעו שינויים ב-Railway או בקוד. ממצאים אלה מבוססים על שמות משתנים בלבד; ערכיהם לא נקראו.
+
+
+## 27. מצב תפעולי חי של Railway production — 24.12.2026
+
+בוצעה בדיקת status לקריאה בלבד לכל חמשת השירותים בסביבת production, בחלון 24 השעות האחרונות. לא בוצעו restart, redeploy או פעולות תחזוקה.
+
+| שירות | מצב שנצפה | הערה |
+|---|---|---|
+| `-biz-storefront-saas` (API) | Sleeping | deployment במצב SLEEPING; אין alerts או כשלי deployment בחלון שנבדק. |
+| `Postgres` | Online, replica אחת פעילה | אין alerts או כשלי deployment בחלון שנבדק. |
+| `btime-temp-backup-postgres` | Online, replica אחת פעילה | השירות חי, אך כאמור אינו backup מאומת ואינו יעד מאושר. |
+| `crm-retention-cleanup` | Online, replica אחת פעילה | אין alerts או כשלי deployment בחלון שנבדק. |
+| `btime-google-calendar-worker` | מצב שירות Online, אך 0/1 replicas running | פקודת start היא echo שמודיעה שהסנכרון מושהה; אין לראות בו worker פעיל. |
+
+- סיכום Railway: 5 שירותים נבדקו, 0 שירותים עם alerts פעילים, 0 deployments שנכשלו/קרסו בחלון 24 השעות, ואין staged/pending work בסביבה.
+- מצב Sleeping של ה-API הוא הגדרת sleep ולא כשל deployment. עם זאת, יש לכלול cold start וזמני התעוררות בבדיקות readiness ו-timeout.
+- סטטוס Online של שירות Google Calendar אינו הוכחה ל-worker פעיל; יש לבדוק replica count ו-start command ולא רק state כללי.
+- בדיקת status זו אינה בדיקת HTTP/DB end-to-end ואינה מוכיחה שכל עסק או Tenant DB זמין.
+
+לא בוצעו שינויים בשירותים. זהו צילום מצב תפעולי בזמן הבדיקה בלבד.
