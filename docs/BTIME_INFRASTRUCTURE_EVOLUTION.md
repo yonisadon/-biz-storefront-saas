@@ -1484,3 +1484,41 @@ E. בדיקת שרת שני רק לאחר אישור מפורש של יעד נק
 מיגרציות 063–066 שנבדקו מוסיפות/משנות עמודות קיימות ב-appointments, customer_communication_preferences, communication_outbox ו-products; לא זוהתה בהן יצירת טבלת Tenant חדשה. יש להמשיך להצליב את יתר שרשרת המיגרציות לפני סגירת audit.
 
 לא שונה קוד או SQL; זהו ממצא תיעודי בלבד.
+
+## 35. הצלבת מיגרציות Tenant מול RLS ו-postflight — הרחבה
+
+הושלמה בדיקה ממוקדת של tenant-schema.sql ושל שרשרת migrations 001–066, בדגש על כל CREATE TABLE חדש ועל מסלול RLS.
+
+### 35.1 תמונת מצב
+
+- ה-schema הבסיסי מגדיר RLS + FORCE RLS ל-businesses, business_domains, access_tokens ולטבלאות הליבה; access_tokens ללא policy ל-app_runtime בכוונה.
+- migrations 002, 004, 006, 008, 009, 013, 018, 024, 025, 027, 034, 035, 040, 059 ו-060 כוללות הגדרת RLS מפורשת לטבלאות החדשות או לטבלאות שנוצרו בהן.
+- migrations 003 ו-010–012/014–017/019–023/026/028–033/036–039/041–058 שנבדקו הן בעיקר הרחבות, שינויי מבנה, אינדקסים, פונקציות או triggers לטבלאות שכבר קיימות; לא זוהתה בהן יצירת טבלת Tenant חדשה ללא טיפול RLS נלווה.
+- טבלאות Push שנוצרו ב-013 מוגנות שם; שמות חלקן שונו ב-018, ויש לוודא שבסוף השרשרת נשמרו policies ו-FORCE RLS גם לאחר rename.
+- sms_outbox שנוצרה ב-025 עם RLS שונתה בהמשך ל-communication_outbox; יש לאמת את מצב ה-policy לאחר כל rename/upgrade בפועל.
+
+### 35.2 פערי כיסוי ב-tenantRlsPostflight.ts
+
+בהשוואה ל-schema ולשרשרת המיגרציות, רשימת rlsExpectations אינה כוללת לפחות את הטבלאות הבאות, אף שהן Tenant-scoped ומוגדרות עם RLS במקור:
+
+- lead_customer_search_grams — מוגדרת ב-tenant-schema וגם ב-tenant-024.
+- communication_provider_event_ledger — מוגדרת ב-tenant-040.
+- communication_monthly_summaries — מוגדרת ב-tenant-040.
+- customer_reviews ו-customer_review_reports — מוגדרות ב-tenant-059.
+- business_activity_events ו-business_activity_monthly_summaries — מוגדרות ב-tenant-schema וגם ב-tenant-060.
+
+לכן היעדרן מ-postflight אינו הוכחה שהטבלאות חשופות; ה-migrations מגדירות להן RLS. הפער הוא שהבדיקה האוטומטית אינה תופסת regression עתידי בהגנה שלהן.
+
+נמצאו גם מגבלות במנגנון הבדיקה:
+- חיבור pg_class מסנן relkind = 'r' בלבד ולכן אינו מכסה partitioned tables (relkind = 'p') אם יתווספו בעתיד.
+- בדיקת policy נשענת על LIKE למחרוזת current_tenant_id ולא מאמתת AST/ביטוי מדויק, פקודת policy, permissive/restrictive או היעדר policy נוסף שמרחיב גישה.
+- בדיקת roles @> app_runtime מאמתת שה-role מופיע, אך לא בהכרח שה-policy מוגבלת רק אליו.
+- אין בדיקה של role attributes, role memberships, table owner, grants, sequence/function privileges או default privileges.
+
+### 35.3 מסקנת אבטחה
+
+לא נמצאה בבדיקת המיגרציות הממוקדת טבלה חדשה שנוצרה במיגרציה ונשארה ללא RLS במוצהר. עם זאת, ה-postflight אינו מכסה את כל הטבלאות והמאפיינים, ולכן אינו שער אבטחה מלא. אין להסיק ממנו שה-schema כולו מאובטח.
+
+המשימה הנדרשת היא להפוך את postflight לגילוי אוטומטי של כל relation tenant-scoped, כולל partitioned tables, ולבדוק RLS/FORCE, policies, role scope, owner, grants, sequences, functions וחריגים מאושרים. יש להוסיף את שבע הטבלאות לעיל לכל הפחות גם כפתרון ביניים מפורש.
+
+הבדיקה נעשתה סטטית בקוד ובמיגרציות בלבד; לא הורצו SQL או migrations, ולא נבדק מצב ה-DB החי.
