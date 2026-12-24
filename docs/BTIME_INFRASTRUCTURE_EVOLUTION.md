@@ -2303,3 +2303,16 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 7. **סטטוס:** ההצלבה מבוססת על קריאת SQL סטטית של הקבצים המפורטים. לא בוצעה שאילתת catalog מול DB משוחזר או Production. לפני מימוש Shared DB יש להריץ את ה-postflight החדש על DB זמני שנבנה מ-bootstrap ומכל שרשרת המיגרציות, ולאמת את כל 7 הטבלאות לעיל ואת טבלאות ה-rename.
 
 **מסקנת הסבב:** יש לשפר את postflight כך שיכסה את כל הטבלאות הסופיות, ולא רק את הרשימה הנוכחית. אין כרגע בסיס לקבוע שהטבלאות שפורטו חשופות; יש בסיס לקבוע שהבדיקה הקיימת אינה מוכיחה את ההגנות שלהן.
+
+
+### 49.13 המשך inventory — SECURITY DEFINER ו-trigger functions במיגרציות Tenant
+
+בוצע חיפוש קוד ממוקד אחר SECURITY DEFINER בכל סדרת המיגרציות, ולאחר מכן נבדקו גופי הפונקציות וההרשאות במיגרציות הרלוונטיות.
+
+1. נמצאו פונקציות Tenant מסוג SECURITY DEFINER עבור ברירות מחדל של העדפות תקשורת, עדכון monthly summaries, quota summaries, ready-for-provider counters, refunds ושיוך אירועי provider לתקופות. המימושים מופיעים במיגרציות 034, 036, 041, 042, 047, 048, 049, 051, 054 ו-056.
+2. במקטעים שנבדקו הפונקציות מגדירות search_path מפורש וקבוע (pg_catalog, public, ולעיתים app). זהו hardening חיובי נגד shadowing של אובייקטים בנתיב החיפוש.
+3. נמצאו הוראות REVOKE ALL ... FROM PUBLIC עבור פונקציות ה-trigger שנבדקו, לרבות create_default_customer_communication_preferences, refresh_communication_monthly_summary, refresh_communication_provider_quota_summary, refresh_communication_ready_for_provider_count, refresh_communication_provider_refunds ו-shift_communication_provider_event_monthly_counts. אין להסיק מכך שהרשאות ה-DB בפועל זהות; יש לאמת catalog.
+4. פונקציות הסיכומים שנפתחו משתמשות ב-NEW.tenant_id ומבצעות INSERT/UPDATE לפי tenant_id יחד עם period/channel, ולא בוחרות tenant גלובלי. פונקציית ברירות המחדל משתמשת ב-NEW.id של business שנוצר ומכניסה defaults רק לאותו tenant. זהו מבנה מתאים עקרונית ל-Shared DB.
+5. חלק מהפונקציות מוגדרות מחדש במיגרציות מאוחרות (למשל refresh_communication_monthly_summary ו-refresh_communication_provider_quota_summary). יש לוודא שהגרסה הסופית בשרשרת שומרת על search_path, REVOKE, tenant scoping ועל ה-trigger המתאים; אין לבדוק רק את המיגרציה הראשונה שבה נוצרה הפונקציה.
+6. לא נמצא בסריקה הסטטית דפוס של פונקציית trigger שמקבלת tenant_id חופשי מהלקוח. עם זאת, לא נבדקו בעלות הפונקציות, מצב trigger enabled, grants בפועל או אפשרות invocation ישירה תחת app_runtime ב-DB משוחזר.
+7. **מסקנה:** לא נדרש כרגע שינוי קוד על בסיס הממצאים הסטטיים האלה. יש לכלול את כל פונקציות SECURITY DEFINER וה-triggers ב-catalog postflight, ולבדוק שה-owner הוא role ייעודי/מוגבל, שה-runtime אינו יכול לשנות trigger או להחליף פונקציה, ושה-policy/RLS נשמרים בכל גרסה סופית.
