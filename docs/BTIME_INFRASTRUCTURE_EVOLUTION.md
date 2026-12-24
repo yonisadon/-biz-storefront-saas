@@ -1886,3 +1886,42 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 6. לשמר הפרדה: custom domain resolution נשאר Registry-only; אחרי זיהוי tenant_id, כל גישה לנתוני Tenant עוברת דרך resolver מרובה השרתים עם server_id + generation. אין להשתמש ב-host header כדי לבחור DB endpoint.
 
 הממצא מסומן כ-`verification required`, לא כ-vulnerability confirmed. לא בוצעו בקשות ל-Production, לא נשלחו headers מזויפים, ולא שונו DNS, ingress, firewall או קוד.
+
+
+## 46. Customer appointment capability and public endpoint authorization
+
+נבדקו `backend/src/customerAppointmentAccess.ts`, נתיבי `customer-appointments` ב-`backend/src/routes/public.ts`, יצירת תורים ב-`public.ts` ו-`appointments.ts`, Waitlist, Auth ו-rate limit registrations.
+
+### 46.1 הפרדת הרשאות בין לקוח, עסק ו-Platform
+- קישור לקוח לתור משתמש ב-token אקראי של 12 bytes (96-bit entropy), מקודד base64url. ה-Tenant DB שומר SHA-256 בלבד. זהו token נפרד לחלוטין מ-Management token של העסק ומ-Push capability.
+- ה-token משמש רק תחת route של עסק: `/api/biz/:slug/customer-appointments/:token`. קודם מתבצע resolve של slug ל-tenant_id דרך Registry, ואז השאילתה מחייבת `c.tenant_id = app.current_tenant_id()` ומצמידה token hash לתור יחיד.
+- GET מחזיר פרטי עסק/תור ושירות רק כאשר ה-capability בתוקף והתור reserved; אינו מחזיר שם/טלפון לקוח. אחרי ביטול התגובה מצומצמת.
+- פעולות POST של cancel/update דורשות token לא revoked ולא expired, תור reserved שטרם הסתיים, ונועלות את רשומת capability והתור. הן אינן מפעילות הרשאות Manage של העסק.
+- במבנה הזה token של עסק אחר אינו אמור לעבוד תחת slug של Tenant אחר: גם אם hash תואם, תנאי tenant_id מונע התאמה חוצת Tenant. נדרשת בדיקת integration מפורשת עם שני עסקים כדי להוכיח זאת.
+- פעולות ניהול עסק מוגנות בנפרד ב-`resolveByToken`, עם owner session לאחר claim. Admin routes מוגנות ב-super_admin session או Bearer token; ה-Frontend proxy אינו מעביר Bearer token לנתיב Admin. אלה גבולות נפרדים שיש לשמר.
+
+### 46.2 Rate limits שנמצאו
+- Auth: register/resend verification/forgot/reset מוגבלים ל-5 בקשות ב-15 דקות; verify-email ל-10 ב-15 דקות; login ל-10 ב-15 דקות; claim-business ל-5 ב-15 דקות.
+- Public booking מוגבל ל-5 בקשות בדקה; Waitlist ל-5 בשעה; reviews ל-3 בשעה; report review ל-5 בשעה.
+- Customer appointment capability GET/cancel/update לא מציגים route-specific rate limit בקוד שנבדק, ולכן הם נשענים על global 120/min. זה אינו מוכיח חולשה לנוכח 96-bit entropy, אבל דורש בדיקת עומס וניסיון ניחוש מבוקר בסביבת test, במיוחד לפעולות POST יקרות.
+- Manage token routes, Admin routes ו-Webhooks נשענים על הגבלה כללית אלא אם יש override נוסף. יש לבדוק שה-global limiter מופעל בפועל לכל plugin nested ושהמפתח הוא client identity אמין מאחורי proxy.
+- Media GET מוגדר במפורש `rateLimit: false`, עם הערה שזה נדרש ל-Next Image Optimizer שמגיע מכתובת IP אחת. זה מובן תפעולית אך משאיר endpoint ציבורי ללא Fastify rate limit; יש לוודא CDN/cache, הגבלת bandwidth, הגנה מפני hotlinking/abuse ומדדי נפח. אין להסיק שניתן לחסום לפי IP בלי לפגוע בטעינת תמונות לגיטימית.
+- אין בקטעי הקוד שנבדקו הוכחה שה-rate limiter משתמש ב-shared store בין replicas. בפריסה אופקית יש לוודא שהמגבלות אינן מתאפסות בכל replica וש-proxy IP אינו ניתן לזיוף.
+
+### 46.3 תנאי בדיקה
+1. שני Tenant DBs: לנסות token של תור בעסק A תחת slug של עסק B ולוודא 404/אין שינוי; לבדוק GET, cancel ו-update.
+2. לבדוק token expired/revoked, token malformed, replay אחרי cancel, reschedule חוזר, ופעולה בו-זמנית משני clients.
+3. לוודא שלא מוחזרים customer name/phone, internal IDs מיותרים, notes או CRM fields בתגובת capability.
+4. להוסיף rate limit ייעודי/מדורג ל-capability actions לפי צורך, בלי לפגוע בלקוחות לגיטימיים; להגדיר מדיניות נפרדת ל-GET לעומת POST.
+5. לבדוק global rate limiter תחת proxy אמיתי ובכמה replicas, כולל spoof של X-Forwarded-For.
+6. לבדוק endpoint media GET תחת CDN/optimizer, ולהוסיף הגנת abuse ברמת edge אם נדרש, בלי לשבור cache ציבורי.
+7. לוודא ש-rate-limit errors ו-access logs אינם כוללים raw capability tokens או PII.
+
+### 46.4 השלכה לתשתית מרובת שרתים
+- Customer capability token אינו צריך להכיל server_id או DB endpoint. הוא נשאר hash ב-Tenant DB, ומיקום ה-Tenant נפתר בכל בקשה דרך Registry.
+- בזמן העברת Tenant, token צריך להמשיך לפעול לאחר העתקת רשומת capability והחלפת mapping; אין ליצור token חדש רק בגלל שינוי שרת.
+- transfer validation חייבת להשוות מספר capabilities, token hashes, expiry/revocation state ו-FK ל-appointment, בלי להציג/לייצא raw tokens.
+- בקשות פעילות בזמן cutover חייבות להסתיים או להיכשל בצורה retry-safe; לא לאפשר ל-request שכבר פתר mapping ישן לכתוב לשרת המקור אחרי שהמיפוי הוחלף, אלא אם הוא חלק מתהליך drain מבוקר.
+- ה-API proxy והקישורים הציבוריים נשארים זהים מבחינת URL. העברת Tenant אינה משנה slug, custom domain או token.
+
+לא בוצעו ניסיונות ניחוש, לא נשלחו בקשות ל-Production ולא נוצרו/בוטלו קישורי לקוח. הסקירה סטטית בלבד.
