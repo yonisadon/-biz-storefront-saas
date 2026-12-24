@@ -852,3 +852,52 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 ל-BTime קיימת התחלה טובה של abstraction לאחסון קבצים, אך המימוש הנוכחי הוא storage driver גלובלי יחיד ולא מערכת multi-provider. ניידות backend עתידית מחייבת להתייחס ל-Object Storage כרכיב תשתית עצמאי עם catalog, credential references, שיוך Tenant, תהליך migration ו-restore משלו. העברת PostgreSQL בלבד אינה מעבירה את המדיה.
 
 לא שונו קוד, workflows, secrets או מסדי נתונים. סעיף זה מתעד ממצאים ודרישות תכנון בלבד.
+
+
+## 20. Backend portability, identity, OAuth, secrets and public URLs
+
+### ממצאי סקירת המצב הקיים
+
+1. `backend/src/config.ts` מרכז את הגדרות ה-Backend ב-environment variables. קיימים כיום משתנים גלובליים ל-Registry ול-Tenant DB (`APP_DATABASE_URL`, `SUPERADMIN_DATABASE_URL`, `DATABASE_ADMIN_URL`) וכן מפתחות הצפנה, OAuth, email, push ו-storage. אין שכבת secret manager abstraction או versioned configuration catalog בתוך המאגר.
+2. `backend/src/routes/auth.ts` מנהל sessions בטבלאות Registry (`platform_sessions`) ושומר בדפדפן cookie בשם `btime_session` עם HttpOnly, SameSite=Lax ו-Secure ב-production. ה-cookie אינו מוגדר עם Domain מפורש ולכן הוא host-only. מעבר דומיין של הפלטפורמה עלול לדרוש התחברות מחדש; העברת Backend תוך שמירת אותו origin יכולה לשמר sessions כל עוד Registry, cookie settings ו-session records נשמרים.
+3. ה-session token עצמו אינו נשמר ב-Registry כטקסט גלוי אלא hash שלו. עם זאת, טבלת sessions ב-Registry היא מקור האמת לאימות. אם Registry משוחזר מנקודת זמן שונה או לא מועבר באופן עקבי, sessions יכולים להתבטל או להופיע כלא תקפים. יש להתייחס ל-session continuity כדרישת migration נפרדת ולא להניח שהיא מובטחת רק משמירת ה-cookie.
+4. כתובות verify-email, password-reset, public business, management links וכתובות דומות נבנות באמצעות `PUBLIC_BASE_URL`. שינוי ערך זה משנה קישורים חדשים, אך קישורים שכבר נשלחו נשארים תלויים בדומיין הישן. יש לשמר redirect/alias בדומיין הישן למשך תקופת תאימות מתאימה, או להגדיר מדיניות תפוגה/הנפקה מחדש.
+5. Google Calendar OAuth משתמש ב-`GOOGLE_OAUTH_REDIRECT_URI` וב-`GOOGLE_OAUTH_CLIENT_ID/SECRET`. כתובת callback חייבת להיות רשומה בצד Google Cloud Console. שינוי hostname או ספק Backend מחייב עדכון redirect URI והיערכות ל-callbacks שכבר התחילו. אין לבצע cutover לפני בדיקת OAuth round-trip בסביבת staging.
+6. Google OAuth state חתום ב-HMAC באמצעות `GOOGLE_OAUTH_STATE_SECRET`; ה-code verifier ו-access/refresh tokens נשמרים מוצפנים במסד Tenant באמצעות AES-256-GCM עם `GOOGLE_TOKEN_ENCRYPTION_KEY`. מפתח חסר/שונה ימנע אימות state קיים או פענוח tokens קיימים. יש לשמר מפתחות אלה לאורך מעבר ולתכנן rotation עם key versioning ויכולת פענוח של גרסאות קודמות.
+7. מפתחות נוספים כוללים `MANAGEMENT_TOKEN_ENCRYPTION_KEY` לקישורי ניהול הניתנים לשחזור, `PUSH_SUBSCRIPTION_ENCRYPTION_KEY` ו-`PUSH_CAPABILITY_HMAC_KEY` ל-Web Push, וכן `CUSTOMER_PII_ENCRYPTION_KEY` ו-`CUSTOMER_PII_SEARCH_HMAC_KEY` להצפנת מידע אישי ו-blind indexes. אלה אינם סודות שניתן להחליף באופן שרירותי בעת redeploy. אובדן מפתח יכול לגרום לאובדן גישה למידע מוצפן או לחוסר יכולת לבצע חיפוש עקבי.
+8. יש להפריד בין מפתחות הצפנה לבין מפתחות חתימה/HMAC, ולתעד לכל אחד owner, purpose, algorithm, key version, consumers, rotation procedure ו-recovery/escrow policy. אין לשמור מפתחות בתוך Registry או Tenant DB; יש לשמור secret references במערכת ניהול סודות.
+9. `backend/src/domain.ts` מנרמל hostname, אך schema `business_domains` שומר domain ו-is_verified/is_primary בלבד. אין במאגר מנגנון DNS provider, יצירה/עדכון רשומות DNS, אימות אוטומטי מול ספק דומיינים או ניהול TLS certificates. יש להתייחס ל-DNS, certificate issuance/renewal ו-domain routing כתשתית חיצונית שצריך להגדיר מחדש בעת מעבר ספק.
+10. `backend/src/routes/googleCalendar.ts` מבצע קריאות ישירות ל-Google OAuth, token endpoint, userinfo, revoke ו-Calendar API. זהו integration חיצוני שאינו תלוי ב-Railway, אך תלוי ב-egress HTTPS, DNS, זמן מערכת תקין, redirect URI ומפתחות זהות. יש להבטיח שהסביבה החדשה מאפשרת outbound HTTPS ומגדירה timeouts/retries מתאימים.
+11. workflows של `backend-build`, `web-build` ו-`ci` מבצעים התקנה, audit, build, lint ובדיקות. הם אינם מבצעים deploy ל-Railway או ל-Vercel ואינם מתעדים deployment manifest, rollback או promotion בין סביבות. לכן פרטי deployment בפועל מנוהלים מחוץ ל-workflows שנבדקו, ויש לאסוף ולתעד אותם לפני מעבר ספק.
+12. `backend/.env.example` מתעד את שמות המשתנים והסברים, אך הוא אינו inventory של הערכים בפועל, לא מזהה אילו secrets מוגדרים בכל סביבה ולא מאמת התאמה בין API, workers ו-jobs. נדרש environment inventory מאובטח ללא חשיפת ערכים.
+
+### דרישות ניידות ושימור זהות
+
+1. ליצור inventory של כל environment variables לכל workload: API, communication runner, CRM runner, migration jobs, scheduled tasks ו-web. לכל משתנה יש לתעד אם הוא public config, secret, provider-specific setting או key material, באילו סביבות הוא קיים ומה תלותיו.
+2. להפריד בין configuration לבין secret storage. לשמור secrets ב-secret manager של הספק או במערכת חיצונית provider-neutral, ולהשתמש ב-secret references/identifiers. אין להעתיק secrets לתיעוד, Git, logs או Registry.
+3. להגדיר key lifecycle: יצירה, אחסון, גיבוי מאובטח, versioning, rotation, overlap period, re-encryption/backfill, rollback ו-revocation. כל נתון מוצפן יכלול או יקושר ל-key version כדי לאפשר פענוח מבוקר לאחר rotation.
+4. בעת מעבר Backend יש להעביר/לשחזר את כל המפתחות הנדרשים לפני פתיחת traffic. יש לבצע בדיקות decrypt/verify על נתוני staging מייצגים (ללא חשיפת ערכים) עבור management tokens, Google tokens, push subscriptions ו-Customer PII.
+5. לשמר את Registry ואת טבלאות sessions/tokens לאורך cutover או להגדיר מדיניות מפורשת של session invalidation והתחברות מחדש. אין להעתיק רק את ה-Backend ולצפות ש-sessions ימשיכו לפעול ללא Registry.
+6. להחזיק stable public origin ככל האפשר. אם חייבים לשנות דומיין, יש לתכנן redirects, cookie re-auth, CORS, email links, management links, media URLs, OAuth callback allowlist ו-webhook destinations.
+7. לנהל Google OAuth redirect URI כ-resource של deployment: לכל סביבה URI משלה, עם callback ישן פעיל בתקופת מעבר אם נדרש. יש לבדוק התחברות, refresh token, sync, disconnect ו-revoke לפני ואחרי cutover.
+8. להפריד דומיינים של Frontend, API ו-media אם כך מוגדר בפועל; לתעד DNS zone owner, רשומות, TTL, TLS issuer, certificate renewal, custom-domain verification ו-routing. אין להניח ש-Vercel/Railway הם חלק מהותי מהדומיין או מהאפליקציה.
+9. להגדיר deployment contract provider-neutral: build artifact/container image, runtime version, start command, health/readiness probes, environment injection, persistent storage, network access, scaling, scheduled jobs, logs/metrics, secrets, migrations, rollback ו-release version.
+10. deployment של API ו-workers צריך להיות מתואם עם schema compatibility. יש להגדיר סדר rollout/rollback שמונע מצב שבו worker חדש פועל מול schema ישנה או API ישן מול migration לא תואמת.
+11. להגדיר webhook inventory: provider, target URL, authentication secret, retry semantics, event idempotency, expected response, IP restrictions אם קיימות, ופעולות לעדכון URL בעת מעבר ספק. יש לכלול Brevo/Vibrate וכל integration נוסף שמתגלה.
+12. לאפשר תקופת coexistence שבה הישן והחדש רצים במקביל אך רק deployment אחד מקבל אחריות ל-jobs לא idempotent. יש למנוע שליחת הודעות כפולה, sync כפול ל-Google, או הפעלה כפולה של cleanup/schedulers.
+
+### תנאי קבלה
+
+- ניתן לפרוס Backend בספק חלופי עם אותו Registry, Tenant DBs ו-Object Storage בלי לשנות את קוד ה-business logic או לחשוף secrets.
+- כל מפתחות ההצפנה/חתימה ניתנים לשחזור מסודר, מזוהים לפי version ונבדקו מול נתונים מוצפנים קיימים לפני cutover.
+- login/session, email verification, password reset, management links ו-business public URLs עובדים או שיש מדיניות re-auth/redirect מתועדת.
+- Google OAuth round-trip, token refresh, calendar sync ו-disconnect עובדים בסביבה החדשה.
+- DNS/TLS ו-custom domains נבדקו כולל domain verification ו-certificate renewal; אין תלות בכתובת זמנית של ספק.
+- כל webhook מעודכן ומאומת, וכל worker/scheduler מופעל פעם אחת בלבד בזמן coexistence.
+- CI/build/deployment/rollback מתועדים כשלבים נפרדים, עם release version ויכולת rollback ללא שינוי mapping שגוי או אובדן נתונים.
+
+### מסקנה
+
+הקוד כולל הפרדה טובה יחסית של זהות משתמשים ב-Registry ושל נתוני Tenant, אך continuity של המערכת תלויה גם במפתחות הצפנה, ב-session store, ב-public URLs, ב-OAuth redirect URIs ובתשתית DNS/TLS. מעבר ספק אינו רק העתקת PostgreSQL ופריסת קונטיינר: יש לשמר או לחדש בצורה מבוקרת את כל הזהויות, המפתחות והכתובות החיצוניות. תהליכי CI שנבדקו מאמתים build/tests בלבד ואינם מהווים deployment/rollback plan.
+
+לא שונו קוד, workflows, secrets או מסדי נתונים. סעיף זה מתעד ממצאים ודרישות תכנון בלבד.
