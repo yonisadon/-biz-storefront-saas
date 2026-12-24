@@ -1585,3 +1585,91 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 6. בדיקת rate limiting מאחורי proxy והגדרת trustProxy מול כתובות proxy מורשות בלבד.
 
 הסקירה היא סטטית. לא בוצעו ניסיונות login, CSRF, brute force או שימוש ב-Admin token; לא נקראו secrets ולא שונו הגדרות.
+
+
+## 38. Customer PII encryption — field coverage, legacy data and key lifecycle
+
+נבדקו `customerPiiCrypto.ts`, נתיבי Public/Manage/Appointments/Waitlist, `communicationOutbox.ts`, המיגרציות `tenant-024-customer-pii-encryption.sql` ו-`tenant-063-appointment-customer-name-pii.sql`, וכן `backfill-customer-pii-indexes.ts` ובדיקות היחידה.
+
+### 38.1 המנגנון הקריפטוגרפי הקיים
+- ערכי PII מוגנים ב-AES-256-GCM עם מפתח 32-byte, nonce אקראי של 12 bytes ו-authentication tag של 16 bytes.
+- ה-ciphertext כולל prefix/version `btime-pii:v1:`; ה-AAD קושר כל ערך ל-`tenant_id`, לטבלה ולשדה. לכן העתקת ciphertext לעסק אחר או לשדה אחר אמורה להיכשל בפענוח.
+- המימוש מגביל את ההצפנה ל-whitelist של הקשרים מוגדרים, ונכשל סגור אם המפתח חסר/שגוי או אם ה-ciphertext פגום.
+- קיימים unit tests ל-round-trip בעברית/אנגלית, nonce שונה, הפרדה בין Tenant/field, זיהוי שינוי ciphertext, מפתח חסר/שגוי וקריאות legacy.
+- זהו מנגנון קריפטוגרפי סביר ברמת הקוד, אך הוא אינו מוכיח שהנתונים החיים כבר מוצפנים או שכל מסלולי הכתיבה משתמשים בו.
+
+### 38.2 מיפוי הכיסוי שנמצא בקוד
+| מקור/טבלה | שדות | כתיבה חדשה שנבדקה | קריאה |
+|---|---|---|---|
+| `leads` | `customer_name`, `customer_phone` | Public route כותב ל-`*_encrypted` ומשאיר עמודות plaintext כ-NULL | Manage/CRM מפענחים לצורך הצגה וחיפוש |
+| `appointments` | שם וטלפון לקוח | יצירת תור ידנית וזרימות תורים משתמשות ב-encryption helper | לוח השנה מפענח לפני החזרת הנתונים לעסק |
+| `waitlist_entries` | שם וטלפון לקוח | בקשת המתנה ציבורית כותבת ciphertext; הטלפון מקבל גם blind index | מסך ניהול/בדיקת כפילויות מפענחים לפי הצורך |
+| `communication_outbox` | טלפון נמען, תוכן הודעה, management URL | `communicationOutbox.ts` מצפין את שלושת השדות לפני INSERT | Worker/Admin מפענחים רק לצורך שליחה או תצוגה מורשית |
+| `lead_customer_search_grams` | HMAC tokens | נבנים ממידע מפוענח לצורך חיפוש CRM | חיפוש משווה tokens ואז מפענח מועמדים |
+
+### 38.3 ממצא חשוב: הצפנת נתונים היסטוריים אינה מוכחת
+- `tenant-024` מוסיפה עמודות ciphertext ומשאירה את עמודות ה-plaintext הישנות לתאימות/rollback. ה-constraints של `leads` מונעים שמירה כפולה באותו שדה, אך אינם מחייבים שכל רשומה תהיה מוצפנת.
+- ב-`waitlist_entries` ובטלפון של `appointments` ה-constraint בודק שיש בדיוק אחד משני הייצוגים — plaintext או ciphertext. הוא אינו מחייב שהייצוג יהיה ciphertext, ולכן רשומות ישנות יכולות להישאר plaintext.
+- `decryptCustomerPii` מקבלת במפורש ערך legacy plaintext כאשר עמודת ciphertext ריקה. זו תאימות מכוונת, אבל המשמעות היא שהמערכת ממשיכה לתמוך בקריאת PII לא מוצפן.
+- `backfill-customer-pii-indexes.ts` אינו backfill של הצפנה: הוא קורא/מפענח את השם והטלפון הקיימים, בונה HMAC search tokens ל-Leads ו-phone lookup hash ל-Waitlist, ומאמת את האינדקסים. הוא אינו מעדכן את `customer_name_encrypted` או `customer_phone_encrypted` ואינו מאפס את עמודות ה-plaintext.
+- בבדיקת המיגרציות והסקריפטים שנמצאו לא אותר תהליך שמצפין באופן גורף את נתוני ה-Leads, ה-Waitlist והטלפון ההיסטוריים ב-Appointments. לכן אין כרגע בסיס לקביעה שכל נתוני הלקוחות הקיימים מוצפנים. נדרש בירור/מדידה read-only של שיעור הרשומות עם plaintext, ciphertext או שניהם, לפני שמחליטים על backfill נפרד.
+- `tenant-063` מוסיפה הגנה שמחייבת `appointments.customer_name IS NULL` עבור כתיבות חדשות ומשאירה עמודת legacy לקריאה. יש לוודא מראש את התאמתה לנתונים קיימים בכל Tenant; הסקירה הסטטית אינה מוכיחה שהמיגרציה הורצה או שהנתונים החיים עומדים בתנאי.
+
+### 38.4 מידע רגיש שאינו מכוסה כרגע באותו מנגנון
+- ב-`leads` השדות `customer_email` ו-`message` נשמרים בכתיבה שנבדקה כטקסט רגיל.
+- ב-`waitlist_entries` השדה `note` נשמר כטקסט רגיל.
+- שדות טקסט חופשי יכולים להכיל פרטים אישיים גם אם הם לא מוגדרים כשם/טלפון. צריך להחליט ולתעד האם הם מוגדרים כ-PII, האם נדרשת הצפנה, ומה ההשפעה על חיפוש, תמיכה, retention וייצוא. אין להרחיב הצפנה אוטומטית בלי תכנון של השימושים בהם.
+- `decryptCommunicationPii` מחזירה ערך plaintext ישן כפי שהוא כדי לתמוך ברשומות Legacy של ה-Outbox. לכן גם כאן יש להפריד בין כתיבות חדשות מוצפנות לבין נתונים היסטוריים שטרם אומתו.
+
+### 38.5 Blind indexes ומחיר הפרטיות
+- חיפוש CRM משתמש ב-HMAC-SHA256 עם מפתח נפרד, tenant ID ו-purpose; הטלפון ב-Waitlist משתמש ב-HMAC מדויק. כך אין צורך לשמור את ערך החיפוש הגלוי בעמודת האינדקס.
+- HMAC אינו הצפנה הפיכה, אבל ה-index עדיין מידע רגיש: הוא מאפשר התאמות/שוויון, ותבניות החיפוש עשויות לחשוף מידע על חפיפה בין רשומות. יש להחיל עליו את אותה הגנת Tenant/RLS והרשאות כמו על נתוני המקור.
+- שינוי מפתח ה-HMAC מחייב בנייה מחדש של האינדקסים; שינוי מפתח ההצפנה מחייב פענוח עם המפתח הישן והצפנה מחדש. אין כרגע מזהה key-id נפרד לכל רשומה או מנגנון מלא של dual-key rotation בקוד שנבדק.
+
+### 38.6 תנאי קבלה להשלמת נושא ההצפנה
+1. להפיק מיפוי שדות PII מלא לפי טבלה, כולל free-text, email, phone, names, message bodies ו-management links.
+2. למדוד לכל Tenant את מספר הרשומות ב-plaintext בלבד, ciphertext בלבד, שניהם או ללא ערך — בלי להציג ערכי לקוחות עצמם.
+3. לאמת שכל נתיבי הכתיבה/עדכון/המרה/ייבוא/בדיקה שומרים ciphertext בלבד בשדות שהוגדרו כמוצפנים.
+4. להחליט במפורש אם וכיצד מצפינים את היסטוריית הנתונים; לא למחוק plaintext לפני אימות פענוח, חיפוש, אינדקסים ויכולת rollback.
+5. להגדיר key versioning, rotation, rollback ותהליך re-index ל-HMAC; לשמר את המפתחות בכל API/worker/שרת Tenant רלוונטי בעת מעבר תשתית.
+6. להוסיף בדיקות אינטגרציה לכל זרימת יצירה/עדכון/המרה ולוודא שאין PII plaintext ב-DB, ב-API logs או ב-error payloads.
+7. להוסיף postflight שמוודא את תנאי ההצפנה ברמת ה-DB, בנפרד מבדיקת RLS.
+
+הבדיקה סטטית בקוד ובמיגרציות. לא נקראו ערכי לקוחות, לא הורצו שאילתות על נתוני הייצור, לא בוצע backfill ולא שונו מפתחות.
+
+## 39. Media uploads and public delivery — security boundaries
+
+נבדקו `server.ts`, `routes/catalog.ts`, `routes/media.ts`, `routes/admin.ts`, `images.ts` ו-`storage.ts`.
+
+### 39.1 העלאת תמונות של עסק
+- נתיבי העלאת תמונות מנוהלים תחת `manageRoutes`, שמבצע תחילה resolve של management token לעסק; פעולות מוצר/גלריה משתמשות ב-`withTenant(req.tenantId)` כדי לקשור את המטא-דאטה למסד העסק.
+- Fastify multipart מוגדר עם מגבלה גלובלית של קובץ יחיד, עד 10MB ועד 5 שדות. נתיבי העלאה מוסיפים rate limit של 20 בקשות בדקה.
+- `images.ts` מזהה את סוג הקובץ מתוך התוכן ולא סומך על סיומת או MIME שהדפדפן מסר; מתקבלים JPEG/PNG/WebP בלבד. GIF/קבצים מונפשים נדחים, מגבלת pixels מגינה מפני decompression bombs, ו-Sharp מסובב לפי EXIF ומייצר JPEG חדש. לפי תיעוד המימוש, metadata כגון EXIF/GPS מוסר בתהליך.
+- שם הקובץ המקורי מנוקה ונשמר כ-metadata בלבד; מפתח האחסון נוצר מ-UUID יחד עם tenant_id ולא משם הקובץ שסיפק המשתמש.
+- נשמרת רשומת media_assets במצב pending/deleted לפני העלאה לאחסון, כדי לאפשר cleanup אם תהליך העלאה או שיוך נכשל. יש להמשיך לבדוק את כל מסלולי retry/orphan cleanup.
+
+### 39.2 העלאת מדיה של הפלטפורמה
+- `POST /platform-media` נמצא תחת Admin guard; מגבלת גוף 9MB, בדיקת MIME מותר, גודל בפועל עד 8MB, אימות פורמט באמצעות Sharp ומגבלת 40 מיליון pixels. התמונה עוברת rotate/resize/ייצוא מחדש ל-JPEG לפני שמירה.
+- הקובץ נשמר ב-namespace ייעודי לפלטפורמה ולא תחת tenant ID עסקי.
+- בדיקה זו אינה מאמתת את הרשאות Bucket/S3 או את הגדרות ה-volume בפועל.
+
+### 39.3 מסירת מדיה ציבורית
+- `GET /media/:tenantId/:file` הוא endpoint ציבורי ללא session/token. הוא מאפשר רק UUID ושמות קבצים מוגדרים (JPEG/OG PNG), ומרכיב storage key מתוך tenantId ו-filename מאומתים; אין קבלת נתיב קובץ חופשי.
+- התמונות של חנות עסקית נועדו להיות ציבוריות ולכן זהו גבול מוצרי מכוון, לא endpoint למסמכים פרטיים. כל מי שמחזיק URL תקף יכול לבקש את התמונה. אין להשתמש במנגנון זה בעתיד למסמכי לקוח, קבצים פרטיים או מסמכים שדורשים הרשאה.
+- התשובות מקבלות cache ציבורי immutable לשנה. יש לקחת זאת בחשבון במחיקה/החלפה: מחיקת אובייקט מהאחסון אינה מבטיחה שכל CDN/browser cache יפסיק להציג עותק שכבר נשמר.
+- ה-endpoint אינו מבצע lookup ב-`media_assets` לפני מסירת האובייקט; הוא מסתמך על UUID אקראי, tenant prefix והעובדה שה-storage key אינו נתיב חופשי. נדרש לוודא שמחיקת assets ו-orphan cleanup אינם משאירים אובייקטים לא רצויים נגישים לאורך זמן.
+
+### 39.4 תשתית האחסון — פערים שנותרו
+- `storage.ts` תומך ב-local וב-S3-compatible storage; Stage 1 של multi-Postgres אינו אמור לשנות את Storage.
+- קוד S3 אינו מגדיר במפורש Server-Side Encryption, bucket policy, public-access block או lifecycle; אין להסיק מהקוד אם ה-Bucket פרטי/מוצפן בפועל. נדרשת בדיקת הגדרות ספק read-only לפני קביעה.
+- במצב local, הקבצים נשמרים תחת `LOCAL_STORAGE_DIR`; כבר נמצא במיפוי הסביבה שהנתיב/volume המתמשך לא אומתו. אם הנתיב אינו volume מתמשך, קיים סיכון לאובדן מדיה בפריסה/החלפת instance.
+- מחיקת S3 בודקת partial failures ומעלה שגיאה אם ספק מחזיר שגיאות פר-אובייקט — הגנה חיובית שמאפשרת להשאיר תהליך מחיקה retryable.
+
+### 39.5 תנאי קבלה
+1. לאמת ב-live את סוג ה-Storage הפעיל, מיקום הנתונים, persistence, הרשאות Bucket, encryption-at-rest ו-public access settings בלי לחשוף credentials.
+2. להגדיר במפורש שמדיה storefront היא ציבורית; ליצור מסלול נפרד ומאומת לכל סוג מדיה פרטית עתידי.
+3. לבדוק upload limits, תוכן מזויף עם MIME שגוי, קובץ פגום, תמונה ענקית, EXIF/GPS, קובץ מונפש, path traversal ו-rate limits.
+4. לבדוק כשל בין DB record ל-upload, כשל ב-OG variant, orphan cleanup, מחיקה חלקית ו-cache לאחר החלפת תמונה.
+5. לוודא ש-media cleanup, business deletion ו-Tenant transfer שומרים על אותו tenant prefix ועל עקביות DB/object storage.
+
+הבדיקה סטטית. לא הועלו קבצים, לא ניגשנו ל-Bucket או ל-volume ולא שונתה תצורת אחסון.
