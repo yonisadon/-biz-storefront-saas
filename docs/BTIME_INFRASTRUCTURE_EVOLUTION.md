@@ -1161,3 +1161,84 @@ Vercel Preview מחובר בכוונה ל-Production API לצורך בדיקות
 - בדיקת status זו אינה בדיקת HTTP/DB end-to-end ואינה מוכיחה שכל עסק או Tenant DB זמין.
 
 לא בוצעו שינויים בשירותים. זהו צילום מצב תפעולי בזמן הבדיקה בלבד.
+
+
+## 28. מיפוי חיבורי PostgreSQL ישירים מחוץ ל-withTenant — סריקה ממוקדת (24.12.2026)
+
+הסריקה בוצעה מול `main` ב-commit `e70fbc861cd772913fedae1f37532bf690761e8f`, בחיפוש `new pg.Pool`, `new pg.Client`, `new Pool`, `DATABASE_ADMIN_URL`, `APP_DATABASE_URL`, `SUPERADMIN_DATABASE_URL` ובניית connection string ל-Tenant. הממצאים להלן הם נקודות החיבור הישירות שנמצאו בקבצים שנבדקו; יש לבצע סריקה חוזרת מול ה-commit העדכני לפני מימוש.
+
+### 28.1 חיבורי Registry ישירים — להשאיר מופרדים
+
+| קובץ | מקור/תפקיד | התאמה נדרשת |
+|---|---|---|
+| `backend/src/db.ts` | `APP_DATABASE_URL` ל-Registry; כיום גם מרכיב ממנו Tenant URL | Registry נשאר עצמאי. רק חיבור Tenant משתנה ל-resolver לפי server_id. |
+| `backend/src/routes/auth.ts` | `SUPERADMIN_DATABASE_URL`, חשבונות/session/auth | Registry בלבד; לשמר. |
+| `backend/src/routes/brevoWebhook.ts` | `SUPERADMIN_DATABASE_URL`, מצב webhook | Registry בלבד; לשמר. |
+| `backend/src/routes/platformContent.ts` | `APP_DATABASE_URL` לתוכן ו-`SUPERADMIN_DATABASE_URL` לפרטי קשר | שני חיבורי Registry; לשמר ולהבטיח ששניהם מצביעים ל-Registry. |
+| `backend/src/communicationRunner.ts` | `config.registryDatabaseUrl`, בדיקות read-only | Registry בלבד; אין לו גישת Tenant ישירה, לשמר. |
+| `backend/scripts/bootstrap-superadmin.ts` | `SUPERADMIN_DATABASE_URL` | Registry bootstrap בלבד; לשמר. |
+| `backend/scripts/migrate-platform-registry.ts` | Registry + admin URL שמותאם לאותו Registry DB; כרגע דורש אותו host/port | להגדיר Registry-admin connection נפרד. אין לגזור אותו מ-Tenant-admin כללי. |
+
+### 28.2 חיבורי Tenant ישירים ב-Platform Admin
+
+`backend/src/routes/admin.ts` (3,336 שורות בגרסה שנסרקה) מכיל חיבורי Registry רבים. אלה נשארים ב-Registry: הרשאות/session, תורים מרכזיים, מכסות, מלאי ספק, מנויים, תוכן, audit, בקשות מחיקה ודומיינים מרכזיים. חיבורי Tenant הישירים שנמצאו:
+
+| אזור בקובץ | שימוש נוכחי | שינוי נדרש |
+|---|---|---|
+| `getTenantDatabase` (סביב שורה 283) | מחזיר `database_name` בלבד | להחליף ב-resolver שמחזיר mapping מלא: tenant_id, server_id, database_name, generation/status. |
+| Communication Queue/Outbox (סביב 1151–1160) | קריאת Outbox דרך `DATABASE_ADMIN_URL` | לפתור שרת עסק לפי mapping; להפריד בין תור מרכזי ב-Registry ל-Outbox ב-Tenant. |
+| פרטי תקשורת (סביב 1323–1480) | פתיחת Tenant Client להצגת Outbox/פרטי הודעה | לנתב לפי server_id; כשל שרת חייב להיכשל סגור. |
+| אימות שימוש לפני הפחתת מכסה (סביב 1715–1717) | קריאת Tenant ישירה | אם Tenant לא זמין, אין להפחית מכסה או להציג שימוש כאילו אומת. |
+| יצירה באדמין (סביב 2038–2200) | Registry + admin יחיד; CREATE/GRANT/migrations וכתיבת mapping | לבחור ולנעול יעד פעם אחת; לבצע את כל הפעולות וה-rollback באותו server_id; לשמור server_id ב-Registry. |
+| שינוי סטטוס (סביב 2391–2403) | עדכון Registry וגם business row ב-Tenant | להתחבר לשרת המשויך ולשמר טיפול בכשל חלקי/retry. |
+| בקשת/ביצוע מחיקה (סביב 2634–2867) | קריאת Outbox/מדיה/OAuth, בדיקת pg_database ו-DROP דרך admin יחיד | לשמור snapshot של server_id + database_name + generation בבקשת המחיקה; כל בדיקות הקיום, הקריאות וה-DROP מול אותו שרת. אם mapping השתנה — לעצור ולדרוש הכרעה. לשמר את כל בדיקות הבטיחות הקיימות: גיבוי, locks, הודעות/שריונות לא מוכרעים, media manifest, OAuth revocation ו-audit. |
+| דומיינים (סביב 2922–3047) | כתיבה גם ל-Registry וגם לעותק Tenant | לפתור server_id בכל פעולה; לשמר סדר כתיבה, תיקון partial writes ו-idempotency. |
+
+בדיקת `pg_database` במסלול מחיקה חייבת להתבצע מול שרת העסק. שם DB תקין לבדו אינו מזהה את השרת ואינו מספיק לביצוע DROP.
+
+### 28.3 סקריפטים תפעוליים עם חיבור Tenant ישיר
+
+| קובץ | מצב נוכחי | דרישה רב-שרתית |
+|---|---|---|
+| `backend/scripts/migrate-tenant-schemas.ts` | Registry מ-`SUPERADMIN_DATABASE_URL`; כל Tenant דרך `DATABASE_ADMIN_URL` יחיד | לקרוא server_id לכל mapping, לבצע preflight גלובלי לפני כל apply, להתחבר ל-admin endpoint המתאים, ולשמר postflight/RLS. |
+| `backend/scripts/cleanup-expired-crm.ts` | Registry מ-`APP_DATABASE_URL`; בונה Tenant URL מאותו endpoint | לנתב כל Tenant לפי server_id. לשמר preflight לכל העסקים לפני מחיקה, dry-run, retention, locks, retry, וכולל עסקים מושעים במסלול תקשורת. |
+| `backend/scripts/backfill-customer-pii-indexes.ts` | Registry מ-`APP_DATABASE_URL`; Tenant URL נבנה מאותו endpoint | לנתב לפי server_id; לשמר מפתחות הצפנה/HMAC, בדיקות schema/counts ואימות. לא להריץ אוטומטית עקב transfer. |
+| `backend/scripts/grant-lead-delete.ts` | Registry מ-`SUPERADMIN_DATABASE_URL`; admin יחיד ו-Tenant Client לכל mapping | לבצע GRANT דרך admin endpoint של כל שרת Tenant, לא להניח host אחיד. |
+| `backend/scripts/migrate-tenants-to-databases.ts` | כלי legacy חד-שרת: CREATE DB, העתקת רשימת טבלאות קבועה וכתיבת mapping | אינו כלי להעברה בין שרתים. אין להרחיב או להשתמש בו כ-transfer workflow; יש לחסום/לתעד שימוש בסביבה רב-שרתית עד כלי ייעודי. |
+| `backend/scripts/migrate-platform-registry.ts` | privileged Registry connection שנגזר מ-`DATABASE_ADMIN_URL`, ודורש same host/port | להשתמש ב-Registry-admin endpoint ייעודי שאינו תלוי ב-Tenant-admin. |
+| `backend/scripts/bootstrap-superadmin.ts` | Registry בלבד | נשאר Registry בלבד. |
+
+### 28.4 בדיקות אינטגרציה
+
+- `backend/integration-tests/communicationQueue.integration.ts` משתמש ב-`APP_DATABASE_URL` לבדיקת Registry/queue.
+- `backend/integration-tests/platformAuth.integration.ts` יוצר Registry ו-Tenant DB מאותו URL בסביבת בדיקה.
+- `crmLeadsQuery.integration.ts` ו-`businessActivity.integration.ts` משתמשים במשתני TEST ייעודיים.
+- אלה אינם חיבורי Runtime. יש להוסיף Harness מבודד שבו Registry נמצא בשרת A ו-Tenant בשרת B, ולוודא שאין fallback לכתובות production.
+
+### 28.5 חוזה החיבורים הנדרש
+
+אין להשתמש ב-`DATABASE_ADMIN_URL` יחיד לכל פעולות PostgreSQL. יש להפריד במפורש בין ארבעה תפקידים:
+
+1. **Registry runtime** — חיבור אפליקטיבי רגיל לשרת Registry בלבד.
+2. **Registry admin** — חיבור privileged לשרת Registry בלבד עבור Registry migrations/bootstrap ופעולות admin ב-Registry.
+3. **Tenant runtime** — חיבור למסד ולשרת שנפתרו מהמיפוי העדכני של העסק.
+4. **Tenant admin** — חיבור privileged לשרת של העסק עבור CREATE/GRANT/DROP/migrations ופעולות admin ישירות.
+
+Server catalog צריך להחזיק server_id יציב, provider/service identity, logical name, endpoint/secret reference, TLS/CA policy, enabled/maintenance state, capabilities, connection limits/pool budget ו-health state. `app.tenant_databases` ישמור server_id ומידע mapping בלבד — לא credentials. אין להחזיר credentials ללקוח או ללוגים.
+
+### 28.6 דרישות בטיחות ובדיקות קבלה
+
+- אין fallback ל-Registry, ל-default או ל-Tenant אחר אם השרת המשויך אינו זמין.
+- כל פעולה דורשת mapping מלא ומאומת; server_id חסר, generation לא תואם או server disabled עוצרים את הפעולה.
+- פעולות destructive חייבות להשתמש ב-snapshot של server_id + database_name + generation. אין להסיק server_id משם DB.
+- שינוי default באמצע provisioning אינו משנה את היעד שנבחר. שינוי server assignment בזמן deletion/migration חייב להפעיל lock או conflict.
+- יש לבדוק שני עסקים בשני שרתים: כל מסלולי Admin, Outbox ומכסות, סטטוס, דומיינים, cleanup, backfill, grants, migrations, workers ו-deletion.
+- יש לבדוק כשל מלא של שרת אחד כשהשני ממשיך לעבוד, וכן כשל באמצע CREATE/DROP/COMMIT, Registry unavailable ו-recovery.
+- pool cache key יכלול לפחות server_id, database_name ו-generation/endpoint version; pool ישן לא יקבל עסקאות חדשות לאחר cutover וייסגר רק אחרי drain.
+- להוסיף CI/checklist שסורק `new pg.Pool`, `new pg.Client`, `new Pool`, משתני DB ויצירת connection strings, ומחייב סיווג לכל חיבור חדש.
+
+### מסקנה
+
+המעבר ל-multi-server אינו שינוי נקודתי ב-`db.ts`. נדרשת התאמה בשלוש שכבות: Tenant resolver/pools; Platform Admin/provisioning/deletion; סקריפטים תפעוליים ומיגרציות. חיבורי Registry הישירים יכולים להישאר עצמאיים, אך כל חיבור Tenant ישיר חייב לקבל server_id ופרופיל חיבור מתאים. עד להשלמת ההתאמות ובדיקות multi-server מבודדות, אין להפעיל Tenant על שרת PostgreSQL שני.
+
+הסקירה והתיעוד בלבד. לא בוצעו שינויי קוד, SQL, migrations, secrets, Railway/Vercel, provisioning, deletion או העברת נתונים.
