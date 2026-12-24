@@ -1752,3 +1752,37 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 6. לבדוק שאין token או PII ב-analytics, error reporting, browser console, client-side telemetry או third-party scripts.
 
 הסקירה סטטית בקוד ובבדיקות. לא נוצרו בקשות כשל מול Production, לא נבדקו לוגים חיים, לא נקראו פרטי לקוחות ולא שונו קוד או הגדרות.
+
+
+## 42. Backend request logging, Google OAuth callback and operational token issuance
+
+הרחבת סקירת הלוגים מעבר ל-Frontend proxy: נבדקו `backend/src/server.ts`, `backend/src/routes/googleCalendar.ts`, `backend/src/provisioning.ts`, `backend/scripts/issue-token.ts`, `backend/src/email.ts` וחיפושי שימושי logger בקוד.
+
+### 42.1 ממצא בעדיפות גבוהה — OAuth callback query אינו עובר redaction
+- Google OAuth callback מקבל ב-query את `code`, `state` ולעיתים `error`. `code` הוא authorization code חד-פעמי; `state` מכיל state חתום ו-nonce.
+- Fastify request serializer רושם `req.url) לאחר הפעלת `redactUrl`, אך פונקציית redaction הקיימת משחירה נתיבי token בלבד ואינה מסירה query parameters כגון `code`, `state`, `access_token`, `refresh_token` או `token`.
+- לכן callback request עלול להכניס את ה-OAuth authorization code וה-state ללוגי ה-API. זה ממצא בקוד, לא הוכחה שערכים כאלה נשמרו בלוגים חיים.
+- ההגנות הקיימות: state חתום ומאומת, nonce נשמר ב-DB כ-hash, ה-state נמחק/נצרך פעם אחת, code verifier נשמר מוצפן, והחלפת code נעשית עם PKCE. הגנות אלה מצמצמות שימוש לרעה אך אינן סיבה לרשום callback credentials בלוג.
+- תנאי תיקון: request serializer צריך להסיר query string או לאפשר רק allowlist של query parameters שאינם רגישים. יש להוסיף tests ל-callback עם code/state ולוודא שאף ערך לא מופיע בלוג.
+
+### 42.2 סקריפט הנפקת קישור ניהול
+- `backend/scripts/issue-token.ts` מדפיס ל-stdout את קישור הניהול המלא לאחר יצירת token חדש, עם הנחיה לשמור אותו באופן בטוח.
+- זו התנהגות מכוונת של כלי תפעולי, לא לוגר אוטומטי. אבל stdout עלול להישמר ב-CI logs, shell history, session recording או מערכת terminal משותפת.
+- יש להגדיר נוהל שימוש: הרצה ידנית בסביבה מאובטחת בלבד, לא כחלק מ-GitHub Actions או runner ששומר output; הרשאות מינימליות, העברה לבעל העסק בערוץ מאובטח, ואי-העתקת URL ל-ticket/chat/log.
+- לבדוק גם האם הנפקת token חדש מבטלת את הקודם, ומהו תהליך revoke/rotation במקרה שהקישור נחשף.
+
+### 42.3 סקירת שגיאות ולוגים נוספים
+- ה-Backend error handler מחזיר ללקוח `internal_error` בשגיאות 500 ואינו מחזיר stack trace. הוא כותב את אובייקט השגיאה ללוג; יש לבדוק בהמשך שגיאות DB/Provider בפועל ולוודא שאינן מכילות query parameters או payloads רגישים.
+- כמה מסלולים רושמים אובייקטי Error מלאים, למשל כשלי Google Calendar sync, כשלי מחיקת מדיה, ושליחת verification email. בבדיקה הסטטית לא נמצא שהקוד מוסיף במפורש body של לקוח או token להודעות אלה, אבל לא ניתן להבטיח שכל ספריית HTTP/Provider error אינה כוללת פרטי בקשה.
+- סקריפטי cleanup/backfill שנבדקו מדפיסים ספירות ומזהי Tenant/DB לצורכי תפעול; לא נמצאה בהם הדפסה מכוונת של שמות/טלפונים של לקוחות. יש לשמור על כך בבדיקות עתידיות.
+- `web/lib/api.ts` רושם endpoint של storefront וסטטוס backend, ולא מקבל token של לקוח או בעל עסק במסלול שנבדק.
+
+### 42.4 תנאי קבלה מאוחדים ללוגים
+1. להפסיק לרשום query string מלא ב-Fastify request serializer; להשתמש ב-path ללא query או ב-allowlist קשיחה.
+2. לתקן את Next API proxy לפי סעיף 41.1 כך ש-token segments לעולם לא ייכתבו ללוג.
+3. להגדיר logger policy מרכזית: לא לרשום Authorization, Cookie, query secrets, OAuth codes/state, PII, message bodies, encrypted/plaintext credentials או management URLs.
+4. להוסיף בדיקות אוטומטיות שמזריקות ערכי canary לכל סוג credential ובודקות שאינם מופיעים ב-log output.
+5. לבדוק גישה ושמירה של Vercel/Railway logs, בלי לייצא או להציג סודות; אם נמצא exposure אמיתי, לבצע revoke/rotation מסודר לפי סוג הטוקן.
+6. להגדיר נוהל בטוח ל-`issue-token.ts` ולכל פקודה שמדפיסה credentials ל-stdout.
+
+לא נפתחו לוגים חיים ולא נבדקו secrets. לא הופעל Google OAuth, לא הונפק token ולא בוצע שינוי קוד/תשתית.
