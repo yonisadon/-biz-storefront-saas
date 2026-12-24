@@ -1786,3 +1786,74 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 6. להגדיר נוהל בטוח ל-`issue-token.ts` ולכל פקודה שמדפיסה credentials ל-stdout.
 
 לא נפתחו לוגים חיים ולא נבדקו secrets. לא הופעל Google OAuth, לא הונפק token ולא בוצע שינוי קוד/תשתית.
+
+
+
+## 43. Webhook security, replay handling and provider-event consistency
+
+נבדקו `backend/src/routes/vibrateWebhook.ts`, `backend/src/routes/brevoWebhook.ts`, `backend/src/communicationOutbox.ts`, `backend/src/server.ts`, מיגרציות Registry ובדיקות Vibrate.
+
+### 43.1 Vibrate — הגנות קיימות ונקודות אימות
+- ה-Webhook שומר את גוף הבקשה כ-raw bytes ומאמת HMAC-SHA256 על timestamp + body, עם השוואה timing-safe וחלון של 300 שניות. אימות מתבצע לפני JSON parsing ולפני חיפוש הודעה ב-Registry.
+- נבדקים גם event name, message ID בכותרת מול ה-body, גרסת API, אורך מזהים ופורמט occurredAt. אירועי test מזוהים ואינם משנים הודעה.
+- התאמת runId מתבצעת ב-Registry לפי provider_name + provider_run_id + channel, ורק כאשר נמצאה התאמה יחידה. לאחר מכן נשלח עדכון ל-Tenant Outbox דרך `withTenant(tenantId)`.
+- מזהה האירוע נגזר מ-provider message ID + status. `recordCommunicationProviderResponse` מוסיף אותו ל-`communication_provider_event_ledger` עם unique key של tenant/provider/event; כפילות אינה נספרת פעמיים, והתנגשות של אותו event ID מול communication אחר גורמת לשגיאה.
+- פונקציות סטטוס מגינות מפני חזרה לאחור במעברי lifecycle, והן מתחשבות ב-response timestamp. קיימות בדיקות לחתימה, raw body, חתימה שגויה, timestamp ישן, correlation חסר, test event וזיכוי quota.
+- פער בדיקה: שדה `final` מתקבל ב-payload אך אינו משמש להחלטה. יש לוודא מול חוזה Vibrate האם intermediate/final events יכולים להגיע באותו status, האם status זהה יכול לייצג אירועים שונים, והאם event ID המבוסס על messageId+status מספיק לכל סוגי האירועים.
+- פער בדיקה נוסף: אין בבדיקות שנבדקו כיסוי מלא לסדרי אירועים הפוכים, retries אחרי cutover בין שרתי Tenant, ולמצב שבו כתיבת ה-ledger הצליחה אך פעולה משלימה/settlement נכשלה. יש לבדוק שהכול באותה טרנזקציית Tenant ושניסיון חוזר מתנהג נכון.
+
+### 43.2 Brevo — פערי אימות ואמינות
+- אימות Brevo מבוסס על השוואה timing-safe של טוקן סודי שמועבר כנתיב `/api/webhooks/brevo/:token`. אין בקוד שנבדק אימות חתימה על גוף האירוע או timestamp/replay window.
+- הטוקן בנתיב הוא credential. ה-Fastify redaction מכסה את נתיב Brevo, אך עדיין יש לוודא שהוא אינו נרשם ב-Railway ingress/proxy logs, ב-monitoring חיצוני או ב-provider configuration exports. עדיף בעתיד header-based secret או מנגנון חתימה אם Brevo תומך בכך.
+- ה-Webhook קורא event name ו-provider message ID, אך אינו מבצע schema validation מלאה, אינו שומר raw event/ledger ואינו מזהה event ID ייחודי. אירוע חוזר עשוי לעדכן שוב את אותה רשומה; אין לכך בהכרח השפעה כספית, אך חסרה עקיבות ואפשרות audit של אירועי ספק.
+- עדכון Registry מתבצע לפי `email_provider_message_id = $1` בלבד. לא נמצאה במיגרציה שנבדקה הגבלת UNIQUE על העמודה; אם יש יותר מרשומה אחת עם אותו provider ID, ה-UPDATE עשוי לשנות כמה רשומות. יש לבדוק uniqueness בפועל ובמיגרציות לפני קביעה אם זה סיכון פעיל.
+- אין הגנה מפורשת מפני regression בסדר האירועים: אירוע `delivered`/ `opened` מעדכן ל-`accepted`, ואירוע bounce/spam מאוחר יותר יכול להגדיר `failed`; גם אירוע `delivered` מאוחר יכול להחזיר `accepted` אחרי failure. נדרשת מדיניות lifecycle חד-כיוונית ואירועי ספק נשמרים עם זמן/מזהה.
+- בדיקות Brevo ייעודיות לא נמצאו בנתיבים שנבדקו. יש להוסיף בדיקות ל-token חסר/שגוי, malformed body, event כפול, אירועים out-of-order, provider ID שאינו קיים או אינו unique, ועדכון שלא חוצה בין recipients.
+- Brevo משתמש ב-Registry pool דרך `SUPERADMIN_DATABASE_URL`, ולא ב-Tenant DB. זה נכון עבור platform message recipients, אך יש להבטיח שה-connection role מוגבל לטבלאות Registry הרלוונטיות.
+
+### 43.3 Rate limiting והגנת עומס
+- `server.ts` מתקין rate limiter גלובלי של 120 בקשות לדקה, ובנוסף קיימת הגבלה מקומית מחמירה יותר על בקשת Waitlist ציבורית (5 לשעה).
+- אין בנתיבי ה-Webhook שנבדקו הגבלת route ייעודית, ואין להניח שההגבלה הגלובלית מספיקה ל-endpoints ציבוריים, token-bearing או provider callbacks.
+- יש לבדוק כיצד plugin מזהה client IP מאחורי Railway proxy, האם `trustProxy: true` בטוח רק מול proxy מהימן, והאם כל השרתים/replicas חולקים rate-limit store. Rate limiter בזיכרון של replica יחיד אינו הגנה אחידה בפריסה אופקית.
+- נדרשת מטריצת rate limits לפי סוג פעולה: login/register/reset, public booking, waitlist, customer capability, manage token, admin API, media upload, webhooks ו-internal recovery. אין להוסיף rate limit שמונע מספק לגיטימי לבצע retries; Webhooks צריכים גם idempotency ותשובות retry נכונות.
+- אין כרגע הוכחה לניצול או עקיפת rate limit. זהו פער כיסוי/אימות שצריך להיסגר בבדיקות.
+
+### 43.4 תנאי קבלה לאבטחת Webhooks
+1. להגדיר לכל ספק authentication, replay window, event ID, idempotency, schema validation ו-retry semantics.
+2. לשמור event ledger לכל ספק, עם unique key יציב, payload metadata מצומצם ולא רגיש, תוצאת עיבוד וזמן קליטה.
+3. להבטיח שעדכון סטטוס הוא monotonic לפי state machine מוגדר, ושאירוע מאוחר אינו מחזיר מצב סופי אחורה.
+4. לאמת provider message/run ID מול רשומה יחידה ומצופה; כשל התאמה אינו מעדכן רשומות אחרות.
+5. לבדוק חתימות, duplicate delivery, retries, out-of-order, clock skew, malformed payloads ו-failure בין Registry ל-Tenant.
+6. להגדיר rate limiting ותצפיתיות שאינן חושפות token, phone, message body או פרטי לקוח.
+7. להבטיח שכל עדכון Tenant מתבצע דרך resolver של ה-Registry, ולא דרך default server או חיבור DB גלובלי.
+
+לא נשלחו Webhooks לספקים חיים, לא נפתחו secrets ולא בוצעו שינויים בקוד או בתשתית. הממצאים מבוססים על קוד, מיגרציות ובדיקות קיימות.
+
+## 44. Webhooks and multi-server Tenant placement — required routing contract
+
+הרחבה של סעיפים 28–29: יש להתייחס ל-Webhooks כאל כניסה חיצונית למערכת שמגיעה בזמן לא צפוי, לרבות בזמן העברת Tenant בין שרתים.
+
+### 44.1 הפרדת Registry מול Tenant
+- אירוע Brevo של הודעות פלטפורמה מעדכן את `platform_message_recipients` ב-Registry ולכן אינו תלוי במיקום Tenant DB.
+- אירוע Vibrate מאותר תחילה ב-Registry דרך `platform_communication_dispatch_queue`, שמחזיק tenant_id ו-communication_id. לאחר מכן עדכון Outbox מתבצע ב-Tenant DB באמצעות `withTenant(tenantId)`.
+- זו חלוקה נכונה לשמר: Registry הוא מקור האמת למיקום העסק ולמיפוי provider event אל tenant_id; תוכן ההודעה ו-Outbox נשארים ב-Tenant DB.
+- אין לשמור ב-provider webhook payload כתובת DB, server_id שהתקבל מהספק, connection string או endpoint. הספק אינו מקור סמכות למיקום Tenant.
+
+### 44.2 התנהגות בזמן העברת עסק
+- Webhook יכול להגיע לפני/אחרי cutover, להיכשל זמנית או להישלח שוב. לכן correlation lookup צריך להחזיר tenant_id בלבד, ואז resolver עדכני יפתור server_id + database_name + generation.
+- אין להשתמש ב-server_id שנשמר ב-cache של worker או ב-default server. אין לבצע fallback לשרת אחר כאשר ה-Tenant אינו נמצא.
+- בזמן transfer lock, webhook צריך להישמר/להמתין ל-retry או להיכנס ל-inbox מרכזי עמיד, ולא להיכשל באופן שמאבד אירוע. אם ספק מבצע retry רק לזמן מוגבל, יש לשקול durable ingress inbox ב-Registry לפני ביצוע פעולת Tenant.
+- יש להגדיר באופן חד-משמעי האם webhook בזמן transfer מקבל 2xx רק לאחר שהאירוע נשמר durable ב-Registry, או מחזיר 5xx כדי שהספק ינסה שוב. אין להחזיר הצלחה לפני שיש אחריות מתועדת לעיבוד.
+- לאחר cutover, event ledger/idempotency חייבים להמשיך לזהות אירוע שכבר עובד בשרת המקור, כדי שלא יבוצעו שוב עדכון סטטוס או settlement/credit.
+- תהליך transfer חייב לנקז פעולות in-flight או להשהות עיבוד, ולבצע reconciliation בין Registry dispatch queue לבין Tenant Outbox לפני resume.
+
+### 44.3 דרישות תכנון להמשך
+1. להוסיף generation/version למיפוי Tenant ב-Registry; כל פעולת Tenant חדשה תפתור mapping עדכני ותשתמש ב-pool key הכולל server_id + database_name + generation.
+2. להגדיר Transfer State שמונע worker חדש/dispatch נוסף ל-Tenant בזמן cutover, אך מאפשר קבלת Webhooks בצורה durable.
+3. לשקול Registry webhook inbox אחיד לכל הספקים: provider, event_id, received_at, tenant_id (אם זוהה), payload hash, payload מצומצם/מוצפן לפי צורך, processing status, retry count ו-last_error_code. אין לשמור payload רגיש ללא צורך.
+4. להפריד בין אימות ספק, קליטת אירוע, correlation ב-Registry, ועיבוד Tenant; כך אפשר לבצע retry בכל שלב ללא כפילות.
+5. להבטיח ש-Registry ו-Tenant admin/runtime connection profiles יהיו נפרדים גם עבור Webhooks; הרשאת webhook אינה אמורה לקבל הרשאת superadmin כללית.
+6. להוסיף integration test עם שני PostgreSQL servers: לשלוח אירוע לפני cutover, בזמן transfer ואחריו; לוודא שהאירוע נרשם פעם אחת בלבד, הסטטוס וה-quota נכונים, ואין גישה לשרת הלא נכון.
+7. להוסיף בדיקות provider event replay אחרי מעבר, כולל אירוע שהגיע לשרת המקור אך ה-retry הגיע אחרי שהמיפוי כבר הוחלף.
+
+הדרישות האלה הן תכנון עתידי, לא מימוש קיים. הן לא משנות את שלב הבדיקה הראשוני: Registry נשאר בשרת המקורי, Tenant בדיקה יוקם רק בשרת השני לאחר אישור מפורש, ולא משתמשים בשרת המשני הקיים או מאפסים אותו.
