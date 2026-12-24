@@ -901,3 +901,50 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 הקוד כולל הפרדה טובה יחסית של זהות משתמשים ב-Registry ושל נתוני Tenant, אך continuity של המערכת תלויה גם במפתחות הצפנה, ב-session store, ב-public URLs, ב-OAuth redirect URIs ובתשתית DNS/TLS. מעבר ספק אינו רק העתקת PostgreSQL ופריסת קונטיינר: יש לשמר או לחדש בצורה מבוקרת את כל הזהויות, המפתחות והכתובות החיצוניות. תהליכי CI שנבדקו מאמתים build/tests בלבד ואינם מהווים deployment/rollback plan.
 
 לא שונו קוד, workflows, secrets או מסדי נתונים. סעיף זה מתעד ממצאים ודרישות תכנון בלבד.
+
+
+## 21. Frontend/API proxy, webhooks ו-workloads חיצוניים
+
+### ממצאי סקירת המצב הקיים
+
+1. `web/app/api/[...path]/route.ts` משמש proxy של Next.js ל-Backend לפי `API_URL`. דפדפן פונה ל-origin של ה-Frontend, וה-proxy מעביר את הבקשה ל-Backend, כולל cookie, authorization (למעט נתיב admin), forwarded IP ו-host. ה-proxy גם מחזיר Set-Cookie מה-Backend. זהו boundary חשוב לשימור: מעבר API לא מחייב בהכרח שינוי URL בדפדפן, כל עוד ה-Frontend proxy נשאר יציב ומוגדר לכתובת Backend החדשה.
+2. `web/lib/api.ts` משתמש ב-`API_URL` לקריאות server-side, ומעביר host/origin לפי request כדי לתמוך ב-custom domains. יש לוודא שבסביבת Frontend חלופית forwarded headers מוגדרים באופן מהימן, ושאין אפשרות ללקוח לזייף host שמשמש ל-resolver. יש לשמר את ההבחנה בין host ציבורי לבין כתובת origin של הפלטפורמה.
+3. ה-proxy מוגבל ל-body של 11MB ומעביר multipart content-type כפי שהתקבל. מעבר לשרת/edge platform אחר חייב לשמר upload size, streaming/body handling, timeout, request cancellation, no-store ו-Set-Cookie. מגבלת request body או timeout שונה אצל ספק חדש עלולה לשבור העלאת תמונות/מדיה גם אם ה-Backend תקין.
+4. ה-proxy משתמש ב-retry helper לבקשות זמניות. יש לוודא שה-retry לא גורם לביצוע כפול של פעולות POST שאינן idempotent. בעת מעבר ספק יש לשמר idempotency keys והתנהגות retry קיימת, ולא להוסיף retry גורף לכל בקשה.
+5. Communication runner הוא workload נפרד שמתחבר ל-Registry דרך `APP_DATABASE_URL` ומעיר את ה-API דרך `COMMUNICATION_API_URL` עם `COMMUNICATION_RECOVERY_TOKEN`. הוא אינו פותח Tenant DBs ישירות. בעת מעבר Backend יש לעדכן API URL ו-secret באופן מתואם, ולוודא שרק runner פעיל אחד אחראי על אותו schedule או שקיימים locks/idempotency שמונעים כפילויות.
+6. `scripts/process-push-outbox.ts` מפעיל את push recovery כתהליך חד-פעמי, פותח Registry/Tenant pools וסוגר אותם בסיום. יש לתעד מי מפעיל אותו, באיזו תדירות, באיזה deployment environment ומה מונע הרצות חופפות. אין להניח שהוא מופעל אוטומטית רק משום שהקוד קיים.
+7. `scripts/sync-google-calendar.ts` סורק את כל ה-Tenants הפעילים ב-Registry, ומפעיל `processGoogleCalendarJobs` לכל עסק. הוא תלוי ב-Registry וב-resolver של Tenant, ובמשתני Google OAuth הגלובליים. במודל multi-server הוא חייב לפתור server_id עדכני לכל Tenant דרך `withTenant`, לכלול timeout/isolation לפי Tenant ולהימנע מ-failure של עסק אחד שעוצר את כל הסריקה.
+8. Brevo webhook משתמש ב-`SUPERADMIN_DATABASE_URL` ומעדכן סטטוסי הודעות בפלטפורמה/Registry. Vibrate webhook מאמת HMAC על raw body עם timestamp בחלון של 5 דקות ומעדכן את ה-communication record המתאים. יש לשמר את raw-body signature verification, timestamp tolerance, event idempotency, provider message/run identifiers וניתוב לרשומה הנכונה לאחר cutover.
+9. כתובות webhook הן endpoints חיצוניים שמוגדרים גם בלוחות הספקים. מעבר Backend או API domain מחייב עדכון כתובות ב-Brevo/Vibrate, בדיקת אימות חתימה ותקופת חפיפה שבה endpoint ישן עדיין מקבל events שכבר נשלחו. אין לשנות webhook URL בלי לתכנן retries של ספקים ואירועים מאוחרים.
+10. Web Push משתמש ב-VAPID public/private keys וב-subject, ושולח ישירות ל-endpoints של דפדפנים/Push services באמצעות HTTPS. subscriptions וה-secrets מוצפנים במסדי Tenant. מעבר ספק אינו מחייב ספק Push חיצוני חדש, אך דורש שימור VAPID identity והמפתחות; החלפת VAPID key ללא תהליך migration עלולה לנתק subscriptions קיימים.
+11. Jobs ו-schedulers אינם כולם חלק מאותו API process: media cleanup רץ בתוך API process, communication recovery מופעל דרך runner נפרד, ו-push/Google Calendar מופעלים בסקריפטים ייעודיים. יש לבנות inventory מדויק של כל process, schedule, owner, concurrency/lock, retry ו-shutdown behavior לפני מעבר deployment.
+12. אין במאגר תיאור מלא של deployment scheduler שמפעיל את כל הסקריפטים הללו, ולכן נדרש לאמת מול הגדרות Railway/Vercel בפועל ולא להסיק תדירות/זמינות מתוך קיום script בלבד.
+
+### דרישות תכנון ל-cutover של Frontend/API/workers
+
+1. לשמר Frontend origin ונתיבי `/api/*` ככל האפשר; להעביר רק את `API_URL` ב-Frontend proxy ל-Backend החדש לאחר בדיקת staging.
+2. להגדיר trust boundary ל-forwarded headers: רק proxy מהימן רשאי לקבוע original host/client IP. Backend לא יסתמך על header שניתן לזייף ישירות מהאינטרנט.
+3. להגדיר contract אחיד ל-API proxy: body limits, upload streaming, timeouts, response headers, cookies, CORS, no-store, abort propagation ו-retry semantics.
+4. למפות כל workload בנפרד: API, communication runner, CRM cleanup runner, media cleanup, push recovery, Google Calendar sync, tenant/platform migrations ו-webhooks. לכל אחד להגדיר deployment artifact, environment, schedule, singleton/locking, health, logs ו-shutdown.
+5. בזמן coexistence להפעיל API חדש במצב שאינו מקבל jobs חיצוניים/cron עד שה-cutover מוכן. להעביר schedules בצורה אטומית או באמצעות distributed lease; אין להפעיל שני runners במקביל ללא idempotency/lock מוכחים.
+6. להגדיר webhook migration: להוסיף endpoint חדש, לאמת אותו, לעדכן ספק, לקבל זמנית events בשני endpoints לפי אותו idempotency key, ולסגור endpoint ישן רק אחרי חלון retry/late-delivery מוגדר.
+7. לשמר VAPID keys, push encryption/HMAC keys ו-subscriptions. אם נדרשת החלפת VAPID identity, יש לתכנן re-subscription מפורש ללקוחות ולא להציג זאת כהעברת שרת שקופה.
+8. לכל script חד-פעמי/cron יש להוסיף preflight של Registry, scope, server mapping ו-lock; לסגור pools גם בכשל ולייצר exit code שניתן לניטור.
+9. לבצע בדיקות end-to-end אחרי cutover: login/session cookie, public booking, manage actions, uploads, email verification, password reset, webhook callbacks, SMS status, push delivery, Google Calendar sync ו-media cleanup.
+10. לשמור API old endpoint פעיל לתקופת rollback, אך למנוע ממנו להמשיך לבצע side effects אחרי שהמערכת החדשה קיבלה ownership. rollback צריך להחזיר גם routes, schedules, webhooks ו-queue ownership ולא רק DNS.
+
+### תנאי קבלה
+
+- ה-Frontend יכול לעבור ל-Backend חדש באמצעות שינוי configuration בלבד, תוך שמירה על same-origin API paths ו-cookies.
+- forwarded host/client IP מתקבלים רק מגורם proxy מהימן, ו-custom-domain resolution נשאר תקין.
+- כל workload מתועד עם owner, schedule, concurrency/lock, credentials ו-health signal.
+- אין שני runners פעילים שמבצעים אותה עבודה לא-idempotent בזמן cutover.
+- webhooks ממשיכים לקבל אירועים מאוחרים/חוזרים ללא double processing, וחתימות נבדקות באותה רמת אבטחה.
+- Web Push ממשיך לפעול עם אותו VAPID identity, או שקיים תהליך re-subscription מוסכם.
+- העלאות, בקשות API, cookies, callbacks ו-timeouts נבדקו תחת מגבלות ספק ה-Frontend/Backend החלופי.
+
+### מסקנה
+
+הארכיטקטורה כבר כוללת proxy ברור בין Frontend ל-Backend וגבולות נפרדים לחלק מה-runners וה-webhooks. אלה מאפשרים מעבר ספק מדורג, אך רק אם מתייחסים לכל workload כיחידת deployment עצמאית ושומרים על ownership יחיד של jobs. מעבר API בלבד בלי להעביר schedules, webhook destinations, VAPID identity ו-forwarded-host trust עלול ליצור תקלות שקטות או side effects כפולים.
+
+לא שונו קוד, workflows, secrets או מסדי נתונים. סעיף זה מתעד ממצאים ודרישות תכנון בלבד.
