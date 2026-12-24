@@ -1557,3 +1557,31 @@ E. בדיקת שרת שני רק לאחר אישור מפורש של יעד נק
 7. ב-multi-server, לשמור את Registry כמקור סמכות יחיד למיפוי Tenant; runtime רשאי לקרוא placement אך לא לשנותו.
 
 הבדיקה היא סטטית. לא הורצו שאילתות grants/roles ב-Registry החי ולא בוצעו ניסיונות גישה.
+
+## 37. Registry API, Admin authentication ו-session review
+
+### 37.1 Admin authentication boundary
+- admin.ts מחיל preHandler על כל /api/admin ומאמת או Bearer token מול SUPERADMIN_API_TOKEN באמצעות timingSafeEqual, או session פעיל ב-Registry עבור משתמש super_admin שאינו disabled.
+- זהו guard מרכזי חיובי, אך SUPERADMIN_API_TOKEN הוא credential חלופי בעל הרשאות Admin רחבות. נדרש לוודא שהוא מוגבל לשימושים תפעוליים נדרשים, שמור ב-secret manager, אינו משמש בדפדפן, אינו נחשף בלוגים/CI, ניתן לסיבוב, ומוגן באמצעות rate limit/monitoring. אין לקרוא או לשנות את ערכו במסגרת הסקירה.
+- resolveSuperAdminActor משייך פעולות למשתמש כאשר session קיים; כאשר נעשה שימוש ב-API token, actor הוא ערך כללי ללא user id. יש לוודא שה-audit log עדיין מזהה מקור/מערכת, ושאין פעולות רגישות ללא attribution מספק.
+- קיימות בדיקות אינטגרציה שמוודאות ש-Admin דוחה משתמש אנונימי ובעל עסק רגיל; יש לוודא שהן מכסות את כל route families ואת שני מנגנוני האימות.
+
+### 37.2 Account sessions ו-password flows
+- auth.ts משתמש ב-scrypt עם salt אקראי ופרמטרים קבועים, ומשווה hash באמצעות timingSafeEqual.
+- session token אקראי נשמר כ-SHA-256 digest ב-Registry; cookie HttpOnly, SameSite=Lax, וב-production Secure; תוקף שלושה ימים.
+- logout מוחק את ה-session הנוכחי; reset password צורך את כל reset tokens הפתוחים ומוחק את כל ה-sessions של המשתמש. Forgot-password מחזיר תשובה אחידה שאינה מגלה אם החשבון קיים, וקישורי reset מוגבלים ל-30 דקות.
+- login/register/forgot/reset מוגבלים ב-rate limit נקודתי. יש לבדוק גם rate limit לפי חשבון/כתובת IP מאחורי proxy, ניסיונות distributed, ויכולת ניטור brute force.
+- ה-cookie מוגדר SameSite=Lax, אך לא נמצאה ב-server.ts הגנת CSRF מרכזית או בדיקת Origin/Referer מפורשת. אין לקבוע מכך שקיימת חולשה ניתנת לניצול: SameSite ו-CORS מספקים שכבות הגנה שונות. יש לבצע threat-model ובדיקות דפדפן מבוקרות לכל פעולות שינוי מצב, לרבות Admin, account settings ו-business management.
+
+### 37.3 Registry ללא RLS — משמעות תפעולית
+Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעדר RLS אינו בהכרח פגם. עם זאת, הוא מגדיל את החשיבות של least-privilege grants. יש לבנות מטריצת הרשאות מלאה ולבדוק כל שאילתת Registry ישירה בקוד מול התפקיד שבו היא רצה. אין להניח ש-APP_DATABASE_URL ו-SUPERADMIN_DATABASE_URL מייצגים roles נכונים רק על סמך שמות המשתנים.
+
+### 37.4 בדיקות קבלה נוספות
+1. בדיקות route-by-route לאימות Admin, לרבות owner session, super_admin session, bearer token, token חסר/שגוי/מבוטל ו-session revoked.
+2. אימות שה-Bearer token אינו מתקבל בנתיבי public/auth ואינו נרשם בלוגים.
+3. בדיקות CSRF מבוקרות לכל פעולות POST/PUT/PATCH/DELETE עם cookie session, כולל origin זר ו-subdomain.
+4. בדיקות reset token חד-פעמי, פקיעה, replay, שינוי סיסמה וביטול sessions בכל המכשירים.
+5. בדיקת attribution לכל פעולת Admin, כולל שימוש ב-API token, ויכולת לקשר audit event ל-actor אמיתי או service identity.
+6. בדיקת rate limiting מאחורי proxy והגדרת trustProxy מול כתובות proxy מורשות בלבד.
+
+הסקירה היא סטטית. לא בוצעו ניסיונות login, CSRF, brute force או שימוש ב-Admin token; לא נקראו secrets ולא שונו הגדרות.
