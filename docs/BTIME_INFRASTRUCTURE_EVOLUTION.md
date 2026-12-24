@@ -2284,3 +2284,22 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 - Dedicated DB חייב להמשיך להיבדק כנתיב first-class, לצד Shared DB.
 - Onboarding SECURITY DEFINER הוא hardening follow-up מוגדר עם negative test, ולא ממצא שמוכיח כשלעצמו פריצה דרך ה-API.
 - לא שונו קוד, SQL migrations, workflows, Railway/Vercel, DBs או נתונים. לא הורץ CI ולא בוצעה בדיקת catalog מול DB חי/משוחזר. PR זה נשאר תיעוד בלבד ו-Draft.
+
+
+### 49.12 הצלבת RLS מדויקת — bootstrap מול מיגרציות מאוחרות ו-postflight
+
+בוצעה הצלבה ממוקדת של tenant-schema.sql, tenantRlsPostflight.ts ושל המיגרציות 013, 018, 024, 040 ו-059. המטרה הייתה להפריד בין שמות ביניים שעוברים rename לבין אובייקטים סופיים שאינם מכוסים ב-postflight.
+
+1. **היקף הבדיקה:** ה-bootstrap מכיל 22 הצהרות CREATE TABLE בסיסיות. רשימת rlsExpectations ב-postflight מכילה 27 שמות. ה-bootstrap מפעיל RLS/FORCE RLS על קבוצת טבלאות סטנדרטית ב-DO loop, ועל businesses, business_domains ו-access_tokens בנפרד; שתי טבלאות business_activity מקבלות RLS ו-policy מפורשים בהמשך אותו bootstrap.
+2. **שמות Push שעוברים rename:** bootstrap יוצר push_booking_capabilities ו-push_consents ומחיל עליהן RLS. מיגרציות מאוחרות משנות את שמותיהן ל-push_target_link_capabilities ו-push_subscription_targets, ושני שמות היעד מופיעים ב-postflight. לכן אין לסווג את שני שמות המקור כטבלאות חסרות בבדיקה הסופית; צריך לוודא שה-rename שומר את ה-policy ואת FORCE RLS, וה-postflight בודק את שמות היעד.
+3. **אובייקטים סופיים שאינם מכוסים ב-postflight:** נמצאו לפחות שבע טבלאות Tenant סופיות שיש להן RLS ו-policy בקוד ה-bootstrap/מיגרציות, אך אינן מופיעות ב-rlsExpectations:
+   - business_activity_events ו-business_activity_monthly_summaries — נוצרות ב-bootstrap ומקבלות ENABLE/FORCE RLS ו-tenant_isolation מפורשים.
+   - lead_customer_search_grams — נוצרת ב-tenant-schema.sql וב-tenant-024; המיגרציה מפעילה ENABLE/FORCE RLS, policy tenant_isolation ו-grants ל-app_runtime.
+   - communication_provider_event_ledger ו-communication_monthly_summaries — נוצרות ב-tenant-040; שתיהן מקבלות ENABLE/FORCE RLS, policy tenant_isolation ו-grants ל-app_runtime.
+   - customer_reviews ו-customer_review_reports — נוצרות ב-tenant-059; שתיהן מקבלות ENABLE/FORCE RLS, policy tenant_isolation ו-grants ל-app_runtime.
+4. **משמעות הממצא:** בבדיקת הקבצים הסטטית לא נמצאה הוכחה שהטבלאות הללו פתוחות ל-runtime; להפך, קובצי ה-SQL שנבדקו מגדירים עבורן RLS ו-policy. הפער הוא ב-coverage של postflight: הוא אינו מאמת שההגנות נשארו פעילות ב-DB שנוצר בפועל. לכן מדובר בחסר בבדיקת האבטחה/שלמות, ולא בפרצת RLS מוכחת.
+5. **מגבלה נוספת של postflight:** הוא בודק רק את 27 השמות הקבועים ברשימה. הוא אינו מגלה טבלת Tenant חדשה שנוצרה במיגרציה מאוחרת ולא הוכנסה לרשימה, ואינו משווה בין כל טבלאות public לבין manifest של טבלאות tenant-owned. הוא גם אינו מאמת בפועל את תוכן ה-policy מעבר לבדיקות LIKE בסיסיות, grants, role attributes, function ownership, triggers או policies נוספות/רחבות.
+6. **תיקון תכנוני נדרש:** להחליף את רשימת השמות הידנית ב-manifest אחד, מפורש וגרסאי של טבלאות Tenant והחריגים המכוונים (למשל access_tokens ללא policy ל-runtime ו-business_domains לקריאה בלבד). בדיקת catalog צריכה להשוות manifest מול pg_class, pg_policies, pg_roles, pg_class.relrowsecurity/relforcerowsecurity, pg_proc ו-information_schema.role_table_grants, ולהיכשל גם על טבלה tenant-owned לא צפויה וגם על טבלה צפויה שחסרה/אינה מוגנת. יש לשמור בדיקות ייעודיות לשמות rename ולוודא שהמיגרציות משמרות RLS/policies/grants.
+7. **סטטוס:** ההצלבה מבוססת על קריאת SQL סטטית של הקבצים המפורטים. לא בוצעה שאילתת catalog מול DB משוחזר או Production. לפני מימוש Shared DB יש להריץ את ה-postflight החדש על DB זמני שנבנה מ-bootstrap ומכל שרשרת המיגרציות, ולאמת את כל 7 הטבלאות לעיל ואת טבלאות ה-rename.
+
+**מסקנת הסבב:** יש לשפר את postflight כך שיכסה את כל הטבלאות הסופיות, ולא רק את הרשימה הנוכחית. אין כרגע בסיס לקבוע שהטבלאות שפורטו חשופות; יש בסיס לקבוע שהבדיקה הקיימת אינה מוכיחה את ההגנות שלהן.
