@@ -810,3 +810,45 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 הקוד הנוכחי כולל liveness בסיסי, retry מוגבל לחלק מחיבורי PostgreSQL, והפרדה לוגית טובה בין Registry queue לבין Tenant work. עם זאת, אין עדיין שכבת ניהול רב-שרתית, ניטור ברמת שרת, health/readiness מלא, או תהליך גיבוי/שחזור שניתן לאמת מתוך המאגר. אלה דרישות תשתית מהותיות לפני הפעלת Tenant DBs על שרתים שונים; אין להסיק מהיעדרם במאגר שאין גיבויים שמסופקים מחוץ לקוד.
 
 לא שונו קוד, workflows, secrets או מסדי נתונים. סעיף זה מתעד ממצאים ודרישות תכנון בלבד.
+
+
+## 19. אחסון מדיה וקבצים — ניידות בין ספקים והפרדה משרת PostgreSQL
+
+### ממצאי סקירת המצב הקיים
+
+1. `backend/src/storage.ts` כבר מגדיר ממשק `Storage` עם פעולות `put/get/remove`, ומימושים ל-S3-compatible object storage ול-disk מקומי. זו נקודת הפשטה טובה לשימור, אך בחירת driver נעשית פעם אחת בזמן עליית התהליך לפי `STORAGE_DRIVER`; אין כרגע ניהול של מספר storage providers או buckets במקביל.
+2. מימוש S3 משתמש ב-`S3Client` עם endpoint, region, bucket ו-access keys מתוך environment variables גלובליים. אין catalog של storage targets, אין credential reference לפי מזהה, ואין שיוך storage target לעסק. לכן החלפת ספק אפשרית ברמת configuration מסוימת, אך לא ניתן כיום להעביר עסקים/קבצים בין כמה ספקים באופן מנוהל.
+3. מימוש disk מקומי כותב תחת `LOCAL_STORAGE_DIR`. הוא תלוי בנפח filesystem שמחובר לתהליך/שרת, ולכן אינו פתרון ניידות או HA בפני עצמו. יש להגדיר במפורש אם local storage מיועד רק לפיתוח/בדיקות או שיש לו גיבוי, persistence ויכולת שיתוף בין replicas בסביבת production.
+4. מפתחות אובייקטים כוללים tenant_id: `<tenant_id>/<asset_id>.jpg` וכן וריאנט OG. זהו naming scheme טוב לשמירת namespace עסקי, ויש לשמר אותו בעת מעבר ספק. אין להסיק מכך שהאובייקטים עצמם נמצאים באותו שרת או באותו מסד של העסק.
+5. נתוני המדיה ומפתחות האחסון מנוהלים בטבלת `media_assets` בתוך Tenant DB; מחיקת קבצים נעשית דרך `mediaCleanup.ts` לאחר סימון `deleted_at`. תהליך הניקוי קורא את רשימת ה-Tenants מה-Registry, עובר עליהם דרך `withTenant`, ומוחק אובייקטים מה-storage driver הגלובלי. לכן מעבר Tenant בין שרתי DB אינו מעביר אוטומטית את קובצי המדיה, והעברת storage provider חייבת לשמר התאמה בין רשומות המדיה למפתחות הקבצים.
+6. תהליך הניקוי שומר את רשומות המעקב כאשר מחיקת storage נכשלת, ומבצע מחיקה סופית של הרשומה רק לאחר שה-storage אישר את המחיקה. יש לשמר התנהגות זו ואת ה-idempotency בעת הוספת adapters או מעבר בין ספקים.
+7. נתיב `GET /media/:tenantId/:file` קורא מה-storage הגלובלי לפי tenant prefix ומגיש תמונות עם cache ארוך ו-immutable. מעבר ספק חייב לשמר URL/נתיב ציבורי יציב או לכלול redirect/compatibility layer; אין לשנות את מפתחות האובייקטים באופן שמנתק תמונות שכבר פורסמו.
+8. אין במאגר כלי ייעודי לסריקת inventory של אובייקטים, העתקת bucket, אימות checksum בין מקור ליעד, dual-read/dual-write או cutover/rollback של storage provider.
+
+### דרישות תכנון לניידות Storage
+
+1. להוסיף Storage catalog נפרד מ-PostgreSQL server catalog. כל storage target יקבל מזהה יציב, provider/driver, endpoint, region, bucket/container, מצב enabled, מאפייני capabilities ו-reference ל-secret. אין לשמור access keys ב-Registry mapping או בנתוני Tenant.
+2. להגדיר בחירה ברמת מערכת או ברמת Tenant רק אם קיימת דרישה עסקית אמיתית ל-storage שונה לעסקים שונים. ברירת המחדל ל-storage חדש תשפיע על העלאות חדשות בלבד; שינוי default לא יזיז קבצים קיימים. שיוך עסק ל-storage target צריך להיות מפורש וניתן לביקורת.
+3. להרחיב את שכבת Storage כך שתוכל לקבל storage target context לפי Tenant, או לקבל provider instance דרך resolver. אין להסתמך על משתני סביבה גלובליים בלבד כאשר מספר targets פעילים במקביל.
+4. לשמר tenant prefix במפתחות, להגדיר policy של encryption at rest/in transit, ACL/public access, content type, checksum, retention ו-versioning לפי היכולות של כל ספק. יש לתעד אילו capabilities נדרשות מכל adapter.
+5. לבנות כלי inventory ומעבר: לסרוק את כל רשומות `media_assets` ואת המפתחות הפעילים, להשוות מול האובייקטים בפועל, להעתיק מקור ליעד, לאמת גודל/checksum/content type, ולייצר דו"ח של missing/orphaned/duplicate objects.
+6. בזמן מעבר storage יש להשתמש ב-state machine מפורש: source פעיל, יעד בהעתקה, validation, cutover, תקופת rollback, ואז cleanup. עד cutover כל קריאה תמשיך לעבוד מהמקור; אחרי cutover יש לוודא שכל האובייקטים קיימים ביעד. rollback דורש להבטיח שכל העלאות/מחיקות שנעשו מאז cutover משתקפות במקור או ניתנות לשחזור.
+7. יש להגדיר מדיניות dual-write או change journal עבור העלאות/מחיקות בזמן העתקה, כדי שלא ייווצרו קבצים חסרים או resurrected files. אין לבצע מעבר על ידי שינוי bucket בלבד כאשר יש אובייקטים קיימים.
+8. יש לשמור URL ציבורי יציב דרך MEDIA_BASE_URL או CDN/domain layer. שינוי provider פנימי לא אמור לחייב שינוי בכל רשומת מוצר/אתר או לשבור cache URLs.
+9. גיבוי PostgreSQL וגיבוי Object Storage הם שני scopes שונים. Restore של Tenant DB בלי שחזור/זמינות של האובייקטים שאליהם הוא מפנה אינו restore מלא של העסק. יש לבדוק התאמה בין snapshot DB לבין snapshot/version של storage.
+10. מחיקת עסק חייבת להמשיך למחוק את כל האובייקטים מכל storage target שאליו העסק שויך, ורק לאחר הצלחה מאומתת להסיר את מסד הנתונים/המיפוי. במקרה של כשל partial deletion יש לשמר manifest ויכולת retry, ולא לאבד את המידע על ה-storage target או bucket המקורי.
+
+### תנאי קבלה
+
+- אפשר להפעיל לפחות שני storage targets שונים במקביל, ולנתב העלאה/קריאה/מחיקה ל-target הנכון לפי מיפוי מפורש.
+- כשל ב-storage target אחד לא גורם למחיקה או קריאה מ-target אחר כברירת מחדל; אין fallback שקט שעלול להציג קובץ של Tenant אחר או להסתיר כשל.
+- מעבר storage כולל inventory, checksum validation, מעקב אחרי שינויים בזמן העתקה, cutover, rollback ו-audit log.
+- Restore מלא של עסק כולל Tenant DB, Registry mapping, object storage וקישורים חיצוניים רלוונטיים.
+- מחיקת Tenant ושגרת media cleanup פועלות מול storage target של אותו Tenant גם לאחר שינוי default או מעבר ספק.
+- URL ציבורי נשאר יציב או שמוגדרת תאימות מפורשת לכתובות ישנות.
+
+### מסקנה
+
+ל-BTime קיימת התחלה טובה של abstraction לאחסון קבצים, אך המימוש הנוכחי הוא storage driver גלובלי יחיד ולא מערכת multi-provider. ניידות backend עתידית מחייבת להתייחס ל-Object Storage כרכיב תשתית עצמאי עם catalog, credential references, שיוך Tenant, תהליך migration ו-restore משלו. העברת PostgreSQL בלבד אינה מעבירה את המדיה.
+
+לא שונו קוד, workflows, secrets או מסדי נתונים. סעיף זה מתעד ממצאים ודרישות תכנון בלבד.
