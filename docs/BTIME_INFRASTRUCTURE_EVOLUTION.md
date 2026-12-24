@@ -2202,3 +2202,34 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 12. **חסר 044:** ברשימת המיגרציות בענף אין קובץ tenant-044. אין להניח שמדובר במיגרציה חסרה או ליצור מספר זה מחדש; יש לשמור על שמות היסטוריים ולבחור מזהה ייחודי חדש למיגרציות עתידיות.
 
 **סטטוס audit:** קובצי Tenant 001–066 נבדקו כעת במקטעים, כולל כל הקבצים הקיימים ברשימה; 044 אינו קיים. עם זאת, חלק מהמיגרציות נבדקו בעבר בסקירה ממוקדת ולא כחלק מקריאה שיטתית אחידה, ולכן לפני כתיבת מיגרציית מימוש עדיין נדרש שלב אימות מסכם: לייצר inventory אוטומטי של כל הקבצים והאובייקטים שהם יוצרים/משנים, לבצע בדיקת catalog על DB משוחזר, ולבדוק סדר הרצה ו-idempotence של כל backfill/trigger. הסקירה הסטטית אינה מאשרת שה-DB בפועל מוגדר נכון ואינה מהווה אישור למעבר Shared.
+
+
+### 49.10 audit של סדרת Platform migrations 001–042 — הפרדת Registry ונתוני Platform
+
+בדיקת רשימת backend/migrations הראתה שקיימות שתי סדרות שונות:
+- מיגרציות Platform: 001_... עד 042_... (42 קבצים).
+- מיגרציות Tenant: tenant-001-... עד tenant-066-... (קיימים כל המספרים למעט tenant-044).
+
+בוצעה סקירה סטטית של כל 42 קובצי Platform migrations, עם קריאה מעמיקה של נקודות מרכזיות סביב Registry, פונקציות SECURITY DEFINER, תור התקשורת המרכזי, סיכומים, מלאי ספקים ונתוני חיוב.
+
+**החלטת ארכיטקטורה שמתחזקת בעקבות הסקירה:**
+1. טבלאות businesses, business_domains, access_tokens, platform_users, platform_sessions, platform_business_owners, platform_subscriptions, platform_channel_entitlements, platform_* ונתוני Platform/Audit/Provider inventory נשארים בבסיס ה-Registry המרכזי. הם אינם מועברים ל-Shared Tenant DB רק מפני שיש בהם tenant_id.
+2. תור platform_communication_dispatch_queue נשאר מרכזי ומכיל מזהי עסק/הודעה ונתוני routing בלבד, ללא תוכן הודעה או פרטי לקוח. פרטי התקשורת נשארים ב-Tenant DB. זה תואם את ההפרדה המתוכננת בין Registry לבין נתוני העסק.
+3. platform_communication_monthly_summaries ו-platform_communication_summary_events משתמשות במפתח (tenant_id, period_start, channel) או (tenant_id, event_key). ה-backfill ב-019 מקבץ לפי tenant_id, תקופה וערוץ; 022 ו-030 ממשיכות לקשר לפי tenant_id. לא זוהה שיוך של סיכומים לעסק יחיד באמצעות LIMIT 1.
+4. מיגרציות 026–027 מגדירות חשבונות ספק, מלאי, מסלולי ברירת מחדל ומסלולים לפי tenant. זהו מידע תפעולי/מסחרי מרכזי ולכן נשאר ב-Registry. מיגרציה 037 הופכת את Ledger המלאי ל-append-only באמצעות trigger והרשאות שמונעות UPDATE/DELETE/TRUNCATE.
+5. היעדר FK מ-platform_communication_provider_inventory_events.tenant_id ל-businesses נראה מכוון: בדיקות האינטגרציה יוצרות ושומרות אירועי מלאי גם לאחר מחיקת עסק כדי לשמר היסטוריית reserve/release. אין להוסיף FK שמוחק היסטוריה או חוסם מחיקה בלי החלטת retention מפורשת.
+6. היעדר FK מ-platform_communication_dispatch_queue.communication_id ל-Outbox העסקי הוא הכרחי כאשר ה-Outbox נמצא במסד Tenant נפרד; PostgreSQL אינו יכול לאכוף FK בין מסדי נתונים. הקשר נשמר באמצעות (tenant_id, communication_id) וה-worker חייב לפתור את יעד העסק דרך Registry לפני גישה ל-Outbox.
+7. האינדקסים המרכזיים של dispatch כוללים נתיבי tenant-first עבור סריקות per-tenant; קיימים גם אינדקסים גלובליים ל-fair dispatch/expired locks. יש לשמר את שניהם: גלובליים לצורך scheduler מרכזי ו-tenant-first לעבודת עסק ספציפי.
+
+**ממצאי הרשאות/פונקציות הדורשים בדיקת המשך:**
+8. app.complete_tenant_onboarding(p_tenant_id) ו-app.get_tenant_onboarding_completed_at(p_tenant_id) הן SECURITY DEFINER ומוענקת להן EXECUTE ל-app_runtime. הפונקציות מקבלות tenant_id כפרמטר ואינן בודקות בעצמן שהערך תואם לזהות העסק של ה-session. בנתיב הנוכחי routes/manage.ts מועבר req.tenantId שמגיע מה-authenticated tenant request, ולכן לא נקבע כאן שקיימת פריצה. עם זאת, זו נקודת least-privilege שדורשת בדיקה: האם להוסיף אימות tenant בתוך הפונקציה או להבטיח שהפונקציה אינה ניתנת לקריאה מנתיבים/contexts אחרים. יש להוסיף בדיקת ניסיון גישה לעסק אחר דרך app_runtime.
+9. פונקציות resolver ב-001 הן SECURITY DEFINER עם search_path קבוע ו-EXECUTE מפורש ל-runtime. הן מיועדות ל-resolve לפי slug/domain/token ולכן הן חריג נדרש; יש לכלול אותן ב-inventory של SECURITY DEFINER ולוודא שהן מחזירות רק את המינימום הדרוש לניתוב.
+10. פונקציית app.apply_platform_communication_inventory_delta() מעדכנת יתרות לפי account_id מתוך אירוע מלאי. היא אינה SECURITY DEFINER ומופעלת כ-trigger לאחר INSERT. יש לאמת את grants בפועל ואת בעלות הפונקציה/trigger, ולוודא שכתיבת אירוע מלאי נשארת במסלול המורשה שמאמת חשבון, סוג תנועה ו-idempotency.
+11. platform_communication_provider_inventory_events שומרת tenant_id ו-communication_id כאופציונליים וללא FK ל-Outbox העסקי. זו בחירה התומכת גם ברכישות/יתרות שאינן קשורות להודעה וגם בשימור audit לאחר מחיקת עסק; אין להתייחס לכך כאל חוסר tenant isolation. כן נדרשת בדיקת consistency של אירועי reserve/consume/release מול queue ו-Outbox.
+
+**סדר הרצה ו-backfills:**
+12. מיגרציות Platform 006, 013, 019, 022, 025, 030, 031, 032, 033, 035, 036, 038, 039, 041 ו-042 מבצעות seed/backfill/normalization על נתוני Registry/Platform קיימים. הפעולות המרכזיות שנבדקו מקבצות או מעדכנות לפי tenant_id כאשר מדובר בנתונים עסקיים. יש לבדוק idempotence וסיכומים לפני/אחרי על snapshot של Registry עם כמה עסקים, ובפרט triggers בזמן backfills.
+13. מיגרציה 030 בונה consumed totals באמצעות join הכולל גם tenant_id וגם communication_id; זה חשוב לשמירת שיוך בין אירוע מלאי לבין הודעת dispatch.
+14. מיגרציה 042 משנה phone של platform_users ל-optional, ללא השפעה על מיקום נתוני Tenant.
+
+**מסקנת הסבב:** סדרת Platform אינה חלק מהנתונים שיש לפזר ל-Shared Tenant DB. היא מגדירה את שכבת Registry/Platform המרכזית, ויש לשמר אותה כמקור האמת. ההפרדה החדשה צריכה להוסיף ל-Registry מיפוי לשרת/מסד Tenant ולגרום לכל נתיב Tenant לפתור את היעד דרך Registry, בעוד חשבונות, הרשאות, חיובים, מלאי ספקים ותור התקשורת המרכזי נשארים במקום המרכזי. סקירה סטטית זו אינה מחליפה אימות catalog והרשאות בפועל או בדיקות אינטגרציה.
