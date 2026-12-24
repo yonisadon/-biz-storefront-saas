@@ -1071,3 +1071,27 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 7. תאריך יצירת deployment אינו תאריך snapshot של הנתונים. אין להסיק את גיל הנתונים במסד הנוסף מ-last deployment בלבד; נדרש לבדוק timestamps/תכולה בצורה מבוקרת לפני קביעה מתי הוא עודכן לאחרונה.
 
 לא בוצעו שינויים. ממצאי הסעיף הם תצפיות בזמן אמת ב-24.12.2026 בלבד ועשויים להשתנות.
+
+
+## 25. אימות חוזר של Vercel — Production, Preview וכתובות API (24.12.2026)
+
+בוצעה בדיקה חיה לקריאה בלבד של פרויקט Vercel `biz-storefront-saas`. לא נקראו ערכי environment variables, לא שונו Domains/Variables/Deployments ולא הופעלה פריסה.
+
+### ממצאים
+
+1. הפרויקט מחובר ל-`yonisadon/-biz-storefront-saas`, framework הוא Next.js, runtime Node.js `24.x`.
+2. ה-production deployment האחרון שנצפה הוא במצב `READY`, על branch `main`, commit `e70fbc861cd772913fedae1f37532bf690761e8f` (PR #166). אין להסיק מכך שה-Backend באותו commit או שה-deployment עבר בדיקת end-to-end מול DB.
+3. שלושת הדומיינים המחוברים לפרויקט שנצפו ואומתו: `btime-app.vercel.app`, `yonibiztest.runs-at.dev`, `biz-storefront-saas.vercel.app`. פרטי DNS/TLS פנימיים וערכי routing לא שונו.
+4. ב-production קיימים משתני `API_URL`, `NEXT_PUBLIC_API_URL`, `PLATFORM_HOSTS`. הערכים לא נפתחו. יש לשמר את ההפרדה בין כתובת API server-side, כתובת ציבורית אם נעשה בה שימוש ב-client, ורשימת hosts שמזוהים כפלטפורמה.
+5. נצפו 35 environment variable entries בפרויקט: שלושה משתני production ו-32 משתני Preview branch-scoped. אין להסיק שמדובר ב-35 ערכים שונים; חלקם זוגות של `API_URL` ו-`NEXT_PUBLIC_API_URL` לענפים שונים.
+6. הערות ה-Preview variables מציינות שהן מיועדות ל-visual QA בלבד ומתחברות ל-Production API. הן אוסרות פעולות כתיבה, booking, waitlist, הודעות, שינוי הגדרות, יצירת חשבונות/עסקים ופעולות destructive. לכן Preview אינו סביבת DB/API מבודדת, גם כאשר ה-Frontend נפרס מ-branch אחר.
+7. יש לשמר את ההגנה הזו בכל branch-scoped Preview. בדיקות תשתית שכוללות יצירה, כתיבה, migrations, transfer או deletion חייבות להשתמש בסביבה מבודדת עם API ו-Registry/DBs נפרדים, ולא ב-Production API.
+8. הגנת SSO של הפרויקט מופעלת עבור כל deployments למעט custom domains לפי הגדרת הפרויקט שנצפתה. יש לקחת זאת בחשבון בעת תכנון בדיקות browser/automation, אך לא לשנות הגדרות הגנה כחלק מסקירת PostgreSQL.
+9. יש לוודא שכל custom domain של BTime ממשיך לשרת את אותו Frontend origin לאחר שינויי Backend. ה-API proxy מאפשר להחליף upstream דרך configuration, אך יש לאמת זאת עם cookies, forwarded host ו-custom-domain resolution.
+10. אין להשתמש ב-`NEXT_PUBLIC_API_URL` כתחליף ל-proxy בלי בדיקת השפעתו על CORS, cookies, authentication וחשיפת כתובת Backend. הזרימה הנוכחית דרך `/api/*` same-origin היא boundary חשוב שיש לשמר.
+
+### מסקנה
+
+Vercel Preview מחובר בכוונה ל-Production API לצורך בדיקות חזותיות בלבד. זו מגבלת בטיחות קריטית לתוכנית multi-server: אין לבצע דרך Preview פעולות כתיבה או בדיקות אינטגרציה על נתוני production. סביבת multi-server חייבת להיות מבודדת ב-Backend וב-PostgreSQL, ורק אז ניתן לחבר אליה Preview ייעודי.
+
+לא בוצעו שינויים ב-Vercel, Domains, environment variables או deployments.
