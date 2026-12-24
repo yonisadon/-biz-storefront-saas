@@ -1522,3 +1522,38 @@ E. בדיקת שרת שני רק לאחר אישור מפורש של יעד נק
 המשימה הנדרשת היא להפוך את postflight לגילוי אוטומטי של כל relation tenant-scoped, כולל partitioned tables, ולבדוק RLS/FORCE, policies, role scope, owner, grants, sequences, functions וחריגים מאושרים. יש להוסיף את שבע הטבלאות לעיל לכל הפחות גם כפתרון ביניים מפורש.
 
 הבדיקה נעשתה סטטית בקוד ובמיגרציות בלבד; לא הורצו SQL או migrations, ולא נבדק מצב ה-DB החי.
+
+## 36. Registry — הרשאות, גבולות אמון ו-Security Definer
+
+נבדקו migrations 000–006 של Registry, לצד auth.ts, tenant.ts ונתיבי Admin.
+
+### 36.1 מודל ההגנה שונה מזה של Tenant DB
+- ב-Tenant DB ההפרדה נשענת על DB נפרד לעסק, RLS/FORCE RLS ותפקיד app_runtime.
+- ב-Registry המרכזי migrations 000–006 אינן מגדירות RLS לטבלאות Registry. ההגנה מבוססת בעיקר על GRANT/REVOKE לפי תפקיד, פונקציות SECURITY DEFINER וגבולות API.
+- לכן אין להחיל את מסקנות Tenant RLS על Registry. נדרש audit נפרד של כל טבלת Registry, כל תפקיד וכל query ישיר.
+- app.tenant_databases נותנת ל-app_runtime SELECT בלבד ול-app_superadmin כתיבה; זה תואם את עקרון runtime read / admin write, אך במודל multi-server יש להוסיף server_id/generation ולוודא שאין דרך לשנות mapping דרך runtime.
+- platform_users, platform_sessions, platform_email_tokens, platform_business_owners, platform_subscriptions, business_deletion_requests ו-platform_audit_log נשללות מ-PUBLIC ומ-app_runtime ומוענקות ל-app_superadmin לפי migration 001.
+- platform_content מאפשרת SELECT ל-app_runtime; כתיבת תוכן והודעות שמורה ל-app_superadmin. platform_retention_policies ו-platform_channel_entitlements מוגדרות גם הן עם grants מפורשים ומצומצמים.
+
+### 36.2 פונקציות SECURITY DEFINER
+- פונקציות resolver ל-slug/domain/token, בדיקת נגישות subscription, authorize_tenant_management ופעולות onboarding/plan משתמשות ב-SECURITY DEFINER עם search_path קבוע ל-pg_catalog, public.
+- הרשאות EXECUTE נשללות מ-PUBLIC ומוענקות לתפקידים מוגדרים; יש לשמר זאת בכל migration/שחזור/שרת Registry חדש.
+- חלק מהפונקציות מקבלות tenant_id כפרמטר ומאפשרות ל-app_runtime לקבל מידע/לבצע פעולה בהקשר tenant נתון. בפרט complete_tenant_onboarding(uuid) מעדכנת לפי UUID שהועבר לה, וההרשאה ניתנת ל-app_runtime. יש לוודא שה-API קורא לה רק לאחר אימות בעלות/tenant scope; לשקול הגבלת הפונקציה ל-context מאומת או API wrapper צר יותר.
+- אין להוסיף פונקציות SECURITY DEFINER חדשות ללא search_path קבוע, REVOKE EXECUTE FROM PUBLIC, grants מינימליים, בדיקת owner ו-review של כל SQL פנימי.
+
+### 36.3 פערי אימות Registry
+- אין postflight מקביל שמוודא אוטומטית את grants/role attributes/owners/sequence privileges/function EXECUTE עבור Registry.
+- לא הוכח מה הם grants בפועל של public.businesses, public.business_domains וכל הטבלאות המרכזיות בכל סביבה. migrations חלקיות מגדירות grants לטבלאות מסוימות, אך לא קיימת כרגע מטריצת הרשאות מלאה ומאומתת לכל טבלה.
+- לא נבדקו בפועל memberships של app_runtime/app_superadmin, בעלות אובייקטים, superuser/BYPASSRLS או חיבורי השירותים.
+- במעבר ל-Registry נפרד/ספק אחר, יש להקים roles ו-grants באופן מפורש ואחיד, לא להסתמך על grants ברירת מחדל של ספק או על בעלות מקרית של המשתמש שיצר את הטבלה.
+
+### 36.4 דרישות קבלה
+1. לבנות מטריצת Registry מלאה: טבלה/sequence/function, owner, grants ל-PUBLIC/app_runtime/app_superadmin, שימושים בקוד ומטרת גישה.
+2. להוכיח ש-app_runtime אינו יכול לכתוב platform identity, subscriptions, tenant placement, audit או provider routing.
+3. להוכיח ש-app_superadmin אינו משמש במסלולי runtime רגילים וש-credentials מופרדים.
+4. לבדוק כל SECURITY DEFINER: search_path, owner, execute grants, קלט tenant_id, side effects וחשיפת מידע.
+5. להוסיף Registry permission postflight ולהריץ אותו ב-CI ובכל Registry חדש/מיגרציה.
+6. להוסיף בדיקות שליליות: runtime SELECT/INSERT/UPDATE/DELETE לכל משפחת טבלאות, ניסיון לשנות tenant mapping, קריאה לפונקציות עם tenant_id זר, וגישה ל-session/token tables.
+7. ב-multi-server, לשמור את Registry כמקור סמכות יחיד למיפוי Tenant; runtime רשאי לקרוא placement אך לא לשנותו.
+
+הבדיקה היא סטטית. לא הורצו שאילתות grants/roles ב-Registry החי ולא בוצעו ניסיונות גישה.
