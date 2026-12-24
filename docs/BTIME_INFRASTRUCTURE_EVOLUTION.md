@@ -754,3 +754,59 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 - אין להריץ migrations או maintenance על שרת שאינו תואם למיפוי Registry המאומת.
 
 לא שונו קוד, workflows, secrets או מסדי נתונים. סעיף זה מתעד פערים ותנאי תכנון; נדרש מימוש ובדיקות ייעודיים.
+
+
+## 18. גיבוי ושחזור, health checks ובידוד תקלות בין שרתי PostgreSQL
+
+### ממצאי סקירת המצב הקיים
+
+1. בסריקת עץ המאגר ב-branch `main` לא נמצאו סקריפטים או workflows ייעודיים ליצירת גיבוי PostgreSQL, לייצוא Tenant, לשחזור Registry/Tenant או לאימות שחזור. אין בכך הוכחה שאין גיבויים שמנוהלים מחוץ ל-repository (למשל ב-Railway או אצל ספק אחר); המשמעות היא שאין כרגע תהליך גיבוי/שחזור מתועד וממומש בקוד שנבדק.
+2. workflows של Registry ושל Tenant migrations מבקשים אישור ידני `backup_confirmed` / `TENANT_MIGRATION_BACKUP_CONFIRMED`. האישור הוא משתנה קלט/secret בלבד; ה-workflow אינו יוצר backup, אינו בודק מזהה backup, אינו מוודא גיל/שלמות, ואינו מבצע restore test. קיימת גם אפשרות חריגה מפורשת להמשיך ללא גיבוי, עם אישור נפרד. יש לשמר את מנגנון האישור החריג אך להפרידו בבירור מאימות גיבוי אמיתי.
+3. `backend/src/server.ts` חושף `GET /health` שמחזיר `{ ok: true }` ללא בדיקת Registry או Tenant DB. זהו לכל היותר liveness בסיסי, ולא readiness או בדיקת תקינות של שרתי הנתונים.
+4. `backend/src/config.ts` מגדיר `APP_DATABASE_URL` יחיד ו-`DATABASE_SSL` גלובלי; `SUPERADMIN_DATABASE_URL` ו-`DATABASE_ADMIN_URL` הם משתנים אופציונליים לתהליכים ייעודיים. אין כרגע מודל runtime של endpoints/credentials נפרדים לפי server_id.
+5. `backend/src/db.ts` יוצר Registry pool יחיד מ-`APP_DATABASE_URL`, ובונה Tenant connection string על ידי החלפת שם המסד באותו URL. לכן כל ה-Tenant DBs נמצאים בפועל באותו host/credential/SSL configuration. שגיאות pool נרשמות ללוג; אין health state נפרד לכל שרת, circuit breaker, או מדיניות בידוד/הגבלת עומס לפי שרת.
+6. `tenantPools` מוגבל ל-100 pools ובכל Tenant pool יש עד 2 connections, אך המפתח הוא database_name בלבד. במודל מרובה שרתים יש להחיל את מגבלת pool וה-eviction לפי זהות endpoint מלאה, ולא לאפשר ששני שרתים עם אותו database_name ישתפו pool.
+7. `backend/scripts/migrate-tenant-schemas.ts` קורא את tenant_id/database_name מה-Registry ומתחבר לכל Tenant דרך DATABASE_ADMIN_URL יחיד. גם preflight וגם apply/postflight חייבים להשתמש ב-server_id ולפתור credentials דרך שכבת server catalog. ה-workflow הנוכחי מקבל שני secrets גלובליים בלבד.
+8. Communication runner משתמש ב-Registry המרכזי לבדיקת התור ולהפעלת API באמצעות HTTP; הוא אינו פותח Tenant DBs בעצמו. זהו גבול טוב לשימור: ה-Registry וה-queue המרכזי יכולים להישאר זמינים גם כאשר שרת Tenant מסוים אינו זמין, אך פעולות Tenant התלויות באותו שרת ייכשלו באופן ממוקד ויידחו/יטופלו מחדש לפי סוג העבודה.
+9. אין במאגר workflow ייעודי לניטור זמינות של כל שרתי PostgreSQL או endpoint אדמיניסטרטיבי שמציג server-level health. בדיקת `/health` הקיימת אינה יכולה לזהות Registry outage או Tenant server outage.
+
+### דרישות תכנון לגיבוי ושחזור במודל מרובה שרתים
+
+1. לכל שרת PostgreSQL יש להגדיר מדיניות backup משלו: תדירות, retention, הצפנה, מיקום/ספק אחסון, RPO ו-RTO, הרשאות, בעלות תפעולית והתראה על כשל.
+2. לכל גיבוי יש לשמור metadata שניתן לאמת: server_id, database_name או Registry scope, זמן יצירה, מזהה ספק, סוג גיבוי, נקודת שחזור/PITR אם קיימת, מצב השלמה, checksum/אימות ספק וגרסת schema/migration רלוונטית. אין לשמור credentials בתוך metadata.
+3. יש להבחין בין גיבוי של Registry לבין גיבוי Tenant. גיבוי Registry חייב לכלול את מיפויי server_id, גרסאות/דורות mapping, server catalog והפניות credentials, אך לא את הסודות עצמם. יש לתכנן התאמה בין נקודת הזמן של Registry לבין הגיבויים של Tenant DBs כדי לא ליצור mapping למסד שלא ניתן לשחזר.
+4. יש להגדיר restore workflow נפרד ל-Registry ול-Tenant, עם יעד שחזור מפורש ומבודד. שחזור לא ידרוס production כברירת מחדל ולא יפרסם mapping פעיל לפני בדיקות תקינות.
+5. הצלחת backup אינה מוכיחה יכולת שחזור. יש לבצע restore drills תקופתיים לסביבת בדיקה מבודדת, לבדוק חיבור, schema/migration ledger, constraints, indexes, RLS/grants, נתונים חיוניים ויכולת האפליקציה לעבוד מול היעד המשוחזר.
+6. לפני migration workflow יש לאמת backup מתאים לשרת ולמסד הספציפיים שנכללים בריצה, ולא להסתפק בדגל כללי. אם backup verification אינו זמין אוטומטית, יש לתעד אישור ידני מפורש עם backup identifier, timestamp, scope ותוצאת restore drill/בדיקת ספק.
+7. מעבר בין ספקים מחייב שגם גיבוי ושחזור יהיו provider-neutral. אין להסתמך על פקודת Railway או על יכולת proprietary יחידה כחוזה היחיד; אפשר להשתמש ב-adapters לספקים שונים מאחורי ממשק אחיד.
+
+### דרישות health, ניטור ובידוד תקלות
+
+1. להפריד בין liveness של תהליך לבין readiness של שירות:
+   - liveness: התהליך חי ומסוגל לענות.
+   - readiness: Registry זמין, סכמת Registry הנדרשת קיימת, והאפליקציה יכולה לקבל עבודה.
+   - Tenant server health: מצב נפרד לכל שרת, בלי לדרוש שכל שרתי ה-Tenant יהיו זמינים כדי שה-API כולו ייחשב ready.
+2. להוסיף בדיקת חיבור קלה לכל server endpoint ול-Registry, עם timeout קצר, סטטוס last_success/last_failure, latency וקוד שגיאה מנורמל. אין לחשוף כתובות connection string, שמות משתמש, credentials או פרטי לקוחות ב-health API ציבורי.
+3. להציג ב-Platform Admin מצב לכל שרת: enabled/disabled, reachable/unreachable/degraded, זמן בדיקה אחרון, latency, מספר מסדים/עסקים משויכים ומצב pool/connection pressure. מידע מפורט והרצת פעולות יוגבלו למנהלים מורשים ויירשמו ב-audit log.
+4. כשל בשרת Tenant אחד לא יגרום ל-fallback לשרת אחר ולא יפגע בגישה למסדי Tenant בשרתים אחרים. יש להחזיר שגיאה זמנית ממוקדת, לתעד server_id, ולהשתמש ב-retry מוגבל וב-backoff רק לפעולות בטוחות/idempotent.
+5. Registry הוא dependency מרכזי: אם הוא אינו זמין, אין אפשרות לפתור מיפוי Tenant באופן אמין. יש להיכשל סגור עבור פעולות Tenant ולא להשתמש ב-cache ישן או ב-default server כתחליף. יש לנטר Registry בנפרד ולהגדיר התראה בעדיפות גבוהה.
+6. יש להוסיף הגנות עומס לפי שרת: connection limits, pool budgets, bounded retries, circuit breaker/temporarily unhealthy state, queue backpressure ו-recovery probing. כשל של שרת אחד לא צריך לגרום ל-retry storm או למיצוי חיבורים בשרתים אחרים.
+7. כל מדד/לוג צריך לכלול server_id ו-tenant_id רק כאשר הדבר בטוח ונחוץ; להימנע מ-PII ו-connection strings. יש להגדיר alerts על כשלי חיבור, עלייה ב-latency, pool exhaustion, replication/backup lag וכשלי backup/restore.
+8. health check אינו אמור לנסות לבצע write במסדי Tenant או ליצור תנועה כבדה. בדיקות כתיבה/קריאה עמוקות יבוצעו ב-synthetic test מבודד ובתדירות מבוקרת.
+
+### השלכות על מימוש עתידי ותנאי קבלה
+
+- Server catalog יכיל endpoint identity ו-reference ל-secret נפרד; Registry mapping יקשר Tenant ל-server_id ול-database_name ול-generation.
+- שכבת connection factory תפתור credentials ו-SSL לפי server_id ותנהל pools לפי (server_id, database_name, generation), עם מגבלות משאבים לכל שרת.
+- workflow של tenant migrations, backup, restore ו-maintenance יקבל scope מפורש ויפתור את השרת של כל Tenant מה-Registry; לא יהיה שימוש ב-DATABASE_ADMIN_URL יחיד עבור כלל ה-Tenants.
+- תהליך גיבוי/שחזור יתמוך ב-Registry בנפרד, ב-Tenant יחיד ובאצווה מבוקרת; יפיק audit trail ויאמת את היעד לפני כל שינוי.
+- בדיקת כשל יזומה: להפיל/לחסום זמנית שרת Tenant אחד ולוודא שעסקים עליו מקבלים כשל מבוקר, עסקים בשרתים אחרים ממשיכים לפעול, וה-Registry/queue המרכזיים נשארים עצמאיים.
+- בדיקת Registry outage: לוודא שאין שימוש ב-mapping ישן/ברירת מחדל ושפעולות Tenant נכשלות סגור; לאחר התאוששות, routing חוזר לעבוד בלי mapping שגוי.
+- בדיקות backup/restore יכללו שחזור לשרת אחר/ספק אחר, כדי להוכיח ניידות ולא רק שחזור בתוך אותו ספק.
+- אין להגדיר migration כ-"backup verified" אלא אם קיים evidence מזוהה לגיבוי בר-שחזור עבור ה-scope המדויק של הריצה, או שהופעלה חריגת no-backup מפורשת ומתועדת.
+
+### מסקנה
+
+הקוד הנוכחי כולל liveness בסיסי, retry מוגבל לחלק מחיבורי PostgreSQL, והפרדה לוגית טובה בין Registry queue לבין Tenant work. עם זאת, אין עדיין שכבת ניהול רב-שרתית, ניטור ברמת שרת, health/readiness מלא, או תהליך גיבוי/שחזור שניתן לאמת מתוך המאגר. אלה דרישות תשתית מהותיות לפני הפעלת Tenant DBs על שרתים שונים; אין להסיק מהיעדרם במאגר שאין גיבויים שמסופקים מחוץ לקוד.
+
+לא שונו קוד, workflows, secrets או מסדי נתונים. סעיף זה מתעד ממצאים ודרישות תכנון בלבד.
