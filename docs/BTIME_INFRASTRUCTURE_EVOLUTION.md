@@ -1037,3 +1037,37 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 ### מצב העבודה
 
 הסקירה והתיעוד בענף זה בלבד. לא בוצעו שינויי קוד, migrations, SQL, secrets, Railway/Vercel settings, provisioning, deletion או data transfer. אין לראות בסיום סעיפים 15–23 אישור שהמערכת מוכנה ל-multi-server או לייצור; זהו תיעוד של ממצאים, דרישות ותנאי קבלה שעדיין מחייבים מימוש ובדיקה.
+
+
+## 24. אימות חוזר של PostgreSQL ב-Railway — נתוני DB, גיבויים וקיבולת (24.12.2026)
+
+בוצעה בדיקה חיה לקריאה בלבד של שני שירותי PostgreSQL ב-production באמצעות תצוגת database diagnostics ורשימת volume backups. לא נפתחו connection strings, סיסמאות או ערכי Secrets; לא הורץ SQL, לא נוצר/שוחזר/נמחק backup ולא בוצע שינוי שירות.
+
+### PostgreSQL ראשי — `Postgres`
+
+- PostgreSQL 18, standalone, שירות יחיד, region `europe-west4-drams3a`.
+- Volume בגודל 5,000MB, בשימוש כ-279MB לפי מדידת Railway בזמן הבדיקה.
+- PITR כבוי; אין backup schedule (daily/weekly/monthly).
+- נמצאה רשומת backup ידני אחת: `Pre-Security-Patch Backup`, נוצר ב-13.12.2026, גודל מדווח כ-265MB, תפוגה 12.01.2027. זהו backup קיים שניתן לזהות בממשק Railway, אך לא בוצע restore drill ולכן יכולת השחזור בפועל לא הוכחה.
+- מגבלות runtime שנצפו: עד 4 vCPU ו-2GB RAM; חיבורי PostgreSQL מוגדרים עד 500.
+
+### PostgreSQL נוסף — `btime-temp-backup-postgres`
+
+- PostgreSQL 18, standalone, שירות יחיד, באותו region `europe-west4-drams3a`.
+- Volume נפרד בגודל 5,000MB, בשימוש כ-226MB לפי מדידת Railway בזמן הבדיקה.
+- PITR כבוי; אין backup schedule; לא נמצאו volume backups.
+- מגבלות runtime שנצפו: עד 0.5 vCPU ו-0.5GB RAM; חיבורי PostgreSQL מוגדרים עד 500.
+- diagnostics מציגים גם במסד זה נתוני Registry, לרבות עסקים, sessions ו-Tenant mappings. מספר הרשומות בטבלאות Registry מרכזיות אינו זהה לזה שנצפה במסד הראשי (למשל מספר רשומות businesses שונה). לכן אין לראות בו replica מאומתת, גיבוי עקבי או סביבת בדיקה ריקה.
+- שני המסדים אינם חולקים volume; עצם הימצאותם באותו Railway project/region אינה מספקת replication או consistency.
+
+### משמעות והחלטות מחייבות
+
+1. השרת הנוסף אינו גיבוי מוכח: לא נמצאו לו backups, PITR או schedules, והתוכן שלו אינו זהה בתצפית למצב Registry במסד הראשי.
+2. אין להשתמש בשרת הנוסף כיעד ל-Tenant חדש, לאפס אותו, למחוק ממנו נתונים, לשנות credentials או לשחזר אליו backup לפני inventory מלא ואישור מפורש. הוא מכיל נתונים קיימים שצריך להבין ולשמר.
+3. אין לבצע restore של ה-backup הידני היחיד למסד הראשי במסגרת סקירה זו. restore יוצר/מחליף תשתית ומחייב תוכנית נפרדת, יעד מבודד ואישור מפורש.
+4. backup ידני אחד אינו מספק RPO רציף; PITR כבוי ואין schedule. יש להחליט על מדיניות backup/PITR נפרדת לכל שרת, ולבצע restore drill לפני שמגדירים אחד מהם כיעד migration או כבסיס ל-recovery.
+5. קיבולת השרת הנוסף נמוכה משמעותית מזו של השרת הראשי. גם לאחר אישור השימוש בו, בדיקות ביצועים/עומס אינן מייצגות השוואה הוגנת עד שיוגדרו משאבים מתאימים. בדיקת correctness/failure isolation יכולה להתבצע בנפרד, בתנאי שהשרת אושר ונוקה/הוכן באופן מבוקר.
+6. שני השירותים משתמשים ב-PostgreSQL 18 ובאותו region, אך עדיין מדובר בשני שירותים עצמאיים עם volumes נפרדים. אין להסיק מכך שהם שני providers שונים או אזורי כשל שונים.
+7. תאריך יצירת deployment אינו תאריך snapshot של הנתונים. אין להסיק את גיל הנתונים במסד הנוסף מ-last deployment בלבד; נדרש לבדוק timestamps/תכולה בצורה מבוקרת לפני קביעה מתי הוא עודכן לאחרונה.
+
+לא בוצעו שינויים. ממצאי הסעיף הם תצפיות בזמן אמת ב-24.12.2026 בלבד ועשויים להשתנות.
