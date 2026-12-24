@@ -1,6 +1,6 @@
 # BTime — תכנון, מיפוי ותוכנית ביצוע לתשתית PostgreSQL רב־שרתית
 
-עודכן: 23.12.2026  
+עודכן: 24.12.2026  
 סטטוס: **סקירת קוד ותצורה מתקדמת; תכנון בלבד. אין אישור למימוש או לשינוי ייצור.**
 
 ## 1. מטרת המסמך והחלטות שאושרו
@@ -760,7 +760,7 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 
 ### ממצאי סקירת המצב הקיים
 
-1. בסריקת עץ המאגר ב-branch `main` לא נמצאו סקריפטים או workflows ייעודיים ליצירת גיבוי PostgreSQL, לייצוא Tenant, לשחזור Registry/Tenant או לאימות שחזור. אין בכך הוכחה שאין גיבויים שמנוהלים מחוץ ל-repository (למשל ב-Railway או אצל ספק אחר); המשמעות היא שאין כרגע תהליך גיבוי/שחזור מתועד וממומש בקוד שנבדק.
+1. בסריקת עץ המאגר ב-branch `main` לא נמצאו סקריפטים או workflows ייעודיים ליצירת גיבוי PostgreSQL, לייצוא Tenant, לשחזור Registry/Tenant או לאימות שחזור. בבדיקת Railway לקריאה בלבד שתועדה בסעיף 3 נצפה גיבוי ידני יחיד למסד הראשי מתאריך 13.12.2026, ללא PITR וללא schedule; בשרת PostgreSQL הנוסף לא נצפה גיבוי. לכן יש גיבוי ידני נקודתי שנצפה, אך אין מדיניות גיבוי מחזורית או הוכחת restore. אין להסיק מהיעדר workflow במאגר שאין פעולות גיבוי ידניות/ספקיות מחוץ לקוד.
 2. workflows של Registry ושל Tenant migrations מבקשים אישור ידני `backup_confirmed` / `TENANT_MIGRATION_BACKUP_CONFIRMED`. האישור הוא משתנה קלט/secret בלבד; ה-workflow אינו יוצר backup, אינו בודק מזהה backup, אינו מוודא גיל/שלמות, ואינו מבצע restore test. קיימת גם אפשרות חריגה מפורשת להמשיך ללא גיבוי, עם אישור נפרד. יש לשמר את מנגנון האישור החריג אך להפרידו בבירור מאימות גיבוי אמיתי.
 3. `backend/src/server.ts` חושף `GET /health` שמחזיר `{ ok: true }` ללא בדיקת Registry או Tenant DB. זהו לכל היותר liveness בסיסי, ולא readiness או בדיקת תקינות של שרתי הנתונים.
 4. `backend/src/config.ts` מגדיר `APP_DATABASE_URL` יחיד ו-`DATABASE_SSL` גלובלי; `SUPERADMIN_DATABASE_URL` ו-`DATABASE_ADMIN_URL` הם משתנים אופציונליים לתהליכים ייעודיים. אין כרגע מודל runtime של endpoints/credentials נפרדים לפי server_id.
@@ -918,7 +918,7 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 9. כתובות webhook הן endpoints חיצוניים שמוגדרים גם בלוחות הספקים. מעבר Backend או API domain מחייב עדכון כתובות ב-Brevo/Vibrate, בדיקת אימות חתימה ותקופת חפיפה שבה endpoint ישן עדיין מקבל events שכבר נשלחו. אין לשנות webhook URL בלי לתכנן retries של ספקים ואירועים מאוחרים.
 10. Web Push משתמש ב-VAPID public/private keys וב-subject, ושולח ישירות ל-endpoints של דפדפנים/Push services באמצעות HTTPS. subscriptions וה-secrets מוצפנים במסדי Tenant. מעבר ספק אינו מחייב ספק Push חיצוני חדש, אך דורש שימור VAPID identity והמפתחות; החלפת VAPID key ללא תהליך migration עלולה לנתק subscriptions קיימים.
 11. Jobs ו-schedulers אינם כולם חלק מאותו API process: media cleanup רץ בתוך API process, communication recovery מופעל דרך runner נפרד, ו-push/Google Calendar מופעלים בסקריפטים ייעודיים. יש לבנות inventory מדויק של כל process, schedule, owner, concurrency/lock, retry ו-shutdown behavior לפני מעבר deployment.
-12. אין במאגר תיאור מלא של deployment scheduler שמפעיל את כל הסקריפטים הללו, ולכן נדרש לאמת מול הגדרות Railway/Vercel בפועל ולא להסיק תדירות/זמינות מתוך קיום script בלבד.
+12. חלק מהתזמונים ידועים מבדיקת התצורה החיה שתועדה בסעיפים 2.5 ו-3 (למשל CRM cleanup בשעות 22:00 ו-23:00 UTC, media cleanup בתוך ה-API כל 24 שעות, ו-Google Calendar worker שמושהה). עם זאת, אין במאגר manifest מלא שמגדיר את כל ה-cron/script invocations; יש לאמת כל schedule מול הגדרות Railway/Vercel בפועל ולא להסיק תדירות/זמינות מתוך קיום script בלבד.
 
 ### דרישות תכנון ל-cutover של Frontend/API/workers
 
@@ -994,3 +994,46 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 ה-Registry הוא צומת מרכזי רחב יותר ממסד משתמשים: הוא אחראי גם ל-domain resolution, session/auth, queue references, tenant placement ופעולות Platform. לכן יש לתכנן אותו כרכיב עצמאי עם חיבור, גיבוי, ניטור ו-runbook משלו. במקביל, repository אינו מתאר במלואו את ה-deployment topology של Railway/Vercel; נדרש inventory של ההגדרות החיות לפני שנוכל לאשר שתוכנית המעבר מכסה את כל ה-runtime בפועל.
 
 לא שונו קוד, workflows, secrets, deployment settings או מסדי נתונים. סעיף זה מתעד ממצאים ודרישות תכנון בלבד.
+
+
+## 23. ביקורת עקביות וסגירת פערי תיעוד — 24.12.2026
+
+בוצעה הצלבה בין סעיפי הבסיס 1–14 לבין ההרחבות 15–22, כדי לוודא שהממצאים החדשים אינם סותרים החלטות שאושרו או את מצב הספקים שנבדק.
+
+### הבהרות עקביות
+
+1. PostgreSQL multi-server הוא השלב הראשון. Backend portability, שינוי ספק Frontend, DNS/TLS ו-Object Storage מתועדים כהיערכות עתידית נפרדת בלבד; הם אינם חלק ממימוש שלב PostgreSQL הראשון. אין להרחיב את scope המימוש בלי אישור נפרד.
+2. ה-Registry נשאר עצמאי מבחינה לוגית ויכול להישאר בשירות PostgreSQL הנוכחי, גם כאשר Tenant DBs יתחילו להיווצר בשרת שני. אין להעביר את Registry כחלק מבדיקת Tenant ראשון בשרת השני.
+3. השירות `btime-temp-backup-postgres` אינו מאושר כיעד בדיקה או כגיבוי. בבדיקה החיה הקודמת נצפו בו נתוני Registry ומיפויי Tenant; אסור לאפס, לשנות credentials, ליצור בו Tenant או להפעיל עליו תהליך עד לקבלת אישור מפורש לאחר inventory ו-restore verification.
+4. הגיבוי הידני שנצפה ב-Railway למסד הראשי בתאריך 13.12.2026 הוא evidence נקודתי בלבד. הוא אינו מחליף גיבוי מחזורי, PITR או תרגול restore; ובוודאי אינו מוכיח שהשרת הנוסף הוא גיבוי עדכני.
+5. Storage abstraction קיים בקוד, אך Storage multi-provider אינו חלק משלב PostgreSQL הראשון. בשלב זה יש להשאיר storage driver, bucket, media URLs ונתיבי קבצים ללא שינוי; רק לוודא שהעברת Tenant DB אינה מנתקת את הפניות המדיה.
+6. תזמוני cleanup/runner שכבר נבדקו נשארים ללא שינוי: media cleanup רץ מתוך API כל 24 שעות; CRM cleanup מופעל דרך runner נפרד בלוחות הזמנים המתועדים; Push recovery נשאר event-driven והסריקה המחזורית המלאה כבויה; Google Calendar worker שנצפה מושהה. כל התאמת multi-server חייבת לשמר את התזמונים והמצב בפועל, לא להפעיל מחדש תהליך מושהה.
+7. `APP_DATABASE_URL` נשאר חיבור Registry runtime. `SUPERADMIN_DATABASE_URL` נשאר חיבור Registry מורשה לפי השימושים הקיימים. `DATABASE_ADMIN_URL` יחיד אינו מספיק לאחר multi-server עבור פעולות Tenant admin; נדרשת הפרדה ל-Registry admin ול-Tenant admin לפי server_id.
+8. אין fallback מ-Tenant DB לא זמין לשרת אחר, ל-Registry או ל-default server. Registry הוא מקור האמת היחיד למיקום Tenant; אם Registry אינו זמין, פעולות Tenant נכשלות סגור.
+9. העברת Tenant בין שרתים ושחזור Tenant הם תהליכים שונים: transfer מחייב snapshot עקבי, final sync, cutover ו-reconciliation; restore מחייב בחירת נקודת שחזור והכרעה לגבי Registry mapping ונתוני storage. אין להשתמש ב-rollback mapping כתחליף לשחזור נתונים.
+10. שינוי default server משפיע על provisioning חדש בלבד. הוא אינו מעביר עסקים קיימים, אינו משנה server_id של עסק קיים ואינו משנה את היעד של פעולת מחיקה/מיגרציה שכבר התחילה.
+
+### סטטוס ראיות לפי סוג בדיקה
+
+| סוג ראיה | מה ידוע | מה עדיין לא הוכח |
+|---|---|---|
+| קוד ו-schema | נסקרו resolver, pools, provisioning, Admin, migrations, workers, webhooks, Storage, auth ו-domain routing | לא הורצו בדיקות multi-server מול שני שרתי PostgreSQL עצמאיים |
+| Railway/Vercel | קיימת בדיקת תצורה חיה לקריאה בלבד המתועדת בסעיף 3; נצפו services, domains, volumes, sleep, backup status ופקודות start | לא נקראו ערכי Secrets; לא בוצע restore; לא נבדקו כל schedules/runtime jobs מקצה לקצה |
+| CI/workflows | נסקרו workflows שנמצאו במאגר והנחות החיבור שלהם | לא הורצו workflows מול production; בדיקות PostgreSQL הזמניות אינן מוכיחות multi-server |
+| גיבוי ושחזור | נצפה גיבוי ידני אחד למסד הראשי; אין PITR/schedule כפי שנצפה | אין restore drill מוכח, אין backup policy לכל server ואין הוכחה שהשרת הנוסף הוא גיבוי |
+| ניידות Backend/Storage | זוהו גבולות API proxy, env vars, keys, OAuth, webhooks ו-Storage abstraction | לא בוצעה פריסה לספק חלופי ולא הוגדר deployment manifest provider-neutral |
+
+### תנאים שעדיין חוסמים מעבר מתכנון למימוש
+
+- השלמת inventory של כל חיבורי DB הישירים, לרבות כל routes ו-scripts שעדיין לא הוכח שהם מכוסים במלואם.
+- אימות מצב PostgreSQL הנוסף והחלטה מפורשת על שימושו; אין להשתמש בו לפני אישור.
+- יצירת סביבת בדיקה מבודדת עם Registry בשרת הראשון ושני PostgreSQL services עצמאיים, או בחירת שרת בדיקה אחר שאושר.
+- גיבוי בר-שחזור ל-Registry ולכל Tenant server, כולל תרגול restore.
+- החלטה על server catalog, secret references, server_id/generation, pool budgets, TLS policy ו-health/readiness.
+- מימוש ובדיקות ל-provisioning בשני המסלולים, Admin, deletion, migrations, workers, scripts ו-webhooks.
+- הוכחת failure isolation ו-no fallback.
+- אישור סופי של הארכיטקטורה ותוכנית rollout/rollback לפני שינוי קוד.
+
+### מצב העבודה
+
+הסקירה והתיעוד בענף זה בלבד. לא בוצעו שינויי קוד, migrations, SQL, secrets, Railway/Vercel settings, provisioning, deletion או data transfer. אין לראות בסיום סעיפים 15–23 אישור שהמערכת מוכנה ל-multi-server או לייצור; זהו תיעוד של ממצאים, דרישות ותנאי קבלה שעדיין מחייבים מימוש ובדיקה.
