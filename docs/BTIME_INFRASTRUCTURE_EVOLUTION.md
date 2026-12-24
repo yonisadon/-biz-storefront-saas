@@ -2233,3 +2233,54 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 14. מיגרציה 042 משנה phone של platform_users ל-optional, ללא השפעה על מיקום נתוני Tenant.
 
 **מסקנת הסבב:** סדרת Platform אינה חלק מהנתונים שיש לפזר ל-Shared Tenant DB. היא מגדירה את שכבת Registry/Platform המרכזית, ויש לשמר אותה כמקור האמת. ההפרדה החדשה צריכה להוסיף ל-Registry מיפוי לשרת/מסד Tenant ולגרום לכל נתיב Tenant לפתור את היעד דרך Registry, בעוד חשבונות, הרשאות, חיובים, מלאי ספקים ותור התקשורת המרכזי נשארים במקום המרכזי. סקירה סטטית זו אינה מחליפה אימות catalog והרשאות בפועל או בדיקות אינטגרציה.
+
+
+### 49.11 בדיקת מימוש בפועל — Registry mapping, provisioning, RLS postflight ובדיקות CI
+
+בוצעה קריאה ישירה של הקבצים הנוכחיים ב-main: backend/migrations/000_tenant_registry.sql, backend/src/db.ts, backend/src/tenant.ts, backend/src/provisioning.ts, backend/src/tenantMigrations.ts, backend/src/tenantRlsPostflight.ts, backend/src/routes/manage.ts, backend/src/routes/admin.ts, backend/src/server.ts, backend/migrations/tenant-schema.sql, backend/migrations/005_seller_onboarding_state.sql, backend/integration-tests/platformAuth.integration.ts וקובצי GitHub Actions הרלוונטיים. זהו audit סטטי של הקוד וה-test harness; לא הורץ workflow ולא התחברנו ל-DB חי.
+
+**א. Registry ופתרון יעד החיבור**
+1. backend/migrations/000_tenant_registry.sql מגדירה app.tenant_databases עם tenant_id כ-PK ו-database_name כ-UNIQUE, ובנוסף CHECK שמחייב את התבנית biz_<tenant-id>. לכן גם ברמת ה-DDL אין אפשרות לשייך כמה עסקים לאותו DB. שינוי המודל חייב לכלול migration תואמת לנתונים הקיימים, ולא רק שינוי TypeScript.
+2. backend/src/db.ts שולפת database_name בלבד לפי tenant_id, בודקת שהוא שווה לשם biz_<tenant-id>, ובונה את connection string על ידי החלפת pathname ב-env.APP_DATABASE_URL. מפתח tenantPools הוא databaseName בלבד. אין כרגע server/provider id או resolver שמחזיר יעד חיבור מלא. ב-Shared DB יהיה צורך לבטל את הנחת database-name-per-tenant, לפתור mapping מאומת של server+database, ולמפתח pools לפי יעד החיבור בפועל (כולל זהות/גרסת credentials או endpoint אם הם עשויים להשתנות).
+3. הכשל במיפוי חסר כבר fail-closed ואינו נופל ל-Registry או ל-DB של עסק אחר. יש לשמר התנהגות זו ב-resolver החדש. אין להוסיף fallback לשרת ברירת מחדל כאשר mapping של עסק קיים חסר או פגום.
+4. withTenant מגדירה app.current_tenant באמצעות set_config(..., true) בתוך transaction, וזה בסיס טוב לשימוש ב-pool משותף. יש לשמור על transaction-local context בכל קריאה, ולא לאפשר query tenant-scoped מחוץ ל-withTenant או שיתוף session context בין משימות.
+
+**ב. Provisioning ונתיבי Admin**
+5. backend/src/provisioning.ts יוצר DB חדש בכל יצירת עסק: שם biz_<tenant-id>, CREATE DATABASE, GRANT CONNECT, חיבור ל-DB, הרצת tenant-schema.sql וכל tenant migrations, ורק לאחר מכן הכנסת business row ואתחול Push. לבסוף הוא כותב mapping ב-Registry. Shared provisioning לא יכול לקרוא למסלול הזה כמו שהוא: הוא צריך להשתמש ב-DB קיים, להבטיח ש-schema migrations הוחלו פעם אחת, ואז לבצע tenant initialization עבור העסק החדש בלבד.
+6. יש לשמר את ההבדלים העסקיים והאבטחתיים בין יצירה עצמית לבין יצירה דרך Super Admin, אך שתיהן צריכות לקבל החלטת מיקום מ-service תשתיתי משותף. בחירת יעד ה-DB לא צריכה להיות משוכפלת בשני מסלולי היצירה.
+7. backend/src/routes/admin.ts כולל getTenantDatabase שמחזיר database_name בלבד, ובמספר נתיבים פותח חיבור ישיר דרך DATABASE_ADMIN_URL. נמצאו חיבורים ישירים גם בפרטי תור תקשורת, retry/reconcile ונתיבי Admin נוספים. יש למפות את כל הקריאות הללו ולהחליף אותן ב-helper מרכזי שפותר tenant_id לשרת ולמסד הנכונים. אין להשאיר מסלול Admin שמניח שכל Tenant נמצא תחת DATABASE_ADMIN_URL יחיד.
+8. טיפול rollback של provisioning כולל DROP DATABASE וכתיבת mapping לשחזור במקרה של כשל ניקוי. במסלול Shared אסור למחוק DB משותף בעת כשל ביצירת tenant בודד. נדרש rollback שמנקה רק רשומות/נתוני tenant שנוצרו, תוך שמירה על schema ונתוני עסקים אחרים. יש להגדיר במפורש מצב partial provisioning ויכולת retry idempotent.
+
+**ג. הפרדת Schema migrations מ-Tenant initialization**
+9. backend/src/tenantMigrations.ts מנהלת ledger בשם tenant_schema_migrations בתוך כל DB, קוראת קובצי tenant-*.sql לפי סדר שמות, ומריצה כל קובץ פעם אחת לכל DB. זה מתאים עקרונית ל-schema migrations ברמת Shared DB, אבל אינו מספיק לנתוני ברירת מחדל לכל עסק חדש.
+10. יש להפריד בתכנון בין (א) schema migrations שרצות פעם אחת לכל DB, לבין (ב) tenant initialization שרץ פעם אחת לכל tenant חדש, עם ledger/מנגנון idempotency ברמת tenant. אין להריץ migrations היסטוריות פעם נוספת עבור כל tenant ב-Shared DB.
+11. יש לסווג כל migration קיימת: schema-only, backfill לכל הנתונים הקיימים במסד, או initialization/defaults לעסק חדש. backfills היסטוריים שמניחים DB ייעודי חייבים לעבור בדיקת snapshot רב-עסקי לפני הרצה על Shared DB.
+12. provisioning הקיים מריץ schema+migrations לפני הכנסת business row, ולאחר מכן יוצר push_settings. במסלול Shared צריך להגדיר סדר מדויק: DB schema מוכן → יצירת business row tenant-scoped → defaults/initialization לעסק → סימון provisioning הושלם. אין ליצור defaults לכל העסקים מחדש בכל פתיחת עסק.
+
+**ד. RLS postflight ו-role model**
+13. backend/src/tenantRlsPostflight.ts מחזיק רשימה סטטית של 27 טבלאות/ציפיות policy. הבדיקה בודקת ENABLE RLS, FORCE RLS וקיום policy מסוים ל-app_runtime, אך אינה מייצרת inventory דינמי מכל טבלאות ה-Tenant בפועל ואינה בודקת grants, attributes של roles, בעלות פונקציות, SECURITY DEFINER או triggers.
+14. נמצאו פערי התאמה בין הרשימה הסטטית לבין bootstrap והמיגרציות: חסרות לפחות lead_customer_search_grams, push_booking_capabilities/push_consents בשמות bootstrap או שמות היעד לאחר rename, business_activity_events, business_activity_monthly_summaries, communication_provider_event_ledger, communication_monthly_summaries, customer_reviews ו-customer_review_reports. ברשימה קיימים גם שמות היסטוריים/שמות יעד שיש לוודא את מקורם, לרבות customer_appointment_access, push_target_link_capabilities ו-push_subscription_targets. יש לבנות inventory מתוך pg_catalog ולהשוות אותו ל-allowlist/manifest מפורש; אין להסתפק בהוספת שמות ידנית לרשימה.
+15. postflight בודק רק FORCE RLS ו-policy על שמות ידועים. הוא לא בודק אם app_runtime הוא NOBYPASSRLS, אם app_superadmin הוא BYPASSRLS בהתאם לתפקידו, אם grants רחבים מדי, אם טבלה חדשה נשארה ללא policy, או אם פונקציית SECURITY DEFINER מאפשרת גישה חוצת tenant. נדרש postflight מקיף שמחזיר כשל על כל טבלה tenant-owned לא צפויה, policy חסרה/רחבה, role attribute שגוי או grant לא מאושר.
+16. בקוד שנבדק, assertTenantRlsSecurity נקראת מתוך platformAuth.integration.ts; לא נמצאה קריאה אליה בתוך provisioning.ts או מסלול ה-Provisioning של Admin. לכן אין כרגע הוכחה שה-postflight הזה רץ כחלק מכל יצירת DB בפועל. יש להחליט אם הוא שער חובה בכל provision/migration או בדיקת CI בלבד, וליישם באופן עקבי.
+17. tenant-schema.sql מגדירה app_runtime כ-NOBYPASSRLS ו-app_superadmin כ-BYPASSRLS. זהו role model מכוון, אך PostgreSQL roles הם ברמת השרת ולא ברמת DB. בשרת שישרת Shared DB ו-Dedicated DB יש לוודא את attributes/grants בפועל ולא להניח שכל CREATE ROLE IF NOT EXISTS מתקן role קיים עם attributes שגויים.
+
+**ה. בדיקות CI — מה קיים ומה חסר**
+18. קיים workflow business-lifecycle-integration.yml שמקים PostgreSQL 16 זמני ב-GitHub Actions, מריץ סדרת Registry migrations, ובודק provisioning/deletion ותקשורת. קיים גם crm-postgres-integration.yml עם PostgreSQL זמני. זו תשתית מתאימה להרחבה ללא שימוש ב-Production.
+19. platformAuth.integration.ts מפעיל את מסלול ה-Dedicated provisioning האמיתי, יוצר DB חדש לעסק יחיד, בודק RLS catalog דרך assertTenantRlsSecurity, ובודק תרחישי auth, תקשורת, תזכורות ומחיקה. זה אינו תרחיש Shared DB: המבחן מצפה לשם biz_<tenant-id> ול-DB נפרד לכל עסק.
+20. חיבורי הבדיקה ל-Registry ול-Tenant DB משתמשים ב-databaseUrl שמוגדר ל-postgres superuser ב-CI. לא נמצאו SET ROLE app_runtime או SESSION AUTHORIZATION app_runtime בבדיקת האינטגרציה. לכן בדיקות SQL אלו אינן מוכיחות ש-app_runtime בפועל מוגבל על ידי RLS; superuser עוקף RLS. בדיקת catalog בלבד אינה תחליף לניסיון קריאה/כתיבה בפועל כ-runtime role.
+21. לא נמצאה בדיקת אינטגרציה שמקימה שני עסקים שונים באותו DB, מכניסה נתונים זהים/מתנגשים, ומוכיחה שכל עסק רואה ומשנה רק את נתוניו. אין כרגע הוכחה ל-isolation, ל-concurrency או להתנהגות האילוצים ב-Shared DB.
+22. בדיקות Shared DB שחייבות להתווסף לפני הפעלה: שני tenants באותו DB; SELECT/INSERT/UPDATE/DELETE תחת app_runtime עם context מתחלף; ניסיון גישה ל-tenant אחר; חיבור חוזר מאותו pool כדי לוודא שאין context leak; תורים חופפים בין עסקים שונים שמותרים ובתוך אותו עסק שנחסמים; uniqueness ו-FK tenant-scoped; workers ו-cleanup שמטפלים בכל tenant פעם אחת; provisioning מקביל; migration ledger פעם אחת ל-DB ו-initialization פעם אחת ל-tenant; כשל/rollback של provisioning שלא פוגע בעסק אחר.
+23. יש להוסיף תרחיש Dedicated לצד Shared באותו test harness, כדי לוודא שהבחירה בשרת/DB אינה שוברת את האפשרות להקצות עסק למסד נפרד. יש לבדוק גם שני שרתי PostgreSQL זמניים/מדומים או שכבת resolver test שמוודאת ש-server+database mapping פותר ליעד הנכון.
+
+**ו. SECURITY DEFINER של Onboarding**
+24. routes/manage.ts רושמת resolveByToken כ-preHandler לכל נתיבי הניהול. resolveByToken פותר token דרך Registry, מאמת את session של בעל העסק באמצעות authorize_tenant_management, ורק אז קובע req.tenantId. נתיב ה-Onboarding מעביר את req.tenantId לפונקציות Registry.
+25. עם זאת, app.get_tenant_onboarding_completed_at(uuid) ו-app.complete_tenant_onboarding(uuid) ב-005_seller_onboarding_state.sql הן SECURITY DEFINER, מקבלות p_tenant_id שרירותי, ומוענקת להן EXECUTE ל-app_runtime. גופי הפונקציות קוראים/מעדכנים public.businesses לפי הפרמטר בלבד; אין בהן בדיקה שהפרמטר תואם ל-tenant של ה-session או להקשר הרשאה אחר.
+26. לא הוכח מכך לבדו exploit דרך ה-HTTP API: הנתיב הנוכחי מאומת ומעביר req.tenantId, ולא מקבל tenant_id מהלקוח. עם זאת, הרשאת EXECUTE מאפשרת לכל קוד שרץ כ-app_runtime לקרוא/לעדכן עסק אחר אם הוא יכול לקרוא לפונקציה עם UUID אחר. יש להוסיף בדיקת negative test כ-app_runtime לעסק אחר ולהחליט על הקשחה: פונקציה שמקבלת זהות tenant רק מתוך הקשר מאומת, או הסרת EXECUTE ל-runtime ושימוש במסלול שרת מצומצם שמבצע authorization. אין לתייג זאת כפריצה מוכחת לפני בדיקה, אך אין להשאיר ללא החלטה.
+
+**מסקנת הסבב ושערי המשך**
+- יש תשתית CI/PostgreSQL זמנית טובה שאפשר להרחיב; אין צורך לגעת ב-Production כדי לבנות בדיקות Shared.
+- חסר כרגע test proof אמיתי ל-RLS תחת app_runtime ולשני tenants באותו DB. זהו שער חובה לפני מימוש Shared provisioning.
+- יש לתכנן resolver מרכזי של server+database, provisioning משותף לשני המצבים, הפרדת schema migrations מ-tenant initialization, ו-postflight דינמי המבוסס catalog.
+- Dedicated DB חייב להמשיך להיבדק כנתיב first-class, לצד Shared DB.
+- Onboarding SECURITY DEFINER הוא hardening follow-up מוגדר עם negative test, ולא ממצא שמוכיח כשלעצמו פריצה דרך ה-API.
+- לא שונו קוד, SQL migrations, workflows, Railway/Vercel, DBs או נתונים. לא הורץ CI ולא בוצעה בדיקת catalog מול DB חי/משוחזר. PR זה נשאר תיעוד בלבד ו-Draft.
