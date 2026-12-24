@@ -1710,3 +1710,45 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 6. להוסיף בדיקות שלא מוחזר טוקן או hash ב-API responses, logs, audit events או error details.
 
 הסקירה היא סטטית בקוד ובמיגרציות ובקריאת בדיקות קיימות. לא נוצרו/בוטלו קישורים, לא נעשה שימוש בטוקנים חיים ולא נבדקו secrets.
+
+
+## 41. Frontend token handling, API proxy logs and customer-facing data exposure
+
+נבדקו `web/app/api/[...path]/route.ts`, `web/app/biz/[slug]/page.tsx`, נתיבי ההפניה של קישורי לקוח, `CustomerAppointmentManager.tsx`, `web/next.config.ts`, `backend/src/server.ts`, `backend/src/routes/public.ts` ו-`backend/src/routes/manage.ts`.
+
+### 41.1 ממצא בעדיפות גבוהה — ה-API proxy עלול לכתוב טוקנים ל-Vercel logs
+- ב-`web/app/api/[...path]/route.ts`, במקרה של כשל fetch לשרת ה-API, ה-catch מבצע `console.error` עם `path.join('/')`.
+- ה-path כולל את מקטעי הנתיב שהתקבלו מהדפדפן. לכן בקשה כמו `/api/manage/<seller-token>/...` או `/api/biz/<slug>/customer-appointments/<customer-token>/...` עלולה להכניס את הטוקן הגולמי לרשומת שגיאה ב-Frontend/Vercel logs.
+- החרגה קיימת רק לנתיב Brevo webhook; אין redaction מקביל ל-management token או ל-customer appointment token בלוגר של ה-proxy.
+- זהו ממצא קונקרטי בקוד, אך לא הוכחה שטוקן מסוים כבר נכתב ללוגים או נחשף למישהו. נדרש לבדוק מדיניות גישה ושמירה של Vercel logs ולסרוק לוגים קיימים בצורה מבוקרת בלי להעתיק/להציג ערכי טוקנים.
+- תנאי תיקון לפני Production sign-off: הלוגר צריך לתעד route template/קטגוריה בלבד, או להשחיר token segments לפני כתיבה; להוסיף regression tests לשני סוגי הטוקנים ולוודא שגם query strings ו-error objects אינם מכילים credentials.
+
+### 41.2 הגנות שכבר קיימות בדפדפן וב-Backend
+- דף `/manage/<token>` מוגדר dynamic, בודק מבנה token, מגדיר `robots: noindex/nofollow` ו-`referrer: no-referrer`. `next.config.ts` מוסיף לנתיב זה `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow` ו-`X-Frame-Options: DENY`.
+- `manageRoutes` ב-Backend מוסיף `Cache-Control: no-store` ו-`Referrer-Policy: no-referrer` לכל תגובות אזור הניהול.
+- קישור לקוח `/biz/:slug/appointment/:token` וקיצור `/t/:slug/:token` מפנים ל-`/biz/:slug?manage=:token`. עמוד החנות מזהה את הטוקן, מסמן noindex ומגדיר referrer no-referrer; הוא מציג את רכיב ניהול התור במקום קטלוג/ביקורות.
+- `CustomerAppointmentManager` שולח בקשות עם `cache: no-store`; בקשות שמכילות את token הלקוח מוגדרות גם עם `referrerPolicy: no-referrer`.
+- ה-API proxy מחזיר `cache-control: no-store` לכל תשובותיו, ואינו מעביר Browser Authorization header לנתיב Admin.
+- Backend Fastify logger משחיר נתיבים מוכרים של management, appointment, customer-appointment ו-short token; אבל ההגנה הזו אינה מכסה את לוגר ה-Next proxy שתואר בסעיף 41.1.
+
+### 41.3 מגבלות שנותרו סביב URL של קישור לקוח
+- טוקן הלקוח נמצא בנתיב המקורי, ואז מועתק ל-query string `?manage=` של עמוד החנות. הגדרת no-referrer מפחיתה העברה לשרתים אחרים דרך Referer, אך אינה מוחקת את הטוקן מהכתובת, מהיסטוריית הדפדפן או מכל מערכת לוגים של שכבת Frontend.
+- ב-`next.config.ts` לא נמצאה מדיניות headers מפורשת ל-`/biz/:slug`; עמוד זה משתמש ב-`revalidate = 0`, אך יש לוודא בנפרד את Cache-Control בפועל ב-HTTP response ואת התנהגות Browser/CDN.
+- ב-`CustomerAppointmentManager` בקשות לנתיב token מוגדרות no-referrer, אך בקשות זמינות חודש/יום אינן נושאות את הטוקן. זו הפרדה נכונה: מידע הזמינות הציבורי אינו צריך capability.
+- אפשר לשקול בעתיד החלפת redirect ל-query token במנגנון URL fragment או handoff קצר שמנקה את הכתובת לאחר אימות, אך זה שינוי מוצר/ארכיטקטורה נפרד שדורש בדיקת refresh, deep-link, history, accessibility ותמיכה בקישורים קיימים. אין לבצע שינוי כזה במסגרת הסקירה.
+
+### 41.4 חשיפת נתוני לקוח דרך API
+- Public storefront payload נבנה בנפרד מ-CRM. במסלול ניהול תור ציבורי GET מוחזרים שם העסק, מצב התור ופרטי השירות/מועד רק כשה-capability פעיל; לא מוחזרים שם או טלפון של הלקוח. לאחר ביטול מוחזר מצב סיום מצומצם.
+- CRM Leads API מחזיר לבעל העסק פרטי שם/טלפון מפוענחים, email/message ו-notes. זו חשיפה עסקית מכוונת באזור הניהול, שמוגנת על ידי management-token resolver ובמקרה של עסק משויך גם owner session. יש לבדוק אותה עם שני עסקים כדי להוכיח שאין cross-tenant access.
+- נתוני email/message ב-Leads ו-note ב-Waitlist נשארים plaintext לפי מסלולי הכתיבה שנבדקו; הממצא כבר נרשם בסעיף 38. אין להסיק מכך שהם חשופים לציבור — הם מוצגים ב-CRM המוגן.
+- בדיקות integration קיימות בודקות ש-GET של קישור לקוח שבוטל אינו מחזיר service_name, service_items, start_at, end_at, timezone, language או customer_phone, ושהפעולות נחסמות. יש להוסיף בדיקה מקבילה שמוודאת שאין שדות CRM/PII לא צפויים גם בקישור פעיל.
+
+### 41.5 פעולות אימות לפני סגירה
+1. לתקן את redaction ב-Next API proxy ולהוסיף בדיקות שמדמות כשל upstream עם token בנתיב ומוודאות שהלוג אינו מכיל אותו.
+2. לבדוק Vercel request/build/runtime logs והרשאות צפייה, ולוודא שלא נרשמו טוקנים בעבר. לא לקרוא/לשמור ערכי credentials עצמם.
+3. לבדוק בפועל response headers עבור `/manage/<token>`, `/biz/<slug>?manage=<token>`, redirect routes ו-`/api/*`; לא להסתפק ב-Metadata בלבד.
+4. להוסיף no-store/referrer policy מפורש לנתיבי customer-capability אם בדיקת ה-HTTP אינה מראה הגנה מספקת.
+5. לבצע בדיקות הרשאות cross-tenant ל-CRM, ל-Manage API ול-customer appointment capability, כולל קישור עסק לא משויך לעומת עסק משויך לבעלים.
+6. לבדוק שאין token או PII ב-analytics, error reporting, browser console, client-side telemetry או third-party scripts.
+
+הסקירה סטטית בקוד ובבדיקות. לא נוצרו בקשות כשל מול Production, לא נבדקו לוגים חיים, לא נקראו פרטי לקוחות ולא שונו קוד או הגדרות.
