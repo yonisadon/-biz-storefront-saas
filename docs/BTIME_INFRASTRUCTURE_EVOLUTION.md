@@ -948,3 +948,49 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 הארכיטקטורה כבר כוללת proxy ברור בין Frontend ל-Backend וגבולות נפרדים לחלק מה-runners וה-webhooks. אלה מאפשרים מעבר ספק מדורג, אך רק אם מתייחסים לכל workload כיחידת deployment עצמאית ושומרים על ownership יחיד של jobs. מעבר API בלבד בלי להעביר schedules, webhook destinations, VAPID identity ו-forwarded-host trust עלול ליצור תקלות שקטות או side effects כפולים.
 
 לא שונו קוד, workflows, secrets או מסדי נתונים. סעיף זה מתעד ממצאים ודרישות תכנון בלבד.
+
+
+## 22. Runtime packaging, process topology, custom-domain routing ו-Registry centrality
+
+### ממצאי סקירת המצב הקיים
+
+1. `backend/package.json` ו-`web/package.json` מגדירים Node.js 22.x. Backend מופעל באמצעות `node dist/src/server.js`; Frontend הוא Next.js 15 עם `next start`. לא נמצאו במאגר Dockerfile, docker-compose, Procfile, Railway manifest, Vercel deployment manifest או Nixpacks config. לכן פרטי build/start/deploy בפועל אינם מוגדרים באופן מלא ב-repository ויש לאמתם מול הגדרות הפרויקטים אצל הספקים.
+2. Backend scripts כוללים API, CRM/communication runner, migrations, cleanup, push recovery, communication relay ו-Google Calendar sync. קיום script ב-package.json אינו מעיד שהוא מופעל ב-production. יש למפות לכל script את ה-service/cron בפועל, את תדירותו ואת מקור ה-environment variables.
+3. `backend/src/db.ts` משתמש ב-`APP_DATABASE_URL` עבור ה-Registry pool, ומפיק כיום Tenant connection strings מאותו URL על ידי החלפת database name. זה מאשר שהמימוש הנוכחי תלוי ב-host יחיד; במודל החדש APP_DATABASE_URL יישאר Registry endpoint בלבד, ו-Tenant resolver יקבל endpoint ו-credentials לפי server_id.
+4. `backend/src/tenant.ts` פותר public requests לפי slug או custom host. Custom host נקרא מ-`x-original-host`, `x-forwarded-host` או `host`, ולאחר normalization נבדק מול `app.resolve_tenant_by_domain` ב-Registry. לכן Registry הוא מקור האמת גם ל-domain routing, ולא רק למיפוי Tenant DB.
+5. `backend/migrations/000_tenant_registry.sql` יוצר ב-Registry את `app.tenant_databases` עם tenant_id/database_name בלבד, וכן central `public.business_domains` ו-function `app.resolve_tenant_by_domain`. Tenant DBs מכילים גם business_domains, אך resolver הציבורי קורא את הטבלה המרכזית. במעבר Registry יש לשמר את central domain table/function והרשאותיהם; העתקת Tenant DBs בלבד לא תשמר custom domains.
+6. Domain resolution תלוי ב-forwarded host שהגיע מה-proxy. אם Backend נחשף ישירות או proxy חדש מעביר headers באופן שונה, יש סיכון ל-host spoofing או לניתוב Tenant שגוי. יש להגדיר trusted proxy boundary ולבדוק custom domains דרך ה-Frontend/API proxy בפועל.
+7. `APP_DATABASE_URL` משמש גם scripts/runner מסוימים להתחברות ל-Registry. יש לשמור על המשמעות הזאת לאחר multi-server: אין להפוך אותו ל-default Tenant server URL ואין להשתמש בו כדי לנחש את מיקום Tenant.
+8. `SUPERADMIN_DATABASE_URL` מופיע ב-auth/Brevo webhook עבור Registry operations; יש להחליט אם הוא נשאר credential נפרד ל-Registry או מאוחד דרך Registry connection factory. בכל מקרה, מעבר שרת Registry צריך לעדכן באופן מתואם את כל ה-workloads שמשתמשים בו.
+9. `DATABASE_SSL` הוא כרגע flag גלובלי עם `rejectUnauthorized: false` כאשר TLS מופעל. ב-provider-neutral architecture יש להגדיר TLS policy/certificate verification לפי server endpoint, ולא להניח שכל ספק דורש אותה התנהגות. שימוש ב-`rejectUnauthorized: false` אינו אימות תעודה מלא ויש לבחון מעבר ל-CA validation כאשר ספקי היעד תומכים בכך.
+10. אין במאגר service manifest שמפריד בין API ו-workers או מגדיר memory/CPU, replicas, concurrency, persistent volumes, graceful shutdown, startup/readiness probes ו-network policy. אלה פרטי תפעול שחייבים להיות מתועדים לפני מעבר ל-provider אחר.
+
+### דרישות תכנון והשלמות
+
+1. להוסיף deployment inventory חיצוני ומבוקר לכל service: service name, source repo/branch, build command, start command, runtime version, env refs, network dependencies, persistent volumes, health probe, scaling, schedule, owner ו-rollback version.
+2. להגדיר Backend runtime artifact אחיד (למשל container image או build artifact מתועד) שניתן להריץ אצל ספקים שונים. יש להפריד בין build פעם אחת לבין configuration per environment.
+3. להגדיר API, CRM runner, communication runner ו-cron jobs כ-workloads נפרדים עם startup/shutdown contract. כל job חד-פעמי צריך לסגור pools גם בכשל ולהחזיר exit code מדיד.
+4. להגדיר Registry connection factory ייעודי שמשרת auth, platform admin, domain resolver, communication queue ו-workflows. Tenant connection factory יפתור server_id מתוך Registry ויבנה pool לשרת המתאים. אין להשתמש ב-`APP_DATABASE_URL` כ-fallback ל-Tenant.
+5. להרחיב את Registry schema כך שיכלול server catalog ו-Tenant mapping עם server_id/generation, תוך שמירת central domain resolution. שינויי schema חייבים להיות backward-compatible בזמן rollout של גרסאות API/workers.
+6. להגדיר trusted proxy configuration מפורש. יש להסיר/להתעלם מ-forwarded headers שמגיעים ממקורות לא מהימנים, ולבדוק ש-custom-domain resolver אינו מאפשר בחירת Tenant על בסיס host מזויף.
+7. להגדיר TLS per endpoint עם אימות תעודה, CA bundle או provider-specific TLS options. אין להסתמך על flag גלובלי יחיד לכל Registry ולכל Tenant server.
+8. להגדיר startup preflight לכל service: config validation, Registry connectivity, required schema/version, secret availability ו-storage connectivity. API liveness יישאר נפרד מ-readiness.
+9. לאסוף ולתעד את הגדרות Railway/Vercel בפועל (כולל variables, domains, cron/schedules, persistent volumes ו-deploy triggers) בלי להעתיק ערכי secrets למסמך. אין לבצע שינוי בפרויקטים או להציג את המצב החיצוני כמאומת לפני קריאה מפורשת של הגדרותיהם.
+10. להגדיר runbook ל-Registry migration: לעצור/להשהות writes רלוונטיים, לגבות ולשחזר Registry, לוודא domain routing, sessions, server catalog, tenant mappings, queue pointers ו-audit history, לבצע cutover ולבדוק כל service.
+11. להגדיר acceptance test שבו custom domain של עסק בשרת Tenant B נפתר דרך Registry בשרת A, והבקשה מגיעה ל-Tenant DB בשרת B; בדיקה נוספת תוודא שכשל שרת B אינו משפיע על עסק בשרת C.
+
+### תנאי קבלה
+
+- כל runtime service ו-scheduled script מזוהים עם הגדרות deployment אמיתיות, ולא רק package scripts.
+- ניתן להריץ את ה-API וה-workers אצל ספק חלופי מאותו artifact, עם configuration ו-secrets נפרדים.
+- Registry הוא endpoint עצמאי; כל Tenant DB נפתר לפי server_id מה-Registry ללא fallback.
+- custom-domain resolver נשאר ב-Registry, מקבל host רק מ-proxy מהימן ומנתב לעסק הנכון ללא תלות במיקום Tenant DB.
+- TLS policy מוגדרת לכל endpoint, וה-connection factory תומך בהבדלי ספקים.
+- Registry migration שומרת domain routing, sessions, queue references, mappings ו-audit data.
+- אין שינוי בפרודקשן או ב-deployment settings כחלק מסקירה זו.
+
+### מסקנה
+
+ה-Registry הוא צומת מרכזי רחב יותר ממסד משתמשים: הוא אחראי גם ל-domain resolution, session/auth, queue references, tenant placement ופעולות Platform. לכן יש לתכנן אותו כרכיב עצמאי עם חיבור, גיבוי, ניטור ו-runbook משלו. במקביל, repository אינו מתאר במלואו את ה-deployment topology של Railway/Vercel; נדרש inventory של ההגדרות החיות לפני שנוכל לאשר שתוכנית המעבר מכסה את כל ה-runtime בפועל.
+
+לא שונו קוד, workflows, secrets, deployment settings או מסדי נתונים. סעיף זה מתעד ממצאים ודרישות תכנון בלבד.
