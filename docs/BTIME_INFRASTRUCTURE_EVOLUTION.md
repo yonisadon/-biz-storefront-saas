@@ -2097,7 +2097,7 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 9. **נתיבי Admin ישירים:** `routes/admin.ts` כולל helper שמחזיר כיום database_name בלבד, וכן חיבורי Tenant ישירים עבור פרטי תקשורת, בדיקת שימוש, יצירת עסק, מחיקה, דומיינים ופעולות ניהול נוספות. יש להחליף את החיבור הידני ב-helper מרכזי שמקבל tenant_id, פותר Registry mapping ופותח חיבור Admin ליעד הנכון. אין להשאיר route שמרכיב URL לפי `DATABASE_ADMIN_URL` יחיד.
 10. **Workers ותהליכי רקע:** communication relay, push recovery, Google Calendar ותהליכי תורים כבר משתמשים ברובם ב-`withTenant` או עוברים על מיפויי Registry. יש לוודא שכל סריקת tenants ממשיכה לעבד כל עסק פעם אחת בלבד, גם כאשר כמה tenants מצביעים לאותו Shared DB; כל קריאת Tenant חייבת להגדיר context נפרד בטרנזקציה. אין לשתף context בין משימות או להחזיק transaction פתוחה בין עסקים.
 11. **מיגרציות:** `tenantMigrations.ts` מנהל ledger ברמת Database ומריץ כל קובץ פעם אחת לכל מסד. זה מתאים למיגרציות schema משותפות, אבל אינו מספיק לפעולות נתונים שצריכות להתבצע לכל עסק חדש. יש להפריד בין (א) schema migrations שרצות פעם אחת לכל Shared DB, לבין (ב) יצירת ברירות מחדל/נתוני tenant שרצה בכל provisioning של עסק. יש לסקור כל migration קיימת ולזהות backfills או UPDATE-ים שמניחים שיש רק עסק אחד במסד.
-12. **Postflight ובדיקות:** `tenantRlsPostflight.ts` מחזיק רשימה סטטית של טבלאות ומדיניות. יש להתאים אותה לרשימת הטבלאות המלאה והעדכנית, ולהוסיף בדיקות cross-tenant שליליות, בדיקות FK, בדיקות unique/exclusion ובדיקות concurrency.
+12. **Postflight ובדיקות:** `tenantRlsPostflight.ts` מחזיק רשימה סטטית שאינה מסונכרנת במלואה עם הסכמה והמיגרציות שנבדקו. לדוגמה, המיגרציות 059–060 יוצרות `customer_reviews`, `customer_review_reports`, `business_activity_events` ו-`business_activity_monthly_summaries` עם RLS, אך הן אינן מופיעות ברשימת postflight; מנגד, יש שמות push ברשימה שצריך לאמת מול שמות הטבלאות אחרי כל migrations. יש להפיק inventory אוטומטי של הטבלאות, policies ו-FORCE RLS, להתאים את postflight, ולהוסיף בדיקות cross-tenant שליליות, FK, unique/exclusion ו-concurrency.
 
 ### 49.3 מיגרציה — מה קיים ומה לא
 
@@ -2115,6 +2115,19 @@ Registry מכיל נתונים חוצי עסקים מטבעו, ולכן היעד
 4. **שלב D — provisioning:** להפעיל Shared DB כברירת מחדל בשני מסלולי יצירת העסק; להשאיר Dedicated DB זמין ולבדוק יצירה בשני המצבים.
 5. **שלב E — בדיקות:** לפחות שני עסקים באותו Shared DB; בדיקות קריאה/כתיבה חוצות-tenant שנכשלות; בדיקת תורים מקבילים בשני עסקים שונים שמצליחה, ובאותו עסק שחפיפה בו נדחית; בדיקת workers/queue ו-Admin.
 6. **שלב F — העברת עסק קיים:** לבנות ולהריץ כלי Dedicated → Shared בסביבת בדיקה בלבד, עם עסק בדיקה משוחזר. רק לאחר הצלחה להציע חלון העברה לעסק אמיתי.
+
+
+
+### 49.6 ממצאים ממיגרציות Tenant שנבדקו
+
+- מיגרציות 022 ו-024–026 מוסיפות/מחזקות RLS, נתוני PII מוצפנים, capabilities ותורי תקשורת. המודל ברובו tenant-scoped, אך יש לוודא שכל הטבלאות החדשות נכללות בבדיקות postflight.
+- מיגרציה 034 מוסיפה אינדקסי idempotency לפי `tenant_id` למודל התקשורת, אך אינדקס provider message הוא גלובלי לפי provider/message ID. יש לשמר את ההבחנה: מזהה ספק עשוי להיות גלובלי, בעוד idempotency עסקי חייב להיות tenant-scoped.
+- מיגרציה 041 יוצרת trigger/function לעדכון monthly summaries. ב-Shared DB יש לוודא שכל aggregate ו-upsert נשארים מקובצים לפי `tenant_id`, ושה-`SECURITY DEFINER` מוגבל ומאובטח.
+- מיגרציות 059–060 מוסיפות Reviews ו-Business Activity עם מפתחות ו-RLS הכוללים `tenant_id`; אלה דוגמאות טובות לתבנית הרצויה ב-Shared DB, אך יש להוסיף את הטבלאות ל-postflight.
+- מיגרציות 061–062 כוללות backfills ועדכוני `businesses.config`. פעולות חד-פעמיות אלה יכולות לפעול על כל העסקים ב-Shared DB, אך יש לסמן כל migration כ-schema-only או data backfill ולוודא שהיא בטוחה להרצה פעם אחת על DB שמכיל עסקים רבים.
+- מיגרציות 064–066 מוסיפות העדפות תזכורת, scheduled dispatch ו-snapshot של buffer. הן כוללות פעולות ברמת Database; ב-Shared DB יש לוודא ש-backfill מקושר תמיד באמצעות `tenant_id` ושברירות מחדל לעסק חדש נוצרות ב-provisioning ולא באמצעות הרצה חוזרת של migration.
+- קיימות שתי מיגרציות שונות עם prefix `tenant-010` ושתי מיגרציות עם prefix `tenant-065`. מנגנון הניהול משתמש בשם הקובץ המלא כ-version וממיין לקסיקוגרפית, ולכן אין לשנות או לשכתב שמות היסטוריים במהלך המעבר. מיגרציות חדשות יקבלו שמות ייחודיים, בסדר לקסיקוגרפי ברור.
+- הממצאים לעיל הם סקירה ממוקדת של migrations שמשנות RLS, תקשורת, PII, Reviews, Analytics, תזכורות ו-buffers; לפני כתיבת migration למימוש יש להריץ inventory אוטומטי על כל קבצי tenant migration ולבדוק כל DDL/DML, trigger, function ו-constraint מול Shared DB. אין בכך צורך לפתוח פרויקט סקירה נפרד: זהו שער בדיקה בתוך שלב C.
 
 ### 49.5 מה לא נדרש עכשיו
 
