@@ -1095,3 +1095,11 @@ API מחזיר כרגע /health עם ok בלבד. אין בכך הוכחה שכ�
 Vercel Preview מחובר בכוונה ל-Production API לצורך בדיקות חזותיות בלבד. זו מגבלת בטיחות קריטית לתוכנית multi-server: אין לבצע דרך Preview פעולות כתיבה או בדיקות אינטגרציה על נתוני production. סביבת multi-server חייבת להיות מבודדת ב-Backend וב-PostgreSQL, ורק אז ניתן לחבר אליה Preview ייעודי.
 
 לא בוצעו שינויים ב-Vercel, Domains, environment variables או deployments.
+
+
+### סיכון בטיחות נוסף ב-Preview
+
+ההערות על משתני Preview מתארות שימוש read-only, אך הן אינן מנגנון אכיפה טכני. בקוד ה-Frontend proxy שנבדק, `web/app/api/[...path]/route.ts` מעביר cookie ו-authorization ל-Backend ומייצא GET/POST/PATCH/PUT/DELETE. לא נמצאה בבדיקה זו הפרדה שמבטיחה ש-Preview יכול לבצע רק קריאות GET או שמשתמש Preview מקבל role read-only ב-Backend. לכן:
+- יש להתייחס לכל Preview שמחובר ל-Production API כאל ממשק בעל פוטנציאל לבצע פעולות production, ולא להסתמך על comment בלבד.
+- אין לבצע פעולות כתיבה דרך Preview גם אם הכוונה היא רק QA חזותי.
+- לפני שימוש ב-Preview עבור QA מול Production, יש לשקול guardrail טכני ייעודי (למשל API read-only principal או proxy policy שמונע methods/paths משני צדדים), אך שינוי כזה מחוץ להיקף הסקירה ודורש אישור נפרד.
