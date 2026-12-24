@@ -1242,3 +1242,12 @@ Server catalog צריך להחזיק server_id יציב, provider/service identi
 המעבר ל-multi-server אינו שינוי נקודתי ב-`db.ts`. נדרשת התאמה בשלוש שכבות: Tenant resolver/pools; Platform Admin/provisioning/deletion; סקריפטים תפעוליים ומיגרציות. חיבורי Registry הישירים יכולים להישאר עצמאיים, אך כל חיבור Tenant ישיר חייב לקבל server_id ופרופיל חיבור מתאים. עד להשלמת ההתאמות ובדיקות multi-server מבודדות, אין להפעיל Tenant על שרת PostgreSQL שני.
 
 הסקירה והתיעוד בלבד. לא בוצעו שינויי קוד, SQL, migrations, secrets, Railway/Vercel, provisioning, deletion או העברת נתונים.
+
+
+### 28.7 השלמת חיבורי Registry קטנים ו-workflows קיימים
+
+- `backend/scripts/issue-token.ts` יוצר token דרך `SUPERADMIN_DATABASE_URL` בלבד. זהו Registry admin operation, לא Tenant DB connection; יש להשאירו מול Registry ולוודא שההרשאות/credentials שלו ייעודיים ל-Registry.
+- `.github/workflows/tenant-schema-migrations.yml` מעביר כיום ל-script רק `DATABASE_ADMIN_URL` יחיד ו-`SUPERADMIN_DATABASE_URL`. הוא אינו יכול למקד migrations לפי server_id. ביעד multi-server נדרש workflow שמספק Registry credentials ו-server catalog/secret references מאובטחים, וה-script עצמו יפתור כל Tenant לשרת הנכון. אין להכניס את כל connection strings ל-log או ל-artifacts.
+- `.github/workflows/platform-registry-migrations.yml` משתמש כיום באותם שמות secrets (`DATABASE_ADMIN_URL`, `SUPERADMIN_DATABASE_URL`). יש להפריד Registry-admin secret מ-Tenant-admin credentials כדי שמיגרציית Registry לא תהיה תלויה בשרת Tenant.
+- `.github/workflows/platform-registry-migration.yml` הוא smoke test מול PostgreSQL service זמני יחיד (postgres:16). הוא בודק migrations/idempotence ל-Registry, אך אינו מוכיח Registry ו-Tenant בשני שרתים עצמאיים.
+- לכן נדרשים שני סוגי CI נפרדים: Registry migration tests; ו-multi-server integration tests עם שני PostgreSQL services זמניים, כאשר Registry ב-A ו-Tenant ב-B. בדיקות אלה צריכות לכלול provisioning, resolver, Admin direct connections, migrations ו-failure isolation.
