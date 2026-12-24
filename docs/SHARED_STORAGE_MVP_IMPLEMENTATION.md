@@ -1,0 +1,27 @@
+# Shared storage MVP — implementation workstream
+
+Status: planning baseline; implementation and runtime validation pending. No production rollout authorized.
+
+## Scope
+- Shared DB for new businesses after validation; Dedicated DB remains supported.
+- Keep Registry at its current location initially. Independent Registry hosting is a future capability, not an MVP dependency.
+- Keep existing tenants on their current databases. No automatic migration.
+- Preserve product behavior and the separate feature-development branch.
+
+## Work sequence
+1. Define registry storage mapping and backward-compatible upgrade for existing dedicated mappings.
+2. Implement shared/dedicated routing and provisioning, with per-tenant initialization separate from per-database schema migrations.
+3. Adapt tenant schema constraints and migration backfills for shared data; review existing migration history before changing anything.
+4. Validate both modes on an isolated test database, including concurrent provisioning, appointment overlap behavior and rollback.
+5. Reconcile against the product branch before any proposed release.
+
+## Test environment
+The secondary database previously used for backup is only a candidate. First establish its identity, current contents, backup status, capacity and isolation. Do not overwrite, reset, restore or connect it to production without explicit approval. A backup copy alone is not authorization to repurpose the database. Use test-only credentials and endpoints; do not send real customer notifications.
+
+## Deployment boundary
+No production database changes, migrations, merges or traffic switches from this branch without explicit approval. Document each change and test result. A future cutover requires a reviewed plan, verified backup, rollback procedure and explicit approval.
+
+## Open decisions
+- Exact shared database name and server mapping, provisioning configuration and migration compatibility.
+- How to prepare the test database from the existing backup without affecting its recoverability.
+- Capacity and cost based on observed usage, not storage size alone.
