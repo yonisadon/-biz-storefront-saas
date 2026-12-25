@@ -31,3 +31,9 @@ No production database changes, migrations, merges or traffic switches from this
 - Added unit tests for legacy mapping and pool identity. Tests have not been executed in this session.
 - This is an isolated foundation only: no runtime routing, provisioning, SQL or database changes yet. Existing production behavior is unchanged.
 - Next: design and implement backward-compatible registry schema and resolver together; do not activate shared routing before provisioning, constraints and integration tests are ready.
+
+## Isolated mapping contract
+- Added storageMapping.ts and unit tests. Legacy mappings resolve to primary/dedicated; incomplete or mismatched mappings fail rather than silently falling back.
+- New shared mappings are a proposed contract only. No runtime caller, registry schema, provisioning, existing database, or production configuration was changed.
+- Tests were added but not executed in this session. The shared database naming convention is provisional until provisioning and migration design is reviewed.
+- Next: review an additive registry migration and its compatibility with the existing runtime before wiring any routing. Do not alter existing mappings or activate shared storage on production.
