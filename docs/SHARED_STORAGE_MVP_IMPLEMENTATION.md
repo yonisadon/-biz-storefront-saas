@@ -37,3 +37,10 @@ No production database changes, migrations, merges or traffic switches from this
 - New shared mappings are a proposed contract only. No runtime caller, registry schema, provisioning, existing database, or production configuration was changed.
 - Tests were added but not executed in this session. The shared database naming convention is provisional until provisioning and migration design is reviewed.
 - Next: review an additive registry migration and its compatibility with the existing runtime before wiring any routing. Do not alter existing mappings or activate shared storage on production.
+
+## Isolated provisioning plan
+- Added storageProvisioningPlan.ts and unit tests. This pure function proposes a target for a new tenant using an explicit policy; it does not create a database or change any existing mapping.
+- Dedicated remains the intended default until shared mode is validated and explicitly enabled. A policy change must affect only newly created businesses.
+- Tests have not been executed in this session. No live provisioning, registry migration, runtime routing, database connection or production configuration was changed.
+- Before integration: reconcile the target contract with the existing registry schema, verify legacy mappings and database naming, and design an additive migration that old runtime versions can continue to use. Do not deploy shared mappings to a runtime that only understands dedicated databases.
+- Rollout gate: isolated integration tests for both modes, existing tenants, concurrent provisioning and rollback; explicit approval before any production migration or switch.
