@@ -79,3 +79,16 @@ No production database changes, migrations, merges or traffic switches from this
 - Several global uniqueness rules are intentionally still global and should remain so where the value is globally identifying (for example business slug, custom domain, storage object key, and token hash). Tenant-local uniqueness must be explicitly scoped by `tenant_id`. A full inventory of every later migration's unique indexes, foreign keys, triggers and RLS policies remains an implementation gate; this first review is not a complete certification.
 - Existing runtime routing remains dedicated-only: `db.ts` derives a database URL from `APP_DATABASE_URL`, looks up only `database_name`, validates the legacy `biz_<24 hex>` pattern, and caches pools by database name. Multi-server routing must resolve a registered server configuration securely and key pools by both server identity and database name. A server ID must never be treated as an arbitrary URL supplied by a tenant mapping.
 - These findings do not change production behavior. They define prerequisites for the next design stage: (1) complete schema/migration inventory, (2) tenant-aware appointment overlap constraint, (3) split database-level migrations from per-tenant initialization, (4) shared-safe provisioning and rollback, and (5) server-aware connection routing.
+
+
+## Cross-component storage lookup inventory — first pass
+The Registry mapping is consumed beyond the main request pool. These paths must be included in a server-aware rollout; changing only `db.ts` would leave maintenance and admin paths using the old single-server assumption:
+- Request/runtime routing: `backend/src/db.ts` (tenant pool selection and cache).
+- New business provisioning and rollback: `backend/src/provisioning.ts`.
+- Super Admin tenant database access: `backend/src/routes/admin.ts` (its own `getTenantDatabase` helper and direct connection construction).
+- Tenant schema migration runner: `backend/scripts/migrate-tenant-schemas.ts`.
+- Legacy tenant extraction/migration utility: `backend/scripts/migrate-tenants-to-databases.ts` (currently assumes one admin server and one dedicated DB per business).
+- Tenant maintenance/backfills: `backend/scripts/cleanup-expired-crm.ts`, `backend/scripts/backfill-customer-pii-indexes.ts`, and `backend/scripts/grant-lead-delete.ts`.
+- Scheduled tenant integrations/workers: `backend/scripts/sync-google-calendar.ts`, `backend/src/mediaCleanup.ts`, and `backend/src/pushRecovery.ts`. Some workers resolve tenants centrally and then use tenant-aware runtime access; their tenant enumeration and batching still need to carry server/database target information where they connect directly.
+- Central communication queue/relay remains Registry-owned and should continue storing routing references/metadata only. The tenant-side Outbox stays in the tenant DB; the relay must resolve the correct server/database through the shared storage resolver before a tenant worker action.
+- The search inventory is a first pass, not proof that every SQL script or operational tool has been found. Before implementation, run a repository-wide search for every direct `app.tenant_databases` read, `database_name` mapping, `APP_DATABASE_URL`/ `DATABASE_ADMIN_URL` URL rewrite and `new pg.Client/Pool` connection built from a tenant mapping.
