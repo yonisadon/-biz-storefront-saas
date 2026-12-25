@@ -51,3 +51,10 @@ No production database changes, migrations, merges or traffic switches from this
 - Old runtime only understands dedicated mappings. Keep shared creation disabled until every runtime reader, worker and administrative path supports the new mapping; do not assume additive columns alone make shared data backward compatible.
 - Provisioning rollback must distinguish newly created dedicated resources from shared tenant rows. Never delete another tenant's rows or shared schema; define transactional tenant-only cleanup and recovery before enabling shared provisioning.
 - No executable registry migration has been added or run. No live provisioning, database connection or production configuration changed. Next: verify actual registry DDL and migration runner, then prepare an isolated migration proposal and compatibility tests.
+
+## Registry additive proposal (review only)
+- Inspected backend/migrations/000_tenant_registry.sql: tenant_id is the primary key, database_name is UNIQUE and restricted to biz_ names.
+- Added docs/sql/registry_storage_additive.proposal.sql outside the migration directory. It proposes nullable server and mode columns with a paired-value check; legacy rows remain untouched.
+- Existing database_name uniqueness and name check are deliberately retained. Shared mappings remain impossible until a later, separately reviewed cutover.
+- This proposal is not an approved migration, has not been executed or tested against PostgreSQL, and is not wired into the runner. Its constraint addition is intended for a single application; repeatability and actual deployed schema must be verified before release.
+- No production changes, runtime changes, or migration execution. Next: review migration runner and deployed-schema assumptions, then design compatibility tests and the later shared uniqueness transition.
