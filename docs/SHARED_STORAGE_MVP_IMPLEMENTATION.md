@@ -25,3 +25,9 @@ No production database changes, migrations, merges or traffic switches from this
 - Exact shared database name and server mapping, provisioning configuration and migration compatibility.
 - How to prepare the test database from the existing backup without affecting its recoverability.
 - Capacity and cost based on observed usage, not storage size alone.
+
+## Implementation progress — storage target contract
+- Added storageTarget.ts: shared/dedicated target type, legacy dedicated mapping conversion and server+database pool identity.
+- Added unit tests for legacy mapping and pool identity. Tests have not been executed in this session.
+- This is an isolated foundation only: no runtime routing, provisioning, SQL or database changes yet. Existing production behavior is unchanged.
+- Next: design and implement backward-compatible registry schema and resolver together; do not activate shared routing before provisioning, constraints and integration tests are ready.
