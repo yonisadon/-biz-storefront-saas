@@ -207,7 +207,7 @@ export async function assertTenantRlsSecurity(db: RlsQueryable, databaseName: st
       grant.runtime_activity_summaries_insert !== undefined ||
       grant.runtime_activity_summaries_update !== undefined ||
       grant.runtime_activity_summaries_delete !== undefined) {
-    throw new Error(`Postflight failed for ${databaseName}: database table/column grants do not match the least-privilege role contract.`);
+    throw new Error(`Postflight failed for ${databaseName}: database table/column grants do not match the least-privilege role contract. Actual grants: ${JSON.stringify(grant)}`);
   }
   const result = await db.query(
     `SELECT expected.table_name, expected.policy_name,
