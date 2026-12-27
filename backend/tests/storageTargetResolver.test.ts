@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isStorageAssignmentReady,
+  isSafePrimaryDedicatedDeletionTarget,
   mayUseLegacyDedicatedFallback,
   resolveLegacyDedicatedStorage,
   resolveReadyStorageAssignment,
@@ -93,4 +94,15 @@ test('legacy fallback is limited to missing migration metadata or explicit legac
   assert.equal(mayUseLegacyDedicatedFallback({ assigned_by: 'legacy-backfill' }), true);
   assert.equal(mayUseLegacyDedicatedFallback({ assigned_by: 'provision-operation' }), false);
   assert.equal(mayUseLegacyDedicatedFallback({ assigned_by: 'admin' }), false);
+});
+
+test('physical database deletion is allowed only for a ready Dedicated target on primary', () => {
+  assert.equal(isSafePrimaryDedicatedDeletionTarget(assignment()), true);
+  assert.equal(isSafePrimaryDedicatedDeletionTarget(assignment({
+    storage_mode: 'shared',
+    database_name: 'btime_shared',
+  })), false);
+  assert.equal(isSafePrimaryDedicatedDeletionTarget(assignment({ server_id: 'secondary' })), false);
+  assert.equal(isSafePrimaryDedicatedDeletionTarget(assignment({ lifecycle_state: 'provisioning' })), false);
+  assert.equal(isSafePrimaryDedicatedDeletionTarget(assignment({ server_enabled: false })), false);
 });
