@@ -2350,6 +2350,7 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - `secret_reference` הוא מזהה/הפניה לסוד ולא הסוד עצמו. ה־Runtime הרגיל אינו מקבל אפילו הרשאת SELECT לעמודה זו. רכיב תשתית מורשה בלבד פותר את ההפניה מול מנגנון הסודות.
 - `app_superadmin` מוגדר כיום עם `BYPASSRLS` ב־tenant schema ומשמש דרך pool נפרד. אין להשתמש בו לנתיבי Runtime רגילים. עצם ה־BYPASSRLS אינו מעניק הרשאות טבלה; GRANTs עדיין נדרשים.
 - אין להעניק `BYPASSRLS`, `CREATEDB`, `CREATEROLE` או `SUPERUSER` ל־`app_runtime`. הרשאות יצירת/מחיקת DB נשארות ב־credential תשתיתי נפרד.
+- יעד אינו יכול להיכנס ל־`ready` ללא `readiness_verified_at` ו־`schema_version`; יעד חדש/לא מאומת נשאר `provisioning` או `disabled`.
 - זהות פיזית של `storage_servers.server_id` ושל `storage_targets.(target_id, server_id, database_name, storage_mode)` אינה ניתנת לשינוי במקום. מעבר שרת/DB יוצר יעד חדש ומשנה שיוך דרך Operation מתועד; הוא לא משנה בדיעבד את זהות היעד הישן.
 - `storage_operations` ניתן לקריאה/הוספה/עדכון מצב על ידי Super Admin, אך לא למחיקה. ה־trigger מונע שינוי של סוג הפעולה, tenant, מפתח idempotency ותמונות מקור/יעד.
 - בדיקות ה־CI בודקות גם הרשאות חיוביות ושליליות וגם ניסיון לשנות זהות של יעד. הן עדיין בדיקות Disposable בלבד.
