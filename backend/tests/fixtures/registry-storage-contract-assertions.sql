@@ -10,11 +10,8 @@ VALUES
   ('00000000-0000-0000-0000-000000000013', 'storage-dedicated-b', 'Storage Dedicated B')
 ON CONFLICT (id) DO NOTHING;
 
--- Legacy mapping must be backfilled as Dedicated on primary without being
--- rewritten or treated as ready before explicit verification.
-INSERT INTO app.tenant_databases (tenant_id, database_name)
-VALUES ('00000000-0000-0000-0000-000000000001', 'biz_000000000000000000000000')
-ON CONFLICT (tenant_id) DO NOTHING;
+-- Legacy mapping was seeded by the workflow before applying the proposal.
+-- It must be backfilled as Dedicated on primary without being rewritten or marked ready.
 
 DO $legacy$
 BEGIN
