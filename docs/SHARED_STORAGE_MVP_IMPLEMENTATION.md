@@ -56,6 +56,7 @@ Do not silently resolve these questions in code. Record the user's decision here
 - Do not copy the same finding into multiple sections. Link back to its canonical section.
 - Label every statement as current code behavior, confirmed source finding, proposed design, or tested behavior. Source inspection is not a test result.
 - If evidence conflicts, stop and inspect the exact source/DDL; do not choose the newest note merely because it is newest.
+- The concise external-review artifact is `docs/BTIME_SHARED_STORAGE_REVIEW_PACKAGE.md`; it summarizes the settled decisions, process map, blockers, security findings and acceptance gates. This longer workstream remains the detailed evidence log. `docs/BTIME_INFRASTRUCTURE_EVOLUTION.md` is the current-state/media baseline and points back to this workstream.
 
 ## Scope
 - Shared DB for new businesses after validation; Dedicated DB remains supported.
