@@ -200,4 +200,62 @@ BEGIN
 END
 $operation$;
 
+
+-- Registry ACL contract: runtime can resolve metadata but cannot read secret refs
+-- or mutate the catalog/ledger. Super Admin can operate it without DELETE rights.
+DO $acl$
+BEGIN
+  IF NOT has_column_privilege('app_runtime', 'app.storage_servers', 'server_id', 'SELECT')
+     OR NOT has_column_privilege('app_runtime', 'app.storage_servers', 'enabled', 'SELECT') THEN
+    RAISE EXCEPTION 'runtime cannot read required storage server routing metadata';
+  END IF;
+  IF has_column_privilege('app_runtime', 'app.storage_servers', 'secret_reference', 'SELECT') THEN
+    RAISE EXCEPTION 'runtime must not read storage secret references';
+  END IF;
+  IF NOT has_table_privilege('app_runtime', 'app.storage_targets', 'SELECT')
+     OR NOT has_table_privilege('app_runtime', 'app.tenant_storage_assignments', 'SELECT')
+     OR NOT has_table_privilege('app_runtime', 'app.storage_default_policy', 'SELECT') THEN
+    RAISE EXCEPTION 'runtime is missing read-only storage routing privileges';
+  END IF;
+  IF has_table_privilege('app_runtime', 'app.storage_targets', 'INSERT')
+     OR has_table_privilege('app_runtime', 'app.tenant_storage_assignments', 'UPDATE')
+     OR has_table_privilege('app_runtime', 'app.storage_operations', 'SELECT') THEN
+    RAISE EXCEPTION 'runtime has an unexpected storage mutation/audit privilege';
+  END IF;
+  IF NOT has_table_privilege('app_superadmin', 'app.storage_servers', 'UPDATE')
+     OR NOT has_table_privilege('app_superadmin', 'app.storage_targets', 'INSERT')
+     OR NOT has_table_privilege('app_superadmin', 'app.tenant_storage_assignments', 'UPDATE')
+     OR NOT has_table_privilege('app_superadmin', 'app.storage_operations', 'INSERT')
+     OR NOT has_table_privilege('app_superadmin', 'app.storage_operations', 'UPDATE') THEN
+    RAISE EXCEPTION 'Super Admin is missing expected storage administration privileges';
+  END IF;
+  IF has_table_privilege('app_superadmin', 'app.storage_operations', 'DELETE')
+     OR has_table_privilege('app_superadmin', 'app.storage_targets', 'DELETE') THEN
+    RAISE EXCEPTION 'Super Admin must not have destructive DELETE privilege on storage targets or operation history';
+  END IF;
+END
+$acl$;
+
+-- A target's physical identity cannot be rewritten in place.
+DO $target_identity$
+DECLARE
+  v_target uuid;
+BEGIN
+  SELECT target_id INTO v_target FROM app.storage_targets
+  WHERE server_id = 'shared-test' AND database_name = 'btime_shared';
+  BEGIN
+    UPDATE app.storage_targets SET database_name = 'btime_shared_replaced'
+    WHERE target_id = v_target;
+    RAISE EXCEPTION 'storage target identity unexpectedly changed';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM = 'storage target identity unexpectedly changed' THEN
+      RAISE;
+    END IF;
+    IF SQLERRM <> 'storage_target_identity_is_immutable' THEN
+      RAISE;
+    END IF;
+  END;
+END
+$target_identity$;
+
 -- Re-applying the proposal is tested by the workflow after this fixture.
