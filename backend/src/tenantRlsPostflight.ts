@@ -263,13 +263,13 @@ export async function assertTenantRlsSecurity(db: RlsQueryable, databaseName: st
   const lifecycleFunction = String(appointmentAccessLifecycle.rows[0]?.function_definition ?? '');
   const lifecycleTrigger = String(appointmentAccessLifecycle.rows[0]?.trigger_definition ?? '');
   const lifecycleSafe = appointmentAccessLifecycle.rowCount === 1 &&
-    /OLD\\.status IS DISTINCT FROM NEW\\.status AND NEW\\.status = 'cancelled'/i.test(lifecycleFunction) &&
-    /OLD\\.service_id IS DISTINCT FROM NEW\\.service_id/i.test(lifecycleFunction) &&
-    /OLD\\.service_name IS DISTINCT FROM NEW\\.service_name/i.test(lifecycleFunction) &&
-    /OLD\\.customer_phone IS DISTINCT FROM NEW\\.customer_phone/i.test(lifecycleFunction) &&
-    /OLD\\.customer_phone_encrypted IS DISTINCT FROM NEW\\.customer_phone_encrypted/i.test(lifecycleFunction) &&
-    !/OLD\\.start_at IS DISTINCT FROM NEW\\.start_at/i.test(lifecycleFunction) &&
-    !/OLD\\.end_at IS DISTINCT FROM NEW\\.end_at/i.test(lifecycleFunction) &&
+    /OLD\.status IS DISTINCT FROM NEW\.status AND NEW\.status = 'cancelled'/i.test(lifecycleFunction) &&
+    /OLD\.service_id IS DISTINCT FROM NEW\.service_id/i.test(lifecycleFunction) &&
+    /OLD\.service_name IS DISTINCT FROM NEW\.service_name/i.test(lifecycleFunction) &&
+    /OLD\.customer_phone IS DISTINCT FROM NEW\.customer_phone/i.test(lifecycleFunction) &&
+    /OLD\.customer_phone_encrypted IS DISTINCT FROM NEW\.customer_phone_encrypted/i.test(lifecycleFunction) &&
+    !/OLD\.start_at IS DISTINCT FROM NEW\.start_at/i.test(lifecycleFunction) &&
+    !/OLD\.end_at IS DISTINCT FROM NEW\.end_at/i.test(lifecycleFunction) &&
     /UPDATE OF .*start_at.*end_at.*status/i.test(lifecycleTrigger);
   if (!lifecycleSafe) {
     throw new Error(`Postflight failed for ${databaseName}: customer appointment token lifecycle trigger is missing or does not preserve links on reschedule. Function: ${lifecycleFunction}`);
