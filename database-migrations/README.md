@@ -168,3 +168,12 @@ For existing databases, migrations `tenant-047` through `tenant-049` normalize o
 - CI status 2026-12-27: PR #168 latest run passed Platform Registry migration smoke, Backend build and Validate. This is disposable-only verification; the proposal remains unnumbered and outside the production migration runner pending manual GRANT review and Phase 0 closure.
 
 - `tenant-067-appointment-overlap-tenant-scope.sql` adds `tenant_id WITH =` to the reserved-appointment GiST exclusion constraint, with `btree_gist`, so overlapping times are blocked within one business but do not block another business sharing the same physical DB. The tenant migration postflight verifies the exact catalog definition and extension, and disposable PostgreSQL tests cover cross-tenant overlap, same-tenant rejection, adjacent ranges and cancelled appointments.
+
+
+## Database role boundary audit
+
+- `APP_DATABASE_URL` must connect as `app_runtime` (`NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`).
+- `SUPERADMIN_DATABASE_URL` must connect as `app_superadmin` (`NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE`) and must point to the Registry database only. PostgreSQL role attributes are cluster-wide, so this role must never be used for tenant DB connections.
+- `DATABASE_ADMIN_URL` is an infrastructure-only RLS-bypassing connection: `SUPERUSER`, or `BYPASSRLS + CREATEDB + CREATEROLE`. It is used for provisioning/migrations/approved destructive admin actions, not ordinary application queries.
+- Run `cd backend && npm run audit:db-roles` in the target environment to inspect all three actual connection URLs. The command is read-only and does not print URLs or secrets. It requires the three URLs to use distinct roles and connect to the same Registry database.
+- CI uses a disposable PostgreSQL service with separate test roles. Passing CI does not replace running the audit against the actual Railway environment.
