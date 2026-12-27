@@ -2363,8 +2363,8 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - [x] הרשאות Runtime / Super Admin / provisioning מופרדות.
 - [x] זהות שרת ויעד פיזי מוגנת משינוי במקום.
 - [x] בדיקות CI ייעודיות ל־ACL ולזהות נוספו ל־fixture.
-- [ ] להריץ בפועל את GitHub Actions על ה־branch דרך PR ולוודא שכל ה־jobs ירוקים.
+- [x] להריץ בפועל את GitHub Actions דרך PR #168: Platform Registry smoke, Backend build ו־Validate הסתיימו בהצלחה בהרצה האחרונה (commit `44d16b9155a62f8da22585852a896041627056af`).
 - [ ] לבצע review אנושי של ה־GRANT matrix לפני הפיכתו למיגרציה ממוספרת.
 - [ ] אין migration 043 ואין שינוי ב־migration runner בשלב זה.
 
-**Phase A מוגדר כעת במלואו מבחינת תכנון וחוזה SQL, אך אינו מסומן כ־CI-verified או Production-ready עד להרצת הבדיקות ואישור ההרשאות.** אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
+**Phase A הושלם מבחינת תכנון, חוזה SQL ובדיקות CI Disposable.** הוא עדיין אינו Production-ready: נדרש review אנושי של מטריצת ה־GRANTs לפני הפיכתו למיגרציה ממוספרת. PR #168 נשאר Draft; אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
