@@ -569,3 +569,15 @@ Implementation/test requirements:
 4. Verify the effective DB role and RLS bypass behavior for `DATABASE_ADMIN_URL`; record whether the intended admin boundary is application authorization, SQL tenant predicates, RLS, or a deliberate combination.
 
 No code or runtime behavior was changed in this review.
+
+
+### Registry-versus-tenant route classification — confirmation — 2026-12-27
+
+The route cross-check also confirmed several intentional central Registry reads that must remain central rather than being mechanically redirected to tenant storage:
+
+- Seller-facing quota/entitlement checks in `routes/manage.ts` query Registry-owned subscriptions, plan limits, channel entitlements and retention policies; operational business settings/data are separately read through `withTenant`.
+- Public push endpoints read platform channel entitlement from Registry, then read push settings, consent and subscriptions through `withTenant`.
+- Onboarding completion timestamps/functions are Registry-side platform lifecycle data; business profile/configuration remains tenant-side.
+- `routes/auth.ts` and `routes/platformContent.ts` use explicit central pools for platform accounts/sessions and platform content/contact data. Those are not tenant DB routing defects.
+
+This confirms the implementation must distinguish at least three connection classes: central Registry, tenant-scoped operational data, and privileged provisioning/admin access. A blanket replacement of every use of `pool` or every PostgreSQL client would break valid Registry responsibilities.
