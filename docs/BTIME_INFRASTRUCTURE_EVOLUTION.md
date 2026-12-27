@@ -155,3 +155,10 @@ R2 הוא מועמד מתאים ל-BTime משום שהוא תואם S3 API, לא
 ## עדכון 27.12.2026 — שערי ביצוע, Pooling ובידוד סביבות
 
 הביקורת החיצונית הוצלבה מול קוד הענף. מסמך העבודה המרכזי כולל כעת סדר מחייב: שלב 0 לתיקון סיכוני Dedicated קיימים; שלב 1 לחוזה Registry/Target ו־DDL תקין; שלב 2 לפיילוט Shared מבודד; ורק לאחר הצלחה תכנון העברת עסק קיים ומנוע העברה רחב. קובץ `docs/sql/registry_storage_additive.proposal.sql` הוא סקיצה שאינה מאפשרת Shared ואסור להריץ אותה כפתרון Shared. יש להתייחס ל־pool limits, readiness, schema version, transaction-local tenant context, הפרדת credentials וסביבת הרצה לפי הדרישות במסמך `docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md`. אין בכך אישור Runtime או שינוי Production.
+
+
+## Phase A — Registry contract (design completed for review, 27.12.2026)
+
+The Registry contract is specified in `docs/sql/registry_storage_contract.proposal.sql` (review-only; not a numbered migration). It separates server catalog, physical database targets, tenant assignments, new-business default policy and immutable storage operation ledger. Existing tenants are backfilled conceptually as Dedicated on `primary`; the old `app.tenant_databases` table and constraints remain intact until runtime cutover. Shared targets support multiple tenant assignments; Dedicated targets enforce one assignment. Credentials remain outside Registry.
+
+This closes the architecture/design definition only. PostgreSQL execution, negative constraint tests, grants review, CI integration and migration approval remain open gates. No migration 043 has been created or run. Refer to `docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md` for the full contract and acceptance matrix.
