@@ -1208,7 +1208,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                       o.created_at, o.updated_at,
                       NULLIF(to_jsonb(o)->>'completed_at', '')::timestamptz AS completed_at
                  FROM public.communication_outbox o
-                WHERE NOT (o.id = ANY($4::uuid[]))
+                WHERE o.tenant_id = $1
+                  AND NOT (o.id = ANY($4::uuid[]))
                   AND (COALESCE($5::text, '') = '' OR o.id::text ILIKE '%' || $5 || '%'
                     OR COALESCE(o.last_error_code, '') ILIKE '%' || $5 || '%'
                     OR COALESCE(o.provider_response_code, '') ILIKE '%' || $5 || '%')
@@ -1400,8 +1401,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                       provider_response_code, provider_status_source, last_error_code,
                       created_at, updated_at, accepted_at, delivered_at, failed_at
                  FROM public.communication_outbox
-                WHERE id = $1`,
-              [communicationId],
+                WHERE tenant_id = $1 AND id = $2`,
+              [tenantId, communicationId],
             );
             if (outboxOnly.rowCount) item = outboxOnly.rows[0] as Record<string, unknown>;
           } catch (error) {
@@ -1499,8 +1500,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 provider_response_code, provider_status_source, last_error_code,
                 created_at, updated_at, accepted_at, delivered_at, failed_at
            FROM public.communication_outbox
-          WHERE id = $1`,
-        [communicationId],
+          WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, communicationId],
       );
       if (!outbox.rowCount) {
         return { central: central.rows[0], outbox: null, inventory_events: inventoryEvents.rows };
@@ -2963,6 +2964,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       }
 
       tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
+      // Deliberately global: domain uniqueness is platform-wide, so this lookup
+      // detects a domain already owned by a different tenant without reading its data.
       const existingTenant = await tenant.query(
         'SELECT tenant_id FROM public.business_domains WHERE domain = $1',
         [domain],
