@@ -2934,3 +2934,6 @@ No initial default mode or default server is selected by this implementation. Th
 - Added unit tests for the primary compatibility path, secondary-server credentials, fail-closed missing secondary credentials and invalid identifiers/protocols.
 - Owner self-signup (`backend/src/provisioning.ts`) and Super Admin create (`backend/src/routes/admin.ts`) now use this resolver when opening the newly created tenant database. At this stage both callers explicitly pass `primary`; this preserves existing Dedicated behavior and does **not** imply that server selection, Shared provisioning or a default policy has been implemented.
 - Next step is to extract the common provisioning lifecycle so both callers invoke one service, then pass an explicit immutable target selection into that service. Shared provisioning must initialize/verify the Shared schema once and insert only the new tenant's rows; its rollback must never drop the Shared physical database.
+
+
+- The admin resolver also exposes a server-level connection (without replacing its configured maintenance database path), for the future privileged `CREATE DATABASE` step on a selected physical server. The target-specific connection helper separately overrides the path to the target database after creation. Both helpers require an explicit server ID and never fall back to primary credentials for another server.
