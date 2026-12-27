@@ -478,10 +478,13 @@ A direct comparison of `backend/src/tenantRlsPostflight.ts` with the tenant-tabl
 
 ### RLS expectation list is incomplete
 
-The `rlsExpectations` array currently checks 26 named tables. It does not include several tenant-owned tables that later migrations explicitly create with ENABLE + FORCE RLS and tenant policies, including:
+The `rlsExpectations` array currently checks 27 named tables. It does not include several tenant-owned tables that later migrations explicitly create with ENABLE + FORCE RLS and tenant policies, including:
 
+- `crm_retention_policy` (tenant-006)
 - `push_device_consents` (tenant-018)
 - `lead_customer_search_grams` (tenant-024)
+- `sms_outbox` (tenant-025)
+- `customer_sms_settings` (tenant-027)
 - `communication_provider_event_ledger` and `communication_monthly_summaries` (tenant-040)
 - `customer_reviews` and `customer_review_reports` (tenant-059)
 - `business_activity_events` and `business_activity_monthly_summaries` (tenant-060)
@@ -497,3 +500,19 @@ In `backend/scripts/migrate-tenant-schemas.ts`, the current postflight only chec
 This is a confirmed gap in the verification layer, not evidence that the listed tables currently lack RLS: the inspected migrations do create tenant policies for them. Before Shared is enabled, the postflight and disposable-database integration tests must be strengthened so they verify the final migrated catalog rather than a partial table list or constraint names alone.
 
 No runtime code or tests were changed in this pass.
+
+
+### Full tenant-migration table cross-check — additional omissions — 2026-12-27
+
+A broader pass across the 67 numbered tenant migration files (including the tenant schema baseline) found three additional tenant-owned tables that are created with ENABLE + FORCE RLS and a tenant-isolation policy, but are not present in `rlsExpectations`:
+
+- `crm_retention_policy` (tenant-006): keyed by tenant_id, protected by FORCE RLS and `tenant_isolation`; app_runtime currently receives SELECT only.
+- `sms_outbox` (tenant-025): tenant-scoped SMS ledger, protected by FORCE RLS and `tenant_isolation`.
+- `customer_sms_settings` (tenant-027): per-tenant customer SMS preferences, protected by FORCE RLS and `tenant_isolation`.
+
+The earlier omissions list is therefore expanded from eight to eleven tables in total:
+`crm_retention_policy`, `push_device_consents`, `lead_customer_search_grams`, `sms_outbox`, `customer_sms_settings`, `communication_provider_event_ledger`, `communication_monthly_summaries`, `customer_reviews`, `customer_review_reports`, `business_activity_events`, and `business_activity_monthly_summaries`.
+
+The cross-check also confirmed that the original Push tables `push_booking_capabilities` and `push_consents` are renamed by tenant-018 to `push_target_link_capabilities` and `push_subscription_targets`; the postflight currently expects the post-rename names, so these are not additional omissions. The other push tables created in tenant-013 are likewise represented in the current expectation list.
+
+This is a source-migration cross-check, not a live catalog audit: the complete post-migration database catalog, policy definitions, grants and tenant_id columns still need verification against a disposable fully migrated database. The postflight array itself was not changed in this documentation-only pass.
