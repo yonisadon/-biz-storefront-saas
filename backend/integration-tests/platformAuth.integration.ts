@@ -3661,7 +3661,7 @@ test('platform account lifecycle and independent marketing consents', async () =
              (tenant_id, customer_phone, service_ids, service_names, preferred_date, status, updated_at)
            VALUES ($1, '+972501234567', ARRAY[$2::uuid], ARRAY['Expired service'], (now() - interval '3 days')::date, 'closed', now() - interval '3 days')
            RETURNING id`,
-          [provisioned.id, randomUUID()],
+          [provisioned.id, service60BufferId],
         );
         const expiredWaitlistId = expiredWaitlist.rows[0].id as string;
         for (const [targetType, targetId] of [
