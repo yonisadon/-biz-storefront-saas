@@ -459,11 +459,8 @@ async function main() {
               AND c.conname = 'appointments_no_reserved_overlap'`,
         );
         const overlapDefinition = String(overlapConstraint.rows[0]?.definition ?? '');
-        const hasTenantEquality = /\btenant_id\s+WITH\s+=/i.test(overlapDefinition);
-        const hasRangeOverlap = /tstzrange\s*\(\s*start_at\s*,\s*end_at\s*,\s*'\[\)'(?:::\s*text)?\s*\)\s+WITH\s+&&/i.test(overlapDefinition);
-        const hasReservedPredicate = /WHERE\s*\(\s*status\s*=\s*'reserved'(?:::\s*text)?\s*\)/i.test(overlapDefinition);
         if (!overlapConstraint.rowCount || overlapConstraint.rows[0]?.has_btree_gist !== true ||
-            !hasTenantEquality || !hasRangeOverlap || !hasReservedPredicate) {
+            !isTenantAwareAppointmentOverlapDefinition(overlapDefinition)) {
           throw new Error(`Postflight failed for ${tenant.database_name}: appointment overlap constraint is missing or not tenant-aware. Actual definition: ${overlapDefinition || 'missing'}`);
         }
         console.log(`${tenant.database_name}: ${applied.length ? applied.join(', ') : 'already up to date'}; booking postflight passed`);
