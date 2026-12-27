@@ -2274,7 +2274,7 @@ Status remains: source review and planning only. No runtime, database, productio
 
 Phase A is the Registry data-contract design, not the runtime resolver or an executable migration. The new proposal is `docs/sql/registry_storage_contract.proposal.sql`. It is intentionally outside `backend/migrations/` and is not registered in the migration runner. The older `registry_storage_additive.proposal.sql` remains a historical sketch and is explicitly not a Shared-enabling migration.
 
-**Design status: specified for review. Implementation status: not started.** No migration file 043 was created, no migration allowlist/workflow was changed, and no database was modified. PostgreSQL execution and negative constraint tests remain mandatory before Phase A can be considered implementation-approved.
+**Design status: specified for review. Implementation status: not started.** No migration file 043 was created, no migration allowlist/workflow was changed, and no database was modified. PostgreSQL execution and negative constraint tests have now been added to the disposable Registry smoke workflow through `registry-storage-contract-assertions.sql`; they have not yet run on this branch because the workflow is PR-triggered. A successful CI run remains mandatory before Phase A can be considered implementation-approved.
 
 ### Registry entities and ownership
 
@@ -2306,7 +2306,7 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - It fails closed if an existing assignment disagrees with the legacy mapping; it does not silently overwrite a conflicting assignment.
 - It does not create a default policy, alter old mapping constraints, or enable Shared.
 - If approved, the next Registry migration number is **043**, because the current migration runner allowlist ends at 042. A real migration must be added to the numbered migration directory, explicit allowlist in `migrate-platform-registry.ts`, PR smoke workflow path filters and execution steps, business-lifecycle integration smoke, migration README, and the manual workflow's normal controlled process. The manual Registry workflow remains manual-only and requires the existing backup/no-backup approval gate.
-- The migration must be tested on a disposable PostgreSQL instance: first apply, second apply/idempotence, legacy backfill, constraint negatives, rollback/recovery strategy, and old-runtime compatibility. No migration has been run.
+- The review-only proposal is now wired into the disposable PostgreSQL Registry smoke workflow (not the production migration runner): first apply, second apply/idempotence, legacy backfill, Shared multi-assignment, Dedicated exclusivity, mode/server mismatch, server/database identity, and immutable operation snapshot assertions. The workflow has not yet run on this branch. No production migration has been run.
 
 ### Phase A acceptance matrix
 
@@ -2331,6 +2331,6 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - Finalize least-privilege GRANT matrix after testing actual roles: runtime read-only access to routing catalog/policy; Super Admin control-plane permissions; narrowly scoped privileged provisioning/deletion operations. Do not grant broad Registry write access to `app_runtime`.
 - Confirm target/server enablement and default-target designation are enforced in service transactions, with row locks to prevent races while changing defaults or assigning the final Dedicated slot.
 - Decide the exact compatibility/cutover sequence for the legacy `tenant_databases` table in Phase B. Do not remove its constraints in Phase A.
-- Add CI negative tests that prove Shared multi-assignment and Dedicated exclusivity against PostgreSQL, not mocks alone.
+- CI negative tests are authored in `backend/tests/fixtures/registry-storage-contract-assertions.sql` and wired into `.github/workflows/platform-registry-migration.yml`. Confirm a successful PR workflow run before marking this gate passed.
 
 **Phase A conclusion:** the logical Registry contract and a reviewable DDL proposal now exist. Phase A is ready for technical review, but it is not yet approved for migration or complete at runtime. Phase B remains blocked until the proposal is reviewed and the disposable-PostgreSQL acceptance matrix passes.
