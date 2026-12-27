@@ -104,3 +104,13 @@ The Registry mapping is consumed beyond the main request pool. These paths must 
 - Base schema and later migrations must be assessed as a whole. These observations are not a complete inventory or validation of the final database schema.
 - In particular, list all final unique/exclusion constraints, foreign keys, seed statements and triggers after applying the complete ordered chain to an isolated database. Check duplicate migration numbers (010 and 065 have multiple files) against the actual runner's ordering and ledger identity before designing new migrations.
 - No SQL was executed and no production database was inspected or changed in this pass.
+
+
+## Provisioning and migration ordering — findings
+- `tenantMigrations.ts` sorts full filenames and records the full filename as the ledger key. Duplicate numeric prefixes (010, 065) are distinct migrations, not automatically a collision. Their lexical order matters; preserve existing names and verify ordering in tests.
+- `provisioning.ts` creates a suspended Registry business, creates a dedicated database, applies the base schema and tenant migrations, inserts the business row and push settings, then commits the Registry mapping, owner, token and subscription and activates the business. The SMS initialization comment alone is not proof of an explicit SMS seed: verify defaults and later initialization paths.
+- Shared provisioning needs an already-migrated shared database and a tenant-only initialization transaction. It must not run the entire schema chain for every new business. A failure must not drop the shared database or delete another tenant's rows.
+- The existing cross-database workflow is not one atomic transaction. Design recovery for a crash between tenant initialization and Registry activation, including idempotent retries, suspended state and reconciliation. Verify all default settings and dependent rows, not only push settings.
+- The Registry mapping is committed with activation. Do not expose a shared tenant to requests or background workers until its initialization and mapping are complete.
+- Existing dedicated cleanup can issue DROP DATABASE WITH FORCE. Keep it isolated to a database proven to have been created by that operation; never use it for shared storage.
+- No runtime changes or database operations in this review.
