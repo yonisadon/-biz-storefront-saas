@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { env } from './config';
 import { HttpError } from './errors';
-import { isStorageAssignmentReady, resolveLegacyDedicatedStorage, resolveReadyStorageAssignment } from './storageTargetResolver';
+import { isStorageAssignmentReady, resolveLegacyDedicatedStorage, resolveReadyStorageAssignment, type ResolvedTenantStorage } from './storageTargetResolver';
 
 // The central database is the tenant registry only. Tenant data must never
 // fall back to this pool when a dedicated database mapping is missing.
