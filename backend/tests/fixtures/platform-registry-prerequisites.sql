@@ -1,7 +1,7 @@
 -- Disposable PostgreSQL prerequisites matching the central registry objects
 -- consumed by migrations 000 and 001. This file is used only in CI.
-CREATE ROLE app_runtime NOLOGIN;
-CREATE ROLE app_superadmin NOLOGIN;
+CREATE ROLE app_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+CREATE ROLE app_superadmin NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS;
 CREATE SCHEMA app;
 
 CREATE TABLE public.businesses (
