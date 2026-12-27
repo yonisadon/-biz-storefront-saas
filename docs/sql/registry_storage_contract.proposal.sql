@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS app.storage_targets (
   migration_started_at timestamptz,
   readiness_verified_at timestamptz,
   readiness_error text CHECK (readiness_error IS NULL OR length(readiness_error) <= 2000),
+  CONSTRAINT storage_target_ready_requires_verification CHECK (
+    lifecycle_state <> 'ready' OR (readiness_verified_at IS NOT NULL AND schema_version IS NOT NULL)
+  ),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT storage_target_default_shared_mode_check CHECK (storage_mode = 'shared' OR NOT is_default_shared),
