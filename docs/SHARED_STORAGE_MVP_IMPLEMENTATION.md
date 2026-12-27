@@ -1688,3 +1688,69 @@ These are source-level coverage observations only. No unit/integration tests, HT
 - **Data movement:** move tenant Outbox, preferences, business quota counters, provider event ledger, monthly summary and related tenant indexes/triggers together with the tenant. Keep central queue, provider accounts/routes, provider inventory ledger, wakeups, admin summary events and Registry entitlement/subscription data in Registry. Preserve communication IDs, tenant IDs, provider run/message IDs, idempotency keys, billing/refund evidence and outstanding reservations.
 - No application code, tests, migrations, databases, secrets, provider settings or deployments were changed or executed.
 
+
+
+## End-to-end business workflow audit — CRM inquiries and product/service catalog
+
+Audit scope: seller catalog CRUD/media, public catalog rendering, product inquiry and service contact/reservation submission, CRM listing/search/notes/status/deletion, retention reporting/cleanup, and the relationship between catalog snapshots, CRM, appointments and waitlist. Source review only; no application code, tests, migrations, databases, credentials, provider settings or deployments were changed or executed.
+
+### 1. Catalog ownership and seller workflows
+
+- The seller catalog API is in `backend/src/routes/catalog.ts`; the inspected handlers use `withTenant(req.tenantId, ...)` for product/service list, create, reorder, move, patch, delete and image relationship changes.
+- `products` is the shared catalog table for both `kind='product'` and `kind='service'`. It stores name, description, structured details, price in agorot (NULL means quote), active state, sort order, and service duration/buffer fields. The API normalizes appointment duration/buffer for ordinary products; service booking logic uses service duration and the maximum selected buffer.
+- Seller API currently caps catalog entries at 200. The product list supports search and active/all status. Ordering operations validate that the submitted IDs represent the complete tenant catalog.
+- Product image ownership is represented by `media_assets`, `products.image_asset_id` (primary image), and `product_images` (up to two additional images, positions 2 and 3). `product_images` has composite tenant-aware FKs to both product and media asset. Media object keys are globally unique and constrained to begin with the owning tenant UUID plus slash.
+- Image upload first records a pending-deletion media row, then uploads processed image variants. Activation and product-image association occur in a tenant transaction. Replaced/deleted assets are marked pending deletion only when no product/gallery reference remains; object deletion failure leaves a retryable row. Product deletion cascades additional image relationships, then performs orphan checks for primary/additional media.
+- Public storefront catalog is loaded by `loadPublicCatalog` in `backend/src/routes/public.ts`, under `withTenant`, filtering active rows and returning product/service pages separately. Main and additional media joins include tenant equality. Public result includes price, details, duration, primary image and additional images. The storefront page consumes separate product/service catalog collections.
+- Registry does not own catalog records or product images. It owns business identity/routing/entitlement; product/service rows and media metadata are tenant-owned. Binary media is in the external media storage provider, with tenant-prefixed keys.
+
+### 2. Public product inquiry, service WhatsApp and calendar booking
+
+- Public submission is `POST /leads` in `backend/src/routes/public.ts`, protected by a per-route rate limit and executed inside one tenant transaction.
+- The server re-reads selected IDs from the current tenant's active `products` table; it does not trust client-supplied names/prices. It rejects unknown/inactive IDs and mixed product/service carts, derives the route domain from the actual catalog kind, and validates the enabled contact route and required phone rules.
+- Product inquiries support website CRM and WhatsApp. WhatsApp without CRM does not create a lead; WhatsApp+CRM requires a callback phone even if the client bypasses the storefront UI. Product website inquiry requires phone. Service WhatsApp CRM is optional and only applies to WhatsApp. Service reservation is a separate calendar route; product reservation and service website inquiry are rejected.
+- The server computes totals from current catalog prices and quantity, handles quote-only items, caps the total, and stores whether quote items exist. The lead stores encrypted customer name/phone, optional email and message, submission channel/status, estimated total and metadata identifying domain/action/quote state. Customer name/phone encryption uses the logical tenant UUID as authenticated-encryption context; encrypted PII therefore remains decryptable after a physical DB move as long as the same tenant identity and key material are preserved.
+- When CRM is enabled, selected items are copied into `lead_items` with item name, unit price and quantity snapshots. The nullable product_id is a tenant-aware FK with ON DELETE SET NULL, so deleting a catalog item does not erase the historical item snapshot. Lead idempotency is tenant-scoped; duplicate requests return the existing lead and avoid duplicate CRM records.
+- For `route='reserve'`, the API independently creates an appointment with service item/name snapshots, customer data, time, duration and buffer. Appointment creation and CRM lead creation are separate records within the same tenant transaction when the selected service contact settings require a CRM lead. Calendar-only booking does not create a CRM lead. Existing appointment logic also records activity, customer management capability, reminder/communication intents and push/calendar work where configured.
+- The current code explicitly treats appointments and CRM inquiries as independent lifecycles. Migration `tenant-061-crm-calendar-independent.sql` first preserves historical service snapshots, then clears old nullable appointment/waitlist lead links. Migration `tenant-014-waitlist-crm-link.sql` originally added an optional composite link, but the later independent-lifecycle migration clears those links; do not rebuild a coupling during Shared conversion.
+- Waitlist remains its own tenant-owned lifecycle. The current CRM/calendar split means deleting a lead must not delete appointments or waitlist rows.
+
+### 3. CRM seller workflows and PII
+
+- Seller `GET /leads` uses `withTenant`, supports status filtering and bounded pagination (maximum 25 rows), and decrypts customer name/phone only for the seller response. Search uses tenant-keyed HMAC n-gram tokens in `lead_customer_search_grams`, then decrypts a bounded candidate stream for exact substring matching. Legacy plaintext fallback remains for older rows.
+- Lead list results include item snapshots and note history. The shared SQL query in `crmLeadsQuery.ts` selects `lead_items` and `lead_notes` by lead ID; these subqueries do not repeat tenant predicates. Their safety currently relies on transaction-local tenant context and forced RLS. For Shared readiness, retain that context and verify actual runtime-role RLS; preferably make child-table tenant predicates explicit as defense in depth.
+- Seller can read/add notes, patch the lead status, and permanently delete a lead. Notes are plain text. The database privileges intentionally restrict the runtime seller role to status-only lead updates, insert/select/delete leads, and insert/select/delete notes plus body-only note updates. Customer name/phone are not seller-editable through this API.
+- Lead deletion cascades to `lead_items`, `lead_notes`, and search grams through tenant-aware FKs. The code comment and later migration establish that appointments are independent; deletion does not remove appointments. The old optional waitlist link is also not an active workflow dependency.
+- PII encryption currently covers lead customer name and phone. Email and free-text message are stored as ordinary columns in the inspected schema/API; note bodies are also plaintext. Do not describe the entire CRM payload as encrypted. Preserve the existing key and AAD contract; do not change the tenant UUID crypto context when moving storage.
+- Search index tokens are HMACs scoped by tenant ID and purpose. Move `lead_customer_search_grams` with leads; never reuse or regenerate another tenant's tokens under the wrong tenant context.
+
+### 4. Retention and deletion
+
+- Seller `GET /crm-retention` reads plan and policy from Registry, then calculates lead expiry from tenant-side retention timestamps/statuses. Registry owns plan/policy configuration; lead rows and retention timestamps remain in the tenant database.
+- `backend/scripts/cleanup-expired-crm.ts` is a material Shared/multi-server blocker: it enumerates businesses through `app.tenant_databases`, derives the database URL by rewriting one `APP_DATABASE_URL`, validates the legacy `biz_<tenant>` name, and opens raw PostgreSQL clients. It then binds tenant context and deletes expired tenant records. This must be converted to the canonical server-aware target resolver and enumerate every eligible logical tenant, including multiple tenants sharing one physical database. It must run retention once per logical tenant, not once per physical target.
+- Cleanup also processes central communication queue references separately from tenant Outbox rows and preserves uncertain provider outcomes/reservations; keep that already-audited communication retention boundary intact.
+- Deletion policy must continue to distinguish lead retention from appointment/waitlist retention. A lead's deletion cannot be used as a shortcut to delete related calendar records.
+
+### 5. Shared-storage constraints and implementation requirements
+
+- The base schema has tenant-aware uniqueness and relationships for products (`UNIQUE(tenant_id,id)`), product images, media assets, leads, lead items, and search grams. `lead_items.product_id` uses composite (tenant_id, product_id) FK and ON DELETE SET NULL while retaining item name/price/quantity snapshots. `lead_items.lead_id` cascades only within the same tenant.
+- RLS is enabled/forced for products, media assets, product images, leads, lead items, lead notes and lead search grams in the base schema / later migrations. Runtime queries are commonly ID-only and rely on the `withTenant` transaction context plus RLS. Shared enablement must verify the final migrated catalog/CRM RLS policies, FORCE flags, grants and runtime role's NOBYPASSRLS behavior on a real isolated database; source DDL alone is not runtime proof.
+- Shared schema requires tenant-aware predicates in every catalog/CRM join and subquery. Existing public catalog image joins already include tenant equality; the CRM child aggregation and some seller catalog CRUD queries rely on RLS. Add explicit `tenant_id = app.current_tenant_id()` where practical and retain composite FKs.
+- Physical schema migrations for products, leads, media and indexes run once per unique physical target. New-business initialization must not replay the full tenant migration chain for each Shared tenant. Existing tenant data, including product/service catalog, media metadata, lead snapshots, lead notes, encrypted PII, search grams and retention timestamps, stays grouped by logical tenant ID.
+- Binary media migration is a separate concern from SQL routing. A database move alone does not move image objects; preserve storage keys, tenant prefix, variants and media provider configuration, or perform a separately planned object-storage migration with verification.
+- Registry remains responsible for business slug/domain/owner/subscription/retention policy and routing. Do not move tenant catalog/CRM rows into Registry as a shortcut.
+
+### 6. Coverage and limits of this checkpoint
+
+- Source review confirms catalog CRUD and media handlers, public catalog reads, product/service contact routing and submission, CRM list/search/notes/status/delete, CRM retention display and cleanup enumeration. It does not establish live DB RLS/grants, deployed migration state, provider/media storage integrity or production behavior.
+- No tests were executed. Test files and integration coverage were not exhaustively traced in this checkpoint; treat test coverage as unverified rather than claiming the flows are tested.
+- No application code, tests, migrations, database connections/queries, data, secrets, provider settings or deployments were changed or executed.
+
+### 7. CRM + catalog workflow checkpoint result
+
+- **Ownership:** product/service catalog, media metadata, lead records, item snapshots, notes, PII search grams and retention timestamps are tenant-owned; Registry owns identity, routing, subscription and retention policy.
+- **Behavior:** product inquiries and service calendar bookings are intentionally different workflows. CRM is optional for WhatsApp routes and not a prerequisite for appointments. Lead item snapshots preserve the submitted catalog state independently of future catalog edits/deletion.
+- **Current runtime:** all inspected request paths use logical tenant ID + `withTenant`, but the resolver remains Dedicated-only.
+- **Confirmed migration blocker:** the scheduled CRM cleanup script directly enumerates `app.tenant_databases` and constructs connections from one server URL. It must be made server-aware and per-logical-tenant before Shared/multi-server activation.
+- **Shared safety gate:** verify final catalog/CRM RLS and runtime grants in an isolated migrated DB, add explicit tenant predicates where current correctness relies only on RLS, and test cross-tenant CRUD/read/search/media/delete isolation. These checks were not executed in this audit.
+- **No code/runtime/test/database/deployment changes were made.**
