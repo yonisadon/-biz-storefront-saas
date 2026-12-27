@@ -1,6 +1,6 @@
 # Shared storage MVP — implementation workstream
 
-Status: architecture/source audit in progress; implementation and runtime validation pending. No production rollout authorized.
+Status: source audit completed for the mapped application, worker, admin and maintenance scope; Phase A Registry contract/design closed; Phase 0 external/data gates and later Shared runtime implementation remain pending. No production rollout authorized.
 
 ## Working index — current decisions, coverage and open items (authoritative summary)
 
@@ -2760,3 +2760,48 @@ Inspection of `web/app/platform-admin/page.tsx` confirms:
 The broad route and worker paths inspected here mostly centralize tenant access through `withTenant`, while the unresolved direct-connection exceptions and operational scripts are listed in prior checkpoints. The Super Admin UI currently does not implement storage target selection or migration controls. The architecture cannot be called Shared-ready until those API/UI changes and cross-tenant acceptance tests are implemented.
 
 Phase B remains **not started**. No database connection/query, migration, reset, restore, deployment, merge or production assignment change was performed.
+
+
+## Final Phase 0 / Phase A reconciliation — 2026-12-27
+
+This checkpoint is authoritative over earlier progress notes in this file.
+
+### Phase A — closed at the agreed scope
+
+- The Registry contract proposal, ownership model, immutable operation snapshots, readiness/default guards, legacy Dedicated backfill design, ACL matrix and disposable PostgreSQL assertions are complete.
+- The latest PR head before this reconciliation, `c96186437b36295c3b1fd86821887d3ef652bdd0`, had all 11 PR workflows completed successfully. This evidence covers the proposal and the code as of that head; the follow-up API error-mapping change in this checkpoint requires a fresh CI run.
+- Closure is limited to contract/design and disposable CI. The proposal is not a numbered production migration; no Registry migration, Runtime resolver or storage cutover is authorized.
+
+### Phase 0 — source-side work completed; external gates remain
+
+The mapped source review now covers Registry and tenant routing, owner signup, Super Admin create/update/status/domain/deletion/recovery, appointments, waitlist and conversion, CRM/catalog, customer storefront and seller settings, media, Push, Google Calendar, communication Outbox/Relay/Worker/provider recovery, frontend routing, scheduled jobs and direct-connection maintenance scripts. The remaining direct tenant connection paths and Dedicated-only assumptions are explicitly inventoried; Shared runtime implementation is Phase B work, not a Phase 0 source-audit item.
+
+Completed source-side safeguards and CI coverage include:
+- tenant-scoped appointment overlap constraint and postflight;
+- database role boundary audit command and disposable role smoke test;
+- FORCE RLS/policy coverage checks for active tenant tables and tenant_id-bearing public tables;
+- customer appointment-token lifecycle checks;
+- tenant-scoped provider-message uniqueness and monthly-summary backfill correction;
+- waitlist service UUID validation and protection against deleting/changing the kind or tenant of a service that is still referenced;
+- business sync recovery ledger and a dedicated operational runbook at `docs/BUSINESS_SYNC_RECOVERY_RUNBOOK.md`.
+
+A final API gap was found while reconciling migration 069 with the catalog routes: the database correctly rejected deletion or kind changes for a service referenced by waitlist entries, but the route did not translate that database guard into a stable client conflict. The route now maps only the exact `23503 / service_referenced_by_waitlist_entries` error to HTTP 409 and preserves unrelated database errors. Unit coverage was added in `backend/tests/catalogMutationErrors.test.ts`. Fresh CI is required for this final code change.
+
+### Waitlist/service lifecycle rule
+
+The safe behavior is now explicit: a service referenced by any waitlist entry cannot be hard-deleted, transferred to another tenant, or changed from service to product. The seller must first resolve the affected waitlist entries through the existing waitlist workflow (schedule, reject/close, or delete the entry); no cascade may silently erase or rewrite historical customer intent. The API returns a specific 409 conflict. The existing-data preflight remains necessary to inventory current references before migration 069 is deployed to a persistent tenant database.
+
+### Remaining Phase 0 gates — not executable from this repository session
+
+1. **Actual Railway role audit:** `npm run audit:db-roles` must be run in the intended Railway app environment using its configured APP_DATABASE_URL, SUPERADMIN_DATABASE_URL and DATABASE_ADMIN_URL. The script is read-only and does not print secrets. This repository session has no SQL execution/terminal action against the live Railway app environment, so no result is claimed.
+2. **Existing tenant data preflight:** run `docs/sql/phase0_existing_tenant_preflight.sql` read-only against each existing tenant DB. The first result set (duplicate provider message IDs) and second (monthly-summary mismatches) must be empty or explicitly investigated and repaired under a separately approved plan. The third result set is the inventory of services referenced by waitlist entries and must be reviewed before migration 069.
+3. **Migration 043 recovery procedure:** the runbook is now documented. The live operator procedure still needs to be validated against the deployed Registry/tenant state before any manual recovery is performed.
+4. **Historical revoked appointment links:** old links revoked by the pre-029 trigger cannot safely be reactivated because the original reason is unknowable. Recommended pilot disposition: keep them revoked; do not clear revoked_at. A customer needing a new link must obtain a newly issued booking capability. Any dedicated seller-facing recovery feature is a separate product decision.
+5. **Secondary PostgreSQL test DB:** exact identity, contents, backup/recovery state and credential mapping remain unverified. It is a second logical database in the same Railway PostgreSQL service, not a separate server. It must not be reset, restored, migrated or used for the Shared pilot until the user explicitly approves after read-only inspection.
+
+### Gate decision
+
+- Phase A: **closed** at Registry contract/design + disposable PostgreSQL CI scope.
+- Phase 0 source audit and code-side fixes: **completed for the mapped scope**, subject to the fresh CI run for the final catalog API error mapping.
+- Phase 0 overall: **not closed** until the actual role audit and existing-data preflight are verified and the historical-token limitation is explicitly accepted (the waitlist behavior is now defined in code and documentation).
+- Phase B: **not started**. No Shared pilot, no live database connection/query, no persistent migration, no reset/restore, no deployment, no merge and no production assignment change.
