@@ -281,6 +281,15 @@ This pass adds concrete code-path evidence but does not certify every endpoint, 
 - Shared mode must preserve that two-location behavior (unless a separately reviewed architecture change explicitly removes the tenant copy). The tenant-side copy must be accessed in the selected shared DB with tenant scoping. The global domain uniqueness/ownership checks remain central and must not become tenant-local duplicates.
 - The admin deletion flow and deletion request record still carry a single `database_name` and require a `biz_` name before dropping a database. This is not just a routing refactor: deletion requests/manifests need to capture `server_id`, `mode` and the database name, and the execution branch must distinguish dedicated DROP from shared tenant-scoped cleanup. Never pass a shared target into the current DROP DATABASE path.
 
+### Additional Super Admin tenant-connection paths verified
+
+A second pass over every direct tenant connection in `backend/src/routes/admin.ts` confirms these paths must be included in the server-aware resolver work; changing only the main business CRUD routes would leave Super Admin partially Dedicated-only:
+
+- Communication queue diagnostics can optionally open the selected tenant's Outbox directly for a tenant-specific detail/list view. It sets `app.current_tenant` on that connection and reads tenant Outbox alongside the Registry central dispatch queue. This must resolve the tenant's server + database + mode and preserve tenant context; it must not derive the target from the Registry URL.
+- Communication quota adjustment/diagnostics, business status synchronization, custom-domain add/verify/delete, deletion execution, and the current admin provisioning flow all construct tenant connections from the single `DATABASE_ADMIN_URL` plus a database name. Each must be classified as tenant data access or privileged provisioning and routed accordingly.
+- The custom-domain lifecycle has deliberate cross-store ordering: Registry is authoritative for global domain ownership/verification; add writes Registry then tenant and compensates a newly inserted unverified Registry row on failure; verify repairs/creates the tenant copy before enabling Registry verification; delete removes the tenant copy before the Registry row. Preserve these repair semantics and global uniqueness while adding Shared tenant scoping and server-aware access.
+- The domain list endpoint reads Registry only; it does not need a tenant connection. Platform marketing/legal content and owner communications are also platform/Registry-owned and should remain on the Registry/platform connection, not be sent through tenant storage routing.
+
 ### Concrete implementation implications
 1. Preserve the current seller-facing route contracts and update only the underlying `withTenant` resolver; seller profile and preferences remain tenant-owned.
 2. Replace local admin helpers that return only `database_name` with the shared server-aware storage resolver. Do not create a second, subtly different resolver in `admin.ts`.
