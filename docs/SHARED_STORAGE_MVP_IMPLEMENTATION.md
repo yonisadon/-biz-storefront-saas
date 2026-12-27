@@ -2282,7 +2282,7 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 |---|---|---|
 | `app.storage_servers` | Registered PostgreSQL servers | Stable `server_id`; enabled flag; secret-manager/environment reference only; never credentials or connection strings. |
 | `app.storage_targets` | One physical database on one server | Unique `(server_id, database_name)`; fixed mode; lifecycle; schema version; migration/readiness markers. |
-| `app.tenant_storage_assignments` | Authoritative logical tenant → physical target mapping | Exactly one assignment per tenant; composite FK enforces target mode; Dedicated target can have only one tenant; Shared target can have many. |
+| `app.tenant_storage_assignments` | Authoritative logical tenant → physical target mapping | Exactly one assignment per tenant; composite FK enforces target mode; new assignments reference an immutable provision operation; moves reference matching source/target snapshots; Dedicated target is exclusive; Shared target can have many tenants. |
 | `app.storage_default_policy` | Platform default for new owner self-signups | One policy row; default server + mode; Shared mode must name the designated Shared target. No default row is seeded automatically. |
 | `app.storage_operations` | Provision/delete/move/repair operation ledger | Unique idempotency key; immutable source/target snapshots; lease, attempts, status and error state. |
 | `business_deletion_requests.storage_operation_id` | Connects a controlled deletion request to its immutable target snapshot | Legacy `database_name` and `storage_keys` remain during compatibility period; the operation ledger becomes the durable target identity. |
@@ -2306,7 +2306,7 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - It fails closed if an existing assignment disagrees with the legacy mapping; it does not silently overwrite a conflicting assignment.
 - It does not create a default policy, alter old mapping constraints, or enable Shared.
 - Registry migration **043** is now separately allocated to the Phase 0 business-sync recovery ledger (`043_business_sync_recovery.sql`); it is not the Shared/Dedicated contract. If the storage proposal is approved and converted into a numbered migration, its next available Registry migration number is **044**. The proposal remains outside the production migration runner until explicit approval.
-- The review-only proposal is now wired into the disposable PostgreSQL Registry smoke workflow (not the production migration runner): first apply, second apply/idempotence, legacy backfill, Shared multi-assignment, Dedicated exclusivity, mode/server mismatch, server/database identity, and immutable operation snapshot assertions. The workflow has not yet run on this branch. No production migration has been run.
+- The review-only proposal is wired into the disposable PostgreSQL Registry smoke workflow (not the production migration runner). The expanded fixture covers first/second apply, legacy backfill, Shared multi-assignment, Dedicated identity/exclusivity, operation-linked provision/move, readiness/default guards, immutable snapshots, ACLs and backup-attested deletion release. The earlier version passed CI; the latest expanded run is pending. No persistent database or Production migration has been run.
 
 ### Phase A acceptance matrix
 
@@ -2369,7 +2369,7 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - [ ] לבצע review אנושי של ה־GRANT matrix לפני הפיכתו למיגרציה ממוספרת.
 - [x] Migration 043 שייך בנפרד ליומן התאוששות Registry של שלב 0; חוזה האחסון נשאר Proposal. אם יאושר כמיגרציה ממוספרת, המספר הבא יהיה 044.
 
-**Phase A הושלם מבחינת תכנון, חוזה SQL ובדיקות CI Disposable.** הוא עדיין אינו Production-ready: נדרש review אנושי של מטריצת ה־GRANTs לפני הפיכתו למיגרציה ממוספרת. PR #168 נשאר Draft; אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
+**Phase A הושלם מבחינת תכנון וחוזה SQL, אך עדיין לא סגור 100%.** ה־GRANT matrix נבדקה טכנית; ה־CI המורחב האחרון עדיין ממתין. החוזה נשאר Proposal בלבד, לא מיגרציה ולא שינוי Runtime. אין להפעיל Runtime Resolver ואין להריץ את הקובץ על Registry מתמשך.
 
 
 ### Phase 0 progress — deletion preflight and media manifest (2026-12-27)
