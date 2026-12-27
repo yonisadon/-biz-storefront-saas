@@ -2225,7 +2225,7 @@ This section reconciles the independent Gemini review against the branch source 
 
 **Phase 0 — current-system safety gate (before Shared implementation):**
 1. [x] Fix tenant predicates in deletion reservation checks and media manifest; validate media-key tenant prefix before object deletion. Completed in `backend/src/routes/admin.ts` with `backend/src/tenantStorageKeys.ts` and `backend/tests/tenantStorageKeys.test.ts`.
-2. Make appointment overlap constraint tenant-aware and verify its exact catalog definition, not just its name.
+2. [x] Make appointment overlap constraint tenant-aware and verify its exact catalog definition, not just its name. Completed with `tenant-067-appointment-overlap-tenant-scope.sql`, `btree_gist`, exact postflight validation and cross-tenant negative tests.
 3. Inspect actual DB roles/grants in an isolated environment; explicitly classify every admin connection as RLS-bypassing or not and add explicit tenant predicates where required.
 4. Complete RLS/postflight coverage, including the 11 previously identified tables, and test the actual policies/grants.
 5. Fix the reschedule token bug and add failure reconciliation for Registry/Tenant dual writes, plus a recovery view for missing mappings.
@@ -2376,3 +2376,12 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - Completed: persisted and newly collected media keys are validated against the deleting tenant and the only persisted key formats served by the API (`<tenant>/<asset UUID>.jpg` and `.og.jpg`). The full manifest is checked before OAuth revocation and again immediately before object deletion.
 - Tests: `backend/tests/tenantStorageKeys.test.ts`; latest PR #168 CI at commit `fb4639d4cd768eec300bca3965ec68bfcaac60a5` passed Backend build, Validate, Platform Registry smoke and Business provisioning/deletion integration.
 - Remaining Phase 0 items are not yet closed; proceed next to the tenant-aware appointment overlap constraint.
+
+
+### Phase 0 progress — appointment overlap isolation (2026-12-27)
+- Completed: fresh tenant schema now creates `btree_gist` and defines `appointments_no_reserved_overlap` over `(tenant_id WITH =, tstzrange(start_at, end_at, '[)') WITH &&)` for `status = 'reserved'`.
+- Completed: tenant migration `tenant-067-appointment-overlap-tenant-scope.sql` repairs existing Dedicated databases and makes the constraint tenant-aware for future Shared databases. It is idempotent and does not rebuild the GiST index when the correct definition is already present.
+- Completed: migration postflight checks the actual `pg_get_constraintdef` output and verifies `btree_gist`; it no longer accepts a constraint merely because the name exists.
+- Tests: Disposable PostgreSQL confirms same-time reservations across two tenants are allowed, same-tenant overlap is rejected, adjacent half-open intervals are accepted, cancelled appointments do not block, and re-running the migration is safe. Fresh provisioning ledger includes migrations 066 and 067.
+- CI at commit `202de461a5938f69dc377d690b50c4cd9c32a853`: Backend build, Validate, Registry smoke, Tenant Web Push/schema smoke, appointment-buffer smoke and Business provisioning/deletion integration all passed.
+- Remaining Phase 0 items: DB role/grant/RLS verification, complete RLS postflight, reschedule token lifecycle, and Registry/Tenant dual-write reconciliation/recovery visibility.
