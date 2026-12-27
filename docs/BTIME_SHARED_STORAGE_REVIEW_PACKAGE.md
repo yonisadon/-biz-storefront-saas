@@ -437,7 +437,7 @@ The independent review is accepted as a set of verification tasks, not as an unq
 
 ### Mandatory order
 
-**Phase 0 — fix risks in the existing Dedicated system:** (1) deletion tenant predicates and media-key scoping — completed and CI-verified on 2026-12-27; (2) tenant-aware appointment overlap — completed and CI-verified on 2026-12-27 with migration 067, exact catalog postflight and two-tenant negative tests; (3) DB role/grant/RLS verification; (4) complete RLS postflight; (5) reschedule token lifecycle; (6) Registry/Tenant dual-write reconciliation and mapping recovery visibility. Remaining items are mandatory gates before Shared implementation.
+**Phase 0 — fix risks in the existing Dedicated system:** (1) deletion tenant predicates and media-key scoping — completed and CI-verified on 2026-12-27; (2) tenant-aware appointment overlap — completed and CI-verified on 2026-12-27 with migration 067, exact catalog postflight and two-tenant negative tests; (3) DB role/grant/RLS verification — code and isolated CI verified; actual Railway URL audit remains a pre-Phase-B operator gate; (4) complete RLS postflight; (5) reschedule token lifecycle; (6) Registry/Tenant dual-write reconciliation and mapping recovery visibility. Remaining items are mandatory gates before Shared implementation.
 
 **Phase 1 — approve Registry contract:** normalize servers, physical targets and tenant assignments; permit many tenants per Shared target while enforcing one tenant per Dedicated target; persist immutable operation snapshots; replace the non-enabling SQL sketch with reviewed DDL.
 
@@ -521,3 +521,10 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 - `appointments_no_reserved_overlap` now includes `tenant_id WITH =` plus the half-open time range. This prevents one business's booking from blocking another business on a future Shared DB while preserving same-tenant collision protection.
 - Migration 067 and fresh schema both install/use `btree_gist`; the migration skips rebuilding an already-correct constraint. Postflight validates the exact catalog definition.
 - Disposable PostgreSQL tests passed for cross-tenant overlap, same-tenant rejection, adjacency, cancelled status and idempotent re-application. All six CI workflows passed at commit `202de461a5938f69dc377d690b50c4cd9c32a853`.
+
+
+### Phase 0 progress — role boundaries (2026-12-27)
+- `APP_DATABASE_URL` must be `app_runtime` (NOBYPASSRLS); `SUPERADMIN_DATABASE_URL` must be `app_superadmin` (BYPASSRLS-only, Registry only); `DATABASE_ADMIN_URL` must be a separate infrastructure administrator and is RLS-bypassing.
+- Admin tenant queries that use `DATABASE_ADMIN_URL` must include explicit `tenant_id` predicates. This review added them to communication outbox list/detail queries; deletion preflight and media manifest were already fixed in this Phase 0 pass. Domain collision lookups remain intentionally global because domain uniqueness is platform-wide.
+- Tenant RLS postflight now validates role flags, role membership and key table/column grants. A separate read-only `npm run audit:db-roles` command checks the actual configured connection URLs without printing secrets.
+- Isolated CI passed at commit `84454ca608e6f3170fd081452762e02d536aa4a2`. The audit has not been run against the actual Railway environment; keep Phase 0 open until the operator runs it and confirms the output.
