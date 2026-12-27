@@ -2715,3 +2715,48 @@ The PR validation run on commit `a7ca8d8` completed the backend build, web build
 The failing fixture had been extended to seed a second tenant's `dry_run/preview` row for Shared monthly-summary coverage, but the assertion still expected only two legacy rows. The migration correctly converted all three seeded legacy preview rows (two for the first tenant and one for the second) to `expired/simulation`. The assertion was updated from 2 to 3 and its message now explicitly describes all three rows across both tenants. No application migration or production code was changed for this correction.
 
 A new run was triggered for the fixture change on commit `a670c1a`; at the time of this note, Backend build and Tenant communication schema migration smoke test were still running. Do not mark the final CI gate green until both runs finish successfully.
+
+
+## Source-audit checkpoint — background recovery, scheduler and Super Admin UI (2026-12-27)
+
+This is a further source-only pass over remaining Registry references and the Super Admin frontend. It does not certify runtime behavior or close Phase 0.
+
+### Background workers and tenant enumeration
+
+- `backend/src/pushRecovery.ts` enumerates active businesses through `app.tenant_databases` and invokes `processPushOutboxForTenant(tenantId)`. Tenant processing enters `withTenant` in `pushService.ts`. Preserve per-tenant processing and error isolation; a Shared target must not cause the worker to process a tenant's Push outbox without tenant context.
+- `backend/scripts/sync-google-calendar.ts` enumerates active tenant IDs from Registry and calls `processGoogleCalendarJobs(tenantId)`. The service performs tenant data work through `withTenant`. Preserve the tenant ID as the work unit; do not collapse two businesses on one Shared DB into a single business job.
+- `backend/src/mediaCleanup.ts` similarly enumerates tenants from Registry, then uses `withTenant` and tenant-prefixed object keys. Cleanup remains per tenant.
+- `backend/src/communicationQueue.ts` uses central Registry queue/relay state and tenant-scoped `withTenant` operations for Outbox work. Shared support belongs in the central resolver; central fairness/claim state remains Registry-scoped.
+- These enumerators currently use `app.tenant_databases` as the list of tenants with a storage mapping. In the future, the canonical assignment table/view must retain this enumeration contract (or update all enumerators together), and it must include both Shared and Dedicated assignments. Avoid enumerating from a physical-target list alone because one Shared target can contain many businesses.
+
+### Super Admin frontend — currently no storage placement controls
+
+Inspection of `web/app/platform-admin/page.tsx` confirms:
+- The create-business form currently collects business name, slug, design/branding, phone, WhatsApp and email. It sends no storage mode, server ID or target ID.
+- The UI currently displays the result as a dedicated database name and its submit state says it is creating a database.
+- The existing-business management UI handles business status, subscription, owner/domain operations and deletion/recovery. It has no current controls to inspect or change a business's storage assignment, select a target for a new business, set the default target for future signups, or initiate a controlled move.
+- Recovery UI currently displays legacy `database_name` and `expected_database_name` values. It will need to show canonical mode/server/target/database identity and a safe remediation status, without exposing connection strings or credentials.
+- Therefore, the requirement that Super Admin chooses storage for admin-created businesses, while owner self-signup uses the configured default, is a **product requirement not yet implemented in the UI/API**. The new-business default must be explicitly configured and apply only to future business creation; changing it must not move existing tenants.
+- Customer-facing business settings should not expose storage selection.
+
+### Super Admin API implications confirmed
+
+- `POST /businesses` currently has no mode/target input in the frontend and creates a Dedicated DB directly using `DATABASE_ADMIN_URL`; it initializes schema/migrations and has a Dedicated-specific compensation path.
+- The API list and recovery payloads are currently based on the legacy mapping. They need canonical assignment projections before Shared/Dedicated status can be safely administered.
+- Communication allowance reduction, Outbox detail/fallback, business profile/status/domain mirror updates and recovery contain direct tenant database connections. All must use the same server-aware resolver and captured assignment snapshot. Do not assume that the presence of an explicit `tenant_id` predicate alone replaces RLS tenant context.
+- Registry-only operations (account sessions, subscriptions, platform allowances, domains' central index, platform audit and deletion request metadata) remain on Registry. Mirrored tenant data must use the tenant's assignment.
+
+### Revised acceptance coverage
+
+10. Push recovery and Google Calendar scheduled sync enumerate all active businesses independent of storage mode, and process each tenant separately through tenant-scoped context when several tenants share one DB.
+11. Media cleanup, communication relay and all scheduled scripts retain per-tenant isolation while deduplicating physical schema/permission operations per target.
+12. Super Admin UI/API exposes the selected server/storage mode only to Super Admin; owner signup uses the configured new-business default; customer storefront/manage UI never exposes placement.
+13. Super Admin business list and recovery views show the canonical assignment (mode, server, target, database) and never display credentials or connection URLs.
+14. Changing the default target affects future provisioning only. Existing business assignments remain immutable until an explicit migration operation.
+15. A business move requires a separate reviewed workflow with source/target validation, quiescence/snapshot, copy/verification, atomic routing cutover, rollback plan and operation ledger; changing a dropdown or default is not a migration.
+
+### Current conclusion
+
+The broad route and worker paths inspected here mostly centralize tenant access through `withTenant`, while the unresolved direct-connection exceptions and operational scripts are listed in prior checkpoints. The Super Admin UI currently does not implement storage target selection or migration controls. The architecture cannot be called Shared-ready until those API/UI changes and cross-tenant acceptance tests are implemented.
+
+Phase B remains **not started**. No database connection/query, migration, reset, restore, deployment, merge or production assignment change was performed.
