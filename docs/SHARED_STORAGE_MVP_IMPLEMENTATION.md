@@ -917,3 +917,45 @@ A future migration must be explicitly added to the filename allowlist in `migrat
 - old runtime compatibility before any Shared mapping is inserted.
 
 This contract is a design checkpoint, not a finalized migration. The next review is to validate its constraints and deployment sequence against the actual Registry role grants, migration smoke-test fixtures and current manual workflow. No SQL was added to the migration directory or executed.
+
+
+## Registry permissions and migration smoke-test gate — source verification — 2026-12-27
+
+The candidate schema contract was checked against the actual Registry role grants, CI smoke-test fixture, and manual migration workflow.
+
+### Current Registry mapping permissions
+
+- `000_tenant_registry.sql` grants `SELECT` on `app.tenant_databases` to `app_runtime` and `app_superadmin`.
+- It grants `INSERT, UPDATE, DELETE` on `app.tenant_databases` only to `app_superadmin`.
+- The CI prerequisite fixture creates `app_runtime` and `app_superadmin` as NOLOGIN roles. The migration itself creates the relevant schema usage/table grants.
+- The current `platform-registry-assertions.sql` fixture does not assert the tenant-mapping table's privilege boundary. It checks other Registry tables/functions, but not that runtime can read mappings and cannot mutate them.
+
+For the new catalog, keep the same least-privilege intent:
+- Runtime needs read access to registered servers, physical targets, tenant mappings and the active provisioning policy so it can resolve a tenant.
+- Runtime must not register/disable servers, create/delete physical target records, change tenant placement or change the platform default.
+- Super Admin/provisioning roles need only the DML privileges required for the controlled lifecycle. Consider a separate narrowly scoped provisioning role or SECURITY DEFINER functions for physical target lifecycle if that provides a clearer boundary than granting broad table DML to the application Super Admin role.
+- Add explicit fixture assertions for every table and function: expected SELECT/EXECUTE, forbidden INSERT/UPDATE/DELETE, and no PUBLIC access to sensitive administrative operations.
+
+### Existing CI smoke test structure
+
+- `.github/workflows/platform-registry-migration.yml` is the PR smoke test. It creates a disposable PostgreSQL 16 service, applies the Registry migrations directly with `psql`, runs selected idempotence reruns, and executes `backend/tests/fixtures/platform-registry-assertions.sql`.
+- Its `paths` filter explicitly enumerates Registry migration files and relevant fixtures/code. A new storage migration must be added to that list or changes to it may not trigger the Registry smoke test.
+- The workflow currently applies migration files as explicit steps; the new storage migration needs an apply step and a second apply step to prove idempotence, plus assertions for legacy mappings and Shared/Dedicated target invariants.
+- `.github/workflows/platform-registry-migrations.yml` is the separate manual production workflow. It accepts a verified-backup confirmation or explicit one-time no-backup approval, validates Registry secrets, and runs `npm run migrate-platform-registry:deploy`.
+- `migrate-platform-registry.ts` has its own explicit migration filename allowlist and Registry ledger. The new migration must be added there as well. Adding a SQL file alone is insufficient.
+- The PR smoke test currently executes SQL files directly; it does not prove that the manual runner's allowlist, pending-migration ledger selection, or workflow authorization path applies the new migration. Keep the existing manual production boundary, and add a disposable test of the runner's dry-run/ledger behavior if practical without exposing production secrets.
+
+### Specific missing test coverage to add with the Registry migration
+
+The existing assertion fixture does not currently cover `app.tenant_databases` privileges or any storage server/target catalog. Add assertions proving:
+1. Existing legacy rows resolve to `primary + dedicated` and retain the exact database name.
+2. Runtime can SELECT mapping/catalog/policy but cannot mutate them.
+3. Super Admin/provisioning access is limited to intended operations.
+4. A Shared target can be referenced by two distinct tenant IDs.
+5. A Dedicated target cannot be referenced by a second tenant.
+6. A target cannot be registered twice or be both modes on the same server/database.
+7. Unknown/disabled server or non-ready target cannot be selected for activation.
+8. Deletion request snapshots accept Shared and non-primary server targets while preserving required backup-verification checks.
+9. Reapplying the migration is safe and does not rewrite existing tenant placements.
+
+No workflow was run, no tests were run, no migration was added to the allowlist, and no database was changed in this review.
