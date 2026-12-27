@@ -1831,3 +1831,29 @@ Scope: customer-facing storefront payload and public interactions beyond the alr
 - Seller self-service settings now reviewed: business profile/config, branding/public presentation, contact routes/opening hours, portfolio gallery, SMS/communication preferences, Push controls and Google Calendar connect/sync/disconnect.
 - **Not yet a complete end-to-end frontend audit:** this checkpoint traces backend route/schema/ownership behavior. The corresponding frontend settings panels and every API call/cache invalidation path still need a separate UI-to-API trace if the goal is to certify every screen and request.
 - **No code/runtime/test/database/deployment changes were made.**
+
+
+## Frontend → API storage-routing checkpoint
+
+Scope: static source inspection of the storefront entry, routing middleware, API proxy and API helpers, and the management panels listed below. This is not a browser/network execution or an exhaustive frontend certification.
+
+### Routing and caching
+- `web/middleware.ts` rewrites non-platform hosts to `/biz/_site` and sets x-original-host. It chooses among forwarded host headers and host, excluding configured platform hosts. `web/lib/host-routing.ts` has a related host resolver; keep these implementations aligned.
+- `web/lib/api.ts` builds either /api/site with a host query parameter and host headers, or /api/biz/{slug}. Storefront fetch uses revalidate 0; legal fetch uses 300 seconds. Verify legal text freshness after settings updates.
+- `web/app/api/[...path]/route.ts` proxies to backend /api/{path}, forwards cookie and x-forwarded-host, and uses no-store. It does not forward x-original-host. Verify end-to-end custom-domain resolution for browser /api/site requests against backend host selection; do not assume SSR and browser paths resolve identically. The proxy excludes browser Authorization for admin paths.
+- `web/lib/manageApi.ts` uses /api/manage/{token}/{path} with no-store; uploads use multipart. Management token is a capability, not a physical database selector. Backend must resolve authorized business before storage routing.
+- Frontend host headers, slug, token, IDs and query parameters are untrusted inputs. Verify trusted proxy/header handling and backend domain lookup; do not infer isolation from frontend routing alone.
+
+### UI paths traced
+- Storefront page passes the same ctx.path to service/product OrderSection, CustomerAppointmentManager and reviews. OrderSection calls catalog, availability/month, availability, leads, waitlist and customer Push endpoints. Customer appointment management calls availability and appointment update/cancel endpoints. These requests must resolve the same logical tenant as the storefront.
+- BusinessPanel, DesignPanel, HoursPanel and LegalPanel call manage business. GalleryPanel calls gallery list/upload/order/update/delete and business config for hero/icon selection.
+- CommunicationSettingsPanel calls communication/settings; PushSettingsPanel calls push settings and subscription endpoints; GoogleCalendarPanel calls status/connect/sync/disconnect; ReviewsPanel calls reviews and review update/delete.
+- ProductsPanel calls product list/create/update/delete/move and image upload/delete. CalendarPanel calls appointments, appointment-blocks, products and communication settings. WaitlistPanel calls waitlist list/update/schedule/delete; LeadsPanel calls leads list/update/delete. Dashboard also loads business, calendar attention, CRM retention, product count and gallery, and calls onboarding/complete and auth claim-business.
+- These management calls use the common management helper and proxy. Business-specific data must stay in the selected tenant storage; platform identity, entitlements and routing remain Registry-owned as documented above.
+
+### Shared acceptance criteria
+- For two businesses on the same physical database, exercise storefront SSR and browser API, management token and customer capability flows; verify no cross-tenant reads/writes, including same local identifiers where feasible.
+- Verify custom-domain and platform slug paths separately, including spoofed forwarded headers, missing/disabled mappings and no fallback to another tenant.
+- Check UI refresh after mutations, legal cache TTL, client state and session storage on business/account switching. OrderSection uses sessionStorage for WhatsApp resume; its key and cleanup need further review for tenant isolation.
+- Remaining: inspect full component implementations and all frontend API proxy exceptions, legal and appointment page entrypoints, account/platform-admin screens and client state/cache keys; run end-to-end tests in an approved isolated environment. This checkpoint does not establish that every frontend request is safe.
+- No runtime tests, application code, database, migration, provider settings or deployment changes were made.
