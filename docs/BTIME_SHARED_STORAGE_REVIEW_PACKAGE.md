@@ -551,3 +551,21 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 - Default policy and assignments reject disabled/unready targets. The active Shared default cannot lose its designation/readiness, and its server cannot be disabled before the policy is changed.
 - Assignment release during deletion is exposed only through a SECURITY DEFINER function requiring a succeeded delete operation, matching target snapshot and approved backup-attested deletion request.
 - The expanded disposable fixture covers these guards. All eight PR #168 workflows passed at commit `880f4766da70d5614933d51ce439399a705874d0`; Phase A is closed at the contract/CI level only.
+
+
+## 12. עדכון סקירה — השלמת מיפוי Super Admin ותהליכי תחזוקה (27.12.2026)
+
+הסקירה המפורטת הורחבה לאחר בדיקה ממוקדת של `routes/admin.ts`, `provisioning.ts`, `routes/auth.ts`, `db.ts` וסקריפטי התחזוקה.
+
+**ממצאים נוספים:**
+- מסלולי Super Admin עדיין פותרים tenant DB דרך `app.tenant_databases.database_name` בלבד ובונים URL מתוך `DATABASE_ADMIN_URL`. זה כולל קריאת פרטי Outbox/תקשורת, פעולות סטטוס/פרופיל/דומיין, recovery ומחיקה.
+- יש יותר ממסלול קריאה אחד ל־tenant Outbox במסכי תקשורת (כולל fallback כאשר אין רשומה בתור המרכזי). כולם חייבים לעבור דרך אותו resolver ולחייב tenant context לפני קריאת נתונים רגישים.
+- יצירת עסק של Super Admin ויצירת עסק ב־Owner self-signup נשארות Dedicated-only בקוד. יש לשתף ביניהן רק את שכבת יצירת/אתחול האחסון; לא לאחד את ההרשאות, שיוך הבעלות, המנוי, Audit או הפעלת העסק.
+- פעולות שחזור סטטוס/פרופיל/דומיין חייבות להשתמש ב־assignment השמור של העסק וב־target snapshot של הפעולה, ולא בברירת המחדל הנוכחית.
+- מחיקה חייבת להסתעף לפי mode: Shared = ניקוי נתוני tenant בלבד; Dedicated = מחיקת ה־DB המדויק שאומת ונשמר ב־snapshot. כשל באימות היעד או בניקוי עוצר את השלמת המחיקה ב־Registry.
+- `cleanup-expired-crm.ts`, `migrate-tenant-schemas.ts`, `backfill-customer-pii-indexes.ts` ו־`grant-lead-delete.ts` עדיין מניחים DB נפרד לכל tenant ושרת יחיד. מיגרציות והרשאות צריכות לרוץ פעם אחת לכל יעד פיזי; ניקוי ו־backfill נשארים tenant-scoped.
+- `routes/platformContent.ts` ו־`routes/auth.ts` משתמשים ב־Registry pools נפרדים. אלה נתיבי Registry, לא tenant storage, ויש להשאירם כך.
+
+**סטטוס:** אלה ממצאי קריאת קוד, לא בדיקות Runtime. היישום עדיין Dedicated-only; Phase B לא התחיל. מסמך העבודה `SHARED_STORAGE_MVP_IMPLEMENTATION.md` הוא המקום לפרטי קבצים, הנמקות ו־acceptance criteria.
+
+**גבול בטיחות:** לא בוצעה התחברות למסד, שאילתת DB, מיגרציה, reset/restore, deployment, merge או שינוי בייצור. אין להסיק שה־Shared resolver או ה־provisioning כבר קיימים.
