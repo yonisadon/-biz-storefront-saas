@@ -179,34 +179,34 @@ export async function assertTenantRlsSecurity(db: RlsQueryable, databaseName: st
       grant.superadmin_access_tokens_insert !== true ||
       grant.superadmin_access_tokens_update !== true ||
       grant.superadmin_access_tokens_delete !== true ||
-      grant.runtime_search_grams_select !== undefined ||
-      grant.runtime_search_grams_insert !== undefined ||
-      grant.runtime_search_grams_update !== undefined ||
-      grant.runtime_search_grams_delete !== undefined ||
-      grant.runtime_provider_ledger_select !== undefined ||
-      grant.runtime_provider_ledger_insert !== undefined ||
-      grant.runtime_provider_ledger_update !== undefined ||
-      grant.runtime_provider_ledger_delete !== undefined ||
-      grant.runtime_communication_summaries_select !== undefined ||
-      grant.runtime_communication_summaries_insert !== undefined ||
-      grant.runtime_communication_summaries_update !== undefined ||
-      grant.runtime_communication_summaries_delete !== undefined ||
-      grant.runtime_reviews_select !== undefined ||
-      grant.runtime_reviews_insert !== undefined ||
-      grant.runtime_reviews_update !== undefined ||
-      grant.runtime_reviews_delete !== undefined ||
-      grant.runtime_review_reports_select !== undefined ||
-      grant.runtime_review_reports_insert !== undefined ||
-      grant.runtime_review_reports_update !== undefined ||
-      grant.runtime_review_reports_delete !== undefined ||
-      grant.runtime_activity_events_select !== undefined ||
-      grant.runtime_activity_events_insert !== undefined ||
-      grant.runtime_activity_events_update !== undefined ||
-      grant.runtime_activity_events_delete !== undefined ||
-      grant.runtime_activity_summaries_select !== undefined ||
-      grant.runtime_activity_summaries_insert !== undefined ||
-      grant.runtime_activity_summaries_update !== undefined ||
-      grant.runtime_activity_summaries_delete !== undefined) {
+      grant.runtime_search_grams_select !== true ||
+      grant.runtime_search_grams_insert !== true ||
+      grant.runtime_search_grams_update !== true ||
+      grant.runtime_search_grams_delete !== true ||
+      grant.runtime_provider_ledger_select !== true ||
+      grant.runtime_provider_ledger_insert !== true ||
+      grant.runtime_provider_ledger_update !== true ||
+      grant.runtime_provider_ledger_delete !== true ||
+      grant.runtime_communication_summaries_select !== true ||
+      grant.runtime_communication_summaries_insert !== true ||
+      grant.runtime_communication_summaries_update !== true ||
+      grant.runtime_communication_summaries_delete !== true ||
+      grant.runtime_reviews_select !== true ||
+      grant.runtime_reviews_insert !== true ||
+      grant.runtime_reviews_update !== true ||
+      grant.runtime_reviews_delete !== true ||
+      grant.runtime_review_reports_select !== true ||
+      grant.runtime_review_reports_insert !== true ||
+      grant.runtime_review_reports_update !== true ||
+      grant.runtime_review_reports_delete !== true ||
+      grant.runtime_activity_events_select !== true ||
+      grant.runtime_activity_events_insert !== true ||
+      grant.runtime_activity_events_update !== false ||
+      grant.runtime_activity_events_delete !== false ||
+      grant.runtime_activity_summaries_select !== true ||
+      grant.runtime_activity_summaries_insert !== true ||
+      grant.runtime_activity_summaries_update !== true ||
+      grant.runtime_activity_summaries_delete !== false) {
     throw new Error(`Postflight failed for ${databaseName}: database table/column grants do not match the least-privilege role contract. Actual grants: ${JSON.stringify(grant)}`);
   }
   const result = await db.query(
