@@ -2114,7 +2114,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       await databaseAdmin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName)} TO app_runtime, app_superadmin`);
 
       tenantAdmin = await connectClientWithRetry(
-        databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
+        adminConnectionStringForTarget('primary', databaseName, process.env),
         clientOptions,
       );
 
