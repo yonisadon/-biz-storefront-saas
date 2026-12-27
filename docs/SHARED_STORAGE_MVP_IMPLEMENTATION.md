@@ -2897,7 +2897,7 @@ Inspected the two PostgreSQL services in Railway project `resilient-healing`, pr
 
 ### Scope boundary — not yet Shared-pilot ready
 
-This is only the central `withTenant` routing slice. It does not yet make every direct `pg.Client` / `pg.Pool` path, provisioning/deletion workflow, tenant schema migration, maintenance script, communication worker, Push/Google Calendar worker or Super Admin operation target-aware. Shared provisioning and tenant-only rollback are also not implemented. Do not create Shared assignments or activate a Shared default until those paths and integration tests are completed. The new unit tests and the latest backend build/PR checks must pass before this slice is treated as validated.
+This is only the central `withTenant` routing slice. It does not yet make every direct `pg.Client` / `pg.Pool` path, provisioning/deletion workflow, tenant schema migration, maintenance script, communication worker, Push/Google Calendar worker or Super Admin operation target-aware. Shared provisioning and tenant-only rollback are also not implemented. Do not create Shared assignments or enable any default policy until those paths and integration tests are completed. The initial default mode/server is deliberately undecided and is a later operator decision, after both modes are implemented and verified. The resolver unit tests and all 12 PR checks passed on commit `26e720c1854fe1e181dd523548fa61b93f522996`; the Backend build also passed on the source commit `e6f86f3cca64490ee9ed0dff2f0ac1af46b2aaad`. This validates the resolver slice only, not end-to-end Shared readiness.
 
 No Railway database was queried or changed, no migration was run on Production, no existing tenant assignment was changed, and no database was reset or moved. PR #168 remains Draft/open/unmerged.
 
@@ -2906,7 +2906,7 @@ No Railway database was queried or changed, no migration was run on Production, 
 
 - The first Backend build for the resolver slice exposed two compile-time mistakes in the initial integration: a stale local type declaration duplicated the imported resolver type, and the pool-eviction branch still referenced the former database-name variable after the cache key was renamed.
 - Both were corrected in commit `e6f86f3cca64490ee9ed0dff2f0ac1af46b2aaad`: the resolver type is imported from the pure helper module, and eviction now deletes by the exact `poolKey`.
-- The failed run was for the intermediate commit before this correction. A fresh successful build/test run on the corrected head is still required; do not mark this code slice validated until it passes.
+- The failed run was for the intermediate commit before this correction. The corrected source commit passed Backend build, and the subsequent PR head passed all 12 CI checks. This closes the compile/test issue for the resolver slice, not the remaining Shared-pilot work.
 
 
 ### Phase B next-path inspection — provisioning and scheduled maintenance
@@ -2920,3 +2920,8 @@ The first target-aware resolver must not be mistaken for end-to-end storage supp
 5. **PII backfill and seller grant scripts — `backfill-customer-pii-indexes.ts`, `grant-lead-delete.ts`:** also enumerate legacy mappings and assume one admin/primary connection profile. They need an explicit Dedicated-only guard until converted to target-aware operations; they must not accidentally treat a Shared database as one tenant.
 
 Implementation order: (a) central provisioning/operation primitives and target-aware direct-client factory, (b) owner + Super Admin creation and safe rollback, (c) target-aware schema migration and one-time-per-target schema verification, (d) cleanup/PII/grant maintenance, (e) communication/Push/Calendar workers and remaining admin direct paths, then cross-mode integration tests. Shared default and Shared tenant assignment remain disabled until all listed paths are covered.
+
+
+### Default placement decision intentionally deferred
+
+No initial default mode or default server is selected by this implementation. The Registry schema supports a future operator-controlled policy, but it is intentionally left unseeded. The immediate goal is to implement and validate both Shared and Dedicated paths, including separate physical servers; only after that is complete will the operator choose the initial default (which may be Shared on a different server). No customer-facing storage choice is planned.
