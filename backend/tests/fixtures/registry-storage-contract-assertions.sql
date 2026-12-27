@@ -72,16 +72,16 @@ INSERT INTO app.tenant_storage_assignments
   (tenant_id, target_id, storage_mode, assigned_by, last_operation_id)
 SELECT b.id, t.target_id, 'shared', 'registry-contract-smoke', o.operation_id
 FROM public.businesses b
-CROSS JOIN app.storage_targets t
+JOIN app.storage_targets t
+  ON t.server_id = 'shared-test'
+ AND t.database_name = 'btime_shared'
+JOIN app.storage_operations o
+  ON o.tenant_id = b.id
+ AND o.idempotency_key = 'registry-contract-provision-' || b.slug
 WHERE b.id IN (
   '00000000-0000-0000-0000-000000000010',
   '00000000-0000-0000-0000-000000000011'
 )
-  AND t.server_id = 'shared-test'
-  AND t.database_name = 'btime_shared'
-JOIN app.storage_operations o
-  ON o.tenant_id = b.id
- AND o.idempotency_key = 'registry-contract-provision-' || b.slug
 ON CONFLICT (tenant_id) DO NOTHING;
 
 DO $shared$
@@ -119,11 +119,11 @@ INSERT INTO app.tenant_storage_assignments
   (tenant_id, target_id, storage_mode, assigned_by, last_operation_id)
 SELECT '00000000-0000-0000-0000-000000000012', t.target_id, 'dedicated',
        'registry-contract-smoke', o.operation_id
-FROM app.storage_targets
-WHERE t.server_id = 'dedicated-test'
-  AND t.database_name = 'biz_000000000000000000000012'
+FROM app.storage_targets t
 JOIN app.storage_operations o
   ON o.idempotency_key = 'registry-contract-provision-dedicated-012'
+WHERE t.server_id = 'dedicated-test'
+  AND t.database_name = 'biz_000000000000000000000012'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 DO $dedicated$
