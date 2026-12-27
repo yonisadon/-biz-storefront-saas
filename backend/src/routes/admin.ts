@@ -2519,7 +2519,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           whatsapp_number: z.string().nullable(),
           email: z.string().nullable(),
           about_text: z.string().nullable(),
-          config: z.record(z.unknown()),
+          config: z.record(z.string(), z.unknown()),
         }).strict().parse(desired);
 
         const tenantUpdated = await tenant.query(
