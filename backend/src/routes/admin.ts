@@ -3032,7 +3032,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const business = await registry.query('SELECT id FROM public.businesses WHERE id = $1', [tenantId]);
       if (!business.rowCount) throw new HttpError(404, 'business_not_found');
       const existingRegistry = await registry.query(
-        'SELECT tenant_id, is_verified FROM public.business_domains WHERE domain = $1',
+        'SELECT tenant_id, is_verified, is_primary FROM public.business_domains WHERE domain = $1',
         [domain],
       );
       if (existingRegistry.rowCount && existingRegistry.rows[0].tenant_id !== tenantId) {
@@ -3054,7 +3054,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           tenantId,
           operationType: 'business_domain',
           resourceKey: `business.domain:${domain}`,
-          desiredState: { action: 'upsert', domain, is_verified: verified, is_primary: false },
+          desiredState: { action: 'upsert', domain, is_verified: verified, is_primary: Boolean(existingRegistry.rows[0]?.is_primary) },
           requestedBy: 'super_admin',
         });
       } catch (error) {
@@ -3067,14 +3067,15 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
       const registryWrite = await registry.query(
         `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
-         VALUES ($1, $2, $3, false)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (domain) DO UPDATE
-           SET is_verified = EXCLUDED.is_verified
+           SET is_verified = EXCLUDED.is_verified,
+               is_primary = EXCLUDED.is_primary
          WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
          RETURNING tenant_id`,
-        [tenantId, domain, verified],
+        [tenantId, domain, verified, Boolean(existingRegistry.rows[0]?.is_primary)],
       );
-      if (registryWrite.rowCount !== 1) throw new HttpError(409, 'domain_already_registered');
+      if (registryWrite.rowCount !== 1) throw Object.assign(new Error('domain_already_registered'), { code: '23505' });
 
       const tenantWrite = await tenant.query(
         `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
@@ -3083,9 +3084,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
            SET is_verified = EXCLUDED.is_verified
          WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
          RETURNING tenant_id`,
-        [tenantId, domain, verified],
+        [tenantId, domain, verified, Boolean(existingRegistry.rows[0]?.is_primary)],
       );
-      if (tenantWrite.rowCount !== 1) throw new HttpError(409, 'domain_already_registered');
+      if (tenantWrite.rowCount !== 1) throw Object.assign(new Error('domain_already_registered'), { code: '23505' });
 
       await completeBusinessSyncOperation(registry, lease);
       return reply.code(existingRegistry.rowCount && existingTenant.rowCount ? 200 : 201).send({
