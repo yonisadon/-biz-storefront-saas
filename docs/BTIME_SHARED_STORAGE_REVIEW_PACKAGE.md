@@ -437,7 +437,7 @@ The independent review is accepted as a set of verification tasks, not as an unq
 
 ### Mandatory order
 
-**Phase 0 — fix risks in the existing Dedicated system:** (1) deletion tenant predicates and media-key scoping — completed and CI-verified on 2026-12-27; (2) tenant-aware appointment overlap — completed and CI-verified on 2026-12-27 with migration 067, exact catalog postflight and two-tenant negative tests; (3) DB role/grant/RLS verification — code and isolated CI verified; actual Railway URL audit remains a pre-Phase-B operator gate; (4) complete RLS postflight; (5) reschedule token lifecycle; (6) Registry/Tenant dual-write reconciliation and mapping recovery visibility. Remaining items are mandatory gates before Shared implementation.
+**Phase 0 — fix risks in the existing Dedicated system:** (1) deletion tenant predicates and media-key scoping — completed and CI-verified on 2026-12-27; (2) tenant-aware appointment overlap — completed and CI-verified on 2026-12-27 with migration 067, exact catalog postflight and two-tenant negative tests; (3) DB role/grant/RLS verification — code and isolated CI verified; actual Railway URL audit remains a pre-Phase-B operator gate; (4) complete RLS postflight — completed and CI-verified for all 34 active tenant tables, with dynamic tenant_id-table discovery; (5) reschedule token lifecycle; (6) Registry/Tenant dual-write reconciliation and mapping recovery visibility. Remaining items are mandatory gates before Shared implementation.
 
 **Phase 1 — approve Registry contract:** normalize servers, physical targets and tenant assignments; permit many tenants per Shared target while enforcing one tenant per Dedicated target; persist immutable operation snapshots; replace the non-enabling SQL sketch with reviewed DDL.
 
@@ -528,3 +528,9 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 - Admin tenant queries that use `DATABASE_ADMIN_URL` must include explicit `tenant_id` predicates. This review added them to communication outbox list/detail queries; deletion preflight and media manifest were already fixed in this Phase 0 pass. Domain collision lookups remain intentionally global because domain uniqueness is platform-wide.
 - Tenant RLS postflight now validates role flags, role membership and key table/column grants. A separate read-only `npm run audit:db-roles` command checks the actual configured connection URLs without printing secrets.
 - Isolated CI passed at commit `84454ca608e6f3170fd081452762e02d536aa4a2`. The audit has not been run against the actual Railway environment; keep Phase 0 open until the operator runs it and confirms the output.
+
+
+### Phase 0 progress — RLS coverage (2026-12-27)
+- RLS postflight now checks all 34 active tenant tables for ENABLE + FORCE RLS and the expected app_runtime policy. It also scans every `public` table with a `tenant_id` column to catch future omissions.
+- The seven active omissions were added; obsolete/renamed table names were deliberately excluded. Role/grant assertions are part of the same postflight.
+- All eight CI workflows passed at commit `1bf44e04b2a03bd95596bce51ef623ef100ddbc3`.
