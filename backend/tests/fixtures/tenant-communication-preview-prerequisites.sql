@@ -23,6 +23,18 @@ CREATE TABLE public.businesses (
 INSERT INTO public.businesses (id)
 VALUES ('00000000-0000-0000-0000-000000000001');
 
+-- Minimal tables needed by the Shared-mode waitlist reference guard.
+CREATE TABLE public.products (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+  kind text NOT NULL
+);
+CREATE TABLE public.waitlist_entries (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+  service_ids uuid[] NOT NULL
+);
+
 -- Minimal appointment relation used by tenant-057 to backfill Outbox start snapshots.
 CREATE TABLE public.appointments (
   id uuid PRIMARY KEY,
