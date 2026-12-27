@@ -677,3 +677,16 @@ A source review of the CRM-retention, customer-PII-index backfill, and lead-dele
 This source review did not find a reason to redesign `mediaCleanup.ts` or `pushRecovery.ts` away from `withTenant`; their routing correctness depends on the future resolver. It did find three maintenance scripts with direct single-server/Dedicated assumptions that must be addressed before Shared or multi-server tenants are supported.
 
 No code, tests, database, production storage, or deployment was changed.
+
+
+### Tenant schema migration and legacy extraction utilities
+
+A further read of `backend/scripts/migrate-tenant-schemas.ts` and `backend/scripts/migrate-tenants-to-databases.ts` confirms two separate migration-tool constraints:
+
+- `migrate-tenant-schemas.ts` reads all `(tenant_id, database_name)` mappings and connects by rewriting one `DATABASE_ADMIN_URL`. Its current per-tenant iteration assumes one Dedicated DB per tenant and a single PostgreSQL server. In Shared mode, multiple tenant mappings may point to the same physical database: schema migrations must be applied once per unique physical target, not repeatedly for each tenant. Tenant-specific data initialization/backfills, where needed, remain per logical tenant and must bind that tenant context.
+- `migrate-tenants-to-databases.ts` is a legacy one-server extraction utility. It creates a database and copies a limited set of data before changing the mapping; it is not a general Shared/Dedicated or cross-provider migration engine. Do not reuse it as the future tenant-migration workflow without redesigning its scope, completeness, verification, cutover, rollback, and target snapshot semantics.
+- `sync-google-calendar.ts` enumerates active logical tenant IDs from Registry and delegates actual work to the calendar service. Its safety and portability depend on that service using the common tenant-aware resolver; the enumeration itself should remain Registry-side.
+
+For the future migration runner, separate three levels explicitly: (a) Registry/global migrations, (b) physical database schema migrations once per unique `(server_id, database_name)`, and (c) per-tenant initialization/backfill/verification with a bound tenant context. A cross-server tenant move must be a separate controlled workflow with source/target snapshots, copy/verification, write coordination or maintenance window, atomic Registry cutover, and a defined rollback path; it must not be conflated with schema migration.
+
+No code or migration runner was executed or changed in this review.
