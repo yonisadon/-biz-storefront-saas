@@ -1,0 +1,203 @@
+-- Disposable PostgreSQL assertions for docs/sql/registry_storage_contract.proposal.sql.
+-- This fixture is used only by the Registry migration smoke workflow.
+-- It must never be pointed at a persistent or Production database.
+
+INSERT INTO public.businesses (id, slug, name)
+VALUES
+  ('00000000-0000-0000-0000-000000000010', 'storage-shared-a', 'Storage Shared A'),
+  ('00000000-0000-0000-0000-000000000011', 'storage-shared-b', 'Storage Shared B'),
+  ('00000000-0000-0000-0000-000000000012', 'storage-dedicated-a', 'Storage Dedicated A'),
+  ('00000000-0000-0000-0000-000000000013', 'storage-dedicated-b', 'Storage Dedicated B')
+ON CONFLICT (id) DO NOTHING;
+
+-- Legacy mapping must be backfilled as Dedicated on primary without being
+-- rewritten or treated as ready before explicit verification.
+INSERT INTO app.tenant_databases (tenant_id, database_name)
+VALUES ('00000000-0000-0000-0000-000000000001', 'biz_000000000000000000000000')
+ON CONFLICT (tenant_id) DO NOTHING;
+
+DO $legacy$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM app.tenant_storage_assignments a
+    JOIN app.storage_targets t ON t.target_id = a.target_id
+    JOIN app.storage_servers s ON s.server_id = t.server_id
+    WHERE a.tenant_id = '00000000-0000-0000-0000-000000000001'
+      AND a.storage_mode = 'dedicated'
+      AND t.database_name = 'biz_000000000000000000000000'
+      AND t.lifecycle_state = 'provisioning'
+      AND s.server_id = 'primary'
+      AND s.enabled = false
+  ) THEN
+    RAISE EXCEPTION 'legacy tenant was not safely backfilled as unready Dedicated on primary';
+  END IF;
+END
+$legacy$;
+
+INSERT INTO app.storage_servers (server_id, display_name, provider, secret_reference, enabled)
+VALUES
+  ('shared-test', 'Disposable Shared Test', 'test', 'env:TEST_SHARED_DATABASE_URL', true),
+  ('dedicated-test', 'Disposable Dedicated Test', 'test', 'env:TEST_DEDICATED_DATABASE_URL', true)
+ON CONFLICT (server_id) DO NOTHING;
+
+INSERT INTO app.storage_targets
+  (server_id, database_name, storage_mode, is_default_shared, lifecycle_state, schema_version)
+VALUES
+  ('shared-test', 'btime_shared', 'shared', true, 'ready', 'test-schema-1'),
+  ('dedicated-test', 'biz_aaaaaaaaaaaaaaaaaaaaaaaa', 'dedicated', false, 'ready', 'test-schema-1'),
+  ('dedicated-test', 'biz_bbbbbbbbbbbbbbbbbbbbbbbb', 'dedicated', false, 'ready', 'test-schema-1'),
+  ('shared-test', 'btime_shared_archive', 'shared', false, 'ready', 'test-schema-1')
+ON CONFLICT (server_id, database_name) DO NOTHING;
+
+-- Multiple logical tenants may share one physical Shared target.
+INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
+SELECT b.id, t.target_id, 'shared', 'registry-contract-smoke'
+FROM public.businesses b
+CROSS JOIN app.storage_targets t
+WHERE b.id IN (
+  '00000000-0000-0000-0000-000000000010',
+  '00000000-0000-0000-0000-000000000011'
+)
+  AND t.server_id = 'shared-test'
+  AND t.database_name = 'btime_shared'
+ON CONFLICT (tenant_id) DO NOTHING;
+
+DO $shared$
+BEGIN
+  IF (SELECT count(*) FROM app.tenant_storage_assignments a
+      JOIN app.storage_targets t ON t.target_id = a.target_id
+      WHERE t.server_id = 'shared-test' AND t.database_name = 'btime_shared'
+        AND a.tenant_id IN (
+          '00000000-0000-0000-0000-000000000010',
+          '00000000-0000-0000-0000-000000000011'
+        )) <> 2 THEN
+    RAISE EXCEPTION 'two tenants could not be assigned to one Shared target';
+  END IF;
+END
+$shared$;
+
+-- Dedicated target accepts one tenant only.
+INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
+SELECT '00000000-0000-0000-0000-000000000012', target_id, 'dedicated', 'registry-contract-smoke'
+FROM app.storage_targets
+WHERE server_id = 'dedicated-test'
+  AND database_name = 'biz_aaaaaaaaaaaaaaaaaaaaaaaa'
+ON CONFLICT (tenant_id) DO NOTHING;
+
+DO $dedicated$
+DECLARE
+  v_target uuid;
+BEGIN
+  SELECT target_id INTO v_target
+  FROM app.storage_targets
+  WHERE server_id = 'dedicated-test'
+    AND database_name = 'biz_aaaaaaaaaaaaaaaaaaaaaaaa';
+
+  BEGIN
+    INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
+    VALUES ('00000000-0000-0000-0000-000000000013', v_target, 'dedicated', 'registry-contract-smoke');
+    RAISE EXCEPTION 'Dedicated target unexpectedly accepted a second tenant';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
+END
+$dedicated$;
+
+-- Target mode and policy server must match through composite foreign keys.
+DO $mode_fk$
+DECLARE
+  v_shared uuid;
+BEGIN
+  SELECT target_id INTO v_shared FROM app.storage_targets
+  WHERE server_id = 'shared-test' AND database_name = 'btime_shared';
+
+  BEGIN
+    INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
+    VALUES ('00000000-0000-0000-0000-000000000013', v_shared, 'dedicated', 'registry-contract-smoke');
+    RAISE EXCEPTION 'assignment with mismatched target mode unexpectedly succeeded';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+
+  INSERT INTO app.storage_default_policy
+    (policy_id, default_server_id, default_mode, default_shared_target_id, updated_by)
+  VALUES (1, 'shared-test', 'shared', v_shared, 'registry-contract-smoke')
+  ON CONFLICT (policy_id) DO UPDATE
+    SET default_server_id = EXCLUDED.default_server_id,
+        default_mode = EXCLUDED.default_mode,
+        default_shared_target_id = EXCLUDED.default_shared_target_id;
+
+  BEGIN
+    UPDATE app.storage_default_policy
+       SET default_server_id = 'dedicated-test'
+     WHERE policy_id = 1;
+    RAISE EXCEPTION 'default policy accepted a Shared target from another server';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+END
+$mode_fk$;
+
+-- Same database name on different servers is valid; same server/name is not.
+DO $server_identity$
+BEGIN
+  INSERT INTO app.storage_targets
+    (server_id, database_name, storage_mode, lifecycle_state)
+  VALUES ('dedicated-test', 'btime_shared', 'shared', 'ready');
+
+  BEGIN
+    INSERT INTO app.storage_targets
+      (server_id, database_name, storage_mode, lifecycle_state)
+    VALUES ('shared-test', 'btime_shared', 'shared', 'ready');
+    RAISE EXCEPTION 'duplicate database name on same server unexpectedly succeeded';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
+END
+$server_identity$;
+
+-- Operation identity/snapshots are immutable while operational state may change.
+INSERT INTO app.storage_operations
+  (operation_type, tenant_id, idempotency_key, target_snapshot, status)
+VALUES
+  ('provision', '00000000-0000-0000-0000-000000000010',
+   'registry-contract-smoke-op-1',
+   jsonb_build_object(
+     'environment', 'ci',
+     'server_id', 'shared-test',
+     'target_id', (SELECT target_id::text FROM app.storage_targets
+                   WHERE server_id = 'shared-test' AND database_name = 'btime_shared'),
+     'database_name', 'btime_shared',
+     'storage_mode', 'shared',
+     'schema_version', 'test-schema-1'
+   ),
+   'pending')
+ON CONFLICT (idempotency_key) DO NOTHING;
+
+DO $operation$
+DECLARE
+  v_id uuid;
+BEGIN
+  SELECT operation_id INTO v_id FROM app.storage_operations
+  WHERE idempotency_key = 'registry-contract-smoke-op-1';
+
+  UPDATE app.storage_operations SET status = 'running' WHERE operation_id = v_id;
+
+  BEGIN
+    UPDATE app.storage_operations
+       SET target_snapshot = jsonb_set(target_snapshot, '{database_name}', '"wrong_db"')
+     WHERE operation_id = v_id;
+    RAISE EXCEPTION 'operation target snapshot unexpectedly changed';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM = 'operation target snapshot unexpectedly changed' THEN
+      RAISE;
+    END IF;
+    IF SQLERRM <> 'storage_operation_identity_is_immutable' THEN
+      RAISE;
+    END IF;
+  END;
+END
+$operation$;
+
+-- Re-applying the proposal is tested by the workflow after this fixture.
