@@ -139,9 +139,11 @@ FROM app.business_sync_operations
 WHERE status IN ('pending', 'needs_attention')
    OR (status = 'running' AND lease_expires_at <= now());
 
-REVOKE ALL ON TABLE app.business_sync_operations FROM PUBLIC, app_runtime;
+REVOKE ALL ON TABLE app.business_sync_operations FROM PUBLIC, app_runtime, app_superadmin;
 GRANT SELECT, INSERT, UPDATE ON TABLE app.business_sync_operations TO app_superadmin;
-GRANT SELECT ON app.v_tenant_storage_recovery TO app_superadmin;
-GRANT SELECT ON app.v_business_sync_recovery TO app_superadmin;
+
+REVOKE ALL ON TABLE app.v_tenant_storage_recovery, app.v_business_sync_recovery
+  FROM PUBLIC, app_runtime, app_superadmin;
+GRANT SELECT ON app.v_tenant_storage_recovery, app.v_business_sync_recovery TO app_superadmin;
 
 COMMIT;
