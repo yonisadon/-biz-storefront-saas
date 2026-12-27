@@ -170,3 +170,31 @@ The Registry mapping is consumed beyond the main request pool. These paths must 
 
 ### Review status
 This pass adds concrete code-path evidence but does not certify every endpoint, worker, SQL file or schema object. Continue tracing seller-side settings writes, remaining direct SQL connections, and the final migration chain before implementation approval. No runtime code, live database, or production configuration was changed.
+
+
+## Seller settings and remaining admin synchronization — code-traced findings
+
+### Seller business profile and operational preferences
+- `backend/src/routes/manage.ts` exposes `GET /business` and `PATCH /business`. Both read/write the tenant-side `public.businesses` row through `withTenant(req.tenantId, ...)`; the patch locks the tenant row, validates merged config, and writes only the submitted profile/config fields. It does not update the Registry `public.businesses` row.
+- This means the tenant database is the live source for the seller-editable profile fields (name, phone, WhatsApp, email, about text, locale/timezone/config as read). Registry copies initial values during provisioning, but a later seller edit is not automatically mirrored centrally. Do not add a second write merely for Shared mode: route the existing tenant operation to the selected target and preserve its tenant transaction/RLS context.
+- SMS/communication preferences and reminder lead time are stored in tenant-side `customer_communication_preferences`; push preferences and subscriptions are tenant-side as well. The inspected seller endpoints use `withTenant` and tenant-scoped keys. These are good candidates for the common resolver with no change to their business semantics.
+- Seller settings therefore do not require a separate Registry-to-tenant synchronization for every edit. The key requirement is that `withTenant` selects the right server/database and still establishes the current tenant context in Shared mode.
+
+### Super Admin operations that bypass the common tenant accessor
+- The Super Admin status endpoint in `backend/src/routes/admin.ts` reads the mapping through a local `getTenantDatabase()`, builds a connection from the single `DATABASE_ADMIN_URL`, then updates both Registry `public.businesses.status` and tenant `public.businesses.status`. It needs the full storage target and a shared-safe tenant-scoped connection; its two writes are currently not atomic.
+- Custom-domain administration also bypasses the common resolver. The Registry `public.business_domains` record is treated as central/authoritative, while a copy is written to the tenant DB. Add, verify and delete operations directly connect through `DATABASE_ADMIN_URL` and the dedicated-name mapping. Their repair/retry ordering is intentional: domain registration repairs a missing tenant copy; verification repairs the tenant copy before central activation; deletion removes the tenant copy before the Registry row.
+- Shared mode must preserve that two-location behavior (unless a separately reviewed architecture change explicitly removes the tenant copy). The tenant-side copy must be accessed in the selected shared DB with tenant scoping. The global domain uniqueness/ownership checks remain central and must not become tenant-local duplicates.
+- The admin deletion flow and deletion request record still carry a single `database_name` and require a `biz_` name before dropping a database. This is not just a routing refactor: deletion requests/manifests need to capture `server_id`, `mode` and the database name, and the execution branch must distinguish dedicated DROP from shared tenant-scoped cleanup. Never pass a shared target into the current DROP DATABASE path.
+
+### Concrete implementation implications
+1. Preserve the current seller-facing route contracts and update only the underlying `withTenant` resolver; seller profile and preferences remain tenant-owned.
+2. Replace local admin helpers that return only `database_name` with the shared server-aware storage resolver. Do not create a second, subtly different resolver in `admin.ts`.
+3. Keep Registry-owned subscription, owner identity, audit, domain ownership and deletion-request metadata in Registry. Keep seller-editable profile/config and operational customer data in the tenant target.
+4. For operations that intentionally write to both Registry and tenant storage (status and custom domains), document and test partial-failure recovery before changing their connection code. Do not assume cross-database atomicity.
+5. Admin domain operations, deletion retry, status changes, and all seller settings must be included in acceptance tests for both Shared and Dedicated targets.
+
+### Review status update
+- Seller profile, communication preferences and push settings have now been traced to tenant-side `withTenant` access.
+- Super Admin status and custom-domain endpoints have been confirmed as direct single-server connection paths requiring conversion.
+- The full admin route file, all direct `pg.Client/Pool` constructions, every migration and every scheduled worker are still not fully audited. This is an incremental code review, not a declaration that the inventory is complete.
+- No runtime code, SQL migration, database, production configuration, or deployment was changed in this pass.
