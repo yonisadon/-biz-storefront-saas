@@ -470,3 +470,30 @@ The existing test harness is a concrete implementation dependency, not a reason 
 ### Scope boundary
 
 No new runtime data leak was confirmed in these Registry-only paths. No code, test, workflow, production database, migration or deployment was changed in this cross-check; the above items are implementation and test requirements.
+
+
+## Postflight security verification gap — concrete follow-up — 2026-12-27
+
+A direct comparison of `backend/src/tenantRlsPostflight.ts` with the tenant-table migrations found that the existing postflight is useful but does **not** yet implement the complete RLS inventory described above.
+
+### RLS expectation list is incomplete
+
+The `rlsExpectations` array currently checks 26 named tables. It does not include several tenant-owned tables that later migrations explicitly create with ENABLE + FORCE RLS and tenant policies, including:
+
+- `push_device_consents` (tenant-018)
+- `lead_customer_search_grams` (tenant-024)
+- `communication_provider_event_ledger` and `communication_monthly_summaries` (tenant-040)
+- `customer_reviews` and `customer_review_reports` (tenant-059)
+- `business_activity_events` and `business_activity_monthly_summaries` (tenant-060)
+
+Consequently, a future regression that removes or weakens RLS on one of these omitted tables may still pass this postflight. Extend the expected-table inventory from the complete migration chain, and preferably make it data-driven or mechanically cross-checked so a new tenant table cannot be added without a corresponding security expectation. Include FORCE RLS, expected policy roles/USING/WITH CHECK, tenant_id presence, and the required runtime grants; explicitly document intentional exceptions such as `access_tokens`.
+
+### Appointment overlap postflight validates existence, not tenant scope
+
+In `backend/scripts/migrate-tenant-schemas.ts`, the current postflight only checks that a constraint named `appointments_no_reserved_overlap` exists. It does not inspect `pg_get_constraintdef` to prove the constraint includes tenant equality. Therefore, the current Dedicated-era constraint that compares only the time range could satisfy this check even after the Shared-mode migration was expected to run. The migration runner's postflight must validate the actual definition (tenant equality plus time-range overlap), not just the constraint name. Add an integration assertion that two different tenants can reserve the same interval while overlapping reservations for one tenant remain rejected.
+
+### Rollout implication
+
+This is a confirmed gap in the verification layer, not evidence that the listed tables currently lack RLS: the inspected migrations do create tenant policies for them. Before Shared is enabled, the postflight and disposable-database integration tests must be strengthened so they verify the final migrated catalog rather than a partial table list or constraint names alone.
+
+No runtime code or tests were changed in this pass.
