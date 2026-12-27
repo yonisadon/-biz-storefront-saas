@@ -2354,6 +2354,7 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - זהות פיזית של `storage_servers.server_id` ושל `storage_targets.(target_id, server_id, database_name, storage_mode)` אינה ניתנת לשינוי במקום. מעבר שרת/DB יוצר יעד חדש ומשנה שיוך דרך Operation מתועד; הוא לא משנה בדיעבד את זהות היעד הישן.
 - `storage_operations` ניתן לקריאה/הוספה/עדכון מצב על ידי Super Admin, אך לא למחיקה. ה־trigger מונע שינוי של סוג הפעולה, tenant, מפתח idempotency ותמונות מקור/יעד.
 - בדיקות ה־CI בודקות גם הרשאות חיוביות ושליליות וגם ניסיון לשנות זהות של יעד. הן עדיין בדיקות Disposable בלבד.
+- ה־fixture מנקה בסיום את המיפוי הישן והנתונים הזמניים שיצר, כדי שלא יפריעו ל־integration tests מאוחרים יותר שמריצים workers על `app.tenant_databases`.
 
 סטטוס סגירה:
 - [x] טבלאות Registry, קשרים ואילוצי Shared/Dedicated.
