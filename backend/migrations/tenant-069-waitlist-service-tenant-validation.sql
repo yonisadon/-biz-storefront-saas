@@ -44,3 +44,41 @@ FOR EACH ROW EXECUTE FUNCTION app.validate_waitlist_service_ids();
 
 COMMENT ON FUNCTION app.validate_waitlist_service_ids() IS
   'Validates every waitlist service UUID against products.tenant_id and kind=service; required because uuid[] cannot use a composite foreign key.';
+
+
+CREATE OR REPLACE FUNCTION app.prevent_waitlist_service_reference_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $function$
+BEGIN
+  IF OLD.kind = 'service'
+     AND EXISTS (
+       SELECT 1
+         FROM public.waitlist_entries w
+        WHERE w.tenant_id = OLD.tenant_id
+          AND OLD.id = ANY(w.service_ids)
+     )
+     AND (
+       TG_OP = 'DELETE'
+       OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+       OR NEW.kind IS DISTINCT FROM OLD.kind
+     ) THEN
+    RAISE EXCEPTION 'service_referenced_by_waitlist_entries' USING ERRCODE = '23503';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END
+$function$;
+
+DROP TRIGGER IF EXISTS trg_products_protect_waitlist_service_refs ON public.products;
+CREATE TRIGGER trg_products_protect_waitlist_service_refs
+BEFORE DELETE OR UPDATE OF tenant_id, kind
+ON public.products
+FOR EACH ROW EXECUTE FUNCTION app.prevent_waitlist_service_reference_mutation();
+
+COMMENT ON FUNCTION app.prevent_waitlist_service_reference_mutation() IS
+  'Prevents hard deletion, tenant transfer or kind change of a service still referenced by waitlist_entries.service_ids.';
