@@ -199,3 +199,6 @@ This closes the architecture/design definition only. PostgreSQL execution, negat
 
 
 > עדכון 2026-12-27: חוזה Registry של Shared/Dedicated הושלם ברמת תכנון ונבדק בהצלחה ב־CI Disposable דרך PR #168. הוא עדיין Proposal בלבד; אין migration 043 ואין הפעלה ב־Production. סדר העבודה המחייב: שלב א׳ (הושלם תכנון+CI) → חזרה לשלב 0 וסגירת כל סיכוני המערכת הקיימת → רק לאחר מכן שלב ב׳ Runtime Resolver.
+
+
+> עדכון שלב 0 (2026-12-27): הושלמו סינון tenant מפורש ב־Outbox וב־media manifest של מחיקת עסק, אימות התאמת מסד הנתונים ל־tenant לפני חיבור או ביטול OAuth, ואימות מפתחות המדיה לפני מחיקה. בדיקות Backend, Registry, Web ו־Provisioning/Deletion עברו ב־PR #168. הפריט הבא: constraint של חפיפת תורים tenant-aware.
