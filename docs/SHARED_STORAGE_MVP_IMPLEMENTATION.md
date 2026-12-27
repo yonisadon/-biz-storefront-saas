@@ -2883,3 +2883,20 @@ Inspected the two PostgreSQL services in Railway project `resilient-healing`, pr
 - Added `backend/tests/fixtures/tenant-shared-rls-assertions.sql` and wired it into the tenant communication migration workflow.
 - Unlike the existing Shared integrity fixture, which validates tenant-aware uniqueness and waitlist/service constraints while running as the migration role, this new test explicitly switches to `app_runtime`, sets tenant A and tenant B context in turn, and asserts that each sees exactly its own product row. It also asserts that an empty tenant context sees no rows.
 - This is a disposable PostgreSQL test only. Its dedicated CI execution passed on commit `4feca95aff7a8313780d98905b9d62d8e7a1e003`; the schema-level Shared RLS assertion gate is closed. It does not yet exercise the application's live `withTenant` resolver, which remains Dedicated-only.
+
+
+## Phase B — first runtime resolver slice (2026-12-27)
+
+- Added `backend/src/storageTargetResolver.ts` with pure, unit-testable resolution rules for ready Dedicated and Shared targets.
+- Updated `backend/src/db.ts` so `withTenant` now consults `tenant_storage_assignments → storage_targets → storage_servers`. A target is routable only when the server is enabled, the target lifecycle is `ready`, a schema version exists and readiness was verified.
+- Migration-044 backfill rows marked `legacy-backfill` remain intentionally unready; they continue to use the exact legacy `app.tenant_databases` mapping on the primary server. If Migration 044 tables are not yet present, the resolver also retains the legacy Dedicated path. This preserves existing production routing without requiring Migration 044 to have been applied.
+- An explicitly assigned non-legacy target that is missing, disabled, unready or misconfigured fails closed; it never silently falls back to a different database.
+- Connection URLs remain server-side environment variables. The resolver uses `STORAGE_SERVER_<SERVER_ID>_DATABASE_URL`; `primary` may continue to use the existing Railway `APP_DATABASE_URL`. No URL or credential is stored in Registry or GitHub.
+- Tenant pool identity is now `server_id:database_name`, allowing tenants assigned to one Shared target to reuse the same physical pool while keeping separate physical servers distinct. The existing transaction-local `app.current_tenant` setup remains in place for every `withTenant` transaction.
+- Added unit tests for Dedicated compatibility, Shared routing to a second server, pool identity, readiness gates, tenant/database identity validation and fail-closed missing server credentials.
+
+### Scope boundary — not yet Shared-pilot ready
+
+This is only the central `withTenant` routing slice. It does not yet make every direct `pg.Client` / `pg.Pool` path, provisioning/deletion workflow, tenant schema migration, maintenance script, communication worker, Push/Google Calendar worker or Super Admin operation target-aware. Shared provisioning and tenant-only rollback are also not implemented. Do not create Shared assignments or activate a Shared default until those paths and integration tests are completed. The new unit tests and the latest backend build/PR checks must pass before this slice is treated as validated.
+
+No Railway database was queried or changed, no migration was run on Production, no existing tenant assignment was changed, and no database was reset or moved. PR #168 remains Draft/open/unmerged.
