@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS app.storage_targets (
   database_name text NOT NULL
     CHECK (database_name = lower(database_name) AND database_name ~ '^[a-z][a-z0-9_]{0,62}$'),
   storage_mode text NOT NULL CHECK (storage_mode IN ('shared', 'dedicated')),
+  is_default_shared boolean NOT NULL DEFAULT false,
   lifecycle_state text NOT NULL DEFAULT 'provisioning'
     CHECK (lifecycle_state IN ('provisioning', 'ready', 'disabled', 'deleting', 'error')),
   schema_version text,
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS app.storage_targets (
   readiness_error text CHECK (readiness_error IS NULL OR length(readiness_error) <= 2000),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT storage_target_default_shared_mode_check CHECK (storage_mode = 'shared' OR NOT is_default_shared),
   CONSTRAINT storage_target_database_name_by_mode CHECK (
     (storage_mode = 'dedicated' AND database_name ~ '^biz_[a-f0-9]{24}$')
     OR
@@ -40,6 +42,10 @@ CREATE TABLE IF NOT EXISTS app.storage_targets (
   CONSTRAINT storage_targets_id_mode_unique UNIQUE (target_id, storage_mode),
   CONSTRAINT storage_targets_id_server_mode_unique UNIQUE (target_id, server_id, storage_mode)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_storage_targets_one_default_shared_per_server
+  ON app.storage_targets(server_id)
+  WHERE storage_mode = 'shared' AND is_default_shared;
 
 CREATE TABLE IF NOT EXISTS app.tenant_storage_assignments (
   tenant_id uuid PRIMARY KEY
@@ -104,7 +110,7 @@ CREATE TABLE IF NOT EXISTS app.storage_operations (
   CONSTRAINT storage_operation_target_snapshot_object
     CHECK (jsonb_typeof(target_snapshot) = 'object'),
   CONSTRAINT storage_operation_target_snapshot_required
-    CHECK (target_snapshot ?& ARRAY['server_id', 'target_id', 'database_name', 'storage_mode']),
+    CHECK (target_snapshot ?& ARRAY['environment', 'server_id', 'target_id', 'database_name', 'storage_mode', 'schema_version']),
   CONSTRAINT storage_operation_source_snapshot_object
     CHECK (source_snapshot IS NULL OR jsonb_typeof(source_snapshot) = 'object')
 );
