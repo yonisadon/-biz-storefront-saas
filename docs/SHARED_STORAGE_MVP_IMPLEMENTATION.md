@@ -16,11 +16,14 @@ This index is the first place to check before adding another audit note. The dat
   - Owner self-signup uses the administrator-configured default mode and target; the customer never sees storage controls.
   - Caller-specific ownership, account, subscription, permissions, audit and activation steps stay in their respective workflows.
   - Default changes affect future provisioning operations only. Every started operation retains its immutable target snapshot.
-- Dedicated provisioning creates a new business-specific database on the selected server. Shared provisioning uses an already registered, migrated Shared target and initializes only that tenant's rows; it never runs the full schema-migration chain for each tenant.
+- **Shared target policy (confirmed):** the architecture and Registry catalog must support multiple ready Shared targets on the same PostgreSQL server, so the platform is not locked to one Shared database forever. For the MVP, however, each server has one explicitly designated default/active Shared target; when Super Admin selects Shared mode and a server, the system resolves that server's designated target automatically. The admin does not choose among multiple Shared targets in the MVP. A later admin UI may expose selection among multiple ready Shared targets without changing the underlying target model or customer signup flow. Initially the user expects to operate with one Shared target.
+- Dedicated provisioning creates a new business-specific database on the selected server. Shared provisioning uses the server's designated, already registered and migrated Shared target and initializes only that tenant's rows; it never runs the full schema-migration chain for each tenant.
 - Runtime tenant operations remain keyed by logical tenant ID. Physical database operations (pool identity, schema migration, grants, create/drop, infrastructure metrics) are keyed by registered server + physical database target.
 - Existing production Dedicated mappings and the production storage server must not be modified as part of this audit. The secondary database remains only a candidate isolated test target until its identity, contents, backup and isolation are reviewed and the user explicitly approves any use.
 - Shared deletion is tenant-scoped and must never DROP the Shared database. Dedicated deletion may drop only the exact Dedicated target recorded for that operation. Both require durable snapshots, retry safety and existing approval/backup controls.
 - The current application remains Dedicated-only. Helper types/proposals and documentation do not mean Shared or multi-server routing is live.
+
+- **Confirmed Shared target decision:** multiple Shared targets per server are supported by the future architecture; MVP uses one designated active Shared target per server, selected automatically after Super Admin chooses Shared mode + server. The model remains extensible to explicit target selection later.
 
 ### Coverage status — source inspection, not runtime certification
 
@@ -40,8 +43,7 @@ This index is the first place to check before adding another audit note. The dat
 
 ### Open decisions / questions that must be closed before implementation
 
-1. **Shared-target selection in Super Admin:** the design assumes the admin selects a registered server and storage mode. For Shared mode, decide whether each server has one designated Shared target selected automatically, or whether the admin may choose among multiple ready Shared targets on that server. This is a UI/policy choice; the backend must still validate the selected target.
-2. **Deletion snapshot timing:** the source audit found that the current flow does not persist the database name until late in execution. The recommended safe point is the approval transaction: suspend the business and snapshot the exact server/target/database/mode atomically; execution and every retry then use only that snapshot. Confirm this policy before implementation.
+1. **Deletion snapshot timing:** the source audit found that the current flow does not persist the database name until late in execution. The recommended safe point is the approval transaction: suspend the business and snapshot the exact server/target/database/mode atomically; execution and every retry then use only that snapshot. Confirm this policy before implementation.
 3. **Final Registry schema shape:** the normalized storage_servers → storage_targets → tenant_databases design is the leading proposal, but its exact constraints, operation ledger, role grants and migration order are not yet approved as executable DDL.
 4. **Test server preparation:** identify and inspect the secondary database and its backup/recovery state before deciding whether/how to repurpose it. No reset or connection is authorized.
 5. **Default policy activation:** Shared may become the default for new businesses only after isolated Shared validation and explicit approval. Until then, retain the existing Dedicated behavior.
