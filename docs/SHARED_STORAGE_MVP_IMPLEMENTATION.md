@@ -516,3 +516,18 @@ The earlier omissions list is therefore expanded from eight to eleven tables in 
 The cross-check also confirmed that the original Push tables `push_booking_capabilities` and `push_consents` are renamed by tenant-018 to `push_target_link_capabilities` and `push_subscription_targets`; the postflight currently expects the post-rename names, so these are not additional omissions. The other push tables created in tenant-013 are likewise represented in the current expectation list.
 
 This is a source-migration cross-check, not a live catalog audit: the complete post-migration database catalog, policy definitions, grants and tenant_id columns still need verification against a disposable fully migrated database. The postflight array itself was not changed in this documentation-only pass.
+
+
+### Postflight assertion depth and automated-test gap — 2026-12-27
+
+The next cross-check inspected the postflight implementation itself and the current backend test inventory:
+
+- There is no dedicated test file for `assertTenantRlsSecurity`; `tenantMigrations.test.ts` tests migration discovery/version tracking, not the resulting PostgreSQL security catalog.
+- `storageMapping.test.ts` and `storageProvisioningPlan.test.ts` are useful pure unit tests for Shared mapping/planning, but they do not provision two tenants in one physical database or prove row isolation.
+- `migrate-tenant-schemas.ts` does perform some explicit privilege and trigger checks (notably for Google Calendar), but its overlap check still selects only the existence of the named constraint. It does not inspect `pg_get_constraintdef`; the previous finding is confirmed.
+- The current RLS postflight checks that RLS and FORCE RLS are enabled, and that a named policy for `app_runtime` contains the text `current_tenant_id` in its USING/WITH CHECK expression. It does not currently verify that the table has a `tenant_id` column, that the policy command is the expected command (e.g. ALL for tenant-isolation policies and SELECT for the read-only exception), that the predicate actually compares `tenant_id` to `app.current_tenant_id()`, or that required runtime grants are present for every expected table.
+- For the `access_tokens` exception, it verifies that no policy exists, but does not verify the intended grants/controlled access boundary. Keep this exception explicit and test it rather than silently treating every policy-free table as acceptable.
+
+Recommended implementation for the later code phase: build an explicit expectation per table (policy name, command, tenant predicate, whether WITH CHECK is required, required grants, and documented exception type); assert the `tenant_id` column where applicable; inspect `pg_class`, `pg_policies`, `pg_attribute`, and `information_schema.role_table_grants`/privilege functions; and add PostgreSQL-backed tests that intentionally remove or weaken one control at a time and prove the postflight fails closed. Also test a fully migrated catalog so newly introduced tenant tables cannot silently fall outside the expectation set.
+
+No source code, tests, database or deployment was changed in this pass.
