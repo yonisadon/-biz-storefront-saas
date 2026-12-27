@@ -2673,18 +2673,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           'לבקשת המחיקה אין מזהה עסק תקין; המחיקה נעצרה.');
       }
 
-      // Destructive deletion is blocked unless an operator explicitly attests that
-      // a Railway backup was created and its restore/readability was verified.
-      const backupRecorded = await registry.query(
-        'UPDATE public.business_deletion_requests SET backup_verified_at = now(), backup_reference = $2, backup_verified_by = $3 WHERE id = $1 AND status = \'approved\' RETURNING id',
-        [requestId, backupInput.backupReference, 'super_admin'],
-      );
-      if (!backupRecorded.rowCount) throw new HttpError(409, 'deletion_request_not_approved');
-      await registry.query(
-        "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata) VALUES ('super_admin', 'super_admin', 'business_deletion_backup_verified', $1::jsonb)",
-        [JSON.stringify({ deletion_request_id: requestId, backup_reference: backupInput.backupReference })],
-      );
-
       let databaseName = request.database_name as string | null;
       const rawStorageKeys = Array.isArray(request.storage_keys) ? request.storage_keys as unknown[] : [];
       if (rawStorageKeys.some((key) => typeof key !== 'string')) {
@@ -2699,6 +2687,19 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw new HttpError(409, 'tenant_database_mapping_mismatch',
           'מיפוי מסד הנתונים אינו תואם לעסק; המחיקה נעצרה לפני גישה למסד או לשירות חיצוני.');
       }
+
+      // Destructive deletion is blocked unless an operator explicitly attests that
+      // a Railway backup was created and its restore/readability was verified.
+      const backupRecorded = await registry.query(
+        'UPDATE public.business_deletion_requests SET backup_verified_at = now(), backup_reference = $2, backup_verified_by = $3 WHERE id = $1 AND status = \'approved\' RETURNING id',
+        [requestId, backupInput.backupReference, 'super_admin'],
+      );
+      if (!backupRecorded.rowCount) throw new HttpError(409, 'deletion_request_not_approved');
+      await registry.query(
+        "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata) VALUES ('super_admin', 'super_admin', 'business_deletion_backup_verified', $1::jsonb)",
+        [JSON.stringify({ deletion_request_id: requestId, backup_reference: backupInput.backupReference })],
+      );
+
       if (request.tenant_id) {
         // Check before revoking external integrations or touching storage.
         // The central queue cascades on business deletion, so unresolved
