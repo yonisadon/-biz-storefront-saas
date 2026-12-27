@@ -1112,3 +1112,34 @@ This is separate from the future capability to move the Registry itself. Registr
 - Secrets/connection strings never appear in Registry rows, logs, API responses, or audit metadata.
 
 No environment variables, secrets, connections, or databases were changed or accessed in this source review.
+
+
+## Deletion execution timing — exact snapshot point and Shared cross-tenant interference — 2026-12-27
+
+A closer read of `routes/admin.ts` lines 2527–2880 refined the deletion snapshot requirement and found an additional Shared-mode query issue.
+
+### When the current code actually captures the database name
+
+- `POST /businesses/:id/deletion-request` verifies that a tenant mapping exists, but inserts the deletion request without `database_name`.
+- `PATCH /deletion-requests/:id/review` changes the request to approved and suspends the Registry business; it does not snapshot the tenant mapping.
+- `POST /deletion-requests/:id/execute` initially reads the request's `database_name`; if it is null, it resolves the current mapping with `getTenantDatabase()`.
+- Only after central unsettled-communication checks, tenant Outbox preflight, media-key collection and Google Calendar revocation does it persist `database_name` and `storage_keys` back to the deletion request, immediately before removing media and dropping the DB.
+- Therefore a failure before that manifest update can cause a retry to resolve the then-current mapping again. After the update, retries reuse the stored database name, but still have no server ID or storage mode.
+
+Required correction: at approval or at the very start of the first execution (before any tenant-side preflight), atomically capture a complete immutable target snapshot: target ID, server ID, database name and mode. Retries must use only that snapshot. If the target is already migrating or the mapping changed before approval, stop for explicit reconciliation rather than silently choosing the new target. Keep the later media-key manifest update as a separate idempotent checkpoint.
+
+### Confirmed Shared cross-tenant interference in deletion preflight
+
+- The tenant `communication_outbox` unsettled-reservation query (around lines 2742–2752) has no `tenant_id` predicate. In Dedicated mode the physical DB contains one tenant, so it checks the selected business by construction. In Shared mode it counts every tenant's unsettled messages and can block deletion of Business A because Business B has an unresolved provider result or reservation.
+- The `media_assets` query (around lines 2784–2793) also has no `tenant_id` predicate. In Shared mode it would collect storage keys for every tenant in the physical DB and later remove all those objects from shared object storage. This is a destructive cross-tenant impact, not just an inaccurate count.
+- The Google Calendar lookup in the same flow does include `WHERE tenant_id = $1`; preserve that explicit scope.
+- The physical DB existence check uses `pg_database` on the Registry connection's PostgreSQL host, and the tenant connection/drop use the single `DATABASE_ADMIN_URL`. With multi-server targets, existence and deletion must be checked against the exact snapshotted server profile, not the Registry host or a primary-server default.
+
+Required tests:
+1. In one Shared DB, create unsettled Outbox rows for tenant B and verify deletion preflight for tenant A is not blocked by B.
+2. Give tenants A and B distinct media keys and verify deleting A removes only A's keys and rows.
+3. Fail deletion before and after target snapshot persistence, retry, and verify the same target is used every time.
+4. Move/change the live tenant mapping after snapshot and verify the deletion retry still targets the recorded original target, or fails closed if that target is unavailable.
+5. Verify Shared deletion never issues `DROP DATABASE`, while Dedicated deletion drops only the snapshotted DB on the snapshotted server.
+
+This source review found a concrete Shared-mode destructive media-scope risk and a separate cross-tenant deletion-blocking risk. These are source-level findings; no live data was inspected or changed.
