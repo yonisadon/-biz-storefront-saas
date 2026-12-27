@@ -208,3 +208,6 @@ This closes the architecture/design definition only. PostgreSQL execution, negat
 
 
 > עדכון שלב 0 (2026-12-27): תפקידי DB ומטריצת הרשאות נבדקים כעת ב־Postflight; `app_runtime` אינו עוקף RLS, `app_superadmin` עוקף RLS ומשמש ל־Registry בלבד, ו־`DATABASE_ADMIN_URL` הוא חיבור תשתיתי מיוחס. נוספו tenant predicates לשאילתות Outbox ניהוליות. כל שמונת ה־workflows עברו. נותר להריץ `npm run audit:db-roles` מול שלושת ה־URLs האמיתיים ב־Railway לפני מעבר לשלב ב׳.
+
+
+> עדכון שלב 0 (2026-12-27): כיסוי RLS הושלם לכל 34 טבלאות ה־tenant הפעילות. ה־postflight בודק FORCE RLS, policy מתאים, grants, וגם סריקה דינמית של כל טבלה עם `tenant_id` כדי שטבלה חדשה לא תישכח. כל שמונת ה־workflows עברו.
