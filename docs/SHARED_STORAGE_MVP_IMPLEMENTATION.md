@@ -138,3 +138,11 @@ The Registry mapping is consumed beyond the main request pool. These paths must 
 - Business creation copies initial business fields into the tenant database; subsequent business-owner settings updates require a separate trace. Do not assume every field is mirrored or that changing a Registry row updates tenant settings.
 - Admin overview counts businesses joined to storage mappings; this must continue to work with multiple businesses mapped to the same database. Deletion requests are Registry records and must retain their retry lifecycle in both modes.
 - Remaining: trace owner settings and all other business update paths, then reconcile the full lifecycle inventory. No production operations performed.
+
+
+## Clarification: dedicated storage can mean a separate server per business
+- The target model is not limited to multiple databases on one PostgreSQL server. Each tenant mapping carries a named `server_id` plus `database_name` and `mode`; therefore a dedicated tenant database can be provisioned on any registered PostgreSQL server/provider.
+- This allows (a) several dedicated tenant databases on one server, (b) one business on its own PostgreSQL server/instance, or (c) a mixture of shared databases and dedicated databases distributed across multiple servers.
+- The admin-configured default server/mode applies to newly provisioned businesses only. An existing tenant retains its current target until an explicit controlled migration changes its mapping.
+- A "separate server" here means a separately configured PostgreSQL server/managed database instance and its own connection credentials. It does not automatically promise a physically dedicated machine, disk, cloud account, or network boundary; those depend on the provider and deployment plan.
+- The pure planning/mapping helpers currently model server ID, database name and storage mode, but runtime routing, registry server catalog/credentials, admin controls, provisioning, migration and operational workers are not yet wired to this contract. The current branch is groundwork, not a completed multi-server implementation.
