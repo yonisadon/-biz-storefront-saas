@@ -822,3 +822,98 @@ This gives a stable rule for the resolver/catalog design:
 - Per-tenant data operations against a Shared pool still require `tenant_id` context and tenant predicates. Sharing a connection does not merge tenant work.
 
 The distinction must be represented in APIs/types rather than inferred from the number of Registry mapping rows. No source code or database was changed.
+
+
+## Candidate Registry storage schema contract — design for review, not migration — 2026-12-27
+
+Based on the verified DDL and consumer trace, the following is the candidate relational contract to review before drafting executable SQL. It retains exactly the two approved tenant storage modes: Shared and Dedicated. It does not move Registry in the MVP.
+
+### 1. Registered PostgreSQL servers
+
+Registry needs a server catalog, conceptually `app.storage_servers`:
+- stable `server_id` primary key (for example `primary`, `test_secondary`);
+- provider/label/region metadata and enabled/disabled lifecycle state;
+- a non-secret configuration/secret reference understood by the backend deployment;
+- timestamps and optional operational notes.
+
+The table must not contain passwords, raw connection strings, certificates, or other credentials. The runtime must resolve a registered `server_id` to a configured secret/profile and fail closed if the server is unknown, disabled, or missing configuration. A syntactically valid string is not a valid server registration.
+
+### 2. Physical database targets
+
+Registry needs a physical target catalog, conceptually `app.storage_targets`:
+- target identity represented by `(server_id, database_name)`;
+- `storage_mode` fixed to `shared` or `dedicated`;
+- lifecycle state such as provisioning, ready, migrating, deleting, or unavailable;
+- schema version / last successful schema migration metadata as appropriate;
+- foreign key to the registered server;
+- unique physical identity on `(server_id, database_name)`, so the same physical DB cannot be registered twice or classified under two modes.
+
+A Shared target is registered once and may be referenced by many tenant mappings. A Dedicated target is created for one tenant and must be assigned exclusively to that tenant.
+
+### 3. Tenant-to-target mapping
+
+Keep `app.tenant_databases` as the logical one-row-per-tenant routing table, but evolve it to reference a registered physical target. The current `tenant_id` primary key remains important. The mapping must not become one row per physical database: Shared requires multiple tenant rows pointing to the same target.
+
+The preferred normalized relationship is a target reference (or the equivalent composite `server_id + database_name + mode` foreign key), rather than trusting free-form server/database values on every tenant row. The DB schema must enforce:
+- one current target per tenant;
+- referenced target exists and is ready before a tenant is activated;
+- Shared target may have multiple tenant mappings;
+- Dedicated target may have only one tenant mapping;
+- target mode cannot disagree with mapping mode;
+- a single physical DB cannot be registered as both modes.
+
+If a target ID is used, the Dedicated-exclusive assignment must be enforced at the database layer (for example with a constrained mapping representation or a transaction-safe trigger/constraint strategy), not only by a check in the provisioning route.
+
+### 4. Backward-compatible treatment of current Dedicated rows
+
+Existing rows in `app.tenant_databases` currently contain only `tenant_id` and `database_name`. During an additive transition they must resolve as `primary + dedicated`, but the end state should make that interpretation explicit and validated against a registered `primary` server and target record.
+
+Do not change the existing rows' physical destinations. The migration must register each existing `biz_<tenant>` database as a Dedicated target on `primary` and link its tenant mapping to that target, without creating, dropping, renaming, restoring, or copying any tenant database. This is Registry metadata only; it must not connect to or mutate the existing tenant databases.
+
+Keep the old `database_name` value available during compatibility rollout if older Registry readers still need it. Do not insert Shared mappings until all old runtime versions are out of service: old `db.ts` validates the tenant-derived `biz_...` name and cannot route Shared.
+
+### 5. New-business default and per-business override
+
+Store one Registry-owned provisioning policy, conceptually `app.storage_provisioning_policy`:
+- default mode: Shared or Dedicated;
+- default server ID;
+- when default mode is Shared, the selected ready Shared target;
+- policy version / updated-at / updated-by audit fields.
+
+For Dedicated, provisioning creates a new tenant-specific physical DB on the selected server and registers it as a Dedicated target. For Shared, provisioning uses the configured existing Shared target and creates only tenant-scoped rows/defaults.
+
+An admin override for an individual business selects a different registered server/target internally. Self-signup uses the configured default. Changing the default policy must affect future provisioning only; it must never rewrite existing tenant mappings.
+
+The initial production policy remains unchanged until isolated validation and explicit approval. The secondary PostgreSQL database remains only a candidate test target and is not to be reset or repurposed by this schema work.
+
+### 6. Durable provisioning and deletion snapshots
+
+Add a Registry provisioning-operation record before any physical or tenant initialization begins. It must snapshot the selected server, target/database, mode, whether this operation created the physical DB, operation status, and retry/error metadata. Recovery must use this immutable snapshot; it must not recalculate the target from the current default.
+
+Deletion requests/manifests must similarly snapshot the server, database/target identity and mode. Their current Dedicated-only `database_name` check must be revised so Shared targets can be represented. Keep a historical snapshot even if the live tenant mapping later changes or is removed.
+
+### 7. Constraint transition requirements
+
+The final migration design must explicitly handle these existing constraints:
+- replace global `UNIQUE(database_name)`, which currently blocks Shared and incorrectly treats same-named DBs on different servers as identical;
+- replace the Dedicated-only `biz_...` name check with mode-aware target validation;
+- add server and target foreign keys;
+- enforce Dedicated exclusivity and Shared many-to-one assignment;
+- update deletion-request target snapshot fields and its Dedicated-only name check;
+- preserve `tenant_id` primary-key uniqueness and all current Registry business/owner/domain/subscription constraints.
+
+The migration must be additive and staged so the currently deployed Dedicated runtime continues to work throughout the metadata preparation phase. Constraint relaxation and Shared mapping creation must happen only after the new resolver and all readers/writers are deployed and the mixed-version rollout risk is eliminated.
+
+### 8. Registry migration and test gates
+
+A future migration must be explicitly added to the filename allowlist in `migrate-platform-registry.ts`, its Registry smoke-test workflow, and the Registry migration ledger flow. It must have tests for:
+- legacy Dedicated row interpretation and unchanged database name;
+- two tenants mapping to one Shared target;
+- rejection of a second tenant mapping to a Dedicated target;
+- rejection of unknown/disabled server and target;
+- rejection of mode mismatch or duplicate physical target registration;
+- default-policy changes affecting new provisioning only;
+- deletion/provisioning snapshots remaining stable after policy or mapping changes;
+- old runtime compatibility before any Shared mapping is inserted.
+
+This contract is a design checkpoint, not a finalized migration. The next review is to validate its constraints and deployment sequence against the actual Registry role grants, migration smoke-test fixtures and current manual workflow. No SQL was added to the migration directory or executed.
