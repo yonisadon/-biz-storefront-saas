@@ -547,3 +547,25 @@ A direct source read of `storageTarget.ts`, `storageMapping.ts`, `storageProvisi
 Therefore, the current branch has **design contracts and unit-test scaffolding**, but its live request path is still Dedicated-only. Shared storage is not operational yet. The next implementation dependency is a common Registry-backed resolver used by `withTenant` and by direct operational scripts, returning a validated target and a pool keyed by `serverId + databaseName`; until that is integrated, Shared mapping tests must not be interpreted as proof of Shared runtime support.
 
 No runtime code, tests, Registry schema, production database or deployment was changed in this documentation pass.
+
+
+## Admin-route direct tenant connections — additional Shared and security review — 2026-12-27
+
+A focused read of `backend/src/routes/admin.ts` found that several Super Admin operations bypass `withTenant` and open tenant connections directly using `DATABASE_ADMIN_URL` plus `getTenantDatabase()`. The current helper reads only `database_name` from Registry and accepts only the legacy `biz_<24 hex>` name. This is another live Dedicated-only routing path that must move to the common server-aware resolver (or a narrowly scoped privileged resolver) during implementation.
+
+Specific findings:
+
+- Communication queue detail has two direct reads of `public.communication_outbox` filtered only by `WHERE id = $1` (around the detail paths in the current branch). One branch sets `app.current_tenant` only after opening the connection; the other does not set it at all. Neither query includes `tenant_id = $tenantId`.
+- In Dedicated mode, the database selected by the Registry mapping currently narrows the physical scope. In Shared mode, IDs are not a sufficient tenant boundary: the query must include `tenant_id`, bind the tenant context transaction-locally, and verify the central queue item's tenant matches the requested tenant before returning message content/recipient data.
+- These privileged direct reads need explicit security review even for current Dedicated mode: do not assume RLS protects a connection made with `DATABASE_ADMIN_URL`; verify the actual role's BYPASSRLS/superuser attributes and grants. The source review alone does not prove an exploitable cross-tenant disclosure, but it identifies a concrete missing defense-in-depth boundary.
+- The admin communication queue list path does set the tenant context before reading tenant Outbox rows and derives central communication IDs for the selected tenant. Keep this distinction; do not label all admin direct access as defective.
+- Admin quota subtraction also opens a direct tenant connection and reads `communication_quota_counters` using tenant_id/channel/period, but does not bind `app.current_tenant`. Its explicit tenant predicate is helpful; role privileges and transaction/context requirements still need verification.
+- Other direct tenant operations in `admin.ts` (status changes, business creation/deletion, quota and communication diagnostics) must be classified individually as Registry-only, tenant read/write, or privileged provisioning. Do not blanket-replace Registry connections with tenant routing.
+
+Implementation/test requirements:
+1. Centralize the validated lookup of `tenant_id -> (server_id, mode, database_name)`; admin endpoints must not construct database URLs from `DATABASE_ADMIN_URL` and a database name themselves.
+2. For every tenant-owned admin query, include tenant_id in the SQL predicate even when the route has already selected a tenant-specific connection; bind tenant context for RLS and verify the authenticated Super Admin action is scoped to the same tenant.
+3. Add a Shared integration test with two tenants whose Outbox rows use colliding UUIDs (or otherwise test cross-tenant row-ID access), and prove a queue-detail request scoped to tenant A cannot return tenant B's message/recipient data.
+4. Verify the effective DB role and RLS bypass behavior for `DATABASE_ADMIN_URL`; record whether the intended admin boundary is application authorization, SQL tenant predicates, RLS, or a deliberate combination.
+
+No code or runtime behavior was changed in this review.
