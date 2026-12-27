@@ -12,6 +12,7 @@ import {
   startBusinessSyncOperation,
   completeBusinessSyncOperation,
   failBusinessSyncOperation,
+  cancelBusinessSyncOperation,
 } from '../businessSync';
 import { normalizeILPhone } from '../util';
 import { applyTenantMigrations } from '../tenantMigrations';
@@ -3024,7 +3025,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let tenant: pg.Client | undefined;
-    let insertedRegistry = false;
+    let lease: Awaited<ReturnType<typeof startBusinessSyncOperation>> | undefined;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
       const databaseName = await getTenantDatabase(registry, tenantId);
@@ -3039,8 +3040,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       }
 
       tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
-      // Deliberately global: domain uniqueness is platform-wide, so this lookup
-      // detects a domain already owned by a different tenant without reading its data.
       const existingTenant = await tenant.query(
         'SELECT tenant_id FROM public.business_domains WHERE domain = $1',
         [domain],
@@ -3049,27 +3048,46 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw new HttpError(409, 'domain_already_registered');
       }
 
-      // The central registry is authoritative. Re-running registration repairs a
-      // partial prior write instead of getting stuck on a duplicate-key error.
       const verified = Boolean(existingRegistry.rows[0]?.is_verified);
-      if (!existingRegistry.rowCount) {
-        await registry.query(
-          'INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary) VALUES ($1, $2, false, false)',
-          [tenantId, domain],
-        );
-        insertedRegistry = true;
+      try {
+        lease = await startBusinessSyncOperation(registry, {
+          tenantId,
+          operationType: 'business_domain',
+          resourceKey: `business.domain:${domain}`,
+          desiredState: { action: 'upsert', domain, is_verified: verified, is_primary: false },
+          requestedBy: 'super_admin',
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') {
+          throw new HttpError(409, 'business_sync_recovery_required',
+            'A previous update for this domain still needs recovery.');
+        }
+        throw error;
       }
-      if (!existingTenant.rowCount) {
-        await tenant.query(
-          'INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary) VALUES ($1, $2, $3, false)',
-          [tenantId, domain, verified],
-        );
-      } else {
-        await tenant.query(
-          'UPDATE public.business_domains SET is_verified = $3 WHERE tenant_id = $1 AND domain = $2',
-          [tenantId, domain, verified],
-        );
-      }
+
+      const registryWrite = await registry.query(
+        `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
+         VALUES ($1, $2, $3, false)
+         ON CONFLICT (domain) DO UPDATE
+           SET is_verified = EXCLUDED.is_verified
+         WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
+         RETURNING tenant_id`,
+        [tenantId, domain, verified],
+      );
+      if (registryWrite.rowCount !== 1) throw new HttpError(409, 'domain_already_registered');
+
+      const tenantWrite = await tenant.query(
+        `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
+         VALUES ($1, $2, $3, false)
+         ON CONFLICT (domain) DO UPDATE
+           SET is_verified = EXCLUDED.is_verified
+         WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
+         RETURNING tenant_id`,
+        [tenantId, domain, verified],
+      );
+      if (tenantWrite.rowCount !== 1) throw new HttpError(409, 'domain_already_registered');
+
+      await completeBusinessSyncOperation(registry, lease);
       return reply.code(existingRegistry.rowCount && existingTenant.rowCount ? 200 : 201).send({
         domain,
         verified,
@@ -3082,13 +3100,26 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           ? 'DNS ownership is already verified. Connect the domain to Vercel and configure its DNS records.'
           : 'Add the TXT record, wait for DNS propagation, then call the verify endpoint.',
       });
-    } catch (err) {
-      if (insertedRegistry && registry) {
-        await registry.query('DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2 AND NOT is_verified', [tenantId, domain]).catch(() => {});
+    } catch (error) {
+      if (lease && registry) {
+        if ((error as { code?: string }).code === '23505') {
+          await cancelBusinessSyncOperation(registry, lease, 'DOMAIN_ALREADY_REGISTERED').catch((markError) => {
+            req.log.error({ err: markError, tenantId, operationId: lease!.operationId },
+              'domain sync conflict marker could not be updated');
+          });
+          throw new HttpError(409, 'domain_already_registered');
+        }
+        await failBusinessSyncOperation(registry, lease, error).catch((markError) => {
+          req.log.error({ err: markError, tenantId, operationId: lease!.operationId },
+            'domain sync recovery marker could not be updated');
+        });
+        req.log.error({ err: error, tenantId, operationId: lease.operationId }, 'domain registration sync requires recovery');
+        throw new HttpError(503, 'business_sync_pending_recovery',
+          'The Registry domain record was retained. The tenant mirror needs Super Admin recovery.');
       }
-      if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'domain_already_registered');
-      if (err instanceof HttpError) throw err;
-      req.log.error({ err }, 'custom domain registration failed');
+      if ((error as { code?: string }).code === '23505') throw new HttpError(409, 'domain_already_registered');
+      if (error instanceof HttpError) throw error;
+      req.log.error({ err: error }, 'custom domain registration failed');
       throw new HttpError(500, 'domain_registration_failed');
     } finally {
       if (tenant) await tenant.end().catch(() => {});
