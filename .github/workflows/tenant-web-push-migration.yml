@@ -16,6 +16,8 @@ on:
       - 'backend/migrations/tenant-067-appointment-overlap-tenant-scope.sql'
       - 'backend/tests/fixtures/tenant-appointment-overlap-assertions.sql'
       - 'backend/scripts/migrate-tenant-schemas.ts'
+      - 'backend/src/appointmentOverlap.ts'
+      - 'backend/tests/appointmentOverlap.test.ts'
       - 'backend/src/businessActivity.ts'
       - 'backend/tests/businessActivity.test.ts'
       - 'backend/integration-tests/businessActivity.integration.ts'
