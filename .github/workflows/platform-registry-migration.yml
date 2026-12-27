@@ -795,6 +795,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/platform-registry-assertions.sql
+      - name: Seed legacy tenant mapping before Shared/Dedicated backfill
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -c "INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ('00000000-0000-0000-0000-000000000001', 'biz_000000000000000000000000') ON CONFLICT (tenant_id) DO NOTHING"
       - name: Apply review-only Shared/Dedicated Registry contract proposal
         env:
           PGPASSWORD: postgres
