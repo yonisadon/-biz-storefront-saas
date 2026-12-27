@@ -513,8 +513,6 @@ $delete_release$;
 DELETE FROM public.business_deletion_requests
  WHERE id = '00000000-0000-0000-0000-000000000099';
 
-DELETE FROM app.storage_operations
-WHERE idempotency_key LIKE 'registry-contract-%';
 DELETE FROM app.storage_default_policy WHERE policy_id = 1;
 DELETE FROM app.tenant_storage_assignments
 WHERE tenant_id IN (
@@ -524,6 +522,8 @@ WHERE tenant_id IN (
   '12000000-0000-0000-0000-000000000012',
   '13000000-0000-0000-0000-000000000013'
 );
+DELETE FROM app.storage_operations
+WHERE idempotency_key LIKE 'registry-contract-%';
 DELETE FROM app.tenant_databases
 WHERE tenant_id = '00000000-0000-0000-0000-000000000001';
 DELETE FROM app.storage_targets
