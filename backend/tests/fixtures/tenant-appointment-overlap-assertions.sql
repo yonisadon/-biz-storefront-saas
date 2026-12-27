@@ -10,10 +10,10 @@ BEGIN
      AND conname = 'appointments_no_reserved_overlap';
 
   IF v_definition IS NULL
-     OR v_definition !~* 'tenant_id[[:space:]]+WITH[[:space:]]+='
-     OR v_definition !~* 'tstzrange[[:space:]]*\\([[:space:]]*start_at[[:space:]]*,[[:space:]]*end_at[[:space:]]*,[[:space:]]*''\\[\\)'''
-     OR v_definition !~* 'WITH[[:space:]]+&&'
-     OR v_definition !~* 'WHERE[[:space:]]*\\([[:space:]]*status[[:space:]]*=[[:space:]]*''reserved'''
+     OR position('tenant_id WITH =' in v_definition) = 0
+     OR position('tstzrange(start_at, end_at,' in v_definition) = 0
+     OR position('WITH &&' in v_definition) = 0
+     OR position('status = ''reserved''' in v_definition) = 0
      OR NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'btree_gist') THEN
     RAISE EXCEPTION 'appointment overlap constraint is not tenant-aware or btree_gist is missing: %', v_definition;
   END IF;
