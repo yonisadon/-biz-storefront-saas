@@ -4027,6 +4027,163 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(statusAfterPlanAssignment.rows[0].status, 'active');
       assert.equal(statusAfterPlanAssignment.rows[0].plan_code, 'plus',
         'changing subscription status without a plan must preserve the assigned Plus plan');
+      // Exercise the durable Registry/Tenant business sync lifecycle using a real
+      // disposable Dedicated tenant: owner profile, Super Admin status, domains and retry.
+      const { provisionBusinessForOwner: provisionSyncBusiness } = await import('../src/provisioning');
+      let syncBusiness: Awaited<ReturnType<typeof provisionSyncBusiness>> | undefined;
+      let syncTenantDb: InstanceType<typeof pgModule.default.Client> | undefined;
+      try {
+        syncBusiness = await provisionSyncBusiness(
+          { id: userId, email, phone: '+972501234567' },
+          { name: 'Sync Lifecycle Integration', slug: 'sync-' + randomUUID().replace(/-/g, '').slice(0, 16), storefront_language: 'he' },
+        );
+        const syncToken = new URL(syncBusiness.management_url).pathname.split('/').pop()!;
+        const syncTenantUrl = new URL(databaseUrl);
+        syncTenantUrl.pathname = '/' + syncBusiness.database;
+        syncTenantDb = new pgModule.default.Client({ connectionString: syncTenantUrl.toString() });
+        await syncTenantDb.connect();
+
+        const profileUpdate = await app.inject({
+          method: 'PATCH',
+          url: '/api/manage/' + syncToken + '/business',
+          headers: { cookie: ownerSessionCookie, 'content-type': 'application/json' },
+          payload: { name: 'Sync Lifecycle Updated' },
+        });
+        assert.equal(profileUpdate.statusCode, 200, 'owner profile update must synchronize Registry and tenant copies');
+        const profileCopies = await Promise.all([
+          pool.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+          syncTenantDb.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+        ]);
+        assert.equal(profileCopies[0].rows[0].name, 'Sync Lifecycle Updated');
+        assert.equal(profileCopies[1].rows[0].name, 'Sync Lifecycle Updated');
+        const completedProfileOperation = await pool.query(
+          `SELECT status, attempts, desired_state->>'name' AS desired_name
+             FROM app.business_sync_operations
+            WHERE tenant_id = $1 AND operation_type = 'business_profile'
+            ORDER BY created_at DESC LIMIT 1`,
+          [syncBusiness.id],
+        );
+        assert.equal(completedProfileOperation.rows[0]?.status, 'completed');
+        assert.equal(completedProfileOperation.rows[0]?.attempts, 1);
+        assert.equal(completedProfileOperation.rows[0]?.desired_name, 'Sync Lifecycle Updated');
+
+        const suspendSyncBusiness = await app.inject({
+          method: 'PATCH',
+          url: '/api/admin/businesses/' + syncBusiness.id + '/status',
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { status: 'suspended', reason: 'integration test' },
+        });
+        assert.equal(suspendSyncBusiness.statusCode, 200, 'Super Admin status changes must synchronize both databases');
+        const suspendedCopies = await Promise.all([
+          pool.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+          syncTenantDb.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+        ]);
+        assert.equal(suspendedCopies[0].rows[0].status, 'suspended');
+        assert.equal(suspendedCopies[1].rows[0].status, 'suspended');
+
+        const reactivateSyncBusiness = await app.inject({
+          method: 'PATCH',
+          url: '/api/admin/businesses/' + syncBusiness.id + '/status',
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { status: 'active' },
+        });
+        assert.equal(reactivateSyncBusiness.statusCode, 200);
+        const activeCopies = await Promise.all([
+          pool.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+          syncTenantDb.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+        ]);
+        assert.equal(activeCopies[0].rows[0].status, 'active');
+        assert.equal(activeCopies[1].rows[0].status, 'active');
+        const completedStatusOperations = await pool.query(
+          `SELECT count(*)::int AS n FROM app.business_sync_operations
+            WHERE tenant_id = $1 AND operation_type = 'business_status' AND status = 'completed'`,
+          [syncBusiness.id],
+        );
+        assert.equal(completedStatusOperations.rows[0].n, 2);
+
+        const syncDomain = 'sync-' + randomUUID().replace(/-/g, '').slice(0, 12) + '.example.test';
+        const registerDomain = await app.inject({
+          method: 'POST',
+          url: '/api/admin/businesses/' + syncBusiness.id + '/domains',
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { domain: syncDomain },
+        });
+        assert.equal(registerDomain.statusCode, 201, 'domain registration must write Registry and tenant copies');
+        const domainCopies = await Promise.all([
+          pool.query('SELECT is_verified, is_primary FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+          syncTenantDb.query('SELECT is_verified, is_primary FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+        ]);
+        assert.equal(domainCopies[0].rowCount, 1);
+        assert.equal(domainCopies[1].rowCount, 1);
+        assert.equal(domainCopies[0].rows[0].is_verified, false);
+        assert.equal(domainCopies[1].rows[0].is_verified, false);
+
+        const deleteDomain = await app.inject({
+          method: 'DELETE',
+          url: '/api/admin/businesses/' + syncBusiness.id + '/domains/' + encodeURIComponent(syncDomain),
+          headers: adminHeaders,
+        });
+        assert.equal(deleteDomain.statusCode, 204, 'domain deletion must remove central routing and tenant mirror');
+        const deletedDomainCopies = await Promise.all([
+          pool.query('SELECT 1 FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+          syncTenantDb.query('SELECT 1 FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+        ]);
+        assert.equal(deletedDomainCopies[0].rowCount, 0);
+        assert.equal(deletedDomainCopies[1].rowCount, 0);
+
+        const currentProfile = await syncTenantDb.query(
+          'SELECT name, phone, whatsapp_number, email, about_text, config FROM public.businesses WHERE id = $1',
+          [syncBusiness.id],
+        );
+        const recoveryDesiredState = {
+          name: 'Sync Lifecycle Recovered',
+          phone: currentProfile.rows[0].phone,
+          whatsapp_number: currentProfile.rows[0].whatsapp_number,
+          email: currentProfile.rows[0].email,
+          about_text: currentProfile.rows[0].about_text,
+          config: currentProfile.rows[0].config,
+        };
+        const recoveryOperation = await pool.query(
+          `INSERT INTO app.business_sync_operations
+             (tenant_id, operation_type, resource_key, desired_state, status, attempts, requested_by)
+           VALUES ($1, 'business_profile', 'business.profile', $2::jsonb, 'needs_attention', 1, 'integration-test')
+           RETURNING id`,
+          [syncBusiness.id, JSON.stringify(recoveryDesiredState)],
+        );
+        const recoveryRetry = await app.inject({
+          method: 'POST',
+          url: '/api/admin/business-sync-recovery/' + recoveryOperation.rows[0].id + '/retry',
+          headers: adminHeaders,
+        });
+        assert.equal(recoveryRetry.statusCode, 200, 'Super Admin must be able to retry a durable profile sync operation');
+        const recoveredCopies = await Promise.all([
+          pool.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+          syncTenantDb.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+        ]);
+        assert.equal(recoveredCopies[0].rows[0].name, 'Sync Lifecycle Recovered');
+        assert.equal(recoveredCopies[1].rows[0].name, 'Sync Lifecycle Recovered');
+        const recoveryStatus = await pool.query(
+          'SELECT status, attempts FROM app.business_sync_operations WHERE id = $1',
+          [recoveryOperation.rows[0].id],
+        );
+        assert.equal(recoveryStatus.rows[0].status, 'completed');
+        assert.equal(recoveryStatus.rows[0].attempts, 2);
+
+        const recoveryOverview = await app.inject({
+          method: 'GET', url: '/api/admin/business-sync-recovery', headers: adminHeaders,
+        });
+        assert.equal(recoveryOverview.statusCode, 200);
+        assert.ok(Array.isArray(recoveryOverview.json().operations));
+        assert.ok(Array.isArray(recoveryOverview.json().storage_mappings));
+      } finally {
+        if (syncTenantDb) await syncTenantDb.end().catch(() => {});
+        if (syncBusiness) {
+          await pool.query('DELETE FROM app.business_sync_operations WHERE tenant_id = $1', [syncBusiness.id]).catch(() => {});
+          await pool.query('DROP DATABASE IF EXISTS "' + syncBusiness.database.replace(/"/g, '""') + '" WITH (FORCE)').catch(() => {});
+          await pool.query('DELETE FROM public.businesses WHERE id = $1', [syncBusiness.id]).catch(() => {});
+        }
+      }
+
       const legacyManagementToken = randomBytes(32).toString('base64url');
       const legacyManagementHash = createHash('sha256').update(legacyManagementToken, 'utf8').digest();
       await pool.query(
