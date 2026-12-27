@@ -2385,3 +2385,22 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - Tests: Disposable PostgreSQL confirms same-time reservations across two tenants are allowed, same-tenant overlap is rejected, adjacent half-open intervals are accepted, cancelled appointments do not block, and re-running the migration is safe. Fresh provisioning ledger includes migrations 066 and 067.
 - CI at commit `202de461a5938f69dc377d690b50c4cd9c32a853`: Backend build, Validate, Registry smoke, Tenant Web Push/schema smoke, appointment-buffer smoke and Business provisioning/deletion integration all passed.
 - Remaining Phase 0 items: DB role/grant/RLS verification, complete RLS postflight, reschedule token lifecycle, and Registry/Tenant dual-write reconciliation/recovery visibility.
+
+
+### Phase 0 progress — database role boundaries and privileged query review (2026-12-27)
+
+| Connection | Expected PostgreSQL role | RLS behavior | Approved use |
+|---|---|---|---|
+| `APP_DATABASE_URL` | `app_runtime` | `NOBYPASSRLS`; no superuser/CREATEDB/CREATEROLE; must not inherit a privileged role | API runtime pools and tenant-aware background scripts. Tenant queries use `withTenant` transaction-local context; cleanup/backfill scripts set tenant context and rely on RLS. |
+| `SUPERADMIN_DATABASE_URL` | `app_superadmin` | `BYPASSRLS`; not superuser and no CREATEDB/CREATEROLE | Central Registry and platform administration only. This role is cluster-wide; do not point this URL at a tenant database. |
+| `DATABASE_ADMIN_URL` | Separate infrastructure administrator (`postgres` in the current example) | RLS-bypassing: superuser, or BYPASSRLS + CREATEDB + CREATEROLE | Database creation/drop, schema migrations, approved deletion and explicitly privileged admin operations. Never ordinary customer request queries. |
+
+Connection/code inventory:
+- `backend/src/db.ts` derives tenant pools from `APP_DATABASE_URL`; `withTenant` sets `app.current_tenant` transaction-locally. Missing tenant mapping fails closed; there is no Registry fallback for tenant data.
+- `cleanup-expired-crm.ts` and `backfill-customer-pii-indexes.ts` use `APP_DATABASE_URL`/`app_runtime`. They set tenant context and use RLS; cleanup DELETEs and PII-index writes also include explicit tenant predicates where mutating rows.
+- `SUPERADMIN_DATABASE_URL` in `admin.ts`, `auth.ts`, `platformContent.ts`, `issue-token.ts` and platform messaging/token flows is used for Registry tables, not tenant operational tables.
+- `DATABASE_ADMIN_URL` in `provisioning.ts` creates the Dedicated DB, applies schema/migrations and seeds the single tenant; `migrate-tenant-schemas.ts` is DDL/catalog postflight; `grant-lead-delete.ts` is grants-only; `migrate-tenants-to-databases.ts` is a legacy one-time copy and filters copied rows by `tenant_id`.
+- `admin.ts` privileged tenant reads now explicitly filter `communication_outbox` by `tenant_id` in list/detail queries, deletion reservation preflight and media manifest. Google Calendar reads and tenant writes also filter by tenant. The domain collision lookup by `domain` is intentionally global because domain uniqueness is platform-wide; it returns only the conflicting tenant ID and no customer data.
+- `tenantRlsPostflight.ts` now fails closed if `app_runtime` is superuser/BYPASSRLS/CREATEDB/CREATEROLE or inherits a privileged role; requires `app_superadmin` to be BYPASSRLS-only; checks the migration connection is a separate infrastructure admin; and verifies key table/column grants.
+- `npm run audit:db-roles` is a read-only audit of the three configured URLs. It prints role/database flags only, never connection strings or passwords. Disposable CI uses separate roles and passed. **Still required:** run this command in the actual Railway environment with the real three URLs before Phase B; no Production secrets or databases were accessed from this review.
+- Latest CI commit `84454ca608e6f3170fd081452762e02d536aa4a2`: Database role boundary smoke, Backend build, Validate, Registry smoke, Tenant Web Push/schema smoke, appointment-buffer smoke, CRM PostgreSQL integration and Business provisioning/deletion integration all passed.
