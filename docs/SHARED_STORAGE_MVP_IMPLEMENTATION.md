@@ -2805,3 +2805,16 @@ The safe behavior is now explicit: a service referenced by any waitlist entry ca
 - Phase 0 source audit and code-side fixes: **completed for the mapped scope**, subject to the fresh CI run for the final catalog API error mapping.
 - Phase 0 overall: **not closed** until the actual role audit and existing-data preflight are verified and the historical-token limitation is explicitly accepted (the waitlist behavior is now defined in code and documentation).
 - Phase B: **not started**. No Shared pilot, no live database connection/query, no persistent migration, no reset/restore, no deployment, no merge and no production assignment change.
+
+
+## Operational deviation log — unintended production redeploy (2026-12-27)
+
+This note supersedes any earlier statement in this workstream that no production deployment occurred during the session.
+
+- A GitHub file-create call for `backend/src/catalogMutationErrors.ts` was mistakenly issued without the PR branch parameter. It created one commit on the default `main` branch. The mistake was immediately corrected by deleting the file in a second `main` commit; the helper was then created on `implementation/shared-storage-mvp` with the branch explicitly specified.
+- GitHub compare confirms that the tree at the corrective `main` commit `919ef62a7c26c22c24df68d18a38aca32404ad3f` has **no file differences** from the pre-incident main commit `e70fbc861cd772913fedae1f37532bf690761e8f`. The two commits remain in history, but the net source tree is unchanged.
+- The Railway production project `resilient-healing` auto-deployed the temporary add commit and then the corrective delete commit to three source-connected services: the BTime API, Google Calendar worker and CRM retention cleanup. The second deployment (corrective commit `919ef62`) completed successfully for all three.
+- A read-only Railway environment health check after the corrective deployment reported all five services Online, zero warnings/criticals, zero recent failures and no pending work. Both PostgreSQL services retained their prior deployment IDs; neither database service was redeployed.
+- No SQL query, migration, database reset/restore, data mutation, storage assignment change or manual rollback was performed. Because the active corrective commit's source tree is identical to the pre-incident baseline and the environment reports healthy, no further rollback/redeploy was initiated; another deployment would add operational risk without changing the code tree.
+- This was an execution error and violated the intended no-production-deploy boundary. It is recorded here for auditability. All subsequent GitHub file writes in this workstream must explicitly name `implementation/shared-storage-mvp`.
+
