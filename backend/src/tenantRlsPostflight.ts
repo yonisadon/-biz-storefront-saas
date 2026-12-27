@@ -247,4 +247,49 @@ export async function assertTenantRlsSecurity(db: RlsQueryable, databaseName: st
     const failedTables = failures.map((row: { table_name: string }) => row.table_name);
     throw new Error(`Postflight failed for ${databaseName}: RLS is missing or incorrectly scoped on ${failedTables.join(', ') || 'one or more tenant tables'}.`);
   }
+
+  // Discover tenant-owned tables by their tenant_id column as well. This catches
+  // a future table that was added to the schema but forgotten in rlsExpectations.
+  // Explicit exceptions: access_tokens is intentionally inaccessible to app_runtime;
+  // business_domains is read-only and uses its narrower tenant_read policy.
+  const discovered = await db.query(
+    `SELECT c.relname AS table_name, c.relrowsecurity, c.relforcerowsecurity,
+            CASE
+              WHEN c.relname = 'access_tokens' THEN NOT EXISTS (
+                SELECT 1 FROM pg_policies p
+                 WHERE p.schemaname = 'public' AND p.tablename = c.relname
+              )
+              WHEN c.relname = 'business_domains' THEN EXISTS (
+                SELECT 1 FROM pg_policies p
+                 WHERE p.schemaname = 'public' AND p.tablename = c.relname
+                   AND p.policyname = 'tenant_read'
+                   AND p.roles::text[] @> ARRAY['app_runtime']::text[]
+                   AND p.qual LIKE '%current_tenant_id%'
+                   AND p.with_check IS NULL
+              )
+              ELSE EXISTS (
+                SELECT 1 FROM pg_policies p
+                 WHERE p.schemaname = 'public' AND p.tablename = c.relname
+                   AND p.policyname = 'tenant_isolation'
+                   AND p.roles::text[] @> ARRAY['app_runtime']::text[]
+                   AND p.qual LIKE '%current_tenant_id%'
+                   AND p.with_check LIKE '%current_tenant_id%'
+              )
+            END AS policy_ok
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       JOIN pg_attribute a ON a.attrelid = c.oid
+                          AND a.attname = 'tenant_id'
+                          AND a.attnum > 0
+                          AND NOT a.attisdropped
+      WHERE n.nspname = 'public'
+        AND c.relkind IN ('r', 'p')`,
+  );
+  const undiscoveredFailures = discovered.rows.filter((row: {
+    relrowsecurity: boolean | null; relforcerowsecurity: boolean | null; policy_ok: boolean;
+  }) => !row.relrowsecurity || !row.relforcerowsecurity || !row.policy_ok);
+  if (undiscoveredFailures.length) {
+    const failedTables = undiscoveredFailures.map((row: { table_name: string }) => row.table_name);
+    throw new Error(`Postflight failed for ${databaseName}: tenant_id tables outside the expected RLS contract: ${failedTables.join(', ')}.`);
+  }
 }
