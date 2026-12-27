@@ -8,6 +8,11 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { env } from '../config';
 import { HttpError } from '../errors';
+import {
+  startBusinessSyncOperation,
+  completeBusinessSyncOperation,
+  failBusinessSyncOperation,
+} from '../businessSync';
 import { normalizeILPhone } from '../util';
 import { applyTenantMigrations } from '../tenantMigrations';
 import { normalizeDomain } from '../domain';
@@ -2404,21 +2409,91 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let tenant: pg.Client | undefined;
+    let lease: Awaited<ReturnType<typeof startBusinessSyncOperation>> | undefined;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
+      const business = await registry.query(
+        'SELECT id, name, slug, status FROM public.businesses WHERE id = $1',
+        [tenantId],
+      );
+      if (!business.rows[0]) throw new HttpError(404, 'business_not_found');
+
+      try {
+        lease = await startBusinessSyncOperation(registry, {
+          tenantId,
+          operationType: 'business_status',
+          resourceKey: 'business.status',
+          desiredState: { status: input.status, reason: input.reason ?? null },
+          requestedBy: 'super_admin',
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') {
+          throw new HttpError(409, 'business_sync_recovery_required',
+            'An earlier status synchronization for this business still needs recovery.');
+        }
+        throw error;
+      }
+
       const databaseName = await getTenantDatabase(registry, tenantId);
-      const updated = await registry.query(
-        'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id, name, slug, status',
+      tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
+
+      let updated = business.rows[0];
+      if (input.status !== 'active') {
+        // Disable central routing first. If the tenant update fails, the business
+        // stays inaccessible and the durable operation remains recoverable.
+        await registry.query('BEGIN');
+        try {
+          const result = await registry.query(
+            'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id, name, slug, status',
+            [tenantId, input.status],
+          );
+          if (!result.rows[0]) throw new HttpError(404, 'business_not_found');
+          updated = result.rows[0];
+          await registry.query('COMMIT');
+        } catch (error) {
+          await registry.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+      }
+
+      const tenantUpdated = await tenant.query(
+        'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id',
         [tenantId, input.status],
       );
-      if (!updated.rows[0]) throw new HttpError(404, 'business_not_found');
-      tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
-      await tenant.query('UPDATE public.businesses SET status = $2 WHERE id = $1', [tenantId, input.status]);
-      await registry.query(
-        "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, tenant_id, metadata) VALUES ('super_admin', $2, 'business_status_changed', $1, $3::jsonb)",
-        [tenantId, 'super_admin', JSON.stringify({ status: input.status, reason: input.reason ?? null })],
-      );
-      return updated.rows[0];
+      if (tenantUpdated.rowCount !== 1) throw new Error('tenant_business_status_row_missing');
+
+      await registry.query('BEGIN');
+      try {
+        if (input.status === 'active') {
+          const result = await registry.query(
+            'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id, name, slug, status',
+            [tenantId, input.status],
+          );
+          if (!result.rows[0]) throw new HttpError(404, 'business_not_found');
+          updated = result.rows[0];
+        }
+        await registry.query(
+          "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, tenant_id, metadata) VALUES ('super_admin', 'super_admin', 'business_status_changed', $1, $2::jsonb)",
+          [tenantId, JSON.stringify({ status: input.status, reason: input.reason ?? null, sync_operation_id: lease!.operationId })],
+        );
+        await completeBusinessSyncOperation(registry, lease!);
+        await registry.query('COMMIT');
+      } catch (error) {
+        await registry.query('ROLLBACK').catch(() => {});
+        throw error;
+      }
+      return updated;
+    } catch (error) {
+      if (lease && registry) {
+        await failBusinessSyncOperation(registry, lease, error).catch((markError) => {
+          req.log.error({ err: markError, tenantId, operationId: lease!.operationId }, 'business status sync recovery marker could not be updated');
+        });
+        req.log.error({ err: error, tenantId, operationId: lease.operationId }, 'business status sync requires recovery');
+        throw new HttpError(503, 'business_sync_pending_recovery',
+          'The status change could not be synchronized. The operation was retained for Super Admin recovery.');
+      }
+      if (error instanceof HttpError) throw error;
+      throw error;
     } finally {
       if (tenant) await tenant.end().catch(() => {});
       if (registry) await registry.end().catch(() => {});
