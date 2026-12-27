@@ -223,9 +223,86 @@ BEGIN
 END
 $validate_backfill$;
 
+
+-- A physical target is an identity, not a mutable pointer. Relocation creates a
+-- new target and changes tenant assignments through a separately audited operation.
+CREATE OR REPLACE FUNCTION app.prevent_storage_target_identity_change()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF ROW(NEW.target_id, NEW.server_id, NEW.database_name, NEW.storage_mode)
+     IS DISTINCT FROM
+     ROW(OLD.target_id, OLD.server_id, OLD.database_name, OLD.storage_mode) THEN
+    RAISE EXCEPTION 'storage_target_identity_is_immutable';
+  END IF;
+  RETURN NEW;
+END
+$function$;
+
+DO $target_trigger$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'trg_storage_target_identity_immutable'
+      AND tgrelid = 'app.storage_targets'::regclass
+      AND NOT tgisinternal
+  ) THEN
+    CREATE TRIGGER trg_storage_target_identity_immutable
+      BEFORE UPDATE ON app.storage_targets
+      FOR EACH ROW EXECUTE FUNCTION app.prevent_storage_target_identity_change();
+  END IF;
+END
+$target_trigger$;
+
+CREATE OR REPLACE FUNCTION app.prevent_storage_server_identity_change()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF NEW.server_id IS DISTINCT FROM OLD.server_id THEN
+    RAISE EXCEPTION 'storage_server_identity_is_immutable';
+  END IF;
+  RETURN NEW;
+END
+$function$;
+
+DO $server_trigger$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'trg_storage_server_identity_immutable'
+      AND tgrelid = 'app.storage_servers'::regclass
+      AND NOT tgisinternal
+  ) THEN
+    CREATE TRIGGER trg_storage_server_identity_immutable
+      BEFORE UPDATE ON app.storage_servers
+      FOR EACH ROW EXECUTE FUNCTION app.prevent_storage_server_identity_change();
+  END IF;
+END
+$server_trigger$;
+
 -- Deliberately do not seed storage_default_policy. An operator must explicitly
 -- select the default for NEW owner self-signups after the runtime cutover is ready.
 -- Existing Super Admin and owner creation flows remain unchanged until then.
 -- No credentials are stored here; secret_reference is only a secret-manager/env key.
+
+
+-- Least-privilege Registry access:
+-- Runtime may resolve assignments and routing metadata, but cannot read secret
+-- references or mutate the storage catalog/operation ledger.
+GRANT SELECT (server_id, enabled) ON app.storage_servers TO app_runtime;
+GRANT SELECT ON app.storage_targets TO app_runtime;
+GRANT SELECT ON app.tenant_storage_assignments TO app_runtime;
+GRANT SELECT ON app.storage_default_policy TO app_runtime;
+
+-- Super Admin may manage catalog/policy/assignments and advance operation state.
+-- No DELETE is granted: physical resources and audit operations are retired through
+-- explicit lifecycle transitions, not by deleting Registry history.
+GRANT SELECT, INSERT, UPDATE ON app.storage_servers TO app_superadmin;
+GRANT SELECT, INSERT, UPDATE ON app.storage_targets TO app_superadmin;
+GRANT SELECT, INSERT, UPDATE ON app.tenant_storage_assignments TO app_superadmin;
+GRANT SELECT, INSERT, UPDATE ON app.storage_default_policy TO app_superadmin;
+GRANT SELECT, INSERT, UPDATE ON app.storage_operations TO app_superadmin;
 
 COMMIT;
