@@ -401,7 +401,7 @@ BEGIN
       RAISE EXCEPTION 'storage_assignment_change_requires_move_operation';
     END IF;
 
-    SELECT target_id::text, server_id, database_name, storage_mode
+    SELECT t.target_id::text, t.server_id, t.database_name, t.storage_mode
       INTO v_source_target_id, v_source_server_id, v_source_database_name, v_source_storage_mode
       FROM app.tenant_storage_assignments a
       JOIN app.storage_targets t ON t.target_id = a.target_id
@@ -484,6 +484,31 @@ FOR EACH ROW EXECUTE FUNCTION app.validate_storage_default_policy();
 
 -- A target referenced by the active default policy cannot silently lose
 -- its default designation or readiness. Switch the policy first.
+-- A server that hosts the active signup default cannot be disabled until
+-- the default policy has been moved to another enabled server.
+CREATE OR REPLACE FUNCTION app.prevent_disabling_storage_default_server()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF OLD.enabled IS DISTINCT FROM NEW.enabled
+     AND NEW.enabled = false
+     AND EXISTS (
+       SELECT 1 FROM app.storage_default_policy p
+        WHERE p.default_server_id = OLD.server_id
+     ) THEN
+    RAISE EXCEPTION 'cannot_disable_server_used_by_storage_default_policy';
+  END IF;
+  RETURN NEW;
+END
+$function$;
+
+DROP TRIGGER IF EXISTS trg_prevent_disabling_storage_default_server
+  ON app.storage_servers;
+CREATE TRIGGER trg_prevent_disabling_storage_default_server
+BEFORE UPDATE OF enabled ON app.storage_servers
+FOR EACH ROW EXECUTE FUNCTION app.prevent_disabling_storage_default_server();
+
 CREATE OR REPLACE FUNCTION app.prevent_invalidating_default_shared_target()
 RETURNS trigger
 LANGUAGE plpgsql
