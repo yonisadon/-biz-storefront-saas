@@ -44,6 +44,12 @@ async function assertDatabaseRoleBoundaries(db: RlsQueryable, databaseName: stri
        (SELECT rolbypassrls FROM pg_roles WHERE rolname = 'app_superadmin') AS superadmin_bypassrls,
        (SELECT rolcreatedb FROM pg_roles WHERE rolname = 'app_superadmin') AS superadmin_createdb,
        (SELECT rolcreaterole FROM pg_roles WHERE rolname = 'app_superadmin') AS superadmin_createrole,
+       EXISTS (
+         SELECT 1 FROM pg_roles privileged
+          WHERE privileged.rolname <> 'app_superadmin'
+            AND (privileged.rolsuper OR privileged.rolbypassrls)
+            AND pg_has_role('app_superadmin', privileged.rolname, 'MEMBER')
+       ) AS superadmin_member_of_privileged_role,
        CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_runtime')
               AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_superadmin')
             THEN pg_has_role('app_runtime', 'app_superadmin', 'MEMBER')
@@ -68,7 +74,8 @@ async function assertDatabaseRoleBoundaries(db: RlsQueryable, databaseName: stri
     role.runtime_member_of_any_privileged_role === false;
   const superadminSafe = role &&
     role.superadmin_superuser === false && role.superadmin_bypassrls === true &&
-    role.superadmin_createdb === false && role.superadmin_createrole === false;
+    role.superadmin_createdb === false && role.superadmin_createrole === false &&
+    role.superadmin_member_of_privileged_role === false;
   const migrationRoleSafe = role &&
     role.migration_role !== 'app_runtime' && role.migration_role !== 'app_superadmin' &&
     (role.migration_superuser === true ||
