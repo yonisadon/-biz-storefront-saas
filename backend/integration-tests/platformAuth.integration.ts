@@ -419,10 +419,10 @@ test('platform account lifecycle and independent marketing consents', async () =
           'newly provisioned tenants must receive provider accounting and appointment version snapshot migrations');
         const tenantMigrationLedger = await tenantDb.query(
           `SELECT version FROM public.tenant_schema_migrations
-            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql', 'tenant-057-communication-appointment-start-snapshot.sql', 'tenant-058-communication-appointment-updated-at-snapshot.sql', 'tenant-059-customer-reviews.sql', 'tenant-060-business-activity-analytics.sql', 'tenant-061-crm-calendar-independent.sql', 'tenant-062-service-whatsapp-crm-mode.sql', 'tenant-063-appointment-customer-name-pii.sql', 'tenant-064-appointment-reminder-lead.sql', 'tenant-065-communication-outbox-scheduled-dispatch.sql')`,
+            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql', 'tenant-057-communication-appointment-start-snapshot.sql', 'tenant-058-communication-appointment-updated-at-snapshot.sql', 'tenant-059-customer-reviews.sql', 'tenant-060-business-activity-analytics.sql', 'tenant-061-crm-calendar-independent.sql', 'tenant-062-service-whatsapp-crm-mode.sql', 'tenant-063-appointment-customer-name-pii.sql', 'tenant-064-appointment-reminder-lead.sql', 'tenant-065-communication-outbox-scheduled-dispatch.sql', 'tenant-066-appointment-buffer-snapshot.sql', 'tenant-067-appointment-overlap-tenant-scope.sql')`,
         );
-        assert.equal(tenantMigrationLedger.rowCount, 13,
-          'new tenant provisioning must record communication snapshots, reviews, analytics, CRM/calendar separation, service contact modes and appointment PII storage');
+        assert.equal(tenantMigrationLedger.rowCount, 15,
+          'new tenant provisioning must record communication snapshots, reviews, analytics, CRM/calendar separation, service contact modes, appointment PII, buffer snapshots and tenant-aware overlap');
         const serviceContactDefaults = await tenantDb.query(
           "SELECT config #>> '{contact_options,services,whatsapp_enabled}' AS whatsapp_enabled, config #>> '{contact_options,services,crm_enabled}' AS crm_enabled FROM public.businesses WHERE id = $1",
           [provisioned.id],
