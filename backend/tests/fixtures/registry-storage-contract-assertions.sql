@@ -4,10 +4,10 @@
 
 INSERT INTO public.businesses (id, slug, name)
 VALUES
-  ('00000000-0000-0000-0000-000000000010', 'storage-shared-a', 'Storage Shared A'),
-  ('00000000-0000-0000-0000-000000000011', 'storage-shared-b', 'Storage Shared B'),
-  ('00000000-0000-0000-0000-000000000012', 'storage-dedicated-a', 'Storage Dedicated A'),
-  ('00000000-0000-0000-0000-000000000013', 'storage-dedicated-b', 'Storage Dedicated B')
+  ('10000000-0000-0000-0000-000000000010', 'storage-shared-a', 'Storage Shared A'),
+  ('11000000-0000-0000-0000-000000000011', 'storage-shared-b', 'Storage Shared B'),
+  ('12000000-0000-0000-0000-000000000012', 'storage-dedicated-a', 'Storage Dedicated A'),
+  ('13000000-0000-0000-0000-000000000013', 'storage-dedicated-b', 'Storage Dedicated B')
 ON CONFLICT (id) DO NOTHING;
 
 -- Legacy mapping was seeded by the workflow before applying the proposal.
@@ -42,8 +42,8 @@ INSERT INTO app.storage_targets
   (server_id, database_name, storage_mode, is_default_shared, lifecycle_state, schema_version, readiness_verified_at)
 VALUES
   ('shared-test', 'btime_shared', 'shared', true, 'ready', 'test-schema-1', now()),
-  ('dedicated-test', 'biz_000000000000000000000012', 'dedicated', false, 'ready', 'test-schema-1', now()),
-  ('dedicated-test', 'biz_000000000000000000000013', 'dedicated', false, 'ready', 'test-schema-1', now()),
+  ('dedicated-test', 'biz_120000000000000000000000', 'dedicated', false, 'ready', 'test-schema-1', now()),
+  ('dedicated-test', 'biz_130000000000000000000000', 'dedicated', false, 'ready', 'test-schema-1', now()),
   ('shared-test', 'btime_shared_archive', 'shared', false, 'ready', 'test-schema-1', now())
 ON CONFLICT (server_id, database_name) DO NOTHING;
 
@@ -60,8 +60,8 @@ SELECT 'provision', b.id, 'registry-contract-provision-' || b.slug,
   FROM public.businesses b
   CROSS JOIN app.storage_targets t
  WHERE b.id IN (
-   '00000000-0000-0000-0000-000000000010',
-   '00000000-0000-0000-0000-000000000011'
+   '10000000-0000-0000-0000-000000000010',
+   '11000000-0000-0000-0000-000000000011'
  )
    AND t.server_id = 'shared-test'
    AND t.database_name = 'btime_shared'
@@ -79,8 +79,8 @@ JOIN app.storage_operations o
   ON o.tenant_id = b.id
  AND o.idempotency_key = 'registry-contract-provision-' || b.slug
 WHERE b.id IN (
-  '00000000-0000-0000-0000-000000000010',
-  '00000000-0000-0000-0000-000000000011'
+  '10000000-0000-0000-0000-000000000010',
+  '11000000-0000-0000-0000-000000000011'
 )
 ON CONFLICT (tenant_id) DO NOTHING;
 
@@ -90,8 +90,8 @@ BEGIN
       JOIN app.storage_targets t ON t.target_id = a.target_id
       WHERE t.server_id = 'shared-test' AND t.database_name = 'btime_shared'
         AND a.tenant_id IN (
-          '00000000-0000-0000-0000-000000000010',
-          '00000000-0000-0000-0000-000000000011'
+          '10000000-0000-0000-0000-000000000010',
+          '11000000-0000-0000-0000-000000000011'
         )) <> 2 THEN
     RAISE EXCEPTION 'two tenants could not be assigned to one Shared target';
   END IF;
@@ -107,7 +107,7 @@ ON CONFLICT (server_id, database_name) DO NOTHING;
 
 INSERT INTO app.storage_operations
   (operation_type, tenant_id, idempotency_key, source_snapshot, target_snapshot, status, requested_by)
-SELECT 'move', '00000000-0000-0000-0000-000000000010',
+SELECT 'move', '10000000-0000-0000-0000-000000000010',
        'registry-contract-move-shared-010',
        jsonb_build_object(
          'environment', 'ci', 'server_id', old_target.server_id,
@@ -125,7 +125,7 @@ SELECT 'move', '00000000-0000-0000-0000-000000000010',
   JOIN app.storage_targets new_target
     ON new_target.server_id = 'shared-test'
    AND new_target.database_name = 'btime_shared_move_target'
- WHERE a.tenant_id = '00000000-0000-0000-0000-000000000010'
+ WHERE a.tenant_id = '10000000-0000-0000-0000-000000000010'
 ON CONFLICT (idempotency_key) DO NOTHING;
 
 UPDATE app.tenant_storage_assignments
@@ -137,14 +137,14 @@ UPDATE app.tenant_storage_assignments
          SELECT operation_id FROM app.storage_operations
           WHERE idempotency_key = 'registry-contract-move-shared-010'
        )
- WHERE tenant_id = '00000000-0000-0000-0000-000000000010';
+ WHERE tenant_id = '10000000-0000-0000-0000-000000000010';
 
 DO $move$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM app.tenant_storage_assignments a
     JOIN app.storage_targets t ON t.target_id = a.target_id
-    WHERE a.tenant_id = '00000000-0000-0000-0000-000000000010'
+    WHERE a.tenant_id = '10000000-0000-0000-0000-000000000010'
       AND t.database_name = 'btime_shared_move_target'
       AND a.last_operation_id = (
         SELECT operation_id FROM app.storage_operations
@@ -159,7 +159,7 @@ $move$;
 -- Dedicated provisioning also records the exact tenant-derived DB identity.
 INSERT INTO app.storage_operations
   (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by)
-SELECT 'provision', '00000000-0000-0000-0000-000000000012',
+SELECT 'provision', '12000000-0000-0000-0000-000000000012',
        'registry-contract-provision-dedicated-012',
        jsonb_build_object(
          'environment', 'ci', 'server_id', t.server_id,
@@ -169,19 +169,19 @@ SELECT 'provision', '00000000-0000-0000-0000-000000000012',
        'running', 'registry-contract-smoke'
   FROM app.storage_targets t
  WHERE t.server_id = 'dedicated-test'
-   AND t.database_name = 'biz_000000000000000000000012'
+   AND t.database_name = 'biz_120000000000000000000000'
 ON CONFLICT (idempotency_key) DO NOTHING;
 
 -- Dedicated target accepts one tenant only.
 INSERT INTO app.tenant_storage_assignments
   (tenant_id, target_id, storage_mode, assigned_by, last_operation_id)
-SELECT '00000000-0000-0000-0000-000000000012', t.target_id, 'dedicated',
+SELECT '12000000-0000-0000-0000-000000000012', t.target_id, 'dedicated',
        'registry-contract-smoke', o.operation_id
 FROM app.storage_targets t
 JOIN app.storage_operations o
   ON o.idempotency_key = 'registry-contract-provision-dedicated-012'
 WHERE t.server_id = 'dedicated-test'
-  AND t.database_name = 'biz_000000000000000000000012'
+  AND t.database_name = 'biz_120000000000000000000000'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 DO $dedicated$
@@ -191,11 +191,11 @@ BEGIN
   SELECT target_id INTO v_target
   FROM app.storage_targets
   WHERE server_id = 'dedicated-test'
-    AND database_name = 'biz_000000000000000000000012';
+    AND database_name = 'biz_120000000000000000000000';
 
   BEGIN
     INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
-    VALUES ('00000000-0000-0000-0000-000000000013', v_target, 'dedicated', 'registry-contract-smoke');
+    VALUES ('13000000-0000-0000-0000-000000000013', v_target, 'dedicated', 'registry-contract-smoke');
     RAISE EXCEPTION 'Dedicated target unexpectedly accepted a second tenant';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM = 'Dedicated target unexpectedly accepted a second tenant' THEN RAISE; END IF;
@@ -212,7 +212,7 @@ ON CONFLICT (server_id, database_name) DO NOTHING;
 
 INSERT INTO app.storage_operations
   (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by)
-SELECT 'provision', '00000000-0000-0000-0000-000000000013',
+SELECT 'provision', '13000000-0000-0000-0000-000000000013',
        'registry-contract-provision-unready-013',
        jsonb_build_object(
          'environment', 'ci', 'server_id', t.server_id,
@@ -236,7 +236,7 @@ BEGIN
   BEGIN
     INSERT INTO app.tenant_storage_assignments
       (tenant_id, target_id, storage_mode, assigned_by, last_operation_id)
-    VALUES ('00000000-0000-0000-0000-000000000013', v_target, 'shared',
+    VALUES ('13000000-0000-0000-0000-000000000013', v_target, 'shared',
             'registry-contract-smoke', v_operation);
     RAISE EXCEPTION 'new assignment unexpectedly used a provisioning Shared target';
   EXCEPTION WHEN raise_exception THEN
@@ -246,7 +246,7 @@ BEGIN
 
   BEGIN
     INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
-    VALUES ('00000000-0000-0000-0000-000000000013',
+    VALUES ('13000000-0000-0000-0000-000000000013',
             (SELECT target_id FROM app.storage_targets WHERE server_id = 'shared-test' AND database_name = 'btime_shared'),
             'shared', 'registry-contract-smoke');
     RAISE EXCEPTION 'assignment without an immutable operation unexpectedly succeeded';
@@ -267,7 +267,7 @@ BEGIN
 
   BEGIN
     INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
-    VALUES ('00000000-0000-0000-0000-000000000013', v_shared, 'dedicated', 'registry-contract-smoke');
+    VALUES ('13000000-0000-0000-0000-000000000013', v_shared, 'dedicated', 'registry-contract-smoke');
     RAISE EXCEPTION 'assignment with mismatched target mode unexpectedly succeeded';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM = 'assignment with mismatched target mode unexpectedly succeeded' THEN RAISE; END IF;
@@ -344,7 +344,7 @@ $server_identity$;
 INSERT INTO app.storage_operations
   (operation_type, tenant_id, idempotency_key, target_snapshot, status)
 VALUES
-  ('provision', '00000000-0000-0000-0000-000000000010',
+  ('provision', '10000000-0000-0000-0000-000000000010',
    'registry-contract-smoke-op-1',
    jsonb_build_object(
      'environment', 'ci',
@@ -519,10 +519,10 @@ DELETE FROM app.storage_default_policy WHERE policy_id = 1;
 DELETE FROM app.tenant_storage_assignments
 WHERE tenant_id IN (
   '00000000-0000-0000-0000-000000000001',
-  '00000000-0000-0000-0000-000000000010',
-  '00000000-0000-0000-0000-000000000011',
-  '00000000-0000-0000-0000-000000000012',
-  '00000000-0000-0000-0000-000000000013'
+  '10000000-0000-0000-0000-000000000010',
+  '11000000-0000-0000-0000-000000000011',
+  '12000000-0000-0000-0000-000000000012',
+  '13000000-0000-0000-0000-000000000013'
 );
 DELETE FROM app.tenant_databases
 WHERE tenant_id = '00000000-0000-0000-0000-000000000001';
@@ -533,9 +533,9 @@ DELETE FROM app.storage_servers
 WHERE server_id IN ('shared-test', 'dedicated-test');
 DELETE FROM public.businesses
 WHERE id IN (
-  '00000000-0000-0000-0000-000000000010',
-  '00000000-0000-0000-0000-000000000011',
-  '00000000-0000-0000-0000-000000000012',
-  '00000000-0000-0000-0000-000000000013'
+  '10000000-0000-0000-0000-000000000010',
+  '11000000-0000-0000-0000-000000000011',
+  '12000000-0000-0000-0000-000000000012',
+  '13000000-0000-0000-0000-000000000013'
 );
 
