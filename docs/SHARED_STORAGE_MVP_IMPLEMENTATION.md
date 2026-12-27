@@ -2937,3 +2937,11 @@ No initial default mode or default server is selected by this implementation. Th
 
 
 - The admin resolver also exposes a server-level connection (without replacing its configured maintenance database path), for the future privileged `CREATE DATABASE` step on a selected physical server. The target-specific connection helper separately overrides the path to the target database after creation. Both helpers require an explicit server ID and never fall back to primary credentials for another server.
+
+
+### Phase B — safe deletion guard before Shared deletion support
+
+- The existing Super Admin deletion path still collects tenant media/Google Calendar state and then physically executes `DROP DATABASE` using the primary admin connection. That implementation is valid only for a Dedicated database on the primary server.
+- Updated `getTenantDatabase` in `backend/src/routes/admin.ts` to inspect the Migration-044 assignment before returning a database name. A non-legacy assignment is accepted for physical deletion only when it is a fully-ready Dedicated target on `primary` and the database name exactly matches the tenant UUID. Shared, remote-server, disabled, provisioning or otherwise unready assignments are rejected with an explicit conflict instead of reaching `DROP DATABASE`.
+- Legacy-backfill assignments retain the validated legacy Dedicated mapping path so existing businesses remain deletable while their imported catalog rows are intentionally unready. If Migration 044 is not installed, the pre-existing legacy mapping remains the compatibility path.
+- This is a protective guard, **not** Shared deletion support. The future Shared deletion workflow must use the immutable storage-operation snapshot, backup-attested approval, tenant-scoped cleanup, and the Registry completion function; it must never drop the shared physical database.
