@@ -51,8 +51,7 @@ BEGIN
   BEGIN
     UPDATE app.business_sync_operations SET desired_state = '{"status":"active"}'::jsonb WHERE id = v_id;
     RAISE EXCEPTION 'business sync desired state unexpectedly changed';
-  EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM = 'business sync desired state unexpectedly changed' THEN RAISE; END IF;
+  EXCEPTION WHEN check_violation THEN
     IF SQLERRM <> 'business sync operation identity and desired state are immutable' THEN RAISE; END IF;
   END;
 
