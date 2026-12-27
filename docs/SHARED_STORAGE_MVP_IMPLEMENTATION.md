@@ -2182,3 +2182,87 @@ A branch-level source pass enumerated all files in `backend/src`, `backend/src/r
 - Other top-level service helpers in the inspected source do not construct their own PostgreSQL pools/clients; they are pure logic, crypto, media processing/storage adapters, or use an injected client.
 
 This is a source-constructor inventory, not proof that every SQL statement is correct. The remaining query-by-query security work is tracked separately: explicit tenant predicates, RLS catalog verification, privileged-role bypass behavior, and two-tenant integration tests. No source code, tests, database, migration or deployment was changed or executed by this inventory.
+
+
+## 2026-12-27 — External review reconciliation and mandatory execution order
+
+This section reconciles the independent Gemini review against the branch source and the existing audit. It is a planning/documentation update only; no application code, SQL migration, database, credentials, workflow or deployment was changed.
+
+### A. Findings verified against this branch
+
+| Topic | Verified source fact | Classification / required handling |
+|---|---|---|
+| Registry additive SQL proposal | `docs/sql/registry_storage_additive.proposal.sql` adds nullable server/mode columns but intentionally leaves the legacy UNIQUE(database_name) and `biz_*` CHECK intact. Its comments explicitly say it does not enable Shared. | It is a compatibility sketch only, not a valid Shared-enabling migration. Marked DO NOT EXECUTE as a Shared solution. Replace with a separately designed and reviewed Registry DDL contract before implementation. |
+| Scaffolding | `storageTarget.ts`, `storageMapping.ts`, and `storageProvisioningPlan.ts` are pure helpers; live resolver, provisioning, Registry readers and pools do not call them. | Not a feature and not evidence of partial runtime support. Keep as isolated design scaffolding until Phase 1 integrates or deliberately removes/reworks it. |
+| Pool limits | Current `db.ts`: Registry pool max=10; tenant pool max=2 each; cache cap=100 tenant pools with idle LRU eviction. | The theoretical configured tenant-pool ceiling is up to 200 tenant connections across cached pools, plus up to 10 Registry connections, before considering any other direct pg clients/process replicas. This is a configuration ceiling, not observed usage or a safe capacity guarantee. Shared DB tenants should reuse one physical pool per (server,database), not create one pool per logical tenant. |
+| Pool identity | Current runtime cache key is database name only. | Multi-server target must key by stable server ID + physical database name. Eviction must close only idle pools and must account for in-flight leases. |
+| Tenant context | Current `withTenant` begins a transaction and sets `app.current_tenant` and statement_timeout using `set_config(..., true)`, then commits/rolls back before releasing the client. | Preserve transaction-local context. Any future transaction-pooling proxy must be tested to ensure the entire transaction remains on one backend connection and no session-scoped tenant state is relied upon. No claim is made that a pooler is currently deployed. |
+| Migration concurrency | Registry migration runner has an advisory lock and separate migration ledger. Tenant schema migration uses a per-database ledger; its full lock/version behavior must be verified directly in `tenantMigrations.ts` before relying on it for shared targets. | Shared target readiness must be explicit: physical target lifecycle, applied schema version, migration lock, migration runner compatibility and postflight all pass before tenant assignment/provisioning. Schema migration runs once per physical target; tenant initialization remains per logical tenant. |
+| External deletion effects | Existing deletion uses a durable media manifest and retryable workflow, but Google OAuth revocation and object deletion are external effects outside the DB transaction. | Specify compensating/recovery actions, durable step state, idempotent retries and a retained Registry tombstone. Do not describe this as a full rollback or restoration of already deleted external objects. |
+| Environment boundary | Existing docs prohibit production changes and require isolated test credentials, but detailed operational guardrails were not yet consolidated. | Add mandatory environment identity checks, separate credentials/secrets, network/access separation where available, explicit target allowlists, and migration preflight that prints/validates environment + server + database before any destructive or schema operation. |
+
+### B. Separate current Dedicated risks from Shared-only blockers
+
+**Risks that already exist in the current Dedicated deployment and should be addressed independently of Shared:**
+- Privileged/admin PostgreSQL role may bypass RLS; actual role attributes and grants have not been queried in an isolated environment. Treat as unverified, not as a proven bypass. Explicit tenant predicates are required for privileged tenant-data queries.
+- Deletion Outbox reservation preflight currently lacks a tenant predicate. In Dedicated this can create false blocking if unexpected cross-tenant rows exist; in Shared it becomes a cross-tenant correctness/isolation issue.
+- Deletion media manifest currently selects keys without tenant predicate. Dedicated's one-business-per-DB assumption limits current exposure; Shared makes cross-tenant deletion a critical blocker.
+- Appointment exclusion constraint lacks tenant equality. In Dedicated it is effectively scoped by physical DB; in Shared one tenant can block another tenant's slot.
+- Registry/Tenant business status and domain dual-writes can diverge on partial failure.
+- Business list/overview INNER JOIN can hide businesses with missing mappings from normal management views.
+- Self-reschedule token lifecycle bug: revoked_at is not cleared when a new token expiry is written.
+- RLS postflight omits 11 tenant tables and existing postflight checks do not fully verify policy predicates, commands, WITH CHECK and grants.
+
+**Blockers introduced or made materially more severe by Shared/multi-server:**
+- Registry schema must allow multiple tenants to map to one Shared physical target while preserving Dedicated exclusivity.
+- All tenant queries, constraints, unique indexes, foreign keys, triggers, backfills, cleanup and media manifests must be tenant-safe within one physical DB.
+- Pool identity and server-specific credentials/connection limits must be resolved by target.
+- Schema migrations and readiness must be once per physical target; initialization/backfills and maintenance remain per tenant.
+- Deletion must purge only the selected tenant in Shared and must never drop a Shared database.
+- Workers must enumerate logical tenants without repeating physical schema operations.
+
+### C. Required implementation sequence — gates, not a flat feature list
+
+**Phase 0 — current-system safety gate (before Shared implementation):**
+1. Fix tenant predicates in deletion reservation checks and media manifest; validate media-key tenant prefix before object deletion.
+2. Make appointment overlap constraint tenant-aware and verify its exact catalog definition, not just its name.
+3. Inspect actual DB roles/grants in an isolated environment; explicitly classify every admin connection as RLS-bypassing or not and add explicit tenant predicates where required.
+4. Complete RLS/postflight coverage, including the 11 previously identified tables, and test the actual policies/grants.
+5. Fix the reschedule token bug and add failure reconciliation for Registry/Tenant dual writes, plus a recovery view for missing mappings.
+
+Exit gate: code review + tests/negative isolation tests on a disposable database. Do not change production or activate Shared as part of this gate.
+
+**Phase 1 — Registry and physical-target contract:**
+- Approve normalized server/target/tenant-assignment schema and constraints. A Shared target can have many tenant assignments; a Dedicated target can have exactly one. Enforce target mode and server/database uniqueness; store no credentials in Registry.
+- Define immutable provisioning/deletion/migration operation snapshots and idempotency/lease state.
+- Replace the current SQL sketch with a new migration proposal that removes the blocking constraints safely while preserving legacy Dedicated mappings. The old sketch remains explicitly non-executable for Shared.
+- Define target lifecycle/readiness and schema-version semantics.
+
+**Phase 2 — isolated Shared pilot:**
+- First validate one new test business in one explicitly isolated Shared target, while Registry remains on its current server and production mappings remain untouched.
+- Verify creation, tenant routing, read/write isolation, booking overlap, CRM, media, communications, Push, Calendar, admin actions, deletion, cleanup and failure/retry behavior.
+- Only after the new Shared business is stable, plan one existing-business move as a separate controlled test with source/target snapshots, backup/restore verification, write freeze or change capture, reconciliation and retained source.
+- Do not build a fully automated general migration engine before the pilot demonstrates the exact required semantics. Keep the future engine as a separate phase with its own acceptance criteria.
+
+**Phase 3+ — broaden rollout and automate migration:** only after pilot evidence, capacity limits, observability, rollback/recovery and explicit user approval.
+
+### D. Pooling, capacity and environment controls required before rollout
+
+- Set a global connection budget across all app replicas, Registry pools, tenant pools, admin clients, workers and migration jobs; do not multiply per-process maxima without calculating the total against PostgreSQL/provider limits.
+- Add pool acquisition/queue metrics, active/idle/waiting counts, connection errors, target-level connection counts and safe shutdown/eviction behavior.
+- Shared tenants on one physical target must share one pool per (server ID, database name). Do not allocate a pool per tenant for a shared DB.
+- Set per-target connection caps and reserve headroom for migrations, workers and emergency administration. Evaluate PgBouncer/provider pooling only with an explicit transaction-mode compatibility test; do not assume a pooler is present.
+- Readiness requires target enabled, credentials resolvable, connection check, expected physical database identity, schema version current, migration not in progress, required extensions/roles/grants present, and postflight passed.
+- Separate test and production secrets/credentials. Test credentials must not have production network/database access. Migration/deletion scripts must require an explicit environment and target allowlist and fail if the resolved host/port/database does not match the approved environment. Never infer environment solely from a branch name.
+- Before each operation, log a redacted target identity (environment, server ID, database name, mode, operation ID); never log credentials. Destructive operations require a second confirmation/approval gate and a verified backup reference.
+
+### E. Evidence still required before implementation approval
+
+- Full DDL design and constraint/index/FK/exclusion inventory across all tenant migrations.
+- Direct inspection of `tenantMigrations.ts` locking and schema-version behavior; no readiness claim until verified.
+- Isolated catalog evidence for `rolsuper`, `rolbypassrls`, memberships, grants, RLS enabled/forced, and policy definitions.
+- Calculated connection budget using actual number of app replicas and worker processes plus provider limits; current pool constants alone do not establish safe capacity.
+- Negative tests for cross-tenant reads/writes, appointment overlap, media deletion, queue retry, cleanup, provisioning concurrency, migration concurrency and target misconfiguration.
+- Backup/restore drill and evidence that the selected test target is isolated from production.
+
+Status remains: source review and planning only. No runtime, database, production, migration, deployment or merge action was performed by this reconciliation.
