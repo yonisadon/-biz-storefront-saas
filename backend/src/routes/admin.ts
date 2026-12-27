@@ -12,6 +12,7 @@ import { normalizeILPhone } from '../util';
 import { applyTenantMigrations } from '../tenantMigrations';
 import { normalizeDomain } from '../domain';
 import { storage, variantKeys } from '../storage';
+import { isTenantStorageKey } from '../tenantStorageKeys';
 import { sendBrevoEmail } from '../email';
 import { resolvePlatformMessageTranslation } from '../platformMessageLocalization';
 import { decryptGoogleToken, isGoogleCalendarConfigured } from '../googleCalendarService';
@@ -290,6 +291,16 @@ async function getTenantDatabase(registry: pg.Client, tenantId: string): Promise
     throw new HttpError(404, 'business_not_found');
   }
   return databaseName;
+}
+
+function assertTenantStorageManifest(tenantId: string, keys: string[]): void {
+  if (!keys.every((key) => isTenantStorageKey(tenantId, key))) {
+    throw new HttpError(
+      409,
+      'business_media_manifest_invalid',
+      'מחיקת העסק נעצרה: נמצאו מפתחות מדיה שאינם שייכים לעסק או שאינם בפורמט תקין.',
+    );
+  }
 }
 
 async function hasDomainVerification(domain: string, tenantId: string): Promise<boolean> {
@@ -2657,6 +2668,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const request = selected.rows[0];
       if (!request) throw new HttpError(404, 'deletion_request_not_found');
       if (request.status !== 'approved') throw new HttpError(409, 'deletion_request_not_approved');
+      if (!request.tenant_id) {
+        throw new HttpError(409, 'tenant_database_mapping_missing',
+          'לבקשת המחיקה אין מזהה עסק תקין; המחיקה נעצרה.');
+      }
 
       // Destructive deletion is blocked unless an operator explicitly attests that
       // a Railway backup was created and its restore/readability was verified.
@@ -2671,9 +2686,18 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       );
 
       let databaseName = request.database_name as string | null;
-      let storageKeys = Array.isArray(request.storage_keys) ? request.storage_keys as string[] : [];
-      if (!databaseName && request.tenant_id) {
-        databaseName = await getTenantDatabase(registry, request.tenant_id);
+      const rawStorageKeys = Array.isArray(request.storage_keys) ? request.storage_keys as unknown[] : [];
+      if (rawStorageKeys.some((key) => typeof key !== 'string')) {
+        throw new HttpError(409, 'business_media_manifest_invalid',
+          'מחיקת העסק נעצרה: רשימת המדיה השמורה אינה תקינה.');
+      }
+      let storageKeys = rawStorageKeys as string[];
+      assertTenantStorageManifest(request.tenant_id, storageKeys);
+      if (!databaseName) databaseName = await getTenantDatabase(registry, request.tenant_id);
+      const expectedDatabaseName = 'biz_' + String(request.tenant_id).replace(/-/g, '').slice(0, 24);
+      if (!/^biz_[a-f0-9]{24}$/.test(databaseName) || databaseName !== expectedDatabaseName) {
+        throw new HttpError(409, 'tenant_database_mapping_mismatch',
+          'מיפוי מסד הנתונים אינו תואם לעסק; המחיקה נעצרה לפני גישה למסד או לשירות חיצוני.');
       }
       if (request.tenant_id) {
         // Check before revoking external integrations or touching storage.
@@ -2744,10 +2768,12 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                         COALESCE(sum(provider_quota_units_reserved), 0)::bigint AS btime_reserved_units,
                         COALESCE(sum(provider_units_reserved), 0)::bigint AS tenant_provider_reserved_units
                    FROM public.communication_outbox
-                  WHERE provider_quota_units_reserved > 0
-                     OR provider_units_reserved > 0
-                     OR provider_status IN ('submitted', 'accepted', 'sent', 'unknown')
-                     OR status IN ('processing', 'ready_for_provider')`,
+                  WHERE tenant_id = $1
+                    AND (provider_quota_units_reserved > 0
+                      OR provider_units_reserved > 0
+                      OR provider_status IN ('submitted', 'accepted', 'sent', 'unknown')
+                      OR status IN ('processing', 'ready_for_provider'))`,
+                [request.tenant_id],
               );
               const tenantReservationCount = Number(tenantReservations.rows[0]?.count ?? 0);
               if (tenantReservationCount > 0) {
@@ -2785,12 +2811,17 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               "SELECT to_regclass('public.media_assets') IS NOT NULL AS exists",
             );
             if (mediaAssetsTable.rows[0]?.exists === true) {
-              const assets = await tenant.query('SELECT storage_key FROM public.media_assets ORDER BY storage_key');
+              const assets = await tenant.query(
+                'SELECT storage_key FROM public.media_assets WHERE tenant_id = $1 ORDER BY storage_key',
+                [request.tenant_id],
+              );
               storageKeys = [...new Set([
                 ...storageKeys,
                 ...assets.rows.flatMap((row: { storage_key: string }) => variantKeys(row.storage_key)),
               ])];
             }
+            // Validate the complete manifest before revoking OAuth or deleting any object.
+            assertTenantStorageManifest(request.tenant_id, storageKeys);
 
             // Revoke Google OAuth before dropping the tenant database. Match the
             // existing disconnect policy: revoke BTime access, but leave events
@@ -2835,16 +2866,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         );
       }
 
-      if (!databaseName || !/^biz_[a-f0-9]{24}$/.test(databaseName)) {
-        throw new HttpError(409, 'tenant_database_mapping_missing', 'לא נמצא מיפוי תקין למסד הנתונים של העסק; המחיקה נעצרה כדי לא למחוק משאב שגוי.');
-      }
-      if (request.tenant_id) {
-        const expectedDatabaseName = 'biz_' + String(request.tenant_id).replace(/-/g, '').slice(0, 24);
-        if (databaseName !== expectedDatabaseName) {
-          throw new HttpError(409, 'tenant_database_mapping_mismatch', 'מיפוי מסד הנתונים אינו תואם לעסק; המחיקה נעצרה.');
-        }
-
-      }
+      // Re-check immediately before the destructive storage operation. The
+      // manifest may contain legacy keys persisted by an earlier failed attempt.
+      assertTenantStorageManifest(request.tenant_id, storageKeys);
 
       for (let offset = 0; offset < storageKeys.length; offset += 1000) {
         await storage.remove(storageKeys.slice(offset, offset + 1000));
