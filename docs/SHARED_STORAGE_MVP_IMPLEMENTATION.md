@@ -1059,3 +1059,17 @@ The migration must retain `database_name` and the current Dedicated routing beha
 - Confirm the deletion snapshot lifecycle (request-time versus approval-time capture) and keep retries immutable thereafter.
 
 No executable SQL was written from this blueprint, and no migration, test, database, or deployment was run.
+
+
+## Registry migration compatibility detail — do not edit migration 000 — 2026-12-27
+
+One deployment detail must be explicit before drafting the executable storage migration:
+
+- `000_tenant_registry.sql` creates `app.tenant_databases` with `CREATE TABLE IF NOT EXISTS`. On a Registry where that table already exists and migration 000 is recorded, editing the old file to add columns or replace constraints will not alter the existing table.
+- The platform Registry runner records migration filenames in `public.platform_registry_schema_migrations`. The correct approach is a new additive, numbered Registry migration after the current allowlist endpoint (currently `042_platform_optional_registration_phone.sql`), not rewriting 000 or relying on rerunning it.
+- The new migration must preflight the actual `tenant_databases` constraint definitions before changing them. It should fail closed if the existing unique/check constraints are absent or materially different from the expected baseline; do not blindly drop a constraint by guessed name.
+- Before backfilling target metadata, verify every existing mapping has the expected tenant-derived `biz_<24 hex>` name and that each maps to exactly one current Dedicated target. Preserve the existing names and tenant IDs byte-for-byte.
+- Backfill the `primary` server and Dedicated target catalog entirely inside the Registry database. It must not issue tenant DB connections, schema changes, `CREATE DATABASE`, `DROP DATABASE`, copies, restores, or data rewrites.
+- Because the runner executes each migration SQL transaction and writes the ledger entry afterward, the SQL must be safe to retry if the SQL commit succeeds but the ledger insert is interrupted. Use catalog-verified, idempotent DDL/backfill steps and assert the final constraints, rather than assuming the ledger alone guarantees exactly-once execution.
+
+This means the existing review-only proposal is not a substitute for the next numbered migration. Keep it clearly marked as non-executable until its preflight, backfill, rollback and smoke-test assertions are complete.
