@@ -1411,3 +1411,78 @@ Still open before claiming exhaustive coverage:
 5. Add automated checks/tests that fail when a new tenant-owned table or direct connection path is introduced without an explicit routing classification.
 
 No application code, tests, DB objects, secrets or deployments were changed or executed in this pass.
+
+
+## End-to-end business workflow audit — appointment lifecycle — 2026-12-27
+
+This checkpoint follows one complete business process through customer-facing API, seller API, database constraints/triggers, communication, Push, Google Calendar, reminders and activity analytics. It is a process trace, not an exhaustive audit of every endpoint in the repository.
+
+### 1. Entry points and ownership
+
+| Flow | Entry point | Data path |
+|---|---|---|
+| Public availability | `GET /availability/month`, `GET /availability` in `routes/public.ts` | Tenant business settings, appointments and blocks through `withTenant`. |
+| Public booking | `POST /leads` with `route=reserve` in `routes/public.ts` | Despite the legacy route name, creates a reserved appointment directly in the tenant DB; it does not create a CRM lead for the calendar path. |
+| Seller calendar read | `GET /appointments` in `routes/appointments.ts` | Tenant appointment and block rows through `withTenant`; decrypts customer PII using the logical tenant ID. |
+| Seller manual booking | `POST /appointments` | Tenant products/business/appointments/access rows through `withTenant`; records activity and schedules reminder intent. |
+| Seller update/cancel | `PATCH /appointments/:id` | Locks and updates tenant appointment; supersedes pending communication; may enqueue Push, activity, customer notification and reminder; DB trigger queues Calendar sync. |
+| Seller hard delete | `DELETE /appointments/:id` | Writes cancellation activity/communication/Push intent, revokes customer access, detaches waitlist reference, deletes appointment; then dispatches side effects and cleans Push target links. |
+| Seller time blocks | `POST/DELETE /appointment-blocks` | Tenant DB through `withTenant`; create serializes with booking using tenant-scoped advisory lock. |
+| Customer appointment capability | `GET /customer-appointments/:token`, `POST .../cancel`, `POST .../update` | Tenant DB through `withTenant`; token hash is checked against the current tenant and the access row is joined to its appointment. |
+| Platform eligibility | Push/communication entitlement checks in public/manage routes | Registry pool, keyed by tenant ID. This is intentional central platform data, not a tenant DB lookup. |
+
+### 2. Confirmed positive routing properties
+
+- Every appointment route entry point inspected in `appointments.ts` and the corresponding public/customer-capability flows in `public.ts` enters tenant work through `withTenant(req.tenantId, ...)`.
+- `withTenant` starts a transaction and binds `app.current_tenant` transaction-locally. The same tenant context is therefore available to RLS and trigger functions for the complete database transaction.
+- Appointment customer PII encryption/decryption is keyed with the logical tenant ID, not the physical database name. That identity must remain stable when the tenant moves between Shared/Dedicated targets.
+- Appointment activity events and monthly summaries are inserted in the same tenant transaction as the appointment change, with `tenant_id = app.current_tenant_id()` and tenant-scoped idempotency.
+- Reminder scheduling writes an intent to the tenant communication Outbox in the same transaction. It checks appointment status, tenant ID, configured reminder preference and phone availability; delivery remains the responsibility of the existing central relay/dispatch flow.
+- Google Calendar sync is enqueued by a database trigger on appointment INSERT/UPDATE/DELETE. The job key is `(tenant_id, appointment_id)`; the worker resolves the logical tenant with `withTenant` and scopes job reads/updates by `app.current_tenant_id()`. Calendar credentials also remain tenant-scoped.
+- Push events and target links carry tenant IDs; per-tenant processing is performed through `withTenant`. A Shared worker must continue processing each logical tenant separately rather than processing one physical DB once.
+- Customer appointment access uses composite tenant-aware foreign keys and tenant-scoped unique constraints for appointment/token. The API checks `c.tenant_id = app.current_tenant_id()`; the token grants only the appointment capability, not seller access.
+- Platform subscription/channel entitlement reads use Registry, while appointment, preference and usage rows use the tenant resolver. This Registry/tenant split is intentional.
+
+### 3. Shared-mode blockers and security dependencies
+
+**A. Appointment overlap exclusion constraint is physically cross-tenant.** The base schema currently defines `appointments_no_reserved_overlap` as a GiST exclusion over the time range only. It has no `tenant_id WITH =` term. In a Shared DB, a reserved appointment belonging to business A can therefore conflict with a same-time appointment belonging to business B, even though application advisory locks are tenant-keyed. This is a confirmed Shared blocker, not merely a theoretical concern. The fresh schema and historical upgrade migration must both be changed to a tenant-aware exclusion constraint (with the required GiST equality operator support), and tests must prove: same-tenant overlap rejected; cross-tenant same-time booking allowed.
+
+**B. Many appointment queries use object ID without an explicit tenant predicate.** Examples include appointment row lookups/updates/deletes and availability range queries. These currently execute inside `withTenant`, so their isolation depends on correctly enabled and forced RLS policies on every involved table. The code path is not automatically unsafe, but it is RLS-dependent. Before Shared sign-off:
+- verify actual catalog state for `appointments`, `appointment_blocks`, `products`, `customer_appointment_access`, `waitlist_entries`, and all related side-effect tables;
+- add explicit `tenant_id = app.current_tenant_id()` predicates to ID-based appointment mutations/joins where practical, as defense in depth;
+- test a tenant A request using a real tenant B appointment ID and token, including update, cancel, delete and read;
+- prove the runtime role cannot bypass RLS.
+
+**C. The availability helper accepts a raw PoolClient.** `loadBusyMinuteRanges(db, ...)` does not accept tenantId or create its own context. All inspected call sites invoke it from a `withTenant` callback (seller create/update, public availability/booking, customer reschedule). Keep this helper's contract explicit: it must only receive a client whose transaction has already bound tenant context. A future callsite outside `withTenant` would silently violate that assumption unless guarded by tests or a narrower typed wrapper.
+
+**D. Shared concurrency needs two layers.** The advisory lock hashes `app.current_tenant_id()`, which correctly serializes a single business's booking/block operations without serializing unrelated tenants. The database exclusion constraint must independently include tenant equality. The current range-only constraint defeats this intended isolation in Shared mode.
+
+### 4. Functional issue discovered while tracing the same lifecycle
+
+Migration `tenant-025-sms-dry-run-and-customer-appointment-access.sql` installs `appointments_revoke_customer_access`, which revokes an access token whenever appointment service/time/status/customer phone changes. In customer self-rescheduling (`POST /customer-appointments/:token/update`), the route updates `appointments.start_at/end_at`, then updates the access row's expiry, but does not clear or replace `revoked_at`. The trigger has already set `revoked_at`, so the old link remains revoked after the successful reschedule. This appears to be a functional defect in the existing lifecycle and should be fixed separately with a deliberate capability policy (for example, rotate/reissue the token or explicitly preserve/refresh the capability inside a narrowly scoped trusted operation). Do not simply clear `revoked_at` for every appointment update, because seller-side changes are intended to invalidate previously issued links.
+
+### 5. Data that must move with a tenant
+
+A complete appointment-domain move must include, tenant-filtered and with stable IDs:
+- `businesses` tenant row and appointment-related business configuration (unless provisioned separately by the chosen Shared-target initializer);
+- `products` and service rows referenced by appointments;
+- `appointments`, `appointment_blocks`, `customer_appointment_access`;
+- waitlist references to appointments and service/product relationships;
+- `business_activity_events` and `business_activity_monthly_summaries`;
+- tenant communication Outbox rows, quota/usage reservation state, and any tenant-side provider event ledger rows associated with appointments;
+- Push outbox/delivery/subscription-target/capability rows associated with appointment IDs;
+- Google Calendar connection and sync-job rows, preserving tenant ID and pending job state;
+- any tenant media referenced by products or business profile (external object copy/verification is a separate step; do not assume DB row copy moves the object);
+- relevant tenant-side preferences/settings and encryption compatibility (PII and Calendar tokens must remain decryptable after move).
+
+Registry subscription/owner/domain/identity records are not appointment-domain rows and must not be blindly copied with tenant data. Their cross-location behavior must follow the separate Registry ownership contract.
+
+### 6. Appointment lifecycle checkpoint result
+
+- **Routing baseline:** good for the inspected appointment endpoints; they consistently enter tenant DB work through `withTenant`.
+- **Current production mode:** still Dedicated-only because `withTenant` resolves only the legacy `biz_...` DB on the primary configured server.
+- **Shared readiness:** not ready until the exclusion constraint is tenant-aware, actual RLS/catalog/grants are verified, and cross-tenant negative tests pass.
+- **Multi-server readiness:** the appointment route code can remain mostly target-agnostic if the central resolver is upgraded, but every asynchronous worker must resolve by logical tenant ID at execution time and all encrypted payloads/keys must remain portable.
+- **Outstanding functional defect:** customer reschedule revokes its own appointment capability and does not reissue it.
+- **Scope limitation:** this checkpoint did not yet trace waitlist conversion, all communication provider callbacks, every appointment-related admin endpoint, or every worker recovery edge. Those remain separate process checkpoints.
+- No application code, tests, migrations, databases, secrets or deployments were changed or executed in this checkpoint.
