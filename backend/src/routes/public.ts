@@ -1088,7 +1088,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
               SET start_at = ($1::timestamp AT TIME ZONE $2),
                   end_at = (($1::timestamp AT TIME ZONE $2) + ($3::int * interval '1 minute')),
                   cancelled_by = NULL
-            WHERE id = $4
+            WHERE tenant_id = app.current_tenant_id() AND id = $4
             RETURNING xmin::text AS event_version`,
           [input.start_at, current.timezone, duration, current.id],
         );
@@ -1101,7 +1101,8 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
           });
         }
         await db.query(
-          "UPDATE customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE id = $1) WHERE id = $2",
+          "UPDATE customer_appointment_access SET expires_at = (SELECT end_at + interval '90 days' FROM appointments WHERE tenant_id = app.current_tenant_id() AND id = $1) " +
+          "WHERE tenant_id = app.current_tenant_id() AND appointment_id = $1 AND id = $2 AND revoked_at IS NULL",
           [current.id, current.access_id],
         );
         if (input.start_at !== current.start_at_local) {
@@ -1109,7 +1110,7 @@ export const publicRoutes = (resolver: preHandlerAsyncHookHandler): FastifyPlugi
         }
         // Customer-initiated rescheduling is confirmed in the page itself;
         // do not spend the business SMS quota on notifying the customer about their own action.
-        const updated = (await db.query('SELECT to_char(start_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS start_at, to_char(end_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS end_at FROM appointments WHERE id = $1', [current.id, current.timezone])).rows[0];
+        const updated = (await db.query('SELECT to_char(start_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS start_at, to_char(end_at AT TIME ZONE $2, \'YYYY-MM-DD\"T\"HH24:MI\') AS end_at FROM appointments WHERE tenant_id = app.current_tenant_id() AND id = $1', [current.id, current.timezone])).rows[0];
         return { ok: true, language: current.language, start_at: updated.start_at, end_at: updated.end_at, superseded_communication_ids: supersededCommunicationIds };
       });
       await cancelCommunicationDispatchJobsBestEffort(req.tenantId, result.superseded_communication_ids);
