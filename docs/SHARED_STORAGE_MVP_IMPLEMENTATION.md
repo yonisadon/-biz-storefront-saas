@@ -2706,3 +2706,12 @@ The current `backend/src/routes/admin.ts` contains a second tenant-connection im
 - Registry-only account and platform-content pools: classified and should remain Registry-scoped.
 - Phase B: **not started**. This checkpoint does not close Phase 0 external data/security gates and does not claim a complete application-wide static scan.
 - No database connection, query, migration, reset, restore, deployment, merge or production change was performed.
+
+
+## CI follow-up — communication fixture correction (2026-12-27)
+
+The PR validation run on commit `a7ca8d8` completed the backend build, web build/lint, DB role-boundary smoke test, appointment-buffer migration, tenant Push migration, Registry migration, CRM integration, provisioning/deletion integration and platform-account accessibility checks successfully. The communication migration smoke test failed in its legacy-preview assertion.
+
+The failing fixture had been extended to seed a second tenant's `dry_run/preview` row for Shared monthly-summary coverage, but the assertion still expected only two legacy rows. The migration correctly converted all three seeded legacy preview rows (two for the first tenant and one for the second) to `expired/simulation`. The assertion was updated from 2 to 3 and its message now explicitly describes all three rows across both tenants. No application migration or production code was changed for this correction.
+
+A new run was triggered for the fixture change on commit `a670c1a`; at the time of this note, Backend build and Tenant communication schema migration smoke test were still running. Do not mark the final CI gate green until both runs finish successfully.
