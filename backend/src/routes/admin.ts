@@ -2504,7 +2504,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             `INSERT INTO public.platform_audit_log
               (actor_type, actor_email, action, tenant_id, metadata)
              VALUES ('super_admin', 'super_admin', 'business_status_changed', $1, $2::jsonb)`,
-            [tenantId, JSON.stringify({ status, recovered_operation_id: id })],
+            [tenantId, JSON.stringify({ status, reason: typeof desired.reason === 'string' ? desired.reason : null, recovered_operation_id: id })],
           );
           await completeBusinessSyncOperation(registry, lease);
           await registry.query('COMMIT');
