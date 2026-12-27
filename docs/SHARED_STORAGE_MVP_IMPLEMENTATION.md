@@ -250,3 +250,30 @@ This inventory remains incremental: the route and script paths listed above were
 
 ### What this means for the current system
 The schema is not a blank slate: many tables and relationships already include `tenant_id`, and the RLS model is designed around a current-tenant context. This makes Shared mode feasible without redesigning every table. However, the appointment exclusion constraint is a concrete booking conflict between businesses, and the provider-message uniqueness/backfill assumptions need correction or explicit justification. Existing Dedicated databases must retain their current behavior; any schema adjustment should be additive, tested against a copy, and rolled out through the reviewed migration workflow.
+
+
+## Additional Shared-mode migration audit — 2026-12-27
+
+This section records only findings from the latest migration batch; it does not repeat the earlier findings about the appointment exclusion constraint, provider-message uniqueness, or the tenant-040 monthly-summary backfill.
+
+### Confirmed tenant-aware migration patterns (positive findings)
+
+- `tenant-006-crm-retention.sql` and `tenant-010-crm-retention-backfill.sql` initialize retention policy per business and update leads by joining `leads.tenant_id = crm_retention_policy.tenant_id`. This is compatible with multiple businesses in one physical database, assuming the source tables and RLS context are correct.
+- `tenant-047-normalize-provider-lifecycle.sql` groups provider-failure and quota reconciliation by `tenant_id` (and channel/period where applicable), and updates quota counters using tenant-aware predicates.
+- `tenant-056-provider-event-monthly-periods.sql` rebuilds accepted/delivered counts grouped by tenant, channel and event period; its updates and conflict keys include tenant identity. This is not the same defect as the earlier tenant-040 first-business backfill.
+- `tenant-060-business-activity-analytics.sql` defines composite tenant keys, tenant-scoped idempotency, and FORCE RLS policies for both activity tables.
+- `tenant-034-channel-neutral-communication-model.sql` has a tenant-scoped idempotency index and tenant-scoped communication-preference primary key/RLS. Its separate provider-message unique index remains the already-recorded exception requiring provider/account uniqueness review.
+- `tenant-003-custom-domains.sql` has a tenant-scoped primary-domain constraint. Its domain column is unique within that physical tenant database; global uniqueness across multiple Dedicated servers must continue to be enforced by Registry, not by assuming a unique index on one tenant DB can see every other server.
+- The default communication-preference trigger in tenant-034 inserts defaults using the newly inserted business row's `NEW.id`, so it naturally initializes each business independently in Shared mode.
+
+### Additional implementation checks / guardrails
+
+1. **Tenant identity must travel with every row operation.** For every Shared-capable repository/service/query, the business context must be resolved once from the authenticated/request context and carried explicitly as `tenantId`. Queries by a row ID alone are not sufficient where the row belongs to a tenant. Read/update/delete predicates should include `tenant_id = $tenantId`; inserts should set tenant_id explicitly (or rely on a verified tenant-context default and still validate ownership).
+2. **Prefer composite relational integrity.** Where a child row references a tenant-owned parent, use a composite foreign key such as `(tenant_id, parent_id) REFERENCES parent(tenant_id, id)`, plus composite uniqueness on the parent. This prevents a row from tenant A referencing a parent belonging to tenant B even if application code makes a mistake. Existing migrations already use this pattern in several CRM/appointment relationships; inventory all remaining relationships before declaring the schema Shared-safe.
+3. **RLS is defense in depth, not a replacement for explicit tenant predicates.** Every tenant-owned table must have RLS enabled and forced, with runtime policies restricted to the application runtime role and using `app.current_tenant_id()`. The connection/transaction must set the correct tenant context before any tenant query. Admin/background paths that bypass the normal `withTenant` helper need the same explicit tenant context or a narrowly scoped privileged operation with explicit tenant predicates and audit.
+4. **Do not assume migration 022 covers every future tenant table.** It explicitly hardens only the waitlist and Google Calendar tables listed in that migration. Later migrations (for example tenant-060) add their own policies. The final audit must compare the complete post-migration table inventory against RLS enabled/forced state, policy roles, grants, and tenant_id presence; every new tenant table must include this in its migration checklist.
+5. **Keep physical-database and logical-business scopes distinct.** Schema migrations and physical grants should run once per unique physical database. Tenant data backfills, tenant cleanup and tenant-level initialization must be grouped/filtered by tenant_id. A Shared database must never be dropped or treated as one business during tenant deletion.
+
+### Status of this audit batch
+
+No additional first-business selection defect was found in the reviewed migrations beyond the previously documented tenant-040 backfill. The CRM retention, provider lifecycle reconciliation, provider-event summary rebuild, and business activity analytics inspected here are tenant-aware in their key joins/aggregations. This is a scoped finding, not a completed proof of all migrations or all application queries. The remaining work is to finish the migration/table/RLS/constraint inventory and cross-check application code paths, including raw SQL and operational scripts.
