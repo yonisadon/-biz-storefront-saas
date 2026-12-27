@@ -184,3 +184,10 @@ For existing databases, migrations `tenant-047` through `tenant-049` normalize o
 The tenant RLS postflight covers all 34 active tenant tables after the full migration chain. It verifies ENABLE + FORCE RLS, the expected `tenant_isolation`/`tenant_read` policy, selected runtime/Super Admin grants, and dynamically scans every `public` table containing `tenant_id` so a future table cannot be omitted silently. `access_tokens` is an explicit no-policy/no-runtime-grant exception; `business_domains` uses the narrower read-only `tenant_read` policy.
 
 Historical names not present in the active schema must not be added to the checklist: `crm_retention_policy` and `customer_sms_settings` were dropped; `sms_outbox` was replaced by `communication_outbox`; `push_booking_capabilities` and `push_consents` were renamed to `push_target_link_capabilities` and `push_subscription_targets`. `push_device_consents` is already covered.
+
+
+## Customer appointment access lifecycle
+
+Migration `tenant-031-revoke-cancelled-appointment-links.sql` is the current trigger contract. Rescheduling (start/end change) preserves an active management token; cancellation and service/contact changes revoke it. Tenant postflight verifies the trigger/function definition so an older `tenant-025` behavior cannot silently return. The customer self-reschedule route extends expiry only for the same tenant/appointment and an unrevoked row. It deliberately never clears `revoked_at`.
+
+Links already revoked by the older pre-029 behavior are not automatically reactivated: the old revocation reason cannot be reconstructed safely. Restoring them could revive a token intentionally revoked after cancellation or service/contact changes.
