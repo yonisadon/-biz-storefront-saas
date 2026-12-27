@@ -114,3 +114,11 @@ The Registry mapping is consumed beyond the main request pool. These paths must 
 - The Registry mapping is committed with activation. Do not expose a shared tenant to requests or background workers until its initialization and mapping are complete.
 - Existing dedicated cleanup can issue DROP DATABASE WITH FORCE. Keep it isolated to a database proven to have been created by that operation; never use it for shared storage.
 - No runtime changes or database operations in this review.
+
+
+## Lifecycle and scheduled jobs — additional review
+- Dedicated creation creates a database and applies schema; shared creation initializes only the new tenant in an already migrated database. Keep these as separate lifecycle operations behind a common business provisioning entry point.
+- Business updates should distinguish Registry-owned metadata from tenant-owned settings. A shared database is not recreated for a business update. Business deletion must distinguish deleting a dedicated database from deleting only the selected tenant's records in shared storage; retain the existing business lifecycle and retention rules until explicitly reviewed. Never drop a shared database.
+- Media cleanup and push recovery enumerate active Registry mappings. Media cleanup calls withTenant; push recovery calls the tenant-specific outbox processor. Google Calendar sync also enumerates active tenants and calls a per-tenant processor. Verify that all downstream access uses the common server-aware resolver and that inactive or initializing tenants are not processed.
+- The expired-CRM cleanup script has its own PostgreSQL clients and tenant/database-name types. It needs explicit server-aware routing and a shared-safe execution plan, not just changes to the request pool. Verify that maintenance operates once per tenant and that a failure does not affect other tenants.
+- Remaining review: trace update/delete paths, all direct connections and all scheduled jobs end to end, then test both storage modes on isolated infrastructure. No production operations performed.
