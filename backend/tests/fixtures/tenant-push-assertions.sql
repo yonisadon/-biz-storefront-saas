@@ -330,6 +330,9 @@ DO $customer_pii_waitlist_unique$
 DECLARE
   v_service uuid := '00000000-0000-0000-0000-000000000301';
 BEGIN
+  INSERT INTO public.products (id, tenant_id, kind)
+  VALUES (v_service, '00000000-0000-0000-0000-000000000101', 'service')
+  ON CONFLICT (id) DO NOTHING;
   INSERT INTO public.waitlist_entries
     (id, tenant_id, customer_name, customer_phone, customer_phone_encrypted, customer_phone_lookup_hash,
      service_ids, preferred_date, preferred_time, status)
