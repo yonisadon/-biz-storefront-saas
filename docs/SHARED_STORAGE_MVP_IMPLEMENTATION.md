@@ -21,6 +21,7 @@ This index is the first place to check before adding another audit note. The dat
 - Runtime tenant operations remain keyed by logical tenant ID. Physical database operations (pool identity, schema migration, grants, create/drop, infrastructure metrics) are keyed by registered server + physical database target.
 - Existing production Dedicated mappings and the production storage server must not be modified as part of this audit. The secondary database remains only a candidate isolated test target until its identity, contents, backup and isolation are reviewed and the user explicitly approves any use.
 - Shared deletion is tenant-scoped and must never DROP the Shared database. Dedicated deletion may drop only the exact Dedicated target recorded for that operation. Both require durable snapshots, retry safety and existing approval/backup controls.
+- **Deletion behavior (user-confirmed):** when final deletion is initiated, identify the business's actual storage location from its persisted storage assignment (mode + server + target/database), not from the Super Admin's current default or a newly selected server. Validate the full target before destructive work; if it cannot be resolved or validated, do not begin deletion and report an error. Freeze that resolved target into the deletion operation so retries cannot drift to a different location. Run preflight checks before destructive work and do not mark/delete the business in Registry as fully deleted unless the required tenant-storage cleanup has succeeded.
 - The current application remains Dedicated-only. Helper types/proposals and documentation do not mean Shared or multi-server routing is live.
 
 
@@ -42,8 +43,7 @@ This index is the first place to check before adding another audit note. The dat
 
 ### Open decisions / questions that must be closed before implementation
 
-1. **Deletion snapshot timing:** the source audit found that the current flow does not persist the database name until late in execution. The recommended safe point is the approval transaction: suspend the business and snapshot the exact server/target/database/mode atomically; execution and every retry then use only that snapshot. Confirm this policy before implementation.
-2. **Final Registry schema shape:** the normalized storage_servers → storage_targets → tenant_databases design is the leading proposal, but its exact constraints, operation ledger, role grants and migration order are not yet approved as executable DDL.
+1. **Final Registry schema shape:** the normalized storage_servers → storage_targets → tenant_databases design is the leading proposal, but its exact constraints, operation ledger, role grants and migration order are not yet approved as executable DDL.
 3. **Test server preparation:** identify and inspect the secondary database and its backup/recovery state before deciding whether/how to repurpose it. No reset or connection is authorized.
 4. **Default policy activation:** Shared may become the default for new businesses only after isolated Shared validation and explicit approval. Until then, retain the existing Dedicated behavior.
 
@@ -178,6 +178,20 @@ The Registry mapping is consumed beyond the main request pool. These paths must 
 - The expired-CRM cleanup script has its own PostgreSQL clients and tenant/database-name types. It needs explicit server-aware routing and a shared-safe execution plan, not just changes to the request pool. Verify that maintenance operates once per tenant and that a failure does not affect other tenants.
 - Remaining review: trace update/delete paths, all direct connections and all scheduled jobs end to end, then test both storage modes on isolated infrastructure. No production operations performed.
 
+
+## Confirmed deletion-location and failure policy
+
+The user clarified the intended behavior:
+
+- A business's physical location is determined by the storage assignment persisted for that business when it is created or deliberately moved/updated: storage mode, registered server identity, and storage target/database identity. Final deletion must look up that business's own assignment. It must not use the current Super Admin default, nor be redirected by a later change to defaults for new businesses.
+- Resolve and validate the complete target before any destructive action. If the mapping is missing, ambiguous, inconsistent, the server is unavailable, or the target cannot be safely verified, stop before deletion and show an error. Do not guess a server or fall back to another database.
+- Once a deletion operation starts, persist the resolved target as an immutable operation snapshot. This is not because Super Admin settings control deletion; it is a safety lock so a concurrent move or later mapping update cannot redirect an in-progress deletion or its retries.
+- Perform all possible non-destructive preflight checks first (business status/eligibility, backup attestation, unsettled communication/provider reservations, target identity and connectivity, tenant-scoped row/media manifest, integration state, and permissions). If a preflight fails, do not start destructive cleanup.
+- Keep the business and deletion operation recoverable until the required cleanup is confirmed. Never report success or remove the Registry identity/mapping merely because one subsystem was cleaned up.
+
+**Important technical boundary — all-or-nothing across systems:** Registry, a remote tenant database, object/media storage and Google Calendar/provider services do not share one atomic transaction. Therefore the product cannot truthfully promise a single ACID rollback of every destructive side effect if a later external operation fails. The implementation must provide the closest safe equivalent: preflight before destructive work; transactional tenant-row cleanup within the tenant DB; durable deletion state/manifest and idempotent retries; retain the Registry tombstone/request and report an incomplete/error state until every required step is reconciled. If strict “no subsystem is changed unless every subsystem can be deleted” is required, external side effects must first be made reversible or staged; otherwise that absolute guarantee is technically unavailable. This limitation must be surfaced rather than hidden.
+
+This policy supersedes any interpretation that deletion should consult the current Super Admin default or that a failed target lookup may fall back to a default server. It records the user's intended safety behavior while leaving the concrete distributed cleanup sequence subject to design and failure-injection tests.
 
 ## Admin business lifecycle — deletion review
 - The admin creation route currently creates a suspended Registry business, creates a dedicated database and applies its schema/migrations. It must be adapted to the selected storage mode rather than always creating a database.
