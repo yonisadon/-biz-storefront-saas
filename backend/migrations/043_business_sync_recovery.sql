@@ -49,8 +49,7 @@ $lease_check$;
 
 CREATE INDEX IF NOT EXISTS idx_business_sync_operations_recovery
   ON app.business_sync_operations (status, created_at)
-  WHERE status IN ('pending', 'needs_attention')
-   OR (status = 'running' AND lease_expires_at <= now());
+  WHERE status IN ('pending', 'running', 'needs_attention');
 
 CREATE INDEX IF NOT EXISTS idx_business_sync_operations_tenant_history
   ON app.business_sync_operations (tenant_id, created_at DESC);
@@ -138,7 +137,8 @@ SELECT
   created_at,
   updated_at
 FROM app.business_sync_operations
-WHERE status IN ('pending', 'needs_attention');
+WHERE status IN ('pending', 'needs_attention')
+   OR (status = 'running' AND lease_expires_at <= now());
 
 REVOKE ALL ON TABLE app.business_sync_operations FROM PUBLIC, app_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE app.business_sync_operations TO app_superadmin;
