@@ -690,3 +690,74 @@ A further read of `backend/scripts/migrate-tenant-schemas.ts` and `backend/scrip
 For the future migration runner, separate three levels explicitly: (a) Registry/global migrations, (b) physical database schema migrations once per unique `(server_id, database_name)`, and (c) per-tenant initialization/backfill/verification with a bound tenant context. A cross-server tenant move must be a separate controlled workflow with source/target snapshots, copy/verification, write coordination or maintenance window, atomic Registry cutover, and a defined rollback path; it must not be conflated with schema migration.
 
 No code or migration runner was executed or changed in this review.
+
+
+## Registry DDL compatibility audit — exact current constraints — 2026-12-27
+
+This is the next item in the documented work sequence: verify the real Registry DDL and compare it with the review-only proposal before designing the resolver. The source files were read on `implementation/shared-storage-mvp`; no live Registry database was queried.
+
+### What the current Registry schema actually enforces
+
+In `backend/migrations/000_tenant_registry.sql`, `app.tenant_databases` is currently:
+
+- `tenant_id uuid PRIMARY KEY REFERENCES public.businesses(id) ON DELETE CASCADE`
+- `database_name text NOT NULL UNIQUE`
+- `database_name CHECK (database_name ~ '^biz_[a-f0-9]{24}$')`
+- `created_at`
+
+Consequences:
+1. The primary key correctly guarantees one current storage mapping per tenant.
+2. The global UNIQUE on `database_name` makes it impossible for two tenant rows to point to the same physical DB. This directly prevents Shared mode, even if the runtime resolver were implemented.
+3. The `biz_<24 hex>` check rejects the proposed Shared DB naming convention `btime_shared...`.
+4. The table has no server catalog foreign key and no physical storage-target identity. The current Registry cannot validate whether a server ID exists, is enabled, or is allowed for the selected storage mode.
+
+### What the existing additive proposal does — and does not do
+
+`docs/sql/registry_storage_additive.proposal.sql` adds nullable `storage_server_id` and `storage_mode`, plus a paired-value/check constraint. This is backward-compatible for old rows in the narrow sense that legacy `NULL/NULL` rows can still resolve as primary/Dedicated.
+
+However, the proposal deliberately retains both existing constraints:
+- `UNIQUE(database_name)` still prevents multiple Shared tenants from using one database.
+- The `biz_...` name check still rejects the Shared database name used by `storageMapping.ts` and `storageProvisioningPlan.ts`.
+
+Therefore the proposal is only a compatibility precursor; it is not a usable Shared mapping migration. The source comments already say this, but the exact blocker is now verified against the actual DDL. Do not run the proposal and do not enable Shared mappings on its basis.
+
+### Additional contract gap: server identity is not validated against a Registry catalog
+
+The current pure `storageMapping.ts` validator checks only the syntax of `serverId` and the mode/name pairing. The proposal stores a free-text server ID; the reviewed Registry migration set has no `storage_servers` catalog that constrains it. This means a future runtime must not treat a syntactically valid mapping as proof that a server is registered or configured.
+
+Before runtime routing, add a Registry-owned server catalog containing non-secret server identity and operational metadata (for example, stable ID, provider/label, enabled/disabled state, and a secret/config reference). Connection strings and credentials remain in deployment Secrets/secret manager, never in Registry. The resolver must reject unknown, disabled, or incompletely configured server IDs. The existing default target must reference an enabled server and a valid storage mode.
+
+### Physical target representation must distinguish Shared reuse from Dedicated exclusivity
+
+The current tenant mapping conflates two concepts: the logical tenant-to-storage route and the physical PostgreSQL database. Shared requires many tenants to reference one physical DB, while Dedicated requires one tenant to own its physical DB.
+
+The next schema design must express both rules without allowing a physical DB to be assigned conflicting modes. A normalized option to evaluate is:
+- Registry server catalog: one row per registered PostgreSQL server.
+- Physical storage-target catalog: one row per physical database, uniquely identified by `(server_id, database_name)`, with a fixed mode and lifecycle state.
+- Tenant mapping: one row per tenant referencing one target.
+- Enforce that a Dedicated target can be referenced by only one tenant, while a Shared target can be referenced by many tenants. Do not rely on application code alone for this invariant.
+
+This is a design direction to validate against the existing callers and migration compatibility, not an approved schema or SQL migration. It avoids trying to encode a physical target's mode independently and inconsistently on every tenant row. If the review shows a simpler constraint model is safe, document that before implementation.
+
+### Related Registry lifecycle schema constraint
+
+In `backend/migrations/001_platform_accounts_subscriptions.sql`, `business_deletion_requests.database_name` independently has the same `biz_<24 hex>` CHECK. It stores no `storage_server_id` or `storage_mode`. This confirms that deletion's target snapshot requires a Registry schema change as well as route changes; changing only `app.tenant_databases` would leave deletion requests unable to represent Shared or multi-server targets.
+
+### Migration and backward-compatibility requirements
+
+- Registry migrations are not discovered automatically: `backend/scripts/migrate-platform-registry.ts` has an explicit filename allowlist. Any future migration must be added there and to the Registry smoke-test coverage.
+- The runner uses the manual `Platform registry migrations` workflow, a separate Registry ledger, an advisory lock and explicit backup/no-backup authorization. Do not run it as part of this audit.
+- Old runtime code selects only `database_name`, validates the per-tenant `biz_...` name, and caches by database name. It cannot read Shared mappings. Adding columns or relaxing constraints before all runtime readers/writers are upgraded would not make mixed-version deployment safe.
+- Current provisioning, admin creation, legacy extraction, tenant migration, maintenance scripts, integration tests and deletion code contain old mapping/name assumptions. The previously documented inventory remains the required upgrade checklist; this section adds the precise DDL blockers rather than repeating that inventory.
+- Existing Dedicated rows can remain compatible during an additive rollout, but Shared rows must not be inserted until every runtime instance, worker, admin route, migration tool and rollback path understands the new target representation.
+
+### Verified outcome of this audit step
+
+- The current DDL and the existing proposal do not permit Shared mappings.
+- The proposal also lacks a server catalog / referential validation and a normalized physical target ownership model.
+- Deletion request schema independently remains Dedicated-name-only.
+- No Registry migration was added, registered, executed, or tested against PostgreSQL. No runtime code, production DB, secondary DB, or deployment was changed.
+
+### Next exact task
+
+Inspect all Registry migration consumers and all current `app.tenant_databases` readers/writers against the target-catalog design. Then write a single reviewed schema contract covering: server registration, physical target registration, default target for new businesses, per-tenant assignment, legacy Dedicated interpretation, Shared many-to-one mapping, Dedicated exclusivity, and immutable deletion/provisioning snapshots. Only after that contract is coherent should the additive Registry migration be drafted.
