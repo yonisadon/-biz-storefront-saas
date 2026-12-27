@@ -7,6 +7,8 @@ on:
       - 'backend/src/provisioning.ts'
       - 'backend/src/businessSync.ts'
       - 'backend/src/db.ts'
+      - 'backend/src/tenantMigrations.ts'
+      - 'backend/integration-tests/tenantMigrations.integration.ts'
       - 'backend/src/routes/admin.ts'
       - 'backend/src/routes/manage.ts'
       - 'web/app/platform-admin/page.tsx'
@@ -72,6 +74,12 @@ jobs:
       - name: Install backend dependencies
         working-directory: backend
         run: npm ci --no-audit --no-fund
+      - name: Verify tenant migration serialization and failure lock release
+        working-directory: backend
+        env:
+          DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/btime_registry_test
+          DATABASE_SSL: 'false'
+        run: npm run test:tenant-migrations-integration
       - name: Prepare disposable Registry schema
         env:
           PGPASSWORD: postgres
