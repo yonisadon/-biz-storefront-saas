@@ -974,3 +974,88 @@ The existing pure tests were compared with the verified Registry DDL. This expos
 This is not a defect in the pure helper tests themselves; their scope is unit-level. The problem would be treating them as proof that the Registry supports Shared. The Shared test must be a PostgreSQL-backed Registry integration test applying the actual new migration and asserting the catalog constraints.
 
 Implementation gate: keep the helper unit tests, but add DB-level tests for all mapping invariants and run them against the same migration chain used by the Registry smoke test. These tests have not been executed in this review.
+
+
+## Concrete Registry table shape — DDL blueprint for the next review — 2026-12-27
+
+This converts the candidate contract into a concrete shape that can be checked before writing the executable migration. It remains a design blueprint, not SQL to run.
+
+### Proposed relationships
+
+```text
+storage_servers
+    1
+    |
+    +---- many storage_targets (one physical database per target)
+                  1
+                  |
+                  +---- many tenant_databases (only when target.mode = shared)
+                  |
+                  +---- exactly one tenant_databases row (when target.mode = dedicated)
+
+storage_provisioning_policy ----> selected default server / Shared target
+business_provisioning_operations -> immutable target snapshot for retries
+business_deletion_requests ------> immutable target snapshot for deletion
+```
+
+### Proposed columns and database invariants
+
+**`app.storage_servers`**
+- `server_id` primary key; stable, lowercase identifier.
+- `provider_code`, `display_name`, optional region/notes.
+- `status` such as enabled/disabled.
+- `runtime_secret_ref` and `admin_secret_ref`: identifiers for deployment-managed connection profiles, not credentials.
+- Do not delete a server record while targets or historical operations refer to it; disable it instead.
+
+**`app.storage_targets`**
+- `id uuid primary key`.
+- `server_id` foreign key to `app.storage_servers`.
+- `database_name` and `storage_mode` (`shared` or `dedicated`).
+- `status` (provisioning/ready/migrating/deleting/unavailable).
+- `schema_version`, `created_at`, `updated_at`.
+- Unique physical identity: `(server_id, database_name)`. This ensures one physical DB cannot be registered twice or assigned two modes.
+- A composite unique key including `id, database_name, storage_mode` allows the tenant mapping to reference the exact target and mode.
+
+**`app.tenant_databases`**
+- Keep `tenant_id` as the primary key.
+- Keep `database_name` during the compatibility period because the currently deployed Dedicated runtime reads it.
+- Add `storage_target_id` and `storage_mode`; use a composite foreign key to ensure the target ID, database name and mode all match the registered target.
+- Replace global `UNIQUE(database_name)` with a partial unique index on `storage_target_id` for rows whose mode is Dedicated. Shared rows can then reference the same target, while a Dedicated target cannot be attached to a second tenant.
+- Keep a mode-aware database-name check: Dedicated remains tenant-derived `biz_<24 hex>`; Shared uses the approved Shared target naming rule.
+- Once all runtime readers use the target join, `database_name` can be considered a compatibility projection and potentially removed in a later cleanup migration, not in the first additive step.
+
+The target catalog's unique `(server_id, database_name)` plus the mapping's partial unique Dedicated index and composite foreign key are the core DB-level invariants. The application must additionally refuse activation unless the referenced target is `ready`; a database constraint alone cannot safely infer a mutable target lifecycle state through a foreign key.
+
+**`app.storage_provisioning_policy`**
+- One active default policy row.
+- `default_mode`, `default_server_id`.
+- For Shared default, `default_shared_target_id` references a ready Shared target on that same server.
+- For Dedicated default, `default_shared_target_id` is NULL and provisioning creates a new DB on `default_server_id`.
+- Audit metadata: updated timestamp and actor. Changing this row affects new provisioning only.
+
+**`app.business_provisioning_operations`**
+- Operation ID, tenant ID, requested flow (self-signup/admin), target snapshot (server, database, mode, target ID where available), whether this operation created the physical DB, state, timestamps, retry count and sanitized error code.
+- Target snapshot fields become immutable once provisioning starts. A retry may resume the same target or stop for operator reconciliation; it may not silently select a new default.
+- A partial unique index should prevent two active provisioning operations for the same tenant.
+
+**`public.business_deletion_requests`**
+- Retain the existing backup verification fields and deletion audit.
+- Add target snapshot fields: server ID, target ID, storage mode and database name.
+- Replace the Dedicated-only database-name check with mode-aware validation.
+- Preserve the snapshot for every retry even if the live tenant mapping later changes. Do not cascade-delete historical target/server identity from an in-progress deletion record.
+
+### Important sequencing nuance
+
+For legacy Dedicated mappings, the first metadata migration can register the `primary` server and create one Dedicated target per existing `database_name`, then link each existing tenant row to it. This must not connect to, alter, copy, or drop any tenant database. It is a Registry-only metadata backfill.
+
+The migration must retain `database_name` and the current Dedicated routing behavior while the new runtime is rolled out. It must not insert Shared mappings or change the default provisioning policy as part of the metadata backfill. A separate, explicitly approved policy change can select Shared for new businesses only after Shared integration and isolation tests pass.
+
+### Remaining design validation before SQL is drafted
+
+- Confirm whether the current `app_superadmin` role should directly mutate server/target catalogs or whether narrowly scoped SECURITY DEFINER provisioning functions provide a safer boundary.
+- Confirm how the runtime deployment maps `secret_ref` values to actual per-server connection strings, including separate runtime and admin credentials.
+- Confirm the exact migration/backfill order and how the legacy runtime behaves while the new nullable columns and target catalog are introduced.
+- Confirm that a target marked ready cannot be deleted or disabled while active tenants still map to it.
+- Confirm the deletion snapshot lifecycle (request-time versus approval-time capture) and keep retries immutable thereafter.
+
+No executable SQL was written from this blueprint, and no migration, test, database, or deployment was run.
