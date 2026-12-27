@@ -4111,10 +4111,11 @@ test('platform account lifecycle and independent marketing consents', async () =
         const sharedProviderMessageId = 'shared-provider-' + randomUUID();
         await syncTenantDb.query(
           `INSERT INTO public.communication_outbox
-             (tenant_id, channel, event_type, language, status, provider_name, provider_message_id, message_text)
+             (tenant_id, channel, event_type, language, status, provider_name, provider_message_id, message_text,
+              encoding, billable_units, fits_single_unit)
            VALUES
-             ($1, 'sms', 'appointment_confirmation', 'he', 'ready_for_provider', 'vibrate', $3, 'Tenant A'),
-             ($2, 'sms', 'appointment_confirmation', 'he', 'ready_for_provider', 'vibrate', $3, 'Tenant B')`,
+             ($1, 'sms', 'appointment_confirmation', 'he', 'ready_for_provider', 'vibrate', $3, 'Tenant A', 'GSM-7', 1, true),
+             ($2, 'sms', 'appointment_confirmation', 'he', 'ready_for_provider', 'vibrate', $3, 'Tenant B', 'GSM-7', 1, true)`,
           [syncBusiness.id, sharedFixtureTenantId, sharedProviderMessageId],
         );
         await assert.rejects(
