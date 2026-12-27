@@ -131,3 +131,10 @@ The Registry mapping is consumed beyond the main request pool. These paths must 
 - Shared deletion needs a tenant-scoped data removal plan, preserving other tenants and the deletion request/retry record. Do not drop the shared database. External media and Google revocation must remain part of the lifecycle; account for retries and partial failures.
 - Business update paths include Registry and tenant status updates; inspect all admin and business-owner update paths before concluding the inventory. Do not assume a Registry update alone updates tenant settings.
 - No database operations or production changes were performed in this review.
+
+## Admin updates — status and subscription
+- The admin status endpoint updates Registry business status and then the tenant business row via a separately constructed database connection. The two writes are not atomic; a failure between them can leave inconsistent status. Preserve existing behavior until a retry/reconciliation design is reviewed. Both modes need the correct server target and tenant-scoped update.
+- Subscription updates are stored in Registry platform_subscriptions and audited there; the inspected endpoint does not create or migrate a tenant database. Owner email verification also uses Registry identity records.
+- Business creation copies initial business fields into the tenant database; subsequent business-owner settings updates require a separate trace. Do not assume every field is mirrored or that changing a Registry row updates tenant settings.
+- Admin overview counts businesses joined to storage mappings; this must continue to work with multiple businesses mapped to the same database. Deletion requests are Registry records and must retain their retry lifecycle in both modes.
+- Remaining: trace owner settings and all other business update paths, then reconcile the full lifecycle inventory. No production operations performed.
