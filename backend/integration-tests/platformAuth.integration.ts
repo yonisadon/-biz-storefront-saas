@@ -4031,7 +4031,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       // disposable Dedicated tenant: owner profile, Super Admin status, domains and retry.
       const { provisionBusinessForOwner: provisionSyncBusiness } = await import('../src/provisioning');
       let syncBusiness: Awaited<ReturnType<typeof provisionSyncBusiness>> | undefined;
-      let syncTenantDb: InstanceType<typeof pgModule.default.Client> | undefined;
+      let syncTenantDb: import('pg').Client | undefined;
       try {
         syncBusiness = await provisionSyncBusiness(
           { id: userId, email, phone: '+972501234567' },
