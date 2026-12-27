@@ -73,6 +73,17 @@ test('platform account lifecycle and independent marketing consents', async () =
 
   try {
     app = await buildServer();
+    // This long lifecycle integration test exercises many independent API calls.
+    // Give each injected request its own synthetic client IP so the production
+    // per-IP abuse limiter does not make unrelated assertions order-dependent.
+    // Rate-limit behavior is covered separately; this changes test traffic only.
+    const originalInject = app.inject.bind(app);
+    let integrationRequestIp = 1;
+    app.inject = ((options: any) => {
+      const n = integrationRequestIp++;
+      const remoteAddress = `10.${Math.floor((n - 1) / 65025) % 256}.${Math.floor(((n - 1) % 65025) / 255)}.${((n - 1) % 255) + 1}`;
+      return originalInject({ ...options, remoteAddress });
+    }) as typeof app.inject;
     await app.ready();
 
     const dispatchEventConstraint = await pool.query(
