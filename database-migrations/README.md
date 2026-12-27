@@ -191,3 +191,8 @@ Historical names not present in the active schema must not be added to the check
 Migration `tenant-031-revoke-cancelled-appointment-links.sql` is the current trigger contract. Rescheduling (start/end change) preserves an active management token; cancellation and service/contact changes revoke it. Tenant postflight verifies the trigger/function definition so an older `tenant-025` behavior cannot silently return. The customer self-reschedule route extends expiry only for the same tenant/appointment and an unrevoked row. It deliberately never clears `revoked_at`.
 
 Links already revoked by the older pre-029 behavior are not automatically reactivated: the old revocation reason cannot be reconstructed safely. Restoring them could revive a token intentionally revoked after cancellation or service/contact changes.
+
+
+- Phase 0 Registry migration `043_business_sync_recovery.sql` adds a Super Admin-only business sync recovery ledger plus storage/business recovery views. It is separate from the Shared/Dedicated contract proposal. Its disposable smoke workflow applies it twice and checks ACLs, immutability and recovery visibility.
+- The Shared/Dedicated Registry proposal remains review-only and unnumbered. Since 043 is allocated to Phase 0, the next available Registry migration number for the storage contract, if explicitly approved, is 044.
+- The proposal's database guards require new assignments to reference a matching immutable provision operation, moves to reference matching source/target snapshots, and deletion assignment release to use the controlled backup-attested deletion function. It also rejects assignments/default policies pointing to disabled or unready targets.
