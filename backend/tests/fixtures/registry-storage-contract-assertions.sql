@@ -140,13 +140,13 @@ $mode_fk$;
 DO $server_identity$
 BEGIN
   INSERT INTO app.storage_targets
-    (server_id, database_name, storage_mode, lifecycle_state)
-  VALUES ('dedicated-test', 'btime_shared', 'shared', 'ready');
+    (server_id, database_name, storage_mode, lifecycle_state, schema_version, readiness_verified_at)
+  VALUES ('dedicated-test', 'btime_shared', 'shared', 'ready', 'test-schema-1', now());
 
   BEGIN
     INSERT INTO app.storage_targets
-      (server_id, database_name, storage_mode, lifecycle_state)
-    VALUES ('shared-test', 'btime_shared', 'shared', 'ready');
+      (server_id, database_name, storage_mode, lifecycle_state, schema_version, readiness_verified_at)
+    VALUES ('shared-test', 'btime_shared', 'shared', 'ready', 'test-schema-1', now());
     RAISE EXCEPTION 'duplicate database name on same server unexpectedly succeeded';
   EXCEPTION WHEN unique_violation THEN
     NULL;
