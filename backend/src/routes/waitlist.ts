@@ -63,7 +63,7 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const services = (await db.query(
           `SELECT id, name, kind, price_agorot, appointment_duration_minutes
              FROM products
-            WHERE id = ANY($1::uuid[]) AND is_active = true
+            WHERE tenant_id = app.current_tenant_id() AND id = ANY($1::uuid[]) AND is_active = true
             ORDER BY id`,
           [input.service_ids],
         )).rows;
@@ -80,7 +80,8 @@ export const publicWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const possibleDuplicates = await db.query(
           `SELECT w.id, w.customer_phone, w.customer_phone_encrypted
              FROM waitlist_entries w
-            WHERE w.status = 'waiting'
+            WHERE w.tenant_id = app.current_tenant_id()
+              AND w.status = 'waiting'
               AND w.service_ids = $2::uuid[]
               AND w.preferred_date = $3::date
               AND COALESCE(w.preferred_time, TIME '00:00') = COALESCE($4::time, TIME '00:00')
@@ -159,7 +160,8 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
                 count(*) OVER()::int AS total
            FROM waitlist_entries w
            LEFT JOIN appointments a ON a.id = w.appointment_id AND a.tenant_id = w.tenant_id
-          WHERE ($1::text IS NULL OR w.status = $1)
+          WHERE w.tenant_id = app.current_tenant_id()
+            AND ($1::text IS NULL OR w.status = $1)
           ORDER BY w.created_at DESC, w.id DESC
           LIMIT $2 OFFSET $3`,
         [query.status ?? null, query.limit, query.offset],
@@ -183,7 +185,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
     const input = z.object({ status: z.enum(['waiting', 'rejected', 'scheduled_without_booking']), notify_customer: z.boolean().optional() }).strict().parse(req.body);
     const result = await withTenant(req.tenantId, async (db) => {
       const exists = await db.query(
-        'SELECT status, appointment_id, service_names FROM waitlist_entries WHERE id = $1 FOR UPDATE',
+        'SELECT status, appointment_id, service_names FROM waitlist_entries WHERE tenant_id = app.current_tenant_id() AND id = $1 FOR UPDATE',
         [id],
       );
       if (!exists.rowCount) throw new HttpError(404, 'not_found');
@@ -192,7 +194,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
       }
       const previousStatus = exists.rows[0].status as string;
       const updated = await db.query(
-        'UPDATE waitlist_entries SET status = $1, updated_at = now() WHERE id = $2 RETURNING id, status, appointment_id, updated_at',
+        'UPDATE waitlist_entries SET status = $1, updated_at = now() WHERE tenant_id = app.current_tenant_id() AND id = $2 RETURNING id, status, appointment_id, updated_at',
         [input.status, id],
       );
       if (input.status !== previousStatus && (input.status === 'rejected' || input.status === 'scheduled_without_booking')) {
@@ -210,7 +212,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const entry = (await db.query(
           `SELECT customer_name, customer_phone, customer_name_encrypted, customer_phone_encrypted,
                   customer_language, preferred_date, preferred_time
-             FROM waitlist_entries WHERE id = $1`, [id],
+             FROM waitlist_entries WHERE tenant_id = app.current_tenant_id() AND id = $1`, [id],
         )).rows[0];
         const business = (await db.query(
           'SELECT name FROM businesses WHERE id = app.current_tenant_id()',
@@ -249,7 +251,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
     try {
       const result = await withTenant(req.tenantId, async (db) => {
         const entry = (await db.query(
-          'SELECT * FROM waitlist_entries WHERE id = $1 FOR UPDATE',
+          'SELECT * FROM waitlist_entries WHERE tenant_id = app.current_tenant_id() AND id = $1 FOR UPDATE',
           [id],
         )).rows[0];
         if (!entry) throw new HttpError(404, 'not_found');
@@ -268,7 +270,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const services = (await db.query(
           `SELECT id, name, kind, appointment_duration_minutes, appointment_buffer_minutes
              FROM products
-            WHERE id = ANY($1::uuid[]) AND is_active = true
+            WHERE tenant_id = app.current_tenant_id() AND id = ANY($1::uuid[]) AND is_active = true
             ORDER BY id
             FOR SHARE`,
           [entry.service_ids],
@@ -300,7 +302,8 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         const conflict = await db.query(
           `SELECT EXISTS (
              SELECT 1 FROM appointments a
-              WHERE a.status = 'reserved'
+              WHERE a.tenant_id = app.current_tenant_id()
+                AND a.status = 'reserved'
                 AND tstzrange(a.start_at, a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute'), '[)') &&
                     tstzrange(($1::timestamp AT TIME ZONE $2),
                       (($1::timestamp AT TIME ZONE $2) + (($3::int + $4::int) * interval '1 minute')), '[)')
@@ -353,7 +356,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         await db.query(
           `INSERT INTO customer_appointment_access
              (tenant_id, appointment_id, token_hash, language, expires_at)
-           SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE id = $1`,
+           SELECT app.current_tenant_id(), $1, $2, $3, end_at + interval '90 days' FROM appointments WHERE tenant_id = app.current_tenant_id() AND id = $1`, 
           [appointment.id, access.tokenHash, customerLanguage],
         );
         if (waitlistPhone && input.notify_customer !== false) {
@@ -377,7 +380,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         }
         await scheduleAppointmentReminder(db, req.tenantId, appointment.id);
         await db.query(
-          "UPDATE waitlist_entries SET status = 'closed', appointment_id = $1, updated_at = now() WHERE id = $2",
+          "UPDATE waitlist_entries SET status = 'closed', appointment_id = $1, updated_at = now() WHERE tenant_id = app.current_tenant_id() AND id = $2",
           [appointment.id, id],
         );
         await db.query(
@@ -429,7 +432,7 @@ export const manageWaitlistRoutes: FastifyPluginAsync = async (app) => {
         "WHERE tenant_id = app.current_tenant_id() AND target_type = 'waitlist' AND target_id = $1",
         [id],
       );
-      const result = await db.query('DELETE FROM waitlist_entries WHERE id = $1 RETURNING id', [id]);
+      const result = await db.query('DELETE FROM waitlist_entries WHERE tenant_id = app.current_tenant_id() AND id = $1 RETURNING id', [id]);
       if (!result.rowCount) throw new HttpError(404, 'not_found');
       return reply.code(204).send();
     });
