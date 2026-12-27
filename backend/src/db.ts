@@ -44,6 +44,29 @@ export function connectRegistryWithRetry(): Promise<pg.PoolClient> {
   return retryTransientConnection(() => pool.connect(), 'registry database connection');
 }
 
+// The Super Admin credential is reserved for central Registry control-plane
+// writes (for example, the durable business-sync recovery ledger). Never use it
+// to connect to a tenant database.
+export function connectSuperAdminRegistryWithRetry(): Promise<pg.Client> {
+  if (!env.SUPERADMIN_DATABASE_URL) {
+    throw new HttpError(503, 'superadmin_registry_unavailable');
+  }
+  return retryTransientConnection(async () => {
+    const client = new pg.Client({
+      connectionString: env.SUPERADMIN_DATABASE_URL,
+      connectionTimeoutMillis: 5_000,
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await client.connect();
+      return client;
+    } catch (error) {
+      await client.end().catch(() => {});
+      throw error;
+    }
+  }, 'Super Admin Registry connection');
+}
+
 // A successful TCP connection does not always mean a sleeping PostgreSQL service
 // is ready to execute SQL. Use this for long-lived worker/relay clients whose
 // first statement would otherwise fail outside the retry wrapper.
