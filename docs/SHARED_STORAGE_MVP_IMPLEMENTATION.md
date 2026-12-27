@@ -12,7 +12,7 @@ This index is the first place to check before adding another audit note. The dat
 - Registry remains where it is for the initial implementation. Its future independent placement is a portability capability, not a prerequisite for the first Shared/Dedicated MVP.
 - A registered storage server is selected by a stable ID. Credentials/connection strings live in deployment-managed secrets, never in Registry rows or browser requests.
 - Super Admin business creation and owner self-signup remain separate business workflows. They share only the storage-provisioning layer:
-  - Super Admin chooses the mode and a permitted registered server/target for that new business.
+  - Super Admin chooses the mode and a permitted registered server for that new business; Dedicated creates a new database there, while Shared resolves the server's designated Shared target automatically in the MVP.
   - Owner self-signup uses the administrator-configured default mode and target; the customer never sees storage controls.
   - Caller-specific ownership, account, subscription, permissions, audit and activation steps stay in their respective workflows.
   - Default changes affect future provisioning operations only. Every started operation retains its immutable target snapshot.
@@ -23,7 +23,6 @@ This index is the first place to check before adding another audit note. The dat
 - Shared deletion is tenant-scoped and must never DROP the Shared database. Dedicated deletion may drop only the exact Dedicated target recorded for that operation. Both require durable snapshots, retry safety and existing approval/backup controls.
 - The current application remains Dedicated-only. Helper types/proposals and documentation do not mean Shared or multi-server routing is live.
 
-- **Confirmed Shared target decision:** multiple Shared targets per server are supported by the future architecture; MVP uses one designated active Shared target per server, selected automatically after Super Admin chooses Shared mode + server. The model remains extensible to explicit target selection later.
 
 ### Coverage status — source inspection, not runtime certification
 
@@ -44,9 +43,9 @@ This index is the first place to check before adding another audit note. The dat
 ### Open decisions / questions that must be closed before implementation
 
 1. **Deletion snapshot timing:** the source audit found that the current flow does not persist the database name until late in execution. The recommended safe point is the approval transaction: suspend the business and snapshot the exact server/target/database/mode atomically; execution and every retry then use only that snapshot. Confirm this policy before implementation.
-3. **Final Registry schema shape:** the normalized storage_servers → storage_targets → tenant_databases design is the leading proposal, but its exact constraints, operation ledger, role grants and migration order are not yet approved as executable DDL.
-4. **Test server preparation:** identify and inspect the secondary database and its backup/recovery state before deciding whether/how to repurpose it. No reset or connection is authorized.
-5. **Default policy activation:** Shared may become the default for new businesses only after isolated Shared validation and explicit approval. Until then, retain the existing Dedicated behavior.
+2. **Final Registry schema shape:** the normalized storage_servers → storage_targets → tenant_databases design is the leading proposal, but its exact constraints, operation ledger, role grants and migration order are not yet approved as executable DDL.
+3. **Test server preparation:** identify and inspect the secondary database and its backup/recovery state before deciding whether/how to repurpose it. No reset or connection is authorized.
+4. **Default policy activation:** Shared may become the default for new businesses only after isolated Shared validation and explicit approval. Until then, retain the existing Dedicated behavior.
 
 Do not silently resolve these questions in code. Record the user's decision here before implementation.
 
