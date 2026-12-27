@@ -380,3 +380,23 @@ The same common storage-aware provisioning service must be called by self-regist
 The Registry/platform migrations reviewed in this pass are largely correctly tenant-keyed or intentionally global. No new cross-tenant business-row selection defect was confirmed in this batch. The main new actionable issue is the Dedicated-specific signup rollback described above; the broader provisioning and target-resolver work was already identified, and this section adds the concrete destructive rollback guard that Shared implementation must satisfy.
 
 No runtime code, production database, migration, or deployment was changed.
+
+
+## Tenant-table RLS coverage cross-check — migration source inventory
+
+A source-level cross-check of the base tenant schema and migrations that introduce new tenant tables was completed for this batch.
+
+### Positive findings
+
+- The base `tenant-schema.sql` applies ENABLE + FORCE RLS and an `app_runtime` tenant-isolation policy to its standard tenant table set through a dynamic loop. It separately protects `businesses`, restricts `business_domains` to tenant reads for runtime, and enables/forces RLS on `access_tokens` without a runtime policy (token resolution is through the controlled Registry/SECURITY DEFINER entry point).
+- The Google Calendar migration creates policies for all three tables: connections, OAuth states and sync jobs. The sync-job key is composite `(tenant_id, appointment_id)`; the trigger and upsert preserve tenant identity.
+- The waitlist table has ENABLE + FORCE RLS and a tenant predicate.
+- The device-consent migration, PII search-gram migration, customer appointment access, SMS/communication Outbox, customer SMS settings, communication preferences, communication quota counters, provider event ledger, monthly summaries, customer reviews/reports, and business activity analytics each create explicit tenant-scoped RLS policies. The inspected policies use `app_runtime` and both `USING` and `WITH CHECK` where applicable.
+- Migration 026 renames the already-RLS-protected `sms_outbox` table to `communication_outbox`; PostgreSQL table rename preserves the table's RLS configuration and policies. Later migrations extend the same table rather than creating an unprotected replacement.
+- Customer appointment access and customer review reports use composite tenant-aware foreign keys to their parent records. The Google Calendar queue is likewise tenant-keyed.
+
+### Remaining verification limitation
+
+This is a source-migration inventory, not a query against the actual production or test PostgreSQL catalogs. Before enabling Shared, run a post-migration catalog audit against a disposable database built from the exact migration sequence. Compare every physical tenant table against `pg_class.relrowsecurity`, `relforcerowsecurity`, `pg_policies`, grants, and the presence/shape of tenant_id. Also verify that no migration applied out of order or skipped leaves a table without its intended policy. Do not run this against the working production database as part of this review.
+
+No additional missing-RLS table was identified in the table-creation migrations inspected in this pass. This does not clear the earlier cross-tenant uniqueness, backfill, explicit tenant-predicate, or direct-connection findings.
