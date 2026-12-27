@@ -122,3 +122,12 @@ The Registry mapping is consumed beyond the main request pool. These paths must 
 - Media cleanup and push recovery enumerate active Registry mappings. Media cleanup calls withTenant; push recovery calls the tenant-specific outbox processor. Google Calendar sync also enumerates active tenants and calls a per-tenant processor. Verify that all downstream access uses the common server-aware resolver and that inactive or initializing tenants are not processed.
 - The expired-CRM cleanup script has its own PostgreSQL clients and tenant/database-name types. It needs explicit server-aware routing and a shared-safe execution plan, not just changes to the request pool. Verify that maintenance operates once per tenant and that a failure does not affect other tenants.
 - Remaining review: trace update/delete paths, all direct connections and all scheduled jobs end to end, then test both storage modes on isolated infrastructure. No production operations performed.
+
+
+## Admin business lifecycle — deletion review
+- The admin creation route currently creates a suspended Registry business, creates a dedicated database and applies its schema/migrations. It must be adapted to the selected storage mode rather than always creating a database.
+- The approved deletion flow reads media assets, revokes the business's Google Calendar connection where applicable, persists a deletion manifest for retries, removes media, drops the dedicated database, and finally deletes the Registry business and records an audit event.
+- This flow is dedicated-only: it validates a biz_ database name and drops the entire database. It cannot be reused unchanged for shared storage. The media asset query currently selects all storage keys without a tenant filter; shared mode requires tenant-scoped enumeration. Review every dependent query and cascade before implementing shared deletion.
+- Shared deletion needs a tenant-scoped data removal plan, preserving other tenants and the deletion request/retry record. Do not drop the shared database. External media and Google revocation must remain part of the lifecycle; account for retries and partial failures.
+- Business update paths include Registry and tenant status updates; inspect all admin and business-owner update paths before concluding the inventory. Do not assume a Registry update alone updates tenant settings.
+- No database operations or production changes were performed in this review.
