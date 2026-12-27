@@ -47,8 +47,16 @@ CREATE TABLE public.leads (
 CREATE TABLE public.appointments (
   id uuid PRIMARY KEY,
   tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
-  customer_phone text NOT NULL
+  customer_phone text NOT NULL,
+  start_at timestamptz NOT NULL,
+  end_at timestamptz NOT NULL,
+  status text NOT NULL DEFAULT 'reserved',
+  CHECK (end_at > start_at)
 );
+ALTER TABLE public.appointments
+  ADD CONSTRAINT appointments_no_reserved_overlap
+  EXCLUDE USING gist (tstzrange(start_at, end_at, '[)') WITH &&)
+  WHERE (status = 'reserved');
 CREATE TABLE public.waitlist_entries (
   id uuid PRIMARY KEY,
   tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
