@@ -2365,8 +2365,9 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - [x] שיוך חדש ו־default policy דורשים שרת enabled ויעד ready; אי אפשר לבטל את ה־default הפעיל בלי להעביר קודם את המדיניות.
 - [x] שחרור שיוך במחיקה דורש Operation delete שהצליח ובקשת מחיקה מאושרת עם אישור גיבוי.
 - [x] בדיקות CI ייעודיות ל־ACL ולזהות נוספו ל־fixture.
-- [x] להריץ בפועל את GitHub Actions דרך PR #168: Platform Registry smoke, Backend build ו־Validate הסתיימו בהצלחה בהרצה האחרונה (commit `44d16b9155a62f8da22585852a896041627056af`).
-- [ ] לבצע review אנושי של ה־GRANT matrix לפני הפיכתו למיגרציה ממוספרת.
+- [x] גרסת CI קודמת עברה ב־PR #168 (commit `44d16b9155a62f8da22585852a896041627056af`).
+- [ ] גרסת CI מורחבת אחרונה לאחר הוספת Operations, move, readiness ו־deletion-release עדיין בהרצה/בדיקה.
+- [x] בוצע review טכני של מטריצת ה־GRANTs וה־triggers; נותרה הרצת CI מורחבת לפני סגירת השלב.
 - [x] Migration 043 שייך בנפרד ליומן התאוששות Registry של שלב 0; חוזה האחסון נשאר Proposal. אם יאושר כמיגרציה ממוספרת, המספר הבא יהיה 044.
 
 **Phase A הושלם מבחינת תכנון וחוזה SQL, אך עדיין לא סגור 100%.** ה־GRANT matrix נבדקה טכנית; ה־CI המורחב האחרון עדיין ממתין. החוזה נשאר Proposal בלבד, לא מיגרציה ולא שינוי Runtime. אין להפעיל Runtime Resolver ואין להריץ את הקובץ על Registry מתמשך.
