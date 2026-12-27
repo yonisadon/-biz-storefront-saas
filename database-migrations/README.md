@@ -164,3 +164,5 @@ For existing databases, migrations `tenant-047` through `tenant-049` normalize o
 - See `docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md` for Phase A design, migration order, constraints and acceptance tests.
 
 - A disposable PostgreSQL smoke test for the proposal is wired into `.github/workflows/platform-registry-migration.yml` and uses `backend/tests/fixtures/registry-storage-contract-assertions.sql`. This tests the proposal only in CI; it does not register or authorize a Production migration.
+
+- CI status 2026-12-27: PR #168 latest run passed Platform Registry migration smoke, Backend build and Validate. This is disposable-only verification; the proposal remains unnumbered and outside the production migration runner pending manual GRANT review and Phase 0 closure.
