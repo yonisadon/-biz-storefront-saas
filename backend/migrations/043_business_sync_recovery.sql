@@ -18,8 +18,7 @@ CREATE TABLE IF NOT EXISTS app.business_sync_operations (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   completed_at timestamptz,
-  CHECK ((status = 'completed') = (completed_at IS NOT NULL)),
-  CHECK ((status = 'running') = (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL))
+  CHECK ((status = 'completed') = (completed_at IS NOT NULL))
 );
 
 -- Keep re-application safe if the initial table definition predates lease support.
