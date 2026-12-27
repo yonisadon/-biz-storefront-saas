@@ -42,12 +42,12 @@ VALUES
 ON CONFLICT (server_id) DO NOTHING;
 
 INSERT INTO app.storage_targets
-  (server_id, database_name, storage_mode, is_default_shared, lifecycle_state, schema_version)
+  (server_id, database_name, storage_mode, is_default_shared, lifecycle_state, schema_version, readiness_verified_at)
 VALUES
-  ('shared-test', 'btime_shared', 'shared', true, 'ready', 'test-schema-1'),
-  ('dedicated-test', 'biz_aaaaaaaaaaaaaaaaaaaaaaaa', 'dedicated', false, 'ready', 'test-schema-1'),
-  ('dedicated-test', 'biz_bbbbbbbbbbbbbbbbbbbbbbbb', 'dedicated', false, 'ready', 'test-schema-1'),
-  ('shared-test', 'btime_shared_archive', 'shared', false, 'ready', 'test-schema-1')
+  ('shared-test', 'btime_shared', 'shared', true, 'ready', 'test-schema-1', now()),
+  ('dedicated-test', 'biz_aaaaaaaaaaaaaaaaaaaaaaaa', 'dedicated', false, 'ready', 'test-schema-1', now()),
+  ('dedicated-test', 'biz_bbbbbbbbbbbbbbbbbbbbbbbb', 'dedicated', false, 'ready', 'test-schema-1', now()),
+  ('shared-test', 'btime_shared_archive', 'shared', false, 'ready', 'test-schema-1', now())
 ON CONFLICT (server_id, database_name) DO NOTHING;
 
 -- Multiple logical tenants may share one physical Shared target.
@@ -200,6 +200,21 @@ BEGIN
 END
 $operation$;
 
+
+
+-- A target cannot be marked ready before a schema version and readiness check exist.
+DO $readiness$
+BEGIN
+  BEGIN
+    INSERT INTO app.storage_targets
+      (server_id, database_name, storage_mode, lifecycle_state, schema_version)
+    VALUES ('shared-test', 'btime_shared_unverified', 'shared', 'ready', 'test-schema-1');
+    RAISE EXCEPTION 'unverified target unexpectedly entered ready state';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END
+$readiness$;
 
 -- Registry ACL contract: runtime can resolve metadata but cannot read secret refs
 -- or mutate the catalog/ledger. Super Admin can operate it without DELETE rights.
