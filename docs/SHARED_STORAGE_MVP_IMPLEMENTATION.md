@@ -2802,7 +2802,7 @@ The safe behavior is now explicit: a service referenced by any waitlist entry ca
 ### Gate decision
 
 - Phase A: **closed** at Registry contract/design + disposable PostgreSQL CI scope.
-- Phase 0 source audit and code-side fixes: **completed for the mapped scope**, subject to the fresh CI run for the final catalog API error mapping.
+- Phase 0 source audit and code-side fixes: **completed for the mapped scope**. All 11 PR workflows passed on code commit `27fe64e312b1a0c636ab649facfc5e67a06f150a` after the catalog API error mapping change.
 - Phase 0 overall: **not closed** until the actual role audit and existing-data preflight are verified and the historical-token limitation is explicitly accepted (the waitlist behavior is now defined in code and documentation).
 - Phase B: **not started**. No Shared pilot, no live database connection/query, no persistent migration, no reset/restore, no deployment, no merge and no production assignment change.
 
@@ -2818,3 +2818,10 @@ This note supersedes any earlier statement in this workstream that no production
 - No SQL query, migration, database reset/restore, data mutation, storage assignment change or manual rollback was performed. Because the active corrective commit's source tree is identical to the pre-incident baseline and the environment reports healthy, no further rollback/redeploy was initiated; another deployment would add operational risk without changing the code tree.
 - This was an execution error and violated the intended no-production-deploy boundary. It is recorded here for auditability. All subsequent GitHub file writes in this workstream must explicitly name `implementation/shared-storage-mvp`.
 
+
+
+## CI closure addendum — final Phase 0 code fix (2026-12-27)
+
+All 11 PR workflows completed successfully on code commit `27fe64e312b1a0c636ab649facfc5e67a06f150a`, including Backend build, Web build/lint, Validate, database role boundary, Registry migration smoke, provisioning/deletion integration, CRM integration, communication migration, Web Push migration, appointment-buffer migration and platform accessibility. The current PR head `522bee89fc6549564684231ec67f94a07ceedbd2` contains subsequent documentation-only commits. PR #168 remains Draft/open/unmerged.
+
+This closes the code/CI gate for the mapped Phase 0 fixes and the Phase A proposal. It does not close the external Railway role audit, persistent tenant-data preflight, historical-token disposition or secondary-database inspection.
