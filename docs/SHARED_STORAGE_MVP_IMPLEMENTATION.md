@@ -531,3 +531,19 @@ The next cross-check inspected the postflight implementation itself and the curr
 Recommended implementation for the later code phase: build an explicit expectation per table (policy name, command, tenant predicate, whether WITH CHECK is required, required grants, and documented exception type); assert the `tenant_id` column where applicable; inspect `pg_class`, `pg_policies`, `pg_attribute`, and `information_schema.role_table_grants`/privilege functions; and add PostgreSQL-backed tests that intentionally remove or weaken one control at a time and prove the postflight fails closed. Also test a fully migrated catalog so newly introduced tenant tables cannot silently fall outside the expectation set.
 
 No source code, tests, database or deployment was changed in this pass.
+
+
+## Storage helper scaffolding versus live runtime — verified branch state — 2026-12-27
+
+A direct source read of `storageTarget.ts`, `storageMapping.ts`, `storageProvisioningPlan.ts` and `db.ts` confirms an important status distinction:
+
+- `storageTarget.ts` defines the future `StorageTarget` contract (`serverId`, `databaseName`, `mode`) and a legacy Dedicated mapping validator. Its header explicitly says it is not connected to live routing.
+- `storageMapping.ts` is currently a pure mapping validator. Its own comment says existing runtime routing does not use it yet. It supports the contract for Shared mappings pointing multiple tenants to one database, but it does not read Registry configuration or open a connection.
+- `storageProvisioningPlan.ts` is also pure planning only; it computes a target from a policy but performs no Registry lookup, provisioning, or writes.
+- The associated unit tests prove those pure contracts (including two Shared mappings referring to the same DB); they do not establish that a business can actually be created or served from Shared storage.
+- `backend/src/db.ts` remains the live Dedicated-only resolver: it selects only `database_name` from `app.tenant_databases`, validates the legacy `biz_<24 hex>` naming convention, derives the connection URL by rewriting the path of `APP_DATABASE_URL`, and caches tenant pools by database name alone. It does not load `server_id` or `mode`, resolve credentials for multiple servers, or route Shared mappings.
+- The existing `storage.ts` module is object/media storage (S3 or local disk), not PostgreSQL database placement. Its tenant-prefixed media keys are a separate concern and must not be mistaken for implementation of the DB storage target.
+
+Therefore, the current branch has **design contracts and unit-test scaffolding**, but its live request path is still Dedicated-only. Shared storage is not operational yet. The next implementation dependency is a common Registry-backed resolver used by `withTenant` and by direct operational scripts, returning a validated target and a pool keyed by `serverId + databaseName`; until that is integrated, Shared mapping tests must not be interpreted as proof of Shared runtime support.
+
+No runtime code, tests, Registry schema, production database or deployment was changed in this documentation pass.
