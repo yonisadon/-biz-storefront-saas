@@ -101,52 +101,134 @@ function evictIdleTenantPools() {
       entry.pool.totalCount === entry.pool.idleCount &&
       entry.pool.waitingCount === 0)
     .sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt);
-  for (const [databaseName, entry] of candidates) {
+  for (const [poolKey, entry] of candidates) {
     if (tenantPools.size <= MAX_TENANT_POOLS) break;
-    if (tenantPools.get(databaseName) !== entry || entry.inUse !== 0 ||
+    if (tenantPools.get(poolKey) !== entry || entry.inUse !== 0 ||
         entry.pool.totalCount !== entry.pool.idleCount || entry.pool.waitingCount !== 0) continue;
     tenantPools.delete(databaseName);
     void entry.pool.end().catch((err) => console.warn('pg idle tenant pool eviction failed', err));
   }
 }
 
-function connectionStringForDatabase(databaseName: string) {
-  const url = new URL(env.APP_DATABASE_URL);
-  url.pathname = `/${databaseName}`;
-  return url.toString();
+type ResolvedTenantStorage = {
+  serverId: string;
+  databaseName: string;
+  connectionString: string;
+  cacheKey: string;
+};
+
+function expectedDedicatedDatabaseName(tenantId: string) {
+  return `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
+}
+
+function connectionStringForTarget(serverId: string, databaseName: string): string {
+  if (!/^[a-z][a-z0-9_-]{0,62}$/.test(serverId)) {
+    throw new HttpError(503, 'tenant_database_unavailable');
+  }
+  const envKey = `STORAGE_SERVER_${serverId.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_DATABASE_URL`;
+  const configuredUrl = process.env[envKey] || (serverId === 'primary' ? env.APP_DATABASE_URL : undefined);
+  if (!configuredUrl) throw new HttpError(503, 'tenant_database_unavailable');
+  try {
+    const url = new URL(configuredUrl);
+    if (!['postgres:', 'postgresql:'].includes(url.protocol)) {
+      throw new Error('Unsupported database URL protocol');
+    }
+    url.pathname = `/${databaseName}`;
+    return url.toString();
+  } catch {
+    throw new HttpError(503, 'tenant_database_unavailable');
+  }
+}
+
+function legacyTenantStorage(tenantId: string, databaseName: unknown): ResolvedTenantStorage {
+  const expected = expectedDedicatedDatabaseName(tenantId);
+  if (databaseName !== expected) throw new HttpError(503, 'tenant_database_unavailable');
+  return {
+    serverId: 'primary',
+    databaseName: expected,
+    connectionString: connectionStringForTarget('primary', expected),
+    cacheKey: `primary:${expected}`,
+  };
 }
 
 /**
- * Resolves a tenant to its dedicated database. Missing mappings, a missing
- * registry table/schema, or an invalid database name are fatal: tenant data
- * must never be served from the central registry or another tenant database.
+ * Resolves a tenant against the normalized storage catalog when an assignment
+ * is fully ready. The migration-044 legacy-backfill rows intentionally remain
+ * unready; those continue through the exact legacy mapping without changing
+ * existing traffic. Missing migration-044 tables also retain legacy behavior.
+ * Any non-legacy assignment that is disabled, unready, malformed or lacks a
+ * server-side connection URL fails closed.
  */
 async function poolForTenant(tenantId: string): Promise<TenantPoolEntry> {
-  let databaseName: string | undefined;
+  let resolved: ResolvedTenantStorage | undefined;
+  let assignment: any;
   try {
     const result = await retryTransientConnection(
-      () => pool.query('SELECT database_name FROM app.tenant_databases WHERE tenant_id = $1', [tenantId]),
-      'tenant registry lookup',
+      () => pool.query(
+        `SELECT a.storage_mode, a.assigned_by, t.database_name, t.server_id,
+                t.lifecycle_state, t.schema_version, t.readiness_verified_at,
+                s.enabled AS server_enabled
+           FROM app.tenant_storage_assignments a
+           JOIN app.storage_targets t ON t.target_id = a.target_id
+           JOIN app.storage_servers s ON s.server_id = t.server_id
+          WHERE a.tenant_id = $1`,
+        [tenantId],
+      ),
+      'tenant storage assignment lookup',
     );
-    databaseName = result.rows[0]?.database_name;
+    assignment = result.rows[0];
   } catch (err) {
     const code = (err as { code?: string }).code;
-    if (code === '42P01' || code === '3F000') {
+    if (code !== '42P01' && code !== '3F000') throw err;
+  }
+
+  const isReady = assignment &&
+    assignment.server_enabled === true &&
+    assignment.lifecycle_state === 'ready' &&
+    Boolean(assignment.schema_version) &&
+    Boolean(assignment.readiness_verified_at);
+
+  if (isReady) {
+    const mode = assignment.storage_mode;
+    const databaseName = assignment.database_name;
+    const serverId = assignment.server_id;
+    const validDatabase = mode === 'dedicated'
+      ? databaseName === expectedDedicatedDatabaseName(tenantId)
+      : mode === 'shared' && typeof databaseName === 'string' &&
+        /^btime_shared(?:_[a-z0-9]+)*$/.test(databaseName);
+    if (!validDatabase || typeof serverId !== 'string') {
       throw new HttpError(503, 'tenant_database_unavailable');
     }
-    throw err;
-  }
-
-  if (!databaseName) {
+    resolved = {
+      serverId,
+      databaseName,
+      connectionString: connectionStringForTarget(serverId, databaseName),
+      cacheKey: `${serverId}:${databaseName}`,
+    };
+  } else if (assignment && assignment.assigned_by !== 'legacy-backfill') {
+    // Never fall back from an explicitly provisioned/moved assignment.
     throw new HttpError(503, 'tenant_database_unavailable');
   }
-  const expectedDatabaseName = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
-  if (databaseName !== expectedDatabaseName) {
-    // Do not trust a syntactically valid mapping if it points to another tenant's DB.
-    throw new HttpError(503, 'tenant_database_unavailable');
+
+  if (!resolved) {
+    let legacyDatabaseName: unknown;
+    try {
+      const legacy = await retryTransientConnection(
+        () => pool.query('SELECT database_name FROM app.tenant_databases WHERE tenant_id = $1', [tenantId]),
+        'legacy tenant registry lookup',
+      );
+      legacyDatabaseName = legacy.rows[0]?.database_name;
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code === '42P01' || code === '3F000') {
+        throw new HttpError(503, 'tenant_database_unavailable');
+      }
+      throw err;
+    }
+    resolved = legacyTenantStorage(tenantId, legacyDatabaseName);
   }
 
-  const existing = tenantPools.get(databaseName);
+  const existing = tenantPools.get(resolved.cacheKey);
   if (existing) {
     existing.inUse++;
     existing.lastUsedAt = Date.now();
@@ -154,7 +236,7 @@ async function poolForTenant(tenantId: string): Promise<TenantPoolEntry> {
   }
 
   const tenantPool = new pg.Pool({
-    connectionString: connectionStringForDatabase(databaseName),
+    connectionString: resolved.connectionString,
     max: 2,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
@@ -162,7 +244,7 @@ async function poolForTenant(tenantId: string): Promise<TenantPoolEntry> {
   });
   tenantPool.on('error', (err) => console.error('pg tenant pool error', err));
   const entry: TenantPoolEntry = { pool: tenantPool, lastUsedAt: Date.now(), inUse: 1 };
-  tenantPools.set(databaseName, entry);
+  tenantPools.set(resolved.cacheKey, entry);
   evictIdleTenantPools();
   return entry;
 }
