@@ -166,3 +166,5 @@ For existing databases, migrations `tenant-047` through `tenant-049` normalize o
 - A disposable PostgreSQL smoke test for the proposal is wired into `.github/workflows/platform-registry-migration.yml` and uses `backend/tests/fixtures/registry-storage-contract-assertions.sql`. This tests the proposal only in CI; it does not register or authorize a Production migration.
 
 - CI status 2026-12-27: PR #168 latest run passed Platform Registry migration smoke, Backend build and Validate. This is disposable-only verification; the proposal remains unnumbered and outside the production migration runner pending manual GRANT review and Phase 0 closure.
+
+- `tenant-067-appointment-overlap-tenant-scope.sql` adds `tenant_id WITH =` to the reserved-appointment GiST exclusion constraint, with `btree_gist`, so overlapping times are blocked within one business but do not block another business sharing the same physical DB. The tenant migration postflight verifies the exact catalog definition and extension, and disposable PostgreSQL tests cover cross-tenant overlap, same-tenant rejection, adjacent ranges and cancelled appointments.
