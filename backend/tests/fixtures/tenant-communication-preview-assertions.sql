@@ -8,8 +8,8 @@ BEGIN
   SELECT count(*) INTO legacy_count
     FROM public.communication_outbox
    WHERE status = 'expired' AND delivery_mode = 'simulation';
-  IF legacy_count <> 2 THEN
-    RAISE EXCEPTION 'Expected both legacy preview rows to be preserved as expired simulation rows; found %', legacy_count;
+  IF legacy_count <> 3 THEN
+    RAISE EXCEPTION 'Expected all three legacy preview rows across both tenants to be preserved as expired simulation rows; found %', legacy_count;
   END IF;
 
   SELECT count(*) INTO active_count
