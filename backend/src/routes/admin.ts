@@ -3136,32 +3136,80 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let tenant: pg.Client | undefined;
+    let lease: Awaited<ReturnType<typeof startBusinessSyncOperation>> | undefined;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
-      const databaseName = await getTenantDatabase(registry, tenantId);
       const domainRow = await registry.query(
-        'SELECT id FROM public.business_domains WHERE tenant_id = $1 AND domain = $2',
-        [tenantId, domain],
+        'SELECT tenant_id, is_primary FROM public.business_domains WHERE domain = $1',
+        [domain],
       );
       if (!domainRow.rowCount) throw new HttpError(404, 'domain_not_registered');
+      if (domainRow.rows[0].tenant_id !== tenantId) throw new HttpError(409, 'domain_already_registered');
       if (!(await hasDomainVerification(domain, tenantId))) {
         throw new HttpError(409, 'dns_verification_not_found', 'TXT verification record was not found');
       }
+
+      const databaseName = await getTenantDatabase(registry, tenantId);
       tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
-      // Repair a missing tenant copy before enabling central routing. If the
-      // central update fails, the domain remains unverified in the registry.
+      try {
+        lease = await startBusinessSyncOperation(registry, {
+          tenantId,
+          operationType: 'business_domain',
+          resourceKey: `business.domain:${domain}`,
+          desiredState: { action: 'verify', domain, is_verified: true, is_primary: Boolean(domainRow.rows[0].is_primary) },
+          requestedBy: 'super_admin',
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') {
+          throw new HttpError(409, 'business_sync_recovery_required',
+            'A previous update for this domain still needs recovery.');
+        }
+        throw error;
+      }
+
       const tenantUpdated = await tenant.query(
+        `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
+         VALUES ($1, $2, true, $3)
+         ON CONFLICT (domain) DO UPDATE
+           SET is_verified = true,
+               is_primary = EXCLUDED.is_primary
+         WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
+         RETURNING domain`,
+        [tenantId, domain, Boolean(domainRow.rows[0].is_primary)],
+      );
+      if (tenantUpdated.rowCount !== 1) throw Object.assign(new Error('domain_already_registered'), { code: '23505' });
+
+      const registryUpdated = await registry.query(
         'UPDATE public.business_domains SET is_verified = true WHERE tenant_id = $1 AND domain = $2 RETURNING domain',
         [tenantId, domain],
       );
-      if (!tenantUpdated.rowCount) {
-        await tenant.query(
-          'INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary) VALUES ($1, $2, true, false)',
-          [tenantId, domain],
-        );
+      if (registryUpdated.rowCount !== 1) throw new Error('registry_domain_row_missing_during_verification');
+
+      await completeBusinessSyncOperation(registry, lease);
+      return {
+        domain,
+        verified: true,
+        note: 'DNS ownership verified. The domain still must be connected to the web hosting provider and pointed to its target.',
+      };
+    } catch (error) {
+      if (lease && registry) {
+        if ((error as { code?: string }).code === '23505') {
+          await cancelBusinessSyncOperation(registry, lease, 'DOMAIN_ALREADY_REGISTERED').catch((markError) => {
+            req.log.error({ err: markError, tenantId, operationId: lease!.operationId },
+              'domain verification conflict marker could not be updated');
+          });
+          throw new HttpError(409, 'domain_already_registered');
+        }
+        await failBusinessSyncOperation(registry, lease, error).catch((markError) => {
+          req.log.error({ err: markError, tenantId, operationId: lease!.operationId },
+            'domain verification recovery marker could not be updated');
+        });
+        req.log.error({ err: error, tenantId, operationId: lease.operationId }, 'domain verification sync requires recovery');
+        throw new HttpError(503, 'business_sync_pending_recovery',
+          'The tenant domain mirror may be verified, but Registry synchronization needs Super Admin recovery.');
       }
-      await registry.query('UPDATE public.business_domains SET is_verified = true WHERE tenant_id = $1 AND domain = $2', [tenantId, domain]);
-      return { domain, verified: true, note: 'DNS ownership verified. The domain still must be connected to the web hosting provider and pointed to its target.' };
+      if (error instanceof HttpError) throw error;
+      throw error;
     } finally {
       if (tenant) await tenant.end().catch(() => {});
       if (registry) await registry.end().catch(() => {});
