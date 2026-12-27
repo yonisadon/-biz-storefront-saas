@@ -18,6 +18,7 @@ import {
 import { normalizeILPhone } from '../util';
 import { applyTenantMigrations } from '../tenantMigrations';
 import { adminConnectionStringForTarget } from '../storageAdminResolver';
+import { isSafePrimaryDedicatedDeletionTarget } from '../storageTargetResolver';
 import { normalizeDomain } from '../domain';
 import { storage, variantKeys } from '../storage';
 import { isTenantStorageKey } from '../tenantStorageKeys';
@@ -290,12 +291,49 @@ function requireDomain(input: string): string {
 }
 
 async function getTenantDatabase(registry: pg.Client, tenantId: string): Promise<string> {
+  let assignment: any;
+  try {
+    const result = await registry.query(
+      `SELECT a.storage_mode, a.assigned_by, t.database_name, t.server_id,
+              t.lifecycle_state, t.schema_version, t.readiness_verified_at,
+              s.enabled AS server_enabled
+         FROM app.tenant_storage_assignments a
+         JOIN app.storage_targets t ON t.target_id = a.target_id
+         JOIN app.storage_servers s ON s.server_id = t.server_id
+        WHERE a.tenant_id = $1`,
+      [tenantId],
+    );
+    assignment = result.rows[0];
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code !== '42P01' && code !== '3F000') throw error;
+  }
+
+  if (assignment && assignment.assigned_by !== 'legacy-backfill') {
+    // This deletion implementation physically drops a database on the primary
+    // server. Until the Shared/remote-target deletion workflow is implemented,
+    // refuse every target that is not a fully-ready Dedicated database on primary.
+    if (!isSafePrimaryDedicatedDeletionTarget(assignment)) {
+      throw new HttpError(409, 'business_storage_deletion_not_supported',
+        'מחיקת עסק באחסון Shared או בשרת אחר תתאפשר לאחר השלמת תהליך המחיקה הייעודי.');
+    }
+    const expected = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
+    if (assignment.database_name !== expected) throw new HttpError(503, 'tenant_database_unavailable');
+    return assignment.database_name as string;
+  }
+
+  if (assignment?.assigned_by === 'legacy-backfill' &&
+      (assignment.storage_mode !== 'dedicated' || assignment.server_id !== 'primary')) {
+    throw new HttpError(503, 'tenant_database_unavailable');
+  }
+
   const row = await registry.query(
     'SELECT database_name FROM app.tenant_databases WHERE tenant_id = $1',
     [tenantId],
   );
   const databaseName = row.rows[0]?.database_name as string | undefined;
-  if (!databaseName || !/^biz_[a-f0-9]{24}$/.test(databaseName)) {
+  const expected = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
+  if (!databaseName || databaseName !== expected || !/^biz_[a-f0-9]{24}$/.test(databaseName)) {
     throw new HttpError(404, 'business_not_found');
   }
   return databaseName;
