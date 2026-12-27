@@ -453,3 +453,18 @@ The independent review is accepted as a set of verification tasks, not as an unq
 - External deletion side effects use durable manifest/step state and idempotent compensating/recovery retries; never promise atomic rollback across PostgreSQL, object storage and OAuth.
 
 The full reconciliation and detailed acceptance criteria are in `SHARED_STORAGE_MVP_IMPLEMENTATION.md`. This remains a source-review/planning update, not runtime certification or implementation approval.
+
+
+## 9. Phase A — Registry contract design (27.12.2026)
+
+A new review-only DDL proposal was added at `docs/sql/registry_storage_contract.proposal.sql`. It defines:
+- registered servers with secret references only;
+- physical targets identified by `(server_id, database_name)`, fixed Shared/Dedicated mode, lifecycle and schema-readiness metadata;
+- one tenant assignment per business, many tenants per Shared target, and a partial unique constraint enforcing one tenant per Dedicated target;
+- one platform default policy for NEW owner self-signups, with a designated Shared target per server and no implicit default;
+- immutable provision/delete/move operation snapshots with idempotency/lease/retry metadata;
+- deletion-request linkage to the immutable storage operation.
+
+Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills existing rows as Dedicated on `primary`, without moving or rewriting any database. It fails closed on mismatched pre-existing assignments. The old SQL sketch remains non-executable for Shared.
+
+**Phase A status: design specified and ready for technical review; not migration-approved.** No numbered migration 043, runner allowlist, workflow or database was changed. Before approval, run the proposal twice on disposable PostgreSQL, test the acceptance matrix, finalize least-privilege grants, and prove the legacy runtime remains compatible. See the detailed Phase A section in `SHARED_STORAGE_MVP_IMPLEMENTATION.md`.
