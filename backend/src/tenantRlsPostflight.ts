@@ -262,7 +262,7 @@ export async function assertTenantRlsSecurity(db: RlsQueryable, databaseName: st
   );
   const lifecycleFunction = String(appointmentAccessLifecycle.rows[0]?.function_definition ?? '');
   const lifecycleTrigger = String(appointmentAccessLifecycle.rows[0]?.trigger_definition ?? '');
-  const lifecycleSafe = appointmentAccessLifecycle.rowCount === 1 &&
+  const lifecycleSafe = appointmentAccessLifecycle.rows.length === 1 &&
     /OLD\.status IS DISTINCT FROM NEW\.status AND NEW\.status = 'cancelled'/i.test(lifecycleFunction) &&
     /OLD\.service_id IS DISTINCT FROM NEW\.service_id/i.test(lifecycleFunction) &&
     /OLD\.service_name IS DISTINCT FROM NEW\.service_name/i.test(lifecycleFunction) &&
