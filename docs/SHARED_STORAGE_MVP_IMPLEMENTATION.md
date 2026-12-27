@@ -1073,3 +1073,42 @@ One deployment detail must be explicit before drafting the executable storage mi
 - Because the runner executes each migration SQL transaction and writes the ledger entry afterward, the SQL must be safe to retry if the SQL commit succeeds but the ledger insert is interrupted. Use catalog-verified, idempotent DDL/backfill steps and assert the final constraints, rather than assuming the ledger alone guarantees exactly-once execution.
 
 This means the existing review-only proposal is not a substitute for the next numbered migration. Keep it clearly marked as non-executable until its preflight, backfill, rollback and smoke-test assertions are complete.
+
+
+## Multi-server connection profile feasibility — current environment contract — 2026-12-27
+
+The server-catalog blueprint was checked against `backend/src/config.ts` and the actual connection setup. This reveals another prerequisite: the current application configuration has no per-tenant-server connection profile abstraction.
+
+### Current environment variables and their roles
+
+- `APP_DATABASE_URL`: required application Registry/runtime connection. `db.ts` also currently reuses its host/credentials as the base for every tenant DB URL by changing only the database path.
+- `SUPERADMIN_DATABASE_URL`: optional central Registry connection used by privileged application routes and provisioning.
+- `DATABASE_ADMIN_URL`: optional owner/CREATEDB-capable connection used by provisioning and the Registry migration runner. The Registry migration runner explicitly requires it to target the same PostgreSQL host/port as `SUPERADMIN_DATABASE_URL`, then switches only the database path to the Registry DB.
+- `DATABASE_SSL`: one global SSL toggle.
+
+There is no current configuration for `server_id -> tenant runtime connection profile` or `server_id -> tenant provisioning/admin profile`. Merely adding `storage_servers.secret_ref` to Registry would not make another server connectable.
+
+### Required separation for the MVP
+
+Keep the current Registry connection variables and Registry location unchanged. Add a separate server-profile resolver for tenant databases:
+- Each registered tenant PostgreSQL server needs a runtime connection profile and a privileged provisioning/migration profile.
+- Secrets must remain in the deployment secret store. Registry stores only stable server identity and a non-secret profile/secret reference.
+- The profile resolver must allow only configured server IDs; it must not turn an arbitrary Registry string into an environment-variable name or URL without validation.
+- The current primary tenant server must continue to resolve to the existing runtime/admin credentials, so existing Dedicated mappings remain on their current host.
+- A secondary/test server can be configured independently and used only after its identity, contents, access and safety are reviewed. Do not derive its credentials from or overwrite the existing primary connection.
+- The runtime pool cache key remains `(server_id, database_name)`; the server profile must be selected before a tenant pool is created.
+- Tenant schema migration and physical provisioning must use the admin profile for the selected server; ordinary tenant requests must use only the runtime profile.
+
+This is separate from the future capability to move the Registry itself. Registry remains on its current connection in this MVP, while tenant database targets may use multiple configured servers.
+
+### Configuration/security tests required
+
+- Unknown Registry server ID fails closed even if it matches the ID syntax.
+- Registered but disabled server fails closed.
+- Missing runtime profile prevents tenant request routing; missing admin profile prevents provisioning/migration, without falling back to primary.
+- Runtime credentials cannot create/drop databases or alter schema; admin credentials are not used for normal tenant requests.
+- Primary legacy mappings still resolve to the exact existing host/database.
+- Two server IDs pointing to different connection profiles produce different pools even when database names match.
+- Secrets/connection strings never appear in Registry rows, logs, API responses, or audit metadata.
+
+No environment variables, secrets, connections, or databases were changed or accessed in this source review.
