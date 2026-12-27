@@ -332,3 +332,51 @@ A follow-up read of the full source files confirmed the following:
 - `backfill-customer-pii-indexes.ts` explicitly sets the current tenant in a transaction, so its present one-database-per-business behavior is scoped under the existing model. Its blocker is the previously documented topology assumption (one `biz_...` DB per tenant on one server); its ID-only UPDATE should be normalized when it is converted to the shared/server-aware resolver.
 
 No code has been changed as part of this audit. These findings are being captured as implementation requirements so that future edits can be done as one controlled pass with regression tests rather than piecemeal changes.
+
+
+## Registry and central communication path audit — 2026-12-27
+
+This pass covers Registry/platform migrations and the central communication relay/worker. It builds on the previously documented server-routing and provisioning findings.
+
+### Registry design: positive foundations
+
+- The Registry is already treated as the central authority for business identity, subscriptions, owner accounts, access tokens, entitlements, global domain ownership, audit and communication provider configuration. These records are keyed by `tenant_id` where they belong to a business; this remains the correct model regardless of whether tenant operational data is Shared or Dedicated.
+- The central communication dispatch queue uses `tenant_id` plus `communication_id` as its unique identity. The queue stores routing/message references and delivery state, not message body or recipient PII. The tenant-local Outbox remains the content/PII source of truth.
+- The central monthly communication summaries and summary-event ledger are keyed by `tenant_id` (and period/channel or event key). The reviewed backfills aggregate by tenant. This central summary design naturally spans businesses on different tenant servers.
+- Per-business provider routes and channel entitlements use tenant-scoped primary keys. They remain Registry data and should not be copied into each tenant DB as the authoritative provider routing configuration.
+- Global email/slug/domain uniqueness and subscription/owner checks belong in Registry. A tenant database on another server cannot enforce global uniqueness across all businesses; keep Registry as the global authority.
+- The Registry relay/wakeup cursors are global singleton coordination state, not business records. They should remain central and must not be duplicated per tenant.
+
+### Critical signup provisioning gap confirmed in source
+
+The current self-registration implementation in `backend/src/provisioning.ts` is still explicitly Dedicated-only:
+1. It creates the business through Registry `app.create_business`, initially suspended.
+2. It derives the canonical `biz_<tenant-id>` database name.
+3. It connects to the single configured `DATABASE_ADMIN_URL`, executes `CREATE DATABASE`, grants database access, applies the full tenant schema and every tenant migration.
+4. It seeds the tenant-side business row and Push settings.
+5. It writes `app.tenant_databases`, owner, access token, subscription and audit records, then activates the business.
+6. Its failure cleanup attempts `DROP DATABASE IF EXISTS ... WITH (FORCE)` for the derived database name.
+
+This rollback is safe only while every signup creates a newly-created Dedicated DB. It must be redesigned before Shared provisioning: failure in a Shared tenant initialization must remove only that tenant's partially-created rows and Registry mapping/ownership artifacts, and must never issue DROP DATABASE against the shared physical database. Provisioning needs an explicit persisted target/mode state so a retry can distinguish "database created by this attempt" from "pre-existing shared target".
+
+The same common storage-aware provisioning service must be called by self-registration and Super Admin creation. Self-registration uses the current admin-configured default; Super Admin may use that default or a permitted per-business override. The customer-facing registration form must not expose server/mode.
+
+### Central communication worker compatibility requirements
+
+- The central relay sweep currently enumerates tenants from `app.tenant_databases` in bounded batches, with a round-robin cursor. It then calls tenant-aware relay/reconciliation functions. This is compatible with Shared only if every provisioned business—Shared or Dedicated—has exactly one Registry storage mapping row and the new resolver can resolve that row to its server, mode and database.
+- Relay and recovery functions call `withTenant(tenantId, ...)` to read/update tenant Outbox data. They should continue doing so after routing becomes server-aware; do not make the central worker connect to tenant databases by deriving URLs from the Registry connection string.
+- Central dispatch rows are selected and updated with tenant-scoped predicates, and the queue identity includes both tenant and communication IDs. This prevents the same communication UUID in two businesses from colliding centrally.
+- The central queue should not persist a stale physical server URL as its source of truth. It should carry the logical `tenant_id`; the resolver looks up the current placement at processing time. This allows a controlled tenant move without having old queue records permanently tied to the previous server.
+- Any worker that has already loaded a tenant's storage target must not continue using an old pool after a placement change. The migration/cutover procedure must drain or fence in-flight work, invalidate the old cache entry, switch the Registry mapping atomically at the correct stage, and then allow workers to resolve the new target. Define recovery for a worker interrupted during cutover.
+
+### Registry schema changes still required
+
+- `app.tenant_databases` currently stores only `tenant_id` and a unique `database_name` constrained to the legacy `biz_<24 hex>` pattern. It cannot yet represent a Shared database name, a server/provider identity, or an explicit storage mode. The additive proposal and resolver design must preserve old rows as Dedicated on the existing primary server while allowing new Shared mappings.
+- `business_deletion_requests` currently records `database_name` only. It must snapshot `server_id`, `storage_mode` and database name/target identity so delayed deletion retries cannot accidentally resolve a tenant to a different server after its mapping changes.
+- Registry functions such as `app.create_business` create the central business record, not the full storage target/provisioning lifecycle. Keep them as low-level Registry operations or route both creation paths through one application provisioning orchestrator; do not allow a Registry trigger to create/drop physical databases implicitly.
+
+### Scope / safety classification
+
+The Registry/platform migrations reviewed in this pass are largely correctly tenant-keyed or intentionally global. No new cross-tenant business-row selection defect was confirmed in this batch. The main new actionable issue is the Dedicated-specific signup rollback described above; the broader provisioning and target-resolver work was already identified, and this section adds the concrete destructive rollback guard that Shared implementation must satisfy.
+
+No runtime code, production database, migration, or deployment was changed.
