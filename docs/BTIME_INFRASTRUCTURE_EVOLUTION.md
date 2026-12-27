@@ -205,3 +205,6 @@ This closes the architecture/design definition only. PostgreSQL execution, negat
 
 
 > עדכון שלב 0 (2026-12-27): גם constraint חפיפת התורים הושלם. המיגרציה `tenant-067-appointment-overlap-tenant-scope.sql` מוסיפה tenant equality ל־GiST exclusion, מתקנת מסדי Dedicated קיימים, וה־postflight בודק את ההגדרה בפועל. בדיקות שני tenants עברו: אותה שעה מותרת בין עסקים שונים ונחסמת בתוך אותו עסק. כל ששת ה־workflows עברו.
+
+
+> עדכון שלב 0 (2026-12-27): תפקידי DB ומטריצת הרשאות נבדקים כעת ב־Postflight; `app_runtime` אינו עוקף RLS, `app_superadmin` עוקף RLS ומשמש ל־Registry בלבד, ו־`DATABASE_ADMIN_URL` הוא חיבור תשתיתי מיוחס. נוספו tenant predicates לשאילתות Outbox ניהוליות. כל שמונת ה־workflows עברו. נותר להריץ `npm run audit:db-roles` מול שלושת ה־URLs האמיתיים ב־Railway לפני מעבר לשלב ב׳.
