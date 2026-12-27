@@ -196,3 +196,6 @@ This closes the architecture/design definition only. PostgreSQL execution, negat
 - [ ] אין migration 043 ואין שינוי ב־migration runner בשלב זה.
 
 **Phase A מוגדר כעת במלואו מבחינת תכנון וחוזה SQL, אך אינו מסומן כ־CI-verified או Production-ready עד להרצת הבדיקות ואישור ההרשאות.** אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
+
+
+> עדכון 2026-12-27: חוזה Registry של Shared/Dedicated הושלם ברמת תכנון ונבדק בהצלחה ב־CI Disposable דרך PR #168. הוא עדיין Proposal בלבד; אין migration 043 ואין הפעלה ב־Production. סדר העבודה המחייב: שלב א׳ (הושלם תכנון+CI) → חזרה לשלב 0 וסגירת כל סיכוני המערכת הקיימת → רק לאחר מכן שלב ב׳ Runtime Resolver.
