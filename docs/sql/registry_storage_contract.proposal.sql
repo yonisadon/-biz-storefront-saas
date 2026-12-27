@@ -285,6 +285,120 @@ BEGIN
 END
 $server_trigger$;
 
+-- New tenant assignments must never point to an unready or disabled target.
+-- Legacy backfill is the sole exception: it preserves the existing Dedicated mapping
+-- while explicitly keeping the imported server disabled and target in provisioning.
+CREATE OR REPLACE FUNCTION app.validate_tenant_storage_assignment()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+  v_database_name text;
+  v_mode text;
+  v_target_state text;
+  v_schema_version text;
+  v_readiness_verified_at timestamptz;
+  v_server_enabled boolean;
+  v_expected_dedicated_name text;
+BEGIN
+  SELECT t.database_name, t.storage_mode, t.lifecycle_state,
+         t.schema_version, t.readiness_verified_at, s.enabled
+    INTO v_database_name, v_mode, v_target_state,
+         v_schema_version, v_readiness_verified_at, v_server_enabled
+    FROM app.storage_targets t
+    JOIN app.storage_servers s ON s.server_id = t.server_id
+   WHERE t.target_id = NEW.target_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'storage_target_not_found';
+  END IF;
+
+  IF v_mode <> NEW.storage_mode THEN
+    RAISE EXCEPTION 'storage_assignment_mode_mismatch';
+  END IF;
+
+  v_expected_dedicated_name :=
+    'biz_' || substring(replace(NEW.tenant_id::text, '-', '') FROM 1 FOR 24);
+  IF NEW.storage_mode = 'dedicated' AND v_database_name <> v_expected_dedicated_name THEN
+    RAISE EXCEPTION 'dedicated_target_does_not_match_tenant_identity';
+  END IF;
+
+  IF NEW.assigned_by = 'legacy-backfill' THEN
+    IF NEW.storage_mode <> 'dedicated'
+       OR v_target_state <> 'provisioning'
+       OR v_server_enabled IS DISTINCT FROM false THEN
+      RAISE EXCEPTION 'legacy_backfill_must_remain_unready_dedicated_on_disabled_server';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF v_server_enabled IS DISTINCT FROM true
+     OR v_target_state <> 'ready'
+     OR v_schema_version IS NULL
+     OR v_readiness_verified_at IS NULL THEN
+    RAISE EXCEPTION 'new_tenant_assignment_requires_enabled_server_and_ready_target';
+  END IF;
+
+  RETURN NEW;
+END
+$function$;
+
+DROP TRIGGER IF EXISTS trg_validate_tenant_storage_assignment
+  ON app.tenant_storage_assignments;
+CREATE TRIGGER trg_validate_tenant_storage_assignment
+BEFORE INSERT OR UPDATE OF tenant_id, target_id, storage_mode, assigned_by
+ON app.tenant_storage_assignments
+FOR EACH ROW EXECUTE FUNCTION app.validate_tenant_storage_assignment();
+
+-- The default policy may only point new signups at an enabled server and,
+-- for Shared mode, that server's designated, fully-ready Shared target.
+CREATE OR REPLACE FUNCTION app.validate_storage_default_policy()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+  v_server_enabled boolean;
+  v_target_default boolean;
+  v_target_state text;
+  v_schema_version text;
+  v_readiness_verified_at timestamptz;
+BEGIN
+  SELECT enabled INTO v_server_enabled
+    FROM app.storage_servers
+   WHERE server_id = NEW.default_server_id;
+
+  IF v_server_enabled IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'storage_default_server_must_be_enabled';
+  END IF;
+
+  IF NEW.default_mode = 'shared' THEN
+    SELECT is_default_shared, lifecycle_state, schema_version, readiness_verified_at
+      INTO v_target_default, v_target_state, v_schema_version, v_readiness_verified_at
+      FROM app.storage_targets
+     WHERE target_id = NEW.default_shared_target_id
+       AND server_id = NEW.default_server_id
+       AND storage_mode = 'shared';
+
+    IF NOT FOUND
+       OR v_target_default IS DISTINCT FROM true
+       OR v_target_state <> 'ready'
+       OR v_schema_version IS NULL
+       OR v_readiness_verified_at IS NULL THEN
+      RAISE EXCEPTION 'default_shared_target_must_be_designated_and_ready';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END
+$function$;
+
+DROP TRIGGER IF EXISTS trg_validate_storage_default_policy
+  ON app.storage_default_policy;
+CREATE TRIGGER trg_validate_storage_default_policy
+BEFORE INSERT OR UPDATE OF default_server_id, default_mode, default_shared_target_id
+ON app.storage_default_policy
+FOR EACH ROW EXECUTE FUNCTION app.validate_storage_default_policy();
+
 -- Deliberately do not seed storage_default_policy. An operator must explicitly
 -- select the default for NEW owner self-signups after the runtime cutover is ready.
 -- Existing Super Admin and owner creation flows remain unchanged until then.
