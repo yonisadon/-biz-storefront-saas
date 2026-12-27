@@ -106,18 +106,10 @@ function evictIdleTenantPools() {
     if (tenantPools.size <= MAX_TENANT_POOLS) break;
     if (tenantPools.get(poolKey) !== entry || entry.inUse !== 0 ||
         entry.pool.totalCount !== entry.pool.idleCount || entry.pool.waitingCount !== 0) continue;
-    tenantPools.delete(databaseName);
+    tenantPools.delete(poolKey);
     void entry.pool.end().catch((err) => console.warn('pg idle tenant pool eviction failed', err));
   }
 }
-
-type ResolvedTenantStorage = {
-  serverId: string;
-  databaseName: string;
-  connectionString: string;
-  cacheKey: string;
-};
-
 
 /**
  * Resolves a tenant against the normalized storage catalog when an assignment
