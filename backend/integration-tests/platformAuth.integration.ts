@@ -3,6 +3,7 @@ import { createECDH, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { derivePushCapabilityToken, generateVapidKeys, hashPushCapability } from '../src/pushCrypto';
+import { loadBusyMinuteRanges } from '../src/appointmentAvailability';
 
 test('platform account lifecycle and independent marketing consents', async () => {
   const databaseUrl = 'postgres://postgres:postgres@localhost:5432/btime_registry_test';
@@ -4056,6 +4057,36 @@ test('platform account lifecycle and independent marketing consents', async () =
                   ($3, $4, 'service', 'Foreign tenant service')`,
           [ownServiceId, syncBusiness.id, foreignServiceId, sharedFixtureTenantId],
         );
+        const ownAppointmentId = randomUUID();
+        const foreignAppointmentId = randomUUID();
+        await syncTenantDb.query(
+          `INSERT INTO public.appointments
+             (id, tenant_id, service_name, start_at, end_at, source, status)
+           VALUES
+             ($1, $2, 'Own appointment', '2030-01-01T08:00:00Z', '2030-01-01T08:30:00Z', 'manual', 'reserved'),
+             ($3, $4, 'Foreign appointment', '2030-01-01T08:00:00Z', '2030-01-01T08:30:00Z', 'manual', 'reserved')`,
+          [ownAppointmentId, syncBusiness.id, foreignAppointmentId, sharedFixtureTenantId],
+        );
+        await syncTenantDb.query(
+          `INSERT INTO public.appointment_blocks (tenant_id, start_at, end_at, reason)
+           VALUES ($1, '2030-01-01T09:00:00Z', '2030-01-01T09:30:00Z', 'Foreign tenant block')`,
+          [sharedFixtureTenantId],
+        );
+        await syncTenantDb.query("SELECT set_config('app.current_tenant', $1, false)", [syncBusiness.id]);
+        const ownBusyRanges = await loadBusyMinuteRanges(
+          syncTenantDb as unknown as import('pg').PoolClient,
+          '2030-01-01', '2030-01-01', 'Asia/Jerusalem',
+        );
+        assert.equal(ownBusyRanges.get('2030-01-01')?.length, 1,
+          'availability must not include another tenant appointment or block');
+        await syncTenantDb.query("SELECT set_config('app.current_tenant', $1, false)", [sharedFixtureTenantId]);
+        const foreignBusyRanges = await loadBusyMinuteRanges(
+          syncTenantDb as unknown as import('pg').PoolClient,
+          '2030-01-01', '2030-01-01', 'Asia/Jerusalem',
+        );
+        assert.equal(foreignBusyRanges.get('2030-01-01')?.length, 2,
+          'availability must include only the active tenant appointment and block');
+        await syncTenantDb.query("SELECT set_config('app.current_tenant', $1, false)", [syncBusiness.id]);
         const validWaitlistEntry = await syncTenantDb.query(
           `INSERT INTO public.waitlist_entries
              (tenant_id, customer_name, customer_phone, service_ids, service_names, preferred_date)
@@ -4106,6 +4137,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           'DELETE FROM public.communication_outbox WHERE provider_name = $1 AND provider_message_id = $2',
           ['vibrate', sharedProviderMessageId],
         );
+        await syncTenantDb.query('DELETE FROM public.appointment_blocks WHERE tenant_id = $1', [sharedFixtureTenantId]);
+        await syncTenantDb.query('DELETE FROM public.appointments WHERE id = ANY($1::uuid[])', [[ownAppointmentId, foreignAppointmentId]]);
         await syncTenantDb.query('DELETE FROM public.products WHERE id = ANY($1::uuid[])', [[ownServiceId, foreignServiceId]]);
         await syncTenantDb.query('DELETE FROM public.businesses WHERE id = $1', [sharedFixtureTenantId]);
 
