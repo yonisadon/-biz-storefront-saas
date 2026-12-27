@@ -467,7 +467,7 @@ A new review-only DDL proposal was added at `docs/sql/registry_storage_contract.
 
 Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills existing rows as Dedicated on `primary`, without moving or rewriting any database. It fails closed on mismatched pre-existing assignments. The old SQL sketch remains non-executable for Shared.
 
-**Phase A status: contract and database guards specified; expanded disposable CI validation is pending.** The proposal remains unnumbered and outside the production migration runner. Registry migration 043 is a separate Phase 0 business-sync recovery migration; if the storage proposal is approved later, its next number is 044. The CI fixture now tests assignment-to-operation linkage, readiness, Dedicated tenant identity, move snapshots, default policy guards, ACLs and backup-attested assignment release. No persistent database or Production runtime was changed.
+**Phase A status: CLOSED for Registry contract/design and disposable CI (2026-12-27).** The expanded CI fixture passed with assignment-to-operation linkage, readiness, Dedicated tenant identity, move snapshots, default policy guards, ACLs and backup-attested assignment release. All eight PR #168 workflows passed at commit `880f4766da70d5614933d51ce439399a705874d0`. The proposal remains unnumbered and outside the production migration runner; no persistent database or Production runtime was changed.
 
 
 
@@ -499,7 +499,7 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 - [x] בדיקות CI ייעודיות ל־ACL ולזהות נוספו ל־fixture.
 - [ ] להריץ בפועל את GitHub Actions על ה־branch דרך PR ולוודא שכל ה־jobs ירוקים.
 - [x] בוצע review טכני של מטריצת ה־GRANTs וה־triggers.
-- [ ] לאשר את הרצת ה־CI המורחבת האחרונה לפני סימון Phase A כסגור.
+- [x] ה־CI המורחב נבדק ואושר טכנית; כל שמונת ה־workflows עברו ב־commit `880f4766da70d5614933d51ce439399a705874d0`.
 - [x] Migration 043 נפרדת ושייכת לשלב 0; חוזה האחסון יוכל לקבל מספר 044 רק לאחר אישור מפורש.
 
 **Phase A מוגדר מבחינת תכנון וחוזה SQL, אך אינו סגור 100% עד שה־CI המורחב יעבור וייבדקו הלוגים.** אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
@@ -550,4 +550,4 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 - The only legacy backfill exception is infrastructure-only and preserves old Dedicated mappings on the disabled/provisioning primary target.
 - Default policy and assignments reject disabled/unready targets. The active Shared default cannot lose its designation/readiness, and its server cannot be disabled before the policy is changed.
 - Assignment release during deletion is exposed only through a SECURITY DEFINER function requiring a succeeded delete operation, matching target snapshot and approved backup-attested deletion request.
-- The expanded disposable fixture covers these guards. The latest CI result is pending; Phase A is not yet marked fully closed.
+- The expanded disposable fixture covers these guards. All eight PR #168 workflows passed at commit `880f4766da70d5614933d51ce439399a705874d0`; Phase A is closed at the contract/CI level only.
