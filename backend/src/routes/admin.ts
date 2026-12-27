@@ -3315,9 +3315,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
       const tenantWrite = await tenant.query(
         `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
-         VALUES ($1, $2, $3, false)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (domain) DO UPDATE
-           SET is_verified = EXCLUDED.is_verified
+           SET is_verified = EXCLUDED.is_verified,
+               is_primary = EXCLUDED.is_primary
          WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
          RETURNING tenant_id`,
         [tenantId, domain, verified, Boolean(existingRegistry.rows[0]?.is_primary)],
