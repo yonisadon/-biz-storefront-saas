@@ -422,3 +422,34 @@
 ---
 
 **סיכום מצב:** הארכיטקטורה המבוקשת אפשרית מבחינה עקרונית, והמערכת בנויה עם גבולות Registry/Tenant ושימוש נרחב ב־withTenant שמספקים בסיס טוב. אבל המימוש הנוכחי אינו תומך ב־Shared או בריבוי שרתים. יש blockers אמיתיים בסכימה, ב־RLS/postflight, ב־admin direct connections, במחיקה, ב־migrations וב־background jobs. אין להתחיל הפעלה או migration לפני סגירתם ובדיקת שני tenants על Shared DB מבודד.
+
+
+## 8. External review reconciliation — 27.12.2026
+
+The independent review is accepted as a set of verification tasks, not as an unquestioned source of facts. The branch source confirms:
+
+- `docs/sql/registry_storage_additive.proposal.sql` retains UNIQUE(database_name) and the legacy `biz_*` CHECK. It is deliberately incapable of enabling Shared. It is now explicitly marked **DO NOT EXECUTE AS A SHARED-STORAGE MIGRATION**; a new Registry DDL contract is required.
+- The three storage helper modules are disconnected pure scaffolding, not partial runtime support.
+- Current `db.ts` configures Registry pool max=10, tenant pool max=2 per physical DB pool, and at most 100 cached tenant pools with idle LRU eviction. This implies a theoretical ceiling of 200 tenant-pool connections per process plus 10 Registry connections, before other clients/processes/replicas. It is not a capacity guarantee. Shared tenants must reuse a pool by (server ID, database name).
+- `withTenant` uses transaction-local `set_config(..., true)`; preserve this. Future transaction-pooler compatibility must be tested; this audit does not establish that a pooler is currently used.
+- Registry migration has an advisory lock; tenant migration locking/readiness must be verified in its runner before claiming concurrency safety for Shared targets.
+- Deletion's manifest/retry design is recoverable partial cleanup, not a cross-system rollback. OAuth revocation and object deletion require durable step state, idempotent retries and compensation/recovery semantics.
+
+### Mandatory order
+
+**Phase 0 — fix risks in the existing Dedicated system:** deletion tenant predicates and media-key scoping; tenant-aware appointment overlap; DB role/grant/RLS verification; complete RLS postflight; reschedule token lifecycle; Registry/Tenant dual-write reconciliation and mapping recovery visibility. Phase 0 is a mandatory gate before Shared implementation.
+
+**Phase 1 — approve Registry contract:** normalize servers, physical targets and tenant assignments; permit many tenants per Shared target while enforcing one tenant per Dedicated target; persist immutable operation snapshots; replace the non-enabling SQL sketch with reviewed DDL.
+
+**Phase 2 — isolated pilot:** create and operate one new test business in Shared while leaving production and Registry placement unchanged. Validate all critical workflows and negative isolation tests. Only then test moving one existing business as a separately approved controlled exercise. A complete automated migration engine is a later phase, not a prerequisite to prove the first pilot.
+
+### Additional mandatory design gates
+
+- Global connection budget across app replicas, workers and direct admin/migration clients; per-target caps, pool metrics and bounded eviction. Current pool constants do not establish provider-safe capacity.
+- Shared physical pool reuse by (server ID, database name); no per-tenant pool for a shared DB.
+- Readiness must verify target identity, credentials, enabled/lifecycle state, schema version, no migration in progress, roles/grants/extensions and postflight.
+- Environment isolation must include distinct credentials, restricted network/database access, explicit environment/target allowlists and fail-closed migration/deletion preflight. Branch names are not environment isolation.
+- Transaction-local tenant context must remain correct under any future pooler; transaction-pooling behavior requires explicit integration tests.
+- External deletion side effects use durable manifest/step state and idempotent compensating/recovery retries; never promise atomic rollback across PostgreSQL, object storage and OAuth.
+
+The full reconciliation and detailed acceptance criteria are in `SHARED_STORAGE_MVP_IMPLEMENTATION.md`. This remains a source-review/planning update, not runtime certification or implementation approval.
