@@ -22,7 +22,7 @@ test('CRM lead-list SQL paginates and filters with PostgreSQL using both normal 
       CREATE SCHEMA IF NOT EXISTS app;
       CREATE OR REPLACE FUNCTION app.current_tenant_id()
       RETURNS uuid LANGUAGE sql STABLE
-      AS $ SELECT NULLIF(current_setting('app.current_tenant', true), '')::uuid $;
+      AS $$ SELECT NULLIF(current_setting('app.current_tenant', true), '')::uuid $$;
       CREATE TEMP TABLE leads (
         id uuid PRIMARY KEY,
         tenant_id uuid NOT NULL,
