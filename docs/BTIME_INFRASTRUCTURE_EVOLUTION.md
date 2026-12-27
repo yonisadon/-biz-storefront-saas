@@ -161,7 +161,7 @@ R2 הוא מועמד מתאים ל-BTime משום שהוא תואם S3 API, לא
 
 The Registry contract is specified in `docs/sql/registry_storage_contract.proposal.sql` (review-only; not a numbered migration). It separates server catalog, physical database targets, tenant assignments, new-business default policy and immutable storage operation ledger. Existing tenants are backfilled conceptually as Dedicated on `primary`; the old `app.tenant_databases` table and constraints remain intact until runtime cutover. Shared targets support multiple tenant assignments; Dedicated targets enforce one assignment. Credentials remain outside Registry.
 
-This closes the architecture/design definition only. PostgreSQL execution, negative constraint tests, grants review, CI integration and migration approval remain open gates. No migration 043 has been created or run. Refer to `docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md` for the full contract and acceptance matrix.
+This closes the architecture definition only. The proposal remains review-only and is tested solely in disposable PostgreSQL. Registry migration 043 is a separate Phase 0 business-sync recovery migration; if the Shared/Dedicated proposal is later approved as numbered DDL, its next available number is 044. No persistent database or Production runtime has been changed. Refer to `docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md` for the full contract and acceptance matrix.
 
 
 
@@ -214,3 +214,6 @@ This closes the architecture/design definition only. PostgreSQL execution, negat
 
 
 > עדכון שלב 0 (2026-12-27): מחזור החיים של קישור ניהול תור אומת. Reschedule משאיר קישור פעיל ומאריך תוקף; ביטול או שינוי שירות/פרטי קשר מבטל אותו. ה־postflight בודק את ה־trigger בפועל, והאינטגרציה בודקת גם ניסיון שימוש בקישור שבוטל. קישור שבוטל בעבר לא מוחזר אוטומטית כדי לא להחיות הרשאה שבוטלה בכוונה.
+
+
+> עדכון Phase A (27.12.2026): נוספו guards ברמת PostgreSQL: שיוך חדש מחייב Operation מסוג provision עם Snapshot תואם; מעבר מחייב move עם Snapshot מקור/יעד; יעד לא מוכן או שרת disabled נדחים; ברירת המחדל הפעילה מוגנת משינוי לא תקין; ושחרור שיוך במחיקה מחייב Operation שהצליח ובקשת מחיקה מאושרת עם אישור גיבוי. Migration 043 היא מיגרציית התאוששות נפרדת של שלב 0; חוזה האחסון יוכל להיות 044 רק לאחר אישור. ה־CI המורחב עדיין בבדיקה.
