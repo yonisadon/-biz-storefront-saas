@@ -1857,3 +1857,13 @@ Scope: static source inspection of the storefront entry, routing middleware, API
 - Check UI refresh after mutations, legal cache TTL, client state and session storage on business/account switching. OrderSection uses sessionStorage for WhatsApp resume; its key and cleanup need further review for tenant isolation.
 - Remaining: inspect full component implementations and all frontend API proxy exceptions, legal and appointment page entrypoints, account/platform-admin screens and client state/cache keys; run end-to-end tests in an approved isolated environment. This checkpoint does not establish that every frontend request is safe.
 - No runtime tests, application code, database, migration, provider settings or deployment changes were made.
+
+## Super Admin checkpoint — initial inventory
+
+Static inventory only; detailed per-endpoint and UI trace remains open. No runtime tests or storage changes.
+
+- `web/app/platform-admin/page.tsx` calls auth/me, business create/list, overview, status, subscription, owner-email verification, management-link association, deletion request/review/execute, and domain setup/verification. Separate screens exist for platform content, retention, channels, communication inventory and queue.
+- `backend/src/routes/admin.ts` includes business provisioning, business status/subscription, domain management, deletion workflow, management links, communication allowances/usage and queue retry/reconcile. Platform content/media and inventory are platform-level; business-specific usage and queue detail require the business storage target.
+- Provisioning currently requires SUPERADMIN_DATABASE_URL and DATABASE_ADMIN_URL and derives tenant connections by database name. This is Dedicated-specific; target selection, shared provisioning and rollback must be reconciled with the new Registry catalog before implementation.
+- Queue detail and usage paths open direct tenant connections using DATABASE_ADMIN_URL; these need the common target resolver and tenant-scoped execution for Shared and multiple servers. Do not treat database name alone as a globally unique storage target.
+- Remaining: inspect each admin screen and endpoint, deletion/retention and retry/reconcile paths, account/auth and all seller settings frontend calls. Previous seller checkpoint covers backend workflows and a frontend inventory, not every possible UI state or API call. No exhaustive certification yet.
