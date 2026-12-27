@@ -432,7 +432,7 @@ The independent review is accepted as a set of verification tasks, not as an unq
 - The three storage helper modules are disconnected pure scaffolding, not partial runtime support.
 - Current `db.ts` configures Registry pool max=10, tenant pool max=2 per physical DB pool, and at most 100 cached tenant pools with idle LRU eviction. This implies a theoretical ceiling of 200 tenant-pool connections per process plus 10 Registry connections, before other clients/processes/replicas. It is not a capacity guarantee. Shared tenants must reuse a pool by (server ID, database name).
 - `withTenant` uses transaction-local `set_config(..., true)`; preserve this. Future transaction-pooler compatibility must be tested; this audit does not establish that a pooler is currently used.
-- Registry migration has an advisory lock; tenant migration locking/readiness must be verified in its runner before claiming concurrency safety for Shared targets.
+- Registry migration has an advisory lock. Direct inspection of `tenantMigrations.ts` found a per-database version ledger but no advisory lock around tenant migration application; add/test a database-scoped lock before Shared target migrations can claim concurrency safety.
 - Deletion's manifest/retry design is recoverable partial cleanup, not a cross-system rollback. OAuth revocation and object deletion require durable step state, idempotent retries and compensation/recovery semantics.
 
 ### Mandatory order
