@@ -42,8 +42,8 @@ INSERT INTO app.storage_targets
   (server_id, database_name, storage_mode, is_default_shared, lifecycle_state, schema_version, readiness_verified_at)
 VALUES
   ('shared-test', 'btime_shared', 'shared', true, 'ready', 'test-schema-1', now()),
-  ('dedicated-test', 'biz_aaaaaaaaaaaaaaaaaaaaaaaa', 'dedicated', false, 'ready', 'test-schema-1', now()),
-  ('dedicated-test', 'biz_bbbbbbbbbbbbbbbbbbbbbbbb', 'dedicated', false, 'ready', 'test-schema-1', now()),
+  ('dedicated-test', 'biz_000000000000000000000012', 'dedicated', false, 'ready', 'test-schema-1', now()),
+  ('dedicated-test', 'biz_000000000000000000000013', 'dedicated', false, 'ready', 'test-schema-1', now()),
   ('shared-test', 'btime_shared_archive', 'shared', false, 'ready', 'test-schema-1', now())
 ON CONFLICT (server_id, database_name) DO NOTHING;
 
@@ -79,7 +79,7 @@ INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, 
 SELECT '00000000-0000-0000-0000-000000000012', target_id, 'dedicated', 'registry-contract-smoke'
 FROM app.storage_targets
 WHERE server_id = 'dedicated-test'
-  AND database_name = 'biz_aaaaaaaaaaaaaaaaaaaaaaaa'
+  AND database_name = 'biz_000000000000000000000012'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 DO $dedicated$
@@ -89,17 +89,41 @@ BEGIN
   SELECT target_id INTO v_target
   FROM app.storage_targets
   WHERE server_id = 'dedicated-test'
-    AND database_name = 'biz_aaaaaaaaaaaaaaaaaaaaaaaa';
+    AND database_name = 'biz_000000000000000000000012';
 
   BEGIN
     INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
     VALUES ('00000000-0000-0000-0000-000000000013', v_target, 'dedicated', 'registry-contract-smoke');
     RAISE EXCEPTION 'Dedicated target unexpectedly accepted a second tenant';
-  EXCEPTION WHEN unique_violation THEN
-    NULL;
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM = 'Dedicated target unexpectedly accepted a second tenant' THEN RAISE; END IF;
+    IF SQLERRM <> 'dedicated_target_does_not_match_tenant_identity' THEN RAISE; END IF;
   END;
 END
 $dedicated$;
+
+-- New assignments cannot use a provisioning target, even when the server is enabled.
+INSERT INTO app.storage_targets
+  (server_id, database_name, storage_mode, lifecycle_state)
+VALUES ('shared-test', 'btime_shared_unready', 'shared', 'provisioning')
+ON CONFLICT (server_id, database_name) DO NOTHING;
+
+DO $assignment_readiness$
+DECLARE
+  v_target uuid;
+BEGIN
+  SELECT target_id INTO v_target FROM app.storage_targets
+   WHERE server_id = 'shared-test' AND database_name = 'btime_shared_unready';
+  BEGIN
+    INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
+    VALUES ('00000000-0000-0000-0000-000000000013', v_target, 'shared', 'registry-contract-smoke');
+    RAISE EXCEPTION 'new assignment unexpectedly used a provisioning Shared target';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM = 'new assignment unexpectedly used a provisioning Shared target' THEN RAISE; END IF;
+    IF SQLERRM <> 'new_tenant_assignment_requires_enabled_server_and_ready_target' THEN RAISE; END IF;
+  END;
+END
+$assignment_readiness$;
 
 -- Target mode and policy server must match through composite foreign keys.
 DO $mode_fk$
@@ -113,8 +137,9 @@ BEGIN
     INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
     VALUES ('00000000-0000-0000-0000-000000000013', v_shared, 'dedicated', 'registry-contract-smoke');
     RAISE EXCEPTION 'assignment with mismatched target mode unexpectedly succeeded';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM = 'assignment with mismatched target mode unexpectedly succeeded' THEN RAISE; END IF;
+    IF SQLERRM <> 'storage_assignment_mode_mismatch' THEN RAISE; END IF;
   END;
 
   INSERT INTO app.storage_default_policy
@@ -127,11 +152,23 @@ BEGIN
 
   BEGIN
     UPDATE app.storage_default_policy
-       SET default_server_id = 'dedicated-test'
+       SET default_shared_target_id = (
+         SELECT target_id FROM app.storage_targets
+          WHERE server_id = 'shared-test' AND database_name = 'btime_shared_archive'
+       )
      WHERE policy_id = 1;
-    RAISE EXCEPTION 'default policy accepted a Shared target from another server';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
+    RAISE EXCEPTION 'default policy accepted a Shared target that is not designated as default';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM = 'default policy accepted a Shared target that is not designated as default' THEN RAISE; END IF;
+    IF SQLERRM <> 'default_shared_target_must_be_designated_and_ready' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    UPDATE app.storage_default_policy SET default_server_id = 'primary' WHERE policy_id = 1;
+    RAISE EXCEPTION 'default policy accepted a disabled server';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM = 'default policy accepted a disabled server' THEN RAISE; END IF;
+    IF SQLERRM <> 'storage_default_server_must_be_enabled' THEN RAISE; END IF;
   END;
 END
 $mode_fk$;
