@@ -2517,3 +2517,47 @@ The failing logs also contain expected negative-test errors (for example duplica
 - Phase 2 (isolated Shared pilot): not started and must not start until Phase 0 is closed and the Registry/runtime integration plan is separately approved.
 - Phase 3 (existing-business move): not started.
 - Do not merge to `main`, create/run a production migration, or change the active production storage configuration based on this checkpoint.
+
+
+---
+
+### Audit checkpoint — CI green, Phase 0 external/data gates remain (2026-12-27, PR #168 head `f651eb37af98efaed636256a760af942c57a0392`)
+
+This checkpoint supersedes the older checkpoint above for current CI status. It does not certify live Railway role configuration or existing persistent tenant data.
+
+#### Current CI
+All 10 PR workflows completed successfully on commit `f651eb37af98efaed636256a760af942c57a0392`:
+- Backend build
+- Web build and lint
+- Validate
+- Database role boundary smoke
+- Platform Registry migration smoke
+- Platform account accessibility smoke
+- Business provisioning and deletion integration
+- CRM PostgreSQL integration
+- Tenant Web Push migration smoke
+- Tenant appointment buffer migration smoke
+
+The two previously failing lifecycle workflows now pass. The latest test-only change gives each injected request in the long platform lifecycle integration test a distinct synthetic remote address. This avoids unrelated integration assertions consuming the same per-IP quota. It does not change the server's production rate-limit policy or appointment logic.
+
+The separate manual tenant-communication migration workflow was also observed on the push event and reported failure, but its job result did not expose a failing step. It is not one of the ten PR validation workflows and must be inspected separately before treating that migration workflow as green. No migration was run against a persistent or production database.
+
+#### Phase 1 / Registry
+**Closed for the agreed contract, design, technical review and disposable PostgreSQL acceptance scope.** The Registry contract remains an unnumbered proposal. No runtime resolver, persistent Registry migration or production activation is authorized. Later Phase B work must include actual API/lifecycle tests against the selected isolated Shared target; that is validation of integration, not a reason to reopen the already accepted logical contract unless evidence contradicts it.
+
+#### Phase 0
+**Still open.** Source fixes and disposable CI evidence are substantial, but the following gates require external evidence or an explicit product decision:
+1. Actual Railway role audit: run `npm run audit:db-roles` in the intended Railway environment using the configured APP_DATABASE_URL, SUPERADMIN_DATABASE_URL and DATABASE_ADMIN_URL. The command is read-only and prints role/database flags, not secrets. Do not paste URLs, passwords or environment dumps. Share only its sanitized output.
+2. Existing-data preflight for migration 068: check duplicate `(tenant_id, provider_name, provider_message_id)` groups in every existing tenant database before applying the migration.
+3. Existing-data validation for migration 040: compare existing `communication_monthly_summaries` with aggregates from `communication_outbox`; the migration ledger will not replay the corrected fresh-install backfill automatically.
+4. Waitlist/service lifecycle decision for migration 069: currently referenced services are protected from deletion or kind/tenant changes. Define the intended seller-facing cleanup/replacement flow before declaring this product edge closed.
+5. Migration 043 operational recovery runbook: document who retries a failed Registry/Tenant sync, how to inspect both copies, how idempotency is preserved, and how unresolved cases are escalated. The two databases are not one atomic transaction.
+6. Historical revoked-token limitation: no automatic revival is safe. Decide whether a new-link recovery flow is required; otherwise record the limitation as accepted for the pilot.
+
+The code-side RLS postflight and role-boundary smoke are green, including the dynamic tenant_id-table scan and expected FORCE RLS/policy checks. This is not a substitute for checking the actual Railway roles and grants.
+
+#### Phase B gate
+Do not start the isolated Shared pilot until the Phase 0 gates above have either passed or been explicitly dispositioned. Phase A/Phase 1 contract work is complete at its agreed scope. Phase B will require an executable test plan covering two-business isolation, same-business appointment conflicts, CRM, waitlist, messages/Outbox, Push, Calendar, business profile/service lifecycle, provisioning failure cleanup and tenant-scoped deletion. Existing Dedicated production tenants remain untouched.
+
+#### Safety boundary
+PR #168 remains Draft and unmerged. No production DB was accessed, migrated, reset, deleted or modified. No production deployment or storage switch was performed.
