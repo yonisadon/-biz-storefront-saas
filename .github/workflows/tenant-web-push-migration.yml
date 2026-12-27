@@ -13,7 +13,7 @@ on:
       - 'backend/migrations/tenant-023-push-notification-language.sql'
       - 'backend/migrations/tenant-024-customer-pii-encryption.sql'
       - 'backend/migrations/tenant-060-business-activity-analytics.sql'
-      - 'backend/migrations/tenant-066-tenant-aware-appointment-overlap.sql'
+      - 'backend/migrations/tenant-067-appointment-overlap-tenant-scope.sql'
       - 'backend/tests/fixtures/tenant-appointment-overlap-assertions.sql'
       - 'backend/scripts/migrate-tenant-schemas.ts'
       - 'backend/src/businessActivity.ts'
@@ -145,11 +145,11 @@ jobs:
       - name: Apply tenant-aware appointment overlap migration
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-066-tenant-aware-appointment-overlap.sql
+        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-067-appointment-overlap-tenant-scope.sql
       - name: Re-run tenant-aware appointment overlap migration to verify idempotence
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-066-tenant-aware-appointment-overlap.sql
+        run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-067-appointment-overlap-tenant-scope.sql
       - name: Verify appointment overlap constraint definition and cross-tenant isolation
         env:
           PGPASSWORD: postgres
