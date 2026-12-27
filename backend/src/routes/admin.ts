@@ -3224,23 +3224,68 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let tenant: pg.Client | undefined;
+    let lease: Awaited<ReturnType<typeof startBusinessSyncOperation>> | undefined;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
       const databaseName = await getTenantDatabase(registry, tenantId);
+      const registryDomain = await registry.query(
+        'SELECT tenant_id FROM public.business_domains WHERE domain = $1',
+        [domain],
+      );
+      if (registryDomain.rowCount && registryDomain.rows[0].tenant_id !== tenantId) {
+        throw new HttpError(409, 'domain_already_registered');
+      }
+
       tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
-      // Delete the tenant copy first. If the central delete fails, a retry can
-      // still remove the registry row; doing this in the opposite order could
-      // strand an unremovable tenant copy after the registry row disappeared.
-      const tenantResult = await tenant.query(
-        'DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2 RETURNING domain',
+      const tenantDomain = await tenant.query(
+        'SELECT tenant_id FROM public.business_domains WHERE domain = $1',
+        [domain],
+      );
+      if (tenantDomain.rowCount && tenantDomain.rows[0].tenant_id !== tenantId) {
+        throw new HttpError(409, 'domain_already_registered');
+      }
+      if (!registryDomain.rowCount && !tenantDomain.rowCount) throw new HttpError(404, 'domain_not_registered');
+
+      try {
+        lease = await startBusinessSyncOperation(registry, {
+          tenantId,
+          operationType: 'business_domain',
+          resourceKey: `business.domain:${domain}`,
+          desiredState: { action: 'delete', domain },
+          requestedBy: 'super_admin',
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') {
+          throw new HttpError(409, 'business_sync_recovery_required',
+            'A previous update for this domain still needs recovery.');
+        }
+        throw error;
+      }
+
+      // Remove central routing first. If the tenant mirror deletion fails, the
+      // operation ledger preserves enough information for an idempotent retry.
+      await registry.query(
+        'DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2',
         [tenantId, domain],
       );
-      const registryResult = await registry.query(
-        'DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2 RETURNING domain',
+      await tenant.query(
+        'DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2',
         [tenantId, domain],
       );
-      if (!tenantResult.rowCount && !registryResult.rowCount) throw new HttpError(404, 'domain_not_registered');
+      await completeBusinessSyncOperation(registry, lease);
       return reply.code(204).send();
+    } catch (error) {
+      if (lease && registry) {
+        await failBusinessSyncOperation(registry, lease, error).catch((markError) => {
+          req.log.error({ err: markError, tenantId, operationId: lease!.operationId },
+            'domain deletion recovery marker could not be updated');
+        });
+        req.log.error({ err: error, tenantId, operationId: lease.operationId }, 'domain deletion sync requires recovery');
+        throw new HttpError(503, 'business_sync_pending_recovery',
+          'Central domain routing was removed; the tenant mirror needs Super Admin recovery.');
+      }
+      if (error instanceof HttpError) throw error;
+      throw error;
     } finally {
       if (tenant) await tenant.end().catch(() => {});
       if (registry) await registry.end().catch(() => {});
