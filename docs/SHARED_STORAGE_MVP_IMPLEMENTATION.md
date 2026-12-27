@@ -1576,3 +1576,115 @@ These are source-level test observations only. This audit did not run the integr
 - **Product-policy clarification:** after a linked appointment is hard-deleted, the waitlist row remains `closed` with a NULL appointment link and cannot be scheduled again. Confirm that this is the intended historical behavior before changing it.
 - No application code, tests, migrations, databases, secrets or deployments were changed or executed in this checkpoint.
 
+
+
+## End-to-end business workflow audit — communication Outbox, Relay, Worker, provider and recovery — 2026-12-27
+
+This checkpoint traces the current SMS delivery lifecycle from tenant-side intent creation through central Registry queueing, quota/inventory reservation, provider submission, provider webhook/status reconciliation and operational recovery. The code reviewed includes `communicationOutbox.ts`, `communicationQueue.ts`, `communicationInventory.ts`, `vibrateSms.ts`, `routes/vibrateWebhook.ts`, `routes/communicationRecovery.ts`, `communicationRunner.ts`, the Super Admin communication-queue routes in `routes/admin.ts`, the relevant Registry/tenant migrations and existing test sources. No tests were executed.
+
+### 1. Ownership boundary: what lives where
+
+**Tenant DB — authoritative message record and customer data**
+- `communication_outbox` owns the message intent, encrypted recipient phone, encrypted message body and management URL, language, event/channel, idempotency key, appointment snapshots, internal lifecycle status, provider status snapshot, BTime quota reservation/consumption and supplier billing evidence.
+- `customer_communication_preferences` owns per-business event/channel preferences.
+- `communication_quota_counters` owns the business's monthly quota counters and reservations.
+- `communication_provider_event_ledger` owns normalized, deduplicated provider events for that tenant; it intentionally does not store raw webhook bodies, message content, recipient phone or credentials.
+- `communication_monthly_summaries` is the tenant-facing monthly read model. The quota counter and Outbox lifecycle remain the operational source of truth.
+
+**Registry DB — central dispatch, routing and provider inventory**
+- `platform_communication_dispatch_queue` stores tenant ID + communication ID, channel/event, priority, availability, attempts/leases, central processing status, provider account/run/message identifiers, provider status mirror, reconciliation state and inventory reservation/settlement metadata. The migration explicitly excludes phone numbers and message bodies.
+- `platform_communication_relay_wakeups` stores one targeted recovery marker per tenant, including generation/lease/retry metadata; it contains no message content.
+- Provider catalog, provider accounts, default channel routes and optional tenant-specific provider routes live centrally. API credentials are not stored in the DB; the Registry stores a reference to a managed secret/environment variable.
+- Central monthly admin summary events and the append-only provider inventory movement ledger are Registry-owned.
+
+This is the correct ownership split for the target architecture: keep message content, customer PII and business quota inside the tenant's selected storage target; keep cross-tenant scheduling, provider account routing and shared provider inventory in Registry.
+
+### 2. Intent creation and first dispatch handoff
+
+- Business routes call `writeAuthorizedCommunicationBestEffort` inside the same tenant transaction as the booking/change/rejection action. It first uses a savepoint so an optional communication failure does not roll back the business operation.
+- The helper checks the central Registry for active business + channel entitlement + accessible subscription. Registry errors or missing entitlement result in no Outbox intent; the appointment/business operation itself is preserved.
+- `writeCommunicationOutbox` currently accepts SMS only. WhatsApp is intentionally not active: new WhatsApp intents are rejected before insertion, and legacy WhatsApp rows are blocked by Relay rather than silently routed to an unsupported provider.
+- The helper checks the tenant's event preference, validates the appointment's current/future state (except the waitlist rejection event), normalizes the phone, requires SMS-length metadata and encrypts recipient, body and management URL using the logical tenant ID as the PII crypto context.
+- A tenant-scoped unique key `(tenant_id, idempotency_key)` prevents duplicate Outbox rows on API/browser retries. The Outbox row begins as `pending_dispatch`; quota and provider inventory are not reserved at this stage.
+- After the business transaction commits, the route nudges Relay. If that best-effort call fails, it records a central tenant wakeup. If the initial bounded relay is full, it schedules a further wakeup. Thus the business operation does not depend on immediate provider availability.
+
+### 3. Tenant Outbox → central Registry Relay
+
+- `relayTenantCommunicationOutbox(tenantId)` opens the tenant through `withTenant(tenantId)`, locks a bounded batch of `pending_dispatch` rows with `FOR UPDATE SKIP LOCKED`, and inserts a central queue reference using `(tenant_id, communication_id)` idempotency.
+- Ordering is deliberately central insert first, tenant marker second. If the process stops between them, the next scan sees the same tenant Outbox row, finds the existing central reference and can safely finish marking the tenant row `queued`. Duplicate central references are prevented by the unique tenant/message key.
+- The central row receives only tenant/message IDs, channel/event, priority, quota units and `available_at`. Future reminders are inserted into the central queue immediately but retain their future availability time; they do not block that tenant's FIFO while not yet due.
+- Relay does not reserve capacity or call the provider. It records central summary events after the relevant tenant transaction has committed. Unsupported channel rows are blocked on the tenant side with a clear reason and any applicable reservation is released.
+- Targeted Relay Wakeups are claimed centrally with a lease and generation counter. The worker reconciles Outbox/central queue mismatches, settles pending inventory where evidence permits, repairs monthly projections, relays the tenant's Outbox and runs the normal Worker. A newer wakeup generation cannot be deleted by an older in-flight wakeup.
+
+### 4. Central Worker, fairness and capacity reservation
+
+- The central Worker claims due queue heads using a Registry transaction, `FOR UPDATE SKIP LOCKED`, a round-robin tenant cursor and a bounded lease. It keeps FIFO within a tenant, allows different tenants to progress in parallel, and refuses a second active unexpired processing lease for the same tenant. Expired leases are reclaimable after a crash.
+- Every claimed job then resolves its logical tenant through `withTenant(job.tenant_id)` before reading or changing the authoritative Outbox. It rechecks message status, channel/event, expiry, appointment state/time/update snapshot, seller preferences and current Registry entitlement/subscription. This prevents stale confirmation/reminder/update/cancellation messages from being sent after the appointment changes.
+- The Worker resolves the provider account from Registry. An explicit tenant+channel route overrides the global channel default. If an explicit tenant route is disabled, sending is blocked; it does not fall through to another business's or the global account. A global default is used only when no tenant route row exists.
+- The Worker reserves provider-account inventory centrally with an idempotency key, then attaches the reservation reference to the central queue row. It separately reserves the business's monthly quota in the tenant DB using a guarded atomic upsert. If either capacity is unavailable, the message waits for capacity; the provider is not called.
+- If the tenant quota reservation fails after central inventory was reserved, the central provider inventory is released. If the process crashes between these independent database operations, the persisted central reservation reference/idempotency key and the recovery path allow the same reservation to be reused or settled rather than silently double-reserved.
+- Only after both reservations succeed does the Tenant Outbox move to `ready_for_provider`. This status means internal preparation is complete; it does **not** mean Vibrate accepted or delivered the SMS. The central queue's `completed` status at this stage is likewise separate from provider delivery status.
+- Capacity is retried on the normal bounded schedule (10-minute next attempt in the current path); the intent expires after 24 hours while waiting for capacity, except reminders whose due-time validity is checked against their appointment-specific window. The provider inventory reservation is not consumed merely because it was reserved.
+
+### 5. Provider submission and ambiguous outcomes
+
+- The current live adapter path in code is Vibrate SMS. Provider account credentials are loaded by the configured secret reference from the API process environment; the raw token is not stored in Registry or Tenant DB.
+- Immediately before submission the code re-reads the already-bound provider account and verifies it is still enabled, supports SMS, has a valid credential reference/token and sender identity. It does not re-route a queued message to a different account if its bound account was disabled.
+- The provider send uses the communication UUID as the provider idempotency key. A successful HTTP 202 is recorded as provider `accepted` with a run ID; it is not called `sent` or `delivered`.
+- A documented pre-acceptance rejection (current adapter classifies Vibrate 400/403 as `not_accepted`) is recorded as rejected with explicit zero-billing evidence. Network errors, unexpected responses and accepted-without-usable-run-ID are recorded as `unknown`; reservations remain held because the send may have reached the provider.
+- The code does not blindly resend known accepted runs. A known run is queried read-only for status. Only an `unknown` request with no run ID may replay the same idempotent request, and only within the provider idempotency safety window (20 hours). If that window expires, or an accepted run has no run ID, the case goes to manual review instead of risking duplicate SMS.
+- The current internal Worker has bounded infrastructure retries; provider-side retry of a definitive failure is not a general automatic resend feature. The code distinguishes an internal preparation retry from provider acceptance/reconciliation.
+
+### 6. Webhook and provider-status reconciliation
+
+- The Vibrate webhook is registered at `POST /api/webhooks/vibrate/sms-status`. It uses a scoped raw-body parser, verifies HMAC-SHA256 over timestamp + raw request bytes with constant-time comparison, requires a timestamp within five minutes, and checks the event and message-ID headers against the signed JSON body before any Registry lookup.
+- Dashboard test events are acknowledged without touching a communication. Unsupported/non-final status shapes are acknowledged without changing the message.
+- Correlation uses the Registry central queue's provider name + run ID + SMS channel. If the run ID is not yet mirrored, the webhook returns 503 so the provider can retry; it does not guess a tenant or search arbitrary tenant DBs.
+- A valid correlated event calls `recordCommunicationProviderResponse`, which opens the identified tenant with `withTenant`, locks the Outbox row, accepts provider updates only after internal state is `ready_for_provider`, and inserts a tenant-scoped provider event ledger key. The event ID is deterministic from provider message ID + status, so duplicate callbacks do not apply billing or quota changes twice.
+- Provider state is monotonic: late/out-of-order events cannot move a terminal or more advanced status backwards. The provider status remains a separate field from the internal Outbox/central queue status.
+- The tenant Outbox commits first and remains authoritative. The code then mirrors provider status/run/message identifiers to Registry. If the Registry mirror fails, it enqueues a targeted tenant wakeup; the next reconciliation copies the authoritative tenant state back to the central row.
+- Billing evidence is explicit. BTime quota is consumed on sent/delivered, not merely accepted. Provider inventory is consumed only when supplier billing evidence or sent/delivered proves consumption; a failed/rejected response releases inventory only when the supplier explicitly confirms zero billing. Missing billing evidence is retained for manual review, not treated as a free failure.
+- Refunds for provider-internal/pre-carrier failure codes are recorded separately from gross billing and added back to the central provider inventory through an idempotent movement. The code does not refund ordinary carrier delivery failures.
+
+### 7. Scheduled recovery and operator controls
+
+- `communicationRunner.ts` is a separate HTTP-only runner. Defaults are Worker every 10 minutes and targeted Relay Wakeups every 30 minutes. It performs indexed, read-only Registry preflight checks and wakes the API only when due work exists; it does not open tenant DBs or read message content/recipients. HTTP requests use a bearer recovery token, bounded transient retries and timeouts.
+- The full Relay safety sweep is disabled by default. If explicitly enabled, its default interval is 20 hours and each invocation processes one bounded batch. This is not the normal immediate delivery path; targeted wakeups and the 10/30-minute tasks remain the normal recovery mechanisms.
+- The Worker reclaims expired processing leases, reconciles provider runs, expires provider-ready rows older than 24 hours when no provider response exists, and repairs unsettled provider inventory reservations. A missing tenant Outbox row is not silently interpreted as successful delivery.
+- Super Admin queue search is opt-in (at least one filter is required) and displays central operational/provider metadata. A separate detail endpoint retrieves the tenant Outbox and decrypts phone/body for authorized operational inspection. Manual retry is restricted to a definite internal failure before any provider response/run ID and with no outstanding provider reservation; the Outbox must also be safely reopenable. Manual provider reconciliation only schedules a read-only lookup/reconciliation and explicitly does not create a new send.
+- Retention is state-aware: ordinary blocked/terminal rows have bounded cleanup windows, but submitted/unknown provider outcomes and rows with unsettled BTime/provider reservations are retained until resolved. Monthly summaries and provider inventory movements remain historical ledgers.
+
+### 8. Shared-storage and multi-server blockers discovered in this workflow
+
+**A. Confirmed legacy target enumeration in the full safety sweep.** `runCommunicationRelay()` enumerates tenants directly from `app.tenant_databases` and then calls per-tenant reconciliation/Relay. This assumes the current Registry mapping table is the complete tenant directory. The future server-aware/Shared design must update this discovery query to enumerate every eligible logical tenant from the canonical Registry routing catalog, including Shared tenants, and carry the full target metadata where physical connections are opened. The cursor/fairness model should remain keyed by logical tenant ID, not by physical database.
+
+**B. Confirmed direct tenant connection in the Super Admin detail endpoint.** `GET /communication-queue/:tenantId/:communicationId` reads the central Registry row, then calls `getTenantDatabase` and creates a raw `pg.Client` from `DATABASE_ADMIN_URL` + the returned database name to read the tenant Outbox. This bypasses `withTenant` and assumes one admin connection URL/database-name mapping. It will not support Shared or multiple servers as-is. Replace the physical connection construction with the common storage resolver (and an explicitly authorized tenant-scoped inspection context); do not make this route infer the target from the old database name.
+ 
+**C. Runtime Worker routing is logically tenant-keyed but currently Dedicated-only underneath.** Most Worker, Relay, webhook and reconciliation code correctly passes `tenantId` into `withTenant`; this is good abstraction at the call-site, but the current `withTenant` implementation still resolves only the legacy dedicated `database_name` and one configured server. The storage resolver must become server/mode aware without changing the communication callers' logical tenant identity.
+ 
+**D. Keep the two databases' roles distinct after migration.** Registry queue claims, provider accounts/routes, inventory reservations/settlements, wakeup leases and admin projections stay in Registry. The tenant Outbox, customer PII, event ledger, preferences and BTime quota counters move with the tenant. Never copy the tenant's message body/phone into the central queue as a shortcut to multi-server operation.
+ 
+**E. Multi-tenant correctness requires physical-target-aware operations.** Schema migrations and grants for Outbox/provider-event tables are once per unique physical target; tenant initialization, tenant preferences/quota seeds, per-tenant summaries, Outbox relay, reconciliation and retention remain per logical tenant. A Shared database cannot be processed by rerunning the full tenant migration chain per business.
+ 
+**F. Historical summary backfill warning remains.** Tenant migration 040's original monthly summary backfill assumes one business per physical database. The later ordered migration/fix is documented in the migration inventory; do not replay 040 as a Shared bootstrap/backfill. Shared initialization must create the new tenant's summary/quota/default rows without attributing existing businesses' history to it.
+
+### 9. Existing test coverage observed (not executed)
+
+Source tests cover:
+- Relay preserving scheduled `dispatch_not_before`; central provider mirrors updating provider fields without changing internal queue status; tenant Outbox/central queue status mapping; bounded technical attempts; and unknown-run replay safeguards.
+- Webhook raw-body HMAC verification, stale timestamp rejection, invalid signature rejection before Registry lookup, dashboard test-event handling, missing run correlation returning 503, normalized provider event correlation, and selective refunds only for explicitly refundable error codes.
+- Recovery endpoint bearer authentication, hidden 404 for missing/invalid authorization, sanitized 503 failures, runner 10-minute/30-minute defaults, transient HTTP retries and non-overlapping task triggers.
+- Integration source exercises central queue preparation, provider-ready status, provider acceptance/status changes, capacity waiting, inventory reservation and reconciliation flows.
+
+These are source-level coverage observations only. No unit/integration tests, HTTP provider calls, migrations, database queries, runner processes or webhook deliveries were executed in this audit.
+
+### 10. Communication workflow checkpoint result
+
+- **Ownership split:** conceptually correct and compatible with the target architecture; central queue is metadata/reference-only and Tenant Outbox remains authoritative for message content and business state.
+- **Current runtime mode:** Dedicated-only. The communication logic is mostly target-agnostic at its call sites because it uses logical tenant IDs + `withTenant`, but `withTenant` is not yet Shared/multi-server aware.
+- **Confirmed implementation blockers:** full Relay safety-sweep tenant enumeration still reads the legacy `app.tenant_databases` directory; Super Admin communication detail still constructs a raw tenant connection from one `DATABASE_ADMIN_URL` and database name. Both need the common storage resolver.
+- **Provider safety:** no blind retry of accepted runs; unknown outcomes retain reservations and use bounded reconciliation/manual review; provider route disabling does not silently fall back; HMAC webhook correlation and idempotent tenant ledger protect provider callbacks.
+- **Feature scope:** SMS/Vibrate adapter is the only active code path. WhatsApp remains deliberately blocked even though generic channel/account structures exist.
+- **Data movement:** move tenant Outbox, preferences, business quota counters, provider event ledger, monthly summary and related tenant indexes/triggers together with the tenant. Keep central queue, provider accounts/routes, provider inventory ledger, wakeups, admin summary events and Registry entitlement/subscription data in Registry. Preserve communication IDs, tenant IDs, provider run/message IDs, idempotency keys, billing/refund evidence and outstanding reservations.
+- No application code, tests, migrations, databases, secrets, provider settings or deployments were changed or executed.
+
