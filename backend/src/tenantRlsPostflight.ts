@@ -84,6 +84,45 @@ async function assertDatabaseRoleBoundaries(db: RlsQueryable, databaseName: stri
 /** Fail closed if any tenant-owned table is missing FORCE RLS or its expected policy. */
 export async function assertTenantRlsSecurity(db: RlsQueryable, databaseName: string): Promise<void> {
   await assertDatabaseRoleBoundaries(db, databaseName);
+  const privileges = await db.query(
+    `SELECT
+       has_table_privilege('app_runtime', 'public.appointments', 'SELECT') AS runtime_appointments_select,
+       has_table_privilege('app_runtime', 'public.appointments', 'INSERT') AS runtime_appointments_insert,
+       has_table_privilege('app_runtime', 'public.appointments', 'UPDATE') AS runtime_appointments_update,
+       has_table_privilege('app_runtime', 'public.appointments', 'DELETE') AS runtime_appointments_delete,
+       has_table_privilege('app_runtime', 'public.media_assets', 'SELECT') AS runtime_media_select,
+       has_table_privilege('app_runtime', 'public.access_tokens', 'SELECT') AS runtime_access_tokens_select,
+       has_table_privilege('app_runtime', 'public.businesses', 'SELECT') AS runtime_businesses_select,
+       has_column_privilege('app_runtime', 'public.businesses', 'name', 'UPDATE') AS runtime_business_name_update,
+       has_column_privilege('app_runtime', 'public.businesses', 'slug', 'UPDATE') AS runtime_business_slug_update,
+       has_column_privilege('app_runtime', 'public.businesses', 'status', 'UPDATE') AS runtime_business_status_update,
+       has_table_privilege('app_runtime', 'public.business_domains', 'SELECT') AS runtime_domains_select,
+       has_table_privilege('app_runtime', 'public.business_domains', 'INSERT') AS runtime_domains_insert,
+       has_table_privilege('app_superadmin', 'public.access_tokens', 'SELECT') AS superadmin_access_tokens_select,
+       has_table_privilege('app_superadmin', 'public.access_tokens', 'INSERT') AS superadmin_access_tokens_insert,
+       has_table_privilege('app_superadmin', 'public.access_tokens', 'UPDATE') AS superadmin_access_tokens_update,
+       has_table_privilege('app_superadmin', 'public.access_tokens', 'DELETE') AS superadmin_access_tokens_delete`,
+  );
+  const grant = privileges.rows[0];
+  if (!grant ||
+      grant.runtime_appointments_select !== true ||
+      grant.runtime_appointments_insert !== true ||
+      grant.runtime_appointments_update !== true ||
+      grant.runtime_appointments_delete !== true ||
+      grant.runtime_media_select !== true ||
+      grant.runtime_access_tokens_select !== false ||
+      grant.runtime_businesses_select !== true ||
+      grant.runtime_business_name_update !== true ||
+      grant.runtime_business_slug_update !== false ||
+      grant.runtime_business_status_update !== false ||
+      grant.runtime_domains_select !== true ||
+      grant.runtime_domains_insert !== false ||
+      grant.superadmin_access_tokens_select !== true ||
+      grant.superadmin_access_tokens_insert !== true ||
+      grant.superadmin_access_tokens_update !== true ||
+      grant.superadmin_access_tokens_delete !== true) {
+    throw new Error(`Postflight failed for ${databaseName}: database table/column grants do not match the least-privilege role contract.`);
+  }
   const result = await db.query(
     `SELECT expected.table_name, expected.policy_name,
             c.relrowsecurity, c.relforcerowsecurity,
