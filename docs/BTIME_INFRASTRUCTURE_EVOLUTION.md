@@ -192,10 +192,10 @@ This closes the architecture definition only. The proposal remains review-only a
 - [x] זהות שרת ויעד פיזי מוגנת משינוי במקום.
 - [x] בדיקות CI ייעודיות ל־ACL ולזהות נוספו ל־fixture.
 - [x] בוצע review טכני של מטריצת ה־GRANTs וה־triggers.
-- [ ] ה־CI המורחב האחרון (כולל provision/move/readiness/deletion assertions) עדיין ממתין.
+- [x] ה־CI המורחב (כולל provision/move/readiness/deletion assertions) עבר; כל שמונת ה־workflows ירוקים ב־commit `880f4766da70d5614933d51ce439399a705874d0`.
 - [x] Migration 043 שייכת לשלב 0; חוזה האחסון נשאר Proposal, ואם יאושר כמיגרציה ממוספרת המספר הבא יהיה 044.
 
-**Phase A מוגדר מבחינת תכנון וחוזה SQL, אך אינו סגור 100% עד שה־CI המורחב יעבור.** הוא אינו Production-ready ואינו מאשר Runtime Resolver או הרצת Proposal על Registry מתמשך.
+**Phase A סגור מבחינת תכנון, חוזה SQL ו־CI Disposable.** כל שמונת ה־workflows עברו ב־PR #168 ב־commit `880f4766da70d5614933d51ce439399a705874d0`. הוא אינו Production-ready ואינו מאשר Runtime Resolver או הרצת Proposal על Registry מתמשך.
 
 
  > עדכון 2026-12-27: חוזה Registry של Shared/Dedicated הוגדר ונבדק ב־CI Disposable. לאחר הוספת guards מורחבים, ה־CI האחרון עדיין ממתין. Migration 043 היא נפרדת לשלב 0; חוזה האחסון יוכל להיות 044 רק לאחר אישור. הסדר המחייב: סגירת שלב א׳ → חזרה לשלב 0 → רק לאחר ששניהם נסגרו, שלב ב׳.
@@ -217,3 +217,6 @@ This closes the architecture definition only. The proposal remains review-only a
 
 
 > עדכון Phase A (27.12.2026): נוספו guards ברמת PostgreSQL: שיוך חדש מחייב Operation מסוג provision עם Snapshot תואם; מעבר מחייב move עם Snapshot מקור/יעד; יעד לא מוכן או שרת disabled נדחים; ברירת המחדל הפעילה מוגנת משינוי לא תקין; ושחרור שיוך במחיקה מחייב Operation שהצליח ובקשת מחיקה מאושרת עם אישור גיבוי. Migration 043 היא מיגרציית התאוששות נפרדת של שלב 0; חוזה האחסון יוכל להיות 044 רק לאחר אישור. ה־CI המורחב עדיין בבדיקה.
+
+
+> סגירת שלב א׳ (27.12.2026): חוזה ה־Registry, מטריצת ההרשאות, guards ל־provision/move/readiness/deletion ובדיקות PostgreSQL Disposable הושלמו. כל שמונת ה־workflows ב־PR #168 עברו ב־commit `880f4766da70d5614933d51ce439399a705874d0`. זהו אישור לסגירת שלב החוזה בלבד — לא מיגרציה ממוספרת, לא שינוי Production ולא הפעלת Runtime. עכשיו חוזרים לשלב 0.
