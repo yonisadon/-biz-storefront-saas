@@ -177,3 +177,10 @@ For existing databases, migrations `tenant-047` through `tenant-049` normalize o
 - `DATABASE_ADMIN_URL` is an infrastructure-only RLS-bypassing connection: `SUPERUSER`, or `BYPASSRLS + CREATEDB + CREATEROLE`. It is used for provisioning/migrations/approved destructive admin actions, not ordinary application queries.
 - Run `cd backend && npm run audit:db-roles` in the target environment to inspect all three actual connection URLs. The command is read-only and does not print URLs or secrets. It requires the three URLs to use distinct roles and connect to the same Registry database.
 - CI uses a disposable PostgreSQL service with separate test roles. Passing CI does not replace running the audit against the actual Railway environment.
+
+
+## Tenant RLS postflight coverage
+
+The tenant RLS postflight covers all 34 active tenant tables after the full migration chain. It verifies ENABLE + FORCE RLS, the expected `tenant_isolation`/`tenant_read` policy, selected runtime/Super Admin grants, and dynamically scans every `public` table containing `tenant_id` so a future table cannot be omitted silently. `access_tokens` is an explicit no-policy/no-runtime-grant exception; `business_domains` uses the narrower read-only `tenant_read` policy.
+
+Historical names not present in the active schema must not be added to the checklist: `crm_retention_policy` and `customer_sms_settings` were dropped; `sms_outbox` was replaced by `communication_outbox`; `push_booking_capabilities` and `push_consents` were renamed to `push_target_link_capabilities` and `push_subscription_targets`. `push_device_consents` is already covered.
