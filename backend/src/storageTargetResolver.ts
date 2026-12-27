@@ -1,0 +1,84 @@
+export type StorageAssignmentRow = {
+  storage_mode: string;
+  assigned_by: string | null;
+  database_name: string;
+  server_id: string;
+  lifecycle_state: string;
+  schema_version: string | null;
+  readiness_verified_at: string | Date | null;
+  server_enabled: boolean;
+};
+
+export type ResolvedTenantStorage = {
+  serverId: string;
+  databaseName: string;
+  connectionString: string;
+  cacheKey: string;
+};
+
+export function expectedDedicatedDatabaseName(tenantId: string): string {
+  return `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
+}
+
+export function isStorageAssignmentReady(row: StorageAssignmentRow | undefined): row is StorageAssignmentRow {
+  return Boolean(row &&
+    row.server_enabled === true &&
+    row.lifecycle_state === 'ready' &&
+    row.schema_version &&
+    row.readiness_verified_at);
+}
+
+export function connectionStringForTarget(
+  serverId: string,
+  databaseName: string,
+  environment: Record<string, string | undefined>,
+): string {
+  if (!/^[a-z][a-z0-9_-]{0,62}$/.test(serverId) ||
+      !/^[a-z][a-z0-9_]{0,62}$/.test(databaseName)) {
+    throw new Error('Invalid storage target identity');
+  }
+  const envKey = `STORAGE_SERVER_${serverId.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_DATABASE_URL`;
+  const configuredUrl = environment[envKey] ||
+    (serverId === 'primary' ? environment.APP_DATABASE_URL : undefined);
+  if (!configuredUrl) throw new Error('Storage server connection is not configured');
+  const url = new URL(configuredUrl);
+  if (!['postgres:', 'postgresql:'].includes(url.protocol)) {
+    throw new Error('Unsupported database URL protocol');
+  }
+  url.pathname = `/${databaseName}`;
+  return url.toString();
+}
+
+export function resolveReadyStorageAssignment(
+  tenantId: string,
+  row: StorageAssignmentRow,
+  environment: Record<string, string | undefined>,
+): ResolvedTenantStorage {
+  if (!isStorageAssignmentReady(row)) throw new Error('Storage target is not ready');
+  const mode = row.storage_mode;
+  const validDatabase = mode === 'dedicated'
+    ? row.database_name === expectedDedicatedDatabaseName(tenantId)
+    : mode === 'shared' && /^btime_shared(?:_[a-z0-9]+)*$/.test(row.database_name);
+  if (!validDatabase) throw new Error('Storage target does not match tenant/mode');
+  return {
+    serverId: row.server_id,
+    databaseName: row.database_name,
+    connectionString: connectionStringForTarget(row.server_id, row.database_name, environment),
+    cacheKey: `${row.server_id}:${row.database_name}`,
+  };
+}
+
+export function resolveLegacyDedicatedStorage(
+  tenantId: string,
+  databaseName: unknown,
+  environment: Record<string, string | undefined>,
+): ResolvedTenantStorage {
+  const expected = expectedDedicatedDatabaseName(tenantId);
+  if (databaseName !== expected) throw new Error('Legacy tenant database mapping is invalid');
+  return {
+    serverId: 'primary',
+    databaseName: expected,
+    connectionString: connectionStringForTarget('primary', expected, environment),
+    cacheKey: `primary:${expected}`,
+  };
+}
