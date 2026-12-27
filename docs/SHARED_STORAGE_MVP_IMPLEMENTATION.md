@@ -179,6 +179,27 @@ The Registry mapping is consumed beyond the main request pool. These paths must 
 - Remaining review: trace update/delete paths, all direct connections and all scheduled jobs end to end, then test both storage modes on isolated infrastructure. No production operations performed.
 
 
+## Existing deletion implementation — verified source behavior and gaps
+
+Re-inspection of `backend/src/routes/admin.ts` (the current `POST /deletion-requests/:id/execute` handler) confirms that several safeguards the user expects already exist:
+
+- The request must be approved and the operator must submit `backupVerified: true` plus a backup reference. The handler records the attestation and an audit event.
+- A PostgreSQL advisory lock keyed by deletion-request ID prevents concurrent execution of the same deletion.
+- It checks central communication dispatch work and outstanding provider inventory reservations before proceeding; it also checks tenant Outbox reservations/statuses when the tenant DB is reachable.
+- Google Calendar OAuth revocation is attempted before database removal. If the integration is configured but revocation fails, execution stops with an error.
+- It collects media storage keys and persists the manifest to the Registry before deleting media or dropping the Dedicated DB. It re-reads media keys on retry while the DB still exists.
+- The final Registry business deletion, deletion-request completion status and audit event are committed together in one Registry transaction. The handler exposes a retryable failure response when an unhandled step fails.
+
+However, the current implementation is **not a globally all-or-nothing transaction** and it does not yet satisfy the future Shared/multi-server contract:
+
+- The physical target is currently only `database_name`, resolved through the legacy single-server `DATABASE_ADMIN_URL`; there is no persisted server ID, storage target ID or mode in the deletion request. The legacy `biz_<tenant UUID>` name is validated. This is the known Dedicated-only assumption.
+- The media manifest query currently selects every `media_assets.storage_key` in the physical database without `tenant_id`. That is only safe under the current one-business-per-database model; Shared cleanup must explicitly filter by tenant and retain tenant-prefixed key validation.
+- The handler deletes external media objects **before** `DROP DATABASE`. If media removal succeeds but the subsequent database drop fails, the business DB and Registry request remain, but some external media may already be gone. The persisted manifest makes retry possible, but it does not restore removed media. This is a recoverable partial cleanup, not an atomic rollback.
+- Google token revocation is also an external irreversible side effect. If it succeeds and a later step fails, a retry must recognize that the integration is already revoked and continue safely.
+- The existing preflight checks and durable manifest are valuable and should be preserved. The new implementation should add target resolution/validation and all tenant-specific Shared preflight checks before any irreversible side effect, keep the request/business in a non-completed recoverable state on failure, and make each cleanup step idempotent.
+
+**Interpretation of the user's requirement:** “if a step fails, do not mark/delete the business as completed and do not remove its Registry identity; return an error and retain a safe retry path.” This is achievable and consistent with the current flow. “No external resource changes at all if any later step fails” is stronger than what the current code guarantees and cannot be achieved across PostgreSQL, object storage and Google OAuth with a single transaction. To guarantee that stronger interpretation, the workflow would need reversible staging/restore for external effects; otherwise document and test the recoverable partial-cleanup semantics explicitly.
+
 ## Confirmed deletion-location and failure policy
 
 The user clarified the intended behavior:
