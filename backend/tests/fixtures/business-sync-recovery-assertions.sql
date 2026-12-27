@@ -49,6 +49,34 @@ BEGIN
   END IF;
 
   BEGIN
+    INSERT INTO app.business_sync_operations
+      (tenant_id, operation_type, resource_key, desired_state, requested_by)
+    VALUES (
+      '00000000-0000-0000-0000-000000000001',
+      'business_status', 'business.status',
+      jsonb_build_object('status', 'active'), 'registry-smoke-duplicate'
+    );
+    RAISE EXCEPTION 'second open operation for the same resource unexpectedly succeeded';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
+
+  UPDATE app.business_sync_operations
+     SET status = 'running',
+         lease_owner = 'registry-smoke-lease',
+         lease_expires_at = now() - interval '1 second',
+         attempts = attempts + 1,
+         updated_at = now()
+   WHERE id = v_id;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM app.v_business_sync_recovery
+     WHERE id = v_id AND status = 'running'
+  ) THEN
+    RAISE EXCEPTION 'expired running business sync lease is not visible for recovery';
+  END IF;
+
+  BEGIN
     UPDATE app.business_sync_operations SET desired_state = '{"status":"active"}'::jsonb WHERE id = v_id;
     RAISE EXCEPTION 'business sync desired state unexpectedly changed';
   EXCEPTION WHEN check_violation THEN
@@ -56,7 +84,9 @@ BEGIN
   END;
 
   UPDATE app.business_sync_operations
-     SET status = 'completed', completed_at = now(), attempts = attempts + 1, updated_at = now()
+     SET status = 'completed', completed_at = now(),
+         lease_owner = NULL, lease_expires_at = NULL,
+         attempts = attempts + 1, updated_at = now()
    WHERE id = v_id;
 
   IF EXISTS (SELECT 1 FROM app.v_business_sync_recovery WHERE id = v_id) THEN
