@@ -150,3 +150,8 @@ R2 הוא מועמד מתאים ל-BTime משום שהוא תואם S3 API, לא
 - Cloudflare R2 limits and r2.dev guidance: https://developers.cloudflare.com/r2/platform/limits/
 - Cloudinary pricing: https://cloudinary.com/pricing
 - Cloudinary credits and billing: https://cloudinary.com/documentation/billing_and_plans
+
+
+## עדכון 27.12.2026 — שערי ביצוע, Pooling ובידוד סביבות
+
+הביקורת החיצונית הוצלבה מול קוד הענף. מסמך העבודה המרכזי כולל כעת סדר מחייב: שלב 0 לתיקון סיכוני Dedicated קיימים; שלב 1 לחוזה Registry/Target ו־DDL תקין; שלב 2 לפיילוט Shared מבודד; ורק לאחר הצלחה תכנון העברת עסק קיים ומנוע העברה רחב. קובץ `docs/sql/registry_storage_additive.proposal.sql` הוא סקיצה שאינה מאפשרת Shared ואסור להריץ אותה כפתרון Shared. יש להתייחס ל־pool limits, readiness, schema version, transaction-local tenant context, הפרדת credentials וסביבת הרצה לפי הדרישות במסמך `docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md`. אין בכך אישור Runtime או שינוי Production.
