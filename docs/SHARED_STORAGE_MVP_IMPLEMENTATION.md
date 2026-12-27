@@ -2274,7 +2274,7 @@ Status remains: source review and planning only. No runtime, database, productio
 
 Phase A is the Registry data-contract design, not the runtime resolver or an executable migration. The new proposal is `docs/sql/registry_storage_contract.proposal.sql`. It is intentionally outside `backend/migrations/` and is not registered in the migration runner. The older `registry_storage_additive.proposal.sql` remains a historical sketch and is explicitly not a Shared-enabling migration.
 
-**Design status: specified for review. Implementation status: not started.** No migration file 043 was created, no migration allowlist/workflow was changed, and no database was modified. PostgreSQL execution and negative constraint tests have now been added to the disposable Registry smoke workflow through `registry-storage-contract-assertions.sql`; they have not yet run on this branch because the workflow is PR-triggered. A successful CI run remains mandatory before Phase A can be considered implementation-approved.
+**Design status: specified; contract validation is in progress on the branch.** The storage proposal remains review-only and outside the numbered migration runner; no persistent database has been modified. PR #168 runs the proposal twice against disposable PostgreSQL and exercises the constraints, grants and lifecycle guards. The latest run after the additional assignment-operation/readiness tests is pending; Phase A is not closed until that run succeeds and the resulting logs are reviewed.
 
 ### Registry entities and ownership
 
@@ -2305,7 +2305,7 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - The proposal inserts the `primary` server using the non-secret reference `env:APP_DATABASE_URL`, creates one Dedicated target per existing legacy database, then creates matching assignments. Imported server/targets are deliberately disabled/provisioning, not marked ready, until a separate readiness check verifies the secret reference, actual physical server/database identity, schema version and grants.
 - It fails closed if an existing assignment disagrees with the legacy mapping; it does not silently overwrite a conflicting assignment.
 - It does not create a default policy, alter old mapping constraints, or enable Shared.
-- If approved, the next Registry migration number is **043**, because the current migration runner allowlist ends at 042. A real migration must be added to the numbered migration directory, explicit allowlist in `migrate-platform-registry.ts`, PR smoke workflow path filters and execution steps, business-lifecycle integration smoke, migration README, and the manual workflow's normal controlled process. The manual Registry workflow remains manual-only and requires the existing backup/no-backup approval gate.
+- Registry migration **043** is now separately allocated to the Phase 0 business-sync recovery ledger (`043_business_sync_recovery.sql`); it is not the Shared/Dedicated contract. If the storage proposal is approved and converted into a numbered migration, its next available Registry migration number is **044**. The proposal remains outside the production migration runner until explicit approval.
 - The review-only proposal is now wired into the disposable PostgreSQL Registry smoke workflow (not the production migration runner): first apply, second apply/idempotence, legacy backfill, Shared multi-assignment, Dedicated exclusivity, mode/server mismatch, server/database identity, and immutable operation snapshot assertions. The workflow has not yet run on this branch. No production migration has been run.
 
 ### Phase A acceptance matrix
@@ -2313,27 +2313,27 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 | Test | Expected result |
 |---|---|
 | Two tenants assigned to one Shared target | Both assignments accepted. |
-| Two tenants assigned to one Dedicated target | Second assignment rejected by unique constraint. |
+| Two tenants assigned to one Dedicated target | Second assignment rejected; the tenant-derived database identity trigger and partial unique index both protect exclusivity. |
 | Same database name on two different servers | Allowed; target identity is server + database. |
 | Duplicate database name on same server | Rejected. |
 | Assignment mode differs from target mode | Rejected by composite FK. |
 | Dedicated target uses a Shared naming pattern, or vice versa | Rejected by mode/name CHECK. |
 | Two default Shared targets on one server | Second designation rejected. |
 | Default Shared target belongs to a different server than policy | Rejected by composite FK. |
-| Delete a business while assignment remains | Restricted; lifecycle must explicitly clean assignment after tenant cleanup. |
+| Delete a business while assignment remains | Restricted. A SECURITY DEFINER release function removes the assignment only after a matching delete operation succeeds and an approved, backup-attested deletion request matches the snapshot. |
 | Update operation target/source snapshot or idempotency key | Rejected by immutability trigger. |
-| Disabled, unready or schema-stale target selected for provisioning | Application readiness gate rejects; no fallback. |
+| Disabled/unready target selected for assignment or default policy | Database trigger rejects; target must be on an enabled server and be ready with schema version + readiness timestamp. Runtime still must perform live credential/identity/schema/extension/postflight checks. |
 | Owner signup while no default policy exists | Fails closed; it must not guess a target or fall back to legacy Dedicated. |
 
 ### Remaining Phase A review gates
 
-- Execute this proposal against a disposable PostgreSQL database after review; verify all DDL and constraints, including idempotent re-application.
-- Finalize least-privilege GRANT matrix after testing actual roles: runtime read-only access to routing catalog/policy; Super Admin control-plane permissions; narrowly scoped privileged provisioning/deletion operations. Do not grant broad Registry write access to `app_runtime`.
-- Confirm target/server enablement and default-target designation are enforced in service transactions, with row locks to prevent races while changing defaults or assigning the final Dedicated slot.
+- [x] Technical review of the least-privilege GRANT matrix: Runtime receives read-only routing metadata and column-only server identity/enabled access (never secret_reference); Super Admin receives control-plane SELECT/INSERT/UPDATE but no DELETE; only the infrastructure owner can run the controlled assignment-release function. The disposable ACL fixture checks positive and negative privileges.
+- [x] Database guards enforce enabled/ready assignment, designated Shared default, tenant-derived Dedicated DB identity, immutable provision/move snapshots, and backup-attested deletion release. Row-level locks serialize assignment/default validation against concurrent target/server changes.
+- [ ] Review the latest disposable PostgreSQL run after the expanded operation/move/deletion assertions and inspect its logs.
 - Decide the exact compatibility/cutover sequence for the legacy `tenant_databases` table in Phase B. Do not remove its constraints in Phase A.
 - CI negative tests are authored in `backend/tests/fixtures/registry-storage-contract-assertions.sql` and wired into `.github/workflows/platform-registry-migration.yml`. Confirm a successful PR workflow run before marking this gate passed.
 
-**Phase A conclusion:** the logical Registry contract and a reviewable DDL proposal now exist. Phase A is ready for technical review, but it is not yet approved for migration or complete at runtime. Phase B remains blocked until the proposal is reviewed and the disposable-PostgreSQL acceptance matrix passes.
+**Phase A conclusion:** the logical Registry contract, lifecycle/authorization guards and disposable acceptance tests are defined. Technical GRANT review is complete at source level; the expanded CI run is the remaining validation gate. The proposal is still not a numbered migration, has not been applied to a persistent database, and does not enable Runtime routing. Phase B remains blocked.
 
 
 ### Phase A — Registry הרשאות ואכיפת זהות (השלמה)
@@ -2361,11 +2361,13 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - [x] Backfill שמרני: Dedicated על `primary`, במצב disabled/provisioning, ללא שינוי DB קיים.
 - [x] ברירת מחדל ל־signup אינה נוצרת אוטומטית; נדרשת קביעת מדיניות מפורשת.
 - [x] הרשאות Runtime / Super Admin / provisioning מופרדות.
-- [x] זהות שרת ויעד פיזי מוגנת משינוי במקום.
+- [x] זהות שרת ויעד פיזי מוגנת משינוי במקום; שיוך חדש דורש Operation תואם, ומעבר דורש Snapshot מקור/יעד תואם.
+- [x] שיוך חדש ו־default policy דורשים שרת enabled ויעד ready; אי אפשר לבטל את ה־default הפעיל בלי להעביר קודם את המדיניות.
+- [x] שחרור שיוך במחיקה דורש Operation delete שהצליח ובקשת מחיקה מאושרת עם אישור גיבוי.
 - [x] בדיקות CI ייעודיות ל־ACL ולזהות נוספו ל־fixture.
 - [x] להריץ בפועל את GitHub Actions דרך PR #168: Platform Registry smoke, Backend build ו־Validate הסתיימו בהצלחה בהרצה האחרונה (commit `44d16b9155a62f8da22585852a896041627056af`).
 - [ ] לבצע review אנושי של ה־GRANT matrix לפני הפיכתו למיגרציה ממוספרת.
-- [ ] אין migration 043 ואין שינוי ב־migration runner בשלב זה.
+- [x] Migration 043 שייך בנפרד ליומן התאוששות Registry של שלב 0; חוזה האחסון נשאר Proposal. אם יאושר כמיגרציה ממוספרת, המספר הבא יהיה 044.
 
 **Phase A הושלם מבחינת תכנון, חוזה SQL ובדיקות CI Disposable.** הוא עדיין אינו Production-ready: נדרש review אנושי של מטריצת ה־GRANTs לפני הפיכתו למיגרציה ממוספרת. PR #168 נשאר Draft; אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
 
@@ -2421,3 +2423,12 @@ Connection/code inventory:
 - Integration coverage now verifies direct reschedule, customer self-reschedule, seller reschedule, 90-day expiry extension after the new end time, cancellation revocation, and rejection of a self-reschedule attempt using a revoked token.
 - The full provisioning/deletion integration and all eight CI workflows passed at commit `cc212624f9258c9cdf34526681ca9ca7e8fb8b7e`.
 - Historical limitation: links already revoked by the older pre-029 trigger are not automatically reactivated. The revocation reason cannot be reconstructed safely; clearing those flags could revive links intentionally revoked after service/contact changes or cancellation. A new-link recovery flow would be a separate product decision.
+
+
+### Phase A contract hardening — operation and readiness guards (2026-12-27)
+- New assignments must reference an immutable `provision` operation whose tenant and target snapshot exactly match the assignment. Assignment changes require a `move` operation whose source snapshot matches the previous target and whose target snapshot matches the new target.
+- Legacy backfill is a narrow infrastructure-only exception and remains Dedicated on a disabled server with a provisioning target. It cannot be used by `app_superadmin` to create new assignments.
+- The designated Shared default must be ready and on an enabled server. Triggers prevent silently clearing the designation, downgrading its readiness, or disabling the server while it is the active signup default. Row locks serialize these checks.
+- A business assignment cannot be released merely by deleting a row. The controlled release function requires a succeeded delete operation with a matching immutable target snapshot and an approved deletion request with backup attestation. The business FK therefore remains protected until cleanup completes.
+- The proposal's SQL fixture now tests Shared multi-tenant assignment, Dedicated identity/exclusivity, unready-target rejection, missing-operation rejection, valid move snapshots, default invalidation protection, immutable operation identity, ACLs and backup-attested assignment release.
+- Migration `043_business_sync_recovery.sql` is a separate Phase 0 migration, not the Shared/Dedicated contract. The storage proposal remains unnumbered; if approved later, it would be Registry migration 044.
