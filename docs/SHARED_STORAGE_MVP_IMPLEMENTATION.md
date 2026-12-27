@@ -2825,3 +2825,33 @@ This note supersedes any earlier statement in this workstream that no production
 All 11 PR workflows completed successfully on code commit `27fe64e312b1a0c636ab649facfc5e67a06f150a`, including Backend build, Web build/lint, Validate, database role boundary, Registry migration smoke, provisioning/deletion integration, CRM integration, communication migration, Web Push migration, appointment-buffer migration and platform accessibility. The current PR head `522bee89fc6549564684231ec67f94a07ceedbd2` contains subsequent documentation-only commits. PR #168 remains Draft/open/unmerged.
 
 This closes the code/CI gate for the mapped Phase 0 fixes and the Phase A proposal. It does not close the external Railway role audit, persistent tenant-data preflight, historical-token disposition or secondary-database inspection.
+
+
+## Railway read-only database inspection — 2026-12-27
+
+Inspected the two PostgreSQL services in Railway project `resilient-healing`, production environment, using Railway's read-only database description, database health audit and backup inventory.
+
+### Primary Registry service — `Postgres`
+
+- PostgreSQL 18, standalone service; live and no staged changes.
+- Registry-like catalog is present, including `app.tenant_databases` (5 rows), `public.businesses` (5 rows), `public.business_domains` and Registry/platform tables.
+- One manual volume backup exists: `Pre-Security-Patch Backup`, created 2026-12-13; listed expiry 2027-01-12.
+- No automatic backup schedule; PITR disabled.
+- Health snapshot: 1 active connection at audit time, no blocked queries, deadlocks, invalid indexes or vacuum/freeze warnings. `pg_stat_statements` is not installed.
+
+### Secondary service — `btime-temp-backup-postgres`
+
+- This is a separate Railway PostgreSQL service in the same project, not a second logical database within the primary Postgres service.
+- PostgreSQL 18, standalone service; live and no staged changes.
+- It is not empty: its Registry-like catalog includes `app.tenant_databases` (4 rows), `public.businesses` (4 rows), domains, sessions, audit and other platform tables.
+- No volume backups are listed; no automatic backup schedule; PITR disabled.
+- Health snapshot: 1 active connection at audit time, no blocked queries, deadlocks, invalid indexes or vacuum/freeze warnings. `pg_stat_statements` is not installed.
+- Its resource limits are smaller than the primary service (0.5 vCPU / 0.5 GB memory versus 4 vCPU / 2 GB on the primary).
+
+### Interpretation and guardrails
+
+- The secondary service is a separate PostgreSQL instance at the Railway service level, but shares the same Railway project and environment. It is not an independent project or failure domain.
+- The visible table catalog/row estimates show it contains a Registry-like copy and business metadata. They do not prove that its tenant operational data is complete, current, or safe to discard.
+- No database names, tenant rows, customer data, credentials, or SQL contents were queried by these Railway read-only health tools. Exact per-tenant preflight is still pending.
+- Do not reset, restore, migrate, or use this secondary service as the Shared target yet. First create/verify a recoverable backup and establish an empty, explicitly disposable database/target while preserving the existing contents. Any such write action requires explicit approval.
+- The Railway `audit_database` health report is not a substitute for the application's `npm run audit:db-roles` or the SQL preflight file. Those remain unexecuted because this session has no shell/SQL execution channel attached to the deployed app.
