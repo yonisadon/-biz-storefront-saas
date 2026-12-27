@@ -502,3 +502,10 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 - [ ] אין migration 043 ואין שינוי ב־migration runner בשלב זה.
 
 **Phase A מוגדר כעת במלואו מבחינת תכנון וחוזה SQL, אך אינו מסומן כ־CI-verified או Production-ready עד להרצת הבדיקות ואישור ההרשאות.** אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
+
+
+### Phase A execution status (2026-12-27)
+- Draft PR #168 contains the Registry contract proposal and test fixture.
+- Latest CI run (`44d16b9155a62f8da22585852a896041627056af`): Platform Registry migration smoke test, Backend build and Validate all succeeded.
+- The proposal is CI-verified only in a disposable PostgreSQL environment. It is not migration 043, has not been added to the migration runner, and has not been applied to any persistent database.
+- Human review of the least-privilege GRANT matrix remains a gate before a numbered migration. Phase 0 is the next workstream; Phase B remains blocked until Phase 0 is closed.
