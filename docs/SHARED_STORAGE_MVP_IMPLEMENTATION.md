@@ -2149,3 +2149,36 @@ A read of `backend/src/server.ts`, `tenant.ts` and the webhook route implementat
 ### Classification
 
 This review confirms the Registry/tenant boundary for the webhook and internal recovery flows at source level. The forwarded-header trust chain remains an explicit security gate; no request-spoofing, live proxy, signature, rate-limit or OAuth callback tests were run in this documentation pass. No code, configuration, secrets, database or deployment was changed.
+
+
+## Full backend PostgreSQL connection-constructor inventory — 2026-12-27
+
+A branch-level source pass enumerated all files in `backend/src`, `backend/src/routes` and `backend/scripts`, then inspected direct `pg.Pool`/`pg.Client` construction, connection strings, and injected `PoolClient` use. This closes the earlier question about hidden DB constructors outside the already-known route families:
+
+### Runtime constructors found
+
+| File | Connection purpose | Required action |
+|---|---|---|
+| `src/db.ts` | Registry pool + tenant pool cache | Core resolver change: server/target lookup, pool key by server+DB, local tenant context |
+| `src/routes/admin.ts` | Registry clients + privileged direct tenant clients + provisioning/drop clients | Convert each tenant path to server-aware target access; keep Registry-only actions central; audit privileged predicates |
+| `src/provisioning.ts` | Owner signup Registry, admin and tenant clients | Shared storage provisioning layer, distinct caller flow, immutable target snapshot |
+| `src/routes/auth.ts` | Account/session Registry pool | Remains Registry-only except owner provisioning delegation |
+| `src/routes/platformContent.ts` | Platform content pool on APP_DATABASE_URL and platform contact pool on SUPERADMIN_DATABASE_URL | Remains platform/Registry-owned; verify the two connection roles and intended grants |
+| `src/routes/brevoWebhook.ts` | Registry pool for platform message recipient delivery status | Remains Registry-only |
+| `src/communicationRunner.ts` | Registry pool for central due-work checks | Remains Registry-only; tenant Outbox work stays in communicationQueue/withTenant |
+
+### Script constructors found
+
+- Tenant-target/single-server clients: `cleanup-expired-crm.ts`, `backfill-customer-pii-indexes.ts`, `grant-lead-delete.ts`, `migrate-tenant-schemas.ts`, `migrate-tenants-to-databases.ts`. Their individual behavior and Shared conversion requirements are recorded in the Background maintenance section above.
+- Registry-only clients: `bootstrap-superadmin.ts`, `issue-token.ts`, `migrate-platform-registry.ts`. Keep these on the Registry connection. Registry migration runner uses the privileged connection only after validating it targets the same host/port and database as the Registry URL.
+- `generate-web-push-keys.ts` has no PostgreSQL connection.
+- `sync-google-calendar.ts`, `process-communication-relay.ts` and `process-push-outbox.ts` do not create their own tenant clients; they enumerate or invoke shared services that use the common resolver.
+
+### Injected-client helpers and classification
+
+- `communicationInventory.ts` receives a `PoolClient`; its caller is the Super Admin inventory route and the client is Registry-side. It is platform inventory, not tenant DB inventory.
+- `appointmentAvailability.ts`, `businessActivity.ts`, `appointmentReminderScheduling.ts`, `pushService.ts`, `googleCalendarService.ts`, `communicationQueue.ts` and `communicationOutbox.ts` receive/invoke tenant-bound clients through `withTenant` for tenant-owned work; central coordination queries are explicitly routed through Registry helpers.
+- `tenant.ts` uses the Registry pool for slug/domain/token resolution only. It must not be converted into a physical-target selector based on request input.
+- Other top-level service helpers in the inspected source do not construct their own PostgreSQL pools/clients; they are pure logic, crypto, media processing/storage adapters, or use an injected client.
+
+This is a source-constructor inventory, not proof that every SQL statement is correct. The remaining query-by-query security work is tracked separately: explicit tenant predicates, RLS catalog verification, privileged-role bypass behavior, and two-tenant integration tests. No source code, tests, database, migration or deployment was changed or executed by this inventory.
