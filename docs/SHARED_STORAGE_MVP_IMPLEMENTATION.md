@@ -803,3 +803,22 @@ A direct extension of `tenant_databases` can work only if its constraints enforc
 The normalized server + physical-target catalog described in the preceding section is the leading design to evaluate against these invariants. The next review must also trace every endpoint that joins `tenant_databases` and decide whether it needs only logical tenant existence, a resolved target, or an explicit provisioning-state check. Do not solve this by making every mapping reader open a tenant DB.
 
 No code, schema, migration, test, database, or deployment was changed in this source trace.
+
+
+## Registry mapping consumer semantics — logical tenant versus physical target — 2026-12-27
+
+The remaining joins/enumerations of `app.tenant_databases` were checked so the future target catalog does not accidentally change business-level behavior into database-level behavior.
+
+- `communicationQueue.ts` pages through Registry mappings by `tenant_id` (cursor and batch size are tenant-based), then processes each logical tenant's Outbox through the tenant-aware service. This must remain one pass per tenant even when several tenants share a physical database. Do not replace this with `DISTINCT storage_target_id`: that would skip tenants' Outbox work.
+- `mediaCleanup.ts` and `pushRecovery.ts` enumerate active tenant IDs and process each tenant separately through the shared tenant boundary. Preserve per-tenant execution and tenant context.
+- `sync-google-calendar.ts` enumerates active tenant IDs and calls `processGoogleCalendarJobs(tenantId, ...)`. It is also a logical-tenant worker, not a physical database worker.
+- Super Admin `GET /businesses`, overview counts, and deletion-request creation join `tenant_databases` to identify businesses that have a storage mapping. The counts are business counts, so they should continue counting tenant mappings/businesses, not unique physical targets. A separate infrastructure view may count unique storage targets, but must not replace the business count.
+- The admin deletion-request route first verifies that the business has a mapping, then creates a deletion request. Once a target catalog exists, it must snapshot the mapped physical target and mode at the point the deletion is approved/executed; it must not merely store a logical tenant ID and resolve a potentially changed mapping on retry.
+- The migration and privileged grant scripts are different: schema migrations and physical grants are physical-target operations and must deduplicate by unique `(server_id, database_name)`. Per-tenant data backfills remain tenant operations and must not be deduplicated.
+
+This gives a stable rule for the resolver/catalog design:
+- Business lifecycle, communication, media, Push, Calendar, subscriptions and admin business counts are keyed by logical `tenant_id`.
+- Pool identity, physical schema migration, database provisioning/drop, physical grants and infrastructure metrics are keyed by physical `(server_id, database_name)`.
+- Per-tenant data operations against a Shared pool still require `tenant_id` context and tenant predicates. Sharing a connection does not merge tenant work.
+
+The distinction must be represented in APIs/types rather than inferred from the number of Registry mapping rows. No source code or database was changed.
