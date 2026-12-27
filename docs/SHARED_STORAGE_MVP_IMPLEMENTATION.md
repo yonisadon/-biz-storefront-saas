@@ -2925,3 +2925,12 @@ Implementation order: (a) central provisioning/operation primitives and target-a
 ### Default placement decision intentionally deferred
 
 No initial default mode or default server is selected by this implementation. The Registry schema supports a future operator-controlled policy, but it is intentionally left unseeded. The immediate goal is to implement and validate both Shared and Dedicated paths, including separate physical servers; only after that is complete will the operator choose the initial default (which may be Shared on a different server). No customer-facing storage choice is planned.
+
+
+### Phase B — server-specific provisioning connection foundation
+
+- Added `backend/src/storageAdminResolver.ts`. It resolves privileged database-admin connection strings from server-side `STORAGE_SERVER_<SERVER_ID>_ADMIN_DATABASE_URL` variables, with the existing `DATABASE_ADMIN_URL` retained only as the compatibility fallback for server `primary`.
+- The resolver validates server/database identifiers and PostgreSQL URL protocols, overrides only the database path, and refuses to use primary admin credentials for a non-primary server.
+- Added unit tests for the primary compatibility path, secondary-server credentials, fail-closed missing secondary credentials and invalid identifiers/protocols.
+- Owner self-signup (`backend/src/provisioning.ts`) and Super Admin create (`backend/src/routes/admin.ts`) now use this resolver when opening the newly created tenant database. At this stage both callers explicitly pass `primary`; this preserves existing Dedicated behavior and does **not** imply that server selection, Shared provisioning or a default policy has been implemented.
+- Next step is to extract the common provisioning lifecycle so both callers invoke one service, then pass an explicit immutable target selection into that service. Shared provisioning must initialize/verify the Shared schema once and insert only the new tenant's rows; its rollback must never drop the Shared physical database.
