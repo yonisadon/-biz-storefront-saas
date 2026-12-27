@@ -120,6 +120,31 @@ CREATE INDEX IF NOT EXISTS idx_storage_operations_status_lease
   ON app.storage_operations(status, lease_expires_at)
   WHERE status IN ('pending', 'running', 'waiting', 'failed');
 
+-- Link controlled deletion requests to the immutable physical-target operation.
+-- Keep legacy database_name/storage_keys during the compatibility period.
+ALTER TABLE public.business_deletion_requests
+  ADD COLUMN IF NOT EXISTS storage_operation_id uuid;
+
+DO $deletion_operation_fk$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'business_deletion_storage_operation_fk'
+      AND conrelid = 'public.business_deletion_requests'::regclass
+  ) THEN
+    ALTER TABLE public.business_deletion_requests
+      ADD CONSTRAINT business_deletion_storage_operation_fk
+      FOREIGN KEY (storage_operation_id)
+      REFERENCES app.storage_operations(operation_id)
+      ON DELETE RESTRICT;
+  END IF;
+END
+$deletion_operation_fk$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_business_deletion_storage_operation
+  ON public.business_deletion_requests(storage_operation_id)
+  WHERE storage_operation_id IS NOT NULL;
+
 -- The target/source identity and idempotency identity are immutable after creation.
 CREATE OR REPLACE FUNCTION app.prevent_storage_operation_snapshot_change()
 RETURNS trigger
