@@ -2274,7 +2274,7 @@ Status remains: source review and planning only. No runtime, database, productio
 
 Phase A is the Registry data-contract design, not the runtime resolver or an executable migration. The new proposal is `docs/sql/registry_storage_contract.proposal.sql`. It is intentionally outside `backend/migrations/` and is not registered in the migration runner. The older `registry_storage_additive.proposal.sql` remains a historical sketch and is explicitly not a Shared-enabling migration.
 
-**Design status: specified; contract validation is in progress on the branch.** The storage proposal remains review-only and outside the numbered migration runner; no persistent database has been modified. PR #168 runs the proposal twice against disposable PostgreSQL and exercises the constraints, grants and lifecycle guards. The latest run after the additional assignment-operation/readiness tests is pending; Phase A is not closed until that run succeeds and the resulting logs are reviewed.
+**Phase A status: closed as a Registry contract/design and disposable-CI phase (2026-12-27).** The proposal remains review-only and outside the numbered migration runner; no persistent database has been modified. The expanded PostgreSQL smoke tests passed, including idempotent re-application, grants and lifecycle guards. This does not approve a numbered migration or Runtime cutover.
 
 ### Registry entities and ownership
 
@@ -2329,11 +2329,11 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 
 - [x] Technical review of the least-privilege GRANT matrix: Runtime receives read-only routing metadata and column-only server identity/enabled access (never secret_reference); Super Admin receives control-plane SELECT/INSERT/UPDATE but no DELETE; only the infrastructure owner can run the controlled assignment-release function. The disposable ACL fixture checks positive and negative privileges.
 - [x] Database guards enforce enabled/ready assignment, designated Shared default, tenant-derived Dedicated DB identity, immutable provision/move snapshots, and backup-attested deletion release. Row-level locks serialize assignment/default validation against concurrent target/server changes.
-- [ ] Review the latest disposable PostgreSQL run after the expanded operation/move/deletion assertions and inspect its logs.
-- Decide the exact compatibility/cutover sequence for the legacy `tenant_databases` table in Phase B. Do not remove its constraints in Phase A.
-- CI negative tests are authored in `backend/tests/fixtures/registry-storage-contract-assertions.sql` and wired into `.github/workflows/platform-registry-migration.yml`. Confirm a successful PR workflow run before marking this gate passed.
+- [x] Reviewed the expanded disposable PostgreSQL run and logs; all eight PR #168 workflows passed at commit `880f4766da70d5614933d51ce439399a705874d0`.
+- The exact compatibility/cutover sequence for legacy `tenant_databases` belongs to Phase B; do not remove its constraints in Phase A.
+- CI negative tests are in `backend/tests/fixtures/registry-storage-contract-assertions.sql` and are executed by `.github/workflows/platform-registry-migration.yml`.
 
-**Phase A conclusion:** the logical Registry contract, lifecycle/authorization guards and disposable acceptance tests are defined. Technical GRANT review is complete at source level; the expanded CI run is the remaining validation gate. The proposal is still not a numbered migration, has not been applied to a persistent database, and does not enable Runtime routing. Phase B remains blocked.
+**Phase A conclusion: CLOSED for contract/design/CI.** The logical Registry contract, lifecycle/authorization guards, least-privilege GRANT review and disposable acceptance matrix are complete. All eight PR #168 workflows passed at commit `880f4766da70d5614933d51ce439399a705874d0`. The proposal remains unnumbered and has not been applied to a persistent database; Runtime routing remains unchanged. This is not Production migration approval.
 
 
 ### Phase A — Registry הרשאות ואכיפת זהות (השלמה)
@@ -2370,7 +2370,7 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - [x] בוצע review טכני של מטריצת ה־GRANTs וה־triggers; נותרה הרצת CI מורחבת לפני סגירת השלב.
 - [x] Migration 043 שייך בנפרד ליומן התאוששות Registry של שלב 0; חוזה האחסון נשאר Proposal. אם יאושר כמיגרציה ממוספרת, המספר הבא יהיה 044.
 
-**Phase A הושלם מבחינת תכנון וחוזה SQL, אך עדיין לא סגור 100%.** ה־GRANT matrix נבדקה טכנית; ה־CI המורחב האחרון עדיין ממתין. החוזה נשאר Proposal בלבד, לא מיגרציה ולא שינוי Runtime. אין להפעיל Runtime Resolver ואין להריץ את הקובץ על Registry מתמשך.
+**Phase A סגור מבחינת חוזה Registry, בדיקה טכנית ו־CI Disposable.** כל שמונת ה־workflows עברו. החוזה נשאר Proposal בלבד, לא מיגרציה ולא שינוי Runtime; אין בכך אישור Production. אין להפעיל Runtime Resolver ואין להריץ את הקובץ על Registry מתמשך.
 
 
 ### Phase 0 progress — deletion preflight and media manifest (2026-12-27)
