@@ -1,6 +1,60 @@
 # Shared storage MVP — implementation workstream
 
-Status: planning baseline; implementation and runtime validation pending. No production rollout authorized.
+Status: architecture/source audit in progress; implementation and runtime validation pending. No production rollout authorized.
+
+## Working index — current decisions, coverage and open items (authoritative summary)
+
+This index is the first place to check before adding another audit note. The dated sections below are the evidence/history of individual reviews; they are not separate competing specifications. When a later source review refines an earlier observation, update this index and explicitly mark the earlier wording as superseded instead of repeating the same finding in a new section.
+
+### Decisions currently settled
+
+- Target supports **both Shared and Dedicated** PostgreSQL storage. Existing businesses remain on their current physical databases unless an explicitly approved migration is performed.
+- Registry remains where it is for the initial implementation. Its future independent placement is a portability capability, not a prerequisite for the first Shared/Dedicated MVP.
+- A registered storage server is selected by a stable ID. Credentials/connection strings live in deployment-managed secrets, never in Registry rows or browser requests.
+- Super Admin business creation and owner self-signup remain separate business workflows. They share only the storage-provisioning layer:
+  - Super Admin chooses the mode and a permitted registered server/target for that new business.
+  - Owner self-signup uses the administrator-configured default mode and target; the customer never sees storage controls.
+  - Caller-specific ownership, account, subscription, permissions, audit and activation steps stay in their respective workflows.
+  - Default changes affect future provisioning operations only. Every started operation retains its immutable target snapshot.
+- Dedicated provisioning creates a new business-specific database on the selected server. Shared provisioning uses an already registered, migrated Shared target and initializes only that tenant's rows; it never runs the full schema-migration chain for each tenant.
+- Runtime tenant operations remain keyed by logical tenant ID. Physical database operations (pool identity, schema migration, grants, create/drop, infrastructure metrics) are keyed by registered server + physical database target.
+- Existing production Dedicated mappings and the production storage server must not be modified as part of this audit. The secondary database remains only a candidate isolated test target until its identity, contents, backup and isolation are reviewed and the user explicitly approves any use.
+- Shared deletion is tenant-scoped and must never DROP the Shared database. Dedicated deletion may drop only the exact Dedicated target recorded for that operation. Both require durable snapshots, retry safety and existing approval/backup controls.
+- The current application remains Dedicated-only. Helper types/proposals and documentation do not mean Shared or multi-server routing is live.
+
+### Coverage status — source inspection, not runtime certification
+
+| Area | Current audit status | Remaining gate |
+|---|---|---|
+| Registry schema, mapping readers/writers, permissions and migration runner | Broad source review completed | Final schema contract, DDL and migration smoke tests |
+| Storage resolver, pools and environment profiles | Current single-server assumptions identified | Design/implement resolver and validate profiles |
+| Admin creation and owner self-signup | Both workflows traced; common storage layer clarified | Implement and test caller-specific policy |
+| Business status, domains, subscriptions and deletion | Main lifecycle routes traced | Shared/multi-server implementation and failure tests |
+| Appointments, waitlist, CRM/catalog, seller settings, reviews, Push, Calendar | End-to-end source checkpoints completed for major workflows | Remaining route/helper and negative isolation coverage |
+| Communication Outbox, Relay, Worker, provider, recovery | End-to-end source checkpoint completed | Multi-target worker tests and failure injection |
+| Background scripts and maintenance | Main scripts/workers inventoried; several single-server assumptions found | Complete direct-client/query scan and target-aware execution |
+| Frontend storefront/manage routing | Main flows and helpers traced | Remaining component state, host/proxy exceptions and browser E2E |
+| Super Admin and account UI | Main screens/actions and account creation paths traced | Storage controls are not implemented; final route/UI reconciliation |
+| Tenant schema, constraints, RLS and migration chain | Significant blockers identified | Full schema-derived inventory and isolated PostgreSQL catalog/postflight verification |
+| Runtime tests | Not executed in this audit | Approved isolated environment only |
+
+### Open decisions / questions that must be closed before implementation
+
+1. **Shared-target selection in Super Admin:** the design assumes the admin selects a registered server and storage mode. For Shared mode, decide whether each server has one designated Shared target selected automatically, or whether the admin may choose among multiple ready Shared targets on that server. This is a UI/policy choice; the backend must still validate the selected target.
+2. **Deletion snapshot timing:** the source audit found that the current flow does not persist the database name until late in execution. The recommended safe point is the approval transaction: suspend the business and snapshot the exact server/target/database/mode atomically; execution and every retry then use only that snapshot. Confirm this policy before implementation.
+3. **Final Registry schema shape:** the normalized storage_servers → storage_targets → tenant_databases design is the leading proposal, but its exact constraints, operation ledger, role grants and migration order are not yet approved as executable DDL.
+4. **Test server preparation:** identify and inspect the secondary database and its backup/recovery state before deciding whether/how to repurpose it. No reset or connection is authorized.
+5. **Default policy activation:** Shared may become the default for new businesses only after isolated Shared validation and explicit approval. Until then, retain the existing Dedicated behavior.
+
+Do not silently resolve these questions in code. Record the user's decision here before implementation.
+
+### Documentation hygiene
+
+- Keep this index current when a decision or audit status changes.
+- Add a new dated checkpoint only for genuinely new evidence; otherwise amend the existing canonical section.
+- Do not copy the same finding into multiple sections. Link back to its canonical section.
+- Label every statement as current code behavior, confirmed source finding, proposed design, or tested behavior. Source inspection is not a test result.
+- If evidence conflicts, stop and inspect the exact source/DDL; do not choose the newest note merely because it is newest.
 
 ## Scope
 - Shared DB for new businesses after validation; Dedicated DB remains supported.
@@ -1417,7 +1471,7 @@ No application code, tests, DB objects, secrets or deployments were changed or e
 
 This checkpoint follows one complete business process through customer-facing API, seller API, database constraints/triggers, communication, Push, Google Calendar, reminders and activity analytics. It is a process trace, not an exhaustive audit of every endpoint in the repository.
 
-### 1. Entry points and ownership
+### 1. Entry points and ownership — appointments
 
 | Flow | Entry point | Data path |
 |---|---|---|
@@ -1492,7 +1546,7 @@ Registry subscription/owner/domain/identity records are not appointment-domain r
 
 This checkpoint traces the current waitlist process from public request creation through seller review, rejection/closure, appointment conversion, notification and later appointment deletion. It is based on the current route implementation, ordered tenant migrations, Push/communication helpers and the existing integration-test source. No tests were executed in this checkpoint.
 
-### 1. Entry points and ownership
+### 1. Entry points and ownership — waitlist
 
 | Action | Entry point | Data path |
 |---|---|---|
@@ -1870,7 +1924,7 @@ Static inventory only; detailed per-endpoint and UI trace remains open. No runti
 
 ## Super Admin UI and route inventory — follow-up
 
-- Confirmed existing design: self-registration uses default target; Super Admin may choose default or permitted per-business server/mode override. Existing mappings do not change on default change. Not implemented in current admin provisioning endpoint.
+- Historical UI checkpoint: owner self-signup uses the administrator-configured default; Super Admin selects the permitted mode/server/target for the business being created. Existing mappings do not change when the default changes. These storage controls are not implemented in the current admin provisioning endpoint. The full creation workflows remain separate; only storage provisioning is shared.
 - UI pages: channels calls entitlements, plan limits, business allowances, usage and queue retry; inventory calls provider/account configuration, routing and movements; queue calls detail, reconcile and retry; retention calls policy read/write; content component calls marketing/legal content, media and messages. These are separate from the main business administration screen.
 - Platform-wide policies, content, provider accounts, inventory and central queue belong to Registry/platform storage. Business-specific quota counters, queue detail, retry/reconcile and business data require resolved tenant target. Classify each operation before changing it; never use a database name alone.
 - Admin business status writes Registry and tenant separately; domain create/verify and deletion also have direct single-server assumptions. Deletion execution checks approved request and uses advisory locking; shared mode requires tenant-only deletion and target snapshot, never DROP shared database. Retention policies are Registry data; actual cleanup must resolve each tenant target.
@@ -1897,7 +1951,7 @@ Static inventory only; detailed per-endpoint and UI trace remains open. No runti
 ## Account, authentication and business lifecycle cross-check
 
 - Account/auth routes in `backend/src/routes/auth.ts`: register, resend/verify email, login, session/me, account access, language, consent read/write, logout, forgot/reset password, owner business creation, management-link create/associate, business claim, subscription cancellation, deletion request, platform legal and notifications/read. Account UI calls these routes; identity, sessions, consent, owner association, subscriptions, access tokens, deletion requests and notifications are Registry/platform records.
-- Owner self-signup business creation calls `provisionBusinessForOwner`; it currently provisions a Dedicated DB using one DATABASE_ADMIN_URL, applies tenant schema/migrations, copies the business row, initializes Push, then writes tenant_databases, owner mapping, seller token and trial subscription to Registry before activating the business. Admin creation follows a parallel but separately implemented Dedicated-only flow. Both need a shared provisioning service to avoid behavioral drift, with caller-specific policy (default target for signup; permitted explicit target override for Super Admin).
+- Owner self-signup business creation calls `provisionBusinessForOwner`; it currently provisions a Dedicated DB using one DATABASE_ADMIN_URL, applies tenant schema/migrations, copies the business row, initializes Push, then writes tenant_databases, owner mapping, seller token and trial subscription to Registry before activating the business. Admin creation follows a parallel but separately implemented Dedicated-only flow. Both need a shared storage-provisioning service to avoid duplicated storage lifecycle logic, while their complete business workflows remain separate. Owner self-signup uses the administrator-configured default; Super Admin explicitly selects a permitted target for the new business. See the authoritative clarification at the end of this document.
 - Both provisioning paths compensate failures: drop generated DB; if cleanup fails, preserve a suspended business and mapping for recovery; otherwise remove Registry business. In Shared, compensation must delete only the newly-created tenant's rows, never drop the shared DB. Provisioning should record an idempotent operation/target snapshot before side effects and recover partial schema/data initialization safely.
 - Owner subscription cancellation changes Registry subscription status only; owner deletion is a request requiring Super Admin approval, not immediate deletion. Keep this approval and backup gate. Management-link, claim and owner association remain Registry identity/access functions; any tenant data reads invoked by them must use resolved tenant target.
 - Deletion implementation currently insists on a legacy `biz_<uuid>` mapping, validates its name, inspects tenant outbox/media/Google Calendar, stores media deletion manifest, drops the database through one DATABASE_ADMIN_URL and finally deletes the Registry business. It cannot handle Shared or remote Dedicated targets today. Target snapshot must include immutable server/target IDs and mode, and destructive action must branch: Shared tenant-scoped purge; Dedicated drop only the exact DB on the exact server. Do not drop a server or shared DB. Retain unresolved provider reservations, backup verification, Google token revocation, media manifest, advisory lock and retry safety.
