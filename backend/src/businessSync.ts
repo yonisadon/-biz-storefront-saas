@@ -24,7 +24,7 @@ type QueryResultLike = {
 };
 
 export type BusinessSyncQueryable = {
-  query(text: string, values?: unknown[]): Promise<QueryResultLike>;
+  query(text: string, values?: any[]): Promise<QueryResultLike>;
 };
 
 const LEASE_SECONDS = 15 * 60;
@@ -135,6 +135,25 @@ export async function failBusinessSyncOperation(
             updated_at = now()
       WHERE id = $1 AND status = 'running' AND lease_owner = $2`,
     [lease.operationId, lease.leaseOwner, errorCode],
+  );
+  if (result.rowCount !== 1) throw new Error('business_sync_operation_lease_lost');
+}
+
+export async function cancelBusinessSyncOperation(
+  db: BusinessSyncQueryable,
+  lease: BusinessSyncLease,
+  errorCode: string,
+): Promise<void> {
+  const safeCode = /^[A-Z0-9_]{1,64}$/.test(errorCode) ? errorCode : 'sync_cancelled';
+  const result = await db.query(
+    `UPDATE app.business_sync_operations
+        SET status = 'cancelled',
+            lease_owner = NULL,
+            lease_expires_at = NULL,
+            last_error_code = $3,
+            updated_at = now()
+      WHERE id = $1 AND status = 'running' AND lease_owner = $2`,
+    [lease.operationId, lease.leaseOwner, safeCode],
   );
   if (result.rowCount !== 1) throw new Error('business_sync_operation_lease_lost');
 }
