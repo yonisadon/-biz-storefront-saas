@@ -47,9 +47,30 @@ VALUES
   ('shared-test', 'btime_shared_archive', 'shared', false, 'ready', 'test-schema-1', now())
 ON CONFLICT (server_id, database_name) DO NOTHING;
 
+-- Every new assignment is linked to an immutable provision operation.
+INSERT INTO app.storage_operations
+  (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by)
+SELECT 'provision', b.id, 'registry-contract-provision-' || b.slug,
+       jsonb_build_object(
+         'environment', 'ci', 'server_id', 'shared-test',
+         'target_id', t.target_id::text, 'database_name', t.database_name,
+         'storage_mode', 'shared', 'schema_version', t.schema_version
+       ),
+       'running', 'registry-contract-smoke'
+  FROM public.businesses b
+  CROSS JOIN app.storage_targets t
+ WHERE b.id IN (
+   '00000000-0000-0000-0000-000000000010',
+   '00000000-0000-0000-0000-000000000011'
+ )
+   AND t.server_id = 'shared-test'
+   AND t.database_name = 'btime_shared'
+ON CONFLICT (idempotency_key) DO NOTHING;
+
 -- Multiple logical tenants may share one physical Shared target.
-INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
-SELECT b.id, t.target_id, 'shared', 'registry-contract-smoke'
+INSERT INTO app.tenant_storage_assignments
+  (tenant_id, target_id, storage_mode, assigned_by, last_operation_id)
+SELECT b.id, t.target_id, 'shared', 'registry-contract-smoke', o.operation_id
 FROM public.businesses b
 CROSS JOIN app.storage_targets t
 WHERE b.id IN (
@@ -58,6 +79,9 @@ WHERE b.id IN (
 )
   AND t.server_id = 'shared-test'
   AND t.database_name = 'btime_shared'
+JOIN app.storage_operations o
+  ON o.tenant_id = b.id
+ AND o.idempotency_key = 'registry-contract-provision-' || b.slug
 ON CONFLICT (tenant_id) DO NOTHING;
 
 DO $shared$
@@ -74,12 +98,32 @@ BEGIN
 END
 $shared$;
 
+-- Dedicated provisioning also records the exact tenant-derived DB identity.
+INSERT INTO app.storage_operations
+  (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by)
+SELECT 'provision', '00000000-0000-0000-0000-000000000012',
+       'registry-contract-provision-dedicated-012',
+       jsonb_build_object(
+         'environment', 'ci', 'server_id', t.server_id,
+         'target_id', t.target_id::text, 'database_name', t.database_name,
+         'storage_mode', 'dedicated', 'schema_version', t.schema_version
+       ),
+       'running', 'registry-contract-smoke'
+  FROM app.storage_targets t
+ WHERE t.server_id = 'dedicated-test'
+   AND t.database_name = 'biz_000000000000000000000012'
+ON CONFLICT (idempotency_key) DO NOTHING;
+
 -- Dedicated target accepts one tenant only.
-INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
-SELECT '00000000-0000-0000-0000-000000000012', target_id, 'dedicated', 'registry-contract-smoke'
+INSERT INTO app.tenant_storage_assignments
+  (tenant_id, target_id, storage_mode, assigned_by, last_operation_id)
+SELECT '00000000-0000-0000-0000-000000000012', t.target_id, 'dedicated',
+       'registry-contract-smoke', o.operation_id
 FROM app.storage_targets
-WHERE server_id = 'dedicated-test'
-  AND database_name = 'biz_000000000000000000000012'
+WHERE t.server_id = 'dedicated-test'
+  AND t.database_name = 'biz_000000000000000000000012'
+JOIN app.storage_operations o
+  ON o.idempotency_key = 'registry-contract-provision-dedicated-012'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 DO $dedicated$
@@ -108,19 +152,49 @@ INSERT INTO app.storage_targets
 VALUES ('shared-test', 'btime_shared_unready', 'shared', 'provisioning')
 ON CONFLICT (server_id, database_name) DO NOTHING;
 
+INSERT INTO app.storage_operations
+  (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by)
+SELECT 'provision', '00000000-0000-0000-0000-000000000013',
+       'registry-contract-provision-unready-013',
+       jsonb_build_object(
+         'environment', 'ci', 'server_id', t.server_id,
+         'target_id', t.target_id::text, 'database_name', t.database_name,
+         'storage_mode', 'shared', 'schema_version', NULL
+       ),
+       'running', 'registry-contract-smoke'
+  FROM app.storage_targets t
+ WHERE t.server_id = 'shared-test' AND t.database_name = 'btime_shared_unready'
+ON CONFLICT (idempotency_key) DO NOTHING;
+
 DO $assignment_readiness$
 DECLARE
   v_target uuid;
+  v_operation uuid;
 BEGIN
   SELECT target_id INTO v_target FROM app.storage_targets
    WHERE server_id = 'shared-test' AND database_name = 'btime_shared_unready';
+  SELECT operation_id INTO v_operation FROM app.storage_operations
+   WHERE idempotency_key = 'registry-contract-provision-unready-013';
   BEGIN
-    INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
-    VALUES ('00000000-0000-0000-0000-000000000013', v_target, 'shared', 'registry-contract-smoke');
+    INSERT INTO app.tenant_storage_assignments
+      (tenant_id, target_id, storage_mode, assigned_by, last_operation_id)
+    VALUES ('00000000-0000-0000-0000-000000000013', v_target, 'shared',
+            'registry-contract-smoke', v_operation);
     RAISE EXCEPTION 'new assignment unexpectedly used a provisioning Shared target';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM = 'new assignment unexpectedly used a provisioning Shared target' THEN RAISE; END IF;
     IF SQLERRM <> 'new_tenant_assignment_requires_enabled_server_and_ready_target' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    INSERT INTO app.tenant_storage_assignments (tenant_id, target_id, storage_mode, assigned_by)
+    VALUES ('00000000-0000-0000-0000-000000000013',
+            (SELECT target_id FROM app.storage_targets WHERE server_id = 'shared-test' AND database_name = 'btime_shared'),
+            'shared', 'registry-contract-smoke');
+    RAISE EXCEPTION 'assignment without an immutable operation unexpectedly succeeded';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM = 'assignment without an immutable operation unexpectedly succeeded' THEN RAISE; END IF;
+    IF SQLERRM <> 'storage_assignment_requires_immutable_operation' THEN RAISE; END IF;
   END;
 END
 $assignment_readiness$;
@@ -313,7 +387,7 @@ $target_identity$;
 -- Keep the disposable contract fixture isolated from later platform integration
 -- tests, whose retention workers iterate the legacy tenant_databases registry.
 DELETE FROM app.storage_operations
-WHERE idempotency_key = 'registry-contract-smoke-op-1';
+WHERE idempotency_key LIKE 'registry-contract-%';
 DELETE FROM app.storage_default_policy WHERE policy_id = 1;
 DELETE FROM app.tenant_storage_assignments
 WHERE tenant_id IN (
