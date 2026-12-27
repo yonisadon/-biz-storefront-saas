@@ -4043,6 +4043,72 @@ test('platform account lifecycle and independent marketing consents', async () =
         syncTenantDb = new pgModule.default.Client({ connectionString: syncTenantUrl.toString() });
         await syncTenantDb.connect();
 
+        const sharedFixtureTenantId = randomUUID();
+        const ownServiceId = randomUUID();
+        const foreignServiceId = randomUUID();
+        await syncTenantDb.query(
+          'INSERT INTO public.businesses (id, slug, name) VALUES ($1, $2, $3)',
+          [sharedFixtureTenantId, 'foreign-' + sharedFixtureTenantId.replace(/-/g, '').slice(0, 12), 'Foreign Tenant'],
+        );
+        await syncTenantDb.query(
+          `INSERT INTO public.products (id, tenant_id, kind, name)
+           VALUES ($1, $2, 'service', 'Own tenant service'),
+                  ($3, $4, 'service', 'Foreign tenant service')`,
+          [ownServiceId, syncBusiness.id, foreignServiceId, sharedFixtureTenantId],
+        );
+        const validWaitlistEntry = await syncTenantDb.query(
+          `INSERT INTO public.waitlist_entries
+             (tenant_id, customer_name, customer_phone, service_ids, service_names, preferred_date)
+           VALUES ($1, 'Waitlist Customer', '+972501234567', ARRAY[$2::uuid], ARRAY['Own tenant service'], CURRENT_DATE + 1)
+           RETURNING id`,
+          [syncBusiness.id, ownServiceId],
+        );
+        assert.equal(validWaitlistEntry.rowCount, 1, 'same-tenant waitlist service reference must be accepted');
+        await syncTenantDb.query('DELETE FROM public.waitlist_entries WHERE id = $1', [validWaitlistEntry.rows[0].id]);
+        await assert.rejects(
+          syncTenantDb.query(
+            `INSERT INTO public.waitlist_entries
+               (tenant_id, customer_name, customer_phone, service_ids, service_names, preferred_date)
+             VALUES ($1, 'Waitlist Customer', '+972501234567', ARRAY[$2::uuid], ARRAY['Foreign tenant service'], CURRENT_DATE + 1)`,
+            [syncBusiness.id, foreignServiceId],
+          ),
+          (error: { code?: string; message?: string }) =>
+            error.code === '23514' && error.message?.includes('waitlist_service_ids_must_belong_to_tenant'),
+          'cross-tenant waitlist service reference must be rejected by PostgreSQL',
+        );
+
+        const sharedProviderMessageId = 'shared-provider-' + randomUUID();
+        await syncTenantDb.query(
+          `INSERT INTO public.communication_outbox
+             (tenant_id, channel, event_type, language, status, provider_name, provider_message_id, message_text)
+           VALUES
+             ($1, 'sms', 'appointment_confirmation', 'he', 'ready_for_provider', 'vibrate', $3, 'Tenant A'),
+             ($2, 'sms', 'appointment_confirmation', 'he', 'ready_for_provider', 'vibrate', $3, 'Tenant B')`,
+          [syncBusiness.id, sharedFixtureTenantId, sharedProviderMessageId],
+        );
+        await assert.rejects(
+          syncTenantDb.query(
+            `INSERT INTO public.communication_outbox
+               (tenant_id, channel, event_type, language, status, provider_name, provider_message_id, message_text)
+             VALUES ($1, 'sms', 'appointment_confirmation', 'he', 'ready_for_provider', 'vibrate', $2, 'Duplicate Tenant A')`,
+            [syncBusiness.id, sharedProviderMessageId],
+          ),
+          (error: { code?: string }) => error.code === '23505',
+          'duplicate provider message ID within one tenant must be rejected',
+        );
+        const sharedProviderRows = await syncTenantDb.query(
+          'SELECT count(*)::int AS n FROM public.communication_outbox WHERE provider_name = $1 AND provider_message_id = $2',
+          ['vibrate', sharedProviderMessageId],
+        );
+        assert.equal(sharedProviderRows.rows[0].n, 2,
+          'the same provider message ID must be allowed for two different tenants in a Shared database');
+        await syncTenantDb.query(
+          'DELETE FROM public.communication_outbox WHERE provider_name = $1 AND provider_message_id = $2',
+          ['vibrate', sharedProviderMessageId],
+        );
+        await syncTenantDb.query('DELETE FROM public.products WHERE id = ANY($1::uuid[])', [[ownServiceId, foreignServiceId]]);
+        await syncTenantDb.query('DELETE FROM public.businesses WHERE id = $1', [sharedFixtureTenantId]);
+
         const profileUpdate = await app.inject({
           method: 'PATCH',
           url: '/api/manage/' + syncToken + '/business',
