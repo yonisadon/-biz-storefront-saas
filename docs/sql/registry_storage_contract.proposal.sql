@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS app.storage_targets (
     (storage_mode = 'shared' AND database_name ~ '^btime_shared(_[a-z0-9]+)*$')
   ),
   CONSTRAINT storage_targets_server_database_unique UNIQUE (server_id, database_name),
-  CONSTRAINT storage_targets_id_mode_unique UNIQUE (target_id, storage_mode)
+  CONSTRAINT storage_targets_id_mode_unique UNIQUE (target_id, storage_mode),
+  CONSTRAINT storage_targets_id_server_mode_unique UNIQUE (target_id, server_id, storage_mode)
 );
 
 CREATE TABLE IF NOT EXISTS app.tenant_storage_assignments (
@@ -71,8 +72,8 @@ CREATE TABLE IF NOT EXISTS app.storage_default_policy (
   updated_at timestamptz NOT NULL DEFAULT now(),
   updated_by text,
   CONSTRAINT storage_default_shared_target_fk
-    FOREIGN KEY (default_shared_target_id, default_shared_target_mode)
-    REFERENCES app.storage_targets(target_id, storage_mode)
+    FOREIGN KEY (default_shared_target_id, default_server_id, default_shared_target_mode)
+    REFERENCES app.storage_targets(target_id, server_id, storage_mode)
     ON DELETE RESTRICT,
   CONSTRAINT storage_default_mode_target_check CHECK (
     (default_mode = 'shared' AND default_shared_target_id IS NOT NULL)
@@ -85,7 +86,7 @@ CREATE TABLE IF NOT EXISTS app.storage_operations (
   operation_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   operation_type text NOT NULL
     CHECK (operation_type IN ('provision', 'delete', 'move', 'repair')),
-  tenant_id uuid REFERENCES public.businesses(id) ON DELETE SET NULL,
+  tenant_id uuid, -- retained as an audit identifier even after the business Registry row is removed
   idempotency_key text NOT NULL UNIQUE
     CHECK (length(btrim(idempotency_key)) BETWEEN 8 AND 200),
   source_snapshot jsonb,
@@ -168,6 +169,26 @@ JOIN app.storage_targets st
  AND st.database_name = td.database_name
  AND st.storage_mode = 'dedicated'
 ON CONFLICT (tenant_id) DO NOTHING;
+
+-- Fail closed if an earlier/partial run left a mapping that disagrees with the
+-- legacy registry mapping. Do not silently bless a conflicting assignment.
+DO $validate_backfill$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM app.tenant_databases td
+    LEFT JOIN app.tenant_storage_assignments a ON a.tenant_id = td.tenant_id
+    LEFT JOIN app.storage_targets st ON st.target_id = a.target_id
+    WHERE a.tenant_id IS NULL
+       OR a.storage_mode <> 'dedicated'
+       OR st.server_id <> 'primary'
+       OR st.database_name <> td.database_name
+       OR st.storage_mode <> 'dedicated'
+  ) THEN
+    RAISE EXCEPTION 'storage_registry_backfill_mismatch: inspect legacy mappings and assignments before continuing';
+  END IF;
+END
+$validate_backfill$;
 
 -- Deliberately do not seed storage_default_policy. An operator must explicitly
 -- select the default for NEW owner self-signups after the runtime cutover is ready.
