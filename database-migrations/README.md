@@ -155,17 +155,16 @@ For existing databases, migrations `tenant-047` through `tenant-049` normalize o
 - The existing internal Worker/DB infrastructure path has one additional technical retry while retaining both reservations. Provider-side technical retry is not yet implemented; it will be added only after the live adapter and supplier-specific error/idempotency rules are verified.
 
 
-## Shared/Dedicated Registry contract proposal
+## Shared/Dedicated Registry storage target migration
 
-- `docs/sql/registry_storage_contract.proposal.sql` is a review-only normalized Registry contract for multiple PostgreSQL servers and Shared/Dedicated targets.
-- It is not in `backend/migrations/`, is not registered in the manual Registry migration runner, and must not be executed against Production.
+- `backend/migrations/044_storage_target_registry.sql` is the numbered normalized Registry migration for multiple PostgreSQL servers and Shared/Dedicated targets.
+- It is registered in the manual Registry migration runner. It is not applied during startup and is not applied to Production by PR #168.
 - It intentionally preserves the existing `app.tenant_databases` schema and old-runtime compatibility. Existing mappings are represented as Dedicated on a disabled/unverified `primary` catalog entry until a separate readiness check is completed.
 - The older `docs/sql/registry_storage_additive.proposal.sql` is a historical sketch that cannot enable Shared; do not use it as a Shared migration.
 - See `docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md` for Phase A design, migration order, constraints and acceptance tests.
 
-- A disposable PostgreSQL smoke test for the proposal is wired into `.github/workflows/platform-registry-migration.yml` and uses `backend/tests/fixtures/registry-storage-contract-assertions.sql`. This tests the proposal only in CI; it does not register or authorize a Production migration.
-
-- CI status 2026-12-27: the expanded Registry proposal smoke passed at PR #168 commit `880f4766da70d5614933d51ce439399a705874d0`; all eight branch workflows passed. This remains disposable-only verification, not Production migration approval.
+- The disposable PostgreSQL smoke workflow applies migration 044 twice and then runs `backend/tests/fixtures/registry-storage-contract-assertions.sql`. This verifies the numbered migration and its idempotence only in CI; it does not authorize or apply a Production migration.
+- The original `docs/sql/registry_storage_contract.proposal.sql` remains a design/reference copy; migration 044 is the executable source of truth.
 
 - `tenant-067-appointment-overlap-tenant-scope.sql` adds `tenant_id WITH =` to the reserved-appointment GiST exclusion constraint, with `btree_gist`, so overlapping times are blocked within one business but do not block another business sharing the same physical DB. The tenant migration postflight verifies the exact catalog definition and extension, and disposable PostgreSQL tests cover cross-tenant overlap, same-tenant rejection, adjacent ranges and cancelled appointments.
 
