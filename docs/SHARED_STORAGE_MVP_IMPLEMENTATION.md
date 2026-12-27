@@ -301,3 +301,23 @@ Classify each query into one of three categories:
 - **Cross-tenant operational query:** a narrowly defined worker/admin operation that intentionally iterates tenants; it must enumerate tenant IDs from Registry, resolve each target independently, then run one tenant-scoped operation per tenant. Do not replace this with an unscoped query against a Shared database.
 
 The integration should centralize this in a small, typed tenant-scoped query/transaction helper where practical, but must not hide the SQL ownership condition behind a magic abstraction. The SQL should remain reviewable. Tests must deliberately insert identical or overlapping row IDs where schema permits and prove tenant A cannot read/update/delete tenant B's rows, even if the caller supplies tenant B's row ID while authenticated as tenant A.
+
+
+### Further SQL matches from the targeted application search
+
+The following additional patterns were found and should be included in the same tenant-predicate normalization pass:
+
+- `backend/src/routes/catalog.ts`: asset activation/orphan checks and product ordering/move/patch statements use product or asset IDs without always spelling out tenant_id. The affected route operations use `withTenant` and current RLS; still add explicit tenant ownership to mutations and cross-table orphan checks. For image references, keep the existing composite `tenant_id` + asset ID joins.
+- `backend/src/appointmentAvailability.ts`: availability/busy-range queries operate on tenant tables under the caller's tenant context. Confirm every call site uses `withTenant`; then make tenant scope explicit in the SQL or keep a typed helper that guarantees both context and predicate.
+- `backend/src/routes/public.ts`: customer appointment-access lookup/insert and push-subscription updates include ID-based operations. Verify each is inside the resolved tenant transaction; add tenant equality to source-row lookups and mutations.
+- `backend/src/routes/manage.ts` and `backend/src/routes/waitlist.ts`: status changes and row lookups by ID should scope the row to the current tenant, and must check affected-row counts. A preliminary SELECT followed by an UPDATE is not enough if the UPDATE itself is unscoped.
+- `backend/scripts/backfill-customer-pii-indexes.ts`: it currently enumerates `app.tenant_databases`, assumes a dedicated `biz_<tenant-id>` database and connects to one database per tenant. This remains an already-known operational-script blocker for Shared/multi-server support; additionally, its waitlist backfill UPDATE correlates by row ID alone and should include tenant identity when generalized.
+
+### Migration backfill correlation review
+
+- `tenant-030-appointment-service-snapshot.sql` correctly correlates legacy CRM items with appointments using both `tenant_id` and `lead_id`.
+- `tenant-061-crm-calendar-independent.sql` likewise groups/correlates legacy items by `tenant_id` and appointment ID.
+- `tenant-066-appointment-buffer-snapshot.sql` correctly resolves selected service products using both product ID and appointment tenant ID. Its final update joins appointment IDs only; IDs are primary keys and therefore unique within the physical database, but carrying tenant_id through the CTE and matching both fields is clearer and consistent with the Shared integrity contract.
+- `tenant-013-web-push.sql` has tenant-scoped subscription uniqueness and tenant-scoped composite foreign keys for delivery relationships. A few opaque capability/state token hashes are globally unique within the physical database; these are random opaque tokens rather than business-owned natural keys, so their global uniqueness is not itself a cross-tenant data join.
+
+The search results are a triage list, not a substitute for reading each full function and all its callers. In particular, any statement using only an ID must be checked for the transaction role, `withTenant` wrapper, RLS policy, and whether it can be reused by a worker/admin path.
