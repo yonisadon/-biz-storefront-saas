@@ -17,6 +17,7 @@ import {
 } from '../businessSync';
 import { normalizeILPhone } from '../util';
 import { applyTenantMigrations } from '../tenantMigrations';
+import { adminConnectionStringForTarget } from '../storageAdminResolver';
 import { normalizeDomain } from '../domain';
 import { storage, variantKeys } from '../storage';
 import { isTenantStorageKey } from '../tenantStorageKeys';
@@ -1173,7 +1174,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         );
         if (business.rowCount) {
           const databaseName = await getTenantDatabase(registry, input.tenant_id);
-          const tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), {
+          const tenant = await connectClientWithRetry(adminConnectionStringForTarget('primary', databaseName, process.env), {
             ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
           });
           try {
