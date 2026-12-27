@@ -2601,3 +2601,10 @@ PR #168 remains Draft and unmerged. No production DB was accessed, migrated, res
 4. Preserve the existing Dedicated path as a compatibility baseline and add Shared behavior behind an explicit admin-controlled policy. Do not change the default or any existing tenant assignment during this implementation phase.
 
 These are source-review findings, not runtime test results. No database was connected, no migration was run, and no production behavior was changed.
+
+
+#### Follow-up — communication migration workflow structural cleanup (2026-12-27)
+
+- A second inspection found an empty duplicate step named `Verify optional encrypted appointment customer-name storage` left immediately after the actual assertion step. GitHub Actions steps must contain a `run` or `uses` action; the empty duplicate was removed in commit `27d6395b9eb69b1e6502aac95ae6de686a4400a8`.
+- The workflow now has the migration/assertion commands split into distinct named steps. A structural scan found no remaining action steps with duplicate `env`/`run` keys or missing `run`/`uses`.
+- GitHub has not yet returned a new push or pull-request workflow run for this latest correction. The earlier run for commit `85cd8caec9031e7111c6c9f51752eeaa589b9fef` remained failed with no job details exposed. Treat the workflow as pending verification, not passed.
