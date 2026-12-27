@@ -198,3 +198,27 @@ This pass adds concrete code-path evidence but does not certify every endpoint, 
 - Super Admin status and custom-domain endpoints have been confirmed as direct single-server connection paths requiring conversion.
 - The full admin route file, all direct `pg.Client/Pool` constructions, every migration and every scheduled worker are still not fully audited. This is an incremental code review, not a declaration that the inventory is complete.
 - No runtime code, SQL migration, database, production configuration, or deployment was changed in this pass.
+
+
+## Direct admin and maintenance connections — expanded route inventory
+
+A further pass over the complete Super Admin route file found more direct tenant connections than the status/domain examples above. They all derive a tenant database name from the local legacy helper and build a URL from one `DATABASE_ADMIN_URL`:
+
+- Communication queue diagnostics: tenant Outbox-only rows are read directly for queue listings and communication detail. Registry remains the source for central dispatch queue and provider inventory/settlement metadata; tenant Outbox remains the source for message content and tenant-side delivery state. Keep this split, but resolve the tenant's server/database/mode and set tenant context where RLS requires it.
+- Communication quota adjustment: when an admin subtracts allowance, the route reads actual usage from tenant-side `communication_quota_counters` through a direct connection. This must query the selected tenant target, not the primary server by assumption.
+- Admin business creation: this route independently implements the dedicated-only lifecycle (CREATE DATABASE, apply base schema and migrations, seed push settings, insert mapping, activate). It is separate from the owner self-registration path in `provisioning.ts`; both creation entry points must call the same storage-mode-aware provisioning service to avoid different behavior.
+- Admin deletion: the existing approved deletion workflow directly checks `pg_database`, reads tenant Outbox/media rows, verifies reservations, and drops the database. It assumes a dedicated `biz_` database. The deletion manifest currently persists database name and storage keys but not server/mode. Shared deletion requires a separate branch and must never execute the database-drop logic.
+- Admin overview and deletion-request lookup join Registry businesses to `app.tenant_databases`. Counting businesses remains correct when several tenants share one physical DB, but the mapping join must remain one row per tenant and should not accidentally count databases instead of businesses.
+- Custom-domain add/verify/delete and status synchronization are already described above; they also use the same single-server helper.
+
+### Operational scripts and scheduled jobs
+- `mediaCleanup.ts`, `pushRecovery.ts`, and `sync-google-calendar.ts` enumerate tenant IDs from Registry mappings. Their enumeration must include the full target (server, database, mode), or call the shared resolver for each tenant. A tenant-ID-only list can remain acceptable only if every subsequent access is guaranteed to resolve through that common resolver.
+- `cleanup-expired-crm.ts` is more strongly coupled: it selects `tenant_id,database_name`, constructs direct connections from one `APP_DATABASE_URL`, and performs separate preflight, cleanup and communication-retention passes. It must become server-aware and preserve one-tenant-at-a-time behavior in Shared mode.
+- `backfill-customer-pii-indexes.ts` also selects only `tenant_id,database_name` and builds direct clients from the Registry URL. It needs server-aware routing and must ensure the backfill remains tenant-scoped when multiple tenants share one database.
+- `grant-lead-delete.ts` opens one Registry client and one admin client, selects each mapping's database name, and connects to those databases. In Shared mode, physical database-level grants should be applied once per unique database where appropriate, while tenant-specific work remains per tenant.
+- These scripts are not optional cleanup after launch: schema migrations, retention, privacy backfills, permissions, media cleanup, push recovery, calendar synchronization and communication processing are part of the live storage architecture and must be covered by the rollout plan.
+
+### Design consequence
+The common resolver must be usable both by request-scoped `withTenant` code and by operational/admin code that currently creates raw `pg.Client` instances. It should expose a validated target object and connection helpers rather than forcing every route/script to reconstruct URLs. Registry lookups must never accept an arbitrary URL from a tenant mapping. Any direct admin query that depends on tenant RLS must establish the same tenant context as the normal accessor.
+
+This inventory remains incremental: the route and script paths listed above were inspected, but a repository-wide final proof of every direct connection and every SQL consumer is still required before implementation is considered complete.
