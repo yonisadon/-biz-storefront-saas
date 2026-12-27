@@ -92,6 +92,9 @@ jobs:
           done
           # Owner registration no longer requires a phone number.
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/042_platform_optional_registration_phone.sql
+          # Durable Registry/Tenant business synchronization and recovery ledger.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/043_business_sync_recovery.sql
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/043_business_sync_recovery.sql
           # The seed migration intentionally ships Hebrew-only legal content.
           # Populate unpublished EN/RU fixture bodies so the operational SMS
           # migration can verify all supported locales without publishing them.
