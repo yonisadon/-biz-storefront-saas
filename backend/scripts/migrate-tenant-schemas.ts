@@ -452,12 +452,19 @@ async function main() {
           throw new Error(`Postflight failed for ${tenant.database_name}: legacy per-service booking synchronization is still active.`);
         }
         const overlapConstraint = await db.query(
-          `SELECT 1 FROM pg_constraint
-            WHERE conrelid = 'public.appointments'::regclass
-              AND conname = 'appointments_no_reserved_overlap'`,
+          `SELECT pg_get_constraintdef(c.oid) AS definition,
+                  EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'btree_gist') AS has_btree_gist
+             FROM pg_constraint c
+            WHERE c.conrelid = 'public.appointments'::regclass
+              AND c.conname = 'appointments_no_reserved_overlap'`,
         );
-        if (!overlapConstraint.rowCount) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: overlap protection is missing.`);
+        const overlapDefinition = String(overlapConstraint.rows[0]?.definition ?? '');
+        const hasTenantEquality = /\\btenant_id\\s+WITH\\s+=/i.test(overlapDefinition);
+        const hasRangeOverlap = /tstzrange\\s*\\(\\s*start_at\\s*,\\s*end_at\\s*,\\s*'\\[\\)'(?:::\\s*text)?\\s*\\)\\s+WITH\\s+&&/i.test(overlapDefinition);
+        const hasReservedPredicate = /WHERE\\s*\\(\\s*status\\s*=\\s*'reserved'(?:::\\s*text)?\\s*\\)/i.test(overlapDefinition);
+        if (!overlapConstraint.rowCount || overlapConstraint.rows[0]?.has_btree_gist !== true ||
+            !hasTenantEquality || !hasRangeOverlap || !hasReservedPredicate) {
+          throw new Error(`Postflight failed for ${tenant.database_name}: appointment overlap constraint is missing or not tenant-aware. Actual definition: ${overlapDefinition || 'missing'}`);
         }
         console.log(`${tenant.database_name}: ${applied.length ? applied.join(', ') : 'already up to date'}; booking postflight passed`);
       } finally {
