@@ -356,6 +356,10 @@ BEGIN
      OR has_table_privilege('app_superadmin', 'app.storage_targets', 'DELETE') THEN
     RAISE EXCEPTION 'Super Admin must not have destructive DELETE privilege on storage targets or operation history';
   END IF;
+  IF has_function_privilege('app_runtime', 'app.complete_tenant_storage_deletion(uuid,uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('app_superadmin', 'app.complete_tenant_storage_deletion(uuid,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'only Super Admin may invoke the controlled tenant assignment release function';
+  END IF;
 END
 $acl$;
 
@@ -386,6 +390,54 @@ $target_identity$;
 
 -- Keep the disposable contract fixture isolated from later platform integration
 -- tests, whose retention workers iterate the legacy tenant_databases registry.
+-- Deletion may release an assignment only after the matching target snapshot,
+-- approved request and backup attestation are all present.
+INSERT INTO app.storage_operations
+  (operation_type, tenant_id, idempotency_key, target_snapshot, status, completed_at, requested_by)
+SELECT 'delete', '00000000-0000-0000-0000-000000000001',
+       'registry-contract-delete-legacy-001',
+       jsonb_build_object(
+         'environment', 'ci', 'server_id', t.server_id,
+         'target_id', t.target_id::text, 'database_name', t.database_name,
+         'storage_mode', 'dedicated', 'schema_version', NULL
+       ),
+       'succeeded', now(), 'registry-contract-smoke'
+  FROM app.storage_targets t
+ WHERE t.server_id = 'primary'
+   AND t.database_name = 'biz_000000000000000000000000'
+ON CONFLICT (idempotency_key) DO NOTHING;
+
+INSERT INTO public.business_deletion_requests
+  (id, tenant_id, business_name, business_slug, requested_by_admin, status,
+   backup_verified_at, backup_reference, backup_verified_by, storage_operation_id)
+SELECT '00000000-0000-0000-0000-000000000099',
+       '00000000-0000-0000-0000-000000000001',
+       'Storage Legacy Test', 'storage-legacy-test', true, 'approved',
+       now(), 'ci-backup-verified', 'registry-smoke', o.operation_id
+  FROM app.storage_operations o
+ WHERE o.idempotency_key = 'registry-contract-delete-legacy-001'
+ON CONFLICT (id) DO NOTHING;
+
+SELECT app.complete_tenant_storage_deletion(
+  '00000000-0000-0000-0000-000000000001',
+  (SELECT operation_id FROM app.storage_operations
+    WHERE idempotency_key = 'registry-contract-delete-legacy-001')
+);
+
+DO $delete_release$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM app.tenant_storage_assignments
+     WHERE tenant_id = '00000000-0000-0000-0000-000000000001'
+  ) THEN
+    RAISE EXCEPTION 'approved, backup-attested deletion did not release the tenant assignment';
+  END IF;
+END
+$delete_release$;
+
+DELETE FROM public.business_deletion_requests
+ WHERE id = '00000000-0000-0000-0000-000000000099';
+
 DELETE FROM app.storage_operations
 WHERE idempotency_key LIKE 'registry-contract-%';
 DELETE FROM app.storage_default_policy WHERE policy_id = 1;
