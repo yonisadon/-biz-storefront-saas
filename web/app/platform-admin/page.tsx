@@ -22,6 +22,8 @@ type CreatedBusiness = {
 type BusinessOption = { id: string; name: string; slug: string; status: string; email?: string | null; phone?: string | null; owner_email?: string | null; owner_phone?: string | null; owner_email_verified?: boolean; created_at?: string; subscription_status?: string | null; plan_code?: 'standard' | 'plus' | null; trial_ends_at?: string | null; current_period_ends_at?: string | null; deletion_request_status?: string | null; domains: { domain: string; is_verified: boolean; is_primary: boolean }[] };
 type AdminOverview = { total_businesses: number; active_businesses: number; suspended_businesses: number; trialing_subscriptions: number; paid_subscriptions: number; pending_deletion_requests: number };
 type DeletionRequest = { id: string; tenant_id: string | null; reason: string | null; status: string; requested_at: string; business_name: string; business_slug: string; owner_email?: string | null; owner_phone?: string | null; database_name?: string | null };
+type BusinessSyncRecovery = { id: string; tenant_id: string; business_name?: string | null; slug?: string | null; operation_type: string; resource_key: string; status: string; attempts: number; last_error_code?: string | null; requested_by: string; created_at: string; updated_at: string; desired_action?: string | null };
+type StorageMappingRecovery = { tenant_id: string; slug?: string | null; business_status?: string | null; database_name?: string | null; expected_database_name?: string | null; mapping_status: string };
 
 type DomainSetup = { domain: string; verified: boolean; verification: { type: string; name: string; value: string }; next_step: string };
 type ManagementLinkInfo = { available: boolean; requires_association: boolean; management_url?: string };
@@ -51,6 +53,9 @@ export default function PlatformAdminPage() {
   const [businessesMessage, setBusinessesMessage] = useState('');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [deletionRequests, setDeletionRequests] = useState<DeletionRequest[]>([]);
+  const [businessSyncRecovery, setBusinessSyncRecovery] = useState<BusinessSyncRecovery[]>([]);
+  const [storageMappingRecovery, setStorageMappingRecovery] = useState<StorageMappingRecovery[]>([]);
+  const [syncRetryingId, setSyncRetryingId] = useState<string | null>(null);
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminMessage, setAdminMessage] = useState('');
   const [businessSearch, setBusinessSearch] = useState('');
@@ -69,6 +74,9 @@ export default function PlatformAdminPage() {
       setBusinesses([]);
       setOverview(null);
       setDeletionRequests([]);
+      setBusinessSyncRecovery([]);
+      setStorageMappingRecovery([]);
+      setSyncRetryingId(null);
       setCreated(null);
       setSelectedBusinessId('');
       setDomainSetup(null);
@@ -214,22 +222,26 @@ export default function PlatformAdminPage() {
     setAdminLoading(true);
     setAdminMessage('');
     try {
-      const [overviewResponse, businessesResponse, deletionResponse] = await Promise.all([
+      const [overviewResponse, businessesResponse, deletionResponse, recoveryResponse] = await Promise.all([
         fetch('/api/admin/overview', { cache: 'no-store' }),
         fetch('/api/admin/businesses', { cache: 'no-store' }),
         fetch('/api/admin/deletion-requests', { cache: 'no-store' }),
+        fetch('/api/admin/business-sync-recovery', { cache: 'no-store' }),
       ]);
-      const [overviewData, businessesData, deletionData] = await Promise.all([
+      const [overviewData, businessesData, deletionData, recoveryData] = await Promise.all([
         overviewResponse.json().catch(() => null),
         businessesResponse.json().catch(() => null),
         deletionResponse.json().catch(() => null),
+        recoveryResponse.json().catch(() => null),
       ]);
-      if (!overviewResponse.ok || !businessesResponse.ok || !deletionResponse.ok) {
+      if (!overviewResponse.ok || !businessesResponse.ok || !deletionResponse.ok || !recoveryResponse.ok) {
         throw new Error('לא ניתן לטעון את נתוני הניהול. התחבר באמצעות חשבון שהוגדר במסד הנתונים בתפקיד super_admin.');
       }
       setOverview(overviewData as AdminOverview);
       setBusinesses((businessesData?.businesses ?? []) as BusinessOption[]);
       setDeletionRequests((deletionData?.requests ?? []) as DeletionRequest[]);
+      setBusinessSyncRecovery((recoveryData?.operations ?? []) as BusinessSyncRecovery[]);
+      setStorageMappingRecovery((recoveryData?.storage_mappings ?? []) as StorageMappingRecovery[]);
       setAdminMessage('נתוני המערכת עודכנו.');
     } catch (err) {
       setAdminMessage(err instanceof Error ? err.message : 'טעינת נתוני הניהול נכשלה.');
@@ -239,6 +251,34 @@ export default function PlatformAdminPage() {
   }, []);
 
   // Platform data is loaded only when the super admin explicitly opens platform management.
+
+
+  async function retryBusinessSync(operationId: string) {
+    setSyncRetryingId(operationId);
+    setAdminMessage('');
+    try {
+      const response = await fetch('/api/admin/business-sync-recovery/' + operationId + '/retry', {
+        method: 'POST',
+        cache: 'no-store',
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        const messages: Record<string, string> = {
+          business_sync_operation_not_recoverable: 'הפעולה כבר מתבצעת או שאינה ניתנת לשחזור כרגע.',
+          business_sync_pending_recovery: 'השחזור עדיין נכשל. הפעולה נשארה בתור לטיפול נוסף.',
+          domain_already_registered: 'הדומיין כבר משויך לעסק אחר. יש לבדוק את הבעלות לפני ניסיון נוסף.',
+        };
+        throw new Error(messages[data?.error] ?? data?.message ?? 'לא ניתן לשחזר את הפעולה כרגע.');
+      }
+      setAdminMessage('הסנכרון שוחזר בהצלחה.');
+      await loadAdminData();
+    } catch (err) {
+      setAdminMessage(err instanceof Error ? err.message : 'השחזור נכשל.');
+      await loadAdminData();
+    } finally {
+      setSyncRetryingId(null);
+    }
+  }
 
   async function updateBusinessStatus(id: string, status: string) {
     setAdminLoading(true); setAdminMessage('');
@@ -486,6 +526,51 @@ export default function PlatformAdminPage() {
             ].map(([label, value]) => <div key={String(label)} className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-2xl font-bold tabular-nums">{value}</p></div>)}
           </div>}
         </section>
+
+
+        {(businessSyncRecovery.length > 0 || storageMappingRecovery.length > 0) && <section className="mb-6 rounded-2xl border border-amber-300 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-bold">התאוששות וסנכרון Registry</h2>
+              <p className="mt-1 text-xs text-slate-600">פעולות שלא הושלמו בין ה־Registry למסד העסק, או שיוכי אחסון שדורשים בדיקה.</p>
+            </div>
+            <button type="button" onClick={loadAdminData} disabled={adminLoading} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">רענון</button>
+          </div>
+          {businessSyncRecovery.length > 0 && <div className="mt-4 space-y-3">
+            <h3 className="text-sm font-semibold">פעולות סנכרון ממתינות ({businessSyncRecovery.length})</h3>
+            {businessSyncRecovery.map((operation) => <article key={operation.id} className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold">{operation.business_name ?? operation.slug ?? operation.tenant_id}</p>
+                  <p className="mt-1 text-xs text-slate-600">
+                    {operation.operation_type === 'business_status' ? 'שינוי סטטוס' : operation.operation_type === 'business_profile' ? 'עדכון פרטי עסק' : 'עדכון דומיין'}
+                    {' · '}{operation.resource_key}
+                    {operation.desired_action ? ' · ' + operation.desired_action : ''}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-600">
+                    מצב: {operation.status === 'running' ? 'תהליך שפג תוקפו' : operation.status === 'pending' ? 'ממתין' : 'דורש טיפול'}
+                    {' · '}ניסיונות: {operation.attempts}
+                    {operation.last_error_code ? ' · ' + operation.last_error_code : ''}
+                  </p>
+                  <p className="mt-1 break-all font-mono text-[10px] text-slate-500" dir="ltr">{operation.id}</p>
+                </div>
+                <button type="button" disabled={adminLoading || syncRetryingId !== null} onClick={() => retryBusinessSync(operation.id)} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                  {syncRetryingId === operation.id ? 'משחזר…' : 'ניסיון שחזור'}
+                </button>
+              </div>
+            </article>)}
+          </div>}
+          {storageMappingRecovery.length > 0 && <div className="mt-4 space-y-2">
+            <h3 className="text-sm font-semibold">שיוכי אחסון חריגים ({storageMappingRecovery.length})</h3>
+            {storageMappingRecovery.map((mapping) => <div key={mapping.tenant_id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <p className="text-sm font-semibold">{mapping.slug ?? mapping.tenant_id}</p>
+              <p className="mt-1 text-xs text-slate-600">{mapping.mapping_status}</p>
+              <p className="mt-1 break-all font-mono text-xs text-slate-500" dir="ltr">
+                {mapping.database_name ?? 'missing mapping'}{mapping.expected_database_name ? ' → ' + mapping.expected_database_name : ''}
+              </p>
+            </div>)}
+          </div>}
+        </section>}
 
         {businesses.length > 0 && <section className="mb-6 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">עסקים ({filteredBusinesses.length} מתוך {businesses.length})</h2><button type="button" onClick={loadAdminData} disabled={adminLoading} className="text-sm font-semibold text-blue-700 underline">רענון הרשימה</button></div>
