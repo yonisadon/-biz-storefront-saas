@@ -141,7 +141,7 @@ SELECT
   COALESCE(sum(provider_units_reserved), 0)::int,
   COALESCE(sum(provider_billed_units), 0)::int
 FROM public.communication_outbox
-GROUP BY date_trunc('month', created_at AT TIME ZONE 'UTC')::date, channel
+GROUP BY tenant_id, date_trunc('month', created_at AT TIME ZONE 'UTC')::date, channel
 ON CONFLICT (tenant_id, period_start, channel) DO NOTHING;
 
 ALTER TABLE public.communication_monthly_summaries ENABLE ROW LEVEL SECURITY;
