@@ -162,3 +162,5 @@ For existing databases, migrations `tenant-047` through `tenant-049` normalize o
 - It intentionally preserves the existing `app.tenant_databases` schema and old-runtime compatibility. Existing mappings are represented as Dedicated on a disabled/unverified `primary` catalog entry until a separate readiness check is completed.
 - The older `docs/sql/registry_storage_additive.proposal.sql` is a historical sketch that cannot enable Shared; do not use it as a Shared migration.
 - See `docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md` for Phase A design, migration order, constraints and acceptance tests.
+
+- A disposable PostgreSQL smoke test for the proposal is wired into `.github/workflows/platform-registry-migration.yml` and uses `backend/tests/fixtures/registry-storage-contract-assertions.sql`. This tests the proposal only in CI; it does not register or authorize a Production migration.
