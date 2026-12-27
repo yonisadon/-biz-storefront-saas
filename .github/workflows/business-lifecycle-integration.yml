@@ -5,7 +5,11 @@ on:
     branches: [main, feat/customer-device-push-consent]
     paths:
       - 'backend/src/provisioning.ts'
+      - 'backend/src/businessSync.ts'
+      - 'backend/src/db.ts'
       - 'backend/src/routes/admin.ts'
+      - 'backend/src/routes/manage.ts'
+      - 'web/app/platform-admin/page.tsx'
       - 'backend/src/routes/auth.ts'
       - 'backend/src/routes/public.ts'
       - 'backend/src/routes/appointments.ts'
@@ -20,7 +24,11 @@ on:
     branches: ['**']
     paths:
       - 'backend/src/provisioning.ts'
+      - 'backend/src/businessSync.ts'
+      - 'backend/src/db.ts'
       - 'backend/src/routes/admin.ts'
+      - 'backend/src/routes/manage.ts'
+      - 'web/app/platform-admin/page.tsx'
       - 'backend/src/routes/auth.ts'
       - 'backend/src/routes/public.ts'
       - 'backend/src/routes/appointments.ts'
