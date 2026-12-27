@@ -2302,7 +2302,7 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 
 ### Backfill and migration order
 
-- The proposal inserts the `primary` server using the non-secret reference `env:APP_DATABASE_URL`, creates one Dedicated target per existing legacy database, then creates matching assignments.
+- The proposal inserts the `primary` server using the non-secret reference `env:APP_DATABASE_URL`, creates one Dedicated target per existing legacy database, then creates matching assignments. Imported server/targets are deliberately disabled/provisioning, not marked ready, until a separate readiness check verifies the secret reference, actual physical server/database identity, schema version and grants.
 - It fails closed if an existing assignment disagrees with the legacy mapping; it does not silently overwrite a conflicting assignment.
 - It does not create a default policy, alter old mapping constraints, or enable Shared.
 - If approved, the next Registry migration number is **043**, because the current migration runner allowlist ends at 042. A real migration must be added to the numbered migration directory, explicit allowlist in `migrate-platform-registry.ts`, PR smoke workflow path filters and execution steps, business-lifecycle integration smoke, migration README, and the manual workflow's normal controlled process. The manual Registry workflow remains manual-only and requires the existing backup/no-backup approval gate.
