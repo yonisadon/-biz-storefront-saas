@@ -761,3 +761,45 @@ In `backend/migrations/001_platform_accounts_subscriptions.sql`, `business_delet
 ### Next exact task
 
 Inspect all Registry migration consumers and all current `app.tenant_databases` readers/writers against the target-catalog design. Then write a single reviewed schema contract covering: server registration, physical target registration, default target for new businesses, per-tenant assignment, legacy Dedicated interpretation, Shared many-to-one mapping, Dedicated exclusivity, and immutable deletion/provisioning snapshots. Only after that contract is coherent should the additive Registry migration be drafted.
+
+
+## Registry mapping readers and writers — compatibility trace after DDL review — 2026-12-27
+
+The target-catalog question was cross-checked against the actual mapping writers and readers on this branch. This section records only the concrete persistence contracts that affect the schema design.
+
+### Mapping writers
+
+- `backend/src/provisioning.ts` (owner self-signup) inserts `(tenant_id, database_name)` late in a Registry transaction that also creates the owner link, management token, subscription and audit record, then activates the Registry business. Its recovery branches use `ON CONFLICT (tenant_id) DO UPDATE SET database_name = EXCLUDED.database_name` to preserve a mapping after failed cleanup.
+- `backend/src/routes/admin.ts` (`POST /businesses`) has a separate writer. It creates the Dedicated DB and tenant schema first, then inserts `(tenant_id, database_name)`, activates the tenant copy and Registry business.
+- `backend/scripts/migrate-tenants-to-databases.ts` inserts a mapping only after creating a Dedicated DB and copying its currently enumerated legacy tables. It is a one-server legacy extraction path, not a Shared-aware target assignment workflow.
+- `backend/integration-tests/platformAuth.integration.ts` also creates manual mappings for its Dedicated lifecycle test and asserts the returned `database_name`.
+
+All four currently write only the two-column mapping. None records a server, storage mode, physical target ID, provisioning operation ID, or proof of ownership of a newly created physical database.
+
+### Mapping readers and consumers
+
+- `backend/src/db.ts` is the live tenant resolver: selects only `database_name`, validates it equals the tenant-derived `biz_...` name, and caches by database name.
+- `backend/src/routes/admin.ts` has a separate `getTenantDatabase()` helper with the same Dedicated-only name validation and direct URL construction. Its admin business list uses an inner join to `app.tenant_databases`, so the mapping also determines whether a Registry business appears in that list.
+- `backend/scripts/migrate-tenant-schemas.ts`, `cleanup-expired-crm.ts`, `backfill-customer-pii-indexes.ts`, and `grant-lead-delete.ts` read both tenant IDs and database names and enforce the legacy Dedicated naming assumption.
+- `mediaCleanup.ts`, `pushRecovery.ts`, `sync-google-calendar.ts`, and communication queue paths enumerate logical tenant IDs in Registry, then delegate tenant data access. These consumers need the resolver at the data-access boundary; their Registry enumeration must not become a physical DB enumeration by accident.
+- The admin overview and other Registry-only features use business IDs, subscription/owner/domain data and should not be redirected to tenant DBs merely because they join or enumerate businesses.
+
+### Important provisioning invariant to preserve
+
+The current happy paths intentionally publish only after the tenant DB has been initialized and its Registry mapping is ready. The shared implementation must preserve this order: create suspended Registry identity -> resolve and persist an immutable target/provisioning operation -> initialize tenant rows/schema as appropriate for the mode -> create mapping and required owner/token/subscription state -> verify -> activate. For Shared, the target DB already exists and has its schema; initialization is tenant-scoped and must not run a full physical schema migration.
+
+The current recovery upsert is not a suitable general-purpose remapping primitive. In the future implementation, a retry must preserve the target selected by the original provisioning operation; it must not overwrite a mapping with a newly calculated target after the default policy changes. A mapping conflict should be checked against the recorded operation/target and either be an idempotent match or fail for operator reconciliation.
+
+### Schema consequence
+
+A direct extension of `tenant_databases` can work only if its constraints enforce:
+- exactly one active target mapping per tenant;
+- registered server and physical target references;
+- many tenants may reference a Shared physical target;
+- a Dedicated physical target cannot be assigned to multiple tenants;
+- a physical target cannot simultaneously be classified as Shared and Dedicated;
+- legacy `NULL/NULL` rows are interpreted as primary/Dedicated during a safe transition, without allowing new ambiguous rows.
+
+The normalized server + physical-target catalog described in the preceding section is the leading design to evaluate against these invariants. The next review must also trace every endpoint that joins `tenant_databases` and decide whether it needs only logical tenant existence, a resolved target, or an explicit provisioning-state check. Do not solve this by making every mapping reader open a tenant DB.
+
+No code, schema, migration, test, database, or deployment was changed in this source trace.
