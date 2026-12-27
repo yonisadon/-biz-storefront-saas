@@ -437,7 +437,7 @@ The independent review is accepted as a set of verification tasks, not as an unq
 
 ### Mandatory order
 
-**Phase 0 — fix risks in the existing Dedicated system:** deletion tenant predicates and media-key scoping; tenant-aware appointment overlap; DB role/grant/RLS verification; complete RLS postflight; reschedule token lifecycle; Registry/Tenant dual-write reconciliation and mapping recovery visibility. Phase 0 is a mandatory gate before Shared implementation.
+**Phase 0 — fix risks in the existing Dedicated system:** (1) deletion tenant predicates and media-key scoping — completed and CI-verified on 2026-12-27; (2) tenant-aware appointment overlap; (3) DB role/grant/RLS verification; (4) complete RLS postflight; (5) reschedule token lifecycle; (6) Registry/Tenant dual-write reconciliation and mapping recovery visibility. Remaining items are mandatory gates before Shared implementation.
 
 **Phase 1 — approve Registry contract:** normalize servers, physical targets and tenant assignments; permit many tenants per Shared target while enforcing one tenant per Dedicated target; persist immutable operation snapshots; replace the non-enabling SQL sketch with reviewed DDL.
 
@@ -509,3 +509,9 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 - Latest CI run (`44d16b9155a62f8da22585852a896041627056af`): Platform Registry migration smoke test, Backend build and Validate all succeeded.
 - The proposal is CI-verified only in a disposable PostgreSQL environment. It is not migration 043, has not been added to the migration runner, and has not been applied to any persistent database.
 - Human review of the least-privilege GRANT matrix remains a gate before a numbered migration. Phase 0 is the next workstream; Phase B remains blocked until Phase 0 is closed.
+
+
+### Phase 0 progress — 2026-12-27
+- Deletion preflight and media manifest tenant scoping are implemented; database identity is checked before external side effects; every stored media key is validated against the tenant prefix and supported filename shape.
+- Unit tests for tenant-owned media keys and the provisioning/deletion integration workflow pass in PR #168 at commit `fb4639d4cd768eec300bca3965ec68bfcaac60a5`.
+- Next: inspect and fix the appointment overlap exclusion constraint, including its exact catalog definition and a two-tenant negative isolation test.
