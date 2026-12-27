@@ -30,6 +30,13 @@ const rlsExpectations: Array<{ table: string; policy: string }> = [
   { table: 'push_device_consents', policy: 'tenant_isolation' },
   { table: 'push_outbox', policy: 'tenant_isolation' },
   { table: 'push_deliveries', policy: 'tenant_isolation' },
+  { table: 'lead_customer_search_grams', policy: 'tenant_isolation' },
+  { table: 'communication_provider_event_ledger', policy: 'tenant_isolation' },
+  { table: 'communication_monthly_summaries', policy: 'tenant_isolation' },
+  { table: 'customer_reviews', policy: 'tenant_isolation' },
+  { table: 'customer_review_reports', policy: 'tenant_isolation' },
+  { table: 'business_activity_events', policy: 'tenant_isolation' },
+  { table: 'business_activity_monthly_summaries', policy: 'tenant_isolation' },
 ];
 
 /** Fail closed if connection roles can accidentally bypass tenant isolation. */
@@ -116,7 +123,35 @@ export async function assertTenantRlsSecurity(db: RlsQueryable, databaseName: st
        has_table_privilege('app_superadmin', 'public.access_tokens', 'SELECT') AS superadmin_access_tokens_select,
        has_table_privilege('app_superadmin', 'public.access_tokens', 'INSERT') AS superadmin_access_tokens_insert,
        has_table_privilege('app_superadmin', 'public.access_tokens', 'UPDATE') AS superadmin_access_tokens_update,
-       has_table_privilege('app_superadmin', 'public.access_tokens', 'DELETE') AS superadmin_access_tokens_delete`,
+       has_table_privilege('app_superadmin', 'public.access_tokens', 'DELETE') AS superadmin_access_tokens_delete,
+       has_table_privilege('app_runtime', 'public.lead_customer_search_grams', 'SELECT') AS runtime_search_grams_select,
+       has_table_privilege('app_runtime', 'public.lead_customer_search_grams', 'INSERT') AS runtime_search_grams_insert,
+       has_table_privilege('app_runtime', 'public.lead_customer_search_grams', 'UPDATE') AS runtime_search_grams_update,
+       has_table_privilege('app_runtime', 'public.lead_customer_search_grams', 'DELETE') AS runtime_search_grams_delete,
+       has_table_privilege('app_runtime', 'public.communication_provider_event_ledger', 'SELECT') AS runtime_provider_ledger_select,
+       has_table_privilege('app_runtime', 'public.communication_provider_event_ledger', 'INSERT') AS runtime_provider_ledger_insert,
+       has_table_privilege('app_runtime', 'public.communication_provider_event_ledger', 'UPDATE') AS runtime_provider_ledger_update,
+       has_table_privilege('app_runtime', 'public.communication_provider_event_ledger', 'DELETE') AS runtime_provider_ledger_delete,
+       has_table_privilege('app_runtime', 'public.communication_monthly_summaries', 'SELECT') AS runtime_communication_summaries_select,
+       has_table_privilege('app_runtime', 'public.communication_monthly_summaries', 'INSERT') AS runtime_communication_summaries_insert,
+       has_table_privilege('app_runtime', 'public.communication_monthly_summaries', 'UPDATE') AS runtime_communication_summaries_update,
+       has_table_privilege('app_runtime', 'public.communication_monthly_summaries', 'DELETE') AS runtime_communication_summaries_delete,
+       has_table_privilege('app_runtime', 'public.customer_reviews', 'SELECT') AS runtime_reviews_select,
+       has_table_privilege('app_runtime', 'public.customer_reviews', 'INSERT') AS runtime_reviews_insert,
+       has_table_privilege('app_runtime', 'public.customer_reviews', 'UPDATE') AS runtime_reviews_update,
+       has_table_privilege('app_runtime', 'public.customer_reviews', 'DELETE') AS runtime_reviews_delete,
+       has_table_privilege('app_runtime', 'public.customer_review_reports', 'SELECT') AS runtime_review_reports_select,
+       has_table_privilege('app_runtime', 'public.customer_review_reports', 'INSERT') AS runtime_review_reports_insert,
+       has_table_privilege('app_runtime', 'public.customer_review_reports', 'UPDATE') AS runtime_review_reports_update,
+       has_table_privilege('app_runtime', 'public.customer_review_reports', 'DELETE') AS runtime_review_reports_delete,
+       has_table_privilege('app_runtime', 'public.business_activity_events', 'SELECT') AS runtime_activity_events_select,
+       has_table_privilege('app_runtime', 'public.business_activity_events', 'INSERT') AS runtime_activity_events_insert,
+       has_table_privilege('app_runtime', 'public.business_activity_events', 'UPDATE') AS runtime_activity_events_update,
+       has_table_privilege('app_runtime', 'public.business_activity_events', 'DELETE') AS runtime_activity_events_delete,
+       has_table_privilege('app_runtime', 'public.business_activity_monthly_summaries', 'SELECT') AS runtime_activity_summaries_select,
+       has_table_privilege('app_runtime', 'public.business_activity_monthly_summaries', 'INSERT') AS runtime_activity_summaries_insert,
+       has_table_privilege('app_runtime', 'public.business_activity_monthly_summaries', 'UPDATE') AS runtime_activity_summaries_update,
+       has_table_privilege('app_runtime', 'public.business_activity_monthly_summaries', 'DELETE') AS runtime_activity_summaries_delete`,
   );
   const grant = privileges.rows[0];
   if (!grant ||
@@ -143,7 +178,35 @@ export async function assertTenantRlsSecurity(db: RlsQueryable, databaseName: st
       grant.superadmin_access_tokens_select !== true ||
       grant.superadmin_access_tokens_insert !== true ||
       grant.superadmin_access_tokens_update !== true ||
-      grant.superadmin_access_tokens_delete !== true) {
+      grant.superadmin_access_tokens_delete !== true ||
+      grant.runtime_search_grams_select !== undefined ||
+      grant.runtime_search_grams_insert !== undefined ||
+      grant.runtime_search_grams_update !== undefined ||
+      grant.runtime_search_grams_delete !== undefined ||
+      grant.runtime_provider_ledger_select !== undefined ||
+      grant.runtime_provider_ledger_insert !== undefined ||
+      grant.runtime_provider_ledger_update !== undefined ||
+      grant.runtime_provider_ledger_delete !== undefined ||
+      grant.runtime_communication_summaries_select !== undefined ||
+      grant.runtime_communication_summaries_insert !== undefined ||
+      grant.runtime_communication_summaries_update !== undefined ||
+      grant.runtime_communication_summaries_delete !== undefined ||
+      grant.runtime_reviews_select !== undefined ||
+      grant.runtime_reviews_insert !== undefined ||
+      grant.runtime_reviews_update !== undefined ||
+      grant.runtime_reviews_delete !== undefined ||
+      grant.runtime_review_reports_select !== undefined ||
+      grant.runtime_review_reports_insert !== undefined ||
+      grant.runtime_review_reports_update !== undefined ||
+      grant.runtime_review_reports_delete !== undefined ||
+      grant.runtime_activity_events_select !== undefined ||
+      grant.runtime_activity_events_insert !== undefined ||
+      grant.runtime_activity_events_update !== undefined ||
+      grant.runtime_activity_events_delete !== undefined ||
+      grant.runtime_activity_summaries_select !== undefined ||
+      grant.runtime_activity_summaries_insert !== undefined ||
+      grant.runtime_activity_summaries_update !== undefined ||
+      grant.runtime_activity_summaries_delete !== undefined) {
     throw new Error(`Postflight failed for ${databaseName}: database table/column grants do not match the least-privilege role contract.`);
   }
   const result = await db.query(
