@@ -47,6 +47,8 @@ on:
       - 'backend/migrations/040_communication_manual_review_monitoring_index.sql'
       - 'backend/migrations/041_platform_communication_inventory_settlement_state.sql'
       - 'backend/migrations/042_platform_optional_registration_phone.sql'
+      - 'backend/migrations/043_business_sync_recovery.sql'
+      - 'backend/tests/fixtures/business-sync-recovery-assertions.sql'
       - 'docs/sql/registry_storage_contract.proposal.sql'
       - 'backend/tests/fixtures/registry-storage-contract-assertions.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
@@ -799,6 +801,18 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -c "INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ('00000000-0000-0000-0000-000000000001', 'biz_000000000000000000000000') ON CONFLICT (tenant_id) DO NOTHING"
+      - name: Apply business sync recovery migration 043
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/043_business_sync_recovery.sql
+      - name: Re-run business sync recovery migration 043 to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/043_business_sync_recovery.sql
+      - name: Verify business sync recovery ledger, views and least-privilege grants
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/business-sync-recovery-assertions.sql
       - name: Apply review-only Shared/Dedicated Registry contract proposal
         env:
           PGPASSWORD: postgres
