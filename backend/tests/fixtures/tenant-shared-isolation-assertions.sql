@@ -59,6 +59,20 @@ BEGIN
     NULL;
   END;
 
+  BEGIN
+    DELETE FROM public.products WHERE id = v_service_a;
+    RAISE EXCEPTION 'service referenced by a waitlist entry was unexpectedly deleted';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+
+  BEGIN
+    UPDATE public.products SET tenant_id = v_tenant_b WHERE id = v_service_a;
+    RAISE EXCEPTION 'service referenced by a waitlist entry was unexpectedly transferred';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+
   UPDATE public.waitlist_entries
      SET service_ids = ARRAY[v_service_b]
    WHERE id = v_waitlist_id;
