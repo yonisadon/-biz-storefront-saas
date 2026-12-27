@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { env } from './config';
 import { HttpError } from './errors';
-import { isStorageAssignmentReady, resolveLegacyDedicatedStorage, resolveReadyStorageAssignment, type ResolvedTenantStorage } from './storageTargetResolver';
+import { isStorageAssignmentReady, mayUseLegacyDedicatedFallback, resolveLegacyDedicatedStorage, resolveReadyStorageAssignment, type ResolvedTenantStorage } from './storageTargetResolver';
 
 // The central database is the tenant registry only. Tenant data must never
 // fall back to this pool when a dedicated database mapping is missing.
@@ -156,7 +156,7 @@ async function poolForTenant(tenantId: string): Promise<TenantPoolEntry> {
     } catch {
       throw new HttpError(503, 'tenant_database_unavailable');
     }
-  } else if (assignment && assignment.assigned_by !== 'legacy-backfill') {
+  } else if (!mayUseLegacyDedicatedFallback(assignment)) {
     // Never fall back from an explicitly provisioned/moved assignment.
     throw new HttpError(503, 'tenant_database_unavailable');
   }
