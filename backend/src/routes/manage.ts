@@ -471,7 +471,7 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
         // Column names below are hard-coded, never user input.
         const set = (col: string, value: unknown, cast = '') => {
           vals.push(value);
-          sets.push(`${col} = ${vals.length}${cast}`);
+          sets.push(`${col} = $${vals.length}${cast}`);
         };
 
         if (patch.name !== undefined) set('name', patch.name);
