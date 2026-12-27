@@ -2119,3 +2119,32 @@ The account UI calls account access/session, notification list/read, consent rea
 ### Remaining security verification
 
 The source-level cross-check does not establish actual role attributes, grants, RLS enforcement on a live database, trusted proxy-header behavior, or the correctness of all frontend states. Those remain explicit isolated-environment test gates. No application code, tests, database, migrations, external storage or deployment were changed or executed in this review.
+
+
+## API bootstrap, host resolution and webhook trust boundary — security source review — 2026-12-27
+
+A read of `backend/src/server.ts`, `tenant.ts` and the webhook route implementations closes another part of the API/security inventory:
+
+### API registration and middleware
+
+- `server.ts` registers public storefront routes twice: slug-based `/api/biz/:slug` with `resolveBySlug`, and host-based `/api/site` with `resolveByHost`. Seller routes are under `/api/manage/:token`; Super Admin under `/api/admin`; account/auth under `/api/auth`; Google Calendar callback, platform content and webhooks are separate route families. The common resolver must remain the only route to tenant operational storage.
+- Fastify is configured with `trustProxy: true`. Host resolution in `tenant.ts` reads `x-original-host`, then `x-forwarded-host`, then `host`. The Next API proxy forwards `x-forwarded-host` but not `x-original-host`. This chain depends on ingress/proxy behavior; it is not safe to assume forwarded headers are trustworthy merely because they are present.
+- Required security work: establish which ingress is trusted, ensure it strips/replaces client-supplied forwarded host/IP headers, configure Fastify's trusted proxy boundary instead of trusting arbitrary hops where feasible, and test direct-backend requests with spoofed `Host`, `X-Forwarded-Host`, `X-Original-Host` and `X-Forwarded-For`. Confirm SSR and browser proxy select the same verified domain/tenant.
+- Global API rate limiting is 120 requests/minute. Auth endpoints apply tighter per-route limits. The public media route disables per-IP rate limiting because Next image optimization centralizes requests; preserve that product requirement while ensuring the CDN/object layer has suitable abuse controls. CORS defaults to disabled unless `CORS_ORIGINS` is configured.
+- Server request logging redacts management tokens, Brevo webhook URL tokens and several customer capability tokens. Preserve this redaction and add any new credential-bearing route formats to the redactor.
+
+### Webhook and internal worker trust
+
+- Brevo webhook: token is compared in constant time; callback updates platform message recipient status in Registry only. It is not a tenant database route. URL token redaction is already present in server logging.
+- Vibrate webhook: validates HMAC over the raw request bytes, requires a timestamp within five minutes, uses constant-time comparison, validates event/header/message-ID consistency, ignores signed test events, and resolves provider run ID through the central Registry queue. Ambiguous/non-unique run IDs are rejected as unresolved; provider event/refund writes delegate to tenant-aware communication services. Preserve retry responses when the central mirror or tenant update is not ready.
+- Internal communication recovery routes (`/internal/communication/worker`, `relay-sweep`, `relay-wakeups`) use a bearer recovery token with constant-time comparison. They invoke central worker/relay functions; they are not customer-facing tenant routes. Keep the token secret out of logs and browser configuration, and retain the separate worker/relay operation semantics.
+- Google Calendar callback is a separate external OAuth callback, but the OAuth state is signed and bound to the logical tenant; callback consumes the tenant's pending state through `withTenant`. The callback must continue to use the tenant resolver after server placement changes.
+
+### Public media route boundary
+
+- `GET /media/:tenantId/:file` is intentionally public for storefront images and does not resolve a tenant through Registry. It validates tenant UUID and strict filename patterns, then constructs the object key from that path tenant ID; the caller cannot supply an arbitrary path or object key. This is public media, not a private tenant API.
+- Product/gallery upload creates tenant-prefixed keys from the already-resolved request tenant and writes matching tenant metadata inside `withTenant`. Keep the DB storage-key prefix check and add a negative test that one tenant's seller API cannot register/delete another tenant's media key. Public image retrieval is expected to remain unauthenticated; do not accidentally expose private CRM/customer files through this route.
+
+### Classification
+
+This review confirms the Registry/tenant boundary for the webhook and internal recovery flows at source level. The forwarded-header trust chain remains an explicit security gate; no request-spoofing, live proxy, signature, rate-limit or OAuth callback tests were run in this documentation pass. No code, configuration, secrets, database or deployment was changed.
