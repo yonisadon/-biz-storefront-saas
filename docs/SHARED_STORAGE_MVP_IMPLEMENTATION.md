@@ -2641,3 +2641,68 @@ These are source-review findings, not runtime test results. No database was conn
 6. Add a static audit guard/test that rejects new direct `database_name → URL` construction outside the resolver and approved provisioning/migration infrastructure.
 
 These are source-review findings. No workers were run, no external provider was contacted, no media object was deleted, and no database was connected or modified.
+
+
+## Source-audit checkpoint — Super Admin lifecycle, direct database access and operational scripts (2026-12-27)
+
+This checkpoint records source inspection only. It does not certify runtime behavior and does not authorize migrations, DB access, cleanup, or rollout.
+
+### Super Admin tenant-database access
+
+The current `backend/src/routes/admin.ts` contains a second tenant-connection implementation separate from `backend/src/db.ts`:
+
+- `getTenantDatabase()` reads only `app.tenant_databases.database_name` and rejects anything outside the legacy `biz_<24 hex>` convention.
+- `databaseUrl()` changes the pathname of one `DATABASE_ADMIN_URL`; several admin handlers then create direct `pg.Client` connections.
+- This is used by communication queue detail/reconciliation paths, business status/profile synchronization, and deletion/recovery paths. It is not sufficient for a target-aware server catalog.
+- The privileged admin connection is not equivalent to the normal `withTenant` path. Some direct tenant queries explicitly set `app.current_tenant`; others rely on explicit `tenant_id` predicates while connecting with the privileged role. The future implementation must make tenant context explicit and consistent, and must not rely on the fact that the current credential bypasses RLS.
+- Communication inspection has more than one direct-query branch (including outbox-only fallback when a central queue row is absent). Both must resolve the same immutable target snapshot and apply tenant context before reading PII/outbox rows.
+- The current Super Admin create-business handler independently creates a database, applies tenant migrations, initializes the tenant row and then writes `app.tenant_databases`. Its compensation path can `DROP DATABASE`. That branch must call a shared physical-storage provisioning service, but retain Super Admin-specific authorization, selected server/mode, account ownership, subscription, audit and activation semantics.
+- Business status/profile/domain recovery must resolve the persisted business assignment, not infer a database from the current default. Recovery retries must retain the target snapshot captured when the operation began.
+- Final business deletion currently resolves the legacy database name and performs tenant cleanup followed by physical database drop and Registry completion. The new flow must branch by storage mode: Shared = tenant-scoped row/resource cleanup only; Dedicated = drop only the exact validated Dedicated target from the immutable operation snapshot. If target validation or cleanup fails, do not complete Registry deletion. Existing backup verification and deletion approval remain mandatory.
+- Registry overview/listing/recovery endpoints can continue to read Registry metadata, but any displayed storage fields must be derived from the authoritative assignment rather than the legacy mapping alone.
+
+### Owner registration and account routes
+
+- `backend/src/routes/auth.ts` owns platform account/session/email/token flows through the Registry pool; it does not construct tenant database URLs itself.
+- The owner business-creation route delegates to `provisionBusinessForOwner()` in `backend/src/provisioning.ts`. That function is still Dedicated-only: it uses one `DATABASE_ADMIN_URL`, creates a database, applies the full tenant migration chain, initializes the business row, then writes the legacy `app.tenant_databases` mapping.
+- Owner self-signup must use the administrator's default storage policy for new businesses only. It must not expose storage choices to the owner. The account/session/email verification and owner association behavior remain separate from the storage layer.
+- The provisioning compensation path includes `DROP DATABASE IF EXISTS`; it is safe only for a newly-created Dedicated DB owned by that operation. Shared rollback must remove only the new tenant's rows/resources and must never drop or reset the shared target.
+- Registry-side account/session/token operations remain Registry-scoped; they must not be redirected to a tenant target when storage placement changes.
+
+### Operational scripts — confirmed direct-connection assumptions
+
+| Script | Current behavior | Required Shared/multi-server adaptation |
+|---|---|---|
+| `cleanup-expired-crm.ts` | Enumerates active tenants and communication tenants from Registry, constructs tenant URLs from one base URL and legacy database names, then performs tenant-scoped retention with `app.current_tenant`. | Resolve each persisted target; perform schema/permission preflight once per physical target; run retention per tenant with transaction-local tenant context. Keep Registry retention in Registry. Do not double-run physical checks for every tenant in a Shared DB. |
+| `migrate-tenant-schemas.ts` | Enumerates each mapping, requires `biz_<tenant>`, connects per tenant and runs the full numbered migration/postflight chain. | Group by physical target and run schema migrations/postflight once per target. Separate tenant-specific backfill/initialization from physical schema migration. Refuse ambiguous or incomplete assignments. |
+| `backfill-customer-pii-indexes.ts` | Enumerates legacy database names and opens a direct connection per tenant; binds tenant context for its DML. | Resolve target-aware connections and keep the backfill tenant-scoped. Decide explicitly whether duplicate/index/schema checks are per physical target or per tenant; never treat a Shared DB as a per-tenant database. |
+| `grant-lead-delete.ts` | Enumerates mappings and grants privileges on each legacy DB using one admin URL. | Apply the grant once per physical target, using that server's managed admin credential; verify role existence/privileges before reporting success. |
+| `migrate-tenants-to-databases.ts` | Legacy one-time migration into Dedicated databases. | Keep Dedicated-only; add an explicit guard that refuses Shared assignments and never interprets a Shared target as a tenant database. |
+
+### Other connection and access boundaries
+
+- `backend/src/routes/platformContent.ts` has a separate Registry pool for platform content and a Super Admin Registry pool for public contact information. These are Registry-only paths, not tenant-storage routes; keep them on Registry when tenant placement changes.
+- Public storefront, appointments, catalog, manage settings, waitlist, Google Calendar, Push, communication Outbox/queue and media cleanup paths inspected in this workstream predominantly enter tenant data through `withTenant(tenantId)`. Their main required change is central resolver support plus cross-tenant Shared isolation tests, not endpoint-specific database URLs.
+- The Registry account routes use `SUPERADMIN_DATABASE_URL`; the tenant resolver must not replace or absorb this distinct account/Registry boundary.
+- Source searches show the remaining production database URL construction is concentrated in the central tenant DB module, provisioning, Super Admin direct tenant access and the operational scripts listed above. This is not yet a certified exhaustive static scan; add a CI guard after the resolver lands to prevent new unapproved `database_name → URL` construction.
+
+### Required acceptance coverage before Phase B
+
+1. Every Super Admin direct tenant read/write/recovery/deletion path resolves the persisted storage assignment and uses a captured target snapshot.
+2. Super Admin communication detail fallback and ordinary detail paths cannot read another tenant's Outbox/PII when two businesses share a physical DB.
+3. Super Admin create-business supports explicit mode/server selection without changing owner self-signup semantics; Shared rollback is tenant-only; Dedicated rollback drops only the operation-created DB.
+4. Owner self-signup reads the configured default at operation start; changing the default later cannot redirect an in-flight provisioning or recovery operation.
+5. Status/profile/domain sync and retries use the existing business assignment and never the current default.
+6. Final deletion verifies approval, backup attestation, target identity and tenant cleanup; Shared never executes DROP DATABASE.
+7. Cleanup, migration, PII backfill and grants are tested with two tenants on one Shared target and at least two distinct server targets. Physical operations run once per target; row operations remain tenant-scoped.
+8. A static source guard rejects new direct URL construction from `database_name` outside the approved resolver/provisioning/migration infrastructure.
+9. Runtime and Super Admin roles are tested separately. Privileged admin credentials must not silently substitute for tenant-context/RLS tests.
+
+### Status after this checkpoint
+
+- Super Admin and owner provisioning source paths: inspected; still Dedicated-only in executable code.
+- Admin lifecycle, recovery, communication detail, deletion and direct tenant connection assumptions: inspected; require target-aware refactor before Shared activation.
+- Operational scripts listed above: inspected; still single-server/Dedicated assumptions.
+- Registry-only account and platform-content pools: classified and should remain Registry-scoped.
+- Phase B: **not started**. This checkpoint does not close Phase 0 external data/security gates and does not claim a complete application-wide static scan.
+- No database connection, query, migration, reset, restore, deployment, merge or production change was performed.
