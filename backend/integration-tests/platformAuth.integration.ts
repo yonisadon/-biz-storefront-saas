@@ -4616,6 +4616,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           [deletionRequestId],
         );
         const concurrentDeletion = await app.inject({
+          remoteAddress: '127.0.0.2',
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
@@ -4631,6 +4632,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       }
 
       const blockedDeletion = await app.inject({
+          remoteAddress: '127.0.0.3',
         method: 'POST',
         url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
         headers: adminHeaders,
@@ -4751,6 +4753,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       let executedDeletion: Awaited<ReturnType<typeof app.inject>>;
       try {
         blockedByCommunication = await app.inject({
+          remoteAddress: '127.0.0.4',
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
@@ -4791,6 +4794,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           await reservationCleanupTenant.end();
         }
         const blockedByOrphanLedger = await app.inject({
+          remoteAddress: '127.0.0.5',
           method: 'POST',
           // Use a fresh test client IP so the global per-IP limiter does not mask
           // the deletion preflight behavior this assertion is intended to verify.
@@ -4828,6 +4832,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           await reservationRestoreTenant.end();
         }
         const blockedByTenantReservation = await app.inject({
+          remoteAddress: '127.0.0.6',
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
@@ -4858,6 +4863,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           await reservationFinalTenant.end();
         }
         executedDeletion = await app.inject({
+          remoteAddress: '127.0.0.7',
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
@@ -4997,6 +5003,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       });
       assert.equal(partialApproval.statusCode, 200);
       const partialDeletion = await app.inject({
+          remoteAddress: '127.0.0.8',
         method: 'POST',
         url: `/api/admin/deletion-requests/${partialRequestId}/execute`,
         headers: { ...adminHeaders, 'content-type': 'application/json' },
