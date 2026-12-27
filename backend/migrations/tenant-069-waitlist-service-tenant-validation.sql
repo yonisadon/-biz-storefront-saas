@@ -58,13 +58,17 @@ BEGIN
          FROM public.waitlist_entries w
         WHERE w.tenant_id = OLD.tenant_id
           AND OLD.id = ANY(w.service_ids)
-     )
-     AND (
-       TG_OP = 'DELETE'
-       OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
-       OR NEW.kind IS DISTINCT FROM OLD.kind
      ) THEN
-    RAISE EXCEPTION 'service_referenced_by_waitlist_entries' USING ERRCODE = '23503';
+    IF TG_OP = 'DELETE' THEN
+      RAISE EXCEPTION 'service_referenced_by_waitlist_entries' USING ERRCODE = '23503';
+    END IF;
+    IF TG_OP = 'UPDATE'
+       AND (
+         NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+         OR NEW.kind IS DISTINCT FROM OLD.kind
+       ) THEN
+      RAISE EXCEPTION 'service_referenced_by_waitlist_entries' USING ERRCODE = '23503';
+    END IF;
   END IF;
 
   IF TG_OP = 'DELETE' THEN
