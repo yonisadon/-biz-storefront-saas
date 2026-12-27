@@ -2266,3 +2266,71 @@ Exit gate: code review + tests/negative isolation tests on a disposable database
 - Backup/restore drill and evidence that the selected test target is isolated from production.
 
 Status remains: source review and planning only. No runtime, database, production, migration, deployment or merge action was performed by this reconciliation.
+
+
+## 2026-12-27 — Phase A: Registry contract design closure
+
+### Scope and status
+
+Phase A is the Registry data-contract design, not the runtime resolver or an executable migration. The new proposal is `docs/sql/registry_storage_contract.proposal.sql`. It is intentionally outside `backend/migrations/` and is not registered in the migration runner. The older `registry_storage_additive.proposal.sql` remains a historical sketch and is explicitly not a Shared-enabling migration.
+
+**Design status: specified for review. Implementation status: not started.** No migration file 043 was created, no migration allowlist/workflow was changed, and no database was modified. PostgreSQL execution and negative constraint tests remain mandatory before Phase A can be considered implementation-approved.
+
+### Registry entities and ownership
+
+| Entity | Purpose | Important rules |
+|---|---|---|
+| `app.storage_servers` | Registered PostgreSQL servers | Stable `server_id`; enabled flag; secret-manager/environment reference only; never credentials or connection strings. |
+| `app.storage_targets` | One physical database on one server | Unique `(server_id, database_name)`; fixed mode; lifecycle; schema version; migration/readiness markers. |
+| `app.tenant_storage_assignments` | Authoritative logical tenant → physical target mapping | Exactly one assignment per tenant; composite FK enforces target mode; Dedicated target can have only one tenant; Shared target can have many. |
+| `app.storage_default_policy` | Platform default for new owner self-signups | One policy row; default server + mode; Shared mode must name the designated Shared target. No default row is seeded automatically. |
+| `app.storage_operations` | Provision/delete/move/repair operation ledger | Unique idempotency key; immutable source/target snapshots; lease, attempts, status and error state. |
+| `business_deletion_requests.storage_operation_id` | Connects a controlled deletion request to its immutable target snapshot | Legacy `database_name` and `storage_keys` remain during compatibility period; the operation ledger becomes the durable target identity. |
+
+### Confirmed contract decisions
+
+1. **Legacy compatibility:** every existing `app.tenant_databases` row is interpreted as Dedicated on server ID `primary`. The proposal backfills a Dedicated target and assignment for each legacy row. It does not rename, move, drop or rewrite any tenant database.
+2. **No early cutover:** `app.tenant_databases` and its existing UNIQUE/`biz_*` constraints remain unchanged in this additive design. Old runtime continues using the old mapping. New Shared assignments must not be created or served until Phase B migrates every runtime reader/writer and the cutover is explicitly approved.
+3. **Shared vs Dedicated:** multiple assignments may reference one Shared target. A partial unique index permits only one assignment to a Dedicated target. Composite foreign keys prevent an assignment from claiming a mode different from its target.
+4. **Multiple Shared targets:** the target catalog can contain several Shared DBs per server. At most one is marked as the server's designated default Shared target. In the MVP, Super Admin chooses Shared + server and the system resolves that designated target; the UI does not ask for a database name.
+5. **Creation policy:** Super Admin's explicit choice remains separate from owner self-signup. Self-signup reads the single platform default policy for new businesses only. Changing the default never changes existing assignments. The policy table is deliberately not seeded until an administrator explicitly selects a valid target.
+6. **Credentials:** Registry stores a secret reference, not a URL, password, certificate or credential material. Runtime resolves the reference through server-side secret configuration.
+7. **Readiness:** a target is eligible only when enabled, in `ready` lifecycle, connected using the configured secret, verified as the expected server/database, at the required schema version, with no migration in progress and all required roles/extensions/grants/postflight checks satisfied. DB constraints alone cannot establish operational readiness; the resolver/provisioner must fail closed.
+8. **Operations:** the target snapshot captures environment, server ID, target ID, database name, mode and schema version before side effects. Snapshot identity and idempotency key are immutable; retries continue against the same snapshot and never re-read a changed default. Move operations carry both source and target snapshots.
+9. **Deletion:** deletion resolves the persisted assignment, not the current default. Shared cleanup is tenant-only; Dedicated cleanup may drop only the exact DB on the exact server after full preflight. The assignment is retained until required cleanup succeeds; the operation ledger keeps its audit tenant UUID even if the business Registry row is later removed.
+10. **Lifecycle and capacity:** target lifecycle states are provisioning/ready/disabled/deleting/error. Capacity policy, connection limits and readiness thresholds are operational settings to be finalized with Phase B pooling and the selected provider limits; the Registry schema does not pretend to know live capacity.
+
+### Backfill and migration order
+
+- The proposal inserts the `primary` server using the non-secret reference `env:APP_DATABASE_URL`, creates one Dedicated target per existing legacy database, then creates matching assignments.
+- It fails closed if an existing assignment disagrees with the legacy mapping; it does not silently overwrite a conflicting assignment.
+- It does not create a default policy, alter old mapping constraints, or enable Shared.
+- If approved, the next Registry migration number is **043**, because the current migration runner allowlist ends at 042. A real migration must be added to the numbered migration directory, explicit allowlist in `migrate-platform-registry.ts`, PR smoke workflow path filters and execution steps, business-lifecycle integration smoke, migration README, and the manual workflow's normal controlled process. The manual Registry workflow remains manual-only and requires the existing backup/no-backup approval gate.
+- The migration must be tested on a disposable PostgreSQL instance: first apply, second apply/idempotence, legacy backfill, constraint negatives, rollback/recovery strategy, and old-runtime compatibility. No migration has been run.
+
+### Phase A acceptance matrix
+
+| Test | Expected result |
+|---|---|
+| Two tenants assigned to one Shared target | Both assignments accepted. |
+| Two tenants assigned to one Dedicated target | Second assignment rejected by unique constraint. |
+| Same database name on two different servers | Allowed; target identity is server + database. |
+| Duplicate database name on same server | Rejected. |
+| Assignment mode differs from target mode | Rejected by composite FK. |
+| Dedicated target uses a Shared naming pattern, or vice versa | Rejected by mode/name CHECK. |
+| Two default Shared targets on one server | Second designation rejected. |
+| Default Shared target belongs to a different server than policy | Rejected by composite FK. |
+| Delete a business while assignment remains | Restricted; lifecycle must explicitly clean assignment after tenant cleanup. |
+| Update operation target/source snapshot or idempotency key | Rejected by immutability trigger. |
+| Disabled, unready or schema-stale target selected for provisioning | Application readiness gate rejects; no fallback. |
+| Owner signup while no default policy exists | Fails closed; it must not guess a target or fall back to legacy Dedicated. |
+
+### Remaining Phase A review gates
+
+- Execute this proposal against a disposable PostgreSQL database after review; verify all DDL and constraints, including idempotent re-application.
+- Finalize least-privilege GRANT matrix after testing actual roles: runtime read-only access to routing catalog/policy; Super Admin control-plane permissions; narrowly scoped privileged provisioning/deletion operations. Do not grant broad Registry write access to `app_runtime`.
+- Confirm target/server enablement and default-target designation are enforced in service transactions, with row locks to prevent races while changing defaults or assigning the final Dedicated slot.
+- Decide the exact compatibility/cutover sequence for the legacy `tenant_databases` table in Phase B. Do not remove its constraints in Phase A.
+- Add CI negative tests that prove Shared multi-assignment and Dedicated exclusivity against PostgreSQL, not mocks alone.
+
+**Phase A conclusion:** the logical Registry contract and a reviewable DDL proposal now exist. Phase A is ready for technical review, but it is not yet approved for migration or complete at runtime. Phase B remains blocked until the proposal is reviewed and the disposable-PostgreSQL acceptance matrix passes.
