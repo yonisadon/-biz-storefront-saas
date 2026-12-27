@@ -277,3 +277,27 @@ This section records only findings from the latest migration batch; it does not 
 ### Status of this audit batch
 
 No additional first-business selection defect was found in the reviewed migrations beyond the previously documented tenant-040 backfill. The CRM retention, provider lifecycle reconciliation, provider-event summary rebuild, and business activity analytics inspected here are tenant-aware in their key joins/aggregations. This is a scoped finding, not a completed proof of all migrations or all application queries. The remaining work is to finish the migration/table/RLS/constraint inventory and cross-check application code paths, including raw SQL and operational scripts.
+
+
+## Application query audit — explicit tenant predicates versus RLS
+
+A first targeted pass over application SQL found an important distinction: several statements select/update by a row ID alone, but execute inside `withTenant(tenantId, ...)`. The existing tenant schema applies FORCE RLS to the relevant tables, so these statements are not automatically cross-tenant vulnerabilities when the transaction context is correctly set. However, relying on RLS alone makes the safety less visible and easier to regress when code is moved to a raw client, privileged role, background worker, or a future table without the expected policy.
+
+### Concrete query locations to normalize during the Shared integration
+
+- `backend/src/pushService.ts`: delivery/subscription updates by `id`; appointment existence check by appointment `id`; push outbox event completion by `id`. These are currently wrapped in tenant-scoped operations in the reviewed paths. Add explicit `tenant_id = app.current_tenant_id()` predicates (or a verified `tenantId` parameter) to make ownership explicit.
+- `backend/src/routes/waitlist.ts`: waitlist entry read/update and follow-up lookup by `id`; product selection by product IDs. The routes use `withTenant`, but Shared-ready SQL should explicitly scope the waitlist row and product rows to the current tenant as well.
+- `backend/src/routes/appointments.ts`: the customer appointment-access insert selects the appointment's `end_at` by appointment ID alone. Add tenant equality to the source SELECT, in addition to the existing tenant context.
+- `backend/src/crmLeadsQuery.ts`: nested `lead_items` and `lead_notes` lookups correlate by parent ID alone. Add `tenant_id` equality to each child correlation; this also documents the intended composite relationship and avoids depending solely on child-table RLS.
+- `backend/src/routes/manage.ts`: lead status updates by lead ID alone should include tenant equality in the UPDATE predicate, even though the route uses the tenant-scoped database helper.
+
+These are **hardening/refactoring candidates, not findings that those exact statements currently leak another tenant's data**. The correct implementation must preserve 404/not-found behavior and existing business logic while adding ownership predicates. For joins, use both tenant equality and row-ID equality. For mutations, use `WHERE tenant_id = ... AND id = ...` and verify the affected-row count before returning success.
+
+### Required review rule for every future query
+
+Classify each query into one of three categories:
+- **Registry/global query:** explicitly scoped to the Registry-owned business/record identity; it must not accidentally read tenant operational data.
+- **Tenant data query:** executed through the correct resolved target and transaction tenant context, and also includes explicit tenant ownership predicates wherever the table has `tenant_id`.
+- **Cross-tenant operational query:** a narrowly defined worker/admin operation that intentionally iterates tenants; it must enumerate tenant IDs from Registry, resolve each target independently, then run one tenant-scoped operation per tenant. Do not replace this with an unscoped query against a Shared database.
+
+The integration should centralize this in a small, typed tenant-scoped query/transaction helper where practical, but must not hide the SQL ownership condition behind a magic abstraction. The SQL should remain reviewable. Tests must deliberately insert identical or overlapping row IDs where schema permits and prove tenant A cannot read/update/delete tenant B's rows, even if the caller supplies tenant B's row ID while authenticated as tenant A.
