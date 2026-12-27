@@ -2224,7 +2224,7 @@ This section reconciles the independent Gemini review against the branch source 
 ### C. Required implementation sequence — gates, not a flat feature list
 
 **Phase 0 — current-system safety gate (before Shared implementation):**
-1. Fix tenant predicates in deletion reservation checks and media manifest; validate media-key tenant prefix before object deletion.
+1. [x] Fix tenant predicates in deletion reservation checks and media manifest; validate media-key tenant prefix before object deletion. Completed in `backend/src/routes/admin.ts` with `backend/src/tenantStorageKeys.ts` and `backend/tests/tenantStorageKeys.test.ts`.
 2. Make appointment overlap constraint tenant-aware and verify its exact catalog definition, not just its name.
 3. Inspect actual DB roles/grants in an isolated environment; explicitly classify every admin connection as RLS-bypassing or not and add explicit tenant predicates where required.
 4. Complete RLS/postflight coverage, including the 11 previously identified tables, and test the actual policies/grants.
@@ -2368,3 +2368,11 @@ Phase A is the Registry data-contract design, not the runtime resolver or an exe
 - [ ] אין migration 043 ואין שינוי ב־migration runner בשלב זה.
 
 **Phase A הושלם מבחינת תכנון, חוזה SQL ובדיקות CI Disposable.** הוא עדיין אינו Production-ready: נדרש review אנושי של מטריצת ה־GRANTs לפני הפיכתו למיגרציה ממוספרת. PR #168 נשאר Draft; אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
+
+
+### Phase 0 progress — deletion preflight and media manifest (2026-12-27)
+- Completed: `communication_outbox` reservation preflight now filters by `tenant_id`; `media_assets` manifest query now filters by `tenant_id`.
+- Completed: deletion requires a tenant ID and verifies the exact expected `biz_<tenant UUID prefix>` database name before connecting to it or revoking Google OAuth.
+- Completed: persisted and newly collected media keys are validated against the deleting tenant and the only persisted key formats served by the API (`<tenant>/<asset UUID>.jpg` and `.og.jpg`). The full manifest is checked before OAuth revocation and again immediately before object deletion.
+- Tests: `backend/tests/tenantStorageKeys.test.ts`; latest PR #168 CI at commit `fb4639d4cd768eec300bca3965ec68bfcaac60a5` passed Backend build, Validate, Platform Registry smoke and Business provisioning/deletion integration.
+- Remaining Phase 0 items are not yet closed; proceed next to the tenant-aware appointment overlap constraint.
