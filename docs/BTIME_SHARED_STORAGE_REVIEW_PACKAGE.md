@@ -569,3 +569,17 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 **סטטוס:** אלה ממצאי קריאת קוד, לא בדיקות Runtime. היישום עדיין Dedicated-only; Phase B לא התחיל. מסמך העבודה `SHARED_STORAGE_MVP_IMPLEMENTATION.md` הוא המקום לפרטי קבצים, הנמקות ו־acceptance criteria.
 
 **גבול בטיחות:** לא בוצעה התחברות למסד, שאילתת DB, מיגרציה, reset/restore, deployment, merge או שינוי בייצור. אין להסיק שה־Shared resolver או ה־provisioning כבר קיימים.
+
+
+## 13. עדכון סקירה — workers וממשק ניהול אחסון (27.12.2026)
+
+נבדקו גם `pushRecovery.ts`, סקריפט סנכרון Google Calendar ו־`web/app/platform-admin/page.tsx`.
+
+- Push recovery ו־Google Calendar sync מאתרים עסקים פעילים דרך Registry ומעבדים כל tenant בנפרד. שירותי העיבוד משתמשים ב־`withTenant`; יש לשמר את מודל העבודה per-tenant גם כשכמה עסקים חולקים DB.
+- Media cleanup ו־communication relay נשארים per-tenant; מיגרציות והרשאות פיזיות יבוצעו per-target.
+- ממשק Super Admin הקיים **אינו כולל כרגע** בחירת Shared/Dedicated, בחירת server/target לעסק חדש, הגדרת ברירת מחדל להרשמות, שינוי שיוך לעסק קיים או תהליך העברה. הוא גם מציג תוצאה כ־DB ייעודי.
+- לכן דרישת הבחירה של סופר־אדמין וברירת המחדל להרשמת בעל עסק עדיין אינה ממומשת. ברירת מחדל עתידית תחול על עסקים חדשים בלבד; שינוי שלה לא יעביר עסקים קיימים. לא תהיה בחירת אחסון במסכי לקוח/עסק.
+- מסכי רשימת עסקים ו־recovery צריכים להציג mode/server/target/database מתוך assignment קנוני, בלי credentials או URLs.
+- העברת עסק קיים היא workflow נפרד: אימות מקור ויעד, עצירת כתיבות/צילום מצב, העתקה ואימות, cutover אטומי, rollback ו־operation ledger.
+
+Phase B לא התחיל. אלה ממצאי קוד וממשק, לא בדיקות Runtime. לא נעשתה התחברות או פעולה במסדי הנתונים.
