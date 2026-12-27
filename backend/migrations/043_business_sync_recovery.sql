@@ -9,22 +9,59 @@ CREATE TABLE IF NOT EXISTS app.business_sync_operations (
   desired_state jsonb NOT NULL
     CHECK (jsonb_typeof(desired_state) = 'object'),
   status text NOT NULL DEFAULT 'pending'
-    CHECK (status IN ('pending', 'needs_attention', 'completed', 'cancelled')),
+    CHECK (status IN ('pending', 'running', 'needs_attention', 'completed', 'cancelled')),
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
   last_error_code text,
+  lease_owner text,
+  lease_expires_at timestamptz,
   requested_by text NOT NULL DEFAULT 'system',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   completed_at timestamptz,
-  CHECK ((status = 'completed') = (completed_at IS NOT NULL))
+  CHECK ((status = 'completed') = (completed_at IS NOT NULL)),
+  CHECK ((status = 'running') = (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL))
 );
+
+-- Keep re-application safe if the initial table definition predates lease support.
+ALTER TABLE app.business_sync_operations
+  ADD COLUMN IF NOT EXISTS lease_owner text,
+  ADD COLUMN IF NOT EXISTS lease_expires_at timestamptz;
+
+ALTER TABLE app.business_sync_operations
+  DROP CONSTRAINT IF EXISTS business_sync_operations_status_check;
+ALTER TABLE app.business_sync_operations
+  ADD CONSTRAINT business_sync_operations_status_check
+  CHECK (status IN ('pending', 'running', 'needs_attention', 'completed', 'cancelled'));
+
+DO $lease_check$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conname = 'business_sync_operations_lease_consistency'
+       AND conrelid = 'app.business_sync_operations'::regclass
+  ) THEN
+    ALTER TABLE app.business_sync_operations
+      ADD CONSTRAINT business_sync_operations_lease_consistency
+      CHECK ((status = 'running') = (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL));
+  END IF;
+END
+$lease_check$;
 
 CREATE INDEX IF NOT EXISTS idx_business_sync_operations_recovery
   ON app.business_sync_operations (status, created_at)
-  WHERE status IN ('pending', 'needs_attention');
+  WHERE status IN ('pending', 'needs_attention')
+   OR (status = 'running' AND lease_expires_at <= now());
 
 CREATE INDEX IF NOT EXISTS idx_business_sync_operations_tenant_history
   ON app.business_sync_operations (tenant_id, created_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_business_sync_operations_one_open_resource
+  ON app.business_sync_operations (tenant_id, resource_key)
+  WHERE status IN ('pending', 'running', 'needs_attention');
+
+CREATE INDEX IF NOT EXISTS idx_business_sync_operations_expired_lease
+  ON app.business_sync_operations (lease_expires_at)
+  WHERE status = 'running';
 
 CREATE OR REPLACE FUNCTION app.prevent_business_sync_operation_identity_mutation()
 RETURNS trigger
