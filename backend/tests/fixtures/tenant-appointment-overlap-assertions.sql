@@ -12,6 +12,7 @@ BEGIN
   IF v_definition IS NULL
      OR position('tenant_id WITH =' in v_definition) = 0
      OR position('tstzrange(start_at, end_at,' in v_definition) = 0
+     OR position('''[)''' in v_definition) = 0
      OR position('WITH &&' in v_definition) = 0
      OR position('status = ''reserved''' in v_definition) = 0
      OR NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'btree_gist') THEN
