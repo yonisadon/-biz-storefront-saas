@@ -40,5 +40,14 @@ BEGIN
   INSERT INTO public.appointments (id, tenant_id, customer_phone, start_at, end_at, status)
   VALUES ('00000000-0000-0000-0000-000000000405', v_tenant_one, '+972501111111',
           '2026-12-27 10:15+02', '2026-12-27 10:45+02', 'cancelled');
+
+  -- Do not leak fixture appointments into the later business-activity integration test.
+  DELETE FROM public.appointments
+   WHERE id IN (
+     '00000000-0000-0000-0000-000000000401',
+     '00000000-0000-0000-0000-000000000402',
+     '00000000-0000-0000-0000-000000000404',
+     '00000000-0000-0000-0000-000000000405'
+   );
 END
 $appointment_overlap$;
