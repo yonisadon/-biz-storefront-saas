@@ -2443,3 +2443,77 @@ Connection/code inventory:
 - Tenant migration runners now serialize on a physical-database advisory lock; a disposable PostgreSQL integration test covers concurrent execution and lock release after failure.
 - Registry business synchronization and recovery are tracked separately by migration 043. Recovery is visible in Super Admin; it is not a cross-database atomic transaction.
 - CI is being re-run after fixes to failed integration tests. No production migration or merge is authorized by these changes. Phase 0 and Phase A remain open pending verification and remaining review gates; Phase B has not started.
+
+---
+
+### Audit checkpoint — Phase 0 + Phase 1 status (2026-12-27, PR #168 head `6b8ea0220ed1a5c5c0f1de5fa51ae634e44da71c`)
+
+This checkpoint supersedes earlier generic statements that the latest CI was merely "being re-run". It records the actual GitHub Actions results inspected for the current PR head. It is a source/CI review only; it does not certify the live Railway PostgreSQL roles or any persistent database.
+
+#### Current PR / safety boundary
+- PR #168 remains open as Draft, targeting `main`; no merge was performed.
+- No production database was connected to, inspected, migrated, modified, reset or deleted during this review.
+- No production secrets were read. No production SQL or migration was run.
+- The Shared/Dedicated Registry contract remains a review proposal at `docs/sql/registry_storage_contract.proposal.sql`, not a numbered migration and not connected to runtime routing.
+
+#### Phase 1 — Registry contract
+**Assessment: the defined Registry contract and its disposable PostgreSQL acceptance fixture passed on the current PR head; runtime integration and production activation are intentionally out of scope.**
+
+Verified in the current Platform Registry migration smoke workflow:
+- Migration 043 business-sync recovery applied twice successfully; its fixture assertions and least-privilege grants passed.
+- The Shared/Dedicated Registry proposal applied twice successfully in disposable PostgreSQL.
+- `registry-storage-contract-assertions.sql` passed, including legacy Dedicated backfill, two tenants on one Shared target, Dedicated exclusivity, target/mode identity, operation snapshots, and related Registry guards.
+- These are disposable CI results, not evidence that the proposal was applied to any persistent Registry.
+- The workflow later failed in a separate end-to-end platform account API integration test, not in the Registry proposal/backfill/contract steps.
+
+**Phase 1 can be considered complete for the agreed Registry contract/design/SQL-fixture scope.** It does not authorize a numbered migration, runtime resolver, deployment, or Production change. The overall PR CI is still red, and the general merge/release gate is not satisfied.
+
+#### Phase 0 — existing risks
+**Assessment: substantial fixes and disposable checks are present, but Phase 0 is NOT closed.**
+
+Source and test evidence currently recorded:
+- Deletion preflight/media manifest tenant scoping and tenant-specific media-key validation were added.
+- Appointment overlap is tenant-scoped in fresh schema and migration 067; the dedicated appointment-overlap PostgreSQL fixture passed.
+- DB role audit and RLS postflight code now check role flags, privileged-role membership, RLS/FORCE RLS, policies and selected grants. The dedicated role-boundary smoke workflow passed.
+- The RLS expectation list covers 34 active tenant tables and has a dynamic scan for tenant_id tables.
+- Customer appointment token lifecycle checks cover reschedule, cancellation and revoked-token behavior.
+- Migration 068 scopes provider-message uniqueness by tenant/provider; migration 069 validates waitlist service IDs against same-tenant service products and protects referenced services from deletion or tenant/kind changes.
+- CRM list query explicitly scopes leads, item snapshots and notes by active tenant.
+- Migration 040 fresh-install summary backfill groups by tenant, and tenant migration execution uses a physical-database advisory lock.
+- Migration 043 adds durable Registry/Tenant business-sync recovery visibility, but is not a cross-database atomic transaction.
+
+#### Latest CI on the PR head
+Commit: `6b8ea0220ed1a5c5c0f1de5fa51ae634e44da71c`. Ten PR workflows were found: six passed and four failed.
+
+Passed:
+- Backend build
+- Database role boundary smoke
+- Web build and lint
+- Tenant appointment buffer migration smoke
+- Validate
+- Platform account accessibility smoke
+
+Failed:
+1. **CRM PostgreSQL integration checks** — `crmLeadsQuery.integration.ts` creates `app.current_tenant_id()` using `AS $ SELECT ... $`; PostgreSQL reports syntax error at or near `$`. This is a test-fixture SQL quoting defect; the function body needs a valid dollar-quote delimiter (for example `$$ ... $$`).
+2. **Tenant Web Push migration smoke** — `tenant-push-assertions.sql` inserts a service into `public.products` without its required `name`; the fixture fails its NOT NULL constraint before completing the remaining assertions. Supply a valid fixture name and rerun.
+3. **Business provisioning/deletion integration** — the comprehensive `platformAuth.integration.ts` test fails at line 4112 when inserting `communication_outbox` rows because the fixture violates `communication_outbox_channel_metrics_check`. The test data must include values consistent with the current channel-metrics constraint; inspect the exact constraint definition before changing the fixture.
+4. **Platform Registry migration smoke** — the Registry proposal, migration 043, idempotence and Registry assertions all passed earlier in this workflow. The workflow later fails in the same `platformAuth.integration.ts` account lifecycle test at the same `communication_outbox_channel_metrics_check` violation noted above. This is the same underlying blocker as item 3, not a second independent Registry-contract failure.
+
+The failing logs also contain expected negative-test errors (for example duplicate-key, immutable-ledger, foreign-tenant waitlist and negative inventory attempts). Those log entries are not themselves failures; the actual failed assertions/steps are the four items above.
+
+#### Mandatory remaining Phase 0 gates
+- Fix the three distinct test blockers above (CRM dollar quoting, Push fixture product name, outbox channel-metrics fixture) and rerun all affected workflows until green.
+- Re-run the complete Phase 0 PostgreSQL isolation/integration suite after those fixes, not only the individual migration smoke steps.
+- Run the read-only `npm run audit:db-roles` against the actual Railway environment using the three configured connection URLs, with the owner executing it and sharing only sanitized role/database results. No credentials or connection strings should be shared. This review did not access Railway secrets or the live database.
+- Confirm the production-equivalent role grants and RLS postflight in an approved isolated environment; CI-created roles do not prove the deployed Railway roles are configured correctly.
+- Review migration 068's precondition for existing same-tenant duplicate provider message IDs before any deployment. Verify already-applied migration 040 summary data separately; the migration ledger will not replay it automatically.
+- Close the waitlist service lifecycle decision explicitly: migration 069 blocks deletion/kind/tenant changes while referenced; confirm the intended user-facing cleanup/replacement behavior.
+- Review Registry/Tenant dual-write recovery visibility and operational recovery procedure for migration 043; it is not atomic across databases.
+- Resolve the historical revoked-token limitation through a separate explicit product decision if recovery of old links is required; do not revive old tokens automatically.
+
+#### Gate decision
+- Phase 1: complete for Registry contract/design and disposable SQL acceptance only; no runtime/production activation.
+- Phase 0: open; the latest CI has unresolved failures and the live Railway role audit is outstanding.
+- Phase 2 (isolated Shared pilot): not started and must not start until Phase 0 is closed and the Registry/runtime integration plan is separately approved.
+- Phase 3 (existing-business move): not started.
+- Do not merge to `main`, create/run a production migration, or change the active production storage configuration based on this checkpoint.
