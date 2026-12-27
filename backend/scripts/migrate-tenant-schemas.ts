@@ -2,6 +2,7 @@ import pg from 'pg';
 import { applyTenantMigrations, getPendingTenantMigrations } from '../src/tenantMigrations';
 import { isTenantMigrationAuthorizedWithoutBackup } from '../src/tenantMigrationPolicy';
 import { assertTenantRlsSecurity } from '../src/tenantRlsPostflight';
+import { isTenantAwareAppointmentOverlapDefinition } from '../src/appointmentOverlap';
 
 const adminUrl = process.env.DATABASE_ADMIN_URL;
 const registryUrl = process.env.SUPERADMIN_DATABASE_URL;
