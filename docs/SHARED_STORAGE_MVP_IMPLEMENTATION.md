@@ -92,3 +92,15 @@ The Registry mapping is consumed beyond the main request pool. These paths must 
 - Scheduled tenant integrations/workers: `backend/scripts/sync-google-calendar.ts`, `backend/src/mediaCleanup.ts`, and `backend/src/pushRecovery.ts`. Some workers resolve tenants centrally and then use tenant-aware runtime access; their tenant enumeration and batching still need to carry server/database target information where they connect directly.
 - Central communication queue/relay remains Registry-owned and should continue storing routing references/metadata only. The tenant-side Outbox stays in the tenant DB; the relay must resolve the correct server/database through the shared storage resolver before a tenant worker action.
 - The search inventory is a first pass, not proof that every SQL script or operational tool has been found. Before implementation, run a repository-wide search for every direct `app.tenant_databases` read, `database_name` mapping, `APP_DATABASE_URL`/ `DATABASE_ADMIN_URL` URL rewrite and `new pg.Client/Pool` connection built from a tenant mapping.
+
+
+## Schema inventory — second pass (partial)
+- Waitlist (008): active request uniqueness includes tenant_id.
+- Google Calendar (009): connection keyed by tenant_id, sync jobs by (tenant_id, appointment_id); OAuth state hash is globally unique. Review enqueue triggers and per-tenant initialization when introducing shared DBs.
+- Web push (013): subscription, capability, consent and delivery relationships include tenant_id. The push_settings seed uses existing businesses; a new tenant in a shared DB needs its own seed, not a replay of the migration.
+- Communications (040/041): provider ledger and monthly summaries use tenant-scoped keys. 040's historical initial backfill assumes one business; 041 includes a tenant-grouped reconstruction. Review the full ordered migration chain and final schema before choosing a shared bootstrap strategy; do not infer final state from 040 alone.
+- Reviews (059): review and report keys and relationship include tenant_id.
+- Activity analytics (060): event idempotency and monthly summary keys include tenant_id.
+- Base schema and later migrations must be assessed as a whole. These observations are not a complete inventory or validation of the final database schema.
+- In particular, list all final unique/exclusion constraints, foreign keys, seed statements and triggers after applying the complete ordered chain to an isolated database. Check duplicate migration numbers (010 and 065 have multiple files) against the actual runner's ordering and ledger identity before designing new migrations.
+- No SQL was executed and no production database was inspected or changed in this pass.
