@@ -98,6 +98,64 @@ BEGIN
 END
 $shared$;
 
+-- Moving a tenant requires a move operation whose immutable source and target
+-- snapshots match the old and new physical assignments.
+INSERT INTO app.storage_targets
+  (server_id, database_name, storage_mode, lifecycle_state, schema_version, readiness_verified_at)
+VALUES ('shared-test', 'btime_shared_move_target', 'shared', 'ready', 'test-schema-1', now())
+ON CONFLICT (server_id, database_name) DO NOTHING;
+
+INSERT INTO app.storage_operations
+  (operation_type, tenant_id, idempotency_key, source_snapshot, target_snapshot, status, requested_by)
+SELECT 'move', '00000000-0000-0000-0000-000000000010',
+       'registry-contract-move-shared-010',
+       jsonb_build_object(
+         'environment', 'ci', 'server_id', old_target.server_id,
+         'target_id', old_target.target_id::text, 'database_name', old_target.database_name,
+         'storage_mode', old_target.storage_mode, 'schema_version', old_target.schema_version
+       ),
+       jsonb_build_object(
+         'environment', 'ci', 'server_id', new_target.server_id,
+         'target_id', new_target.target_id::text, 'database_name', new_target.database_name,
+         'storage_mode', new_target.storage_mode, 'schema_version', new_target.schema_version
+       ),
+       'running', 'registry-contract-smoke'
+  FROM app.tenant_storage_assignments a
+  JOIN app.storage_targets old_target ON old_target.target_id = a.target_id
+  JOIN app.storage_targets new_target
+    ON new_target.server_id = 'shared-test'
+   AND new_target.database_name = 'btime_shared_move_target'
+ WHERE a.tenant_id = '00000000-0000-0000-0000-000000000010'
+ON CONFLICT (idempotency_key) DO NOTHING;
+
+UPDATE app.tenant_storage_assignments
+   SET target_id = (
+         SELECT target_id FROM app.storage_targets
+          WHERE server_id = 'shared-test' AND database_name = 'btime_shared_move_target'
+       ),
+       last_operation_id = (
+         SELECT operation_id FROM app.storage_operations
+          WHERE idempotency_key = 'registry-contract-move-shared-010'
+       )
+ WHERE tenant_id = '00000000-0000-0000-0000-000000000010';
+
+DO $move$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM app.tenant_storage_assignments a
+    JOIN app.storage_targets t ON t.target_id = a.target_id
+    WHERE a.tenant_id = '00000000-0000-0000-0000-000000000010'
+      AND t.database_name = 'btime_shared_move_target'
+      AND a.last_operation_id = (
+        SELECT operation_id FROM app.storage_operations
+         WHERE idempotency_key = 'registry-contract-move-shared-010'
+      )
+  ) THEN
+    RAISE EXCEPTION 'valid move operation did not update tenant storage assignment';
+  END IF;
+END
+$move$;
+
 -- Dedicated provisioning also records the exact tenant-derived DB identity.
 INSERT INTO app.storage_operations
   (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by)
@@ -243,6 +301,23 @@ BEGIN
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM = 'default policy accepted a disabled server' THEN RAISE; END IF;
     IF SQLERRM <> 'storage_default_server_must_be_enabled' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    UPDATE app.storage_targets SET is_default_shared = false
+     WHERE server_id = 'shared-test' AND database_name = 'btime_shared';
+    RAISE EXCEPTION 'active default Shared target unexpectedly lost its designation';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM = 'active default Shared target unexpectedly lost its designation' THEN RAISE; END IF;
+    IF SQLERRM <> 'cannot_invalidate_active_default_shared_target_before_policy_change' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    UPDATE app.storage_servers SET enabled = false WHERE server_id = 'shared-test';
+    RAISE EXCEPTION 'active default storage server unexpectedly became disabled';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM = 'active default storage server unexpectedly became disabled' THEN RAISE; END IF;
+    IF SQLERRM <> 'cannot_disable_server_used_by_storage_default_policy' THEN RAISE; END IF;
   END;
 END
 $mode_fk$;
