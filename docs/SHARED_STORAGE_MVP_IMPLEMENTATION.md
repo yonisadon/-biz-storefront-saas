@@ -959,3 +959,18 @@ The existing assertion fixture does not currently cover `app.tenant_databases` p
 9. Reapplying the migration is safe and does not rewrite existing tenant placements.
 
 No workflow was run, no tests were run, no migration was added to the allowlist, and no database was changed in this review.
+
+
+## Storage helper tests versus actual Registry enforcement — contract mismatch — 2026-12-27
+
+The existing pure tests were compared with the verified Registry DDL. This exposes a gap that is easy to miss if only the helper tests are read:
+
+- `backend/tests/storageMapping.test.ts` includes a test named `shared mappings can refer to the same database`. It calls the pure TypeScript resolver twice with two tenant IDs and the same Shared target. This proves only that the helper accepts the same target value for two logical tenants.
+- The actual `app.tenant_databases.database_name UNIQUE` constraint rejects the second mapping at PostgreSQL level. The test never inserts either mapping into Registry, so it does not test persistence or the real uniqueness rule.
+- `storageProvisioningPlan.test.ts` verifies only the pure choice of server/mode/database name. It does not verify that the selected server exists, that the Shared target is registered/ready, or that a Dedicated target is exclusively assigned.
+- `storageTarget.test.ts` verifies legacy conversion and pool-key identity, not server registration or physical target ownership.
+- No reviewed test currently creates two tenants against a real Registry schema and proves that both can reference one Shared target while a second tenant cannot attach to a Dedicated target.
+
+This is not a defect in the pure helper tests themselves; their scope is unit-level. The problem would be treating them as proof that the Registry supports Shared. The Shared test must be a PostgreSQL-backed Registry integration test applying the actual new migration and asserting the catalog constraints.
+
+Implementation gate: keep the helper unit tests, but add DB-level tests for all mapping invariants and run them against the same migration chain used by the Registry smoke test. These tests have not been executed in this review.
