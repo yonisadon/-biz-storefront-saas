@@ -435,3 +435,38 @@ This section records where the storage architecture is documented elsewhere in t
 When implementation begins, update this document first with verified findings and implementation decisions, then update the relevant baseline/system/domain document only where its current statements would otherwise become misleading. Do not maintain two competing copies of the detailed implementation checklist. Do not change the current production Dedicated mappings or storage target as part of documentation reconciliation.
 
 No runtime code, production database, migration or deployment was changed by this documentation reconciliation.
+
+
+## Additional repository-wide routing and test-harness cross-check — 2026-12-27
+
+### Registry-only pools and identity resolution — keep them central
+
+A follow-up inspection of the remaining runtime pool users found several direct Registry connections that are intentional and must remain Registry connections; they are not tenant-database routing gaps:
+
+- `backend/src/tenant.ts` resolves public slug, verified custom domain and management token to a logical `tenantId` using Registry functions. This is the identity-resolution stage and must run before tenant access. It should not attempt to select a physical tenant database itself; downstream `withTenant(tenantId)` must resolve the current storage target.
+- `backend/src/routes/auth.ts` uses a dedicated `SUPERADMIN_DATABASE_URL` pool for platform users, sessions, email verification, ownership claims, consent, subscriptions and deletion requests. These are Registry/platform records and remain central even when the tenant's operational database is Shared or Dedicated.
+- `backend/src/routes/platformContent.ts` opens pools using `APP_DATABASE_URL` and `SUPERADMIN_DATABASE_URL` for platform marketing content and Super Admin contact information. These are Registry/platform data, not tenant data; they should not be redirected through the tenant storage resolver.
+- `backend/src/communicationRunner.ts` uses `APP_DATABASE_URL` only for Registry preflight/coordination and calls the API's internal worker endpoints. Its comments and flow explicitly avoid opening tenant DBs or reading message content/recipient data. Tenant work remains inside the API's tenant-aware resolver.
+- The relay sweep in `backend/src/communicationQueue.ts` enumerates logical tenant IDs from Registry and then invokes tenant functions that use `withTenant(tenantId)`. This remains valid for Shared and multi-server as long as every mapping is resolved by the new common resolver; the enumeration does not need to carry physical URLs or stale database names.
+
+These are positive architecture boundaries: do not indiscriminately replace every PostgreSQL pool with a tenant resolver. The implementation must distinguish Registry pools, tenant-target pools, and privileged provisioning/admin connections.
+
+### Integration-test coverage gap to close before Shared rollout
+
+The current `backend/integration-tests/platformAuth.integration.ts` exercises the real Dedicated lifecycle against a disposable PostgreSQL instance. It explicitly expects `biz_<24 hex>` names, constructs tenant URLs by rewriting the test Registry URL, checks `app.tenant_databases.database_name`, and tears down test tenants using `DROP DATABASE`. It also covers Super Admin creation, deletion, deletion retries and partial initialization.
+
+This is valuable Dedicated regression coverage, but it is not Shared coverage. Before Shared is enabled, extend the disposable integration suite (or add a dedicated Shared lifecycle suite) to prove at minimum:
+
+1. Two businesses can be provisioned into the same Shared physical database and receive distinct tenant mappings/tenant contexts.
+2. Both admin creation and self-registration use the same storage-aware provisioning orchestrator; default target changes affect new businesses only.
+3. Tenant A cannot read, update or delete tenant B's records, including deliberate cross-tenant ID attempts.
+4. A failed Shared provisioning attempt removes only its own tenant-scoped partial rows and Registry artifacts; it never drops or truncates the Shared database or affects another tenant.
+5. Deleting one Shared tenant preserves the physical database and all other tenants, while Dedicated deletion continues to drop only the selected Dedicated DB.
+6. The test harness itself distinguishes Shared and Dedicated cleanup and never executes a database-level DROP for a Shared target.
+7. The same lifecycle tests cover Shared and Dedicated targets on different configured server profiles once multi-server support is implemented.
+
+The existing test harness is a concrete implementation dependency, not a reason to weaken or replace the Dedicated regression tests. CI must continue proving the existing Dedicated path while adding the Shared path.
+
+### Scope boundary
+
+No new runtime data leak was confirmed in these Registry-only paths. No code, test, workflow, production database, migration or deployment was changed in this cross-check; the above items are implementation and test requirements.
