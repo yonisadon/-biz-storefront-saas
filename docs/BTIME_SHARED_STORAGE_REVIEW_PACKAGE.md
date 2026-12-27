@@ -437,7 +437,7 @@ The independent review is accepted as a set of verification tasks, not as an unq
 
 ### Mandatory order
 
-**Phase 0 — fix risks in the existing Dedicated system:** (1) deletion tenant predicates and media-key scoping — completed and CI-verified on 2026-12-27; (2) tenant-aware appointment overlap; (3) DB role/grant/RLS verification; (4) complete RLS postflight; (5) reschedule token lifecycle; (6) Registry/Tenant dual-write reconciliation and mapping recovery visibility. Remaining items are mandatory gates before Shared implementation.
+**Phase 0 — fix risks in the existing Dedicated system:** (1) deletion tenant predicates and media-key scoping — completed and CI-verified on 2026-12-27; (2) tenant-aware appointment overlap — completed and CI-verified on 2026-12-27 with migration 067, exact catalog postflight and two-tenant negative tests; (3) DB role/grant/RLS verification; (4) complete RLS postflight; (5) reschedule token lifecycle; (6) Registry/Tenant dual-write reconciliation and mapping recovery visibility. Remaining items are mandatory gates before Shared implementation.
 
 **Phase 1 — approve Registry contract:** normalize servers, physical targets and tenant assignments; permit many tenants per Shared target while enforcing one tenant per Dedicated target; persist immutable operation snapshots; replace the non-enabling SQL sketch with reviewed DDL.
 
@@ -515,3 +515,9 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 - Deletion preflight and media manifest tenant scoping are implemented; database identity is checked before external side effects; every stored media key is validated against the tenant prefix and supported filename shape.
 - Unit tests for tenant-owned media keys and the provisioning/deletion integration workflow pass in PR #168 at commit `fb4639d4cd768eec300bca3965ec68bfcaac60a5`.
 - Next: inspect and fix the appointment overlap exclusion constraint, including its exact catalog definition and a two-tenant negative isolation test.
+
+
+### Phase 0 progress — appointment overlap (2026-12-27)
+- `appointments_no_reserved_overlap` now includes `tenant_id WITH =` plus the half-open time range. This prevents one business's booking from blocking another business on a future Shared DB while preserving same-tenant collision protection.
+- Migration 067 and fresh schema both install/use `btree_gist`; the migration skips rebuilding an already-correct constraint. Postflight validates the exact catalog definition.
+- Disposable PostgreSQL tests passed for cross-tenant overlap, same-tenant rejection, adjacency, cancelled status and idempotent re-application. All six CI workflows passed at commit `202de461a5938f69dc377d690b50c4cd9c32a853`.
