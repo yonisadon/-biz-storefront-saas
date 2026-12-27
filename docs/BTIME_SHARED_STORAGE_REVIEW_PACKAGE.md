@@ -467,7 +467,7 @@ A new review-only DDL proposal was added at `docs/sql/registry_storage_contract.
 
 Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills existing rows as Dedicated on `primary`, without moving or rewriting any database. It fails closed on mismatched pre-existing assignments. The old SQL sketch remains non-executable for Shared.
 
-**Phase A status: design specified and ready for technical review; not migration-approved.** No numbered migration 043, production migration runner allowlist or database was changed. The PR-only disposable PostgreSQL smoke workflow now applies this proposal twice and runs negative constraint assertions; its CI result is still pending. Before approval, run the proposal twice on disposable PostgreSQL, test the acceptance matrix, finalize least-privilege grants, and prove the legacy runtime remains compatible. See the detailed Phase A section in `SHARED_STORAGE_MVP_IMPLEMENTATION.md`.
+**Phase A status: contract and database guards specified; expanded disposable CI validation is pending.** The proposal remains unnumbered and outside the production migration runner. Registry migration 043 is a separate Phase 0 business-sync recovery migration; if the storage proposal is approved later, its next number is 044. The CI fixture now tests assignment-to-operation linkage, readiness, Dedicated tenant identity, move snapshots, default policy guards, ACLs and backup-attested assignment release. No persistent database or Production runtime was changed.
 
 
 
@@ -498,8 +498,9 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 - [x] זהות שרת ויעד פיזי מוגנת משינוי במקום.
 - [x] בדיקות CI ייעודיות ל־ACL ולזהות נוספו ל־fixture.
 - [ ] להריץ בפועל את GitHub Actions על ה־branch דרך PR ולוודא שכל ה־jobs ירוקים.
-- [ ] לבצע review אנושי של ה־GRANT matrix לפני הפיכתו למיגרציה ממוספרת.
-- [ ] אין migration 043 ואין שינוי ב־migration runner בשלב זה.
+- [x] בוצע review טכני של מטריצת ה־GRANTs וה־triggers.
+- [ ] לאשר את הרצת ה־CI המורחבת האחרונה לפני סימון Phase A כסגור.
+- [x] Migration 043 נפרדת ושייכת לשלב 0; חוזה האחסון יוכל לקבל מספר 044 רק לאחר אישור מפורש.
 
 **Phase A מוגדר כעת במלואו מבחינת תכנון וחוזה SQL, אך אינו מסומן כ־CI-verified או Production-ready עד להרצת הבדיקות ואישור ההרשאות.** אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
 
@@ -541,3 +542,11 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 - Customer self-reschedule updates expiry only on an active row for the same tenant/appointment. `revoked_at` is intentionally never cleared by reschedule; revoked links cannot be revived.
 - Integration tests cover customer and seller reschedules, expiry extension, cancellation and a rejected attempt to use a revoked token. All eight CI workflows passed at commit `cc212624f9258c9cdf34526681ca9ca7e8fb8b7e`.
 - Older links revoked before migration 029 are not automatically restored because their original revocation cause cannot be distinguished safely.
+
+
+### Phase A contract hardening (2026-12-27)
+- Every new tenant assignment must be linked to a matching immutable provision operation; changing an assignment requires a move operation with matching source and target snapshots.
+- The only legacy backfill exception is infrastructure-only and preserves old Dedicated mappings on the disabled/provisioning primary target.
+- Default policy and assignments reject disabled/unready targets. The active Shared default cannot lose its designation/readiness, and its server cannot be disabled before the policy is changed.
+- Assignment release during deletion is exposed only through a SECURITY DEFINER function requiring a succeeded delete operation, matching target snapshot and approved backup-attested deletion request.
+- The expanded disposable fixture covers these guards. The latest CI result is pending; Phase A is not yet marked fully closed.
