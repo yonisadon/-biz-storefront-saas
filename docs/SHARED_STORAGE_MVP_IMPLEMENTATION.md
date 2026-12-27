@@ -146,3 +146,27 @@ The Registry mapping is consumed beyond the main request pool. These paths must 
 - The admin-configured default server/mode applies to newly provisioned businesses only. An existing tenant retains its current target until an explicit controlled migration changes its mapping.
 - A "separate server" here means a separately configured PostgreSQL server/managed database instance and its own connection credentials. It does not automatically promise a physically dedicated machine, disk, cloud account, or network boundary; those depend on the provider and deployment plan.
 - The pure planning/mapping helpers currently model server ID, database name and storage mode, but runtime routing, registry server catalog/credentials, admin controls, provisioning, migration and operational workers are not yet wired to this contract. The current branch is groundwork, not a completed multi-server implementation.
+
+
+## Repository-wide routing and operations inventory — additional findings
+### Current behavior confirmed in code
+- `backend/src/db.ts` uses the Registry pool from `APP_DATABASE_URL`, reads only `database_name`, validates the legacy `biz_<tenant-id>` name, and caches tenant pools by database name. It deliberately fails closed when the mapping is missing; this behavior must be preserved.
+- `backend/scripts/migrate-tenant-schemas.ts` enumerates mappings and preflights tenant schema, tenant row and pending migrations before applying changes, but constructs every tenant connection from one `DATABASE_ADMIN_URL` and requires the legacy database-name pattern.
+- `backend/scripts/migrate-tenants-to-databases.ts` is a one-server legacy extraction utility. It suspends a business, creates a dedicated database, copies a selected set of tables, writes the mapping and restores status. It is not a general shared/dedicated migration engine and its table list must not be mistaken for a complete business-data inventory.
+- `backend/scripts/backfill-customer-pii-indexes.ts` derives tenant connection URLs from `APP_DATABASE_URL` and validates the legacy dedicated name. It must be routed to the registered server target and must process a shared DB safely per tenant.
+- `backend/scripts/grant-lead-delete.ts` enumerates mappings but connects through one `DATABASE_ADMIN_URL` and only accepts dedicated names. Permission rollout needs server-aware routing and must distinguish shared DB one-time grants from tenant-level work.
+- `backend/src/communicationQueue.ts` relays tenant outbox references through `withTenant` and stores central queue references in Registry. Preserve this split: outbox/content stays tenant-side; central queue metadata stays Registry-side. The relay's tenant enumeration and worker paths must use server-aware routing.
+- Other direct mapping consumers identified by code search include `admin.ts`, `cleanup-expired-crm.ts`, `sync-google-calendar.ts`, `mediaCleanup.ts`, `pushRecovery.ts`, `migrate-tenants-to-databases.ts`, and the tenant migration runner. Each must be migrated to the common resolver; changing only request routing is insufficient.
+
+### Compatibility requirements — do not break existing tenants
+1. Legacy mapping rows with only `tenant_id,database_name` must continue resolving to the existing primary server and dedicated mode, without changing their database names or contents.
+2. The new Registry server catalog must be additive. Existing environment variables remain the bootstrap connection for the current Registry and primary tenant server until an explicitly reviewed cutover; no silent URL rewrite or fallback to another tenant/database.
+3. A tenant connection pool must be keyed by both server identity and database name. Existing pool behavior, retry behavior, bounded eviction and fail-closed missing-mapping behavior must remain covered by tests.
+4. Shared database provisioning must initialize only that tenant's records and tenant-scoped defaults. Dedicated provisioning continues to create a new DB and run its schema/migration chain. Shared failure cleanup must never drop the shared DB or delete other tenants' rows.
+5. Schema migration execution must be grouped by unique physical target: one schema migration pass per database, plus tenant-specific initialization/backfills where required. Do not run the entire tenant schema chain once per business inside a shared database.
+6. Maintenance, calendar, push, media, CRM, communications and permission scripts must enumerate a tenant's full target (server, database, mode) and preserve per-tenant isolation. A shared physical DB must not be migrated or seeded repeatedly for every tenant.
+7. Before enabling shared mode, final schema constraints, indexes, foreign keys, triggers, RLS policies, seed data and all queries that rely on database-per-tenant isolation must be checked. In particular, tenant-local unique/exclusion constraints must include tenant_id; global identifiers must remain global.
+8. The initial rollout must leave all existing mappings on the current primary/dedicated target. Test new Shared and Dedicated tenants on the approved test target first; move an existing tenant only through a separate verified migration with reconciliation and rollback.
+
+### Review status
+This pass adds concrete code-path evidence but does not certify every endpoint, worker, SQL file or schema object. Continue tracing seller-side settings writes, remaining direct SQL connections, and the final migration chain before implementation approval. No runtime code, live database, or production configuration was changed.
