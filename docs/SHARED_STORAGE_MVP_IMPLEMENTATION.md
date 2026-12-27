@@ -1262,3 +1262,89 @@ Rollback before cutover discards only destination-side tenant data created by th
 - The server/target lifecycle and capability model above is a recommended contract for the storage feature, not behavior that exists today.
 
 No routes, roles, grants, environment variables, secrets, databases, tests, migrations or deployments were changed or executed in this review.
+
+
+## Existing-business move and tenant API routing — source trace checkpoint — 2026-12-27
+
+This checkpoint starts the next audit stage: distinguish a logical tenant operation from a physical database operation, and verify what the current code actually copies or routes. This is a source review only; no application code, tests, databases, secrets or deployments were changed.
+
+### 1. What the existing extraction script really migrates
+
+The actual file is `backend/scripts/migrate-tenants-to-databases.ts`. It is a legacy one-server Registry-to-Dedicated extraction script, not a general tenant migration engine.
+
+For each unmapped business it currently:
+- Reads the business row from Registry and creates a new database named from the tenant UUID on the one `DATABASE_ADMIN_URL` server.
+- Suspends the Registry business, waits a fixed six seconds, creates the DB, applies the tenant schema and all tenant migrations.
+- Copies the business row into tenant `public.businesses`, initially suspended.
+- Copies only these seven tables from Registry, in the listed order: `media_assets`, `products`, `leads`, `lead_items`, `lead_notes`, `portfolio_images`, `business_domains`. Each select is filtered by `tenant_id`.
+- Inserts the two-column `app.tenant_databases(tenant_id,database_name)` mapping, restores the tenant and Registry business status, and logs success.
+- On failure, removes the mapping, drops the newly-created database if it believes it created it, and restores Registry status.
+
+Important consequences:
+- This script does not copy appointments, waitlist entries, CRM history beyond the listed lead tables, communication Outbox/usage/quotas/provider ledgers, push settings/consents/subscriptions, Google Calendar connections/jobs, customer reviews/reports, business activity/analytics, or other tenant tables added by later migrations. The target schema may contain those tables, but their data is not copied by this script.
+- It does not copy between two already-operational tenant targets, between Shared and Dedicated, or between different PostgreSQL servers. It derives every target from one admin URL and a tenant-derived database name.
+- It has no durable operation ledger, source/destination snapshot, resumable per-table checkpoints, final write delta, per-tenant write lock, row-count/content reconciliation, or controlled mapping cutover.
+- The fixed six-second suspension delay is not a write-drain protocol: it does not prove all in-flight requests/workers have stopped or prevent new writes through every path.
+- It drops the destination DB on failure, which is only appropriate for a database newly created and exclusively owned by this Dedicated extraction. That rollback must never be reused for Shared targets.
+- The script copies `business_domains` although the broader target architecture treats domain ownership/uniqueness as Registry responsibility; the canonical ownership and dual-copy/repair rules must be explicitly resolved before a future mover copies or omits it.
+- It does not show a completeness guarantee for sequences, large objects, external media objects, encryption keys, integrations, or any data introduced after the explicit seven-table list.
+
+Therefore the current script is not safe to repurpose as the Shared/Dedicated/multi-server move feature. It may remain a historical/legacy utility, but the new mover must be designed independently around an explicit tenant-data inventory and durable operation state.
+
+### 2. Current live request routing — confirmed broad route-family sample
+
+The seller/customer route files inspected in this checkpoint show the intended split in many ordinary flows:
+- `appointments.ts`, `catalog.ts`, `public.ts`, `waitlist.ts`, and `googleCalendar.ts` use `withTenant(req.tenantId, ...)` for operational tenant data.
+- `manage.ts` deliberately combines Registry reads (for platform subscription/entitlement/onboarding data) with `withTenant` reads/writes for operational business data. A direct `pool.query` in this file is not automatically a routing defect; each query must be classified by data ownership.
+- `auth.ts` creates/uses a dedicated Registry pool for platform account identity and authentication. This is central data, not tenant operational data.
+- `media.ts` did not show direct tenant-pool or Registry-pool access in the simple connection-pattern scan; its delegated service path still needs to be traced to the underlying storage/data owner before marking it complete.
+
+This confirms that the ordinary route architecture already has a useful boundary: Registry-owned identity/entitlement data uses the Registry pool, while tenant-owned business operations use `withTenant`. Once `withTenant` resolves a validated `(server_id,target_id,database_name,mode)`, most callsites that truly use this helper should inherit Shared/Dedicated/multi-server routing without each route constructing a connection itself. That is a design target, not current behavior: today's `withTenant` remains Dedicated-only.
+
+### 3. Confirmed exceptions requiring explicit conversion or review
+
+The inspected `backend/src/routes/admin.ts` has a separate direct-connection pattern:
+- `getTenantDatabase()` reads only `database_name` from Registry and enforces the tenant-derived Dedicated name.
+- Multiple admin operations then construct tenant connections directly from the single `DATABASE_ADMIN_URL`, including provisioning, business detail/status operations, communication queue detail/usage, deletion, and other tenant-side admin actions.
+- These paths bypass the live `withTenant` resolver and therefore will not automatically follow a future Shared target or secondary server. They must be classified individually: ordinary tenant data reads should use the common tenant resolver with an appropriate authorized context; truly privileged physical provisioning/deletion must use a separate server-profile admin resolver and immutable operation target.
+- The two queue-detail ID-only reads and the deletion Outbox/media scope issues are already recorded in the earlier sections above; they remain blockers until fixed and tested.
+
+The live resolver in `backend/src/db.ts` is still Dedicated-only:
+- Registry lookup selects only `database_name`.
+- It insists on `biz_<tenant UUID prefix>`.
+- Tenant pools are keyed only by database name and derive host/credentials from `APP_DATABASE_URL`.
+- `withTenant` binds `app.current_tenant` transaction-locally, which is an important isolation property to preserve in Shared mode.
+Thus, no ordinary API route can currently reach a Shared tenant mapping or a tenant database on a different server, even if Registry metadata were manually added.
+
+### 4. What “all API calls are audited” must mean before sign-off
+
+The route-family sample above is not a complete API audit. Do not mark API routing complete based on a grep for `withTenant` alone. The remaining inventory must enumerate every route and delegated service and record:
+1. Route/method and how tenant identity is authenticated/resolved.
+2. Every data source touched: Registry, tenant operational DB, privileged tenant DB, object/media store, provider API, or external integration.
+3. Whether each query is Registry-owned or tenant-owned, and whether tenant-owned reads/writes use the common resolver and bind tenant context.
+4. Any direct `pg.Client`, pool, connection-string construction, database-name derivation, `DATABASE_ADMIN_URL`, or raw tenant mapping lookup.
+5. Any asynchronous follow-up (queue, worker, webhook, cron, cleanup) and how it retains the logical tenant ID and resolves the physical target at execution time.
+6. Whether a query uses both `tenant_id` and the business object ID where appropriate; whether privileged roles bypass RLS; and whether cross-tenant negative tests exist.
+7. Whether media keys, Calendar jobs, Push, Outbox, reminders, reviews, analytics, and retention are tenant-scoped independently of physical DB placement.
+
+The inventory must include all route files (including webhooks and platform/admin routes), shared service modules, worker/queue handlers, scheduled scripts, migration/provisioning scripts, tests and operational workflows. Each item will be marked `Registry`, `Tenant via resolver`, `Privileged physical operation`, `External provider/object store`, or `unresolved`. Only after every item is classified and direct connection exceptions are resolved can we claim complete API/background routing coverage.
+
+### 5. Migration design gates before implementation
+
+A general tenant mover must not start by copying a guessed list of tables. First build a schema-derived inventory from the complete migration chain and classify each table as:
+- Registry-owned (must remain central; do not copy as tenant data).
+- Tenant-owned rows (copy only the selected tenant, preserving IDs, relationships, timestamps and encrypted payloads).
+- Shared physical infrastructure (schema, extensions, indexes, constraints, RLS, triggers and grants; provision/verify once per physical target, not once per tenant).
+- External/object data (media objects, provider credentials/tokens, webhook subscriptions and other resources requiring separate transfer/rebinding).
+- Derived/rebuildable data (only rebuild if the owning service has a documented idempotent rebuild path; otherwise copy and reconcile).
+
+Then the mover needs an immutable manifest and durable checkpoints for source/destination target IDs, server IDs, mode, schema version, per-table counts/checksums, external-object actions, and operation state. It must support dry-run, retry, reconciliation, controlled write pause/final delta, validation, atomic Registry mapping cutover, post-cutover verification and an agreed rollback window. No Shared database may be dropped as part of a tenant-level rollback.
+
+### 6. Current checkpoint conclusion
+
+- Confirmed: the legacy extraction utility copies only seven explicitly listed tables plus the business row; it is not a full migration feature.
+- Confirmed: normal seller/customer route families often use `withTenant`, while platform Registry queries are intentionally separate.
+- Confirmed: admin routes have many direct single-server tenant connections that bypass `withTenant` and need systematic conversion/classification.
+- Confirmed: current `withTenant` and pool resolution cannot yet route Shared or multiple tenant servers.
+- Not yet confirmed: exhaustive coverage of every route, delegated service, webhook, worker, script and query. The next audit must complete that matrix rather than imply it is already done.
+- No source/runtime code, tests, database, migration, secret, or deployment was changed or executed in this checkpoint.
