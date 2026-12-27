@@ -202,3 +202,6 @@ This closes the architecture/design definition only. PostgreSQL execution, negat
 
 
 > עדכון שלב 0 (2026-12-27): הושלמו סינון tenant מפורש ב־Outbox וב־media manifest של מחיקת עסק, אימות התאמת מסד הנתונים ל־tenant לפני חיבור או ביטול OAuth, ואימות מפתחות המדיה לפני מחיקה. בדיקות Backend, Registry, Web ו־Provisioning/Deletion עברו ב־PR #168. הפריט הבא: constraint של חפיפת תורים tenant-aware.
+
+
+> עדכון שלב 0 (2026-12-27): גם constraint חפיפת התורים הושלם. המיגרציה `tenant-067-appointment-overlap-tenant-scope.sql` מוסיפה tenant equality ל־GiST exclusion, מתקנת מסדי Dedicated קיימים, וה־postflight בודק את ההגדרה בפועל. בדיקות שני tenants עברו: אותה שעה מותרת בין עסקים שונים ונחסמת בתוך אותו עסק. כל ששת ה־workflows עברו.
