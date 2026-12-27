@@ -1,0 +1,65 @@
+name: Database role boundary smoke test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/src/dbRoleAudit.ts'
+      - 'backend/src/tenantRlsPostflight.ts'
+      - 'backend/scripts/audit-db-role-boundaries.ts'
+      - 'backend/tests/dbRoleAudit.test.ts'
+      - 'backend/package.json'
+      - 'backend/.env.example'
+      - 'backend/migrations/tenant-schema.sql'
+      - '.github/workflows/db-role-boundary-smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  role-boundaries:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: btime_role_audit_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d btime_role_audit_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: Create least-privilege runtime and Super Admin roles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_role_audit_test -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE app_runtime LOGIN PASSWORD 'runtime'
+            NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE ROLE app_superadmin LOGIN PASSWORD 'superadmin'
+            NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS;
+          SQL
+      - name: Audit all three database connection roles
+        working-directory: backend
+        env:
+          APP_DATABASE_URL: postgres://app_runtime:runtime@localhost:5432/btime_role_audit_test
+          SUPERADMIN_DATABASE_URL: postgres://app_superadmin:superadmin@localhost:5432/btime_role_audit_test
+          DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/btime_role_audit_test
+        run: npm run audit:db-roles
+      - name: Run role-boundary unit tests
+        working-directory: backend
+        run: npm test -- --test-name-pattern="database role boundary"
