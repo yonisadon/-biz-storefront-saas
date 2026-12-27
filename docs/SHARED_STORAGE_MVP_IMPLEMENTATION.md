@@ -581,3 +581,69 @@ The route cross-check also confirmed several intentional central Registry reads 
 - `routes/auth.ts` and `routes/platformContent.ts` use explicit central pools for platform accounts/sessions and platform content/contact data. Those are not tenant DB routing defects.
 
 This confirms the implementation must distinguish at least three connection classes: central Registry, tenant-scoped operational data, and privileged provisioning/admin access. A blanket replacement of every use of `pool` or every PostgreSQL client would break valid Registry responsibilities.
+
+
+## Business lifecycle convergence — admin creation, self-signup, status and deletion — 2026-12-27
+
+A focused read of `backend/src/provisioning.ts` and the corresponding routes in `backend/src/routes/admin.ts` confirms that the current lifecycle is still implemented as separate Dedicated-only paths. This is a concrete implementation dependency for Shared mode, not merely a documentation preference.
+
+### Two independent business-creation implementations
+
+- Self-registration calls `provisionBusinessForOwner()` in `provisioning.ts`.
+- Super Admin creation is implemented independently in `POST /businesses` in `routes/admin.ts`.
+- Both create the Registry business as suspended, generate a `biz_<24 hex>` database name, issue `CREATE DATABASE` through `DATABASE_ADMIN_URL`, apply the complete tenant schema and migrations, seed the tenant-side `public.businesses` row and Push settings, create the Registry access token and `app.tenant_databases` mapping, then activate the business.
+- Their validation and defaults are not identical (for example, admin creation accepts branding and optional contact fields, while owner signup has its own owner/subscription/trial flow). The goal should therefore be a shared storage-aware provisioning orchestrator with explicit flow-specific inputs/hooks, not blindly merging all business rules into one endpoint.
+- The orchestrator should resolve the target once and persist a provisioning operation/target snapshot. It should support:
+  - Dedicated: create the DB on the selected server, grant/connect, apply schema and migrations, initialize the tenant, then publish.
+  - Shared: select an already migrated Shared database, create only tenant-scoped rows/defaults, and never issue CREATE DATABASE or run the full schema migration per business.
+  - Both: create Registry identity and routing mapping, initialize owner/token/subscription/audit according to the caller's flow, and activate only after all required steps are verified.
+- Self-signup should use the configured default target. Admin creation may accept an internal admin-selected target/override. No customer-facing storage selector should be introduced.
+- Preserve the distinct business rules of each entry point (owner uniqueness, trial/subscription, admin branding/contact setup, audit attribution) while sharing target resolution, provisioning state, initialization, retry and rollback primitives.
+
+### Rollback must be mode-aware and ownership-aware
+
+Both current paths compensate failures by attempting `DROP DATABASE IF EXISTS ... WITH (FORCE)`. This is valid only when the operation created and owns a new Dedicated database. It is destructive and categorically invalid for Shared storage.
+
+Required behavior:
+- Record the selected `server_id`, `storage_mode`, `database_name`, and whether this operation created/owns the physical database before provisioning starts.
+- Dedicated rollback may drop only the newly created DB on the exact selected server, after verifying the recorded operation/ownership.
+- Shared rollback must delete only rows and dependent tenant-scoped records created for that tenant; it must never drop, recreate, migrate, or reset the shared physical database.
+- If cleanup is incomplete, keep the business suspended and preserve the immutable target snapshot plus operation state for safe retry. Do not reconstruct the cleanup target from the current default server or a subsequently changed tenant mapping.
+- Make retries idempotent and distinguish an ambiguous CREATE DATABASE outcome from a Shared initialization failure.
+
+### Status updates need an explicit consistency/recovery contract
+
+The current `PATCH /businesses/:id/status` route updates Registry `public.businesses.status` first and then directly updates the tenant database's `public.businesses.status`. If the second write fails, the two copies can disagree; the route currently has no durable repair record for that partial completion.
+
+The new lifecycle should define which copy is authoritative for storefront availability and how tenant-side status is synchronized. At minimum:
+- validate and resolve the tenant target through the common resolver;
+- persist a status-change operation/audit intent before cross-database writes;
+- apply the tenant-side update with explicit `tenant_id` and tenant context;
+- mark the operation complete only after both sides are confirmed;
+- retain a retryable pending state and observable diagnostics if one side fails.
+
+Do not assume a transaction can atomically cover Registry and a tenant DB on another server. Use a small, idempotent saga/outbox-style repair process rather than pretending the two writes are one transaction.
+
+### Deletion request must snapshot the physical target and mode
+
+The current deletion executor reads `database_name` from `business_deletion_requests` (or resolves it from `app.tenant_databases`), validates the legacy `biz_<24 hex>` naming pattern, inspects tenant Outbox/media/Google Calendar data, removes media, and finally executes `DROP DATABASE ... WITH (FORCE)`. The deletion request stores `database_name` and `storage_keys`, but not the server or storage mode.
+
+Required changes for the future implementation:
+- Extend the deletion manifest/request with immutable `server_id`, `storage_mode`, and `database_name` (plus any stable storage-target identifier needed by the server catalog).
+- Snapshot these fields when deletion is approved/execution begins, and use that snapshot for every retry. Never silently re-resolve a moved tenant to a different physical target during an in-progress deletion.
+- Dedicated deletion may drop only the recorded Dedicated database on the recorded server after communication reservations, external integration revocation, and media cleanup checks succeed.
+- Shared deletion must remove only the selected tenant's rows, tenant-owned media and Registry references. It must preserve the Shared database and all other tenants. The Shared cleanup must be tenant-filtered, idempotent, and ordered around foreign keys and durable retry state.
+- Scope the media-assets query by `tenant_id`; the current source query reads all `media_assets` storage keys from the selected physical database. This is safe only under the current one-tenant-per-DB assumption and would collect other tenants' keys in Shared mode.
+- Keep the current backup verification, unsettled communication checks, Google token revocation policy, and deletion lock, but make their tenant DB reads use the recorded server-aware target.
+- Preserve the existing deletion safeguards; Shared support must not weaken them.
+
+### Resulting implementation order
+
+1. Introduce the Registry-backed server/mode-aware target resolver and durable provisioning/deletion operation snapshots.
+2. Build one storage-aware provisioning orchestrator and route both admin creation and self-signup through it, preserving entry-point-specific rules.
+3. Add Dedicated regression tests and Shared two-tenant creation/rollback tests before enabling Shared.
+4. Make status synchronization retryable and observable.
+5. Make deletion mode-aware and prove that deleting one Shared tenant leaves the Shared database and every other tenant intact.
+6. Only after these tests and the actual RLS/catalog checks pass should Shared provisioning be enabled for any new business.
+
+This review is source-level. No runtime code, tests, Registry schema, database, production storage, or deployment was changed.
