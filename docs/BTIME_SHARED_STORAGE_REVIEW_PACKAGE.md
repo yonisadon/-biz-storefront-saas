@@ -1,0 +1,422 @@
+# BTime — חבילת סקירה ארכיטקטונית, מיפוי תהליכים ואבטחת מידע
+עודכן: 27.12.2026  
+ענף הסקירה: `implementation/shared-storage-mvp`  
+סטטוס: **סקירת קוד ותכנון; לא מימוש ולא אישור Production**
+
+## 1. מטרת המסמך והנחיות לבודק
+
+המסמך מרכז את המצב הקיים בקוד, את ההחלטות שכבר אושרו, את כל משפחות התהליכים שנסקרו, את הפערים למעבר ל־Shared/Dedicated ולכמה שרתי PostgreSQL, ואת ממצאי אבטחת המידע. הוא נועד גם לביקורת חיצונית (למשל Gemini) לפני שמתחילים מימוש.
+
+יש להבחין בכל מקום בין:
+- **קיים בקוד** — התנהגות שנמצאה בקריאת קוד המקור.
+- **ממצא מקור** — פער או סיכון שנובע מהקוד/DDL שנבדקו.
+- **תכנון נדרש** — שינוי שצריך לבצע בעתיד; עדיין לא קיים.
+- **נבדק בפועל** — בדיקה שהורצה בסביבה מוגדרת. במסמך זה לא בוצעו בדיקות Runtime או DB בסביבת Production.
+
+מסמך העבודה המפורט והכרונולוגי, כולל ממצאים לפי קבצים, נמצא ב־`docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md`. מסמך מצב התשתית והמדיה נמצא ב־`docs/BTIME_INFRASTRUCTURE_EVOLUTION.md`. אם יש סתירה, מסמך העבודה המרכזי וההחלטות המאושרות בסעיף 2 הם המקור העדכני.
+
+**בקשת הביקורת:** לעבור על ההנחות, גבולות Registry/Tenant, סכימת היעד, כל מסלולי הקריאה/כתיבה, תהליכי הרקע, המיגרציות, מחיקה/העברה, אבטחת מידע ותוכנית הבדיקות. יש לסמן כל טענה שגויה או חסרה, להציע תיקון, ולהבדיל בין בעיה קיימת היום לבין חסם שיתעורר רק בהפעלת Shared.
+
+## 2. החלטות שכבר אושרו
+
+1. המערכת תתמוך בשני מצבי אחסון: **Shared DB** וגם **Dedicated DB**. אין לבטל את האפשרות הקיימת של DB נפרד לעסק.
+2. עסקים קיימים נשארים במיקום הנוכחי שלהם עד להעברה יזומה, מבוקרת ומאושרת. שינוי ברירת מחדל לא מזיז עסקים קיימים.
+3. ה־Registry נשאר במיקום הנוכחי בשלב הראשון. האפשרות להעביר אותו בעתיד לשרת נפרד היא יכולת עתידית, לא תנאי להפעלת ה־MVP.
+4. המערכת תתמוך בכמה שרתי PostgreSQL רשומים. זיהוי שרת נעשה באמצעות ID יציב; סיסמאות ו־connection strings נשמרים ב־Secrets/Secret Manager, לא ב־Registry ולא בדפדפן.
+5. **Super Admin ו־Owner self-signup נשארים שני תהליכי הקמת עסק נפרדים.** משתפים רק את שכבת ה־storage provisioning, לא את כל תהליך העסק:
+   - Super Admin בוחר מצב אחסון ושרת מורשה לעסק החדש.
+   - Owner self-signup משתמש בברירת המחדל שהוגדרה בידי מנהל המערכת. הלקוח אינו רואה בחירת שרת/מצב אחסון.
+   - בעלות, חשבון, מנוי, הרשאות, Audit והפעלה נשארים בתהליך המקורי של כל מסלול.
+6. ברירת המחדל חלה על עסקים חדשים בלבד. פעולה שכבר התחילה שומרת Snapshot בלתי משתנה של היעד שנבחר, גם אם ברירת המחדל משתנה בזמן הפעולה.
+7. **Shared target policy:** הארכיטקטורה תתמוך בכמה Shared targets על אותו שרת. ב־MVP לכל שרת יהיה Shared target אחד מסומן כברירת מחדל/פעיל; כש־Super Admin בוחר Shared + שרת, המערכת פותרת אוטומטית את היעד. בעתיד ניתן יהיה להציג בחירה בין כמה Shared targets.
+8. Dedicated provisioning יוצר DB חדש לעסק בשרת שנבחר. Shared provisioning מאתחל רק את שורות/הגדרות ה־tenant בתוך Shared DB קיים שכבר עבר מיגרציות פיזיות; אין להריץ את כל שרשרת ה־schema migrations פעם נוספת עבור כל עסק.
+9. מחיקת עסק חייבת להשתמש במיקום השמור של אותו עסק (mode + server + target/database), לא בברירת המחדל הנוכחית. אם היעד חסר/לא עקבי/לא זמין/לא ניתן לאימות — עוצרים לפני פעולת מחיקה.
+10. מחיקה ב־Shared היא מחיקה ממוקדת tenant בלבד. אסור לבצע DROP ל־Shared DB. מחיקה ב־Dedicated רשאית להפיל רק את ה־DB המדויק שנרשם ב־Snapshot של פעולת המחיקה.
+11. אין לשנות את אחסון Production שעובד בזמן הסקירה. DB שני קיים הוא מועמד לסביבת בדיקה בלבד; אסור לאפס, לשחזר או להשתמש בו בלי בדיקה ואישור מפורש.
+12. ברירת המחדל ל־Shared תופעל רק אחרי אימות מבודד ואישור מפורש. עד אז התנהגות Dedicated הקיימת נשארת.
+
+## 3. מצב קיים בקוד — תמונת בסיס
+
+### 3.1 ניתוב DB ו־Pools
+
+**קיים בקוד:**
+- `backend/src/db.ts` מחזיק Registry pool על בסיס `APP_DATABASE_URL`.
+- מיפוי tenant נשלף מ־`app.tenant_databases` לפי `tenant_id`, אך כרגע נקרא רק `database_name`.
+- שם ה־DB נבדק מול `biz_<24 hex>` הנגזר ממזהה העסק.
+- כתובת DB לעסק נבנית על ידי שינוי שם ה־database ב־`APP_DATABASE_URL`; אין resolver לשרתים שונים.
+- tenant pools מזוהים לפי database name בלבד, לא לפי (server ID, database name).
+- `withTenant` פותח טרנזקציה, מגדיר `app.current_tenant` ו־statement timeout באמצעות `set_config(..., true)`, ומבצע COMMIT/ROLLBACK לפני החזרת החיבור ל־pool. זהו בסיס נכון שיש לשמר.
+
+**חסם:** המערכת עדיין Dedicated-only ו־single-server. מודולי `storageTarget.ts`, `storageMapping.ts`, `storageProvisioningPlan.ts` הם scaffolding טהור בלבד; הם אינם מחוברים ל־Registry, ל־runtime resolver, ל־provisioning או ל־pools.
+
+### 3.2 Registry לעומת Tenant לעומת שירות חיצוני
+
+| שכבה | מידע/פעולות שבבעלותה |
+|---|---|
+| Registry / Platform | זהות עסק, slug, סטטוס פלטפורמה, בעלים וחשבונות, מנויים, הרשאות, access/management tokens, דומיינים וניתוב, Audit, ברירות מחדל ומדיניות פלטפורמה, תוכן משפטי/שיווקי, הודעות לבעלי עסקים, channel entitlements, provider accounts/routes, מלאי ספק, central communication dispatch queue, retention policies ו־central usage summaries |
+| Tenant DB | פרופיל עסק תפעולי והגדרות, קטלוג מוצרים/שירותים, appointments ו־blocks, waitlist, CRM leads/items/notes, customer communication preferences, communication Outbox ו־tenant quota counters, Push settings/subscriptions/consents/outbox, Google Calendar connections/OAuth state/sync jobs, customer reviews/reports, activity events/summaries, media metadata |
+| External services/storage | קובצי מדיה עצמם (S3-compatible או local disk), Google Calendar ו־OAuth, ספק SMS Vibrate, ספק email Brevo, תשתית Hosting/DNS |
+
+הערות:
+- יש נתונים כפולים במכוון: `public.businesses` ב־Registry הוא עותק פלטפורמה/ניתוב; `public.businesses` ב־Tenant מכיל פרופיל והגדרות תפעוליות. שינויי Super Admin בסטטוס כותבים כיום לשניהם, לא באופן אטומי.
+- `business_domains` קיים ב־Registry וב־Tenant. Registry הוא מקור האמת לניתוב; יש לשמר את סדר פעולות הכתיבה/תיקון הקיים.
+- קובצי המדיה אינם בתוך PostgreSQL. `media_assets` שומר metadata ומפתחות אובייקטים; המפתח כולל tenant ID.
+- ה־central queue וה־tenant Outbox הם שני מאגרים נפרדים עם handoff/reconciliation; אין להם טרנזקציה משותפת.
+
+## 4. מפת תהליכים מקצה לקצה ומה נדרש לשנות
+
+### 4.1 זיהוי Tenant וניתוב בקשות
+
+**קיים:** `tenant.ts` פותר tenant דרך Registry לפי slug, host/domain מאומת או management token + session authorization. `tenantId` הוא מזהה לוגי; הוא לא אמור להגיע מבחירת DB של הלקוח.
+
+**נדרש:**
+- להשאיר את זיהוי tenant לפני בחירת ה־DB.
+- אחרי קבלת tenant ID, לפתור מ־Registry יעד מלא: mode, server ID, target ID, database name וסטטוס target.
+- לדחות mapping חסר, לא עקבי, לא רשום, מושבת או לא מוכן. אין fallback ל־Registry או ל־tenant אחר.
+- Pool identity יהיה `(server_id, database_name)`.
+- כל tenant query יבוצע עם context מקומי לטרנזקציה ועם tenant predicates מפורשים, במיוחד בחיבורי admin/maintenance.
+
+### 4.2 יצירת עסק — Super Admin
+
+**קיים:** `POST /admin/businesses` ב־`routes/admin.ts` יוצר עסק suspended ב־Registry, יוצר DB דרך `DATABASE_ADMIN_URL`, מעניק הרשאות, מריץ schema + migrations, מעתיק business row, מאתחל Push, כותב mapping, יוצר management token ומפעיל את העסק.
+
+**פערים:**
+- UI ו־`CreateBusiness` strict schema לא מקבלים storage mode/server/target.
+- התהליך מניח שרת יחיד ו־Dedicated.
+- rollback מפיל DB שנוצר; ב־Shared אסור להפיל DB משותף.
+
+**נדרש:** להוסיף בחירת mode ושרת ל־Super Admin, אימות server-side של server/target מותר ומוכן, Snapshot של יעד/operation לפני side effects, Dedicated create או Shared tenant initialization, בדיקת מוכנות, ורק בסוף activation. rollback ב־Shared מוחק רק נתוני tenant חדשים.
+
+### 4.3 יצירת עסק — Owner self-signup
+
+**קיים:** `POST /auth/business` ב־`routes/auth.ts` מפעיל `provisionBusinessForOwner` ב־`provisioning.ts`. ה־schema strict מקבל שם, slug, שפה וטלפון WhatsApp אופציונלי; הוא דוחה storage fields. התהליך יוצר Dedicated DB, schema/migrations, business row, Push defaults, mapping, owner link, token, trial subscription, audit ומפעיל עסק.
+
+**נדרש:** לא לחשוף storage fields ללקוח. השרת קורא את ברירת המחדל האדמיניסטרטיבית הנוכחית, מקבע target snapshot ומפעיל את אותה שכבת storage provisioning שמשמשת את Super Admin, תוך שמירת יתר התהליך העצמאי.
+
+### 4.4 סטטוס, מנוי, בעלות, גישה ודומיינים
+
+| פעולה | התנהגות קיימת | התאמה נדרשת |
+|---|---|---|
+| שינוי סטטוס עסק | Registry קודם, Tenant אחר כך; כשל יכול להשאיר אי־התאמה | target-aware write, idempotent retry/reconciliation; להגדיר איזה עותק הוא סמכותי בכל מצב |
+| מנוי/ביטול מנוי | Registry בלבד | להשאיר ב־Registry |
+| אימות email/שיוך owner/claim/management link | Registry בלבד | להשאיר ב־Registry; כל tenant data access נוסף חייב לפתור target |
+| רשימת דומיינים | Registry | להשאיר ב־Registry |
+| יצירת/אימות/מחיקת דומיין | Registry + tenant mirror + DNS חיצוני | להשתמש ב־target resolver ולשמר סדר repair/compensation; global domain uniqueness נשארת |
+| רשימת עסקים ו־overview | Registry; חלק מהשאילתות משתמשות ב־INNER JOIN ל־tenant_databases | להוסיף מסך/מסלול Recovery לעסקים ללא mapping תקין, כדי שלא ייעלמו ממסכי ניהול |
+
+### 4.5 Storefront, קטלוג, מדיה ו־CRM
+
+**קיים:** מסלולי public/storefront ו־manage עוברים בדרך כלל דרך `withTenant`. Catalog upload/list/update/delete, seller profile/config, gallery, CRM, reviews ו־lead notes ניגשים לנתוני tenant.
+
+**נדרש:**
+- להחליף רק את resolver/connection boundary, לא את הלוגיקה העסקית.
+- לעבור על כל query שמסתמך על RLS בלבד ולהוסיף tenant predicates מפורשים במקומות המתאימים.
+- לשמור composite tenant FKs ו־tenant-scoped unique indexes.
+- העברת DB חייבת לכלול את כל metadata והפניות מדיה; קובצי המדיה עצמם אינם עוברים עם PostgreSQL.
+- `storage.ts` מקבל arbitrary key; לכן authorization ו־tenant prefix validation חייבים להיעשות בכל callsite של read/delete.
+
+### 4.6 יומן, זמינות, תורים והמתנה
+
+**קיים:** public booking, seller/manual appointment creation, update/reschedule/cancel, appointment blocks, availability, waitlist request/status/schedule/convert/delete משתמשים בעיקר ב־`withTenant`. יש tenant-scoped advisory locks בתהליכים רלוונטיים.
+
+**Shared blockers:**
+- `appointments_no_reserved_overlap` בודק חפיפת טווחים בלי tenant equality. ב־Shared עסק A יכול לחסום עסק B בשעה זהה. חובה לשנות constraint כך שתהיה הפרדה לפי tenant ולבדוק בפועל ששני tenants יכולים להזמין אותו זמן, אך לא אותו tenant.
+- `loadBusyMinuteRanges` מקבל PoolClient מוזרק וקורא appointments/blocks ללא tenant predicate; callsites שנבדקו משתמשים ב־withTenant ולכן נשענים על RLS. להוסיף tenant predicates ולוודא שאין caller לא מוגן.
+- `waitlist_entries.service_ids` הוא array ואין composite FK לכל service ID; יש להוסיף validation/constraint או transactional validation ברורה.
+- קיימת אי־התאמה ב־customer appointment access: trigger מבטל token ב־reschedule, אבל self-reschedule מעדכן expiry בלי לנקות `revoked_at`. לתקן בנפרד ולבדוק.
+- יש לשמר buffer semantics, idempotency, exclusion של appointment שנערך בבדיקת conflict, ו־Google/Push/communication side effects.
+
+### 4.7 Communication Outbox, Relay, Worker, ספקים ו־recovery
+
+**קיים:**
+- business event כותב tenant Outbox.
+- Relay מעביר/מסנכרן מידע לתור central ב־Registry.
+- Worker central מנהל leases, fairness, provider capacity/inventory, dispatch, reconciliation ו־usage.
+- Provider callbacks/recovery מעדכנים central state ו־tenant Outbox דרך שירותים ייעודיים.
+- Vibrate webhook מאמת HMAC על raw body + timestamp; Brevo webhook מאמת token; internal recovery routes משתמשים ב־bearer token.
+- `communicationQueue.ts`, `communicationOutbox.ts`, `pushService.ts` משתמשים ב־withTenant למסלולי tenant.
+
+**נדרש:**
+- central queue/locks/provider accounts/inventory נשארים ב־Registry.
+- כל Outbox access נפתר לפי logical tenant ליעד המדויק.
+- כל worker ממשיך לעבוד פעם אחת לכל logical tenant, גם אם כמה tenants חולקים DB.
+- preserve idempotency, reservations, provider accepted-vs-delivered semantics, reconcile-before-resend, retries, wakeups and audit.
+- אין להניח ש־cross-DB writes אטומיים. להגדיר durable state, retry ו־reconciliation.
+
+### 4.8 Push
+
+**קיים:** tenant Push settings/subscriptions/consents/outbox; Registry entitlements and platform policy. `pushRecovery.ts` נועל/מ enumerates tenants ב־Registry ומעביר עיבוד ל־`pushService.ts` דרך withTenant.
+
+**נדרש:** להשאיר Registry enumeration/lock מרכזי; לעבד כל tenant עם resolver ו־tenant context. לבדוק שתי עסקים באותו Shared DB, כולל consent, targets, outbox, deliveries ו־retention.
+
+### 4.9 Google Calendar
+
+**קיים:** tenant connection credentials (encrypted), OAuth states, sync jobs, appointment trigger; Google OAuth client secrets ב־deployment config. `sync-google-calendar.ts` enumerates active tenant IDs ב־Registry ומפעיל service עם withTenant. Disconnect מבטל OAuth access ומוחק חיבור/jobs; אירועים שכבר נוצרו ביומן Google נשארים.
+
+**נדרש:** target-aware resolver בכל service/script; כל חיבור/Job נשאר tenant-scoped. לא להעביר OAuth secrets ל־Registry storage catalog.
+
+### 4.10 Retention, cleanup, media cleanup ו־PII backfill
+
+**קיים:** מדיניות retention ב־Registry; cleanup script פותח direct clients לכל tenant ומוחק tenant data לפי policy; media cleanup משתמש ב־withTenant; PII index backfill פותח direct client לכל tenant; grant script מבצע grants פיזיים לכל DB.
+
+**נדרש:**
+- cleanup/backfill: פעם אחת לכל logical tenant עם context משלו, גם כשכמה tenants באותו DB.
+- grants/schema maintenance: פעם אחת לכל physical target ייחודי (server + DB).
+- לוגים ו־resume לפי tenant ID + target ID; fail closed אם target לא ניתן לאימות.
+- preserve pending notification guards, communication reservations, retention policy and media manifest.
+- לא למחוק media binary מתוך cleanup script שאינו בעל אותו mounted volume; media cleanup worker אחראי לפי storage driver.
+
+### 4.11 Super Admin UI ו־API
+
+| מסך | פעולות | חלוקת אחסון |
+|---|---|---|
+| Dashboard / Businesses | list, overview, create, status, subscription, owner email, management link, deletion, domains | רובו Registry; create/status/domains/deletion כוללים tenant target |
+| Channels | entitlements, plan limits, business allowances, usage, retry | policy/summary ב־Registry; quota counters/Outbox הם tenant |
+| Communication inventory | provider/account config, global and per-tenant routes, movements | platform/Registry |
+| Communication queue | search, detail, retry, reconcile | central queue Registry; Outbox detail/retry tenant |
+| Retention | read/update policies | Registry; cleanup execution tenant |
+| Platform content | marketing/legal content, platform media, platform messages | platform storage/Registry; לא tenant |
+
+יש לשמר את מסלולי ה־UI וה־API הקיימים, אך להוסיף selector storage רק ל־Super Admin create, ולא ל־Owner self-signup.
+
+### 4.12 מחיקת עסק
+
+**קיים בקוד:**
+- מחיקה דורשת בקשה מאושרת ו־backup attestation/reference.
+- advisory lock מונע מחיקות מקבילות.
+- יש בדיקות communication queue/provider inventory reservations.
+- יש בדיקת tenant Outbox reservations.
+- Google OAuth revoke מתבצע לפני הסרת DB.
+- media keys נשמרים ב־manifest ב־Registry לפני מחיקת המדיה/DB.
+- final Registry business deletion, completion state ו־audit מתבצעים בטרנזקציה אחת.
+- כשל משאיר בקשה מאושרת שניתן לנסות שוב.
+
+**הגבלות/פערים:**
+- Registry request שומר כיום database_name בלבד; אין server ID/target ID/mode snapshot.
+- בדיקות `pg_database` ו־DROP משתמשות בשרת אחד.
+- Dedicated DB deletion אינו יכול לייצג Shared tenant purge.
+- בדיקת Outbox reservations סופרת כיום ללא tenant predicate.
+- איסוף media keys קורא את כל `media_assets` ב־DB ללא tenant predicate. ב־Shared זה עלול להכניס למדיה manifest של עסק אחר ולמחוק את הקבצים שלו. זה blocker קריטי.
+- פעולות חיצוניות אינן ACID עם Registry/DB: Google token revoke ומחיקת media עשויות להצליח לפני ש־DROP/Registry finalization נכשל. המטרה הריאלית היא לא לסמן מחיקה כהושלמה ולא להסיר זהות Registry עד שכל השלבים הנדרשים הושלמו, ולשמור manifest + retry; אי אפשר להבטיח rollback מלא של כל side effect חיצוני בלי staging/restore.
+
+**נדרש:** לפני destructive work לפתור ולאמת target מלא מה־assignment השמור, לקבע snapshot ב־deletion operation, לבצע preflight מלא, למחוק רק tenant rows/media keys שלו ב־Shared, או DROP רק DB Dedicated מדויק בשרת המדויק. אם משהו חסר/לא נגיש — stop לפני destructive work.
+
+### 4.13 העברת עסק קיים בין שרתים/מצבים
+
+הסקריפט הקיים `migrate-tenants-to-databases.ts` הוא כלי extraction ישן: שרת יחיד, Dedicated, copy list מוגבל. הוא אינו מנוע move מלא.
+
+**נדרש מנוע נפרד**:
+1. source/target snapshots ו־operation ledger.
+2. בדיקת target readiness/capacity/permissions/schema version.
+3. snapshot/backup ואימות restore.
+4. העתקת כל tenant rows בסדר FK-safe; העתקת object/media references/bytes לפי מדיניות.
+5. write coordination או maintenance window כדי למנוע drift.
+6. ספירת rows, checksums, foreign-key/integrity checks, media verification.
+7. atomic Registry cutover של tenant mapping.
+8. smoke test, monitoring, rollback plan, source retention עד אישור.
+9. no silent move on default changes.
+
+## 5. ממצאי אבטחת מידע — סדר עדיפויות
+
+### Critical — חסמים לפני Shared
+
+1. **Admin queue list cross-tenant risk:** supplemental Outbox query ב־`GET /communication-queue` אינו מסנן `o.tenant_id`; ב־Shared הוא עלול להציג שורות Outbox של עסקים אחרים.
+2. **Admin queue detail cross-tenant risk:** שני מסלולי detail קוראים Outbox לפי `id` בלבד; אחד מגדיר tenant context session-scoped ואחד לא. חיבור `DATABASE_ADMIN_URL` עשוי לעקוף RLS. יש להוסיף `tenant_id` predicates, transaction-local context ואימות מול central queue.
+3. **Deletion can affect another tenant's media:** query אוסף את כל `media_assets.storage_key` ללא tenant predicate. יש לסנן לפי tenant ולוודא שכל key מתחיל ב־tenant prefix הנכון לפני מחיקה.
+4. **Deletion false block from another tenant:** Outbox reservation preflight ללא tenant predicate עלול לחסום מחיקת עסק בגלל הודעות של עסק אחר.
+5. **Global appointment overlap constraint:** חסר tenant equality ב־exclusion constraint; עסק אחר יכול לחסום זמינות ב־Shared.
+6. **Registry schema physically blocks Shared:** `app.tenant_databases.database_name` הוא UNIQUE ו־CHECK שמאפשר רק `biz_<24 hex>`; שני tenants אינם יכולים לשתף DB. יש גם צורך ב־server/target catalog ו־Dedicated exclusivity.
+
+### High — אבטחה ואמינות
+
+7. **RLS postflight אינו מלא:** 11 טבלאות tenant חסרות ב־expectations: `crm_retention_policy`, `push_device_consents`, `lead_customer_search_grams`, `sms_outbox`, `customer_sms_settings`, `communication_provider_event_ledger`, `communication_monthly_summaries`, `customer_reviews`, `customer_review_reports`, `business_activity_events`, `business_activity_monthly_summaries`.
+8. **Postflight checks are shallow:** אינו מאמת באופן מלא tenant_id column, policy command, exact tenant predicate, WITH CHECK ו־grants. Appointment overlap postflight בודק רק שקיים constraint בשם הנכון, לא את ההגדרה שלו.
+9. **Privileged DB clients:** admin direct connections משתמשים ב־`DATABASE_ADMIN_URL`; אין להניח ש־RLS מגן. צריך לבדוק בפועל `rolsuper`/`rolbypassrls`, grants, ולחייב explicit tenant predicates בכל privileged query.
+10. **Forwarded host trust:** Fastify `trustProxy: true`; tenant resolution בוחר `x-original-host`/ `x-forwarded-host`/host. חייבים לוודא שה־ingress מסיר/מחליף headers שהלקוח סיפק, ולהריץ spoofing tests. Next API proxy מעביר x-forwarded-host אך לא x-original-host.
+11. **ID-only queries / RLS dependence:** availability helper ו־CRM list query מסתמכים על RLS/context ללא tenant predicates מפורשים. callsites שנבדקו משתמשים ב־withTenant, אך יש להוסיף defense in depth ולבדוק child tables.
+12. **Tenant-specific schema migrations:** migration 040 monthly summary backfill בוחר first business row כ־tenant ומקבץ Outbox ללא tenant; אסור להריץ אותו על Shared populated DB. יש backfill חדש שמקבץ לפי tenant_id.
+13. **Other schema integrity:** tenant-034 provider message ID uniqueness אינו tenant-scoped; waitlist service_ids array lacks composite FK; Google Calendar jobs keyed tenant+appointment need explicit relationship validation. יש לסקור כל unique/FK במלוא שרשרת המיגרציות.
+14. **Status dual-write:** Registry update מתבצע לפני Tenant update; כשל יכול להשאיר סטטוס שונה. נדרש retry/reconciliation ו־authority rule.
+15. **Deletion external effects:** Google token revoke/media deletion אינם rollbackable כחלק מטרנזקציית Registry; manifest ו־idempotent retries חייבים להישמר.
+16. **Mapping recovery/visibility:** business list/overview joins mapping; עסק עם mapping חסר עלול להיעלם ממסכי ניהול רגילים. נדרש Recovery view.
+17. **Customer appointment token lifecycle:** self-reschedule לא מנקה revoked_at אחרי trigger ביטול; לתקן ולבדוק.
+
+### Positive security foundations to preserve
+
+- `withTenant` uses transaction-local tenant context and statement timeout.
+- Most public/manage route families resolve logical tenant then use withTenant.
+- Management tokens are hashed for lookup; permanent token is encrypted at rest; claimed businesses require owner session.
+- Customer PII encryption helpers use tenant-aware encryption context.
+- Vibrate webhook uses raw-body HMAC + timestamp freshness + constant-time compare; Brevo/internal recovery use constant-time token compare.
+- Media keys are tenant-prefixed; DB CHECK enforces prefix; public media endpoint constrains tenant UUID and filename patterns.
+- S3 bulk delete treats per-object errors as failures, enabling retry rather than silently finalizing partial deletion.
+- Deletion already has approval, backup attestation, advisory lock, reservation checks, media manifest, retryable failure and final Registry transaction.
+
+## 6. Registry schema target — proposal only
+
+הכיוון המומלץ הוא להפריד בין שלושה מושגים:
+
+1. **storage_servers** — שרתים רשומים (stable ID, provider/label, enabled state, secret reference, capability/health metadata). בלי credentials.
+2. **storage_targets** — DB פיזי אחד לכל (server_id, database_name), עם mode קבוע (shared/dedicated), lifecycle (provisioning/ready/disabled/deleting), schema version/capacity metadata.
+3. **tenant storage assignment** — tenant אחד מצביע ל־target אחד; Shared target יכול להכיל הרבה tenants; Dedicated target יכול להיות משויך ל־tenant אחד בלבד.
+
+נדרשים בנוסף:
+- default storage policy ליצירות חדשות בלבד.
+- per-business override/assignment.
+- provisioning/deletion/move operation ledger עם immutable target snapshot, idempotency, status, errors, retry state, actor and audit.
+- deletion request snapshot שיכול לייצג Shared או Dedicated, שרת ו־target IDs.
+- backward-compatible interpretation ל־legacy rows: primary + dedicated, עד cutover מתוכנן.
+- DB constraints שמונעים Dedicated multi-tenant assignment ו־mode conflict.
+- runtime role יכול לקרוא catalog/mapping/policy, אך אינו יכול לשנות server registration/placement/default. פעולות provisioning/admin מוגבלות.
+- migration additive, smoke test, old-runtime compatibility, and rollback strategy.
+
+**אין עדיין DDL מאושר.** `docs/sql/registry_storage_additive.proposal.sql` הוא proposal בלבד; הוא משאיר UNIQUE(database_name) ואת biz_ CHECK, ולכן אינו מאפשר Shared. אין להריץ אותו כפתרון Shared.
+
+## 7. דרישות מימוש ובדיקות קבלה
+
+### שלב א — Registry contract
+- לאשר schema מדויק, constraints, FKs, grants, lifecycle states, operation ledger ו־migration order.
+- לבדוק Registry migration allowlist, ledger, manual workflow, CI smoke test and idempotence.
+- בדיקות PostgreSQL אמיתיות: שני tenants על Shared אחד; Dedicated target לא יכול להיות משויך לשני tenants; disabled/unknown server לא נבחר.
+
+### שלב ב — Runtime resolver
+- resolve tenant -> mode/server/target.
+- pools keyed by server+database.
+- transaction-local tenant context תמיד.
+- reject missing/inconsistent target; no fallback.
+- test tenant A cannot read/write tenant B, including same UUID collision where practical.
+
+### שלב ג — Shared schema and migration correctness
+- full tenant table inventory from all 67 tenant migrations + baseline.
+- fix global unique/exclusion constraints and composite FKs.
+- new schema migrations once per physical target; tenant backfills once per logical tenant.
+- RLS postflight data-driven and complete; validate grants and exact predicates.
+- do not replay legacy backfills that assume one tenant per DB.
+
+### שלב ד — Provisioning and lifecycle
+- keep Super Admin and owner signup distinct; shared storage service only.
+- target snapshot before provisioning side effects.
+- Dedicated create vs Shared tenant initialization.
+- rollback Dedicated DB only if created by this operation; Shared rollback tenant rows only.
+- status/domain writes and reconciliation.
+- deletion target snapshot, tenant-scoped purge vs dedicated drop, preflight, media manifest, reservation and OAuth safeguards.
+
+### שלב ה — Workers/scripts/Admin/UI
+- Convert direct admin tenant clients to resolver.
+- Fix queue list/detail and deletion cross-tenant queries.
+- convert cleanup/PII backfill to target-aware tenant processing.
+- physical grants/schema migration once per unique target.
+- keep central communication, provider inventory, entitlements and policy in Registry.
+- add Super Admin storage controls only to admin create; owner signup uses backend default.
+- ensure every API/UI path uses logical tenant and does not accept storage IDs from customer requests.
+
+### שלב ו — Isolated validation
+- inspect secondary DB identity/content/backup/recovery before use.
+- no reset/restore/use until explicit approval.
+- first create and operate a new test Shared business on secondary server while Registry remains on original server.
+- test customer booking, waitlist, CRM, communication, Push, Google Calendar, media, retention, admin, deletion.
+- then test one existing business move with write coordination, verification, cutover and rollback.
+- only after successful tests, propose a controlled production rollout and ask for explicit approval.
+
+### Required negative tests
+- Tenant A cannot list/detail Tenant B Outbox.
+- Deleting A cannot count B's reservations or delete B's media.
+- Same time appointment for A and B succeeds; overlap within A fails.
+- Same row UUID across tenants cannot cross-read/update.
+- Shared provisioning rollback never drops Shared DB or deletes existing tenants.
+- Dedicated provisioning rollback drops only its own newly-created DB.
+- Disabled/missing server/target causes fail-closed.
+- Default change does not relocate existing tenants or redirect in-flight provisioning/deletion.
+- Cleanup/Push/Calendar/communication scripts process each logical tenant exactly once and never mix contexts.
+- RLS postflight fails when any required table/policy/grant is removed or weakened.
+- spoofed forwarded host/IP headers cannot override trusted tenant resolution or rate-limit identity.
+- migration 040 shared backfill replacement groups by tenant.
+
+## 8. מה לא בוצע ומה עדיין פתוח
+
+**לא בוצע:**
+- לא שונה קוד אפליקציה.
+- לא הורצו unit/integration/E2E tests במסגרת הסקירה הזאת.
+- לא נוצר חיבור ל־Production DB או ל־DB השני.
+- לא הורצה migration.
+- לא שונו secrets, Railway, Vercel, providers, storage, domains או deployment.
+- לא בוצע merge ל־main ולא הופעלה workflow.
+
+**פתוח לפני מימוש:**
+1. אישור DDL מלא של Registry server/target/mapping/policy/operation tables וההרשאות.
+2. בדיקה ואישור של סביבת test server השנייה.
+3. קביעת תנאי מעבר מ־Dedicated default ל־Shared default לאחר validation.
+4. בדיקה בפועל של role attributes/grants/RLS/constraints ב־DB מבודד.
+5. השלמת תיקון כל ה־Shared blockers והכנת acceptance suite.
+
+## 9. קבצי מקור מרכזיים לביקורת
+
+### Runtime and tenant routing
+- `backend/src/db.ts`
+- `backend/src/tenant.ts`
+- `backend/src/config.ts`
+- `backend/src/server.ts`
+- `backend/src/storageTarget.ts`
+- `backend/src/storageMapping.ts`
+- `backend/src/storageProvisioningPlan.ts`
+
+### Provisioning, admin and lifecycle
+- `backend/src/provisioning.ts`
+- `backend/src/routes/admin.ts`
+- `backend/src/routes/auth.ts`
+- `backend/migrations/000_tenant_registry.sql`
+- `backend/migrations/001_platform_accounts_subscriptions.sql`
+- `docs/sql/registry_storage_additive.proposal.sql`
+
+### Business operational routes/services
+- `backend/src/routes/public.ts`
+- `backend/src/routes/manage.ts`
+- `backend/src/routes/appointments.ts`
+- `backend/src/routes/waitlist.ts`
+- `backend/src/routes/catalog.ts`
+- `backend/src/routes/media.ts`
+- `backend/src/appointmentAvailability.ts`
+- `backend/src/crmLeadsQuery.ts`
+- `backend/src/businessActivity.ts`
+- `backend/src/storage.ts`
+
+### Communication, Push and Calendar
+- `backend/src/communicationOutbox.ts`
+- `backend/src/communicationQueue.ts`
+- `backend/src/communicationRunner.ts`
+- `backend/src/pushService.ts`
+- `backend/src/pushRecovery.ts`
+- `backend/src/googleCalendarService.ts`
+- `backend/src/routes/vibrateWebhook.ts`
+- `backend/src/routes/brevoWebhook.ts`
+- `backend/src/routes/communicationRecovery.ts`
+
+### Maintenance and migrations
+- `backend/scripts/cleanup-expired-crm.ts`
+- `backend/scripts/backfill-customer-pii-indexes.ts`
+- `backend/scripts/grant-lead-delete.ts`
+- `backend/scripts/migrate-tenant-schemas.ts`
+- `backend/scripts/migrate-tenants-to-databases.ts`
+- `backend/scripts/sync-google-calendar.ts`
+- `backend/scripts/process-communication-relay.ts`
+- `backend/scripts/process-push-outbox.ts`
+- `backend/src/tenantRlsPostflight.ts`
+- `backend/migrations/tenant-schema.sql` and all numbered `tenant-*.sql` migrations
+
+### Frontend
+- `web/app/platform-admin/page.tsx`
+- `web/app/platform-admin/channels/page.tsx`
+- `web/app/platform-admin/communication-inventory/page.tsx`
+- `web/app/platform-admin/communication-queue/page.tsx`
+- `web/app/platform-admin/retention/page.tsx`
+- `web/components/PlatformAdminContent.tsx`
+- `web/components/AccountDashboard.tsx`
+- `web/components/manage/*`
+- `web/lib/manageApi.ts`
+- `web/lib/api.ts`
+- `web/app/api/[...path]/route.ts`
+- `web/middleware.ts`
+
+---
+
+**סיכום מצב:** הארכיטקטורה המבוקשת אפשרית מבחינה עקרונית, והמערכת בנויה עם גבולות Registry/Tenant ושימוש נרחב ב־withTenant שמספקים בסיס טוב. אבל המימוש הנוכחי אינו תומך ב־Shared או בריבוי שרתים. יש blockers אמיתיים בסכימה, ב־RLS/postflight, ב־admin direct connections, במחיקה, ב־migrations וב־background jobs. אין להתחיל הפעלה או migration לפני סגירתם ובדיקת שני tenants על Shared DB מבודד.
