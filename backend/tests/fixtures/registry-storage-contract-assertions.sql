@@ -271,3 +271,33 @@ END
 $target_identity$;
 
 -- Re-applying the proposal is tested by the workflow after this fixture.
+
+
+-- Keep the disposable contract fixture isolated from later platform integration
+-- tests, whose retention workers iterate the legacy tenant_databases registry.
+DELETE FROM app.storage_operations
+WHERE idempotency_key = 'registry-contract-smoke-op-1';
+DELETE FROM app.storage_default_policy WHERE policy_id = 1;
+DELETE FROM app.tenant_storage_assignments
+WHERE tenant_id IN (
+  '00000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000010',
+  '00000000-0000-0000-0000-000000000011',
+  '00000000-0000-0000-0000-000000000012',
+  '00000000-0000-0000-0000-000000000013'
+);
+DELETE FROM app.tenant_databases
+WHERE tenant_id = '00000000-0000-0000-0000-000000000001';
+DELETE FROM app.storage_targets
+WHERE server_id IN ('shared-test', 'dedicated-test')
+   OR (server_id = 'primary' AND database_name = 'biz_000000000000000000000000');
+DELETE FROM app.storage_servers
+WHERE server_id IN ('shared-test', 'dedicated-test');
+DELETE FROM public.businesses
+WHERE id IN (
+  '00000000-0000-0000-0000-000000000010',
+  '00000000-0000-0000-0000-000000000011',
+  '00000000-0000-0000-0000-000000000012',
+  '00000000-0000-0000-0000-000000000013'
+);
+
