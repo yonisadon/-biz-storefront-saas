@@ -82,3 +82,9 @@ export function resolveLegacyDedicatedStorage(
     cacheKey: `primary:${expected}`,
   };
 }
+
+export function mayUseLegacyDedicatedFallback(
+  row: Pick<StorageAssignmentRow, 'assigned_by'> | undefined,
+): boolean {
+  return !row || row.assigned_by === 'legacy-backfill';
+}
