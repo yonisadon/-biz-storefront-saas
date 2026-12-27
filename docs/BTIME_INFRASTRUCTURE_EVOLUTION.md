@@ -191,14 +191,14 @@ This closes the architecture definition only. The proposal remains review-only a
 - [x] הרשאות Runtime / Super Admin / provisioning מופרדות.
 - [x] זהות שרת ויעד פיזי מוגנת משינוי במקום.
 - [x] בדיקות CI ייעודיות ל־ACL ולזהות נוספו ל־fixture.
-- [ ] להריץ בפועל את GitHub Actions על ה־branch דרך PR ולוודא שכל ה־jobs ירוקים.
-- [ ] לבצע review אנושי של ה־GRANT matrix לפני הפיכתו למיגרציה ממוספרת.
-- [ ] אין migration 043 ואין שינוי ב־migration runner בשלב זה.
+- [x] בוצע review טכני של מטריצת ה־GRANTs וה־triggers.
+- [ ] ה־CI המורחב האחרון (כולל provision/move/readiness/deletion assertions) עדיין ממתין.
+- [x] Migration 043 שייכת לשלב 0; חוזה האחסון נשאר Proposal, ואם יאושר כמיגרציה ממוספרת המספר הבא יהיה 044.
 
-**Phase A מוגדר כעת במלואו מבחינת תכנון וחוזה SQL, אך אינו מסומן כ־CI-verified או Production-ready עד להרצת הבדיקות ואישור ההרשאות.** אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
+**Phase A מוגדר מבחינת תכנון וחוזה SQL, אך אינו סגור 100% עד שה־CI המורחב יעבור.** הוא אינו Production-ready ואינו מאשר Runtime Resolver או הרצת Proposal על Registry מתמשך.
 
 
-> עדכון 2026-12-27: חוזה Registry של Shared/Dedicated הושלם ברמת תכנון ונבדק בהצלחה ב־CI Disposable דרך PR #168. הוא עדיין Proposal בלבד; אין migration 043 ואין הפעלה ב־Production. סדר העבודה המחייב: שלב א׳ (הושלם תכנון+CI) → חזרה לשלב 0 וסגירת כל סיכוני המערכת הקיימת → רק לאחר מכן שלב ב׳ Runtime Resolver.
+ > עדכון 2026-12-27: חוזה Registry של Shared/Dedicated הוגדר ונבדק ב־CI Disposable. לאחר הוספת guards מורחבים, ה־CI האחרון עדיין ממתין. Migration 043 היא נפרדת לשלב 0; חוזה האחסון יוכל להיות 044 רק לאחר אישור. הסדר המחייב: סגירת שלב א׳ → חזרה לשלב 0 → רק לאחר ששניהם נסגרו, שלב ב׳.
 
 
 > עדכון שלב 0 (2026-12-27): הושלמו סינון tenant מפורש ב־Outbox וב־media manifest של מחיקת עסק, אימות התאמת מסד הנתונים ל־tenant לפני חיבור או ביטול OAuth, ואימות מפתחות המדיה לפני מחיקה. בדיקות Backend, Registry, Web ו־Provisioning/Deletion עברו ב־PR #168. הפריט הבא: constraint של חפיפת תורים tenant-aware.
