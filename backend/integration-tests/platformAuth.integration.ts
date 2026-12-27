@@ -2647,6 +2647,21 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(publicManagementAfterUpdate.statusCode, 200,
           'the same personal link must remain active after rescheduling without SMS: ' + publicManagementAfterUpdate.body);
+        const publicAccessLifecycle = await tenantDb.query(
+          `SELECT c.revoked_at, c.expires_at, a.end_at
+             FROM public.customer_appointment_access c
+             JOIN public.appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
+            WHERE c.tenant_id = $1 AND c.token_hash = $2`,
+          [provisioned.id, createHash('sha256').update(publicManagementToken!, 'utf8').digest('hex')],
+        );
+        assert.equal(publicAccessLifecycle.rowCount, 1);
+        assert.equal(publicAccessLifecycle.rows[0].revoked_at, null,
+          'customer self-rescheduling must not revoke the active management token');
+        assert.equal(
+          new Date(publicAccessLifecycle.rows[0].expires_at).getTime(),
+          new Date(publicAccessLifecycle.rows[0].end_at).getTime() + 90 * 24 * 60 * 60 * 1000,
+          'customer self-rescheduling must extend the active token to 90 days after the new appointment end',
+        );
         const publicAccess = await tenantDb.query(
           'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
           [createHash('sha256').update(publicManagementToken!, 'utf8').digest('hex')],
@@ -3391,6 +3406,21 @@ test('platform account lifecycle and independent marketing consents', async () =
           payload: { start_at: sellerRescheduleAt },
         });
         assert.equal(sellerReschedule.statusCode, 200, sellerReschedule.body);
+        const sellerAccessAfterReschedule = await tenantDb.query(
+          `SELECT c.revoked_at, c.expires_at, a.end_at
+             FROM public.customer_appointment_access c
+             JOIN public.appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
+            WHERE c.tenant_id = $1 AND c.appointment_id = $2`,
+          [provisioned.id, sellerLifecycle.id],
+        );
+        assert.equal(sellerAccessAfterReschedule.rowCount, 1);
+        assert.equal(sellerAccessAfterReschedule.rows[0].revoked_at, null,
+          'seller rescheduling must keep the existing customer management token active');
+        assert.equal(
+          new Date(sellerAccessAfterReschedule.rows[0].expires_at).getTime(),
+          new Date(sellerAccessAfterReschedule.rows[0].end_at).getTime() + 90 * 24 * 60 * 60 * 1000,
+          'seller rescheduling must extend the active token to 90 days after the new appointment end',
+        );
         const sellerCancel = await app.inject({
           method: 'PATCH',
           url: `/api/manage/${permanentToken}/appointments/${sellerLifecycle.id}`,
@@ -3398,6 +3428,19 @@ test('platform account lifecycle and independent marketing consents', async () =
           payload: { status: 'cancelled' },
         });
         assert.equal(sellerCancel.statusCode, 200, sellerCancel.body);
+        const sellerAccessAfterCancel = await tenantDb.query(
+          'SELECT revoked_at FROM public.customer_appointment_access WHERE tenant_id = $1 AND appointment_id = $2',
+          [provisioned.id, sellerLifecycle.id],
+        );
+        assert.ok(sellerAccessAfterCancel.rows[0]?.revoked_at,
+          'seller cancellation must revoke the customer management token');
+        const revokedSellerLinkUpdate = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${sellerLifecycle.token}/update`,
+          payload: { start_at: new Date(Date.now() + 47 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T14:30' },
+        });
+        assert.equal(revokedSellerLinkUpdate.statusCode, 404,
+          'a revoked appointment token must not be revived by a self-reschedule attempt');
         assert.equal(await smsOutboxCount(sellerLifecycle.id), 0,
           'seller update and cancellation must not require an SMS entitlement or create SMS previews');
 
