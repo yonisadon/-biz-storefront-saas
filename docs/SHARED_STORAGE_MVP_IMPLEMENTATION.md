@@ -2433,3 +2433,13 @@ Connection/code inventory:
 - A business assignment cannot be released merely by deleting a row. The controlled release function requires a succeeded delete operation with a matching immutable target snapshot and an approved deletion request with backup attestation. The business FK therefore remains protected until cleanup completes.
 - The proposal's SQL fixture now tests Shared multi-tenant assignment, Dedicated identity/exclusivity, unready-target rejection, missing-operation rejection, valid move snapshots, default invalidation protection, immutable operation identity, ACLs and backup-attested assignment release.
 - Migration `043_business_sync_recovery.sql` is a separate Phase 0 migration, not the Shared/Dedicated contract. The storage proposal remains unnumbered; if approved later, it would be Registry migration 044.
+
+
+### Phase 0 — shared-tenant integrity and verification (2026-12-27)
+- Migration 068 changes provider message ID uniqueness to (tenant_id, provider_name, provider_message_id). Existing same-tenant duplicates must be checked before deployment.
+- Migration 069 validates waitlist service UUID arrays against products belonging to the same tenant and kind=service on insert/update. It does not provide a foreign key for subsequent product deletion; deletion and service-kind changes still require review.
+- CRM list SQL now explicitly scopes leads, item snapshots and notes to the active tenant. PostgreSQL integration coverage includes foreign-tenant rows.
+- Migration 040's fresh-install backfill now groups by tenant_id as well as month and channel. Previously applied migrations are not automatically rerun by the migration ledger; verify existing summaries separately before any Shared rollout.
+- Tenant migration runners now serialize on a physical-database advisory lock; a disposable PostgreSQL integration test covers concurrent execution and lock release after failure.
+- Registry business synchronization and recovery are tracked separately by migration 043. Recovery is visible in Super Admin; it is not a cross-database atomic transaction.
+- CI is being re-run after fixes to failed integration tests. No production migration or merge is authorized by these changes. Phase 0 and Phase A remain open pending verification and remaining review gates; Phase B has not started.
