@@ -39,7 +39,7 @@ The `migrate-tenant-schemas` command preflights all mapped tenant databases firs
 
 ## Central Platform Registry migrations
 
-- Central Registry migrations live in the numbered files `backend/migrations/000_tenant_registry.sql` through `backend/migrations/042_platform_optional_registration_phone.sql`.
+- Central Registry migrations live in the numbered files `backend/migrations/000_tenant_registry.sql` through `backend/migrations/044_storage_target_registry.sql` (043 is business-sync recovery; 044 is the additive Shared/Dedicated storage-target catalog).
 - Migration `042_platform_optional_registration_phone.sql` drops the `NOT NULL` constraint from `platform_users.phone` so owner registration can omit a phone number. Existing phone values are unchanged. It is part of the controlled manual Registry migration workflow and must be applied before relying on phone-optional registration in an existing Production Registry.
 - Migration `016_platform_communication_dispatch_queue.sql` adds a central dispatch index and a round-robin relay cursor. It stores tenant/message references and delivery metadata only; recipient phone numbers and message bodies remain in each tenant database. The migration is included in the explicit manual Registry migration workflow and must not be run at API startup.
 - Tenant migration `tenant-035-atomic-communication-simulation-quota.sql` is a historical step: it introduced the first RLS-protected monthly quota counter and a temporary simulation accounting model. The simulation fields and counters were later removed by `tenant-049-remove-communication-simulation.sql`; they are not part of the active runtime. Migration 035 also removed the obsolete `customer_sms_settings` table after migration 034 copied the seller preferences.
@@ -194,8 +194,9 @@ Links already revoked by the older pre-029 behavior are not automatically reacti
 
 
 - Phase 0 Registry migration `043_business_sync_recovery.sql` adds a Super Admin-only business sync recovery ledger plus storage/business recovery views. It is separate from the Shared/Dedicated contract proposal. Its disposable smoke workflow applies it twice and checks ACLs, immutability and recovery visibility.
-- The Shared/Dedicated Registry proposal remains review-only and unnumbered. Since 043 is allocated to Phase 0, the next available Registry migration number for the storage contract, if explicitly approved, is 044.
-- The proposal's database guards require new assignments to reference a matching immutable provision operation, moves to reference matching source/target snapshots, and deletion assignment release to use the controlled backup-attested deletion function. It also rejects assignments/default policies pointing to disabled or unready targets.
+- Migration `044_storage_target_registry.sql` is the numbered, additive Registry migration for the normalized Shared/Dedicated storage-target catalog. It preserves `app.tenant_databases`, backfills existing tenants as unready Dedicated assignments on `primary`, does not enable any server, does not seed a signup default, and does not activate Shared routing.
+- The migration is registered in `backend/scripts/migrate-platform-registry.ts` and the manual Registry migration workflow. The PR smoke workflow applies it twice in disposable PostgreSQL, then runs `backend/tests/fixtures/registry-storage-contract-assertions.sql`. It is not applied to Production by this PR.
+- `docs/sql/registry_storage_contract.proposal.sql` is retained as the design/reference copy; the numbered migration is now the executable source of truth. The proposal's database guards require new assignments to reference a matching immutable provision operation, moves to reference matching source/target snapshots, and deletion assignment release to use the controlled backup-attested deletion function. It also rejects assignments/default policies pointing to disabled or unready targets.
 
 
 ## Shared tenant integrity follow-up (2026-12-27)
