@@ -409,3 +409,29 @@ No additional missing-RLS table was identified in the table-creation migrations 
 - `google_calendar_sync_jobs` is a tenant-keyed operational queue with `(tenant_id, appointment_id)` primary key but no FK to appointments. This appears intentional to preserve delete/upsert work after appointment lifecycle changes; its worker must always process the tenant_id with the row and must not resolve an appointment by ID alone in another tenant context.
 - `media_assets.storage_key` and `business_domains.domain` have uniqueness within a physical tenant database. In Shared, media object keys must retain the tenant UUID prefix on every creation path. Global custom-domain uniqueness must continue to be enforced by Registry because a per-tenant DB unique index cannot coordinate across separate servers.
 - `waitlist_entries` itself has a global UUID primary key and tenant_id but no composite parent FK for each service ID in its array. UUID primary keys reduce accidental collision but do not replace ownership validation; keep tenant predicates and RLS as mandatory.
+
+
+## Cross-document reconciliation and source-of-truth map — 2026-12-27
+
+This section records where the storage architecture is documented elsewhere in the repository, so the current-vs-target review is not duplicated or lost.
+
+### Document responsibilities
+
+- `docs/BTIME_INFRASTRUCTURE_EVOLUTION.md` is the **baseline/current-state document** for this workstream. Its purpose is to describe what the code and infrastructure currently do (including one Dedicated DB per business on the current PostgreSQL service), then compare that baseline with the desired evolution. It is not merely an obsolete document and should not be deleted until its baseline facts have been reconciled and intentionally archived.
+- This document, `docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md`, is the **detailed implementation audit and readiness record**: code-path inventory, Shared/Dedicated blockers, Registry mapping, routing, provisioning/deletion, migration/RLS/constraint findings, tests and remaining work. It is the primary working source for the current storage-flexibility implementation effort.
+- `SYSTEM_SPEC.md` remains the broad product/system specification. Its existing dedicated-only statements describe the current production behavior and earlier security requirements; they must not be read as approval to enable Shared or as the future architecture. The target is Shared + Dedicated with explicit tenant isolation and fail-closed routing, while current production remains unchanged until implementation, testing and approval.
+- `docs/PR105_IMPLEMENTATION_PLAN.md` contains a historical implementation snapshot of the Registry/Tenant split and Dedicated provisioning. It is useful evidence of prior architecture and decisions, but it is not the active Shared/Dedicated implementation plan.
+- `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` and `docs/BUSINESS_ACTIVITY_ANALYTICS_EVENT_MODEL.md` describe domain-specific data ownership/event behavior. They are not alternative storage architecture specifications; their Registry-vs-tenant ownership assumptions must be checked against this document when those areas are changed.
+- `docs/sql/registry_storage_additive.proposal.sql` is a review-only SQL proposal. It is not an applied migration and does not enable Shared storage.
+
+### Conflicts identified for reconciliation
+
+1. `SYSTEM_SPEC.md` section 7.2 describes business creation as always creating a new Dedicated database, and section 19.1 states an absolute one-database-per-business rule. These are accurate descriptions of the current deployed model/security boundary, but conflict with the approved future target if read as permanent architecture. The spec must explicitly label them as current-state behavior and point to this document for the future target.
+2. `docs/PR105_IMPLEMENTATION_PLAN.md` describes `app.tenant_databases` and one Dedicated database per business as the existing model. This is a historical/current-state snapshot, not a second target plan; preserve it as historical context unless a later documentation cleanup intentionally archives it.
+3. `docs/BTIME_INFRASTRUCTURE_EVOLUTION.md` describes server portability and a per-business Dedicated layout, but predates the explicit Shared + Dedicated target and multi-target provisioning decisions. Retain it as the baseline comparison document; reconcile its target sections against the active decisions here before eventual archival.
+
+### Consistency rule
+
+When implementation begins, update this document first with verified findings and implementation decisions, then update the relevant baseline/system/domain document only where its current statements would otherwise become misleading. Do not maintain two competing copies of the detailed implementation checklist. Do not change the current production Dedicated mappings or storage target as part of documentation reconciliation.
+
+No runtime code, production database, migration or deployment was changed by this documentation reconciliation.
