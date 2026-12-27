@@ -2900,3 +2900,10 @@ Inspected the two PostgreSQL services in Railway project `resilient-healing`, pr
 This is only the central `withTenant` routing slice. It does not yet make every direct `pg.Client` / `pg.Pool` path, provisioning/deletion workflow, tenant schema migration, maintenance script, communication worker, Push/Google Calendar worker or Super Admin operation target-aware. Shared provisioning and tenant-only rollback are also not implemented. Do not create Shared assignments or activate a Shared default until those paths and integration tests are completed. The new unit tests and the latest backend build/PR checks must pass before this slice is treated as validated.
 
 No Railway database was queried or changed, no migration was run on Production, no existing tenant assignment was changed, and no database was reset or moved. PR #168 remains Draft/open/unmerged.
+
+
+### Resolver build correction
+
+- The first Backend build for the resolver slice exposed two compile-time mistakes in the initial integration: a stale local type declaration duplicated the imported resolver type, and the pool-eviction branch still referenced the former database-name variable after the cache key was renamed.
+- Both were corrected in commit `e6f86f3cca64490ee9ed0dff2f0ac1af46b2aaad`: the resolver type is imported from the pure helper module, and eviction now deletes by the exact `poolKey`.
+- The failed run was for the intermediate commit before this correction. A fresh successful build/test run on the corrected head is still required; do not mark this code slice validated until it passes.
