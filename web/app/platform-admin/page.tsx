@@ -270,11 +270,12 @@ export default function PlatformAdminPage() {
         };
         throw new Error(messages[data?.error] ?? data?.message ?? 'לא ניתן לשחזר את הפעולה כרגע.');
       }
+      await loadAdminData();
       setAdminMessage('הסנכרון שוחזר בהצלחה.');
-      await loadAdminData();
     } catch (err) {
-      setAdminMessage(err instanceof Error ? err.message : 'השחזור נכשל.');
+      const message = err instanceof Error ? err.message : 'השחזור נכשל.';
       await loadAdminData();
+      setAdminMessage(message);
     } finally {
       setSyncRetryingId(null);
     }
