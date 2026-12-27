@@ -411,6 +411,7 @@ jobs:
             psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f "$migration"
           done
           psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/tenant-shared-isolation-assertions.sql
+      - name: Verify optional encrypted appointment customer-name storage
         env:
           PGPASSWORD: postgres
         run: |
