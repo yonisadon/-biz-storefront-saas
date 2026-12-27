@@ -162,3 +162,37 @@ R2 הוא מועמד מתאים ל-BTime משום שהוא תואם S3 API, לא
 The Registry contract is specified in `docs/sql/registry_storage_contract.proposal.sql` (review-only; not a numbered migration). It separates server catalog, physical database targets, tenant assignments, new-business default policy and immutable storage operation ledger. Existing tenants are backfilled conceptually as Dedicated on `primary`; the old `app.tenant_databases` table and constraints remain intact until runtime cutover. Shared targets support multiple tenant assignments; Dedicated targets enforce one assignment. Credentials remain outside Registry.
 
 This closes the architecture/design definition only. PostgreSQL execution, negative constraint tests, grants review, CI integration and migration approval remain open gates. No migration 043 has been created or run. Refer to `docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md` for the full contract and acceptance matrix.
+
+
+
+
+### Phase A — Registry הרשאות ואכיפת זהות (השלמה)
+
+חוזה ה־Registry כולל כעת גם מטריצת הרשאות מפורשת, ולא רק מבנה טבלאות:
+
+| תפקיד DB | הרשאות בחוזה האחסון | מה אסור לו |
+|---|---|---|
+| `app_runtime` | קריאה של `storage_targets`, `tenant_storage_assignments`, `storage_default_policy`; קריאה עמודתית בלבד של `storage_servers.server_id/enabled` | אין קריאת `secret_reference`; אין כתיבה לקטלוג/שיוכים/Policy; אין גישה ל־`storage_operations` |
+| `app_superadmin` | SELECT/INSERT/UPDATE על שרתים, יעדים, שיוכים, Policy ויומן פעולות | אין DELETE על יעדים או על היסטוריית פעולות |
+| DB administrator / provisioning credential | יצירת DB, CONNECT grants, בדיקות פיזיות והחלת schema בשרת יעד | אינו משמש ל־API רגיל ואינו נחשף ל־browser או ל־Registry |
+
+הערות אבטחה:
+- `secret_reference` הוא מזהה/הפניה לסוד ולא הסוד עצמו. ה־Runtime הרגיל אינו מקבל אפילו הרשאת SELECT לעמודה זו. רכיב תשתית מורשה בלבד פותר את ההפניה מול מנגנון הסודות.
+- `app_superadmin` מוגדר כיום עם `BYPASSRLS` ב־tenant schema ומשמש דרך pool נפרד. אין להשתמש בו לנתיבי Runtime רגילים. עצם ה־BYPASSRLS אינו מעניק הרשאות טבלה; GRANTs עדיין נדרשים.
+- אין להעניק `BYPASSRLS`, `CREATEDB`, `CREATEROLE` או `SUPERUSER` ל־`app_runtime`. הרשאות יצירת/מחיקת DB נשארות ב־credential תשתיתי נפרד.
+- זהות פיזית של `storage_servers.server_id` ושל `storage_targets.(target_id, server_id, database_name, storage_mode)` אינה ניתנת לשינוי במקום. מעבר שרת/DB יוצר יעד חדש ומשנה שיוך דרך Operation מתועד; הוא לא משנה בדיעבד את זהות היעד הישן.
+- `storage_operations` ניתן לקריאה/הוספה/עדכון מצב על ידי Super Admin, אך לא למחיקה. ה־trigger מונע שינוי של סוג הפעולה, tenant, מפתח idempotency ותמונות מקור/יעד.
+- בדיקות ה־CI בודקות גם הרשאות חיוביות ושליליות וגם ניסיון לשנות זהות של יעד. הן עדיין בדיקות Disposable בלבד.
+
+סטטוס סגירה:
+- [x] טבלאות Registry, קשרים ואילוצי Shared/Dedicated.
+- [x] Backfill שמרני: Dedicated על `primary`, במצב disabled/provisioning, ללא שינוי DB קיים.
+- [x] ברירת מחדל ל־signup אינה נוצרת אוטומטית; נדרשת קביעת מדיניות מפורשת.
+- [x] הרשאות Runtime / Super Admin / provisioning מופרדות.
+- [x] זהות שרת ויעד פיזי מוגנת משינוי במקום.
+- [x] בדיקות CI ייעודיות ל־ACL ולזהות נוספו ל־fixture.
+- [ ] להריץ בפועל את GitHub Actions על ה־branch דרך PR ולוודא שכל ה־jobs ירוקים.
+- [ ] לבצע review אנושי של ה־GRANT matrix לפני הפיכתו למיגרציה ממוספרת.
+- [ ] אין migration 043 ואין שינוי ב־migration runner בשלב זה.
+
+**Phase A מוגדר כעת במלואו מבחינת תכנון וחוזה SQL, אך אינו מסומן כ־CI-verified או Production-ready עד להרצת הבדיקות ואישור ההרשאות.** אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
