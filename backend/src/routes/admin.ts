@@ -10,6 +10,7 @@ import { env } from '../config';
 import { HttpError } from '../errors';
 import {
   startBusinessSyncOperation,
+  claimBusinessSyncOperation,
   completeBusinessSyncOperation,
   failBusinessSyncOperation,
   cancelBusinessSyncOperation,
@@ -2399,6 +2400,241 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       return result.rows[0];
     } finally {
       await registry.end().catch(() => {});
+    }
+  });
+
+  app.get('/business-sync-recovery', async () => {
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      const [operations, storageMappings] = await Promise.all([
+        registry.query(
+          `SELECT o.id, o.tenant_id, b.name AS business_name, b.slug,
+                  o.operation_type, o.resource_key, o.status, o.attempts,
+                  o.last_error_code, o.requested_by, o.created_at, o.updated_at,
+                  CASE
+                    WHEN o.operation_type = 'business_status' THEN o.desired_state->>'status'
+                    WHEN o.operation_type = 'business_domain' THEN o.desired_state->>'action'
+                    ELSE 'profile'
+                  END AS desired_action
+             FROM app.v_business_sync_recovery o
+             LEFT JOIN public.businesses b ON b.id = o.tenant_id
+            ORDER BY o.created_at ASC
+            LIMIT 100`,
+        ),
+        registry.query(
+          `SELECT tenant_id, slug, business_status, database_name,
+                  expected_database_name, mapping_status
+             FROM app.v_tenant_storage_recovery
+            WHERE mapping_status <> 'mapped'
+            ORDER BY slug NULLS LAST, tenant_id
+            LIMIT 100`,
+        ),
+      ]);
+      return {
+        operations: operations.rows,
+        storage_mappings: storageMappings.rows,
+      };
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.post('/business-sync-recovery/:id/retry', async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) {
+      throw new HttpError(503, 'provisioning_not_configured');
+    }
+    const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
+    let registry: pg.Client | undefined;
+    let tenant: pg.Client | undefined;
+    let lease: Awaited<ReturnType<typeof claimBusinessSyncOperation>> | undefined;
+    let operationType: string | undefined;
+    try {
+      registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
+      lease = await claimBusinessSyncOperation(registry, id);
+      if (!lease) throw new HttpError(409, 'business_sync_operation_not_recoverable');
+
+      const operationResult = await registry.query(
+        'SELECT tenant_id, operation_type, resource_key, desired_state FROM app.business_sync_operations WHERE id = $1 AND status = $2 AND lease_owner = $3',
+        [id, 'running', lease.leaseOwner],
+      );
+      const operation = operationResult.rows[0] as {
+        tenant_id: string;
+        operation_type: string;
+        resource_key: string;
+        desired_state: Record<string, unknown>;
+      } | undefined;
+      if (!operation) throw new Error('business_sync_operation_claim_disappeared');
+      operationType = operation.operation_type;
+
+      const tenantId = operation.tenant_id;
+      const databaseName = await getTenantDatabase(registry, tenantId);
+      tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
+      const desired = operation.desired_state ?? {};
+
+      if (operation.operation_type === 'business_status') {
+        const status = z.enum(['active', 'suspended', 'archived']).parse(desired.status);
+        if (status !== 'active') {
+          const disabled = await registry.query(
+            'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id',
+            [tenantId, status],
+          );
+          if (disabled.rowCount !== 1) throw new Error('registry_business_status_row_missing');
+        }
+
+        const tenantUpdated = await tenant.query(
+          'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id',
+          [tenantId, status],
+        );
+        if (tenantUpdated.rowCount !== 1) throw new Error('tenant_business_status_row_missing');
+
+        await registry.query('BEGIN');
+        try {
+          if (status === 'active') {
+            const activated = await registry.query(
+              'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id',
+              [tenantId, status],
+            );
+            if (activated.rowCount !== 1) throw new Error('registry_business_status_row_missing');
+          }
+          await registry.query(
+            `INSERT INTO public.platform_audit_log
+              (actor_type, actor_email, action, tenant_id, metadata)
+             VALUES ('super_admin', 'super_admin', 'business_status_changed', $1, $2::jsonb)`,
+            [tenantId, JSON.stringify({ status, recovered_operation_id: id })],
+          );
+          await completeBusinessSyncOperation(registry, lease);
+          await registry.query('COMMIT');
+        } catch (error) {
+          await registry.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+      } else if (operation.operation_type === 'business_profile') {
+        const profile = z.object({
+          name: z.string().min(2).max(120),
+          phone: z.string().nullable(),
+          whatsapp_number: z.string().nullable(),
+          email: z.string().nullable(),
+          about_text: z.string().nullable(),
+          config: z.record(z.unknown()),
+        }).strict().parse(desired);
+
+        const tenantUpdated = await tenant.query(
+          `UPDATE public.businesses
+              SET name = $2, phone = $3, whatsapp_number = $4,
+                  email = $5, about_text = $6, config = $7::jsonb
+            WHERE id = $1
+            RETURNING id`,
+          [tenantId, profile.name, profile.phone, profile.whatsapp_number,
+            profile.email, profile.about_text, JSON.stringify(profile.config)],
+        );
+        if (tenantUpdated.rowCount !== 1) throw new Error('tenant_business_profile_row_missing');
+
+        await registry.query('BEGIN');
+        try {
+          const mirrored = await registry.query(
+            `UPDATE public.businesses
+                SET name = $2, phone = $3, whatsapp_number = $4,
+                    email = $5, about_text = $6, config = $7::jsonb
+              WHERE id = $1
+              RETURNING id`,
+            [tenantId, profile.name, profile.phone, profile.whatsapp_number,
+              profile.email, profile.about_text, JSON.stringify(profile.config)],
+          );
+          if (mirrored.rowCount !== 1) throw new Error('registry_business_profile_row_missing');
+          await completeBusinessSyncOperation(registry, lease);
+          await registry.query('COMMIT');
+        } catch (error) {
+          await registry.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+      } else if (operation.operation_type === 'business_domain') {
+        const domainState = z.object({
+          action: z.enum(['upsert', 'verify', 'delete']),
+          domain: z.string().min(4).max(253),
+          is_verified: z.boolean().optional(),
+          is_primary: z.boolean().optional(),
+        }).strict().parse(desired);
+        const domain = requireDomain(domainState.domain);
+
+        if (domainState.action === 'upsert') {
+          const registryWrite = await registry.query(
+            `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (domain) DO UPDATE
+               SET is_verified = EXCLUDED.is_verified,
+                   is_primary = EXCLUDED.is_primary
+             WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
+             RETURNING domain`,
+            [tenantId, domain, Boolean(domainState.is_verified), Boolean(domainState.is_primary)],
+          );
+          if (registryWrite.rowCount !== 1) throw Object.assign(new Error('domain_already_registered'), { code: '23505' });
+          const tenantWrite = await tenant.query(
+            `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (domain) DO UPDATE
+               SET is_verified = EXCLUDED.is_verified,
+                   is_primary = EXCLUDED.is_primary
+             WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
+             RETURNING domain`,
+            [tenantId, domain, Boolean(domainState.is_verified), Boolean(domainState.is_primary)],
+          );
+          if (tenantWrite.rowCount !== 1) throw Object.assign(new Error('domain_already_registered'), { code: '23505' });
+        } else if (domainState.action === 'verify') {
+          const tenantWrite = await tenant.query(
+            `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
+             VALUES ($1, $2, true, $3)
+             ON CONFLICT (domain) DO UPDATE
+               SET is_verified = true,
+                   is_primary = EXCLUDED.is_primary
+             WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
+             RETURNING domain`,
+            [tenantId, domain, Boolean(domainState.is_primary)],
+          );
+          if (tenantWrite.rowCount !== 1) throw Object.assign(new Error('domain_already_registered'), { code: '23505' });
+          const registryWrite = await registry.query(
+            'UPDATE public.business_domains SET is_verified = true WHERE tenant_id = $1 AND domain = $2 RETURNING domain',
+            [tenantId, domain],
+          );
+          if (registryWrite.rowCount !== 1) throw new Error('registry_domain_row_missing_during_verification');
+        } else {
+          await registry.query(
+            'DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2',
+            [tenantId, domain],
+          );
+          await tenant.query(
+            'DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2',
+            [tenantId, domain],
+          );
+        }
+        await completeBusinessSyncOperation(registry, lease);
+      } else {
+        throw new Error('unsupported_business_sync_operation_type');
+      }
+
+      return { id, status: 'completed' };
+    } catch (error) {
+      if (lease && registry) {
+        if ((error as { code?: string }).code === '23505' && operationType === 'business_domain') {
+          await cancelBusinessSyncOperation(registry, lease, 'DOMAIN_ALREADY_REGISTERED').catch((markError) => {
+            req.log.error({ err: markError, operationId: id }, 'business sync conflict cancellation failed');
+          });
+          throw new HttpError(409, 'domain_already_registered');
+        }
+        await failBusinessSyncOperation(registry, lease, error).catch((markError) => {
+          req.log.error({ err: markError, operationId: id }, 'business sync recovery failure marker could not be updated');
+        });
+        req.log.error({ err: error, operationId: id }, 'business sync recovery retry failed');
+        throw new HttpError(503, 'business_sync_pending_recovery');
+      }
+      if (error instanceof HttpError) throw error;
+      throw error;
+    } finally {
+      if (tenant) await tenant.end().catch(() => {});
+      if (registry) await registry.end().catch(() => {});
     }
   });
 
