@@ -64,7 +64,8 @@ BEGIN
     END IF;
     IF TG_OP = 'UPDATE'
        AND (
-         NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+         NEW.id IS DISTINCT FROM OLD.id
+         OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
          OR NEW.kind IS DISTINCT FROM OLD.kind
        ) THEN
       RAISE EXCEPTION 'service_referenced_by_waitlist_entries' USING ERRCODE = '23503';
@@ -80,7 +81,7 @@ $function$;
 
 DROP TRIGGER IF EXISTS trg_products_protect_waitlist_service_refs ON public.products;
 CREATE TRIGGER trg_products_protect_waitlist_service_refs
-BEFORE DELETE OR UPDATE OF tenant_id, kind
+BEFORE DELETE OR UPDATE OF id, tenant_id, kind
 ON public.products
 FOR EACH ROW EXECUTE FUNCTION app.prevent_waitlist_service_reference_mutation();
 
