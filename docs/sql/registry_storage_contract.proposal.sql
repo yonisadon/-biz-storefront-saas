@@ -179,15 +179,17 @@ $trigger$;
 
 -- Legacy compatibility bootstrap: every current tenant database is Dedicated
 -- on the existing primary server. No existing database is moved or renamed.
+-- Imported server/targets remain disabled/provisioning until a separate readiness
+-- check verifies the secret reference, physical identity, schema and grants.
 INSERT INTO app.storage_servers
   (server_id, display_name, provider, secret_reference, enabled)
 VALUES
-  ('primary', 'Existing primary PostgreSQL server', 'existing', 'env:APP_DATABASE_URL', true)
+  ('primary', 'Existing primary PostgreSQL server', 'existing', 'env:APP_DATABASE_URL', false)
 ON CONFLICT (server_id) DO NOTHING;
 
 INSERT INTO app.storage_targets
   (server_id, database_name, storage_mode, lifecycle_state)
-SELECT 'primary', td.database_name, 'dedicated', 'ready'
+SELECT 'primary', td.database_name, 'dedicated', 'provisioning'
 FROM app.tenant_databases td
 ON CONFLICT (server_id, database_name) DO NOTHING;
 
