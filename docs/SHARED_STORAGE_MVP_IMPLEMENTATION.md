@@ -1486,3 +1486,93 @@ Registry subscription/owner/domain/identity records are not appointment-domain r
 - **Outstanding functional defect:** customer reschedule revokes its own appointment capability and does not reissue it.
 - **Scope limitation:** this checkpoint did not yet trace waitlist conversion, all communication provider callbacks, every appointment-related admin endpoint, or every worker recovery edge. Those remain separate process checkpoints.
 - No application code, tests, migrations, databases, secrets or deployments were changed or executed in this checkpoint.
+
+
+## End-to-end business workflow audit — waitlist lifecycle and conversion — 2026-12-27
+
+This checkpoint traces the current waitlist process from public request creation through seller review, rejection/closure, appointment conversion, notification and later appointment deletion. It is based on the current route implementation, ordered tenant migrations, Push/communication helpers and the existing integration-test source. No tests were executed in this checkpoint.
+
+### 1. Entry points and ownership
+
+| Action | Entry point | Data path |
+|---|---|---|
+| Customer joins waitlist | `POST /waitlist` in `routes/waitlist.ts` (public business route) | Validates business calendar setting and active service IDs; creates a row in tenant `waitlist_entries`; writes tenant activity and seller Push intent. |
+| Seller lists requests | `GET /waitlist` | Reads tenant waitlist rows and left-joins the associated tenant appointment; decrypts customer name/phone for display. |
+| Seller changes request status | `PATCH /waitlist/:id` | Locks and updates one tenant request; records rejection/closure activity; optionally writes a tenant communication Outbox event for rejection. |
+| Seller schedules request | `POST /waitlist/:id/schedule` | In one tenant transaction creates a reserved appointment, activity, customer management capability, optional confirmation Outbox intent, reminder intent, closes/links the waitlist row, transfers Push target capability/link and creates a customer Push event. |
+| Seller deletes request | `DELETE /waitlist/:id` | Revokes the request's Push capability and subscription target, then deletes the tenant waitlist row. |
+| Calendar attention count | `GET /calendar/attention` in `routes/manage.ts` | Counts waiting, unlinked waitlist requests in the tenant DB; no Registry waitlist copy. |
+| Appointment later deleted | `DELETE /appointments/:id` | Detaches the waitlist row from the appointment before deleting the appointment; waitlist status is not changed by this path. |
+
+All inspected waitlist route entry points use `withTenant(req.tenantId, ...)`. No waitlist operational row is stored in Registry. Registry is consulted indirectly by downstream Push/communication dispatch for platform business status and entitlement; tenant request, appointment, activity, Outbox and Push state remain in the tenant database.
+
+### 2. Request creation and duplicate protection
+
+- Public input requires a normalized Israeli phone, 1–20 unique service UUIDs, a valid calendar date, optional time, optional name/note and language. The request is rejected if the preferred date is in the past, calendar booking is disabled, or any selected service is missing/inactive/not a service.
+- The flow explicitly treats waitlist requests as calendar operations, not CRM inquiries. It does not create a CRM lead.
+- Services are loaded from `products` under the tenant transaction and ordered by ID. That produces a canonical service-ID/name ordering before storing the arrays.
+- Duplicate protection uses a tenant-keyed advisory transaction lock based on the logical tenant ID and a tenant-scoped phone lookup hash, followed by a comparison of active requests with the same service array/date/time. Encrypted phone values are decrypted and normalized for the final equality check. The database also has a tenant-scoped partial unique index for active `waiting` requests; the encrypted lookup index is added by migration 024.
+- Customer name and phone are stored encrypted; legacy plaintext columns are NULL on new writes. The phone lookup hash is tenant-keyed. The note remains a separate free-text field and is not part of the PII encryption shown here.
+- Creation records `waitlist_requested` activity and creates a seller Push event. The Push capability token is returned to the public caller so the customer can later opt in for updates about this specific request. The Push event is dispatched after the tenant transaction commits.
+
+### 3. Seller status management and customer communication
+
+- Current supported statuses are `waiting`, `rejected`, `closed`, and `scheduled_without_booking`. The API accepts seller transitions to `waiting`, `rejected`, or `scheduled_without_booking`, but refuses to modify a request already `closed` or already linked to an appointment.
+- A transition to `rejected` or `scheduled_without_booking` writes a corresponding tenant activity event. Rejection can create an SMS communication intent only when the caller has not opted out, a phone can be decrypted, and the communication authorization/preference/quota helper permits it.
+- Rejection uses a stable idempotency key `waitlist:<id>:waitlist_rejected`; repeated status changes do not create repeated rejection messages for the same request. Rejection SMS has no appointment ID and no appointment-management URL.
+- `scheduled_without_booking` deliberately does not send a customer message. Joining the list also does not send an SMS to the customer. This is consistent with the communication plan: only actual scheduling produces an appointment confirmation; rejection is the only standalone waitlist SMS event.
+- The communication Outbox is written within the tenant transaction; dispatch is attempted after commit and remains recoverable through the existing central relay/tenant worker architecture. A provider delivery is not treated as synchronously guaranteed by the route.
+
+### 4. Conversion to an appointment
+
+The conversion route locks the waitlist row with `FOR UPDATE`, verifies that it is still `waiting` and not already linked, then validates the selected services again. This prevents a request from being scheduled against a service that has since become inactive or changed kind.
+
+- Combined duration is the sum of selected service durations; the buffer is the maximum selected-service buffer, applied once. The route validates the date/time and timezone. Seller-confirmed waitlist scheduling intentionally ignores explicit calendar blocks, as documented in the code; it still checks appointment overlap and buffer.
+- It acquires the same tenant-scoped advisory transaction lock used by public booking and other reservation paths. This prevents a concurrent public booking and waitlist conversion in the same tenant from both winning the same slot.
+- The new appointment is a reserved row with `source='manual'`; therefore source alone must not be used to identify a waitlist-origin appointment. The durable relationship is `waitlist_entries.appointment_id`.
+- Customer name and phone are decrypted in the waitlist context and re-encrypted under the appointment table/field context. The logical tenant ID remains the crypto context, so moving the tenant to another physical database does not by itself change the encryption identity.
+- The route writes both `appointment_booked_from_waitlist` and `waitlist_converted` activity events with separate idempotency keys, creates a personal customer appointment-management token regardless of SMS choice, optionally writes an appointment-confirmation SMS intent, and schedules the normal appointment reminder.
+- It then changes the waitlist row to `closed` and sets `appointment_id`; transfers the Push capability and customer subscription-target row from target type `waitlist` to target type `appointment`; and creates a `customer.waitlist_scheduled` Push event targeting the appointment.
+- The persistent device-level Push consent is attached to the tenant's subscription, not to the waitlist target ID. The target-specific subscription link is what moves to the appointment. This distinction is important: the conversion should move the target link/capability without creating new consent or silently broadening consent to other appointments.
+- After commit, the route attempts Calendar job processing, communication dispatch and Push dispatch. Calendar sync itself is trigger/job based on the new appointment; the worker must resolve the logical tenant through the future server-aware resolver.
+
+### 5. Delete and later appointment lifecycle edges
+
+- Deleting an unconverted waitlist request revokes its outstanding Push capability and target link before deleting the row. Its related activity history is not deleted by this route.
+- Deleting an appointment that originated from a waitlist explicitly sets the linked waitlist row's `appointment_id` to NULL before deleting the appointment. The status remains `closed`. The normal waitlist PATCH and schedule endpoints reject `closed` rows, so the request remains a historical closed request and cannot be reactivated through the current API. This may be intentional (the request was already successfully scheduled) but should be confirmed as a product rule; do not silently reopen it during storage migration or appointment deletion.
+- The appointment's customer management capability and appointment-target Push capability are handled by the appointment deletion path, not by waitlist deletion. Related Push cleanup is deferred until outstanding event/delivery work is terminal.
+- Waitlist rows also participate in the configurable retention policy through the existing tenant cleanup process. The cleanup script must be routed once per logical tenant, and its direct physical connections need the same future server-aware resolution as other maintenance scripts.
+
+### 6. Shared-storage and multi-server implications
+
+**A. Tenant isolation currently depends on RLS for several ID-only queries.** Waitlist list, lock, update, duplicate-check and delete statements generally omit an explicit `tenant_id` predicate. They execute inside `withTenant`, so current isolation depends on the final table RLS policy and runtime role behavior. The product/service lookups and appointment conflict query have the same RLS dependency. Before Shared sign-off, verify the live catalog for `waitlist_entries`, `products`, `appointments`, `push_target_link_capabilities`, `push_subscription_targets`, `push_outbox` and activity/Outbox tables; add explicit tenant predicates to ID-based mutations where practical; and test cross-tenant IDs under the actual runtime role.
+ 
+**B. The service-ID array is not a relational FK.** `waitlist_entries.service_ids` is a UUID array. The route validates every service on creation and revalidates on conversion, but the database does not enforce a tenant-aware FK from each array member to `products`. This remains a known schema-level integrity dependency; Shared must not assume the array itself provides referential isolation. Preserve the stored service-name snapshot and appointment service-item snapshot during tenant moves.
+ 
+**C. Appointment overlap is still a Shared blocker.** The waitlist conversion conflict query sees only the current tenant under RLS, but the physical GiST exclusion constraint currently applies across the whole database without tenant equality. A booking for another tenant can therefore still cause a false exclusion conflict in a Shared DB. The tenant-aware exclusion fix and cross-tenant integration test already recorded in the appointment lifecycle checkpoint apply equally to this conversion route.
+ 
+**D. Unique request protection is already tenant-scoped.** The active waitlist unique indexes include `tenant_id`, so their uniqueness model is compatible with multiple tenants sharing one physical DB, subject to verifying the final migrated index definitions. The advisory lock also includes the logical tenant ID and does not serialize unrelated tenants.
+ 
+**E. The conversion transaction is the key consistency boundary.** Appointment insert, activity, customer access, communication/reminder intent, waitlist closure/link and Push target transfer all occur inside the same `withTenant` transaction. A failure before commit rolls back those tenant-side writes together. Post-commit delivery/Calendar processing is asynchronous and must remain idempotent/recoverable after a tenant is moved.
+ 
+**F. Logical vs physical worker execution.** Push, communication, Calendar and retention processing must continue by logical tenant ID even when multiple businesses share one DB. Schema migrations and physical grants are once per unique storage target; waitlist processing, tenant Outbox, customer PII, appointment rows and per-business notification state remain per tenant.
+
+### 7. Existing test coverage observed (not executed in this audit)
+
+The source contains PostgreSQL integration coverage that:
+- creates a waitlist conversion and checks the appointment's combined duration, maximum buffer snapshot, end time and closed/link state;
+- races waitlist conversion against ordinary public booking and asserts exactly one request wins the overlapping slot;
+- checks that rejection can succeed when SMS preference is disabled and that `notify_customer=false` creates no rejection Outbox event;
+- tests Push/communication platform flows elsewhere in the same integration suite.
+
+These are source-level test observations only. This audit did not run the integration suite, migrations, database queries, or any worker.
+
+### 8. Waitlist lifecycle checkpoint result
+
+- **Current routing:** all inspected waitlist route entry points use `withTenant`; operational waitlist data belongs in the tenant DB, not Registry.
+- **Current mode:** runtime remains Dedicated-only. The waitlist route can remain mostly target-agnostic only after the common resolver supports Shared and multiple servers.
+- **Shared readiness:** not ready until RLS/catalog/grants are verified, the appointment overlap exclusion is tenant-aware, and cross-tenant negative tests cover waitlist reads/updates/deletes/conversion and service IDs.
+- **Data movement:** include `waitlist_entries`, referenced service/product rows or verified destination references, linked appointments, activity events, tenant communication Outbox/usage state, Push capabilities/target links/device consents/outbox/deliveries, customer appointment access, reminder state and any Calendar jobs. Preserve IDs, tenant IDs, encrypted payloads and external delivery state. Registry entitlement and central dispatch records follow their separate Registry ownership contract.
+- **Product-policy clarification:** after a linked appointment is hard-deleted, the waitlist row remains `closed` with a NULL appointment link and cannot be scheduled again. Confirm that this is the intended historical behavior before changing it.
+- No application code, tests, migrations, databases, secrets or deployments were changed or executed in this checkpoint.
+
