@@ -75,10 +75,10 @@ The secondary database previously used for backup is only a candidate. First est
 ## Deployment boundary
 No production database changes, migrations, merges or traffic switches from this branch without explicit approval. Document each change and test result. A future cutover requires a reviewed plan, verified backup, rollback procedure and explicit approval.
 
-## Open decisions
-- Exact shared database name and server mapping, provisioning configuration and migration compatibility.
-- How to prepare the test database from the existing backup without affecting its recoverability.
-- Capacity and cost based on observed usage, not storage size alone.
+## Initial scoping assumptions — historical checkpoint (current open items are listed in the Working index)
+- The exact Shared database name and server mapping remain an implementation detail to finalize after the target catalog and provisioning contract are approved.
+- The secondary database is still only a candidate test target; preparation requires a separate review and explicit approval.
+- Capacity and cost should be evaluated from observed usage, not storage size alone.
 
 ## Implementation progress — storage target contract
 - Added storageTarget.ts: shared/dedicated target type, legacy dedicated mapping conversion and server+database pool identity.
@@ -1912,7 +1912,7 @@ Scope: static source inspection of the storefront entry, routing middleware, API
 - For two businesses on the same physical database, exercise storefront SSR and browser API, management token and customer capability flows; verify no cross-tenant reads/writes, including same local identifiers where feasible.
 - Verify custom-domain and platform slug paths separately, including spoofed forwarded headers, missing/disabled mappings and no fallback to another tenant.
 - Check UI refresh after mutations, legal cache TTL, client state and session storage on business/account switching. OrderSection uses sessionStorage for WhatsApp resume; its key and cleanup need further review for tenant isolation.
-- Remaining: inspect full component implementations and all frontend API proxy exceptions, legal and appointment page entrypoints, account/platform-admin screens and client state/cache keys; run end-to-end tests in an approved isolated environment. This checkpoint does not establish that every frontend request is safe.
+Historical checkpoint at the time of the first frontend pass. Follow-up checks now include account self-signup payload/schema, Super Admin create payload/schema and OrderSection WhatsApp-resume sessionStorage scope. Still open: remaining component-by-component request/state review, legal and appointment entrypoints, proxy/custom-domain behavior and browser E2E in an approved isolated environment. This is not a frontend security certification.
 - No runtime tests, application code, database, migration, provider settings or deployment changes were made.
 
 ## Super Admin checkpoint — initial inventory
@@ -1940,7 +1940,7 @@ Static inventory only; detailed per-endpoint and UI trace remains open. No runti
 - Domain list is Registry; create, verify and delete maintain both Registry and tenant copies. Create compensates a newly inserted unverified registry row on failure; verify writes tenant before enabling registry routing; delete removes tenant copy first for retryability. Preserve ordering and global domain uniqueness, and scope tenant writes through resolved target. DNS verification is external; web hosting domain attachment remains separate.
 - Deletion execution requires approved request and operator backup attestation; checks unsettled communication and inventory reservations, collects media keys and revokes Google Calendar access before destructive steps. It persists a manifest for retries and validates legacy biz_ name before dropping a dedicated DB. Current database existence checks and drop assume one server. Shared requires a separate tenant-only deletion path, no DROP, and a durable target snapshot before removing registry mapping. Reconcile partial failures and preserve other tenants' data.
 - Queue retry reopens the business outbox and updates central queue; central transaction cannot by itself make cross-database changes atomic. Reconcile schedules a provider status inquiry, not a new send. Preserve eligibility, inventory, idempotency and audit behavior when routing outbox operations through target resolver. Usage screen reads central monthly summaries.
-- Admin screens include main business overview, channels, communication inventory, queue, retention, platform content. Static route inventory done; content editor internals and remaining account/seller UI still need detailed trace. No runtime tests or production changes.
+Historical checkpoint: the main dashboard, channels, communication inventory, queue, retention and platform content screens were inventoried. Account/auth UI and owner business creation were subsequently cross-checked in the later Account, authentication and business lifecycle section. Remaining work is targeted content-editor/queue action reconciliation and runtime tests; no runtime tests or production changes were performed.
 
 ## Super Admin — remaining platform content and UI checkpoint
 
