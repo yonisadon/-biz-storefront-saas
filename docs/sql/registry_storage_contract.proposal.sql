@@ -337,7 +337,8 @@ BEGIN
          v_schema_version, v_readiness_verified_at, v_server_enabled
     FROM app.storage_targets t
     JOIN app.storage_servers s ON s.server_id = t.server_id
-   WHERE t.target_id = NEW.target_id;
+   WHERE t.target_id = NEW.target_id
+   FOR SHARE OF t, s;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'storage_target_not_found';
@@ -375,7 +376,8 @@ BEGIN
     INTO v_operation_type, v_operation_tenant, v_operation_status,
          v_target_snapshot, v_source_snapshot
     FROM app.storage_operations
-   WHERE operation_id = NEW.last_operation_id;
+   WHERE operation_id = NEW.last_operation_id
+   FOR SHARE;
 
   IF NOT FOUND
      OR v_operation_tenant IS DISTINCT FROM NEW.tenant_id
@@ -405,7 +407,8 @@ BEGIN
       INTO v_source_target_id, v_source_server_id, v_source_database_name, v_source_storage_mode
       FROM app.tenant_storage_assignments a
       JOIN app.storage_targets t ON t.target_id = a.target_id
-     WHERE a.tenant_id = OLD.tenant_id;
+     WHERE a.tenant_id = OLD.tenant_id
+     FOR SHARE OF t;
 
     IF v_source_snapshot->>'target_id' IS DISTINCT FROM v_source_target_id
        OR v_source_snapshot->>'server_id' IS DISTINCT FROM v_source_server_id
@@ -448,7 +451,8 @@ DECLARE
 BEGIN
   SELECT enabled INTO v_server_enabled
     FROM app.storage_servers
-   WHERE server_id = NEW.default_server_id;
+   WHERE server_id = NEW.default_server_id
+   FOR SHARE;
 
   IF v_server_enabled IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'storage_default_server_must_be_enabled';
@@ -460,7 +464,8 @@ BEGIN
       FROM app.storage_targets
      WHERE target_id = NEW.default_shared_target_id
        AND server_id = NEW.default_server_id
-       AND storage_mode = 'shared';
+       AND storage_mode = 'shared'
+     FOR SHARE;
 
     IF NOT FOUND
        OR v_target_default IS DISTINCT FROM true
