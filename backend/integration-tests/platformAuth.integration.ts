@@ -4121,8 +4121,10 @@ test('platform account lifecycle and independent marketing consents', async () =
         await assert.rejects(
           syncTenantDb.query(
             `INSERT INTO public.communication_outbox
-               (tenant_id, channel, event_type, language, status, provider_name, provider_message_id, message_text)
-             VALUES ($1, 'sms', 'appointment_confirmation', 'he', 'ready_for_provider', 'vibrate', $2, 'Duplicate Tenant A')`,
+               (tenant_id, channel, event_type, language, status, provider_name, provider_message_id, message_text,
+                encoding, billable_units, fits_single_unit)
+             VALUES ($1, 'sms', 'appointment_confirmation', 'he', 'ready_for_provider', 'vibrate', $2, 'Duplicate Tenant A',
+                     'GSM-7', 1, true)`,
             [syncBusiness.id, sharedProviderMessageId],
           ),
           (error: { code?: string }) => error.code === '23505',
