@@ -437,7 +437,7 @@ The independent review is accepted as a set of verification tasks, not as an unq
 
 ### Mandatory order
 
-**Phase 0 — fix risks in the existing Dedicated system:** (1) deletion tenant predicates and media-key scoping — completed and CI-verified on 2026-12-27; (2) tenant-aware appointment overlap — completed and CI-verified on 2026-12-27 with migration 067, exact catalog postflight and two-tenant negative tests; (3) DB role/grant/RLS verification — code and isolated CI verified; actual Railway URL audit remains a pre-Phase-B operator gate; (4) complete RLS postflight — completed and CI-verified for all 34 active tenant tables, with dynamic tenant_id-table discovery; (5) reschedule token lifecycle; (6) Registry/Tenant dual-write reconciliation and mapping recovery visibility. Remaining items are mandatory gates before Shared implementation.
+**Phase 0 — fix risks in the existing Dedicated system:** (1) deletion tenant predicates and media-key scoping — completed and CI-verified on 2026-12-27; (2) tenant-aware appointment overlap — completed and CI-verified on 2026-12-27 with migration 067, exact catalog postflight and two-tenant negative tests; (3) DB role/grant/RLS verification — code and isolated CI verified; actual Railway URL audit remains a pre-Phase-B operator gate; (4) complete RLS postflight — completed and CI-verified for all 34 active tenant tables, with dynamic tenant_id-table discovery; (5) reschedule token lifecycle — completed and CI-verified; the actual trigger definition is checked in postflight; (6) Registry/Tenant dual-write reconciliation and mapping recovery visibility. Remaining items are mandatory gates before Shared implementation.
 
 **Phase 1 — approve Registry contract:** normalize servers, physical targets and tenant assignments; permit many tenants per Shared target while enforcing one tenant per Dedicated target; persist immutable operation snapshots; replace the non-enabling SQL sketch with reviewed DDL.
 
@@ -534,3 +534,10 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 - RLS postflight now checks all 34 active tenant tables for ENABLE + FORCE RLS and the expected app_runtime policy. It also scans every `public` table with a `tenant_id` column to catch future omissions.
 - The seven active omissions were added; obsolete/renamed table names were deliberately excluded. Role/grant assertions are part of the same postflight.
 - All eight CI workflows passed at commit `1bf44e04b2a03bd95596bce51ef623ef100ddbc3`.
+
+
+### Phase 0 progress — customer appointment links (2026-12-27)
+- Migration 031 is the required trigger contract: reschedules preserve an active token; cancellation and service/contact changes revoke it. Postflight verifies the actual function and trigger definition.
+- Customer self-reschedule updates expiry only on an active row for the same tenant/appointment. `revoked_at` is intentionally never cleared by reschedule; revoked links cannot be revived.
+- Integration tests cover customer and seller reschedules, expiry extension, cancellation and a rejected attempt to use a revoked token. All eight CI workflows passed at commit `cc212624f9258c9cdf34526681ca9ca7e8fb8b7e`.
+- Older links revoked before migration 029 are not automatically restored because their original revocation cause cannot be distinguished safely.
