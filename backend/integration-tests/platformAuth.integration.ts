@@ -1946,12 +1946,12 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisioned.id, customerAppointment.rows[0].id, customerTokenHash, customerEnd],
         );
         await tenantDb.query(
-          "UPDATE public.appointments SET start_at = start_at + interval '15 minutes', end_at = end_at + interval '15 minutes' WHERE id = $1",
-          [customerAppointment.rows[0].id],
+          "UPDATE public.appointments SET start_at = start_at + interval '15 minutes', end_at = end_at + interval '15 minutes' WHERE tenant_id = $1 AND id = $2",
+          [provisioned.id, customerAppointment.rows[0].id],
         );
         const accessAfterReschedule = await tenantDb.query(
-          'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
-          [customerAppointment.rows[0].id],
+          'SELECT revoked_at FROM public.customer_appointment_access WHERE tenant_id = $1 AND appointment_id = $2',
+          [provisioned.id, customerAppointment.rows[0].id],
         );
         assert.equal(accessAfterReschedule.rows[0].revoked_at, null,
           'rescheduling must keep the same customer appointment link active');
@@ -2663,8 +2663,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           'customer self-rescheduling must extend the active token to 90 days after the new appointment end',
         );
         const publicAccess = await tenantDb.query(
-          'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
-          [createHash('sha256').update(publicManagementToken!, 'utf8').digest('hex')],
+          'SELECT appointment_id FROM public.customer_appointment_access WHERE tenant_id = $1 AND token_hash = $2',
+          [provisioned.id, createHash('sha256').update(publicManagementToken!, 'utf8').digest('hex')],
         );
         assert.equal(publicAccess.rowCount, 1, 'personal link token must be stored independently of SMS');
         const publicBookingLeadLink = await tenantDb.query('SELECT lead_id FROM public.appointments WHERE id = $1', [publicAccess.rows[0].appointment_id]);
