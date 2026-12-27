@@ -88,3 +88,9 @@ export function mayUseLegacyDedicatedFallback(
 ): boolean {
   return !row || row.assigned_by === 'legacy-backfill';
 }
+
+export function isSafePrimaryDedicatedDeletionTarget(row: StorageAssignmentRow): boolean {
+  return row.storage_mode === 'dedicated' &&
+    row.server_id === 'primary' &&
+    isStorageAssignmentReady(row);
+}
