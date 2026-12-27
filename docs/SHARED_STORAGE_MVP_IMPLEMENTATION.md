@@ -647,3 +647,33 @@ Required changes for the future implementation:
 6. Only after these tests and the actual RLS/catalog checks pass should Shared provisioning be enabled for any new business.
 
 This review is source-level. No runtime code, tests, Registry schema, database, production storage, or deployment was changed.
+
+
+## Background maintenance scripts — direct single-server assumptions — 2026-12-27
+
+A source review of the CRM-retention, customer-PII-index backfill, and lead-delete privilege scripts confirms that background/maintenance work is another part of the storage-routing surface. These scripts are not all equivalent to API request handlers and should be migrated deliberately.
+
+### Scripts that still construct tenant DB URLs themselves
+
+- `backend/scripts/cleanup-expired-crm.ts` reads `APP_DATABASE_URL`, derives each tenant URL by replacing the database path, and validates the legacy `biz_<24 hex>` naming convention. It enumerates `app.tenant_databases` and opens direct clients for preflight and cleanup. It does bind `app.current_tenant` during destructive tenant work and uses tenant predicates in important cleanup queries; preserve those protections. However, its one-server URL construction and Dedicated-only mapping validation prevent Shared/multi-server operation. It also has separate CRM and communication-retention passes, both of which must route through the same validated target contract.
+- `backend/scripts/backfill-customer-pii-indexes.ts` also derives each tenant connection from one `APP_DATABASE_URL` and enforces the `biz_<24 hex>` naming pattern. It starts a transaction and binds `app.current_tenant` before reading/updating tenant PII indexes, which is a useful isolation pattern to preserve. Its target lookup must become server/mode-aware; for Shared, each tenant backfill must run with that tenant's own context against the shared DB.
+- `backend/scripts/grant-lead-delete.ts` enumerates all Registry mappings, validates each legacy Dedicated name, derives connections from one `DATABASE_ADMIN_URL`, and applies a grant to every physical tenant DB. This is a privileged schema/permission maintenance task, not ordinary tenant data access. Its future behavior must deduplicate by physical target: apply a database/table grant once per distinct database/server where appropriate, not once per tenant mapping (many Shared tenants can map to the same database). It must never treat a Shared mapping as a DB to create/drop or apply tenant-specific DDL repeatedly without an explicit reason.
+
+### Workers already using the common tenant boundary
+
+- `backend/src/mediaCleanup.ts` enumerates logical tenant IDs in Registry and performs media row selection/deletion through `withTenant`, with explicit `tenant_id = app.current_tenant_id()` predicates. This is the desired pattern for tenant data access; once the live resolver is multi-server/Shared-aware, this worker should inherit the routing behavior.
+- `backend/src/pushRecovery.ts` enumerates active logical tenants in Registry and delegates per-tenant work to `processPushOutboxForTenant`. That service uses the tenant-aware data layer; keep the Registry enumeration separate from tenant work.
+- The communication queue worker also delegates tenant Outbox operations through `withTenant` in the reviewed paths. Its central dispatch coordination remains Registry-owned. Preserve this division and do not move central queue coordination into tenant storage.
+
+### Required migration rules for maintenance jobs
+
+1. Use Registry to enumerate logical tenants and platform policy; resolve each tenant's physical target through the shared resolver rather than deriving a URL from `APP_DATABASE_URL` or `DATABASE_ADMIN_URL`.
+2. For every tenant operation, bind that tenant's context transaction-locally and retain explicit tenant_id predicates for destructive reads/writes. Do not rely on RLS alone, especially for privileged connections.
+3. A Shared physical database may appear in many tenant mappings. Run per-tenant data work once per logical tenant with the correct context; run physical schema/grant operations once per unique physical target unless the operation is intentionally tenant-specific.
+4. Make scripts safe to resume: log logical tenant ID plus stable target identity (server ID and database name), report per-tenant failures, and avoid broad destructive retries against an inferred target.
+5. Keep Registry-only maintenance on the Registry connection. Do not force every worker onto tenant pools.
+6. Add tests for two Shared tenants in the same DB and Dedicated tenants on different server targets, including a maintenance operation that changes only the selected tenant's rows.
+
+This source review did not find a reason to redesign `mediaCleanup.ts` or `pushRecovery.ts` away from `withTenant`; their routing correctness depends on the future resolver. It did find three maintenance scripts with direct single-server/Dedicated assumptions that must be addressed before Shared or multi-server tenants are supported.
+
+No code, tests, database, production storage, or deployment was changed.
