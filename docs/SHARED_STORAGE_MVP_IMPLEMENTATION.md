@@ -1348,3 +1348,66 @@ Then the mover needs an immutable manifest and durable checkpoints for source/de
 - Confirmed: current `withTenant` and pool resolution cannot yet route Shared or multiple tenant servers.
 - Not yet confirmed: exhaustive coverage of every route, delegated service, webhook, worker, script and query. The next audit must complete that matrix rather than imply it is already done.
 - No source/runtime code, tests, database, migration, secret, or deployment was changed or executed in this checkpoint.
+
+
+## Tenant service and worker routing scan — second pass — 2026-12-27
+
+A second source scan extended beyond HTTP route files into shared services and background workers. This remains a classification checkpoint, not an exhaustive sign-off: finding `withTenant` in a module does not prove every query in that module is tenant-scoped, and finding a Registry pool does not by itself indicate a defect.
+
+### Service modules with explicit tenant-resolver usage
+
+The inspected service files call `withTenant` for tenant-owned work:
+- `communicationQueue.ts`: tenant Outbox, appointment and usage work uses `withTenant`; central queue coordination, locking and tenant enumeration use Registry connections/queries. It must continue iterating logical tenant IDs even when multiple tenants share one physical database. Registry work must not be deduplicated by target.
+- `pushService.ts`: per-tenant push state and outbox work uses `withTenant`.
+- `googleCalendarService.ts`: per-tenant connection/job work uses `withTenant`.
+- `mediaCleanup.ts`: enumerates tenant IDs from Registry and delegates tenant-side cleanup through `withTenant`.
+- `pushRecovery.ts`: enumerates logical tenants from Registry and delegates to the per-tenant recovery flow; its tenant DB operations must continue to use the shared resolver.
+- `communicationOutbox.ts`: tenant-side outbox operations use `withTenant`.
+
+The key distinction is logical-vs-physical iteration:
+- Per-business queue/recovery/cleanup/calendar/push work generally runs once per logical tenant, even if several tenants map to one Shared database.
+- Physical schema migrations, physical grants and database-level maintenance run once per unique `(server_id,database_name)` target.
+- Admin business counts, subscriptions, entitlements, ownership and audit remain per logical business in Registry, not counts of unique databases.
+
+### Additional modules requiring deeper query-by-query classification
+
+The scan also found modules that do not themselves call `withTenant` in the inspected source:
+- `communicationRunner.ts` creates a PostgreSQL pool from its configured `APP_DATABASE_URL`; this is the central runner/Registry connection in the current design. Confirm every query remains central coordination/configuration and does not read tenant operational tables directly.
+- `tenant.ts` uses the exported central `pool`; verify each helper is explicitly Registry-only before treating it as safe.
+- `appointmentAvailability.ts`, `crmLeadsQuery.ts`, `customerReviews.ts`, and `businessActivity.ts` did not show direct resolver/pool construction in the simple scan. Their callers and injected DB clients must be traced; in particular, any function accepting a raw `pg.PoolClient` must be proven to receive a client from `withTenant` with tenant context bound.
+- `storage.ts` is object/media storage rather than PostgreSQL tenant placement. It still needs tenant-key ownership validation at callsites and in deletion/cleanup workflows; it must not be confused with the future database server catalog.
+
+### Script inventory to retain in the audit matrix
+
+The repository currently has these operational scripts:
+- `backfill-customer-pii-indexes.ts`
+- `cleanup-expired-crm.ts`
+- `grant-lead-delete.ts`
+- `migrate-platform-registry.ts`
+- `migrate-tenant-schemas.ts`
+- `migrate-tenants-to-databases.ts`
+- `process-communication-relay.ts`
+- `process-push-outbox.ts`
+- `sync-google-calendar.ts`
+- plus platform bootstrap/token/key-generation scripts.
+
+The first five tenant maintenance/migration scripts must be treated as routing-sensitive: the earlier audit already found one-server URL derivation or Dedicated-name assumptions in cleanup, PII backfill, grant and tenant schema migration. The communication relay, push outbox and Calendar scripts must preserve tenant IDs end-to-end and route each logical tenant through the common resolver. The platform Registry migration script is a separate Registry-only operation and must not be repurposed to migrate tenant databases.
+
+### Updated audit status
+
+The review now covers:
+- The live core resolver (`db.ts`) and tenant transaction context.
+- The major seller/customer route families and the mixed Registry/tenant design in `manage.ts`.
+- The Super Admin direct-connection exceptions in `admin.ts`.
+- The legacy tenant extraction script and its incomplete copy list.
+- Core communication, Push, Calendar, media-cleanup and recovery service families.
+- The list of operational scripts that require separate classification.
+
+Still open before claiming exhaustive coverage:
+1. Trace every route handler and every delegated helper, including webhooks and platform routes, not just connection-pattern matches.
+2. Inspect every script and worker query, including all registry enumeration and tenant-client creation paths.
+3. Trace injected raw clients in availability/CRM/review/activity helpers back to their callsites and confirm transaction-local tenant context.
+4. Inventory all tenant-owned tables from the full migration chain and map each to route/service/worker/script read-write paths.
+5. Add automated checks/tests that fail when a new tenant-owned table or direct connection path is introduced without an explicit routing classification.
+
+No application code, tests, DB objects, secrets or deployments were changed or executed in this pass.
