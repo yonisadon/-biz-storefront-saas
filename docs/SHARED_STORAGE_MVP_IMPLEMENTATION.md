@@ -321,3 +321,14 @@ The following additional patterns were found and should be included in the same 
 - `tenant-013-web-push.sql` has tenant-scoped subscription uniqueness and tenant-scoped composite foreign keys for delivery relationships. A few opaque capability/state token hashes are globally unique within the physical database; these are random opaque tokens rather than business-owned natural keys, so their global uniqueness is not itself a cross-tenant data join.
 
 The search results are a triage list, not a substitute for reading each full function and all its callers. In particular, any statement using only an ID must be checked for the transaction role, `withTenant` wrapper, RLS policy, and whether it can be reused by a worker/admin path.
+
+
+### Verified call-site context for the additional matches
+
+A follow-up read of the full source files confirmed the following:
+- `appointmentAvailability.ts` accepts a raw pool client and does not itself receive a tenant ID. Its callers must therefore be audited to prove they always pass a client obtained from `withTenant`; the query should also accept/carry tenant identity so it cannot silently be reused with an unscoped client.
+- The catalog and seller/public route ID-only operations reviewed are currently in tenant-scoped request flows. This supports classifying them as defense-in-depth normalization, not confirmed exposure. Their SQL should still be made explicit before enabling Shared mode.
+- `tenant-066-appointment-buffer-snapshot.sql` already scopes the product lookup by `p.tenant_id = a.tenant_id`; only its final CTE-to-appointment update omits tenant equality despite appointment IDs being primary keys.
+- `backfill-customer-pii-indexes.ts` explicitly sets the current tenant in a transaction, so its present one-database-per-business behavior is scoped under the existing model. Its blocker is the previously documented topology assumption (one `biz_...` DB per tenant on one server); its ID-only UPDATE should be normalized when it is converted to the shared/server-aware resolver.
+
+No code has been changed as part of this audit. These findings are being captured as implementation requirements so that future edits can be done as one controlled pass with regression tests rather than piecemeal changes.
