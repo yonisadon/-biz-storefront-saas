@@ -2413,3 +2413,11 @@ Connection/code inventory:
 - Postflight also verifies key `app_runtime` and `app_superadmin` table/column grants, including that runtime cannot read `access_tokens`, cannot write `business_domains`, and cannot update business `slug` or `status`.
 - Legacy names intentionally excluded: `crm_retention_policy` was dropped; `sms_outbox` was replaced by `communication_outbox`; `customer_sms_settings` was dropped; `push_booking_capabilities`/`push_consents` were renamed to `push_target_link_capabilities`/`push_subscription_targets`; `push_device_consents` was already covered.
 - All eight CI workflows passed at commit `1bf44e04b2a03bd95596bce51ef623ef100ddbc3`, including fresh tenant provisioning and RLS postflight.
+
+
+### Phase 0 progress — customer appointment token lifecycle (2026-12-27)
+- The active trigger contract is defined by migration 031: customer/seller rescheduling does not revoke the link; cancellation and service/contact changes do. The postflight now checks the actual trigger and function definition, including that start/end changes are not revocation conditions and cancellation is.
+- Customer self-reschedule now updates expiry only for the same tenant, appointment and still-active access row. It never clears `revoked_at`; a token revoked by cancellation or service/contact change must not be revived.
+- Integration coverage now verifies direct reschedule, customer self-reschedule, seller reschedule, 90-day expiry extension after the new end time, cancellation revocation, and rejection of a self-reschedule attempt using a revoked token.
+- The full provisioning/deletion integration and all eight CI workflows passed at commit `cc212624f9258c9cdf34526681ca9ca7e8fb8b7e`.
+- Historical limitation: links already revoked by the older pre-029 trigger are not automatically reactivated. The revocation reason cannot be reconstructed safely; clearing those flags could revive links intentionally revoked after service/contact changes or cancellation. A new-link recovery flow would be a separate product decision.
