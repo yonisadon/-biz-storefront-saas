@@ -1143,3 +1143,122 @@ Required tests:
 5. Verify Shared deletion never issues `DROP DATABASE`, while Dedicated deletion drops only the snapshotted DB on the snapshotted server.
 
 This source review found a concrete Shared-mode destructive media-scope risk and a separate cross-tenant deletion-blocking risk. These are source-level findings; no live data was inspected or changed.
+
+
+## Storage administration authorization and lifecycle — verified current boundary and required contract — 2026-12-27
+
+This review validates the remaining authorization/lifecycle questions against `routes/admin.ts`, `config.ts`, the Registry migration and the manual migration runner.
+
+### 1. Current application authorization boundary
+
+- The entire `adminRoutes` plugin has one `preHandler`: requests pass if either the configured static `SUPERADMIN_API_TOKEN` matches or a valid, active, non-disabled `platform_users.role = 'super_admin'` session is found.
+- This is a Super Admin boundary, not a per-capability authorization model. It does not distinguish routine business administration from infrastructure administration, server registration, default placement changes, target deletion, or tenant migration.
+- Therefore any future storage-management endpoints placed in this plugin would inherit the general Super Admin gate. That may be an acceptable initial operator boundary if the platform has a deliberately small Super Admin group, but it is not a separate defense for high-impact infrastructure actions.
+- `resolveSuperAdminActor()` records a session actor when a valid session is present; when access is via static API token it records the generic actor label `super_admin_api_token`. Storage mutations must record a real actor identity where possible, action, before/after values, target IDs and operation ID. Never log secrets or connection strings.
+- Existing Registry SQL grants `app_runtime` SELECT on `app.tenant_databases` and grants `app_superadmin` INSERT/UPDATE/DELETE. The current Registry smoke-test fixture does not assert this table's grants. New server/target/policy tables need explicit privilege assertions; do not assume that role names alone provide the intended boundary.
+
+### 2. Recommended authorization model for storage operations
+
+Keep the normal Super Admin login/API-token gate, then introduce explicit storage capabilities at the route/service layer:
+- `storage.read`: view registered server/target status and placement.
+- `storage.server.manage`: register a server, update non-secret metadata, enable/drain/disable it.
+- `storage.policy.manage`: change the default target for future businesses.
+- `storage.tenant.assign`: override the target for a specific new business before provisioning.
+- `storage.tenant.migrate`: start, approve and cut over an existing tenant move.
+- `storage.target.destroy`: destructive removal of an unused physical target, separately gated and requiring explicit confirmation.
+
+For the initial MVP, these capabilities may all be assigned to the small Super Admin role, but they must be explicit in code and audit events so a future role split is possible. Do not expose storage server IDs, connection profiles, or placement controls to business owners/customers.
+
+All mutations must use server-side allowlisted IDs and validate target/server state. Do not accept a connection string, arbitrary host, port, database name for a destructive action, or secret reference supplied freely by a browser request. Secret/profile provisioning belongs to deployment/operator configuration; Registry administration selects among already configured IDs.
+
+For high-impact operations (changing default policy, disabling a server with active targets, tenant migration/cutover, physical target destruction), require a confirmation step that displays the exact affected server/target/tenant and writes an audit record. The API must revalidate state at confirmation time; a stale UI confirmation is not authorization.
+
+### 3. Database privilege boundary
+
+Recommended privilege shape:
+- `app_runtime`: SELECT only on the routing metadata required for tenant resolution. No DML on server catalog, target catalog, provisioning policy, provisioning operations, or tenant placement.
+- `app_superadmin`: read metadata and perform only business-level actions that are already part of its duties. Avoid granting broad direct DML on server/target catalogs if storage state transitions can instead be exposed through narrow SECURITY DEFINER functions or a dedicated provisioning service role.
+- Provisioning/migration worker credentials: separate privileged credentials per configured PostgreSQL server. Used only for CREATE DATABASE, schema migration, physical grants and DROP DATABASE when explicitly authorized. Never used for ordinary tenant requests.
+- Registry migration runner: retain its separate explicit manual authorization, same-host Registry migration guard and advisory lock. It must not become a general tenant-server administration connection.
+
+If SECURITY DEFINER functions are used, each must set a safe `search_path`, revoke PUBLIC execution, validate the caller/arguments and implement one narrow transition. Do not create one generic function that accepts arbitrary table/SQL actions.
+
+### 4. Server lifecycle — distinguish disabled from unavailable
+
+A single enabled/disabled boolean is insufficient. Use distinct operational states:
+- `enabled`: eligible for new target assignments and normal routing.
+- `draining`: no new assignments/provisioning; existing mapped tenants may continue routing while planned migrations/removals are prepared.
+- `disabled`: no normal routing or new assignments; allowed only after no active tenant mappings, active provisioning operations, or in-flight migration/deletion snapshots depend on it.
+- `unavailable` (operational health, not an administrative disable): health checks/connection failures indicate it cannot currently serve. Do not automatically move tenants to another server. Preserve mappings and fail closed with a controlled unavailable response; restore/reconcile the same target.
+
+A temporary provider outage must never be treated as permission to change placement. Likewise, disabling a server must not silently reroute tenants to primary.
+
+Server disable preconditions:
+1. Set server to `draining`, preventing new placements.
+2. Enumerate all mapped tenants, physical targets and nonterminal operations on that server.
+3. Move tenants through the controlled migration workflow or explicitly resolve their lifecycle.
+4. Verify no active mapping or immutable in-progress operation still needs the server.
+5. Only then mark it `disabled`. Retain the server record for historical snapshots/audit; do not delete it.
+
+If a server fails unexpectedly, mark health `unavailable`, keep its administrative assignment/state separate, alert the operator and leave every tenant mapped to its existing target until recovery or approved migration.
+
+### 5. Physical target lifecycle
+
+Recommended target states:
+- `provisioning`: registered but not routable; provisioning operation owns the target.
+- `ready`: schema and required grants/postflight are verified; can receive tenant mappings.
+- `draining`: no new tenant assignments; existing tenants continue until moved.
+- `migrating`: a controlled operation owns the target transition; ordinary writes must be coordinated/paused at the tenant cutover boundary.
+- `unavailable`: physical DB cannot currently be reached; no fallback or reassignment.
+- `deleting`: only after no tenant mappings or active operations remain and the deletion operation explicitly owns it.
+- `deleted` (historical tombstone): identity retained for audit/snapshots; never reused for a new physical DB.
+
+Only `ready` targets on `enabled` servers can receive new mappings. Existing tenant routing may continue on a `draining` target, but not on `deleting` or `deleted`. A `unavailable` target fails closed rather than silently selecting another server.
+
+A Shared target cannot be physically deleted while any tenant maps to it. A Dedicated target cannot be deleted until its one tenant has completed deletion or migration. In-progress provisioning, migration, deletion, backup or reconciliation operations also block destruction. A database-level FK/restrict rule should prevent catalog deletion while mappings/history reference the target; application checks alone are insufficient.
+
+### 6. Default policy and per-business assignment lifecycle
+
+- Exactly one active default policy version is used to start each new provisioning operation.
+- New provisioning reads the policy and creates an immutable operation snapshot in one Registry transaction (or with a version check) so a concurrent default change cannot split the decision.
+- A policy change affects only operations created after the policy version changes. Existing operations retry against their stored snapshot.
+- Per-business override is allowed only before provisioning starts and is recorded in the operation/audit trail. After a physical DB has been created or tenant initialization begins, changing target requires an explicit migration/reconciliation operation, not editing the assignment field.
+- If the configured Shared target is not ready or its server is not enabled, new Shared provisioning fails closed. It must not silently create a Dedicated DB or choose a different Shared target.
+- If the configured Dedicated server lacks a complete admin/runtime profile or cannot create the DB, provisioning remains suspended/failed with its operation snapshot intact; it must not fall back to primary.
+
+### 7. Existing tenant migration lifecycle — safety contract
+
+A tenant move between Shared/Dedicated targets or servers is a separate durable operation, not a direct update to `tenant_databases`:
+1. Validate source mapping and destination target/profile; destination must be `ready` and compatible.
+2. Acquire a per-tenant migration lock and prevent concurrent provisioning/deletion/second migration.
+3. Snapshot source and destination identities; mark operation and relevant target states.
+4. Copy tenant-owned data and required tenant metadata using tenant-scoped logic; do not copy Registry-owned business identity/owner/subscription/domain records into the tenant DB.
+5. Validate row counts, tenant ownership, indexes/constraints/RLS, media references and integrations.
+6. Establish a controlled write pause/final delta/cutover so no writes are lost between copy and route switch.
+7. Atomically switch the tenant mapping in Registry only after validation and cutover conditions pass.
+8. Verify routing against the destination, retain source in a recoverable state through the agreed rollback window, and only later schedule source cleanup as a separate approved operation.
+
+Rollback before cutover discards only destination-side tenant data created by that operation; never drops a Shared DB. Rollback after cutover must be another controlled route/data operation, not merely changing the mapping back if writes have occurred on the destination. A failed move leaves the original mapping active unless the cutover transaction explicitly completed.
+
+### 8. Required audit and failure tests
+
+- Runtime role cannot mutate any storage catalog, policy or mapping.
+- Unauthorized session/API token cannot invoke storage mutations; each capability is checked.
+- Audit record captures actor, action, target/tenant, operation ID and old/new non-secret values.
+- Server cannot be disabled while mappings or nonterminal operations depend on it.
+- `draining` blocks new placements but permits existing tenant routing.
+- `unavailable` causes fail-closed behavior and never triggers fallback.
+- Target cannot leave `ready`/enter `deleting` while tenant mappings or operations still depend on it.
+- Concurrent policy update and signup always bind the new business to exactly one policy version.
+- Concurrent tenant migration, deletion and provisioning for the same tenant are mutually excluded.
+- Failed migration before cutover preserves source routing; failed migration after cutover follows a tested rollback/reconciliation procedure.
+- Historical operation/deletion records retain server/target identity after a server or target is disabled/deleted.
+
+### Verified outcome of this review
+
+- Current admin authentication is a single Super Admin gate; no storage-specific capability layer exists in the inspected admin plugin.
+- Current config has no per-server connection-profile mechanism.
+- Current Registry migration gives `app_superadmin` direct DML on tenant mappings and `app_runtime` read access; the smoke-test fixture does not currently assert those mapping grants.
+- The server/target lifecycle and capability model above is a recommended contract for the storage feature, not behavior that exists today.
+
+No routes, roles, grants, environment variables, secrets, databases, tests, migrations or deployments were changed or executed in this review.
