@@ -445,7 +445,6 @@ jobs:
             END IF;
           END $body$;
           SQL
-      - name: Verify optional encrypted appointment customer-name storage
       - name: Verify retired simulation columns are absent
         env:
           PGPASSWORD: postgres
