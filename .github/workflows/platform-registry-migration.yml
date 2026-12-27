@@ -48,6 +48,7 @@ on:
       - 'backend/migrations/041_platform_communication_inventory_settlement_state.sql'
       - 'backend/migrations/042_platform_optional_registration_phone.sql'
       - 'backend/migrations/043_business_sync_recovery.sql'
+      - 'backend/migrations/044_storage_target_registry.sql'
       - 'backend/tests/fixtures/business-sync-recovery-assertions.sql'
       - 'docs/sql/registry_storage_contract.proposal.sql'
       - 'backend/tests/fixtures/registry-storage-contract-assertions.sql'
@@ -813,14 +814,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/business-sync-recovery-assertions.sql
-      - name: Apply review-only Shared/Dedicated Registry contract proposal
+      - name: Apply numbered Shared/Dedicated storage target Registry migration 044
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f docs/sql/registry_storage_contract.proposal.sql
-      - name: Re-apply Registry contract proposal to verify idempotence
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/044_storage_target_registry.sql
+      - name: Re-apply storage target Registry migration 044 to verify idempotence
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f docs/sql/registry_storage_contract.proposal.sql
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/044_storage_target_registry.sql
       - name: Verify Shared/Dedicated Registry constraints and immutable operation snapshots
         env:
           PGPASSWORD: postgres
