@@ -49,6 +49,8 @@
 
 **חסם:** המערכת עדיין Dedicated-only ו־single-server. מודולי `storageTarget.ts`, `storageMapping.ts`, `storageProvisioningPlan.ts` הם scaffolding טהור בלבד; הם אינם מחוברים ל־Registry, ל־runtime resolver, ל־provisioning או ל־pools.
 
+**מיפוי חיבורי PostgreSQL:** בסריקה של כל קובצי `backend/src`, routes ו־scripts נמצאו constructors ישירים ב־`db.ts`, `routes/admin.ts`, `provisioning.ts`, `routes/auth.ts`, `routes/platformContent.ts`, `routes/brevoWebhook.ts` ו־`communicationRunner.ts`. בסקריפטים: cleanup, PII backfill, grants, tenant schema migration, legacy extraction, וכן Registry-only bootstrap/token/Registry migration. שאר ה־services שנבדקו מקבלים client מוזרק או משתמשים ב־`withTenant`; פירוט מלא וסיווג נמצא ב־`SHARED_STORAGE_MVP_IMPLEMENTATION.md`. זו סריקת constructors, לא אישור שכל SQL query בטוח.
+
 ### 3.2 Registry לעומת Tenant לעומת שירות חיצוני
 
 | שכבה | מידע/פעולות שבבעלותה |
