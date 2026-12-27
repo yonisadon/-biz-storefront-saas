@@ -37,15 +37,15 @@ This index is the first place to check before adding another audit note. The dat
 | Communication Outbox, Relay, Worker, provider, recovery | End-to-end source checkpoint completed | Multi-target worker tests and failure injection |
 | Background scripts and maintenance | Expanded source scan covers cleanup, PII backfill, grants, schema/extraction migrations, Calendar, Push and communication relay | Convert direct single-server scripts; deduplicate physical work; validate per-tenant Shared execution |
 | Frontend storefront/manage routing | Main flows and helpers traced | Remaining component state, host/proxy exceptions and browser E2E |
-| Super Admin and account UI | Main screens/actions and account creation paths traced | Storage controls are not implemented; final route/UI reconciliation |
+| Super Admin and account UI | Primary pages and their API actions cross-checked against backend routes | Storage controls are not implemented; browser E2E, authorization and failure-state tests remain |
 | Tenant schema, constraints, RLS and migration chain | Significant blockers identified | Full schema-derived inventory and isolated PostgreSQL catalog/postflight verification |
 | Runtime tests | Not executed in this audit | Approved isolated environment only |
 
 ### Open decisions / questions that must be closed before implementation
 
 1. **Final Registry schema shape:** the normalized storage_servers → storage_targets → tenant_databases design is the leading proposal, but its exact constraints, operation ledger, role grants and migration order are not yet approved as executable DDL.
-3. **Test server preparation:** identify and inspect the secondary database and its backup/recovery state before deciding whether/how to repurpose it. No reset or connection is authorized.
-4. **Default policy activation:** Shared may become the default for new businesses only after isolated Shared validation and explicit approval. Until then, retain the existing Dedicated behavior.
+2. **Test server preparation:** identify and inspect the secondary database and its backup/recovery state before deciding whether/how to repurpose it. No reset or connection is authorized.
+3. **Default policy activation:** Shared may become the default for new businesses only after isolated Shared validation and explicit approval. Until then, retain the existing Dedicated behavior.
 
 Do not silently resolve these questions in code. Record the user's decision here before implementation.
 
@@ -2066,3 +2066,56 @@ The previous inventory was rechecked against the current branch source, includin
 #### What remains unverified
 
 This is a static source review. We have not verified the effective database role's `rolsuper`/`rolbypassrls` attributes, actual grants, runtime tenant context, or the behavior of these paths against two tenants in one database. Those require catalog inspection and negative integration tests in an approved isolated environment. No scripts, workers, tests, databases, migrations or production services were run or changed during this source pass.
+
+
+## Frontend action-to-API reconciliation — Super Admin, account and tenant panels — 2026-12-27
+
+This pass cross-checked the primary React pages/components against the actual Fastify route families. It is a static source reconciliation, not browser E2E:
+
+### Super Admin business dashboard — `web/app/platform-admin/page.tsx`
+
+| UI action | API operation | Data ownership / storage consequence |
+|---|---|---|
+| Load dashboard/businesses/deletion requests | `GET /admin/overview`, `GET /admin/businesses`, `GET /admin/deletion-requests` | Registry-owned. Business listing currently joins `tenant_databases`; a recovery view is needed for businesses with missing/incomplete storage assignments. |
+| Create business | `POST /admin/businesses` | Current UI and strict API schema do not expose mode/server/target. Add Super Admin selector and server-side validation; retain admin-specific creation workflow. |
+| Change business status | `PATCH /admin/businesses/:id/status` | Registry + tenant business status mirror; direct single-server write and non-atomic ordering are already documented above. |
+| Change subscription | `PATCH /admin/businesses/:id/subscription` | Registry-only subscription state. Do not route it to tenant DB. |
+| Verify owner email | `PATCH /admin/businesses/:id/owner-email-verification` | Registry identity/account state. |
+| Read/create/associate management link | `GET /admin/businesses/:id/management-link`, `POST /admin/businesses/:id/management-link/associate` | Registry identity/access. Management token authorizes a logical business; it is not a storage target selector. |
+| Request/review/execute deletion | `POST /admin/businesses/:id/deletion-request`, `PATCH /admin/deletion-requests/:id/review`, `POST /admin/deletion-requests/:id/execute` | Registry workflow + tenant/external cleanup; use the business's persisted target snapshot, not current defaults. |
+| Register/verify domain | `POST /admin/businesses/:id/domains`, `POST /admin/businesses/:id/domains/:domain/verify`; list uses `GET` | Registry routing authority + tenant mirror + external DNS verification. Preserve current write/repair order. |
+
+### Separate Super Admin modules
+
+| UI page/component | API operations | Storage ownership |
+|---|---|---|
+| `platform-admin/channels/page.tsx` | Channel entitlement list/update, platform plan limits, per-business communication allowance, usage, business queue retry | Plan/entitlement/allowance policy and monthly summaries are Registry-side. Allowance subtraction reads tenant quota counters and therefore needs target-aware access. Retry changes central queue plus tenant Outbox via the communication service. |
+| `platform-admin/communication-inventory/page.tsx` | Inventory list, provider/account create/update, global channel routes, per-tenant provider routes, inventory movements | Provider accounts, global routes, per-business route configuration, inventory ledger and reservations are platform/Registry-owned. Per-business route records remain keyed by logical tenant ID; do not confuse that with tenant operational DB placement. |
+| `platform-admin/communication-queue/page.tsx` | Central queue search, tenant queue detail, retry, reconcile | Central queue/lease/provider reconciliation is Registry-side. Outbox detail and retry are tenant-side and must use the target resolver + explicit tenant filters. |
+| `platform-admin/retention/page.tsx` | Read/update retention policies | Registry policy only. Scheduled cleanup executes separately against each tenant target. |
+| `PlatformAdminContent.tsx` | Read/update marketing/legal content, upload platform media, list/send platform messages, load businesses for audience selection | Platform content/media and platform messages are not business tenant data. Owner/business recipient identity comes from Registry. Do not store platform media in a tenant DB or apply business media deletion rules to it. |
+
+### Account and business-owner dashboard — `AccountDashboard.tsx`
+
+The account UI calls account access/session, notification list/read, consent read/write, owner business creation, management-link creation/association, subscription cancellation, deletion request and logout endpoints. These are Registry/platform identity and lifecycle operations. Owner business creation submits only name, slug, storefront language and optional WhatsApp number; the backend must derive the default storage mode/target. The account UI must never accept or forward customer-selected storage placement.
+
+### Tenant-facing frontend boundary
+
+- `manageApi.ts` routes seller panel calls through `/api/manage/:token/:path`, uses `no-store`, and treats the token as an access capability only. Backend authorization must resolve the logical tenant before target resolution.
+- Storefront `api.ts` resolves a slug or host-based API context. Host-based requests depend on trusted middleware/proxy headers and Registry domain resolution; browser proxy and SSR header behavior still require E2E verification.
+- The catch-all Next API proxy forwards `x-forwarded-host` but not `x-original-host`. Do not assume custom-domain SSR and browser API resolve identically. Confirm the trusted-header chain end-to-end before cutover.
+- The seller panels previously inventoried (Business, Calendar, Design, Gallery, Hours, Legal, Leads, Products, Push, Reviews, Waitlist, Google Calendar, communication settings and dashboard) call tenant-facing manage APIs. Their backend route families mostly use `withTenant`; continue to use logical tenant IDs and the shared resolver, not storage IDs supplied by the browser.
+
+## Injected database-client and object-storage contract — additional security cross-check — 2026-12-27
+
+- `tenant.ts` uses the central Registry pool only to resolve a logical tenant by slug, verified host/domain or management-token/session authorization. This is an intentional pre-storage identity boundary. A failed lookup returns not-found; it must not fall back to a physical database chosen by the request.
+- `appointmentAvailability.loadBusyMinuteRanges` accepts an injected `pg.PoolClient` and reads appointments/blocks without explicit tenant predicates. The inspected appointment/public route callsites supply a client from `withTenant`; in current code, RLS + transaction-local context is the isolation boundary. For Shared defense in depth, add tenant predicates to both SELECT branches and keep tests proving callers cannot pass an unscoped client.
+- `CRM_LEADS_LIST_SQL` similarly omits explicit tenant predicates on leads and its nested lead_items/lead_notes subqueries. It is used with a tenant-bound DB client in the seller CRM flow, so its safety depends on all three tables having correct FORCE RLS policies. Normalize to explicit tenant predicates and tenant-aware joins where feasible; test parent/child cross-tenant attempts.
+- `recordBusinessActivity` accepts an injected client and derives tenant ID from `app.current_tenant_id()`; its documented contract requires the same `withTenant` transaction as the business state change. Preserve this atomicity and tenant-scoped idempotency key when changing the resolver.
+- `storage.ts` is object storage (S3-compatible or local disk), not PostgreSQL placement. Keys are designed as `<tenant_id>/<asset_id>...` and the tenant schema has a key-prefix check. The storage adapter itself accepts arbitrary keys; authorization and tenant-prefix validation must therefore happen at every read/delete callsite. A DB move does not move object bytes. Keep external object storage in the tenant-move manifest and validate all variants before deleting or copying them.
+- The S3 adapter checks per-object errors returned by a bulk delete and throws on partial deletion. Preserve this so deletion remains retryable. Local-disk path traversal is guarded by resolving the path under the configured root.
+- The current `withTenant` implementation is a strong positive foundation: it starts a transaction before setting `app.current_tenant` locally, sets a statement timeout locally, and commits/rolls back before releasing the pooled client. Do not weaken this to a session-scoped setting in the future resolver.
+
+### Remaining security verification
+
+The source-level cross-check does not establish actual role attributes, grants, RLS enforcement on a live database, trusted proxy-header behavior, or the correctness of all frontend states. Those remain explicit isolated-environment test gates. No application code, tests, database, migrations, external storage or deployment were changed or executed in this review.
