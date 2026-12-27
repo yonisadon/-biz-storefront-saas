@@ -2561,3 +2561,9 @@ Do not start the isolated Shared pilot until the Phase 0 gates above have either
 
 #### Safety boundary
 PR #168 remains Draft and unmerged. No production DB was accessed, migrated, reset, deleted or modified. No production deployment or storage switch was performed.
+
+
+#### Read-only data preflight prepared
+- Added `docs/sql/phase0_existing_tenant_preflight.sql`. Run it separately against each existing tenant database in DBeaver. It reports (1) duplicate provider message IDs relevant to migration 068, (2) differences between existing monthly summaries and the corrected migration-040 source aggregate, and (3) waitlist entries still referencing services protected by migration 069.
+- The script is SELECT-only and contains no DDL/DML. Empty result sets for the first two queries mean no duplicate-key blockers and no summary drift according to the migration's source calculation. The third query is an inventory, not an error: each returned service needs a product decision before hard deletion/kind change.
+- The actual data results are still required; source code cannot establish the contents of existing databases.
