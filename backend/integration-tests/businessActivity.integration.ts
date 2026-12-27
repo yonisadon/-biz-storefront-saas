@@ -51,7 +51,8 @@ test('business activity is idempotent and survives operational appointment and w
     assert.equal(Number(beforeDelete.rows[0].event_count), 1);
 
     await client.query(
-      'INSERT INTO public.appointments (id, tenant_id, customer_phone) VALUES ($1, $2, $3)',
+      `INSERT INTO public.appointments (id, tenant_id, customer_phone, start_at, end_at, status)
+       VALUES ($1, $2, $3, now() + interval '1 day', now() + interval '1 day 30 minutes', 'reserved')`,
       [appointmentId, tenantId, '+972500000001'],
     );
     await client.query(
