@@ -1,4 +1,7 @@
--- REVIEW ONLY. Not registered with the migration runner.
+-- REVIEW ONLY — DO NOT EXECUTE AS A SHARED-STORAGE MIGRATION.
+-- This file is a historical compatibility sketch, NOT an executable upgrade path.
+-- It intentionally preserves constraints that prevent Shared mappings.
+-- Replace it with a separately reviewed DDL contract before implementation.
 -- Does not enable shared storage. Existing unique database_name constraint
 -- remains in place until a separately reviewed cutover migration.
 BEGIN;
