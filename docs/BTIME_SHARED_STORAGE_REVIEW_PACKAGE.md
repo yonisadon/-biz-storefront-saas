@@ -502,14 +502,15 @@ Legacy `app.tenant_databases` is deliberately untouched. The proposal backfills 
 - [ ] לאשר את הרצת ה־CI המורחבת האחרונה לפני סימון Phase A כסגור.
 - [x] Migration 043 נפרדת ושייכת לשלב 0; חוזה האחסון יוכל לקבל מספר 044 רק לאחר אישור מפורש.
 
-**Phase A מוגדר כעת במלואו מבחינת תכנון וחוזה SQL, אך אינו מסומן כ־CI-verified או Production-ready עד להרצת הבדיקות ואישור ההרשאות.** אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
+**Phase A מוגדר מבחינת תכנון וחוזה SQL, אך אינו סגור 100% עד שה־CI המורחב יעבור וייבדקו הלוגים.** אין להפעיל Runtime Resolver ואין להריץ את קובץ ה־proposal על Registry מתמשך.
 
 
 ### Phase A execution status (2026-12-27)
 - Draft PR #168 contains the Registry contract proposal and test fixture.
-- Latest CI run (`44d16b9155a62f8da22585852a896041627056af`): Platform Registry migration smoke test, Backend build and Validate all succeeded.
-- The proposal is CI-verified only in a disposable PostgreSQL environment. It is not migration 043, has not been added to the migration runner, and has not been applied to any persistent database.
-- Human review of the least-privilege GRANT matrix remains a gate before a numbered migration. Phase 0 is the next workstream; Phase B remains blocked until Phase 0 is closed.
+- Previous CI run (`44d16b9155a62f8da22585852a896041627056af`) passed Platform Registry smoke, Backend build and Validate for the earlier proposal version.
+- Expanded SQL guards and assertions have since been added; their latest CI run is the current validation gate and must pass before Phase A is closed.
+- The proposal remains unnumbered and outside the production migration runner. Registry migration 043 is a separate Phase 0 recovery migration; the storage proposal would be 044 only after explicit approval.
+- Technical GRANT review is complete at source level. Phase 0 remains the next workstream; Phase B stays blocked until both Phase A and Phase 0 are closed.
 
 
 ### Phase 0 progress — 2026-12-27
