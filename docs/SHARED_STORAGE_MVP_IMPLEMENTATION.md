@@ -41,13 +41,13 @@ This index is the first place to check before adding another audit note. The dat
 | Tenant schema, constraints, RLS and migration chain | Significant blockers identified | Full schema-derived inventory and isolated PostgreSQL catalog/postflight verification |
 | Runtime tests | Not executed in this audit | Approved isolated environment only |
 
-### Open decisions / questions that must be closed before implementation
+### Remaining implementation and environment gates
 
-1. **Final Registry schema shape:** the normalized storage_servers → storage_targets → tenant_databases design is the leading proposal, but its exact constraints, operation ledger, role grants and migration order are not yet approved as executable DDL.
-2. **Test server preparation:** identify and inspect the secondary database and its backup/recovery state before deciding whether/how to repurpose it. No reset or connection is authorized.
-3. **Default policy activation:** Shared may become the default for new businesses only after isolated Shared validation and explicit approval. Until then, retain the existing Dedicated behavior.
+1. **Executable Registry DDL and runtime integration:** the logical Registry contract/design is closed for Phase 1 review, but executable DDL, resolver, multi-server pool routing, role grants and runtime activation remain implementation work. Do not treat the proposal or helper types as a deployed feature.
+2. **Secondary database preparation:** the user confirmed the candidate is a second PostgreSQL database inside the same Railway project/service. This provides logical database separation, not a separate PostgreSQL server or independent compute/failure boundary. Its exact database identity, contents, backup/recovery state and connection mapping still need read-only verification before use. No reset, restore, migration or connection is authorized.
+3. **Default policy activation:** Shared may become the default for new businesses only after the isolated Shared pilot passes and the user explicitly approves it. Until then, retain the existing Dedicated behavior.
 
-Do not silently resolve these questions in code. Record the user's decision here before implementation.
+Do not silently resolve these gates in code. Record any new user decision here before implementation.
 
 ### Documentation hygiene
 
@@ -72,7 +72,7 @@ Do not silently resolve these questions in code. Record the user's decision here
 5. Reconcile against the product branch before any proposed release.
 
 ## Test environment
-The secondary database previously used for backup is only a candidate. First establish its identity, current contents, backup status, capacity and isolation. Do not overwrite, reset, restore or connect it to production without explicit approval. A backup copy alone is not authorization to repurpose the database. Use test-only credentials and endpoints; do not send real customer notifications.
+The user confirmed that the candidate is the second PostgreSQL database inside the same Railway project/service. Treat it as a separate logical database only: it shares the PostgreSQL service, compute/resources and service-level availability with the primary database, so it cannot validate independent-server failure isolation or multi-server routing. First establish its exact database identity, current contents, backup/recovery state, capacity and credential/database mapping using read-only inspection. Do not overwrite, reset, restore, migrate or connect application traffic to it without explicit approval. A backup copy alone is not authorization to repurpose the database. Use test-only credentials and endpoints; do not send real customer notifications.
 
 ## Deployment boundary
 No production database changes, migrations, merges or traffic switches from this branch without explicit approval. Document each change and test result. A future cutover requires a reviewed plan, verified backup, rollback procedure and explicit approval.
@@ -2567,3 +2567,15 @@ PR #168 remains Draft and unmerged. No production DB was accessed, migrated, res
 - Added `docs/sql/phase0_existing_tenant_preflight.sql`. Run it separately against each existing tenant database in DBeaver. It reports (1) duplicate provider message IDs relevant to migration 068, (2) differences between existing monthly summaries and the corrected migration-040 source aggregate, and (3) waitlist entries still referencing services protected by migration 069.
 - The script is SELECT-only and contains no DDL/DML. Empty result sets for the first two queries mean no duplicate-key blockers and no summary drift according to the migration's source calculation. The third query is an inventory, not an error: each returned service needs a product decision before hard deletion/kind change.
 - The actual data results are still required; source code cannot establish the contents of existing databases.
+
+
+---
+
+### Audit checkpoint — secondary PostgreSQL target clarified; CI workflow structure corrected (2026-12-27)
+
+- Environment clarification: the candidate test target is a second database in the same Railway PostgreSQL project/service, not a second PostgreSQL server. It can support a logically separate Shared pilot after its identity and data are inspected, but it does not prove multi-server routing, separate compute capacity, or independent failure isolation. No connection, inspection query, reset, restore or migration was performed.
+- Source confirmation: `backend/src/db.ts` still resolves each tenant only through `app.tenant_databases.database_name`, derives the expected `biz_<tenant-id>` database name, and builds tenant connection URLs from the single `APP_DATABASE_URL`. Runtime routing is therefore Dedicated-only and single-server today.
+- Recovery source review: `backend/src/businessSync.ts` records durable Registry-side operations with a 15-minute lease and retryable `needs_attention` state. The Super Admin recovery endpoint can replay status, profile and domain synchronization against the tenant database resolved by the current Dedicated-only lookup. This is useful recovery infrastructure, but it is not a cross-database atomic transaction and it cannot yet resolve Shared or alternate-server targets. The operational runbook must state the exact manual inspection, retry, duplicate-prevention and escalation sequence before Phase 0 is closed.
+- Workflow source review found duplicate `env` and `run` keys inside the same step in `.github/workflows/tenant-communication-migration.yml`. The assertion for encrypted appointment customer-name storage was separated into its own named step in commit `85cd8caec9031e7111c6c9f51752eeaa589b9fef`. The push-triggered run for that commit still reports failure, while the GitHub jobs endpoint returns no jobs; therefore the workflow is **not certified green** and its failure reason remains unverified. Do not infer that the YAML correction alone resolved the workflow.
+- The ten PR validation workflows were green on the preceding code/docs head `915c04ce072e509320464c67ded95fb78e63a9a2`. No PR-event workflow results were returned for the subsequent workflow-only commit, so the new head still needs CI evidence.
+- Scope remains unchanged: no production connection or database action, no migration, no reset, no deployment, no merge, and no Shared routing activation. Full application-flow audit remains in progress; do not start Phase B yet.
