@@ -4175,6 +4175,36 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(recoveryOverview.statusCode, 200);
         assert.ok(Array.isArray(recoveryOverview.json().operations));
         assert.ok(Array.isArray(recoveryOverview.json().storage_mappings));
+
+        const strandedOperation = await pool.query(
+          `INSERT INTO app.business_sync_operations
+             (tenant_id, operation_type, resource_key, desired_state, status, requested_by)
+           VALUES ($1, 'business_profile', 'business.profile',
+             '{"name":"Manual Business Recovery","phone":null,"whatsapp_number":null,"email":null,"about_text":null,"config":{}}'::jsonb,
+             'needs_attention', 'integration-test')
+           RETURNING id`,
+          [manualBusinessId],
+        );
+        const failedRecoveryRetry = await app.inject({
+          method: 'POST',
+          url: '/api/admin/business-sync-recovery/' + strandedOperation.rows[0].id + '/retry',
+          headers: adminHeaders,
+        });
+        assert.equal(failedRecoveryRetry.statusCode, 503,
+          'recovery must retain an operation when its tenant mapping is missing');
+        const visibleRecovery = await app.inject({
+          method: 'GET', url: '/api/admin/business-sync-recovery', headers: adminHeaders,
+        });
+        assert.equal(visibleRecovery.statusCode, 200);
+        const strandedVisible = visibleRecovery.json().operations.find(
+          (operation: { id: string }) => operation.id === strandedOperation.rows[0].id,
+        );
+        assert.equal(strandedVisible?.status, 'needs_attention');
+        assert.ok(visibleRecovery.json().storage_mappings.some(
+          (mapping: { tenant_id: string; mapping_status: string }) =>
+            mapping.tenant_id === manualBusinessId && mapping.mapping_status === 'missing_mapping',
+        ), 'Super Admin recovery view must expose businesses without a tenant database mapping');
+        await pool.query('DELETE FROM app.business_sync_operations WHERE id = $1', [strandedOperation.rows[0].id]);
       } finally {
         if (syncTenantDb) await syncTenantDb.end().catch(() => {});
         if (syncBusiness) {
