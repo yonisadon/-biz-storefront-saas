@@ -252,6 +252,29 @@ export async function assertTenantRlsSecurity(db: RlsQueryable, databaseName: st
   // a future table that was added to the schema but forgotten in rlsExpectations.
   // Explicit exceptions: access_tokens is intentionally inaccessible to app_runtime;
   // business_domains is read-only and uses its narrower tenant_read policy.
+  const appointmentAccessLifecycle = await db.query(
+    `SELECT pg_get_functiondef('app.revoke_customer_appointment_access_on_change()'::regprocedure) AS function_definition,
+            pg_get_triggerdef(t.oid) AS trigger_definition
+       FROM pg_trigger t
+      WHERE t.tgrelid = 'public.appointments'::regclass
+        AND t.tgname = 'appointments_revoke_customer_access'
+        AND NOT t.tgisinternal`,
+  );
+  const lifecycleFunction = String(appointmentAccessLifecycle.rows[0]?.function_definition ?? '');
+  const lifecycleTrigger = String(appointmentAccessLifecycle.rows[0]?.trigger_definition ?? '');
+  const lifecycleSafe = appointmentAccessLifecycle.rowCount === 1 &&
+    /OLD\\.status IS DISTINCT FROM NEW\\.status AND NEW\\.status = 'cancelled'/i.test(lifecycleFunction) &&
+    /OLD\\.service_id IS DISTINCT FROM NEW\\.service_id/i.test(lifecycleFunction) &&
+    /OLD\\.service_name IS DISTINCT FROM NEW\\.service_name/i.test(lifecycleFunction) &&
+    /OLD\\.customer_phone IS DISTINCT FROM NEW\\.customer_phone/i.test(lifecycleFunction) &&
+    /OLD\\.customer_phone_encrypted IS DISTINCT FROM NEW\\.customer_phone_encrypted/i.test(lifecycleFunction) &&
+    !/OLD\\.start_at IS DISTINCT FROM NEW\\.start_at/i.test(lifecycleFunction) &&
+    !/OLD\\.end_at IS DISTINCT FROM NEW\\.end_at/i.test(lifecycleFunction) &&
+    /UPDATE OF .*start_at.*end_at.*status/i.test(lifecycleTrigger);
+  if (!lifecycleSafe) {
+    throw new Error(`Postflight failed for ${databaseName}: customer appointment token lifecycle trigger is missing or does not preserve links on reschedule. Function: ${lifecycleFunction}`);
+  }
+
   const discovered = await db.query(
     `SELECT c.relname AS table_name, c.relrowsecurity, c.relforcerowsecurity,
             CASE
