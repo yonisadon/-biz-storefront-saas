@@ -62,4 +62,4 @@ jobs:
         run: npm run audit:db-roles
       - name: Run role-boundary unit tests
         working-directory: backend
-        run: npm test -- --test-name-pattern="database role boundary"
+        run: npx tsx --test tests/dbRoleAudit.test.ts
