@@ -4798,7 +4798,6 @@ test('platform account lifecycle and independent marketing consents', async () =
           method: 'POST',
           // Use a fresh test client IP so the global per-IP limiter does not mask
           // the deletion preflight behavior this assertion is intended to verify.
-          remoteAddress: '127.0.0.2',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
           payload: { backupVerified: true, backupReference: 'railway-backup-orphan-ledger' },
