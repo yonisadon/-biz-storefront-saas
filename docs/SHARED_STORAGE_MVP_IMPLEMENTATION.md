@@ -1754,3 +1754,80 @@ Audit scope: seller catalog CRUD/media, public catalog rendering, product inquir
 - **Confirmed migration blocker:** the scheduled CRM cleanup script directly enumerates `app.tenant_databases` and constructs connections from one server URL. It must be made server-aware and per-logical-tenant before Shared/multi-server activation.
 - **Shared safety gate:** verify final catalog/CRM RLS and runtime grants in an isolated migrated DB, add explicit tenant predicates where current correctness relies only on RLS, and test cross-tenant CRUD/read/search/media/delete isolation. These checks were not executed in this audit.
 - **No code/runtime/test/database/deployment changes were made.**
+
+
+## End-to-end business workflow audit — customer interactions and seller-controlled settings — 2026-12-27
+
+Scope: customer-facing storefront payload and public interactions beyond the already-audited appointment/waitlist/CRM/catalog workflows; seller-editable business profile/configuration, portfolio gallery, communication and Push preferences, Google Calendar connection, and their data ownership/routing. Source review only.
+
+### 1. Customer → business: public storefront and legal content
+
+- Public storefront `GET /` resolves the business from the tenant context and assembles one payload from tenant-owned business profile/config, active product/service catalog, portfolio gallery/media, opening hours, contact routes, announcement, reviews and SEO/OG metadata.
+- Public `GET /catalog` separately pages/searches the active product/service catalog. These are tenant operational reads; no customer account or central customer profile is created by these reads.
+- Public `GET /legal/:doc` returns the business-specific `config.legal[doc].custom_text` for terms, privacy and accessibility. Platform legal base documents are centrally published platform content; the business custom text remains tenant-owned. The existing localization/legal documentation describes this split and language fallback. Keep platform base and tenant custom text separate in Shared.
+- Storefront presentation fields include storefront language (he/en/ru), business profile/address visibility, branding colors/fonts/layout, hero/icon gallery references, social links, announcement, opening hours, quote label, SEO title/description/image, and product/service contact options. These are tenant business configuration, not Registry routing metadata.
+- The OG image is resolved from `media_assets` using the configured asset ID. The current query is ID-only and relies on tenant RLS; Shared hardening should make the tenant predicate explicit and verify the selected asset belongs to the same tenant before emitting its URL.
+
+### 2. Customer reviews: submission, public display, report and seller moderation
+
+- Public review submission is `POST /reviews`, rate-limited to 3 requests/hour per route. It validates rating 1–5, optional display name (max 80) and body (max 500), checks the business review setting and schema availability, then inserts a tenant-owned `customer_reviews` row.
+- Public review report is `POST /reviews/:id/report`, rate-limited to 5/hour. It validates reason/details and inserts a tenant-owned report only for an existing visible review. Review ID lookup is currently ID-only and depends on tenant RLS.
+- Storefront reads at most the latest 10 visible reviews plus aggregate count/average; seller `GET /reviews` reads moderation rows and report counts; seller can hide/unhide with PATCH and permanently delete with DELETE. All seller reads/writes use `withTenant`.
+- `tenant-059-customer-reviews.sql` creates tenant-scoped review and report tables with composite tenant-aware relationships and RLS. Reviews are independent of CRM leads and appointments; do not merge them into CRM or calendar lifecycle.
+- Review display defaults to enabled for legacy tenants when the config flag is absent; explicit `reviews.enabled=false` disables submission/display. Preserve this compatibility behavior during config migration.
+- The public API has rate limits but the inspected flow does not establish a verified customer identity or a one-review-per-customer identity rule. Do not assume reviews are authenticated or unique per customer; any future anti-abuse/identity enhancement is a separate product/security decision.
+
+### 3. Customer Push consent and opt-out
+
+- Customer Push is not a general blanket opt-in from the storefront. A customer receives a capability token associated with a specific appointment or waitlist target. `POST /push/consent` validates that tenant-scoped capability, checks the platform Push entitlement and business customer-Push setting, saves the browser subscription, and requires explicit device consent unless a valid active consent already exists.
+- `push_device_consents` is the durable device-level consent record. `push_subscription_targets` links that subscription to a specific appointment/waitlist target; the target capability is separate. Waitlist-to-appointment conversion moves the target link/capability while preserving the device consent, as already documented in the waitlist workflow.
+- Customer `POST /push/subscriptions/customer/status` updates language only for an active tenant subscription with unrevoked device consent. Customer unsubscribe disables the subscription, revokes device consent and revokes its target links.
+- Tenant owns Push settings, subscriptions, device consents, target links/capabilities, outbox and deliveries. Registry owns only platform entitlement and central dispatch. Never move customer subscription/device data into Registry.
+- Push API queries use tenant context and several explicit tenant predicates; preserve consent boundaries and capability scope when moving or replaying events. A tenant move must preserve subscription IDs, consent/revocation timestamps, target links/capabilities and outstanding delivery/outbox state.
+
+### 4. Business → itself: editable profile and configuration
+
+- Seller `GET /business` and `PATCH /business` are protected by the seller manage token and use `withTenant` for the operational `businesses` row. Editable top-level fields are name, phone, WhatsApp number, email and about text; locale/timezone/config are returned by GET but are not top-level PATCH fields in the inspected schema. Config patches are merged at the top-level section: a submitted section replaces that entire section, while other sections are retained.
+- The merged config is validated against `backend/src/schema/business_config.schema.json` and then checked by `validateContactOptions`. The schema covers storefront language/type/mode, order-flow text/flags, opening hours, branding/layout/colors, social links, legal custom text, business profile/address visibility, reviews flag, announcement, and per-kind contact options.
+- Changing opening hours returns a warning count for future reserved appointments; it does not automatically cancel or move those appointments. Public availability/booking revalidates hours at booking time.
+- This seller edit writes the tenant-side business row only; it does not mirror the change to Registry. That is intentional based on the existing seller settings ownership decision. Registry retains platform identity/routing/subscription fields; tenant owns operational/public profile/config.
+- Preserve config merge semantics and schema validation during Shared integration. Avoid replacing the entire config JSON from a stale frontend snapshot or unintentionally resetting unrelated sections.
+
+### 5. Business → itself: portfolio and media
+
+- Seller gallery API in `catalog.ts`: list, upload (maximum seven images), reorder, edit alt text/caption, delete. It uses a tenant transaction and tenant-keyed advisory lock to allocate positions safely.
+- Portfolio metadata (`portfolio_images`) and `media_assets` are tenant-owned; binary objects live in external media storage. Hero/icon/OG configuration stores references to gallery/media IDs. Media object keys are tenant-prefixed; a database move does not move image bytes.
+- The existing product/service image lifecycle is separately audited in the CRM/catalog section. For the full tenant move inventory, include portfolio rows, media metadata, all referenced product images and gallery assets, and external object variants; verify every config reference still resolves after movement.
+- Current gallery SELECT/ordering and some media lookups omit explicit tenant predicates and rely on `withTenant` + RLS. Add explicit tenant filters for Shared defense in depth and verify RLS on the actual runtime role.
+
+### 6. Business → itself: communication preferences and Push controls
+
+- `GET/PATCH /communication/settings` reads/writes tenant `customer_communication_preferences`. It exposes SMS preference per event and reminder lead minutes (30–240 minutes). Registry supplies plan/channel entitlement and quota policy; tenant stores event preference and reminder lead time.
+- `GET/PATCH /sms/settings` is a compatibility projection over the same channel-neutral preference table. It must not become a second independent source of truth.
+- `GET/PATCH /push/settings` combines Registry Push entitlement and deployment configuration with tenant `push_settings`. It has separate seller/customer enabled flags; effective state is entitlement + server configuration + tenant preference.
+- Seller Push subscriptions and customer Push subscriptions/consents are tenant-owned. Turning a preference off is distinct from deleting historical delivery/outbox records or revoking a customer's consent; preserve those lifecycle semantics.
+- Communication Outbox/Relay/Worker and provider ownership are already audited in the communication workflow section. This checkpoint adds the seller preference/settings entry points, not a second audit of delivery mechanics.
+
+### 7. Business → itself: Google Calendar integration
+
+- Seller routes `GET /google-calendar/status`, `POST /google-calendar/connect`, `POST /google-calendar/sync`, and `POST /google-calendar/disconnect` are in `routes/googleCalendar.ts`.
+- Connection credentials, OAuth state/verifier, sync jobs and sync status are tenant-owned. Connect uses OAuth state bound to logical tenant ID, a random nonce and PKCE; the callback verifies signed state then consumes the tenant's pending OAuth state. Refresh tokens are encrypted.
+- Sync is queued/job-driven and appointment triggers are covered in the appointment lifecycle audit. Manual sync requeues failed jobs and processes a bounded batch.
+- Disconnect attempts Google token revocation, deletes tenant sync jobs/OAuth state/connection, and explicitly reports that already-created Google events remain. Do not imply disconnect deletes events from the customer's/business's Google Calendar.
+- The Google API credentials/client configuration are deployment-level secrets/config, not tenant DB data. Per-tenant OAuth credentials and jobs must move with the tenant and remain encrypted with the existing key contract.
+
+### 8. Shared-storage implications and gaps
+
+- The customer-facing and seller settings paths reviewed generally use logical tenant ID + `withTenant`; current resolver still targets Dedicated-only. No route-level changes should be needed solely to select Shared if the resolver preserves transaction-local tenant context, but each direct query and delegated service still requires classification.
+- Shared correctness depends on RLS for ID-only reads/updates in reviews, gallery, media, and some profile asset lookups. Explicit tenant predicates should be added to all ID-based lookups/mutations and joins where practical. Composite tenant-aware FKs and tenant-scoped uniqueness must be retained.
+- Public routes are unauthenticated by design; isolation must be guaranteed by trusted hostname/domain → logical tenant resolution before `withTenant`. Customer-provided IDs/tokens must never select a physical database or tenant. Capability tokens must be checked inside the already-resolved tenant.
+- Keep ownership split: platform legal base/entitlements/provider configuration in Registry/platform layer; business custom legal text, profile/config, reviews, portfolio, Push consent/state, communication preferences and Google Calendar connection/jobs in tenant storage; binary media and Google/provider resources remain external.
+- Cross-tenant negative tests required: public hostname A cannot read B's profile/catalog/gallery/reviews/legal; customer A's appointment/waitlist Push capability cannot subscribe to B; seller A cannot change B's config/gallery/reviews/communication/Push/Calendar; media asset IDs from B cannot be attached to A's profile or OG metadata.
+- No live RLS/grants/catalog verification or tests were executed in this checkpoint. No code, migration, DB, provider, secrets or deployment changes were made.
+
+### 9. Checkpoint conclusion and remaining scope
+
+- Customer interactions now reviewed beyond the separately documented booking/waitlist/CRM/catalog flows: public storefront/legal, customer reviews, customer Push consent and opt-out, and customer appointment self-management cross-referenced to the appointment audit.
+- Seller self-service settings now reviewed: business profile/config, branding/public presentation, contact routes/opening hours, portfolio gallery, SMS/communication preferences, Push controls and Google Calendar connect/sync/disconnect.
+- **Not yet a complete end-to-end frontend audit:** this checkpoint traces backend route/schema/ownership behavior. The corresponding frontend settings panels and every API call/cache invalidation path still need a separate UI-to-API trace if the goal is to certify every screen and request.
+- **No code/runtime/test/database/deployment changes were made.**
