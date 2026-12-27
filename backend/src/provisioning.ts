@@ -6,6 +6,7 @@ import { env } from './config';
 import { HttpError } from './errors';
 import { normalizeILPhone } from './util';
 import { applyTenantMigrations } from './tenantMigrations';
+import { adminConnectionStringForTarget } from './storageAdminResolver';
 
 export type OwnerBusinessInput = {
   name: string;
@@ -127,7 +128,7 @@ export async function provisionBusinessForOwner(
     await databaseAdmin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
     await databaseAdmin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName)} TO app_runtime, app_superadmin`);
 
-    tenantAdmin = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName));
+    tenantAdmin = await connectClientWithRetry(adminConnectionStringForTarget('primary', databaseName, process.env));
     const schema = readFileSync(join(process.cwd(), 'migrations/tenant-schema.sql'), 'utf8');
     await tenantAdmin.query(schema);
     await applyTenantMigrations(tenantAdmin);
