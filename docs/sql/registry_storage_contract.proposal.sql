@@ -1,0 +1,177 @@
+-- REVIEW PROPOSAL ONLY — NOT A NUMBERED MIGRATION.
+-- Do not run against Production or add to the migration runner without explicit approval.
+-- This is the proposed normalized Registry contract for Shared + Dedicated storage.
+-- It intentionally leaves app.tenant_databases unchanged for old-runtime compatibility.
+-- New runtime routing must NOT be enabled until every reader/writer has been migrated.
+
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS app.storage_servers (
+  server_id text PRIMARY KEY
+    CHECK (server_id ~ '^[a-z][a-z0-9_-]{0,62}$'),
+  display_name text NOT NULL CHECK (length(btrim(display_name)) BETWEEN 1 AND 120),
+  provider text,
+  secret_reference text NOT NULL CHECK (length(btrim(secret_reference)) BETWEEN 1 AND 255),
+  enabled boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS app.storage_targets (
+  target_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  server_id text NOT NULL REFERENCES app.storage_servers(server_id) ON DELETE RESTRICT,
+  database_name text NOT NULL
+    CHECK (database_name = lower(database_name) AND database_name ~ '^[a-z][a-z0-9_]{0,62}$'),
+  storage_mode text NOT NULL CHECK (storage_mode IN ('shared', 'dedicated')),
+  lifecycle_state text NOT NULL DEFAULT 'provisioning'
+    CHECK (lifecycle_state IN ('provisioning', 'ready', 'disabled', 'deleting', 'error')),
+  schema_version text,
+  migration_started_at timestamptz,
+  readiness_verified_at timestamptz,
+  readiness_error text CHECK (readiness_error IS NULL OR length(readiness_error) <= 2000),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT storage_target_database_name_by_mode CHECK (
+    (storage_mode = 'dedicated' AND database_name ~ '^biz_[a-f0-9]{24}$')
+    OR
+    (storage_mode = 'shared' AND database_name ~ '^btime_shared(_[a-z0-9]+)*$')
+  ),
+  CONSTRAINT storage_targets_server_database_unique UNIQUE (server_id, database_name),
+  CONSTRAINT storage_targets_id_mode_unique UNIQUE (target_id, storage_mode)
+);
+
+CREATE TABLE IF NOT EXISTS app.tenant_storage_assignments (
+  tenant_id uuid PRIMARY KEY
+    REFERENCES public.businesses(id) ON DELETE RESTRICT,
+  target_id uuid NOT NULL,
+  storage_mode text NOT NULL CHECK (storage_mode IN ('shared', 'dedicated')),
+  assigned_at timestamptz NOT NULL DEFAULT now(),
+  assigned_by text,
+  CONSTRAINT tenant_storage_assignment_target_mode_fk
+    FOREIGN KEY (target_id, storage_mode)
+    REFERENCES app.storage_targets(target_id, storage_mode)
+    ON DELETE RESTRICT
+);
+
+-- A Shared target may have many tenant assignments. A Dedicated target may have one.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_storage_assignment_dedicated_target
+  ON app.tenant_storage_assignments(target_id)
+  WHERE storage_mode = 'dedicated';
+CREATE INDEX IF NOT EXISTS idx_storage_assignment_target
+  ON app.tenant_storage_assignments(target_id, tenant_id);
+
+CREATE TABLE IF NOT EXISTS app.storage_default_policy (
+  policy_id smallint PRIMARY KEY DEFAULT 1 CHECK (policy_id = 1),
+  default_server_id text NOT NULL
+    REFERENCES app.storage_servers(server_id) ON DELETE RESTRICT,
+  default_mode text NOT NULL CHECK (default_mode IN ('shared', 'dedicated')),
+  default_shared_target_id uuid,
+  default_shared_target_mode text NOT NULL DEFAULT 'shared'
+    CHECK (default_shared_target_mode = 'shared'),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by text,
+  CONSTRAINT storage_default_shared_target_fk
+    FOREIGN KEY (default_shared_target_id, default_shared_target_mode)
+    REFERENCES app.storage_targets(target_id, storage_mode)
+    ON DELETE RESTRICT,
+  CONSTRAINT storage_default_mode_target_check CHECK (
+    (default_mode = 'shared' AND default_shared_target_id IS NOT NULL)
+    OR
+    (default_mode = 'dedicated' AND default_shared_target_id IS NULL)
+  )
+);
+
+CREATE TABLE IF NOT EXISTS app.storage_operations (
+  operation_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  operation_type text NOT NULL
+    CHECK (operation_type IN ('provision', 'delete', 'move', 'repair')),
+  tenant_id uuid REFERENCES public.businesses(id) ON DELETE SET NULL,
+  idempotency_key text NOT NULL UNIQUE
+    CHECK (length(btrim(idempotency_key)) BETWEEN 8 AND 200),
+  source_snapshot jsonb,
+  target_snapshot jsonb NOT NULL,
+  status text NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'running', 'waiting', 'succeeded', 'failed', 'cancelled')),
+  attempt_count integer NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+  lease_owner text,
+  lease_expires_at timestamptz,
+  last_error text CHECK (last_error IS NULL OR length(last_error) <= 4000),
+  requested_by text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  started_at timestamptz,
+  completed_at timestamptz,
+  CONSTRAINT storage_operation_target_snapshot_object
+    CHECK (jsonb_typeof(target_snapshot) = 'object'),
+  CONSTRAINT storage_operation_target_snapshot_required
+    CHECK (target_snapshot ?& ARRAY['server_id', 'target_id', 'database_name', 'storage_mode']),
+  CONSTRAINT storage_operation_source_snapshot_object
+    CHECK (source_snapshot IS NULL OR jsonb_typeof(source_snapshot) = 'object')
+);
+CREATE INDEX IF NOT EXISTS idx_storage_operations_tenant_created
+  ON app.storage_operations(tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_storage_operations_status_lease
+  ON app.storage_operations(status, lease_expires_at)
+  WHERE status IN ('pending', 'running', 'waiting', 'failed');
+
+-- The target/source identity and idempotency identity are immutable after creation.
+CREATE OR REPLACE FUNCTION app.prevent_storage_operation_snapshot_change()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF ROW(NEW.operation_type, NEW.tenant_id, NEW.idempotency_key,
+         NEW.source_snapshot, NEW.target_snapshot)
+     IS DISTINCT FROM
+     ROW(OLD.operation_type, OLD.tenant_id, OLD.idempotency_key,
+         OLD.source_snapshot, OLD.target_snapshot) THEN
+    RAISE EXCEPTION 'storage_operation_identity_is_immutable';
+  END IF;
+  RETURN NEW;
+END
+$function$;
+
+DO $trigger$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'trg_storage_operation_snapshot_immutable'
+      AND tgrelid = 'app.storage_operations'::regclass
+      AND NOT tgisinternal
+  ) THEN
+    CREATE TRIGGER trg_storage_operation_snapshot_immutable
+      BEFORE UPDATE ON app.storage_operations
+      FOR EACH ROW EXECUTE FUNCTION app.prevent_storage_operation_snapshot_change();
+  END IF;
+END
+$trigger$;
+
+-- Legacy compatibility bootstrap: every current tenant database is Dedicated
+-- on the existing primary server. No existing database is moved or renamed.
+INSERT INTO app.storage_servers
+  (server_id, display_name, provider, secret_reference, enabled)
+VALUES
+  ('primary', 'Existing primary PostgreSQL server', 'existing', 'env:APP_DATABASE_URL', true)
+ON CONFLICT (server_id) DO NOTHING;
+
+INSERT INTO app.storage_targets
+  (server_id, database_name, storage_mode, lifecycle_state)
+SELECT 'primary', td.database_name, 'dedicated', 'ready'
+FROM app.tenant_databases td
+ON CONFLICT (server_id, database_name) DO NOTHING;
+
+INSERT INTO app.tenant_storage_assignments
+  (tenant_id, target_id, storage_mode, assigned_by)
+SELECT td.tenant_id, st.target_id, 'dedicated', 'legacy-backfill'
+FROM app.tenant_databases td
+JOIN app.storage_targets st
+  ON st.server_id = 'primary'
+ AND st.database_name = td.database_name
+ AND st.storage_mode = 'dedicated'
+ON CONFLICT (tenant_id) DO NOTHING;
+
+-- Deliberately do not seed storage_default_policy. An operator must explicitly
+-- select the default for NEW owner self-signups after the runtime cutover is ready.
+-- Existing Super Admin and owner creation flows remain unchanged until then.
+-- No credentials are stored here; secret_reference is only a secret-manager/env key.
+
+COMMIT;
