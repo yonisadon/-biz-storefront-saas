@@ -28,6 +28,8 @@ on:
       - 'backend/src/provisioning.ts'
       - 'backend/src/businessSync.ts'
       - 'backend/src/db.ts'
+      - 'backend/src/tenantMigrations.ts'
+      - 'backend/integration-tests/tenantMigrations.integration.ts'
       - 'backend/src/routes/admin.ts'
       - 'backend/src/routes/manage.ts'
       - 'web/app/platform-admin/page.tsx'
