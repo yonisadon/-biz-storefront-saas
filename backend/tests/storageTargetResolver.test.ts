@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isStorageAssignmentReady,
+  mayUseLegacyDedicatedFallback,
   resolveLegacyDedicatedStorage,
   resolveReadyStorageAssignment,
   type StorageAssignmentRow,
@@ -85,4 +86,11 @@ test('legacy mapping remains Dedicated on primary and validates tenant identity'
   assert.throws(() => resolveLegacyDedicatedStorage(tenantId, 'biz_other_tenant', {
     APP_DATABASE_URL: 'postgresql://user:pass@primary.example:5432/registry',
   }), /mapping is invalid/);
+});
+
+test('legacy fallback is limited to missing migration metadata or explicit legacy-backfill rows', () => {
+  assert.equal(mayUseLegacyDedicatedFallback(undefined), true);
+  assert.equal(mayUseLegacyDedicatedFallback({ assigned_by: 'legacy-backfill' }), true);
+  assert.equal(mayUseLegacyDedicatedFallback({ assigned_by: 'provision-operation' }), false);
+  assert.equal(mayUseLegacyDedicatedFallback({ assigned_by: 'admin' }), false);
 });
