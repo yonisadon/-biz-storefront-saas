@@ -20,6 +20,16 @@ function identifier(value: string) {
 }
 
 async function main() {
+  // This is the legacy one-time migration from Registry-resident tenant rows
+  // into primary Dedicated databases. It does not implement the current
+  // Shared/Dedicated placement policy and must never run as a routine worker.
+  // Require an explicit operator opt-in to prevent accidental Dedicated
+  // provisioning for an unassigned business under the current Shared default.
+  if (process.env.ALLOW_LEGACY_TENANT_DATABASE_MIGRATION !== 'true') {
+    throw new Error(
+      'Legacy tenant migration is disabled by default. Set ALLOW_LEGACY_TENANT_DATABASE_MIGRATION=true only for an explicitly approved legacy migration.',
+    );
+  }
   const registry = new pg.Client({ connectionString: registryUrl, ssl });
   const admin = new pg.Client({ connectionString: adminUrl, ssl });
   await registry.connect();
