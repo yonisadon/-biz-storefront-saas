@@ -488,6 +488,67 @@ async function getTenantStoragePlacement(
   };
 }
 
+async function deleteTenantRowsFromSharedDatabase(db: pg.Client, tenantId: string): Promise<void> {
+  await db.query('BEGIN');
+  try {
+    const tables = await db.query(
+      `SELECT c.relname AS table_name
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relkind IN ('r', 'p')
+          AND NOT c.relispartition
+          AND c.relname <> 'businesses'
+          AND EXISTS (
+            SELECT 1 FROM pg_attribute a
+             WHERE a.attrelid = c.oid AND a.attname = 'tenant_id'
+               AND a.attnum > 0 AND NOT a.attisdropped
+          )
+        ORDER BY c.relname`,
+    );
+    const tableNames = tables.rows.map((row: { table_name: string }) => row.table_name as string);
+
+    // Delete child rows first. If a parent is encountered before a restrictive
+    // child FK, defer that table to the next pass. The operation remains atomic.
+    for (let pass = 0; pass <= tableNames.length; pass++) {
+      let deletedRows = 0;
+      for (let index = 0; index < tableNames.length; index++) {
+        const savepoint = `tenant_delete_${pass}_${index}`;
+        await db.query(`SAVEPOINT ${savepoint}`);
+        try {
+          const deleted = await db.query(
+            `DELETE FROM public.${quoteIdentifier(tableNames[index])} WHERE tenant_id = $1`,
+            [tenantId],
+          );
+          deletedRows += deleted.rowCount ?? 0;
+          await db.query(`RELEASE SAVEPOINT ${savepoint}`);
+        } catch (error) {
+          await db.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+          await db.query(`RELEASE SAVEPOINT ${savepoint}`);
+          if ((error as { code?: string }).code !== '23503') throw error;
+        }
+      }
+      if (deletedRows === 0) break;
+    }
+
+    for (const tableName of tableNames) {
+      const remaining = await db.query(
+        `SELECT EXISTS (SELECT 1 FROM public.${quoteIdentifier(tableName)} WHERE tenant_id = $1) AS remains`,
+        [tenantId],
+      );
+      if (remaining.rows[0]?.remains === true) {
+        throw new Error(`shared_tenant_cleanup_incomplete:${tableName}`);
+      }
+    }
+
+    await db.query('DELETE FROM public.businesses WHERE id = $1', [tenantId]);
+    await db.query('COMMIT');
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  }
+}
+
 function assertTenantStorageManifest(tenantId: string, keys: string[]): void {
   if (!keys.every((key) => isTenantStorageKey(tenantId, key))) {
     throw new HttpError(
