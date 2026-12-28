@@ -17,6 +17,8 @@ type CreatedBusiness = {
   public_url: string;
   management_url: string;
   status: string;
+  storage_mode?: 'shared' | 'dedicated';
+  storage_server_id?: string;
 };
 
 type BusinessOption = { id: string; name: string; slug: string; status: string; email?: string | null; phone?: string | null; owner_email?: string | null; owner_phone?: string | null; owner_email_verified?: boolean; created_at?: string; subscription_status?: string | null; plan_code?: 'standard' | 'plus' | null; trial_ends_at?: string | null; current_period_ends_at?: string | null; deletion_request_status?: string | null; domains: { domain: string; is_verified: boolean; is_primary: boolean }[] };
@@ -74,6 +76,8 @@ export default function PlatformAdminPage() {
   const [storageDefaultServerId, setStorageDefaultServerId] = useState('');
   const [storageDefaultSharedTargetId, setStorageDefaultSharedTargetId] = useState('');
   const [storagePolicyConfigured, setStoragePolicyConfigured] = useState(false);
+  const [createStorageMode, setCreateStorageMode] = useState<'shared' | 'dedicated'>('shared');
+  const [createStorageServerId, setCreateStorageServerId] = useState('');
   const [storagePolicySaving, setStoragePolicySaving] = useState(false);
 
 
@@ -190,6 +194,8 @@ export default function PlatformAdminPage() {
           ...(phone.trim() ? { phone: phone.trim() } : {}),
           ...(whatsappNumber.trim() ? { whatsapp_number: whatsappNumber.trim() } : {}),
           ...(email.trim() ? { email: email.trim() } : {}),
+          storage_mode: createStorageMode,
+          storage_server_id: createStorageServerId,
           branding: { colors: BRAND_PALETTES[palette].colors, storefront_theme: storefrontTheme, hero_gallery_layout: galleryLayout, product_layout: productLayout, service_layout: serviceLayout },
         }),
         cache: 'no-store',
@@ -268,6 +274,8 @@ export default function PlatformAdminPage() {
         setStorageDefaultServerId(policy.default_server_id ?? '');
         setStorageDefaultSharedTargetId(policy.default_shared_target_id ?? '');
         setStoragePolicyConfigured(Boolean(policy.configured ?? true));
+        setCreateStorageMode(policy.default_mode);
+        setCreateStorageServerId(policy.default_server_id ?? '');
       } else {
         const sharedServer = servers.find((server) => server.shared_target);
         const firstServer = sharedServer ?? servers[0];
@@ -275,6 +283,8 @@ export default function PlatformAdminPage() {
         setStorageDefaultServerId(firstServer?.server_id ?? '');
         setStorageDefaultSharedTargetId(sharedServer?.shared_target?.target_id ?? '');
         setStoragePolicyConfigured(false);
+        setCreateStorageMode('shared');
+        setCreateStorageServerId(firstServer?.server_id ?? '');
       }
       setAdminMessage('נתוני המערכת עודכנו.');
     } catch (err) {
@@ -736,6 +746,8 @@ export default function PlatformAdminPage() {
                 const data = await response.json().catch(() => null);
                 if (!response.ok) throw new Error(data?.message ?? data?.error ?? 'שמירת מדיניות האחסון נכשלה.');
                 setStoragePolicyConfigured(true);
+                setCreateStorageMode(storageDefaultMode);
+                setCreateStorageServerId(storageDefaultServerId);
                 setAdminMessage('ברירת המחדל לאחסון נשמרה. היא תחול על יצירות חדשות בלבד.');
               } catch (error) {
                 setAdminMessage(error instanceof Error ? error.message : 'שמירת מדיניות האחסון נכשלה.');
@@ -767,6 +779,28 @@ export default function PlatformAdminPage() {
             </div>
           </div>
 
+          <div className="grid gap-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 sm:grid-cols-2">
+            <label className="block text-sm font-semibold">אופן אחסון לעסק הזה
+              <select value={createStorageMode} onChange={(event) => setCreateStorageMode(event.target.value as 'shared' | 'dedicated')} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                <option value="shared">Shared — מסד משותף</option>
+                <option value="dedicated">Dedicated — מסד נפרד</option>
+              </select>
+            </label>
+            <label className="block text-sm font-semibold">שרת אחסון לעסק הזה
+              <select value={createStorageServerId} onChange={(event) => setCreateStorageServerId(event.target.value)} required className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                <option value="">בחירת שרת</option>
+                {storageServers.map((server) => <option key={server.server_id} value={server.server_id}>
+                  {server.display_name}{createStorageMode === 'shared' && !server.shared_target ? ' — ללא יעד Shared מוכן' : ''}
+                </option>)}
+              </select>
+            </label>
+            <p className="text-xs leading-5 text-slate-600 sm:col-span-2">
+              {createStorageMode === 'shared'
+                ? 'העסק יוקם בתוך יעד Shared המוכן של השרת שנבחר. עסקים אחרים יכולים להשתמש באותו מסד תוך הפרדה לפי tenant_id.'
+                : 'לעסק יוקם מסד Dedicated נפרד בשרת שנבחר.'}
+              {' '}בחירה זו חלה רק על העסק החדש ואינה משנה את ברירת המחדל או עסקים קיימים.
+            </p>
+          </div>
           <PalettePicker value={palette} onChange={setPalette} />
           <StorefrontDesignPicker theme={storefrontTheme} onThemeChange={setStorefrontTheme} galleryLayout={galleryLayout} onGalleryLayoutChange={setGalleryLayout} productLayout={productLayout} onProductLayoutChange={setProductLayout} serviceLayout={serviceLayout} onServiceLayoutChange={setServiceLayout} />
 
