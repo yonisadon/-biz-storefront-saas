@@ -3113,3 +3113,27 @@ The latest branch-head Actions checks were created for commit `de61902fab772bd48
 
 ### Anti-duplication rule
 Before adding a new function, route, migration, test, or UI flow, search the existing branch for the corresponding implementation and tests. Prefer extending the existing storage resolver/provisioning/deletion primitives. Do not duplicate owner signup, Super Admin creation, Shared initialization, deletion, or server registration under a second name. Update this document in the same change whenever the status or scope changes.
+
+## Tenant database access audit — pass 1 (2026-12-28)
+
+Scope checked directly on the current branch:
+- Core tenant connection resolver: `backend/src/db.ts` and `storageTargetResolver.ts`.
+- Tenant-facing route modules: public, manage, catalog, waitlist, appointments, Google Calendar, media, auth, communication recovery, Brevo/Vibrate webhooks.
+- Tenant workers/services: communication queue/runner, Push service/recovery, Google Calendar service, media cleanup, business activity, CRM communication runner.
+- Operational scripts: tenant schema migration, legacy tenant migration, CRM cleanup, PII index backfill, lead-delete grants, Google Calendar sync, communication relay, Push outbox.
+
+### Findings / classification
+- Tenant-facing SQL in `public.ts`, `manage.ts`, `catalog.ts`, `waitlist.ts`, `appointments.ts`, and `googleCalendar.ts` is executed through `withTenant(tenantId, ...)`, which resolves the normalized storage assignment and binds the tenant context inside a transaction.
+- `db.ts` uses the Registry pool only for assignment/legacy mapping lookups. Tenant SQL uses a separate cached pool keyed by the resolved physical server/database. A present but unready or malformed normalized assignment fails closed; it does not silently fall back to the legacy mapping.
+- Communication queue and Push service paths use Registry queries for central queue/entitlement metadata and `withTenant` for tenant outbox/data operations. Google Calendar jobs and media cleanup likewise resolve tenant work through `withTenant`.
+- `routes/auth.ts`, `routes/brevoWebhook.ts`, `routes/platformContent.ts`, `tenant.ts`, and the worker Registry pools are control-plane/Registry access, not tenant business-data access. They are not candidates for tenant routing, but still require their own Registry connection/security review.
+- `routes/media.ts` reads object storage using tenant-scoped object keys and does not open a PostgreSQL tenant connection in the inspected handlers.
+- The reviewed maintenance scripts (CRM cleanup, PII-index backfill, lead-delete grants, tenant schema migration) resolve normalized assignments and server-specific credentials, while retaining only the documented legacy fallback. Google Calendar sync enumerates tenants from Registry and delegates tenant SQL to the target-aware service.
+
+### Boundaries of this pass
+- This is a source-level routing audit, not a live connectivity, RLS penetration, role privilege, or production data test.
+- This pass does not yet certify every one of the 86 TypeScript files under `backend/src` and `backend/scripts`. Remaining route/service modules and any direct SQL/Pool construction must be checked before calling the inventory complete.
+- CI for the branch-head code commit `de61902fab772bd4898484346469fdb0638f47c7` remains queued at the time of this pass; none of the pending checks is marked passed based on this source review.
+
+### Next audit slice
+Continue with the remaining backend route modules and service files, especially any direct `pg.Pool`/`pg.Client` construction, raw `APP_DATABASE_URL` use, and queries that combine Registry tenant IDs with tenant-owned tables. For each hit, classify it as Registry-only, target-aware tenant access, or a confirmed gap before changing code. Do not change already target-aware paths merely to make them look different.
