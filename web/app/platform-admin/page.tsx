@@ -838,7 +838,7 @@ export default function PlatformAdminPage() {
                 setStorageDefaultSharedTargetId(server?.shared_target?.target_id ?? '');
               }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3" required>
                 <option value="">בחירת שרת</option>
-                {storageServers.map((server) => <option key={server.server_id} value={server.server_id} disabled={createStorageMode === 'shared' && !server.shared_target}>{server.display_name}</option>)}
+                {storageServers.map((server) => <option key={server.server_id} value={server.server_id} disabled={storageDefaultMode === 'shared' && !server.shared_target}>{server.display_name}</option>)}
               </select>
             </label>
             {storageDefaultMode === 'shared' && <label className="block text-sm font-semibold">יעד Shared מוכן
