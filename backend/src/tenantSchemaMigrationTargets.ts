@@ -1,5 +1,6 @@
 export type TenantSchemaMigrationAssignment = {
   tenantId: string;
+  hasAssignment?: boolean;
   legacyDatabaseName?: string | null;
   assignedBy?: string | null;
   storageMode?: string | null;
@@ -33,7 +34,11 @@ export function groupTenantSchemaMigrationTargets(
   const grouped = new Map<string, TenantSchemaMigrationTarget>();
 
   for (const assignment of assignments) {
-    const hasNewAssignment = Boolean(assignment.assignedBy && assignment.assignedBy !== 'legacy-backfill');
+    const hasAssignment = assignment.hasAssignment ?? Boolean(assignment.assignedBy);
+    if (hasAssignment && !assignment.assignedBy) {
+      throw new Error(`tenant_storage_assignment_actor_missing:${assignment.tenantId}`);
+    }
+    const hasNewAssignment = hasAssignment && assignment.assignedBy !== 'legacy-backfill';
     let serverId = 'primary';
     let databaseName = assignment.legacyDatabaseName ?? '';
     let mode: 'shared' | 'dedicated' = 'dedicated';
