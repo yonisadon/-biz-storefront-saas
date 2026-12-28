@@ -3298,7 +3298,7 @@ Do not create a second communication worker or a second relay implementation. Ex
 
 ### Safety Sweep — provisioning/readiness lifecycle cross-check (2026-12-28)
 
-A follow-up read of `backend/src/provisioning.ts` confirms the owner-signup path does not intentionally expose a newly provisioned tenant to the Safety Sweep while its storage target is still provisioning:
+A follow-up read of both `backend/src/provisioning.ts` and the Super Admin business-creation route in `backend/src/routes/admin.ts` confirms neither supported creation flow intentionally exposes a newly provisioned tenant to the Safety Sweep while its storage target is still provisioning:
 
 - The Registry business is initially created as `suspended`.
 - For a new Dedicated target, schema setup, tenant migrations, RLS audit, and an `app_runtime` connection probe run before the target is marked `ready`.
