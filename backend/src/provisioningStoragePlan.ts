@@ -4,7 +4,7 @@ import { connectionStringForTarget } from './storageTargetResolver';
 
 export type ProvisioningStorageChoice =
   | { mode: 'dedicated'; serverId: string }
-  | { mode: 'shared'; serverId: string };
+  | { mode: 'shared'; serverId: string; targetId?: string };
 
 export type ProvisioningStoragePlan =
   | { mode: 'dedicated'; serverId: string }
@@ -23,7 +23,7 @@ export async function planProvisioningStorage(
   }
   const server = await registry.query(
     'SELECT server_id FROM app.storage_servers WHERE server_id = $1 AND enabled = true',
-    [choice.serverId],
+    [choice.serverId, choice.targetId ?? null],
   );
   if (!server.rowCount) throw new Error('storage_server_not_enabled');
   if (choice.mode === 'dedicated') return { mode: 'dedicated', serverId: choice.serverId };
@@ -32,6 +32,7 @@ export async function planProvisioningStorage(
     `SELECT target_id, database_name, schema_version
        FROM app.storage_targets
       WHERE server_id = $1 AND storage_mode = 'shared' AND is_default_shared = true
+        AND ($2::uuid IS NULL OR target_id = $2)
         AND lifecycle_state = 'ready' AND schema_version IS NOT NULL
         AND readiness_verified_at IS NOT NULL`,
     [choice.serverId],
@@ -58,4 +59,38 @@ export function validateProvisioningStorageConfiguration(
     // Dedicated runtime URLs are resolved after the tenant ID is allocated.
     connectionStringForTarget(plan.serverId, 'postgres', environment);
   }
+}
+
+/**
+ * Revalidate the frozen provisioning target in the final Registry transaction,
+ * immediately before the tenant assignment is committed. This prevents a
+ * server/target disabled during the longer provisioning steps from receiving
+ * a new active assignment. FOR SHARE keeps the verified rows stable until
+ * the assignment transaction commits.
+ */
+export async function assertProvisioningTargetReady(
+  registry: Pick<PoolClient | Client, 'query'>,
+  input: {
+    serverId: string;
+    targetId: string;
+    databaseName: string;
+    mode: 'shared' | 'dedicated';
+    schemaVersion: string;
+  },
+): Promise<void> {
+  const server = await registry.query(
+    'SELECT 1 FROM app.storage_servers WHERE server_id = $1 AND enabled = true FOR SHARE',
+    [input.serverId],
+  );
+  if (!server.rowCount) throw new Error('storage_server_not_enabled');
+
+  const target = await registry.query(
+    `SELECT 1 FROM app.storage_targets
+      WHERE target_id = $1 AND server_id = $2 AND database_name = $3
+        AND storage_mode = $4 AND lifecycle_state = 'ready'
+        AND schema_version = $5 AND readiness_verified_at IS NOT NULL
+      FOR SHARE`,
+    [input.targetId, input.serverId, input.databaseName, input.mode, input.schemaVersion],
+  );
+  if (!target.rowCount) throw new Error('storage_target_not_ready');
 }
