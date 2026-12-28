@@ -25,6 +25,9 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
 
   try {
     await app.ready();
+    // The fixture starts with a Dedicated policy; remove it to verify that
+    // first Shared-target readiness bootstraps Shared only when no policy exists.
+    await pool.query('DELETE FROM app.storage_default_policy WHERE policy_id = 1');
 
     const registered = await app.inject({
       method: 'POST',
@@ -47,6 +50,21 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     };
     assert.equal(target.database_name, 'btime_shared');
     assert.equal(target.lifecycle_state, 'ready');
+
+    const bootstrappedPolicy = await pool.query(
+      'SELECT default_mode, default_server_id, default_shared_target_id FROM app.storage_default_policy WHERE policy_id = 1',
+    );
+    assert.equal(bootstrappedPolicy.rows[0]?.default_mode, 'shared');
+    assert.equal(bootstrappedPolicy.rows[0]?.default_server_id, 'primary');
+    assert.equal(bootstrappedPolicy.rows[0]?.default_shared_target_id, target.target_id);
+
+    const switchToDedicated = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/storage/default-policy',
+      headers,
+      payload: { default_mode: 'dedicated', default_server_id: 'primary', default_shared_target_id: null },
+    });
+    assert.equal(switchToDedicated.statusCode, 200, switchToDedicated.body);
 
     const targetRow = await pool.query(
       `SELECT lifecycle_state, schema_version, readiness_verified_at, is_default_shared
