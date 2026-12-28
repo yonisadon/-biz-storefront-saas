@@ -223,6 +223,10 @@ async function main() {
       }
     }
     console.log('Applying pending tenant migrations once per physical target...');
+    const storageTargetCatalog = await registry.query(
+      "SELECT to_regclass('app.storage_targets') IS NOT NULL AS available",
+    );
+    const canUpdateStorageTargetVersion = storageTargetCatalog.rows[0]?.available === true;
     for (const target of targets) {
       const db = await connect(databaseUrl(target.serverId, target.databaseName), `tenant target ${target.serverId}/${target.databaseName}`);
       try {
@@ -500,7 +504,7 @@ async function main() {
           throw new Error(`Postflight failed for ${target.databaseName}: appointment overlap constraint is missing or not tenant-aware. Actual definition: ${overlapDefinition || 'missing'}`);
         }
         const latestSchemaVersion = getLatestTenantMigrationVersion();
-        if (latestSchemaVersion) {
+        if (latestSchemaVersion && canUpdateStorageTargetVersion) {
           await registry.query(
             `UPDATE app.storage_targets
                 SET schema_version = $3, updated_at = now()
