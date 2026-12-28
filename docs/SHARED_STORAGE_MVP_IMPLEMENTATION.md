@@ -3351,3 +3351,17 @@ No code, migration, Runner environment variable, Safety Sweep enablement, schedu
 - Each invocation processes at most 50 tenants. Therefore, for example, 100 eligible tenants require at least two scheduled invocations (roughly 40 hours from the first batch), and 200 require at least four (roughly 80 hours), assuming no failures. A failed full rotation restarts from the beginning on the next scheduled invocation.
 - This is a low-frequency safety net, not a prompt delivery/recovery mechanism. The normal path remains post-commit Relay, central Worker, and the 30-minute targeted Wakeup schedule. Because the Safety Sweep is disabled by default, it currently provides no automatic fallback unless explicitly enabled in a separately approved environment/configuration.
 - No cadence, batch size, or schedule was changed. Any future adjustment must account for Registry load, target-server availability, API wake-up cost, and the fact that one sweep invocation may touch up to 50 businesses across multiple storage servers.
+
+
+#### Existing shared-storage integration fixture — physical-server limitation (2026-12-28)
+
+A further check of `backend/integration-tests/sharedStorageProvisioning.integration.ts` found that the test config assigns the same `STORAGE_INTEGRATION_DATABASE_URL` value to both `STORAGE_SERVER_PRIMARY_ADMIN_DATABASE_URL`, `STORAGE_SERVER_PRIMARY_DATABASE_URL`, `STORAGE_SERVER_SECONDARY_ADMIN_DATABASE_URL`, and `STORAGE_SERVER_SECONDARY_DATABASE_URL`.
+
+Accordingly, this integration test verifies that the application:
+- persists and resolves distinct logical `server_id` values (`primary` and `secondary`);
+- selects the requested server for owner signup and Super Admin creation;
+- provisions a Dedicated database on the logical secondary target and can complete its deletion flow.
+
+It does **not** prove connectivity, provisioning, migration, or runtime routing across two physically independent PostgreSQL servers. Both logical server credentials point to the same PostgreSQL instance in this fixture. The existing test therefore must not be counted as the required second-server integration test.
+
+The missing test needs two isolated PostgreSQL endpoints (or two independently addressable PostgreSQL services), with separate admin/runtime credentials and explicit assertions that the same database name on each server is a different physical target. This remains an integration-environment requirement; it must not be simulated by simply aliasing both server variables to one URL.
