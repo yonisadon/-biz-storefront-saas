@@ -9,6 +9,7 @@ import { normalizeILPhone } from './util';
 import { applyTenantMigrations } from './tenantMigrations';
 import { adminConnectionStringForTarget, adminServerConnectionString } from './storageAdminResolver';
 import { planProvisioningStorage } from './provisioningStoragePlan';
+import { assertTenantRlsSecurity } from './tenantRlsPostflight';
 
 export type OwnerBusinessInput = {
   name: string;
@@ -190,6 +191,7 @@ export async function provisionBusinessForOwner(
       const schema = readFileSync(join(process.cwd(), 'migrations/tenant-schema.sql'), 'utf8');
       await tenantAdmin.query(schema);
       await applyTenantMigrations(tenantAdmin);
+      await assertTenantRlsSecurity(tenantAdmin, `${storageServerId}/${databaseName}`);
       await registry.query(
         `UPDATE app.storage_targets
             SET lifecycle_state = 'ready', readiness_verified_at = now(), updated_at = now()
