@@ -10,6 +10,7 @@ import { applyTenantMigrations } from './tenantMigrations';
 import { adminConnectionStringForTarget, adminServerConnectionString } from './storageAdminResolver';
 import { planProvisioningStorage } from './provisioningStoragePlan';
 import { assertTenantRlsSecurity } from './tenantRlsPostflight';
+import { connectionStringForTarget } from './storageTargetResolver';
 
 export type OwnerBusinessInput = {
   name: string;
@@ -192,6 +193,14 @@ export async function provisionBusinessForOwner(
       await tenantAdmin.query(schema);
       await applyTenantMigrations(tenantAdmin);
       await assertTenantRlsSecurity(tenantAdmin, `${storageServerId}/${databaseName}`);
+      const runtimeProbe = await connectClientWithRetry(
+        connectionStringForTarget(storageServerId!, databaseName!, process.env),
+      );
+      try {
+        await runtimeProbe.query('SELECT 1');
+      } finally {
+        await runtimeProbe.end().catch(() => {});
+      }
       await registry.query(
         `UPDATE app.storage_targets
             SET lifecycle_state = 'ready', readiness_verified_at = now(), updated_at = now()
