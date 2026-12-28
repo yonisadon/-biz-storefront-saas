@@ -318,6 +318,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
           RETURN NEW;
         END;
         $`);
+      await rollbackDb.query('DROP TRIGGER IF EXISTS fail_test_shared_owner_push_settings ON public.push_settings');
       await rollbackDb.query(`
         CREATE TRIGGER fail_test_shared_owner_push_settings
         BEFORE INSERT ON public.push_settings
