@@ -3343,3 +3343,11 @@ This section records the detailed failure-path review of `backend/src/communicat
 #### Safety boundary
 
 No code, migration, Runner environment variable, Safety Sweep enablement, schedule, or Production configuration was changed as part of this review. The Safety Sweep remains disabled by default. The separate `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` remains read-only and unchanged until the explicitly authorized post-Production documentation pass.
+
+
+#### Safety Sweep cadence and recovery latency
+
+- The configured default interval is 20 hours. The Runner schedules one Safety Sweep invocation per interval; it does not immediately loop through all remaining batches when the API reports `hasMore=true`.
+- Each invocation processes at most 50 tenants. Therefore, for example, 100 eligible tenants require at least two scheduled invocations (roughly 40 hours from the first batch), and 200 require at least four (roughly 80 hours), assuming no failures. A failed full rotation restarts from the beginning on the next scheduled invocation.
+- This is a low-frequency safety net, not a prompt delivery/recovery mechanism. The normal path remains post-commit Relay, central Worker, and the 30-minute targeted Wakeup schedule. Because the Safety Sweep is disabled by default, it currently provides no automatic fallback unless explicitly enabled in a separately approved environment/configuration.
+- No cadence, batch size, or schedule was changed. Any future adjustment must account for Registry load, target-server availability, API wake-up cost, and the fact that one sweep invocation may touch up to 50 businesses across multiple storage servers.
