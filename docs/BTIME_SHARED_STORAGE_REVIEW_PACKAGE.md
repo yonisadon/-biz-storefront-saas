@@ -113,7 +113,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 - Worker/cron חייב לפתור את assignment לפי tenant בזמן עיבוד; אין להסתמך על default policy.
 - מחיקה/Move חייבות להשתמש ב־immutable operation snapshots, idempotency, locking, validation, ו־fail-closed behavior.
 - URLs/credentials של שרתים לא נשלחים לדפדפן ולא נשמרים ב־Registry.
-- Shared SQL smoke fixture בודק תחת `app_runtime` קריאה ועדכון של business/product עצמי, וחוסם קריאה, הוספה, עדכון ומחיקה של Tenant אחר; הוא גם בודק שאין גישה ללא tenant context. `tenantRlsPostflight` בודק FORCE RLS ומדיניות בכל טבלאות `tenant_id`. עדיין נדרשות בדיקות API-level רחבות יותר של לקוח, בעל עסק, מדיה, Push, תורים ו־workers.
+- Shared SQL smoke fixture בודק תחת `app_runtime` בידוד business/product וגם קריאה/עדכון/מחיקה/הוספה ב־`communication_outbox` עבור שני tenants באותו מסד, כולל מצב ללא tenant context. הרחבת Outbox נוספה כעת ועדיין ממתינה ל־CI; הרצת CI קודמת כיסתה את הגרסה הקודמת של fixture. `tenantRlsPostflight` בודק FORCE RLS ומדיניות בכל טבלאות `tenant_id`. עדיין נדרשות בדיקות API-level רחבות יותר של לקוח, בעל עסק, מדיה, Push, תורים ו־workers.
 
 קיימים בענף role setup, role audit helpers ו־RLS postflight. **לא בוצע** live `npm run audit:db-roles` או read-only preflight לכל מסדי Production. אין להסיק מכך שההרשאות בפועל ב־Railway כבר תקינות. בדיקות Production דורשות אישור מפורש.
 
@@ -185,7 +185,7 @@ There is no per-business Worker, Relay service, or Wakeup table inside each Shar
 
 ### Coverage gap — must be closed before Shared storage sign-off
 
-Source inspection confirms the routing calls above, but the existing communicationQueue.integration.ts and communicationRunner.test.ts do not by themselves prove the complete Worker → tenant Outbox → central queue → Wakeup recovery path with two tenants sharing one physical database and a second Shared target on another server. The Shared provisioning integration test does not currently exercise communication Outbox/Worker behavior. Add an integration test using the existing storage resolver and real PostgreSQL test fixtures (provider adapter stubbed; no external SMS send) that proves:
+Source inspection confirms the routing calls above. The Shared SQL fixture now directly checks communication_outbox RLS isolation for two tenants on one physical database, but the existing communicationQueue.integration.ts and communicationRunner.test.ts do not prove the complete Worker → tenant Outbox → central queue → Wakeup recovery path with two tenants sharing one physical database and a second Shared target on another server. The Shared provisioning integration test does not currently exercise communication Outbox/Worker behavior. Add an integration test using the existing storage resolver and real PostgreSQL test fixtures (provider adapter stubbed; no external SMS send) that proves:
 
 - two tenants on one Shared target can relay and process their own messages without cross-tenant reads/updates;
 - one tenant on a second server/Shared target is resolved correctly by the same Worker;
