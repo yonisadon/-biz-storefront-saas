@@ -217,7 +217,7 @@ export default function PlatformAdminPage() {
       setBusinesses((current) => {
         const item = data as CreatedBusiness;
         const existing = current.find((business) => business.id === item.id);
-        const option: BusinessOption = { id: item.id, name: item.name, slug: item.slug, status: item.status, domains: existing?.domains ?? [] };
+        const option: BusinessOption = { id: item.id, name: item.name, slug: item.slug, status: item.status, storage_mode: item.storage_mode, storage_server_id: item.storage_server_id, domains: existing?.domains ?? [] };
         return existing ? current.map((business) => business.id === item.id ? option : business) : [option, ...current];
       });
       setName('');
