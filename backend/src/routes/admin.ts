@@ -1369,8 +1369,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       let outboxOnlyRows: Array<Record<string, unknown>> = [];
       let outboxOnlyTotal = 0;
       if (input.tenant_id && !input.manual_review_only &&
-          (!input.settlement_state || input.settlement_state === 'not_reserved') &&
-          env.DATABASE_ADMIN_URL) {
+          (!input.settlement_state || input.settlement_state === 'not_reserved')) {
         const business = await registry.query(
           'SELECT name, slug FROM public.businesses WHERE id = $1',
           [input.tenant_id],
@@ -1592,7 +1591,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             : latestInventoryEvent?.event_type === 'release' ? 'settled_released' : 'not_reserved';
 
         let item: Record<string, unknown> | null = null;
-        if (business.rowCount && env.DATABASE_ADMIN_URL) {
+        if (business.rowCount) {
           try {
             tenant = new pg.Client({
               connectionString: await getTenantAdminConnectionString(registry, tenantId),
@@ -2743,7 +2742,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/business-sync-recovery/:id/retry', async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) {
+    if (!env.SUPERADMIN_DATABASE_URL) {
       throw new HttpError(503, 'provisioning_not_configured');
     }
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
@@ -2940,7 +2939,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const tenantId = String((req.params as { id: string }).id);
     if (!/^[0-9a-f-]{36}$/i.test(tenantId)) throw new HttpError(404, 'business_not_found');
     const input = BusinessStatusInput.parse(req.body);
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let tenant: pg.Client | undefined;
@@ -3252,7 +3251,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.post('/deletion-requests/:id/execute', async (req) => {
     const requestId = String((req.params as { id: string }).id);
     if (!/^[0-9a-f-]{36}$/i.test(requestId)) throw new HttpError(404, 'deletion_request_not_found');
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const backupInput = ExecuteDeletionInput.parse(req.body);
 
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
@@ -3416,7 +3415,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           [databaseName],
         );
         if (databaseExists.rows[0]?.exists === true) {
-          tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
+          tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
           try {
             const mediaAssetsTable = await tenant.query(
               "SELECT to_regclass('public.media_assets') IS NOT NULL AS exists",
@@ -3561,7 +3560,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     let lease: Awaited<ReturnType<typeof startBusinessSyncOperation>> | undefined;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
-      const databaseName = await getTenantDatabase(registry, tenantId);
       const business = await registry.query('SELECT id FROM public.businesses WHERE id = $1', [tenantId]);
       if (!business.rowCount) throw new HttpError(404, 'business_not_found');
       const existingRegistry = await registry.query(
