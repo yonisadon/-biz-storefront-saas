@@ -608,9 +608,10 @@ $function$;
 REVOKE ALL ON FUNCTION app.complete_tenant_storage_deletion(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.complete_tenant_storage_deletion(uuid, uuid) TO app_superadmin;
 
--- Deliberately do not seed storage_default_policy. An operator must explicitly
--- select the default for NEW owner self-signups after the runtime cutover is ready.
--- Existing Super Admin and owner creation flows remain unchanged until then.
+-- Do not seed storage_default_policy before a Shared target is ready.
+-- The first successfully provisioned Shared target initializes Shared as the
+-- default only when no admin policy exists; an explicit admin policy is preserved.
+-- Existing tenant assignments are never changed by this bootstrap.
 -- No credentials are stored here; secret_reference is only a secret-manager/env key.
 
 
