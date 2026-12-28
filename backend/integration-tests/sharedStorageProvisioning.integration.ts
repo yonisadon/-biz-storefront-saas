@@ -229,6 +229,39 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     });
     assert.equal(restoreSharedDefault.statusCode, 200, restoreSharedDefault.body);
 
+    // Authenticated HTTP-level owner signup must inherit the saved storage policy.
+    const httpOwnerId = randomUUID();
+    const httpOwnerEmail = `owner-http-${httpOwnerId.slice(0, 8)}@example.test`;
+    const httpOwnerSession = randomBytes(32).toString('base64url');
+    await pool.query(
+      `INSERT INTO public.platform_users (id, email, phone, password_hash, email_verified_at)
+       VALUES ($1, $2, NULL, $3, now())`,
+      [httpOwnerId, httpOwnerEmail, randomUUID().replace(/-/g, '').padEnd(64, 'b')],
+    );
+    await pool.query(
+      `INSERT INTO public.platform_sessions (user_id, token_hash, expires_at)
+       VALUES ($1, $2, now() + interval '1 hour')`,
+      [httpOwnerId, createHash('sha256').update(httpOwnerSession, 'utf8').digest()],
+    );
+    const httpOwnerSlug = `owner-http-shared-${httpOwnerId.replace(/-/g, '').slice(0, 10)}`;
+    const httpOwnerSignup = await app.inject({
+      method: 'POST', url: '/api/auth/business',
+      headers: { cookie: `btime_session=${httpOwnerSession}` },
+      payload: { name: 'HTTP Shared Owner Signup', slug: httpOwnerSlug, storefront_language: 'he' },
+    });
+    assert.equal(httpOwnerSignup.statusCode, 201, httpOwnerSignup.body);
+    const httpOwnerCreated = httpOwnerSignup.json();
+    const httpOwnerAssignment = await pool.query(
+      `SELECT a.storage_mode, a.target_id, t.server_id, t.database_name
+         FROM app.tenant_storage_assignments a
+         JOIN app.storage_targets t ON t.target_id = a.target_id
+        WHERE a.tenant_id = $1`,
+      [httpOwnerCreated.business.id],
+    );
+    assert.equal(httpOwnerAssignment.rows[0]?.storage_mode, 'shared');
+    assert.equal(httpOwnerAssignment.rows[0]?.server_id, 'primary');
+    assert.equal(httpOwnerAssignment.rows[0]?.target_id, target.target_id);
+    assert.equal(httpOwnerAssignment.rows[0]?.database_name, 'btime_shared');
     const inheritedSlug = `shared-default-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
     const inherited = await app.inject({
       method: 'POST',
