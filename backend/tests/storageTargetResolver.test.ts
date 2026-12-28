@@ -6,6 +6,9 @@ import {
   mayUseLegacyDedicatedFallback,
   resolveLegacyDedicatedStorage,
   resolveReadyStorageAssignment,
+  runtimeCredentialsForTarget,
+  runtimeConnectionStringForTarget,
+  configureTenantRuntimeRole,
   type StorageAssignmentRow,
 } from '../src/storageTargetResolver';
 
@@ -105,4 +108,60 @@ test('physical database deletion is allowed only for a ready Dedicated target on
   assert.equal(isSafePrimaryDedicatedDeletionTarget(assignment({ server_id: 'secondary' })), false);
   assert.equal(isSafePrimaryDedicatedDeletionTarget(assignment({ lifecycle_state: 'provisioning' })), false);
   assert.equal(isSafePrimaryDedicatedDeletionTarget(assignment({ server_enabled: false })), false);
+});
+
+test('runtime target URLs require app_runtime credentials outside tests', () => {
+  const environment = {
+    NODE_ENV: 'production',
+    APP_DATABASE_URL: 'postgresql://app_runtime:strong-runtime-password@primary.example:5432/registry',
+  };
+  assert.deepEqual(runtimeCredentialsForTarget('primary', environment), {
+    username: 'app_runtime',
+    password: 'strong-runtime-password',
+  });
+  const targetUrl = new URL(runtimeConnectionStringForTarget('primary', 'btime_shared', environment));
+  assert.equal(targetUrl.username, 'app_runtime');
+  assert.equal(targetUrl.password, 'strong-runtime-password');
+  assert.equal(targetUrl.pathname, '/btime_shared');
+  assert.throws(() => runtimeCredentialsForTarget('primary', {
+    ...environment,
+    APP_DATABASE_URL: 'postgresql://postgres:secret@primary.example:5432/registry',
+  }), /must_use_app_runtime/);
+  assert.throws(() => runtimeCredentialsForTarget('primary', {
+    ...environment,
+    APP_DATABASE_URL: 'postgresql://app_runtime:CHANGE_ME_RUNTIME@primary.example:5432/registry',
+  }), /configured_password/);
+});
+
+test('test-only admin URLs are converted to isolated app_runtime probe credentials', () => {
+  const environment = {
+    NODE_ENV: 'test',
+    APP_DATABASE_URL: 'postgresql://postgres:postgres@primary.example:5432/registry',
+  };
+  assert.deepEqual(runtimeCredentialsForTarget('primary', environment), {
+    username: 'app_runtime',
+    password: 'integration-runtime-only',
+  });
+  const targetUrl = new URL(runtimeConnectionStringForTarget('primary', 'biz_123', environment));
+  assert.equal(targetUrl.username, 'app_runtime');
+  assert.equal(targetUrl.password, 'integration-runtime-only');
+});
+
+test('target setup synchronizes runtime password and disables unused superadmin login', async () => {
+  const statements: string[] = [];
+  const client = {
+    query: async (statement: string) => {
+      statements.push(statement);
+      return { rows: [] };
+    },
+  } as any;
+  await configureTenantRuntimeRole(client, 'secondary', {
+    NODE_ENV: 'production',
+    APP_DATABASE_URL: 'postgresql://app_runtime:strong-runtime-password@primary.example:5432/registry',
+    STORAGE_SERVER_SECONDARY_ADMIN_DATABASE_URL: 'postgresql://postgres:admin@secondary.example:5432/postgres',
+    SUPERADMIN_DATABASE_URL: 'postgresql://postgres:registry@registry.example:5432/registry',
+  });
+  assert.match(statements[0], /ALTER ROLE app_runtime WITH LOGIN PASSWORD/);
+  assert.match(statements[0], /NOBYPASSRLS/);
+  assert.match(statements[1], /ALTER ROLE app_superadmin NOLOGIN BYPASSRLS/);
 });
