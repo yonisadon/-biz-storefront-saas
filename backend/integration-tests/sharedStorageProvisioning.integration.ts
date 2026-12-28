@@ -283,6 +283,73 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     } finally {
       await httpOwnerDb.end();
     }
+    // Force a failure after the tenant business row is inserted but before
+    // assignment commit. The Shared rollback must remove only this tenant's
+    // rows and leave the Shared database and other tenants intact.
+    const rollbackSlug = `rollback-http-${randomUUID().replace(/-/g, '').slice(0, 10)}`;
+    const rollbackOwnerId = randomUUID();
+    const rollbackOwnerEmail = `rollback-owner-${rollbackOwnerId.slice(0, 8)}@example.test`;
+    const rollbackSession = randomBytes(32).toString('base64url');
+    await pool.query(
+      `INSERT INTO public.platform_users (id, email, phone, password_hash, email_verified_at)
+       VALUES ($1, $2, NULL, $3, now())`,
+      [rollbackOwnerId, rollbackOwnerEmail, randomUUID().replace(/-/g, '').padEnd(64, 'c')],
+    );
+    await pool.query(
+      `INSERT INTO public.platform_sessions (user_id, token_hash, expires_at)
+       VALUES ($1, $2, now() + interval '1 hour')`,
+      [rollbackOwnerId, createHash('sha256').update(rollbackSession, 'utf8').digest()],
+    );
+    const rollbackDbUrl = new URL(databaseUrl!);
+    rollbackDbUrl.pathname = '/btime_shared';
+    const rollbackDb = new pg.Client({ connectionString: rollbackDbUrl.toString() });
+    await rollbackDb.connect();
+    try {
+      await rollbackDb.query(`
+        CREATE OR REPLACE FUNCTION public.fail_test_shared_owner_push_settings()
+        RETURNS trigger LANGUAGE plpgsql AS $
+        BEGIN
+          IF EXISTS (
+            SELECT 1 FROM public.businesses
+             WHERE id = NEW.tenant_id AND slug = '${rollbackSlug}'
+          ) THEN
+            RAISE EXCEPTION 'forced_shared_owner_provisioning_failure';
+          END IF;
+          RETURN NEW;
+        END;
+        $`);
+      await rollbackDb.query(`
+        CREATE TRIGGER fail_test_shared_owner_push_settings
+        BEFORE INSERT ON public.push_settings
+        FOR EACH ROW EXECUTE FUNCTION public.fail_test_shared_owner_push_settings()`);
+      const rollbackSignup = await app.inject({
+        method: 'POST',
+        url: '/api/auth/business',
+        headers: { cookie: `btime_session=${rollbackSession}` },
+        payload: { name: 'Rollback Shared Owner Signup', slug: rollbackSlug, storefront_language: 'he' },
+      });
+      assert.notEqual(rollbackSignup.statusCode, 201, 'injected tenant initialization failure must not create an active business');
+      const registryRollback = await pool.query(
+        'SELECT id, status FROM public.businesses WHERE slug = $1',
+        [rollbackSlug],
+      );
+      assert.equal(registryRollback.rowCount, 0, 'failed Shared signup must remove the Registry business row');
+      const tenantRollback = await rollbackDb.query(
+        'SELECT id FROM public.businesses WHERE slug = $1',
+        [rollbackSlug],
+      );
+      assert.equal(tenantRollback.rowCount, 0, 'failed Shared signup must remove only the partially-created tenant row');
+      const sharedStillReady = await pool.query(
+        "SELECT lifecycle_state FROM app.storage_targets WHERE target_id = $1",
+        [target.target_id],
+      );
+      assert.equal(sharedStillReady.rows[0]?.lifecycle_state, 'ready', 'Shared target must remain ready after one tenant rollback');
+    } finally {
+      await rollbackDb.query('DROP TRIGGER IF EXISTS fail_test_shared_owner_push_settings ON public.push_settings').catch(() => {});
+      await rollbackDb.query('DROP FUNCTION IF EXISTS public.fail_test_shared_owner_push_settings()').catch(() => {});
+      await rollbackDb.end();
+    }
+
     const inheritedSlug = `shared-default-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
     const inherited = await app.inject({
       method: 'POST',
