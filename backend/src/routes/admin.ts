@@ -2807,11 +2807,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         const schema = readFileSync(join(process.cwd(), 'migrations/tenant-schema.sql'), 'utf8');
         await tenantAdmin.query(schema);
         await configureTenantRuntimeRole(tenantAdmin, storageServerId, process.env);
-        await databaseAdmin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName)} TO app_runtime, app_superadmin`);
+        await databaseAdmin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName!)} TO app_runtime, app_superadmin`);
         await applyTenantMigrations(tenantAdmin);
         await assertTenantRlsSecurity(tenantAdmin, `${storageServerId}/${databaseName}`);
         const runtimeProbe = await connectClientWithRetry(
-          runtimeConnectionStringForTarget(storageServerId, databaseName, process.env), clientOptions,
+          runtimeConnectionStringForTarget(storageServerId, databaseName!, process.env), clientOptions,
         );
         try {
           await runtimeProbe.query('SELECT 1');
