@@ -180,6 +180,55 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       await ownerSharedDb.end();
     }
 
+    // The administrator controls the complete default placement, including
+    // Dedicated mode and a non-primary storage server. Owner signup must follow
+    // the persisted policy without exposing storage choices to the owner.
+    const dedicatedSecondaryDefault = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/storage/default-policy',
+      headers,
+      payload: { default_mode: 'dedicated', default_server_id: 'secondary', default_shared_target_id: null },
+    });
+    assert.equal(dedicatedSecondaryDefault.statusCode, 200, dedicatedSecondaryDefault.body);
+
+    const secondaryOwnerId = randomUUID();
+    const secondaryOwnerEmail = `secondary-owner-${secondaryOwnerId.slice(0, 8)}@example.test`;
+    await pool.query(
+      `INSERT INTO public.platform_users
+         (id, email, phone, password_hash, email_verified_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [secondaryOwnerId, secondaryOwnerEmail, ownerPhone, randomUUID().replace(/-/g, '').padEnd(64, 'a')],
+    );
+    const secondaryOwnerSlug = `owner-dedicated-secondary-${secondaryOwnerId.replace(/-/g, '').slice(0, 12)}`;
+    const secondaryOwnerBusiness = await provisionBusinessForOwner(
+      { id: secondaryOwnerId, email: secondaryOwnerEmail, phone: ownerPhone },
+      { name: 'Owner Dedicated Secondary Integration', slug: secondaryOwnerSlug, storefront_language: 'he' },
+    );
+    const secondaryOwnerAssignment = await pool.query(
+      `SELECT a.storage_mode, t.server_id, t.database_name, t.lifecycle_state
+         FROM app.tenant_storage_assignments a
+         JOIN app.storage_targets t ON t.target_id = a.target_id
+        WHERE a.tenant_id = $1`,
+      [secondaryOwnerBusiness.id],
+    );
+    assert.equal(secondaryOwnerAssignment.rows[0]?.storage_mode, 'dedicated');
+    assert.equal(secondaryOwnerAssignment.rows[0]?.server_id, 'secondary');
+    assert.equal(secondaryOwnerAssignment.rows[0]?.lifecycle_state, 'ready');
+    const secondaryOwnerDatabase = await pool.query(
+      'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
+      [secondaryOwnerAssignment.rows[0]?.database_name],
+    );
+    assert.equal(secondaryOwnerDatabase.rows[0]?.exists, true);
+
+    // Restore Shared/primary as the default for the remaining inheritance checks.
+    const restoreSharedDefault = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/storage/default-policy',
+      headers,
+      payload: { default_mode: 'shared', default_server_id: 'primary', default_shared_target_id: target.target_id },
+    });
+    assert.equal(restoreSharedDefault.statusCode, 200, restoreSharedDefault.body);
+
     const inheritedSlug = `shared-default-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
     const inherited = await app.inject({
       method: 'POST',
