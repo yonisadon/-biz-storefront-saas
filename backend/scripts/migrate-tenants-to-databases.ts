@@ -35,17 +35,27 @@ async function main() {
     );
 
     for (const b of businesses.rows) {
-      const mapped = await registry.query(
-        `SELECT td.database_name AS legacy_database_name,
-                a.storage_mode, t.server_id, t.database_name AS target_database_name
-           FROM public.businesses business
-           LEFT JOIN app.tenant_databases td ON td.tenant_id = business.id
-           LEFT JOIN app.tenant_storage_assignments a ON a.tenant_id = business.id
-           LEFT JOIN app.storage_targets t ON t.target_id = a.target_id
-          WHERE business.id = $1
-            AND (td.tenant_id IS NOT NULL OR a.tenant_id IS NOT NULL)`,
-        [b.id],
-      );
+      let mapped;
+      try {
+        mapped = await registry.query(
+          `SELECT td.database_name AS legacy_database_name,
+                  a.storage_mode, t.server_id, t.database_name AS target_database_name
+             FROM public.businesses business
+             LEFT JOIN app.tenant_databases td ON td.tenant_id = business.id
+             LEFT JOIN app.tenant_storage_assignments a ON a.tenant_id = business.id
+             LEFT JOIN app.storage_targets t ON t.target_id = a.target_id
+            WHERE business.id = $1
+              AND (td.tenant_id IS NOT NULL OR a.tenant_id IS NOT NULL)`,
+          [b.id],
+        );
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        if (code !== '42P01' && code !== '3F000') throw error;
+        mapped = await registry.query(
+          'SELECT database_name AS legacy_database_name, NULL::text AS storage_mode, NULL::text AS server_id, NULL::text AS target_database_name FROM app.tenant_databases WHERE tenant_id = $1',
+          [b.id],
+        );
+      }
       if (mapped.rows[0]) {
         const row = mapped.rows[0];
         const placement = row.storage_mode
