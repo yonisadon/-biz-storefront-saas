@@ -39,7 +39,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 ### Owner self-signup
 - בעל העסק נרשם כרגיל ואינו בוחר שרת או סוג מסד.
 - קוד ההרשמה קורא את `app.storage_default_policy` מתוך Registry.
-- `default_mode` ו־`default_server_id` מועברים לתוכנית האחסון; במצב Shared נפתר היעד המוכן של אותו שרת.
+- `default_mode`, `default_server_id` וגם `default_shared_target_id` מועברים לתוכנית האחסון; במצב Shared נעשה שימוש ביעד המדויק שהאדמין שמר, ולא בחיפוש יעד חלופי לפי שרת בלבד.
 - אם אין מדיניות שמורה לאחר שהטבלה קיימת, ההרשמה נעצרת עם `storage_default_policy_not_configured`; היא אינה מנחשת יעד.
 - fallback ל־Dedicated/primary נשמר רק לתאימות כאשר טבלת המדיניות/סכמת app עדיין לא קיימת במצב legacy.
 
@@ -52,8 +52,9 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 ### Super Admin default policy
 - `GET /api/admin/storage/default-policy` קורא את המדיניות השמורה.
 - `PUT /api/admin/storage/default-policy` מאמת שרת מופעל.
-- במצב Shared הוא מאמת שהיעד שייך לאותו שרת, הוא Shared, מסומן כברירת מחדל, במצב ready, עם schema version ו־readiness verification.
+- במצב Shared הוא מאמת שהיעד המדויק שייך לאותו שרת, הוא Shared, מסומן כברירת מחדל, במצב ready, עם schema version ו־readiness verification.
 - השמירה וה־audit מתבצעים בטרנזקציה ב־Registry.
+- רגע לפני יצירת assignment סופי, שני מסלולי ההקמה נועלים ומאמתים מחדש את השרת והיעד בטרנזקציית Registry (`FOR SHARE`), כולל database name, mode, schema version ו־readiness. כך שינוי מצב היעד באמצע provisioning לא ייצור assignment חדש ליעד שכבר אינו ready.
 - שינוי המדיניות חל על יצירות עתידיות בלבד.
 
 **בדיקת ביקורת נדרשת:** לוודא ב־HTTP/browser E2E שהבחירה נשמרת, נטענת מחדש, משפיעה על Owner signup ועל Super Admin creation, ושינוי המדיניות בין שתי הרשמות אינו משנה עסק קודם. יש לבדוק גם race בזמן שינוי policy והקמת עסק.
@@ -82,7 +83,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 - Storage resolver ו־pool routing לפי server + database; legacy Dedicated fallback נשמר.
 - Runtime role `app_runtime`, בדיקות הרשאות, RLS postflight וחיבור probe בעת אתחול יעד.
 - רישום שרתים ואתחול Shared דרך Super Admin; Dedicated provisioning בשרת הנבחר.
-- Owner signup ו־Super Admin create מותאמים בנפרד למדיניות.
+- Owner signup ו־Super Admin create מותאמים בנפרד למדיניות; Owner signup קורא גם את `default_shared_target_id`, ושני המסלולים מאמתים/נועלים מחדש את השרת והיעד לפני commit של ה־assignment.
 - Shared deletion מוחק שורות tenant בלבד; Dedicated deletion מכוון ליעד המדויק.
 - Tenant schema migrations מקובצות לפי יעד פיזי; Shared migration אינה רצה פעם לכל עסק.
 - תחזוקה ו־consumers כגון CRM cleanup, PII backfill, grants ו־Google Calendar sync משתמשים בפתרון target-aware.
@@ -127,7 +128,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 ## 8. פתוחים וחסמי הפעלה
 
 - Existing-business Move is documented as a contract but not implemented.
-- Full HTTP Shared owner signup + rollback/retry coverage remains open.
+- Full HTTP Shared owner signup + rollback/retry coverage remains open. Function-level integration now also verifies that an administrator-selected Dedicated default on a secondary server is honored by a subsequent owner signup.
 - CI for final branch head must finish; failures must be fixed and rerun.
 - Broader multi-target/failure-injection tests for Relay, Worker, Wakeup, email, cleanup and provider delivery remain open.
 - Cross-tenant negative tests under actual `app_runtime` must be comprehensive.
