@@ -197,7 +197,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       `INSERT INTO public.platform_users
          (id, email, phone, password_hash, email_verified_at)
        VALUES ($1, $2, $3, $4, now())`,
-      [secondaryOwnerId, secondaryOwnerEmail, ownerPhone, randomUUID().replace(/-/g, '').padEnd(64, 'a')],
+      [secondaryOwnerId, secondaryOwnerEmail, '+972501234568', randomUUID().replace(/-/g, '').padEnd(64, 'a')],
     );
     const secondaryOwnerSlug = `owner-dedicated-secondary-${secondaryOwnerId.replace(/-/g, '').slice(0, 12)}`;
     const secondaryOwnerBusiness = await provisionBusinessForOwner(
