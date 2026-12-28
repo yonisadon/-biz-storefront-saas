@@ -1,4 +1,5 @@
 import type { Client } from 'pg';
+import { adminServerConnectionString } from './storageAdminResolver';
 export function runtimeCredentialsForTarget(
   serverId: string,
   environment: Record<string, string | undefined>,
@@ -41,6 +42,29 @@ export async function configureTenantRuntimeRole(
     `ALTER ROLE app_runtime WITH LOGIN PASSWORD '${passwordLiteral}'
        NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`,
   );
+
+  // app_superadmin is needed as a login only when the Registry connection itself
+  // uses that role on this same PostgreSQL server. Otherwise disable login so
+  // the tenant schema's bootstrap placeholder can never be used on this target.
+  const envSuffix = serverId.toUpperCase().replace(/[^A-Z0-9]/g, '_');
+  const loginOverride = environment[`STORAGE_SERVER_${envSuffix}_APP_SUPERADMIN_LOGIN`];
+  const registryConnection = environment.SUPERADMIN_DATABASE_URL
+    ? new URL(environment.SUPERADMIN_DATABASE_URL)
+    : null;
+  const adminConnection = new URL(adminServerConnectionString(serverId, environment));
+  const registryUsesAppSuperadmin = Boolean(
+    registryConnection &&
+    decodeURIComponent(registryConnection.username) === 'app_superadmin' &&
+    registryConnection.hostname === adminConnection.hostname &&
+    registryConnection.port === adminConnection.port,
+  );
+  const appSuperadminLoginRequired = loginOverride === 'true' ||
+    (loginOverride !== 'false' && registryUsesAppSuperadmin);
+  if (!appSuperadminLoginRequired) {
+    await client.query(
+      'ALTER ROLE app_superadmin NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE',
+    );
+  }
 }
 
 export type StorageAssignmentRow = {
