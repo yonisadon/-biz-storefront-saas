@@ -19,7 +19,7 @@ import { normalizeILPhone } from '../util';
 import { applyTenantMigrations } from '../tenantMigrations';
 import { adminConnectionStringForTarget, adminServerConnectionString } from '../storageAdminResolver';
 import { planProvisioningStorage } from '../provisioningStoragePlan';
-import { isSafePrimaryDedicatedDeletionTarget } from '../storageTargetResolver';
+import { isSafePrimaryDedicatedDeletionTarget, isStorageAssignmentReady } from '../storageTargetResolver';
 import { normalizeDomain } from '../domain';
 import { storage, variantKeys } from '../storage';
 import { isTenantStorageKey } from '../tenantStorageKeys';
@@ -355,6 +355,41 @@ async function getTenantDatabase(registry: pg.Client, tenantId: string): Promise
     throw new HttpError(404, 'business_not_found');
   }
   return databaseName;
+}
+
+async function getTenantAdminConnectionString(registry: pg.Client, tenantId: string): Promise<string> {
+  let assignment: any;
+  try {
+    const result = await registry.query(
+      `SELECT a.storage_mode, a.assigned_by, t.database_name, t.server_id,
+              t.lifecycle_state, t.schema_version, t.readiness_verified_at,
+              s.enabled AS server_enabled
+         FROM app.tenant_storage_assignments a
+         JOIN app.storage_targets t ON t.target_id = a.target_id
+         JOIN app.storage_servers s ON s.server_id = t.server_id
+        WHERE a.tenant_id = $1`,
+      [tenantId],
+    );
+    assignment = result.rows[0];
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code !== '42P01' && code !== '3F000') throw error;
+  }
+
+  if (assignment && assignment.assigned_by !== 'legacy-backfill') {
+    if (!isStorageAssignmentReady(assignment)) throw new HttpError(503, 'tenant_storage_target_not_ready');
+    const expected = assignment.storage_mode === 'dedicated'
+      ? `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`
+      : null;
+    if ((expected && assignment.database_name !== expected) ||
+        (assignment.storage_mode === 'shared' && !/^btime_shared(?:_[a-z0-9]+)*$/.test(assignment.database_name))) {
+      throw new HttpError(503, 'tenant_storage_mapping_invalid');
+    }
+    return adminConnectionStringForTarget(assignment.server_id, assignment.database_name, process.env);
+  }
+
+  const databaseName = await getTenantDatabase(registry, tenantId);
+  return adminConnectionStringForTarget('primary', databaseName, process.env);
 }
 
 function assertTenantStorageManifest(tenantId: string, keys: string[]): void {
@@ -1341,8 +1376,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           [input.tenant_id],
         );
         if (business.rowCount) {
-          const databaseName = await getTenantDatabase(registry, input.tenant_id);
-          const tenant = await connectClientWithRetry(adminConnectionStringForTarget('primary', databaseName, process.env), {
+          const tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, input.tenant_id), {
             ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
           });
           try {
@@ -1560,9 +1594,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         let item: Record<string, unknown> | null = null;
         if (business.rowCount && env.DATABASE_ADMIN_URL) {
           try {
-            const databaseName = await getTenantDatabase(registry, tenantId);
             tenant = new pg.Client({
-              connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
+              connectionString: await getTenantAdminConnectionString(registry, tenantId),
               connectionTimeoutMillis: 5000,
               ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
             });
@@ -1659,9 +1692,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         return { central: central.rows[0], outbox: null, inventory_events: inventoryEvents.rows };
       }
       if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'communication_queue_detail_unavailable');
-      const databaseName = await getTenantDatabase(registry, tenantId);
       tenant = new pg.Client({
-        connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
+        connectionString: await getTenantAdminConnectionString(registry, tenantId),
         connectionTimeoutMillis: 5000,
         ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
       });
@@ -1901,8 +1933,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         let actualUnitsUsed = 0;
         if (input.action === 'subtract') {
           if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'communication_usage_unavailable', 'לא ניתן לוודא את השימוש בפועל כרגע. לא בוצעה הפחתה.');
-          const databaseName = await getTenantDatabase(registry, id);
-          const tenant = new pg.Client({ connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName), connectionTimeoutMillis: 5000, ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined });
+          const tenant = new pg.Client({ connectionString: await getTenantAdminConnectionString(registry, id), connectionTimeoutMillis: 5000, ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined });
           try {
             await tenant.connect();
             const used = await tenant.query(
@@ -2739,8 +2770,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       operationType = operation.operation_type;
 
       const tenantId = operation.tenant_id;
-      const databaseName = await getTenantDatabase(registry, tenantId);
-      tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
+      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
       const desired = operation.desired_state ?? {};
 
       if (operation.operation_type === 'business_status') {
@@ -2939,8 +2969,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw error;
       }
 
-      const databaseName = await getTenantDatabase(registry, tenantId);
-      tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
+      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
 
       let updated = business.rows[0];
       if (input.status !== 'active') {
@@ -3654,8 +3683,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw new HttpError(409, 'dns_verification_not_found', 'TXT verification record was not found');
       }
 
-      const databaseName = await getTenantDatabase(registry, tenantId);
-      tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
+      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
       try {
         lease = await startBusinessSyncOperation(registry, {
           tenantId,
