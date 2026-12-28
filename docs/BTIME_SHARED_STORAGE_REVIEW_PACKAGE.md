@@ -93,6 +93,14 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 
 **חשוב:** source inventory אינו הוכחה שכל תהליך נבדק ב־runtime. בדיקות CI אחרונות היו queued/in progress בזמן עדכון זה; יש לעדכן סעיף זה לפי תוצאות ה־head הסופי ולא להניח הצלחה.
 
+## 6A. החלטת מחיקה וסביבת בדיקות
+
+- החלטת המשתמש מ־2026-12-28: לאמץ מחיקה מדורגת (Saga), לא להבטיח All-or-Nothing בין PostgreSQL ל־S3.
+- התהליך: השעיית עסק → שמירת operation/target snapshot ו־manifest → מחיקת מדיה חיצונית → מחיקת נתוני Tenant/DB לפי Shared או Dedicated → השלמת Registry.
+- בכל כשל אין לסמן מחיקה כהושלמה. משאירים בקשת מחיקה ומצב התאוששות שניתן לחדש בבטחה. נדרשות בדיקות failure injection בכל גבול שלב, retry/idempotency, consistency של assignment/Registry, והוכחה שמחיקת Shared אינה פוגעת בעסקים שכנים.
+- לפני שילוב ב־Production חובה סביבת Staging מבודדת: Vercel project/environment ו־Railway backend נפרדים, Registry ו־Tenant PostgreSQL נפרדים, Shared ו־Dedicated test targets, bucket נפרד למדיה, secrets ודומיין נפרדים, ואינטגרציות חיצוניות sandbox/disabled. אסור ל־Staging להתחבר לנתוני/תורי/מדיה/יעדי לקוחות של Production.
+- שער Staging: בדיקות הקמה/עדכון/מחיקה בכל המצבים, כולל מספר tenants באותו Shared DB, Dedicated באותו שרת, שרת נוסף, הרשמת Owner, יצירה ידנית בסופר אדמין, ברירות מחדל ו־override, RLS תחת app_runtime, כשל S3 ו־retry, Relay/Worker/Wakeup/cleanup. רק אחרי CI ירוק ו־Staging מלא אפשר להתחיל שלב Production נפרד ומאושר.
+
 ## 6. אבטחת מידע ובידוד
 
 העקרונות שצריך לאמת:
@@ -130,7 +138,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 - Business deletion spans PostgreSQL and external media storage and is a retryable saga, not an atomic cross-system transaction: the business is suspended, a manifest/snapshot is persisted, media objects are removed before tenant DB deletion, and failures remain retryable. Partial S3 deletion can leave some media removed while tenant DB remains suspended. This behavior requires failure-injection coverage and explicit product acceptance; do not claim all-or-nothing rollback.
 - Actual Railway service commands/cron schedules/wake settings are external deployment configuration and have not been verified against the correct Production project in this branch review.
 - Existing-business Move is documented as a contract but not implemented.
-- CI עדיין צריך להריץ ולאשר את בדיקות ה־HTTP Shared owner signup, rollback/retry ואת בדיקת Owner Dedicated בשרת משני. אין לסמן אותן כמאומתות עד שה־workflow מסתיים בהצלחה.
+- בדיקות HTTP Shared owner signup, rollback/retry ובדיקת Owner Dedicated בשרת משני נוספו לקוד. הן עדיין ממתינות ל־CI; אין לסמן אותן כמאומתות עד שה־workflow מסתיים בהצלחה.
 - CI for final branch head must finish; failures must be fixed and rerun.
 - Broader multi-target/failure-injection tests for Relay, Worker, Wakeup, email, cleanup and provider delivery remain open.
 - Cross-tenant negative tests under actual `app_runtime` must be comprehensive.
