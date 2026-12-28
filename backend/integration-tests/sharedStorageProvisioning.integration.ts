@@ -11,6 +11,8 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
   process.env.APP_DATABASE_URL = databaseUrl!;
   process.env.SUPERADMIN_DATABASE_URL = databaseUrl!;
   process.env.DATABASE_ADMIN_URL = databaseUrl!;
+  process.env.STORAGE_SERVER_PRIMARY_ADMIN_DATABASE_URL = databaseUrl!;
+  process.env.STORAGE_SERVER_PRIMARY_DATABASE_URL = databaseUrl!;
   process.env.STORAGE_SERVER_SECONDARY_ADMIN_DATABASE_URL = databaseUrl!;
   process.env.STORAGE_SERVER_SECONDARY_DATABASE_URL = databaseUrl!;
   process.env.MEDIA_BASE_URL = 'http://localhost:3000';
@@ -48,6 +50,18 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       payload: { server_id: 'secondary', display_name: 'Secondary CI PostgreSQL', provider: 'postgres' },
     });
     assert.equal(secondaryRegistered.statusCode, 200, secondaryRegistered.body);
+
+    const serverSecretReferences = await pool.query(
+      'SELECT server_id, secret_reference FROM app.storage_servers WHERE server_id IN ($1, $2) ORDER BY server_id',
+      ['primary', 'secondary'],
+    );
+    assert.equal(serverSecretReferences.rowCount, 2);
+    assert.equal(serverSecretReferences.rows.find((row) => row.server_id === 'primary')?.secret_reference,
+      'env:STORAGE_SERVER_PRIMARY_ADMIN_DATABASE_URL');
+    assert.equal(serverSecretReferences.rows.find((row) => row.server_id === 'secondary')?.secret_reference,
+      'env:STORAGE_SERVER_SECONDARY_ADMIN_DATABASE_URL');
+    assert.ok(serverSecretReferences.rows.every((row) => !String(row.secret_reference).includes('postgres://')),
+      'Registry stores secret references, never connection strings');
 
     const initialized = await app.inject({
       method: 'POST',
