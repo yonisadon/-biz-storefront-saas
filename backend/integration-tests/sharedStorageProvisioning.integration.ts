@@ -146,6 +146,74 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     assert.equal(policyAfterOverride.rows[0]?.default_mode, 'shared');
     assert.equal(policyAfterOverride.rows[0]?.default_shared_target_id, target.target_id,
       'a per-business Dedicated override must not change the persisted Shared default');
+
+    const deletionRequest = await app.inject({
+      method: 'POST',
+      url: `/api/admin/businesses/${sharedBusiness.id}/deletion-request`,
+      headers,
+    });
+    assert.equal(deletionRequest.statusCode, 201, deletionRequest.body);
+    const deletionRequestId = deletionRequest.json().request.id as string;
+    const approved = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/deletion-requests/${deletionRequestId}/review`,
+      headers,
+      payload: { decision: 'approve', note: 'Shared storage integration test' },
+    });
+    assert.equal(approved.statusCode, 200, approved.body);
+
+    const deleted = await app.inject({
+      method: 'POST',
+      url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+      headers,
+      payload: { backupVerified: true, backupReference: 'shared-storage-backup-integration-001' },
+    });
+    assert.equal(deleted.statusCode, 200, deleted.body);
+    assert.match(deleted.json().message, /Shared/);
+
+    const sharedBusinessAfterDelete = await pool.query(
+      'SELECT 1 FROM public.businesses WHERE id = $1',
+      [sharedBusiness.id],
+    );
+    assert.equal(sharedBusinessAfterDelete.rowCount, 0);
+    const deletedAssignment = await pool.query(
+      'SELECT 1 FROM app.tenant_storage_assignments WHERE tenant_id = $1',
+      [sharedBusiness.id],
+    );
+    assert.equal(deletedAssignment.rowCount, 0);
+    const deletionLedger = await pool.query(
+      `SELECT o.status, o.operation_type, r.status AS request_status
+         FROM app.storage_operations o
+         JOIN public.business_deletion_requests r ON r.storage_operation_id = o.operation_id
+        WHERE r.id = $1`,
+      [deletionRequestId],
+    );
+    assert.equal(deletionLedger.rows[0]?.status, 'succeeded');
+    assert.equal(deletionLedger.rows[0]?.operation_type, 'delete');
+    assert.equal(deletionLedger.rows[0]?.request_status, 'completed');
+
+    const sharedDbAfterDelete = new pg.Client({ connectionString: sharedDbUrl.toString() });
+    await sharedDbAfterDelete.connect();
+    try {
+      const deletedRow = await sharedDbAfterDelete.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1',
+        [sharedBusiness.id],
+      );
+      assert.equal(deletedRow.rowCount, 0);
+      const preservedRow = await sharedDbAfterDelete.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1',
+        [inheritedBusiness.id],
+      );
+      assert.equal(preservedRow.rowCount, 1, 'deleting one Shared business must preserve other businesses');
+    } finally {
+      await sharedDbAfterDelete.end();
+    }
+    const sharedTargetStillReady = await pool.query(
+      'SELECT lifecycle_state, readiness_verified_at FROM app.storage_targets WHERE target_id = $1',
+      [target.target_id],
+    );
+    assert.equal(sharedTargetStillReady.rows[0]?.lifecycle_state, 'ready');
+    assert.ok(sharedTargetStillReady.rows[0]?.readiness_verified_at);
   } finally {
     await app.close();
     await pool.end();
