@@ -105,7 +105,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 - Worker/cron חייב לפתור את assignment לפי tenant בזמן עיבוד; אין להסתמך על default policy.
 - מחיקה/Move חייבות להשתמש ב־immutable operation snapshots, idempotency, locking, validation, ו־fail-closed behavior.
 - URLs/credentials של שרתים לא נשלחים לדפדפן ולא נשמרים ב־Registry.
-- Shared negative tests חייבים להוכיח ש־tenant A לא יכול לקרוא/לשנות/למחוק שורות של tenant B גם אם הוא משנה מזהים ב־request.
+- Shared SQL smoke fixture בודק תחת `app_runtime` קריאה ועדכון של business/product עצמי, וחוסם קריאה, הוספה, עדכון ומחיקה של Tenant אחר; הוא גם בודק שאין גישה ללא tenant context. `tenantRlsPostflight` בודק FORCE RLS ומדיניות בכל טבלאות `tenant_id`. עדיין נדרשות בדיקות API-level רחבות יותר של לקוח, בעל עסק, מדיה, Push, תורים ו־workers.
 
 קיימים בענף role setup, role audit helpers ו־RLS postflight. **לא בוצע** live `npm run audit:db-roles` או read-only preflight לכל מסדי Production. אין להסיק מכך שההרשאות בפועל ב־Railway כבר תקינות. בדיקות Production דורשות אישור מפורש.
 
