@@ -10,6 +10,15 @@ const MIGRATION_FILE = /^tenant-\d{3}[-_][a-z0-9_-]+\.sql$/i;
  * Applies numbered, additive tenant-schema migrations exactly once per database.
  * The caller must use a privileged connection to the selected tenant database.
  */
+export function getLatestTenantMigrationVersion(
+  migrationsDir = join(process.cwd(), 'migrations'),
+): string | null {
+  const files = readdirSync(migrationsDir)
+    .filter((file) => MIGRATION_FILE.test(file))
+    .sort();
+  return files[files.length - 1] ?? null;
+}
+
 export async function getPendingTenantMigrations(
   db: DbClient,
   migrationsDir = join(process.cwd(), 'migrations'),
