@@ -3149,3 +3149,11 @@ Additional modules inspected: `server.ts`, `crmLeadsQuery.ts`, `crmRouting.ts`, 
 - The appointment, review, CRM query/routing, storage-object, and business-activity helpers are invoked with tenant-scoped database clients or operate on non-PostgreSQL storage; no independent tenant connection was found in the inspected files.
 
 Audit conclusion so far: the inspected application route and worker paths show no confirmed remaining primary-only tenant SQL connection. This is a source inspection conclusion only, not a full audit sign-off: finish reviewing the remaining backend modules and deployment scripts, then validate with tests/CI. Do not refactor Registry-only pools into tenant pools.
+
+### Legacy migration script safety guard (2026-12-28)
+
+- Source review found that `backend/scripts/migrate-tenants-to-databases.ts` is a legacy one-time migration: for a business with no legacy or normalized assignment it creates a primary Dedicated database. That behavior is not the current Shared/Dedicated placement-policy workflow.
+- Added a fail-closed operator opt-in: the script now exits unless `ALLOW_LEGACY_TENANT_DATABASE_MIGRATION=true` is explicitly set. This prevents an accidental routine invocation from creating primary Dedicated databases under the current Shared default.
+- The script still skips businesses already represented by a legacy mapping or normalized assignment. The guard does not run the script, change any existing business, or access Production.
+- Use this legacy script only for a specifically reviewed legacy migration plan. It is not the mechanism for new business signup, Super Admin provisioning, or moving an existing business between storage targets. New placement and future moves must use the normalized storage workflow.
+- This code change is branch-only and awaits CI verification.
