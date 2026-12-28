@@ -13,6 +13,7 @@ type PolicyRow = {
 type Tenant = StorageAssignmentRow & {
   tenant_id: string;
   legacy_database_name: string | null;
+  has_assignment: boolean;
   plan_code: PlanCode;
   status: string;
 };
@@ -25,9 +26,11 @@ const statuses = [
 ];
 
 function tenantDatabaseUrl(tenant: Tenant): string {
-  if (tenant.assigned_by && tenant.assigned_by !== 'legacy-backfill') {
+  if (tenant.has_assignment && tenant.assigned_by !== 'legacy-backfill') {
+    if (!tenant.assigned_by) throw new Error('Tenant storage assignment actor is missing; refusing operation.');
     return resolveReadyStorageAssignment(tenant.tenant_id, tenant, process.env).connectionString;
   }
+  if (tenant.has_assignment && tenant.assigned_by !== 'legacy-backfill') throw new Error('Invalid tenant storage assignment; refusing cleanup.');
   if (tenant.storage_mode && tenant.storage_mode !== 'dedicated') {
     throw new Error('Legacy tenant storage mapping is not Dedicated; refusing cleanup.');
   }
@@ -369,7 +372,8 @@ async function main() {
                 td.database_name AS legacy_database_name,
                 COALESCE(t.server_id, 'primary') AS server_id,
                 COALESCE(a.storage_mode, 'dedicated') AS storage_mode,
-                a.assigned_by, t.lifecycle_state, t.schema_version, t.readiness_verified_at,
+                a.assigned_by, a.tenant_id IS NOT NULL AS has_assignment,
+                t.lifecycle_state, t.schema_version, t.readiness_verified_at,
                 s.enabled AS server_enabled, app.get_tenant_plan_code(b.id) AS plan_code,
                 b.status
            FROM public.businesses b
@@ -387,7 +391,7 @@ async function main() {
       const legacy = await registry.query(
         `SELECT b.id::text AS tenant_id, td.database_name, td.database_name AS legacy_database_name,
                 'primary'::text AS server_id, 'dedicated'::text AS storage_mode,
-                NULL::text AS assigned_by, NULL::text AS lifecycle_state,
+                NULL::text AS assigned_by, false AS has_assignment, NULL::text AS lifecycle_state,
                 NULL::text AS schema_version, NULL::timestamptz AS readiness_verified_at,
                 true AS server_enabled, app.get_tenant_plan_code(b.id) AS plan_code, b.status
            FROM app.tenant_databases td
