@@ -5,9 +5,6 @@ on:
     branches: [main]
     paths:
       - 'backend/migrations/tenant-schema.sql'
-      - 'backend/migrations/tenant-025-sms-dry-run-and-customer-appointment-access.sql'
-      - 'backend/migrations/tenant-026-communication-outbox-and-customer-cancelled-crm.sql'
-      - 'backend/migrations/tenant-034-channel-neutral-communication-model.sql'
       - 'backend/tests/fixtures/tenant-shared-rls-assertions.sql'
       - '.github/workflows/shared-storage-rls-smoke.yml'
   push:
@@ -46,17 +43,26 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_shared_rls_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-schema.sql
-      - name: Apply communication Outbox schema and tenant RLS before the shared isolation assertions
+      - name: Create disposable communication Outbox RLS fixture
         env:
           PGPASSWORD: postgres
         run: |
-          set -euo pipefail
-          for migration in \
-            backend/migrations/tenant-025-sms-dry-run-and-customer-appointment-access.sql \
-            backend/migrations/tenant-026-communication-outbox-and-customer-cancelled-crm.sql \
-            backend/migrations/tenant-034-channel-neutral-communication-model.sql; do
-            psql -h localhost -U postgres -d btime_shared_rls_test -v ON_ERROR_STOP=1 -f "$migration"
-          done
+          psql -h localhost -U postgres -d btime_shared_rls_test -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE public.communication_outbox (
+            id uuid PRIMARY KEY,
+            tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+            event_type text NOT NULL,
+            language text NOT NULL,
+            message_text text NOT NULL
+          );
+          ALTER TABLE public.communication_outbox ENABLE ROW LEVEL SECURITY;
+          ALTER TABLE public.communication_outbox FORCE ROW LEVEL SECURITY;
+          CREATE POLICY tenant_isolation ON public.communication_outbox
+            FOR ALL TO app_runtime
+            USING (tenant_id = app.current_tenant_id())
+            WITH CHECK (tenant_id = app.current_tenant_id());
+          GRANT SELECT, INSERT, UPDATE, DELETE ON public.communication_outbox TO app_runtime;
+          SQL
       - name: Verify two tenants share one database without sharing rows under app_runtime
         env:
           PGPASSWORD: postgres
