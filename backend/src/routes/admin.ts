@@ -3985,11 +3985,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         await registry.query(
           `INSERT INTO public.platform_audit_log
              (actor_type, actor_email, action, tenant_id, metadata)
-           VALUES ('super_admin', 'super_admin', 'business_deleted', $1, $2::jsonb)`,
-          [request.tenant_id, JSON.stringify({
-            deletion_request_id: requestId, business_name: request.business_name,
-            business_slug: request.business_slug, database_name: databaseName,
-            storage_mode: placement.mode, server_id: placement.serverId,
+           VALUES ('super_admin', 'super_admin', 'business_deleted', NULL, $1::jsonb)`,
+          [JSON.stringify({
+            tenant_id: request.tenant_id, deletion_request_id: requestId,
+            business_name: request.business_name, business_slug: request.business_slug,
+            database_name: databaseName, storage_mode: placement.mode, server_id: placement.serverId,
           })],
         );
         await registry.query('COMMIT');
