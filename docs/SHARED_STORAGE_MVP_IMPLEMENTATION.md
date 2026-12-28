@@ -3072,3 +3072,5 @@ Implementation and verification of this UI, API validation and both provisioning
 - The `app_superadmin` role is left as a login only when the Registry connection uses that role on the same server, or when the explicit server environment override `STORAGE_SERVER_<ID>_APP_SUPERADMIN_LOGIN=true` is set. Otherwise its login is disabled on that storage server; its BYPASSRLS role attribute remains for administrative schema semantics.
 
 - The same isolated integration suite also registers a second logical PostgreSQL server and provisions/deletes a Dedicated business through that server's own admin/runtime URLs. This validates server-specific routing and that deletion drops only the assigned remote database; the CI fixture points both logical servers at its disposable PostgreSQL cluster, not production.
+
+- After each physical target migration and full postflight, `migrate-tenant-schemas.ts` now updates the matching Registry `storage_targets.schema_version` to the latest applied tenant migration. This metadata update is skipped when Migration 044's target catalog is not installed, preserving the legacy-only migration path.
