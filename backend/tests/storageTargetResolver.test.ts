@@ -158,6 +158,7 @@ test('target setup synchronizes runtime password and disables unused superadmin 
   await configureTenantRuntimeRole(client, 'secondary', {
     NODE_ENV: 'production',
     APP_DATABASE_URL: 'postgresql://app_runtime:strong-runtime-password@primary.example:5432/registry',
+    STORAGE_SERVER_SECONDARY_DATABASE_URL: 'postgresql://app_runtime:strong-runtime-password@secondary.example:5432/postgres',
     STORAGE_SERVER_SECONDARY_ADMIN_DATABASE_URL: 'postgresql://postgres:admin@secondary.example:5432/postgres',
     SUPERADMIN_DATABASE_URL: 'postgresql://postgres:registry@registry.example:5432/registry',
   });
