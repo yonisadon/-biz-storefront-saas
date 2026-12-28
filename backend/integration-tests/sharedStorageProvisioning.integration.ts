@@ -151,6 +151,11 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     );
     assert.equal(ownerAssignment.rows[0]?.storage_mode, 'shared');
     assert.equal(ownerAssignment.rows[0]?.target_id, target.target_id);
+    const ownerLegacyMapping = await pool.query(
+      'SELECT 1 FROM app.tenant_databases WHERE tenant_id = $1',
+      [ownerBusiness.id],
+    );
+    assert.equal(ownerLegacyMapping.rowCount, 0, 'owner Shared signup must not create a legacy Dedicated mapping');
     const ownerSharedDb = new pg.Client({ connectionString: sharedDbUrl.toString() });
     await ownerSharedDb.connect();
     try {
