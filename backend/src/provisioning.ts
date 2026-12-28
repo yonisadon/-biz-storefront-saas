@@ -203,6 +203,8 @@ export async function provisionBusinessForOwner(
       );
     }
 
+    if (!databaseName || !targetId || !operationId) throw new Error('storage_provisioning_plan_incomplete');
+
     const business = await registry.query(
       `SELECT id, slug, name, status, whatsapp_number, phone, email, about_text,
               locale, timezone, config
@@ -266,9 +268,9 @@ export async function provisionBusinessForOwner(
         'INSERT INTO public.platform_audit_log (actor_type, actor_user_id, actor_email, action, tenant_id, metadata) VALUES (\'owner\', $1, $2, \'business_created\', $3, $4::jsonb)',
         [owner.id, owner.email, tenantId, JSON.stringify({ slug: input.slug, trial_days: 30 })],
       );
+      await tenantAdmin.query('UPDATE public.businesses SET status = $2 WHERE id = $1', [tenantId, 'active']);
       await client.query('UPDATE public.businesses SET status = $2 WHERE id = $1', [tenantId, 'active']);
       await client.query('COMMIT');
-      await tenantAdmin.query('UPDATE public.businesses SET status = $2 WHERE id = $1', [tenantId, 'active']);
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       throw error;
