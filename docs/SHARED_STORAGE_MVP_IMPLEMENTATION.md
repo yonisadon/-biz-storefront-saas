@@ -3466,3 +3466,18 @@ A follow-up executable-path review found an important qualification to the earli
 - The previous statement that the Runner service needs no tenant runtime URLs is true only for the communication HTTP loop, not for the combined executable that also launches CRM cleanup.
 
 No Railway environment was inspected or changed. The actual service configuration remains unverified and must be checked in isolated Staging. `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` remains unchanged per the explicit post-Production documentation restriction.
+
+
+### Background maintenance and migration scripts — functional routing review (2026-12-28)
+
+Reviewed the current branch implementations of `cleanup-expired-crm.ts`, `sync-google-calendar.ts`, `process-push-outbox.ts`, `process-communication-relay.ts`, `grant-lead-delete.ts`, `backfill-customer-pii-indexes.ts`, `migrate-tenant-schemas.ts`, and `migrate-tenants-to-databases.ts`.
+
+- CRM cleanup builds each tenant connection from the normalized assignment (server + database) and runs each tenant's work under that tenant's own context. Its central communication-queue cleanup is Registry-scoped by tenant ID. It validates the full physical-target inventory before starting destructive cleanup. Shared tenants may share a physical database but are processed as separate logical tenants.
+- Google Calendar scheduled sync enumerates active Registry businesses and delegates each tenant's jobs to `processGoogleCalendarJobs`, which uses `withTenant`; the sync script closes tenant pools on exit.
+- Push Recovery and Communication Relay one-shot scripts call the target-aware services and close tenant pools. Their actual scheduling remains a separate deployment concern.
+- `grant-lead-delete.ts` resolves normalized targets and deduplicates grants by physical `server_id/database_name`, so a Shared target receives the grant once rather than once per tenant.
+- `backfill-customer-pii-indexes.ts` resolves normalized Shared/Dedicated assignments and sets the tenant context inside a transaction before rebuilding that tenant's indexes.
+- `migrate-tenant-schemas.ts` groups logical assignments by physical target, validates every mapped business row, and applies/postflights schema migrations once per physical target. It uses the selected server's admin URL.
+- `migrate-tenants-to-databases.ts` is explicitly documented and gated as a legacy one-time migration. It requires `ALLOW_LEGACY_TENANT_DATABASE_MIGRATION=true`, skips businesses already assigned in the normalized catalog, and is not a routine Shared/Dedicated provisioning path.
+
+No additional confirmed routing defect was found in these inspected scripts. This is source review only; no maintenance script, migration, or live database was executed. In particular, the legacy migration script must not be enabled as part of normal Shared rollout.
