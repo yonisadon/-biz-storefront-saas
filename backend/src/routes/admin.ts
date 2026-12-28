@@ -4042,8 +4042,12 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         await registry.query(
           `UPDATE app.storage_operations
               SET status = 'failed', last_error = $2, completed_at = now()
-            WHERE operation_id = $1 AND status <> 'succeeded'`,
-          [storageOperationId, (error instanceof Error ? error.message : 'business_deletion_failed').slice(0, 3900)],
+            WHERE operation_id = $1
+              AND EXISTS (
+                SELECT 1 FROM public.business_deletion_requests
+                 WHERE id = $3 AND status = 'approved'
+              )`,
+          [storageOperationId, (error instanceof Error ? error.message : 'business_deletion_failed').slice(0, 3900), requestId],
         ).catch(() => {});
       }
       if (error instanceof HttpError) throw error;
