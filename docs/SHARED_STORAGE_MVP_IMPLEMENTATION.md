@@ -3453,3 +3453,16 @@ This meant the owner-signup flow could proceed to activation without proving tha
 - The existing `sharedStorageProvisioning.integration.ts` exercises owner Shared signup and owner Dedicated signup; when the integration suite runs, both now pass through this runtime access gate. The integration fixture still aliases primary and secondary URLs to one physical PostgreSQL endpoint, so it does not validate independent physical servers.
 
 **Verification status:** source change and documentation only at this point. CI has not yet reported a build or integration result for this commit. No Production database, Railway setting, storage assignment, Safety Sweep setting, or live tenant was changed.
+
+
+### Combined CRM/communication Runner — cleanup child credential correction (2026-12-28)
+
+A follow-up executable-path review found an important qualification to the earlier credential matrix:
+
+- `backend/src/crmCommunicationRunner.ts` starts the HTTP-only communication Runner **and** schedules `backend/scripts/cleanup-expired-crm.js` as a child process at the existing 22:00 and 23:00 UTC schedule. The child inherits the parent environment (`env: process.env`) and is launched with `--apply`.
+- The communication Runner loop itself uses the Registry/API/token settings and does not open tenant pools.
+- The scheduled CRM cleanup child is different: it requires `SUPERADMIN_DATABASE_URL` for Registry inventory/coordination and the runtime URL `STORAGE_SERVER_<ID>_DATABASE_URL` for every storage server hosting an active assigned tenant. It resolves each tenant using the normalized assignment and processes each tenant under its own tenant context. It does not need storage-admin URLs for this cleanup.
+- Therefore, describing the deployed combined `start:crm-communication-runner` service as needing only `APP_DATABASE_URL`, `COMMUNICATION_API_URL`, and `COMMUNICATION_RECOVERY_TOKEN` is incomplete. Those are the communication loop's required settings; the combined service also needs the cleanup child's Registry and per-server runtime settings, or the scheduled cleanup will fail when invoked.
+- The previous statement that the Runner service needs no tenant runtime URLs is true only for the communication HTTP loop, not for the combined executable that also launches CRM cleanup.
+
+No Railway environment was inspected or changed. The actual service configuration remains unverified and must be checked in isolated Staging. `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` remains unchanged per the explicit post-Production documentation restriction.
