@@ -493,6 +493,36 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     if (!authorized(req) && !(await authorizedBySession(req))) throw new HttpError(401, 'unauthorized');
   });
 
+  // Read-only catalog for the Super Admin creation UI. This does not connect to
+  // external servers, create infrastructure, or select a global default.
+  app.get('/storage/creation-options', async () => {
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      const result = await registry.query(
+        `SELECT s.server_id, s.display_name, s.provider,
+                t.target_id AS shared_target_id, t.database_name AS shared_database_name
+           FROM app.storage_servers s
+           LEFT JOIN app.storage_targets t
+             ON t.server_id = s.server_id AND t.storage_mode = 'shared'
+            AND t.is_default_shared = true AND t.lifecycle_state = 'ready'
+            AND t.schema_version IS NOT NULL AND t.readiness_verified_at IS NOT NULL
+          WHERE s.enabled = true
+          ORDER BY s.display_name, s.server_id`,
+      );
+      return { servers: result.rows.map((row) => ({
+        server_id: row.server_id, display_name: row.display_name, provider: row.provider,
+        shared_target: row.shared_target_id ? {
+          target_id: row.shared_target_id, database_name: row.shared_database_name,
+        } : null,
+      })) };
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
   app.get('/channel-entitlements', async (req) => {
     const { page } = z.object({ page: z.coerce.number().int().min(1).max(10000).default(1) }).parse(req.query);
     const pageSize = 50;
