@@ -3365,3 +3365,49 @@ Accordingly, this integration test verifies that the application:
 It does **not** prove connectivity, provisioning, migration, or runtime routing across two physically independent PostgreSQL servers. Both logical server credentials point to the same PostgreSQL instance in this fixture. The existing test therefore must not be counted as the required second-server integration test.
 
 The missing test needs two isolated PostgreSQL endpoints (or two independently addressable PostgreSQL services), with separate admin/runtime credentials and explicit assertions that the same database name on each server is a different physical target. This remains an integration-environment requirement; it must not be simulated by simply aliasing both server variables to one URL.
+
+
+
+### Runtime process and credential wiring — source review (2026-12-28)
+
+This section distinguishes which executable needs Registry access, tenant runtime credentials, or storage-admin credentials. It is based on the current branch source and package scripts; it is **not** proof of the environment variables configured in Railway.
+
+#### API process
+
+- `backend/src/server.ts` starts the HTTP API. The API imports the shared database module, whose central `pool` uses `APP_DATABASE_URL` for Registry access.
+- Tenant requests are routed lazily by `backend/src/db.ts`: it reads the tenant's normalized storage assignment from Registry, then calls `resolveReadyStorageAssignment(..., process.env)`.
+- `backend/src/storageTargetResolver.ts` expects a runtime connection variable named `STORAGE_SERVER_<NORMALIZED_SERVER_ID>_DATABASE_URL`. The legacy `APP_DATABASE_URL` fallback is only for server ID `primary`; a non-primary server has no implicit fallback.
+- The runtime URL must use the least-privileged `app_runtime` login. The resolver rewrites its database path to the assigned database name and keys pools by `server_id:database_name`. Shared tenants on the same server/database reuse a pool; a different server remains a different pool even if the database name is the same.
+- The API does not enumerate every enabled Registry server and validate all its runtime URLs at process startup. A missing/malformed URL is discovered when a tenant assigned to that target is first routed, and that request fails closed as `tenant_database_unavailable`. Therefore, deployment readiness must verify every enabled server that has active tenant assignments, not just that the API process starts.
+
+#### Communication Runner
+
+- The executable is `backend/src/crmCommunicationRunner.ts`, exposed as `npm run start:crm-communication-runner`.
+- `parseCommunicationRunnerConfig` requires `APP_DATABASE_URL`, `COMMUNICATION_API_URL`, and `COMMUNICATION_RECOVERY_TOKEN` (plus optional scheduling/SSL settings). Its Registry preflight uses `APP_DATABASE_URL`; its work is sent to the API over HTTPS.
+- The Runner does not import `db.ts` or `storageTargetResolver.ts`, and it never opens a tenant pool. It therefore does **not** need `STORAGE_SERVER_*_DATABASE_URL` or storage-admin credentials. Its database permission should remain Registry-only.
+
+#### Tenant-aware standalone jobs
+
+- `npm run process-push-outbox` runs `backend/scripts/process-push-outbox.ts` → `runPushRecovery()`. It enumerates active businesses from Registry, then calls `processPushOutboxForTenant` for each tenant; that service uses `withTenant`. This process needs Registry access and runtime URLs for every server on which an enumerated tenant may reside.
+- `npm run process-communication-relay` runs `backend/scripts/process-communication-relay.ts` → `runCommunicationRelay()`. The relay performs tenant Outbox work through `withTenant`; it likewise needs Registry access and runtime URLs for every server it may visit.
+- These are explicit one-shot package scripts, not the HTTP-only Runner. The current API startup comment says Push Recovery remains event-driven and its 24-hour full-tenant scan is disabled; the existence of the standalone script must not be mistaken for an automatically scheduled Production service. Any future scheduled deployment of either script must receive the same complete runtime-server credential set as the API, and must be separately approved/configured.
+- The scripts do not require storage-admin URLs for ordinary runtime reads/writes. Admin URLs are for provisioning/schema/role administration and must be kept separate from `app_runtime` URLs.
+
+#### Credential matrix
+
+| Process | Registry URL | Runtime URL for every assigned/enabled server | Storage-admin URL |
+| --- | --- | --- | --- |
+| API | `APP_DATABASE_URL` | Yes | Only for routes/operations that provision or administer targets |
+| Communication Runner | `APP_DATABASE_URL` | No | No |
+| Push Recovery one-shot | `APP_DATABASE_URL` | Yes | No |
+| Communication Relay one-shot | `APP_DATABASE_URL` | Yes | No |
+| Provisioning/migration job | Registry plus its operation-specific configuration | Where it runs runtime probes | Yes, for each target it provisions/administers |
+
+#### What remains unverified
+
+- Repository source and package scripts do not reveal the actual Railway service start commands or the environment-variable values/availability on the live API and Runner services. No Railway environment or Production service was inspected or changed in this review.
+- No startup-wide preflight currently proves that every Registry server with active assignments has a valid `STORAGE_SERVER_<ID>_DATABASE_URL` and correct `app_runtime` credentials. Runtime resolution validates the selected server on demand.
+- The physical-secondary integration fixture limitation recorded above still applies: primary and secondary URLs point to the same PostgreSQL endpoint. Thus source review proves the per-server environment-variable lookup design, but not independent second-server connectivity.
+- Before Production sign-off, verify the API service has the runtime URL for every assigned server; verify Runner has Registry/API/token settings only; and verify any separately scheduled tenant-aware job has Registry plus all required runtime URLs. Do not copy storage-admin credentials into the Runner. Perform these checks in an explicitly isolated Staging environment first; no Production inspection or change is authorized by this document.
+
+No application code, deployment command, Railway variable, credential, schedule, Safety Sweep setting, or Production resource was changed as part of this review. `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` remains unchanged pending the post-Production documentation authorization.
