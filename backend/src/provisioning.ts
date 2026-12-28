@@ -184,7 +184,6 @@ export async function provisionBusinessForOwner(
 
     if (storageMode === 'dedicated') {
       await databaseAdmin.query(`CREATE DATABASE ${quoteIdentifier(databaseName!)}`);
-      await databaseAdmin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName!)} TO app_runtime, app_superadmin`);
     }
 
     tenantAdmin = await connectClientWithRetry(adminConnectionStringForTarget(storageServerId!, databaseName!, process.env));
