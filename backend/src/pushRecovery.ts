@@ -29,9 +29,12 @@ export async function runPushRecovery(): Promise<PushRecoveryResult> {
     lockAcquired = true;
 
     const tenants = await queryRegistryWithRetry(
-      "SELECT td.tenant_id FROM app.tenant_databases td " +
-      "JOIN public.businesses b ON b.id = td.tenant_id " +
-      "WHERE b.status = 'active' ORDER BY td.tenant_id",
+      `SELECT b.id AS tenant_id
+         FROM public.businesses b
+        WHERE b.status = 'active'
+          AND (EXISTS (SELECT 1 FROM app.tenant_storage_assignments a WHERE a.tenant_id = b.id)
+            OR EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id))
+        ORDER BY b.id`,
     );
     console.info('Push outbox recovery started for ' + tenants.rows.length + ' active tenant(s).');
 
