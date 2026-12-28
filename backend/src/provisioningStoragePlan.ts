@@ -23,7 +23,7 @@ export async function planProvisioningStorage(
   }
   const server = await registry.query(
     'SELECT server_id FROM app.storage_servers WHERE server_id = $1 AND enabled = true',
-    [choice.serverId, choice.targetId ?? null],
+    [choice.serverId],
   );
   if (!server.rowCount) throw new Error('storage_server_not_enabled');
   if (choice.mode === 'dedicated') return { mode: 'dedicated', serverId: choice.serverId };
@@ -35,7 +35,7 @@ export async function planProvisioningStorage(
         AND ($2::uuid IS NULL OR target_id = $2)
         AND lifecycle_state = 'ready' AND schema_version IS NOT NULL
         AND readiness_verified_at IS NOT NULL`,
-    [choice.serverId],
+    [choice.serverId, choice.targetId ?? null],
   );
   if (shared.rowCount !== 1) throw new Error('shared_target_not_ready');
   const target = shared.rows[0];
