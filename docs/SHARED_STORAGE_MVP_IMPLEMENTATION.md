@@ -1,57 +1,64 @@
 # Shared storage MVP — implementation workstream
 
-Status (2026-12-28): the branch contains the Shared/Dedicated multi-server implementation for new-business provisioning, target-aware tenant routing, mode-aware deletion, target-aware maintenance consumers, runtime-role/RLS postflight and source-level inventory of all 86 backend TypeScript/JavaScript files. The current code is still awaiting branch-head CI; CI has not been certified green. Existing-business Move workflow, full owner-signup HTTP Shared tests, authorized live PostgreSQL role/preflight checks and Production activation remain open. No Production rollout is authorized.
+Status (2026-12-28): the branch contains the Shared/Dedicated multi-server implementation for new-business provisioning, target-aware tenant routing, mode-aware deletion, target-aware maintenance consumers, runtime-role/RLS postflight and source-level inventory of all 86 backend TypeScript/JavaScript files. The current branch-head CI is still running/queued and has not been certified green. Existing-business Move, full HTTP owner-signup Shared tests, broader failure-injection coverage and authorized live PostgreSQL role/preflight checks remain open. No Production rollout is authorized.
 
-## Working index — current decisions, coverage and open items (authoritative summary)
+## Working index — authoritative current decisions and status
 
-This index is the first place to check before adding another audit note. The dated sections below are the evidence/history of individual reviews; they are not separate competing specifications. When a later source review refines an earlier observation, update this index and explicitly mark the earlier wording as superseded instead of repeating the same finding in a new section.
+This index is the first place to check before adding another audit note. Dated sections below preserve evidence/history. If older wording conflicts with this index, this index describes the current branch code; historical notes must not be treated as current implementation status.
 
 ### Decisions currently settled
 
-- Target supports **both Shared and Dedicated** PostgreSQL storage. Existing businesses remain on their current physical databases unless an explicitly approved migration is performed.
-- Registry remains where it is for the initial implementation. Its future independent placement is a portability capability, not a prerequisite for the first Shared/Dedicated MVP.
-- A registered storage server is selected by a stable ID. Credentials/connection strings live in deployment-managed secrets, never in Registry rows or browser requests.
-- Super Admin business creation and owner self-signup remain separate business workflows. They share only the storage-provisioning layer:
-  - Super Admin chooses the mode and a permitted registered server for that new business; Dedicated creates a new database there, while Shared resolves the server's designated Shared target automatically in the MVP.
-  - Owner self-signup uses the administrator-configured default mode and target; the customer never sees storage controls.
-  - Caller-specific ownership, account, subscription, permissions, audit and activation steps stay in their respective workflows.
-  - Default changes affect future provisioning operations only. Every started operation retains its immutable target snapshot.
-- **Shared target policy (confirmed):** the architecture and Registry catalog must support multiple ready Shared targets on the same PostgreSQL server, so the platform is not locked to one Shared database forever. For the MVP, however, each server has one explicitly designated default/active Shared target; when Super Admin selects Shared mode and a server, the system resolves that server's designated target automatically. The admin does not choose among multiple Shared targets in the MVP. A later admin UI may expose selection among multiple ready Shared targets without changing the underlying target model or customer signup flow. Initially the user expects to operate with one Shared target.
-- Dedicated provisioning creates a new business-specific database on the selected server. Shared provisioning uses the server's designated, already registered and migrated Shared target and initializes only that tenant's rows; it never runs the full schema-migration chain for each tenant.
-- Runtime tenant operations remain keyed by logical tenant ID. Physical database operations (pool identity, schema migration, grants, create/drop, infrastructure metrics) are keyed by registered server + physical database target.
-- Existing production Dedicated mappings and the production storage server must not be modified as part of this audit. The secondary database remains only a candidate isolated test target until its identity, contents, backup and isolation are reviewed and the user explicitly approves any use.
-- Shared deletion is tenant-scoped and must never DROP the Shared database. Dedicated deletion may drop only the exact Dedicated target recorded for that operation. Both require durable snapshots, retry safety and existing approval/backup controls.
-- **Deletion behavior (user-confirmed):** when final deletion is initiated, identify the business's actual storage location from its persisted storage assignment (mode + server + target/database), not from the Super Admin's current default or a newly selected server. Validate the full target before destructive work; if it cannot be resolved or validated, do not begin deletion and report an error. Freeze that resolved target into the deletion operation so retries cannot drift to a different location. Run preflight checks before destructive work and do not mark/delete the business in Registry as fully deleted unless the required tenant-storage cleanup has succeeded.
-- The current application remains Dedicated-only. Helper types/proposals and documentation do not mean Shared or multi-server routing is live.
-
+- Support both **Shared DB** and **Dedicated DB**, with multiple registered PostgreSQL storage servers.
+- Existing businesses remain on their persisted current storage placement. Changing defaults never moves or reassigns existing businesses.
+- Registry remains in its current location for the initial implementation. Independent Registry hosting is a future capability, not an MVP prerequisite.
+- Server IDs and database/target identities are stored in Registry. Connection strings and credentials remain in deployment-managed environment secrets; they are never stored in Registry rows or exposed to browser clients.
+- **The Super Admin controls the complete default placement for future owner self-signups:** storage mode (`shared` or `dedicated`), storage server ID, and—when mode is Shared—the ready Shared target on that server. The saved policy is persisted in `app.storage_default_policy`. The Super Admin UI exposes these controls; the API validates that the selected server is enabled and that a Shared target belongs to that server and is ready, migrated, and readiness-verified.
+- Owner self-signup remains its own workflow. It reads the saved administrator policy and provisions on that mode/server/target without exposing storage controls to the business owner. It must not silently use the current UI selection or a stale default.
+- Super Admin manual business creation remains a separate workflow. The admin can explicitly choose mode and server for that individual business; that explicit choice overrides the global default for that creation only and does not mutate the saved default.
+- A first successfully initialized Shared target bootstraps Shared as the default only if no administrator policy row already exists. A previously saved Dedicated or other administrator-selected policy must never be overwritten by that bootstrap.
+- Changes to the saved default affect future provisioning only. Every started provisioning/deletion/move operation must retain an immutable snapshot of its resolved target.
+- For the MVP, each storage server has one designated ready Shared target. The Registry model can support more targets later; no tenant signup UI exposes target selection.
+- Dedicated provisioning creates a database for that business on the selected server. Shared provisioning initializes only that tenant's rows inside an already provisioned Shared database.
+- Tenant runtime access is resolved by persisted tenant assignment (server + mode + physical database/target), not by the current default. Registry-owned platform data stays in Registry; tenant-owned operational data stays in the tenant's resolved database; binary media remains in external media storage with tenant-scoped keys.
+- Shared deletion removes only the selected tenant's rows and must leave the Shared database and other tenants intact. Dedicated deletion may drop only the exact Dedicated database recorded in the deletion operation snapshot. Missing, malformed, or unverified placement must fail closed.
+- Existing-business Move is a distinct workflow; never implement it as a direct assignment update or a blind DROP/recreate.
+- No Production database, live migration, existing tenant assignment, or running storage service may be changed without the user's explicit authorization.
 
 ### Current implementation and verification status (authoritative 2026-12-28)
 
 | Area | Branch code status | Verification / remaining work |
 |---|---|---|
-| Registry storage catalog, assignments, server/target records and default policy | Implemented in Migration 044 and storage admin routes | Migration CI smoke tests pending; not applied to Production |
-| Tenant resolver and pool identity | Implemented for normalized Shared/Dedicated assignments by server + database; legacy Dedicated fallback retained | CI pending; live connectivity/role audit not run |
-| Owner self-signup | Separate flow uses persisted admin default and shared storage provisioning primitives | Function-level Shared integration exists; full HTTP Shared signup, rollback and retry tests remain |
-| Super Admin business creation | Separate flow; explicit mode/server choice overrides global default for that business only | Lifecycle integration coverage exists; browser E2E and failure-state tests remain |
-| Shared target/server setup | Server registration and Shared target initialization implemented; Shared default bootstraps only if no admin policy exists | Isolated PostgreSQL CI pending; no live server setup performed |
-| Tenant-facing business operations | Source inventory of 86 backend TS/JS files; reviewed tenant queries route through target resolver/withTenant | Source-level review only; CI and negative cross-tenant isolation tests remain |
-| Platform/Super Admin operations | Registry-owned platform metadata, users, subscriptions, domains, legal content, central queues/inventory remain Registry paths; tenant-owned details use target-aware access | Verify each lifecycle reconciliation path and CI |
-| Media, Push, Calendar, CRM, communication Outbox/Relay/Worker | Target-aware tenant data paths and central Registry coordination are implemented | Multi-target runtime/failure-injection coverage remains incomplete |
-| Deletion | Shared tenant-only cleanup and Dedicated exact-target deletion implemented | CI lifecycle tests pending; no Production deletion run |
-| Existing-business Move | Design contract documented only; not implemented | Must implement copy, validate, cutover, rollback, retry and controlled source cleanup |
-| Tenant schema migrations | Per physical target migration grouping and schema version tracking implemented | CI migration checks pending; future Shared tenant schema changes must continue to be database-level once per physical target |
-| Security | app_runtime role setup, privilege checks and RLS postflight implemented in provisioning path | Live `npm run audit:db-roles` and read-only preflight for every existing tenant DB not run; require explicit authorization |
-| CI | Latest branch code commit `dec6ba63951cd5e50ddc5cf5b6835fb08cc6acea` has 12 workflows created | Latest observed status: queued; do not report green until completed |
-
-The earlier historical coverage tables and statements below that say “current application remains Dedicated-only”, “storage controls are not implemented”, or that runtime resolver/provisioning are merely proposals describe an earlier stage and are superseded by this current table and the dated implementation checkpoints. Keep those historical entries for audit traceability, but do not use them as current status.
+| Registry storage catalog, server/target records, assignments and default policy | Implemented in Migration 044 and Super Admin storage routes | CI migration checks pending; not applied to Production |
+| Admin-configurable default placement | API and Super Admin UI support mode + server + Shared target; changes persist in Registry | Needs final end-to-end HTTP/browser coverage |
+| Owner self-signup | Separate workflow reads saved mode/server policy and uses shared provisioning primitives | Shared provisioning function integration exists; full HTTP Shared signup, rollback and retry tests remain |
+| Super Admin manual business creation | Separate workflow supports per-business mode/server override | Integration coverage exists; browser E2E and failure-state coverage remain |
+| Shared target/server setup | Server registration, Shared initialization, runtime-role setup, RLS postflight and app_runtime probe implemented | Isolated PostgreSQL CI pending; no live server setup performed |
+| Tenant routing | Resolver/pools use persisted assignment and server + physical DB identity; legacy Dedicated fallback retained | Source inventory reviewed; CI and broader negative cross-tenant tests pending |
+| Platform/Super Admin operations | Platform metadata, accounts, subscriptions, permissions, domains, legal content and central queues remain Registry-owned; tenant details use tenant-aware access | Lifecycle reconciliation and multi-target runtime coverage remain |
+| Media, Push, Calendar, CRM, Outbox/Relay/Worker | Tenant DB paths use target-aware access; external media uses tenant-scoped keys | Failure-injection and cross-server operational coverage remain incomplete |
+| Deletion | Shared tenant-only cleanup and exact-target Dedicated deletion implemented with operation snapshots | CI lifecycle tests pending; no Production deletion run |
+| Existing-business Move | Contract documented only; not implemented | Must implement copy, validation, cutover, rollback, retry and separately approved source cleanup |
+| Tenant schema migrations | Migrations are grouped by physical target; Shared schema migration runs once per physical Shared DB | CI migration checks pending; no Production migration run |
+| Security | app_runtime least-privilege setup, role checks and RLS postflight implemented during target provisioning | Live `npm run audit:db-roles` and read-only preflight for every existing tenant DB not run; explicit authorization required |
+| Source inventory | Reviewed all 86 TypeScript/JavaScript files under `backend/src` and `backend/scripts` | Source-level inspection is not runtime proof |
+| Waitlist catalog conflict response | Intentionally excluded from PR 168; TODO comments remain at catalog patch/delete paths for a separate PR | Do not reintroduce into storage PR |
+| CI | Branch workflows cover backend/web builds, Registry and tenant migrations, lifecycle provisioning/deletion, Shared RLS and DB-role smoke tests | Latest runs remain queued/in progress; do not report green until all required head checks finish |
 
 ### Remaining implementation and environment gates
 
-1. **Executable Registry DDL and runtime integration:** the logical Registry contract/design is closed for Phase 1 review, but executable DDL, resolver, multi-server pool routing, role grants and runtime activation remain implementation work. Do not treat the proposal or helper types as a deployed feature.
-2. **Secondary database preparation:** the user confirmed the candidate is a second PostgreSQL database inside the same Railway project/service. This provides logical database separation, not a separate PostgreSQL server or independent compute/failure boundary. Its exact database identity, contents, backup/recovery state and connection mapping still need read-only verification before use. No reset, restore, migration or connection is authorized.
-3. **Default policy activation:** Shared may become the default for new businesses only after the isolated Shared pilot passes and the user explicitly approves it. Until then, retain the existing Dedicated behavior.
+1. Complete the full source review of platform/admin reconciliation, tenant operations, public/customer flows, and all scheduled/background communication paths. Record each family as Registry-owned, tenant-owned, or external-service work and verify the actual connection source.
+2. Complete failure-path tests for Relay, workers, wake-up/scheduler, cleanup jobs, email verification and provider message delivery. Verify retries preserve the originally resolved tenant target and cannot drift after the default policy changes.
+3. Add full HTTP Shared owner-signup tests, including rollback and retry after partial provisioning failure.
+4. Implement existing-business Move with source/target snapshots, business suspension/drain, tenant-scoped copy, sequence/FK/media validation, smoke tests, atomic Registry cutover, rollback before cutover, verification window, and separately approved source cleanup.
+5. Complete cross-tenant security tests for Shared under the actual `app_runtime` role, plus role audits and preflight on every existing tenant DB. Production checks require explicit user approval.
+6. Wait for all CI checks for the final code head; inspect and fix failures in existing implementations rather than adding parallel mechanisms.
+7. Only after the above, prepare the final Gemini review package from the exact final branch head and CI evidence.
 
-Do not silently resolve these gates in code. Record any new user decision here before implementation.
+### Known scope boundaries
+
+- The second database inside the same Railway project/service is only a logical database boundary; it does not prove independent server/compute/failure isolation.
+- The user has not authorized live Railway role audits, production preflight, migration, data movement, deletion, storage reassignment, or merge.
+- The external Gemini review package is a draft until the implementation and CI gates above are closed.
 
 ### Documentation hygiene
 
