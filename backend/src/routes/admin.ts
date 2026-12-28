@@ -2767,7 +2767,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       operationType = operation.operation_type;
 
       const tenantId = operation.tenant_id;
-      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
+      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, request.tenant_id), options);
       const desired = operation.desired_state ?? {};
 
       if (operation.operation_type === 'business_status') {
