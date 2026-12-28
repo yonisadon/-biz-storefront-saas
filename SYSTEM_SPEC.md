@@ -797,7 +797,7 @@
 ## משתני סביבה נדרשים
 - Registry runtime: `APP_DATABASE_URL`.
 - Registry Super Admin: `SUPERADMIN_DATABASE_URL`.
-- Primary server admin/runtime: `DATABASE_ADMIN_URL` ו-`APP_DATABASE_URL`.
+- Primary server admin/runtime: ברירת המחדל היא `DATABASE_ADMIN_URL` ו-`APP_DATABASE_URL`; ניתן להגדיר `STORAGE_SERVER_PRIMARY_ADMIN_DATABASE_URL` ו-`STORAGE_SERVER_PRIMARY_DATABASE_URL` כדי להפריד בעתיד בין Registry לבין שרת ה-Tenant הראשי.
 - לכל שרת נוסף: `STORAGE_SERVER_<ID>_ADMIN_DATABASE_URL` ו-`STORAGE_SERVER_<ID>_DATABASE_URL` (כאשר ID הוא uppercase).
 - `SUPERADMIN_API_TOKEN`, `PUBLIC_BASE_URL`, `CORS_ORIGINS` והגדרות SSL לפי סביבת ההרצה.
 - אין לשמור connection strings או passwords בטבלאות Registry. Registry שומר רק secret reference ושמות שרת/יעד.
