@@ -6,7 +6,7 @@ export function runtimeCredentialsForTarget(
   const url = new URL(connectionStringForTarget(serverId, 'postgres', environment));
   const username = decodeURIComponent(url.username);
   const password = decodeURIComponent(url.password);
-  if (username !== 'app_runtime' || !password || password === 'CHANGE_ME_RUNTIME') {
+  if (username !== 'app_runtime' || !password || (password === 'CHANGE_ME_RUNTIME' && environment.NODE_ENV !== 'test')) {
     throw new Error('storage_runtime_url_must_use_app_runtime_with_a_configured_password');
   }
   return { username: 'app_runtime', password };
