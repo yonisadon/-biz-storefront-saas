@@ -97,6 +97,25 @@ test('platform account lifecycle and independent marketing consents', async () =
     }) as typeof app.inject;
     await app.ready();
 
+    // The owner provisioning function now follows the persisted administrator
+    // default. Configure the disposable Registry's primary server and set an
+    // explicit Dedicated policy before exercising the legacy owner lifecycle.
+    const storageAdminHeaders = { authorization: `Bearer ${process.env.SUPERADMIN_API_TOKEN}` };
+    const primaryStorageServer = await app.inject({
+      method: 'POST',
+      url: '/api/admin/storage/servers',
+      headers: storageAdminHeaders,
+      payload: { server_id: 'primary', display_name: 'CI Primary PostgreSQL', provider: 'postgres' },
+    });
+    assert.equal(primaryStorageServer.statusCode, 200, primaryStorageServer.body);
+    const dedicatedStorageDefault = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/storage/default-policy',
+      headers: storageAdminHeaders,
+      payload: { default_mode: 'dedicated', default_server_id: 'primary', default_shared_target_id: null },
+    });
+    assert.equal(dedicatedStorageDefault.statusCode, 200, dedicatedStorageDefault.body);
+
     const dispatchEventConstraint = await pool.query(
       `SELECT pg_get_constraintdef(oid) AS definition
          FROM pg_constraint
