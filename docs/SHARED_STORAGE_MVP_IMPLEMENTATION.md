@@ -2963,3 +2963,11 @@ This is the intended design, not a claim that the UI or API is already implement
 - The Super Admin flow and owner signup each need independent integration coverage, including failure and rollback. Existing production assignments must remain unchanged.
 
 Implementation and verification of this UI, API validation and both provisioning paths remain pending.
+
+
+## Implementation checkpoint — registered-server planning
+
+- Added `backend/src/provisioningStoragePlan.ts`: explicit server + mode planning. It requires an enabled registered server. Shared resolves the server's designated ready Shared target; Dedicated returns the selected server for later database creation. No implicit default or primary fallback is used by this planner.
+- This is a planning primitive only, not yet connected to either creation flow or the Super Admin UI. It does not create infrastructure, write assignments, or activate Shared. The caller must authorize and revalidate the plan in the operation transaction before use.
+- Owner signup and Super Admin creation remain separate workflows; only storage-level primitives may be reused. No change to their current behavior in this step.
+- On PR head `50a216e2d7b5e2a2bb2faf7e7e9b74c2bd15e85a`, all 12 GitHub Actions checks completed successfully. This result does not cover the new planner commit; its build and integration checks must be verified separately.
