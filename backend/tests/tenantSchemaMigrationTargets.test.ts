@@ -49,6 +49,22 @@ test('keeps legacy mappings on primary Dedicated and groups by database', () => 
   }]);
 });
 
+test('fails closed when a normalized assignment has no assigned_by actor', () => {
+  assert.throws(() => groupTenantSchemaMigrationTargets([{
+    tenantId: '11111111-1111-4111-8111-111111111111',
+    hasAssignment: true,
+    assignedBy: null,
+    storageMode: 'dedicated',
+    serverId: 'primary',
+    targetDatabaseName: 'biz_111111111111411181111111',
+    lifecycleState: 'ready',
+    schemaVersion: '044',
+    readinessVerifiedAt: '2026-12-28T00:00:00Z',
+    serverEnabled: true,
+    legacyDatabaseName: 'biz_111111111111411181111111',
+  }]), /tenant_storage_assignment_actor_missing/);
+});
+
 test('fails closed for unready or invalid assignments', () => {
   assert.throws(() => groupTenantSchemaMigrationTargets([
     { tenantId: '11111111-1111-4111-8111-111111111111', ...ready, readinessVerifiedAt: null },
