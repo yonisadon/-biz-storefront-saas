@@ -2991,3 +2991,12 @@ Implementation and verification of this UI, API validation and both provisioning
 - Added unit coverage for Shared grouping, Dedicated separation, legacy compatibility and fail-closed invalid/unready assignments.
 - This is code implementation, not a live migration. No database was connected, no schema was changed, no target assignment was created, and no Production resource was modified. CI for this checkpoint is pending; do not treat it as verified until the new commit's workflows complete.
 - Remaining: the owner signup and Super Admin create flows still do not write these new assignments; this migration capability is preparatory and must not be activated against an unvalidated Shared target. Runtime creation, tenant-only rollback and the other direct DB consumers/workers remain open.
+
+
+## Storage default policy decision and Super Admin controls (2026-12-28)
+
+- Product decision: the platform default for new businesses is **Shared**. The Super Admin may change the default to Shared or Dedicated; the selected mode and server are persisted in `app.storage_default_policy` and remain active until the admin changes them again.
+- A default Shared policy can be saved only when its selected server is enabled and has a designated Shared target whose lifecycle is `ready`, with schema version and readiness verification recorded. Dedicated default requires an enabled server and no Shared target.
+- Added authenticated Super Admin API endpoints `GET/PUT /storage/default-policy`. The write is transactional, validates the server/target against the Registry, relies on the Registry constraint trigger as a second guard, and records a platform audit event. It changes only the policy for future provisioning; it does not move or rewrite existing tenant assignments.
+- Added a Super Admin UI panel to view/change/save the persistent default mode and server. It starts with Shared selected when no policy exists and offers only registered enabled servers; Shared can be saved only when a ready target is available.
+- Important implementation boundary: this policy control is now persisted, but **the two business-creation flows have not yet been wired to consume it**. Owner signup must read the saved policy independently; Super Admin manual creation must retain its own per-business storage choice and only use the default when the admin leaves that choice at its default. Do not treat the UI policy as active provisioning behavior until both flows and their rollback paths are implemented and tested.
