@@ -3624,13 +3624,13 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const requestId = String((req.params as { id: string }).id);
     if (!/^[0-9a-f-]{36}$/i.test(requestId)) throw new HttpError(404, 'deletion_request_not_found');
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
-    if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
     const backupInput = ExecuteDeletionInput.parse(req.body);
 
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let databaseAdmin: pg.Client | undefined;
     let tenant: pg.Client | undefined;
+    let storageOperationId: string | undefined;
     let deletionLockAcquired = false;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
@@ -3643,7 +3643,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       }
       deletionLockAcquired = true;
       const selected = await registry.query(
-        `SELECT id, tenant_id, business_name, business_slug, database_name, storage_keys, status
+        `SELECT id, tenant_id, business_name, business_slug, database_name, storage_keys, status, storage_operation_id
            FROM public.business_deletion_requests WHERE id = $1 LIMIT 1`,
         [requestId],
       );
@@ -3655,7 +3655,23 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           'לבקשת המחיקה אין מזהה עסק תקין; המחיקה נעצרה.');
       }
 
-      let databaseName = request.database_name as string | null;
+      const placement = await getTenantStoragePlacement(registry, request.tenant_id);
+      const databaseName = placement.databaseName;
+      if (request.database_name && request.database_name !== databaseName) {
+        throw new HttpError(409, 'tenant_storage_mapping_changed',
+          'מיקום האחסון השתנה מאז פתיחת בקשת המחיקה. יש לבדוק את הבקשה מחדש לפני המשך.');
+      }
+      const expectedDatabaseName = 'biz_' + String(request.tenant_id).replace(/-/g, '').slice(0, 24);
+      const validDatabaseName = placement.mode === 'dedicated'
+        ? databaseName === expectedDatabaseName && /^biz_[a-f0-9]{24}$/.test(databaseName)
+        : /^btime_shared(?:_[a-z0-9]+)*$/.test(databaseName);
+      if (!validDatabaseName) {
+        throw new HttpError(409, 'tenant_storage_mapping_mismatch',
+          'מיפוי האחסון אינו תואם לעסק; המחיקה נעצרה לפני גישה למסד או לשירות חיצוני.');
+      }
+      databaseAdmin = await connectClientWithRetry(
+        adminServerConnectionString(placement.serverId, process.env), options,
+      );
       const rawStorageKeys = Array.isArray(request.storage_keys) ? request.storage_keys as unknown[] : [];
       if (rawStorageKeys.some((key) => typeof key !== 'string')) {
         throw new HttpError(409, 'business_media_manifest_invalid',
@@ -3663,12 +3679,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       }
       let storageKeys = rawStorageKeys as string[];
       assertTenantStorageManifest(request.tenant_id, storageKeys);
-      if (!databaseName) databaseName = await getTenantDatabase(registry, request.tenant_id);
-      const expectedDatabaseName = 'biz_' + String(request.tenant_id).replace(/-/g, '').slice(0, 24);
-      if (!/^biz_[a-f0-9]{24}$/.test(databaseName) || databaseName !== expectedDatabaseName) {
-        throw new HttpError(409, 'tenant_database_mapping_mismatch',
-          'מיפוי מסד הנתונים אינו תואם לעסק; המחיקה נעצרה לפני גישה למסד או לשירות חיצוני.');
-      }
 
       // Destructive deletion is blocked unless an operator explicitly attests that
       // a Railway backup was created and its restore/readability was verified.
@@ -3733,13 +3743,13 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         }
       }
       if (databaseName) {
-        const tenantDatabaseExists = await registry.query(
+        const tenantDatabaseExists = await databaseAdmin!.query(
           'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
           [databaseName],
         );
         if (tenantDatabaseExists.rows[0]?.exists === true) {
           const communicationTenant = await connectClientWithRetry(
-            databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options,
+            adminConnectionStringForTarget(placement.serverId, databaseName, process.env), options,
           );
           try {
             const outboxTable = await communicationTenant.query(
@@ -3783,7 +3793,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         // A failed provisioning rollback may have left a Registry mapping after
         // successfully dropping the tenant DB. Treat that as an empty tenant,
         // not as an unconnectable database that blocks recovery forever.
-        const databaseExists = await registry.query(
+        const databaseExists = await databaseAdmin!.query(
           'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
           [databaseName],
         );
@@ -3840,12 +3850,59 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             tenant = undefined;
           }
         }
-        // Persist the complete manifest before touching storage or dropping the DB.
-        // Re-read media_assets on every retry while the tenant DB still exists, so
-        // older/incomplete manifests cannot leave untracked objects behind.
+        // Persist an immutable operation snapshot and the complete media manifest
+        // before removing external objects or tenant rows.
+        const idempotencyKey = `business-delete:${requestId}`;
+        const targetSnapshot = {
+          environment: process.env.NODE_ENV || 'production',
+          target_id: placement.targetId,
+          server_id: placement.serverId,
+          database_name: databaseName,
+          storage_mode: placement.mode,
+          schema_version: placement.schemaVersion,
+        };
+        const priorOperation = await registry.query(
+          `SELECT operation_id, operation_type, tenant_id, target_snapshot, status
+             FROM app.storage_operations
+            WHERE idempotency_key = $1 OR operation_id = $2
+            LIMIT 1 FOR UPDATE`,
+          [idempotencyKey, request.storage_operation_id ?? null],
+        );
+        if (priorOperation.rows[0]) {
+          const prior = priorOperation.rows[0];
+          const snapshot = prior.target_snapshot ?? {};
+          if (prior.operation_type !== 'delete' || prior.tenant_id !== request.tenant_id ||
+              snapshot.target_id !== targetSnapshot.target_id ||
+              snapshot.server_id !== targetSnapshot.server_id ||
+              snapshot.database_name !== targetSnapshot.database_name ||
+              snapshot.storage_mode !== targetSnapshot.storage_mode) {
+            throw new HttpError(409, 'storage_deletion_operation_mismatch');
+          }
+          storageOperationId = prior.operation_id;
+          if (prior.status !== 'succeeded') {
+            await registry.query(
+              `UPDATE app.storage_operations
+                  SET status = 'running', attempt_count = attempt_count + 1,
+                      started_at = now(), completed_at = NULL, last_error = NULL
+                WHERE operation_id = $1`,
+              [storageOperationId],
+            );
+          }
+        } else {
+          const operation = await registry.query(
+            `INSERT INTO app.storage_operations
+               (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by, started_at)
+             VALUES ('delete', $1, $2, $3::jsonb, 'running', 'super_admin', now())
+             RETURNING operation_id`,
+            [request.tenant_id, idempotencyKey, JSON.stringify(targetSnapshot)],
+          );
+          storageOperationId = operation.rows[0].operation_id;
+        }
         await registry.query(
-          'UPDATE public.business_deletion_requests SET database_name = $2, storage_keys = $3::jsonb WHERE id = $1',
-          [requestId, databaseName, JSON.stringify(storageKeys)],
+          `UPDATE public.business_deletion_requests
+              SET database_name = $2, storage_keys = $3::jsonb, storage_operation_id = $4
+            WHERE id = $1`,
+          [requestId, databaseName, JSON.stringify(storageKeys), storageOperationId],
         );
       }
 
@@ -3856,37 +3913,85 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       for (let offset = 0; offset < storageKeys.length; offset += 1000) {
         await storage.remove(storageKeys.slice(offset, offset + 1000));
       }
-      if (databaseName) {
-        databaseAdmin = await connectClientWithRetry(env.DATABASE_ADMIN_URL, options);
-        await databaseAdmin.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
-        await databaseAdmin.end();
-        databaseAdmin = undefined;
+      if (placement.mode === 'shared') {
+        const sharedTenant = await connectClientWithRetry(
+          adminConnectionStringForTarget(placement.serverId, databaseName, process.env), options,
+        );
+        try {
+          await deleteTenantRowsFromSharedDatabase(sharedTenant, request.tenant_id);
+        } finally {
+          await sharedTenant.end().catch(() => {});
+        }
+      } else {
+        await databaseAdmin!.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
       }
 
       await registry.query('BEGIN');
       try {
-        if (request.tenant_id) {
-          await registry.query('DELETE FROM public.businesses WHERE id = $1', [request.tenant_id]);
+        if (storageOperationId) {
+          await registry.query(
+            `UPDATE app.storage_operations
+                SET status = 'succeeded', completed_at = now(), last_error = NULL
+              WHERE operation_id = $1`,
+            [storageOperationId],
+          );
+          if (placement.targetId) {
+            await registry.query(
+              'SELECT app.complete_tenant_storage_deletion($1, $2)',
+              [request.tenant_id, storageOperationId],
+            );
+          }
         }
+        if (placement.mode === 'dedicated' && placement.targetId) {
+          await registry.query(
+            `UPDATE app.storage_targets
+                SET lifecycle_state = 'disabled', readiness_verified_at = NULL, updated_at = now()
+              WHERE target_id = $1 AND storage_mode = 'dedicated'
+                AND NOT EXISTS (SELECT 1 FROM app.tenant_storage_assignments WHERE target_id = $1)`,
+            [placement.targetId],
+          );
+        }
+        await registry.query('DELETE FROM app.tenant_databases WHERE tenant_id = $1', [request.tenant_id]);
+        await registry.query('DELETE FROM public.businesses WHERE id = $1', [request.tenant_id]);
         await registry.query(
           `UPDATE public.business_deletion_requests
               SET status = 'completed', completed_at = now(), tenant_id = NULL,
-                  database_name = COALESCE(database_name, $2), storage_keys = $3::jsonb
+                  database_name = $2, storage_keys = $3::jsonb, storage_operation_id = $4
             WHERE id = $1`,
-          [requestId, databaseName, JSON.stringify(storageKeys)],
+          [requestId, databaseName, JSON.stringify(storageKeys), storageOperationId ?? null],
         );
         await registry.query(
-          "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata) VALUES ('super_admin', $1, 'business_deleted', $2::jsonb)",
-          ['super_admin', JSON.stringify({ deletion_request_id: requestId, business_name: request.business_name, business_slug: request.business_slug, database_name: databaseName })],
+          `INSERT INTO public.platform_audit_log
+             (actor_type, actor_email, action, tenant_id, metadata)
+           VALUES ('super_admin', 'super_admin', 'business_deleted', $1, $2::jsonb)`,
+          [request.tenant_id, JSON.stringify({
+            deletion_request_id: requestId, business_name: request.business_name,
+            business_slug: request.business_slug, database_name: databaseName,
+            storage_mode: placement.mode, server_id: placement.serverId,
+          })],
         );
         await registry.query('COMMIT');
       } catch (error) {
         await registry.query('ROLLBACK').catch(() => {});
         throw error;
       }
-      return { deleted: true, business_name: request.business_name, message: 'העסק, מסד הנתונים הייעודי וקובצי המדיה שנרשמו הוסרו.' };
+      return {
+        deleted: true,
+        business_name: request.business_name,
+        message: placement.mode === 'shared'
+          ? 'נתוני העסק והמדיה הוסרו מתוך המסד המשותף; מסד Shared נשאר פעיל עבור העסקים האחרים.'
+          : 'העסק, מסד הנתונים הייעודי וקובצי המדיה שנרשמו הוסרו.',
+      };
     } catch (error) {
       if (error instanceof HttpError) throw error;
+      if (storageOperationId && registry) {
+        await registry.query(
+          `UPDATE app.storage_operations
+              SET status = 'failed', last_error = $2, completed_at = now()
+            WHERE operation_id = $1 AND status <> 'succeeded'`,
+          [storageOperationId, (error instanceof Error ? error.message : 'business_deletion_failed').slice(0, 3900)],
+        ).catch(() => {});
+      }
       req.log.error({ err: error }, 'approved business deletion failed');
       throw new HttpError(500, 'business_deletion_failed', 'Business deletion failed; the approved request can be retried safely.');
     } finally {
