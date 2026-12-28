@@ -20,7 +20,7 @@ import { applyTenantMigrations } from '../tenantMigrations';
 import { adminConnectionStringForTarget, adminServerConnectionString } from '../storageAdminResolver';
 import { configureTenantRuntimeRole, runtimeConnectionStringForTarget, runtimeCredentialsForTarget } from '../storageTargetResolver';
 import { assertTenantRlsSecurity } from '../tenantRlsPostflight';
-import { planProvisioningStorage } from '../provisioningStoragePlan';
+import { assertProvisioningTargetReady, planProvisioningStorage } from '../provisioningStoragePlan';
 import { isSafePrimaryDedicatedDeletionTarget, isStorageAssignmentReady } from '../storageTargetResolver';
 import { normalizeDomain } from '../domain';
 import { storage, variantKeys } from '../storage';
@@ -2688,19 +2688,25 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
       // An explicit per-business choice wins. Otherwise use the persisted platform
       // policy. Before Registry migration 044 exists, preserve legacy primary/Dedicated.
-      let choice: { mode: 'shared' | 'dedicated'; serverId: string };
+      let choice: { mode: 'shared' | 'dedicated'; serverId: string; targetId?: string };
       if (input.storage_mode && input.storage_server_id) {
         choice = { mode: input.storage_mode, serverId: input.storage_server_id };
       } else {
         try {
           const policy = await registry.query(
-            'SELECT default_mode, default_server_id FROM app.storage_default_policy WHERE policy_id = 1',
+            'SELECT default_mode, default_server_id, default_shared_target_id FROM app.storage_default_policy WHERE policy_id = 1',
           );
           if (!policy.rows[0]) throw new HttpError(409, 'storage_default_policy_not_configured');
-          choice = {
-            mode: policy.rows[0].default_mode,
-            serverId: policy.rows[0].default_server_id,
-          };
+          choice = policy.rows[0].default_mode === 'shared'
+            ? {
+                mode: 'shared',
+                serverId: policy.rows[0].default_server_id,
+                targetId: policy.rows[0].default_shared_target_id,
+              }
+            : {
+                mode: 'dedicated',
+                serverId: policy.rows[0].default_server_id,
+              };
         } catch (error) {
           const code = (error as { code?: string }).code;
           if (code === '42P01' || code === '3F000') {
@@ -2852,6 +2858,13 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
       await registry.query('BEGIN');
       try {
+        await assertProvisioningTargetReady(registry, {
+          serverId: storageServerId!,
+          targetId: targetId!,
+          databaseName: databaseName!,
+          mode: storageMode!,
+          schemaVersion,
+        });
         await registry.query(
           "INSERT INTO public.access_tokens (tenant_id, token_hash, encrypted_token, label) VALUES ($1, $2, $3, 'permanent seller link')",
           [tenantId, managementToken.tokenHash, managementToken.encryptedToken],
