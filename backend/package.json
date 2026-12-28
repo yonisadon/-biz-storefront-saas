@@ -19,6 +19,7 @@
     "generate-web-push-keys": "tsx scripts/generate-web-push-keys.ts",
     "sync-google-calendar": "tsx scripts/sync-google-calendar.ts",
     "test:platform-integration": "tsx --test integration-tests/platformAuth.integration.ts",
+    "test:shared-storage-integration": "tsx --test integration-tests/sharedStorageProvisioning.integration.ts",
     "test:tenant-migrations-integration": "tsx --test integration-tests/tenantMigrations.integration.ts",
     "test:communication-queue-integration": "tsx --test integration-tests/communicationQueue.integration.ts",
     "migrate-platform-registry": "tsx --env-file=.env scripts/migrate-platform-registry.ts",
