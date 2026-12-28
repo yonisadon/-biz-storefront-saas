@@ -2796,7 +2796,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
       if (storageMode === 'dedicated') {
         await databaseAdmin.query(`CREATE DATABASE ${quoteIdentifier(databaseName!)}`);
-        await databaseAdmin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName!)} TO app_runtime, app_superadmin`);
       }
 
       tenantAdmin = await connectClientWithRetry(
