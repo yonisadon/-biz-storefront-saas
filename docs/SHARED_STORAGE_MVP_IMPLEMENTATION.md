@@ -3423,3 +3423,13 @@ Reviewed the target-selection calls in `backend/src/routes/admin.ts`. This is a 
 - Business creation and deletion use the selected placement's server and database directly. Shared deletion invokes the tenant-row deletion routine; Dedicated deletion drops the dedicated database. These paths must still be exercised in isolated integration tests.
 - Registering a storage server checks the admin connection and checks that a runtime URL is configured. The registration check alone does not establish that the runtime URL successfully connects to every assigned database; provisioning and deployment verification need their own runtime probes.
 - The review does not establish that all possible routes are covered, nor that real multi-server execution succeeds. Existing CI and isolated multi-server integration gates remain open. No Production operation or configuration change was made.
+
+
+
+### Follow-up review and current CI status (2026-12-28)
+
+- Rechecked PR #168 after the Super Admin functional routing review. The current HEAD remains `e0b6e8dd3e9c6e288cf5a1e9a94b56f8b1dee6bf`; the PR remains Draft/open/unmerged.
+- Requeried GitHub Actions for that exact HEAD: all 12 workflows are still queued; none has completed. The PR description's earlier CI snapshot referred to an older commit and was corrected to the current HEAD. No check is represented as passing.
+- The Super Admin source review identified verification boundaries, not a confirmed code defect that can safely be patched from source inspection alone: storage-server registration checks configuration, while each actual target provisioning path performs its own runtime connection probe; the live Railway start commands and environment values remain unverified. Do not treat registration alone as proof that all assigned databases are reachable.
+- The remaining communication-document discrepancies are deliberately deferred: `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` is unchanged per the explicit instruction to wait until after Production activation. Its retry wording and stale PR references must be reconciled only at that authorized documentation stage.
+- No application code, migrations, environment settings, Safety Sweep enablement/schedule, Production database, or tenant assignment was changed in this follow-up.
