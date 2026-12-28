@@ -10,7 +10,7 @@ import { applyTenantMigrations } from './tenantMigrations';
 import { adminConnectionStringForTarget, adminServerConnectionString } from './storageAdminResolver';
 import { planProvisioningStorage } from './provisioningStoragePlan';
 import { assertTenantRlsSecurity } from './tenantRlsPostflight';
-import { configureTenantRuntimeRole, connectionStringForTarget } from './storageTargetResolver';
+import { configureTenantRuntimeRole, runtimeConnectionStringForTarget } from './storageTargetResolver';
 
 export type OwnerBusinessInput = {
   name: string;
@@ -195,7 +195,7 @@ export async function provisionBusinessForOwner(
       await applyTenantMigrations(tenantAdmin);
       await assertTenantRlsSecurity(tenantAdmin, `${storageServerId}/${databaseName}`);
       const runtimeProbe = await connectClientWithRetry(
-        connectionStringForTarget(storageServerId!, databaseName!, process.env),
+        runtimeConnectionStringForTarget(storageServerId!, databaseName!, process.env),
       );
       try {
         await runtimeProbe.query('SELECT 1');
