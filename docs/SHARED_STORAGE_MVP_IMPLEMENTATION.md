@@ -2980,3 +2980,14 @@ Implementation and verification of this UI, API validation and both provisioning
 - Added configuration validation for the explicit storage plan (server-specific admin and runtime URLs, no credentials in the plan), with unit cases. This validates configuration only, not connectivity or privileges.
 - The UI and both separate creation workflows are not wired to the catalog yet. Shared provisioning, rollback, deletion, workers and cross-mode integration remain open. No default was selected and no production operation was performed.
 - All 12 checks passed on `af117145c038fe89560fd266f99f3441d1560daf` (planner checkpoint). Later configuration validation and catalog changes require their own CI verification.
+
+
+## Phase B checkpoint — physical-target tenant schema migrations (2026-12-28)
+
+- Added `tenantSchemaMigrationTargets.ts` to resolve each logical tenant's validated storage assignment and group tenants by the physical PostgreSQL identity `server_id + database_name`.
+- Legacy and `legacy-backfill` tenants remain mapped to their existing primary Dedicated database. New assignments are accepted only when the server is enabled, the target is ready, schema version and readiness timestamp exist, and the mode/database identity is consistent.
+- Updated `migrate-tenant-schemas.ts` to enumerate both legacy and Migration-044 assignments. When the Registry catalog is not installed yet, it retains the old legacy-only inventory path. A Shared target is preflighted once, each mapped tenant's business row is checked independently, and schema migrations plus postflight run once per physical database rather than once per tenant.
+- Connection selection now uses the registered server's server-side admin URL configuration; non-primary targets do not inherit primary credentials.
+- Added unit coverage for Shared grouping, Dedicated separation, legacy compatibility and fail-closed invalid/unready assignments.
+- This is code implementation, not a live migration. No database was connected, no schema was changed, no target assignment was created, and no Production resource was modified. CI for this checkpoint is pending; do not treat it as verified until the new commit's workflows complete.
+- Remaining: the owner signup and Super Admin create flows still do not write these new assignments; this migration capability is preparatory and must not be activated against an unvalidated Shared target. Runtime creation, tenant-only rollback and the other direct DB consumers/workers remain open.
