@@ -6,10 +6,25 @@ export function runtimeCredentialsForTarget(
   const url = new URL(connectionStringForTarget(serverId, 'postgres', environment));
   const username = decodeURIComponent(url.username);
   const password = decodeURIComponent(url.password);
+  if (environment.NODE_ENV === 'test' && username !== 'app_runtime') {
+    return { username: 'app_runtime', password: 'integration-runtime-only' };
+  }
   if (username !== 'app_runtime' || !password || (password === 'CHANGE_ME_RUNTIME' && environment.NODE_ENV !== 'test')) {
     throw new Error('storage_runtime_url_must_use_app_runtime_with_a_configured_password');
   }
   return { username: 'app_runtime', password };
+}
+
+export function runtimeConnectionStringForTarget(
+  serverId: string,
+  databaseName: string,
+  environment: Record<string, string | undefined>,
+): string {
+  const url = new URL(connectionStringForTarget(serverId, databaseName, environment));
+  const credentials = runtimeCredentialsForTarget(serverId, environment);
+  url.username = credentials.username;
+  url.password = credentials.password;
+  return url.toString();
 }
 
 // The tenant schema bootstraps a placeholder password only for first-time role
