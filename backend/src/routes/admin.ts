@@ -3924,7 +3924,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           `UPDATE public.business_deletion_requests
               SET database_name = $2, storage_keys = $3::jsonb, storage_operation_id = $4
             WHERE id = $1`,
-          [requestId, databaseName, JSON.stringify(storageKeys), storageOperationId],
+          [requestId, placement.mode === 'dedicated' ? databaseName : null, JSON.stringify(storageKeys), storageOperationId],
         );
       }
 
@@ -3980,7 +3980,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               SET status = 'completed', completed_at = now(), tenant_id = NULL,
                   database_name = $2, storage_keys = $3::jsonb, storage_operation_id = $4
             WHERE id = $1`,
-          [requestId, databaseName, JSON.stringify(storageKeys), storageOperationId ?? null],
+          [requestId, placement.mode === 'dedicated' ? databaseName : null, JSON.stringify(storageKeys), storageOperationId ?? null],
         );
         await registry.query(
           `INSERT INTO public.platform_audit_log
