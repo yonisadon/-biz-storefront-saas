@@ -68,9 +68,9 @@ The legacy `getTenantDatabase` helper is intentionally a primary-Dedicated compa
 1. Complete the full source review of platform/admin reconciliation, tenant operations, public/customer flows, and all scheduled/background communication paths. Record each family as Registry-owned, tenant-owned, or external-service work and verify the actual connection source.
 2. Complete failure-path tests for Relay, workers, wake-up/scheduler, cleanup jobs, email verification and provider message delivery. Verify retries preserve the originally resolved tenant target and cannot drift after the default policy changes.
 3. Implement existing-business Move with source/target snapshots, business suspension/drain, tenant-scoped copy, sequence/FK/media validation, smoke tests, atomic Registry cutover, rollback before cutover, verification window, and separately approved source cleanup.
-5. Complete cross-tenant security tests for Shared under the actual `app_runtime` role, plus role audits and preflight on every existing tenant DB. Production checks require explicit user approval.
-6. Wait for all CI checks for the final code head; inspect and fix failures in existing implementations rather than adding parallel mechanisms.
-7. Only after the above, prepare the final Gemini review package from the exact final branch head and CI evidence.
+4. Complete cross-tenant security tests for Shared under the actual `app_runtime` role, plus role audits and preflight on every existing tenant DB. Production checks require explicit user approval.
+5. Wait for all CI checks for the final code head; inspect and fix failures in existing implementations rather than adding parallel mechanisms.
+6. Only after the above, prepare the final Gemini review package from the exact final branch head and CI evidence.
 
 ### Deletion semantics — cross-system saga that still needs explicit acceptance
 
