@@ -11,6 +11,8 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
   process.env.APP_DATABASE_URL = databaseUrl!;
   process.env.SUPERADMIN_DATABASE_URL = databaseUrl!;
   process.env.DATABASE_ADMIN_URL = databaseUrl!;
+  process.env.STORAGE_SERVER_SECONDARY_ADMIN_DATABASE_URL = databaseUrl!;
+  process.env.STORAGE_SERVER_SECONDARY_DATABASE_URL = databaseUrl!;
   process.env.MEDIA_BASE_URL = 'http://localhost:3000';
   process.env.PUBLIC_BASE_URL = 'http://localhost:3000';
   process.env.DATABASE_SSL = 'false';
@@ -38,6 +40,14 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     assert.equal(registered.statusCode, 200, registered.body);
     assert.equal(JSON.parse(registered.body).admin_connection_verified, true);
     assert.equal(JSON.parse(registered.body).runtime_url_configured, true);
+
+    const secondaryRegistered = await app.inject({
+      method: 'POST',
+      url: '/api/admin/storage/servers',
+      headers,
+      payload: { server_id: 'secondary', display_name: 'Secondary CI PostgreSQL', provider: 'postgres' },
+    });
+    assert.equal(secondaryRegistered.statusCode, 200, secondaryRegistered.body);
 
     const initialized = await app.inject({
       method: 'POST',
@@ -206,6 +216,69 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     assert.equal(policyAfterOverride.rows[0]?.default_mode, 'shared');
     assert.equal(policyAfterOverride.rows[0]?.default_shared_target_id, target.target_id,
       'a per-business Dedicated override must not change the persisted Shared default');
+
+    const secondaryDedicatedSlug = `secondary-dedicated-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    const secondaryDedicated = await app.inject({
+      method: 'POST',
+      url: '/api/admin/businesses',
+      headers,
+      payload: {
+        name: 'Secondary Dedicated Integration',
+        slug: secondaryDedicatedSlug,
+        storage_mode: 'dedicated',
+        storage_server_id: 'secondary',
+      },
+    });
+    assert.equal(secondaryDedicated.statusCode, 201, secondaryDedicated.body);
+    const secondaryBusiness = JSON.parse(secondaryDedicated.body);
+    const secondaryAssignment = await pool.query(
+      `SELECT a.storage_mode, t.server_id, t.database_name, t.lifecycle_state
+         FROM app.tenant_storage_assignments a
+         JOIN app.storage_targets t ON t.target_id = a.target_id
+        WHERE a.tenant_id = $1`,
+      [secondaryBusiness.id],
+    );
+    assert.equal(secondaryAssignment.rows[0]?.storage_mode, 'dedicated');
+    assert.equal(secondaryAssignment.rows[0]?.server_id, 'secondary');
+    assert.equal(secondaryAssignment.rows[0]?.lifecycle_state, 'ready');
+    const secondaryDatabaseName = secondaryAssignment.rows[0].database_name as string;
+    const secondaryDatabaseBeforeDelete = await pool.query(
+      'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
+      [secondaryDatabaseName],
+    );
+    assert.equal(secondaryDatabaseBeforeDelete.rows[0]?.exists, true);
+
+    const secondaryDeletionRequest = await app.inject({
+      method: 'POST',
+      url: `/api/admin/businesses/${secondaryBusiness.id}/deletion-request`,
+      headers,
+    });
+    assert.equal(secondaryDeletionRequest.statusCode, 201, secondaryDeletionRequest.body);
+    const secondaryDeletionRequestId = secondaryDeletionRequest.json().request.id as string;
+    const secondaryApproved = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/deletion-requests/${secondaryDeletionRequestId}/review`,
+      headers,
+      payload: { decision: 'approve', note: 'Secondary Dedicated integration test' },
+    });
+    assert.equal(secondaryApproved.statusCode, 200, secondaryApproved.body);
+    const secondaryDeleted = await app.inject({
+      method: 'POST',
+      url: `/api/admin/deletion-requests/${secondaryDeletionRequestId}/execute`,
+      headers,
+      payload: { backupVerified: true, backupReference: 'secondary-dedicated-backup-integration-001' },
+    });
+    assert.equal(secondaryDeleted.statusCode, 200, secondaryDeleted.body);
+    const secondaryDatabaseAfterDelete = await pool.query(
+      'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
+      [secondaryDatabaseName],
+    );
+    assert.equal(secondaryDatabaseAfterDelete.rows[0]?.exists, false);
+    const secondaryTargetAfterDelete = await pool.query(
+      'SELECT lifecycle_state FROM app.storage_targets WHERE server_id = $1 AND database_name = $2',
+      ['secondary', secondaryDatabaseName],
+    );
+    assert.equal(secondaryTargetAfterDelete.rows[0]?.lifecycle_state, 'disabled');
 
     const deletionRequest = await app.inject({
       method: 'POST',
