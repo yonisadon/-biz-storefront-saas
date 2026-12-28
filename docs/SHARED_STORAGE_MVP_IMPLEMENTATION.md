@@ -40,7 +40,7 @@ This index is the first place to check before adding another audit note. Dated s
 | Deletion | Shared tenant-only cleanup and exact-target Dedicated deletion implemented with operation snapshots | CI lifecycle tests pending; no Production deletion run |
 | Existing-business Move | Contract documented only; not implemented | Must implement copy, validation, cutover, rollback, retry and separately approved source cleanup |
 | Tenant schema migrations | Migrations are grouped by physical target; Shared schema migration runs once per physical Shared DB | CI migration checks pending; no Production migration run |
-| Security | app_runtime least-privilege setup, role checks and RLS postflight implemented during target provisioning | Live `npm run audit:db-roles` and read-only preflight for every existing tenant DB not run; explicit authorization required |
+| Security | app_runtime least-privilege setup, role checks and RLS postflight implemented during target provisioning; Shared smoke fixture now checks own-row read/update and cross-tenant read/insert/update/delete denial for businesses/products, including missing tenant context | Broader API-level cross-tenant tests, live `npm run audit:db-roles` and read-only preflight for every existing tenant DB remain; explicit authorization required |
 | Source inventory | Reviewed all 86 TypeScript/JavaScript files under `backend/src` and `backend/scripts` | Source-level inspection is not runtime proof |
 | Waitlist catalog conflict response | Intentionally excluded from PR 168; TODO comments remain at catalog patch/delete paths for a separate PR | Do not reintroduce into storage PR |
 | CI | Branch workflows cover backend/web builds, Registry and tenant migrations, lifecycle provisioning/deletion, Shared RLS and DB-role smoke tests | Latest runs remain queued/in progress; do not report green until all required head checks finish |
@@ -69,7 +69,7 @@ The legacy `getTenantDatabase` helper is intentionally a primary-Dedicated compa
 1. Complete the full source review of platform/admin reconciliation, tenant operations, public/customer flows, and all scheduled/background communication paths. Record each family as Registry-owned, tenant-owned, or external-service work and verify the actual connection source.
 2. Complete failure-path tests for Relay, workers, wake-up/scheduler, cleanup jobs, email verification and provider message delivery. Verify retries preserve the originally resolved tenant target and cannot drift after the default policy changes.
 3. Implement existing-business Move with source/target snapshots, business suspension/drain, tenant-scoped copy, sequence/FK/media validation, smoke tests, atomic Registry cutover, rollback before cutover, verification window, and separately approved source cleanup.
-4. Complete cross-tenant security tests for Shared under the actual `app_runtime` role, plus role audits and preflight on every existing tenant DB. Production checks require explicit user approval.
+4. Extend cross-tenant verification beyond the SQL smoke fixture to API-level flows (customer, owner, admin, media, Push, booking and workers) under the actual `app_runtime` role. Run role audits and preflight on every existing tenant DB only with explicit Production authorization.
 5. Wait for all CI checks for the final code head; inspect and fix failures in existing implementations rather than adding parallel mechanisms.
 6. Only after the above, prepare the final Gemini review package from the exact final branch head and CI evidence.
 
