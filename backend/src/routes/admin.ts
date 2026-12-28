@@ -2614,6 +2614,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         const schema = readFileSync(join(process.cwd(), 'migrations/tenant-schema.sql'), 'utf8');
         await tenantAdmin.query(schema);
         await applyTenantMigrations(tenantAdmin);
+        await assertTenantRlsSecurity(tenantAdmin, `${storageServerId}/${databaseName}`);
         await registry.query(
           `UPDATE app.storage_targets
               SET lifecycle_state = 'ready', readiness_verified_at = now(), updated_at = now()
