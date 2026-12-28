@@ -73,6 +73,16 @@ The legacy `getTenantDatabase` helper is intentionally a primary-Dedicated compa
 6. Wait for all CI checks for the final code head; inspect and fix failures in existing implementations rather than adding parallel mechanisms.
 7. Only after the above, prepare the final Gemini review package from the exact final branch head and CI evidence.
 
+### Deletion semantics — cross-system saga that still needs explicit acceptance
+
+The current deletion path first suspends the business on approval, verifies the exact stored tenant placement and database availability, persists an immutable operation snapshot plus the complete tenant-scoped media manifest, settles central/tenant communication reservations, and revokes external calendar access before destructive cleanup. Media objects are removed before tenant rows/database so the code does not drop a Dedicated DB while its media objects are still present. S3 per-object errors are treated as failures; the deletion request remains approved/retryable and the business remains suspended.
+
+This is **not an atomic transaction across PostgreSQL and external object storage**. If object deletion partially succeeds, some media may already be gone while the suspended tenant DB still exists; a retry uses the persisted manifest and continues. If a later DB deletion step fails, the business remains suspended and the operation is retryable. This is safer than losing the manifest or deleting the wrong target, but it is not a strict all-or-nothing rollback. Failure-injection tests and product acceptance of this recoverable-saga behavior remain open. Do not describe it as atomic deletion.
+
+### Deployment schedule boundary
+
+The repository defines scripts for `start:crm-communication-runner`, `cleanup-expired-crm`, `process-communication-relay`, `process-push-outbox` and `sync-google-calendar`, and the API starts media cleanup internally. The actual Railway service start commands, cron schedules, wake/sleep settings and environment variables are external deployment configuration, not fully represented in this repository. They must be verified against the correct Production Railway project before rollout; do not infer that a script is scheduled merely because an npm command exists.
+
 ### Known scope boundaries
 
 - The second database inside the same Railway project/service is only a logical database boundary; it does not prove independent server/compute/failure isolation.
