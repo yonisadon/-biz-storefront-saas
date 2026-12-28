@@ -262,6 +262,27 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     assert.equal(httpOwnerAssignment.rows[0]?.server_id, 'primary');
     assert.equal(httpOwnerAssignment.rows[0]?.target_id, target.target_id);
     assert.equal(httpOwnerAssignment.rows[0]?.database_name, 'btime_shared');
+    const httpOwnerMe = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { cookie: `btime_session=${httpOwnerSession}` },
+    });
+    assert.equal(httpOwnerMe.statusCode, 200);
+    assert.equal(httpOwnerMe.json().user.business_id, httpOwnerCreated.business.id);
+    const httpOwnerDbUrl = new URL(databaseUrl!);
+    httpOwnerDbUrl.pathname = '/btime_shared';
+    const httpOwnerDb = new pg.Client({ connectionString: httpOwnerDbUrl.toString() });
+    await httpOwnerDb.connect();
+    try {
+      const tenantBusiness = await httpOwnerDb.query(
+        'SELECT id, slug FROM public.businesses WHERE id = $1 AND tenant_id = $1',
+        [httpOwnerCreated.business.id],
+      );
+      assert.equal(tenantBusiness.rowCount, 1);
+      assert.equal(tenantBusiness.rows[0].slug, httpOwnerSlug);
+    } finally {
+      await httpOwnerDb.end();
+    }
     const inheritedSlug = `shared-default-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
     const inherited = await app.inject({
       method: 'POST',
