@@ -3189,7 +3189,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw error;
       }
 
-      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, request.tenant_id), options);
+      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
 
       let updated = business.rows[0];
       if (input.status !== 'active') {
