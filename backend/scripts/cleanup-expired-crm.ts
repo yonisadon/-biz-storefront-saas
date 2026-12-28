@@ -677,7 +677,7 @@ async function main() {
     const activeTenantIds = new Set(tenants.map((tenant) => tenant.tenant_id));
     for (const tenant of communicationTenants) {
       if (activeTenantIds.has(tenant.tenant_id)) continue;
-      const db = await connectReadyWithRetry(databaseUrl(tenant.database_name), 'communication retention for ' + tenant.database_name);
+      const db = await connectReadyWithRetry(tenantDatabaseUrl(tenant), 'communication retention for ' + tenant.database_name);
       try {
         const schema = await db.query(
           `SELECT to_regclass('public.communication_outbox') IS NOT NULL AS has_outbox,
