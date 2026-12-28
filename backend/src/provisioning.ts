@@ -48,6 +48,34 @@ async function connectClientWithRetry(connectionString: string): Promise<pg.Clie
   throw new Error('PostgreSQL did not become available');
 }
 
+async function verifyTenantRuntimeAccess(
+  serverId: string,
+  databaseName: string,
+  tenantId: string,
+): Promise<void> {
+  const runtime = await connectClientWithRetry(
+    runtimeConnectionStringForTarget(serverId, databaseName, process.env),
+  );
+  try {
+    await runtime.query('BEGIN');
+    await runtime.query(
+      "SELECT set_config('app.current_tenant', $1, true)",
+      [tenantId],
+    );
+    const business = await runtime.query(
+      'SELECT id FROM public.businesses WHERE id = $1',
+      [tenantId],
+    );
+    if (business.rowCount !== 1) throw new Error('tenant_runtime_probe_failed');
+    await runtime.query('ROLLBACK');
+  } catch (error) {
+    await runtime.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    await runtime.end().catch(() => {});
+  }
+}
+
 function quoteIdentifier(identifier: string): string {
   return '"' + identifier.replace(/"/g, '""') + '"';
 }
@@ -196,14 +224,6 @@ export async function provisionBusinessForOwner(
       await databaseAdmin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName)} TO app_runtime, app_superadmin`);
       await applyTenantMigrations(tenantAdmin);
       await assertTenantRlsSecurity(tenantAdmin, `${storageServerId}/${databaseName}`);
-      const runtimeProbe = await connectClientWithRetry(
-        runtimeConnectionStringForTarget(storageServerId!, databaseName!, process.env),
-      );
-      try {
-        await runtimeProbe.query('SELECT 1');
-      } finally {
-        await runtimeProbe.end().catch(() => {});
-      }
       await registry.query(
         `UPDATE app.storage_targets
             SET lifecycle_state = 'ready', readiness_verified_at = now(), updated_at = now()
@@ -238,6 +258,11 @@ export async function provisionBusinessForOwner(
       'INSERT INTO public.push_settings (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING',
       [tenantId],
     );
+
+    // Do not activate an owner-created business until the app_runtime login can
+    // enter the tenant context and read that tenant's business row. This probe
+    // applies equally to Shared and Dedicated targets.
+    await verifyTenantRuntimeAccess(storageServerId!, databaseName!, tenantId);
 
     // Initialize customer SMS preferences with explicit defaults for every new tenant.
 
