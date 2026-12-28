@@ -453,6 +453,7 @@ async function getTenantStoragePlacement(
         assignedBy: 'legacy-backfill',
       };
     }
+    const targetId = assignment.target_id as string;
     if (!assignment.assigned_by || !isStorageAssignmentReady(assignment)) {
       throw new HttpError(409, 'tenant_storage_target_not_ready');
     }
@@ -467,7 +468,7 @@ async function getTenantStoragePlacement(
       throw new HttpError(409, 'tenant_storage_mapping_invalid');
     }
     return {
-      targetId: assignment.target_id,
+      targetId,
       mode: assignment.storage_mode,
       serverId: assignment.server_id,
       databaseName: assignment.database_name,
