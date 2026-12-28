@@ -36,11 +36,22 @@ async function main() {
 
     for (const b of businesses.rows) {
       const mapped = await registry.query(
-        'SELECT database_name FROM app.tenant_databases WHERE tenant_id = $1',
+        `SELECT td.database_name AS legacy_database_name,
+                a.storage_mode, t.server_id, t.database_name AS target_database_name
+           FROM public.businesses business
+           LEFT JOIN app.tenant_databases td ON td.tenant_id = business.id
+           LEFT JOIN app.tenant_storage_assignments a ON a.tenant_id = business.id
+           LEFT JOIN app.storage_targets t ON t.target_id = a.target_id
+          WHERE business.id = $1
+            AND (td.tenant_id IS NOT NULL OR a.tenant_id IS NOT NULL)`,
         [b.id],
       );
       if (mapped.rows[0]) {
-        console.log(`SKIP ${b.slug}: already mapped to ${mapped.rows[0].database_name}`);
+        const row = mapped.rows[0];
+        const placement = row.storage_mode
+          ? `${row.storage_mode} on ${row.server_id}/${row.target_database_name}`
+          : `legacy Dedicated ${row.legacy_database_name}`;
+        console.log(`SKIP ${b.slug}: already assigned to ${placement}; legacy migration will not create another database.`);
         continue;
       }
 
