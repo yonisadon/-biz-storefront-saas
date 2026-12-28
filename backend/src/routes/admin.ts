@@ -400,6 +400,94 @@ async function getTenantAdminConnectionString(registry: pg.Client, tenantId: str
   return adminConnectionStringForTarget('primary', databaseName, process.env);
 }
 
+type TenantStoragePlacement = {
+  targetId: string | null;
+  mode: 'shared' | 'dedicated';
+  serverId: string;
+  databaseName: string;
+  schemaVersion: string | null;
+  assignedBy: string | null;
+};
+
+async function getTenantStoragePlacement(
+  registry: pg.Client,
+  tenantId: string,
+): Promise<TenantStoragePlacement> {
+  let assignment: any;
+  try {
+    const result = await registry.query(
+      `SELECT a.target_id, a.storage_mode, a.assigned_by,
+              t.database_name, t.server_id, t.lifecycle_state, t.schema_version,
+              t.readiness_verified_at, s.enabled AS server_enabled
+         FROM app.tenant_storage_assignments a
+         JOIN app.storage_targets t ON t.target_id = a.target_id
+         JOIN app.storage_servers s ON s.server_id = t.server_id
+        WHERE a.tenant_id = $1`,
+      [tenantId],
+    );
+    assignment = result.rows[0];
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code !== '42P01' && code !== '3F000') throw error;
+  }
+
+  if (assignment) {
+    if (assignment.assigned_by === 'legacy-backfill') {
+      if (assignment.storage_mode !== 'dedicated' || assignment.server_id !== 'primary') {
+        throw new HttpError(409, 'tenant_storage_mapping_invalid');
+      }
+      const legacy = await registry.query(
+        'SELECT database_name FROM app.tenant_databases WHERE tenant_id = $1',
+        [tenantId],
+      );
+      const expected = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
+      if (legacy.rows[0]?.database_name !== expected || assignment.database_name !== expected) {
+        throw new HttpError(409, 'tenant_storage_mapping_invalid');
+      }
+      return {
+        targetId: assignment.target_id,
+        mode: 'dedicated',
+        serverId: 'primary',
+        databaseName: expected,
+        schemaVersion: assignment.schema_version ?? null,
+        assignedBy: 'legacy-backfill',
+      };
+    }
+    if (!assignment.assigned_by || !isStorageAssignmentReady(assignment)) {
+      throw new HttpError(409, 'tenant_storage_target_not_ready');
+    }
+    const expectedDedicated = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
+    if (assignment.storage_mode === 'dedicated' && assignment.database_name !== expectedDedicated) {
+      throw new HttpError(409, 'tenant_storage_mapping_invalid');
+    }
+    if (assignment.storage_mode === 'shared' && !/^btime_shared(?:_[a-z0-9]+)*$/.test(assignment.database_name)) {
+      throw new HttpError(409, 'tenant_storage_mapping_invalid');
+    }
+    if (assignment.storage_mode !== 'shared' && assignment.storage_mode !== 'dedicated') {
+      throw new HttpError(409, 'tenant_storage_mapping_invalid');
+    }
+    return {
+      targetId: assignment.target_id,
+      mode: assignment.storage_mode,
+      serverId: assignment.server_id,
+      databaseName: assignment.database_name,
+      schemaVersion: assignment.schema_version,
+      assignedBy: assignment.assigned_by,
+    };
+  }
+
+  // Compatibility for a pre-044 tenant that has only the original mapping.
+  const legacyDatabaseName = await getTenantDatabase(registry, tenantId);
+  return {
+    targetId: null,
+    mode: 'dedicated',
+    serverId: 'primary',
+    databaseName: legacyDatabaseName,
+    schemaVersion: null,
+    assignedBy: null,
+  };
+}
+
 function assertTenantStorageManifest(tenantId: string, keys: string[]): void {
   if (!keys.every((key) => isTenantStorageKey(tenantId, key))) {
     throw new HttpError(
