@@ -618,7 +618,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const databaseName = 'btime_shared';
     const adminBaseUrl = adminServerConnectionString(input.server_id, process.env);
     const admin = await connectClientWithRetry(adminBaseUrl, options);
-    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
+    let registry: pg.Client | undefined;
     let tenantAdmin: pg.Client | undefined;
     let databaseCreated = false;
     let targetId: string | undefined;
@@ -629,6 +629,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const schemaVersion = migrationFiles[migrationFiles.length - 1] ?? 'tenant-schema.sql';
 
     try {
+      registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
       await registry.query('BEGIN');
       try {
         const server = await registry.query(
@@ -740,7 +741,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           req.log.error({ err: cleanupError, serverId: input.server_id, databaseName }, 'Shared target provisioning cleanup failed');
         }
       }
-      if (targetId) {
+      if (targetId && registry) {
         await registry.query(
           `UPDATE app.storage_targets
               SET lifecycle_state = 'error', is_default_shared = false,
@@ -749,7 +750,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           [targetId, (error instanceof Error ? error.message : 'shared_target_provisioning_failed').slice(0, 1900)],
         ).catch(() => {});
       }
-      if (operationId) {
+      if (operationId && registry) {
         await registry.query(
           `UPDATE app.storage_operations
               SET status = 'failed', last_error = $2, completed_at = now()
@@ -763,7 +764,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     } finally {
       if (tenantAdmin) await tenantAdmin.end().catch(() => {});
       await admin.end().catch(() => {});
-      await registry.end().catch(() => {});
+      await admin.end().catch(() => {});
+      if (registry) await registry.end().catch(() => {});
     }
   });
 
