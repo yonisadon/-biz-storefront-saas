@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS app.storage_servers (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+COMMENT ON COLUMN app.storage_servers.secret_reference IS
+  'Deployment environment variable reference for this server admin connection; never stores a connection string or credential.';
+
 CREATE TABLE IF NOT EXISTS app.storage_targets (
   target_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   server_id text NOT NULL REFERENCES app.storage_servers(server_id) ON DELETE RESTRICT,
