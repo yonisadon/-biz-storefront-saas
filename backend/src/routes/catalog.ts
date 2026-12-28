@@ -206,23 +206,23 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
     // TODO (separate PR): add a clear HTTP 409 response when a service is still referenced by waitlist entries.
     // Keep the database foreign-key guard authoritative; this follow-up must not bypass or delete waitlist data.
     return withTenant(req.tenantId, async (db) => {
-        const sets: string[] = [];
-        const vals: unknown[] = [];
-        // Booking behavior is business-level; only service duration remains per item.
-        const normalizedPatch = {
-          ...patch,
-          ...(patch.kind === 'product' ? { appointment_duration_minutes: 30, appointment_buffer_minutes: 0 } : {}),
-        };
-        for (const c of ['kind', 'name', 'description', 'details', 'price_agorot', 'is_active', 'appointment_duration_minutes', 'appointment_buffer_minutes'] as const) {
-          if (normalizedPatch[c] !== undefined) {
-            vals.push(c === 'details' ? JSON.stringify(normalizedPatch[c]) : normalizedPatch[c]);
-            sets.push(productPatchAssignment(c, vals.length));
-          }
+      const sets: string[] = [];
+      const vals: unknown[] = [];
+      // Booking behavior is business-level; only service duration remains per item.
+      const normalizedPatch = {
+        ...patch,
+        ...(patch.kind === 'product' ? { appointment_duration_minutes: 30, appointment_buffer_minutes: 0 } : {}),
+      };
+      for (const c of ['kind', 'name', 'description', 'details', 'price_agorot', 'is_active', 'appointment_duration_minutes', 'appointment_buffer_minutes'] as const) {
+        if (normalizedPatch[c] !== undefined) {
+          vals.push(c === 'details' ? JSON.stringify(normalizedPatch[c]) : normalizedPatch[c]);
+          sets.push(productPatchAssignment(c, vals.length));
         }
-        vals.push(id);
-        const r = await db.query(`UPDATE products SET ${sets.join(', ')} WHERE id = ${vals.length} RETURNING id`, vals);
-        if (!r.rows[0]) throw new HttpError(404, 'not_found');
-        return shapeProduct((await db.query(`${PRODUCT_SELECT} WHERE p.id = $1`, [id])).rows[0]);
+      }
+      vals.push(id);
+      const r = await db.query(`UPDATE products SET ${sets.join(', ')} WHERE id = ${vals.length} RETURNING id`, vals);
+      if (!r.rows[0]) throw new HttpError(404, 'not_found');
+      return shapeProduct((await db.query(`${PRODUCT_SELECT} WHERE p.id = $1`, [id])).rows[0]);
     });
   });
 
@@ -231,15 +231,15 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
     // TODO (separate PR): return a clear HTTP 409 when waitlist entries still reference this service.
     // Do not weaken the FK constraint or remove waitlist entries as part of catalog deletion.
     const assets = await withTenant(req.tenantId, async (db) => {
-        const product = await db.query('SELECT image_asset_id FROM products WHERE id = $1 FOR UPDATE', [id]);
-        if (!product.rows[0]) throw new HttpError(404, 'not_found');
-        const extras = await db.query('SELECT asset_id FROM product_images WHERE product_id = $1', [id]);
-        await db.query('DELETE FROM products WHERE id = $1', [id]);
-        const assetIds = [product.rows[0].image_asset_id, ...extras.rows.map((row) => row.asset_id)];
-        const assets: PendingMediaAsset[] = [];
-        for (const assetId of assetIds) assets.push(...await dropAssetIfOrphan(db, assetId));
-        return assets;
-      });
+      const product = await db.query('SELECT image_asset_id FROM products WHERE id = $1 FOR UPDATE', [id]);
+      if (!product.rows[0]) throw new HttpError(404, 'not_found');
+      const extras = await db.query('SELECT asset_id FROM product_images WHERE product_id = $1', [id]);
+      await db.query('DELETE FROM products WHERE id = $1', [id]);
+      const assetIds = [product.rows[0].image_asset_id, ...extras.rows.map((row) => row.asset_id)];
+      const assets: PendingMediaAsset[] = [];
+      for (const assetId of assetIds) assets.push(...await dropAssetIfOrphan(db, assetId));
+      return assets;
+    });
     await removeTrackedAssets(req, assets);
     return reply.code(204).send();
   });
