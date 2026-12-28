@@ -349,6 +349,19 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       await rollbackDb.query('DROP FUNCTION IF EXISTS public.fail_test_shared_owner_push_settings()').catch(() => {});
       await rollbackDb.end();
     }
+    const retrySignup = await app.inject({
+      method: 'POST',
+      url: '/api/auth/business',
+      headers: { cookie: `btime_session=${rollbackSession}` },
+      payload: { name: 'Rollback Shared Owner Signup', slug: rollbackSlug, storefront_language: 'he' },
+    });
+    assert.equal(retrySignup.statusCode, 201, retrySignup.body);
+    const retryAssignment = await pool.query(
+      'SELECT storage_mode, target_id FROM app.tenant_storage_assignments WHERE tenant_id = $1',
+      [retrySignup.json().business.id],
+    );
+    assert.equal(retryAssignment.rows[0]?.storage_mode, 'shared');
+    assert.equal(retryAssignment.rows[0]?.target_id, target.target_id);
 
     const inheritedSlug = `shared-default-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
     const inherited = await app.inject({
