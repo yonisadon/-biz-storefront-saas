@@ -2809,7 +2809,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         await applyTenantMigrations(tenantAdmin);
         await assertTenantRlsSecurity(tenantAdmin, `${storageServerId}/${databaseName}`);
         const runtimeProbe = await connectClientWithRetry(
-          connectionStringForTarget(storageServerId, databaseName, process.env), options,
+          connectionStringForTarget(storageServerId, databaseName, process.env), clientOptions,
         );
         try {
           await runtimeProbe.query('SELECT 1');
