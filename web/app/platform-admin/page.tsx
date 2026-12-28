@@ -718,7 +718,7 @@ export default function PlatformAdminPage() {
                 setStorageDefaultSharedTargetId(server?.shared_target?.target_id ?? '');
               }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3" required>
                 <option value="">בחירת שרת</option>
-                {storageServers.map((server) => <option key={server.server_id} value={server.server_id}>{server.display_name}</option>)}
+                {storageServers.map((server) => <option key={server.server_id} value={server.server_id} disabled={createStorageMode === 'shared' && !server.shared_target}>{server.display_name}</option>)}
               </select>
             </label>
             {storageDefaultMode === 'shared' && <label className="block text-sm font-semibold">יעד Shared מוכן
@@ -828,7 +828,7 @@ export default function PlatformAdminPage() {
 
           {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
-          <button type="submit" disabled={loading}
+          <button type="submit" disabled={loading || !createStorageServerId || (createStorageMode === 'shared' && !storageServers.some((server) => server.server_id === createStorageServerId && server.shared_target))}
             className="w-full rounded-xl bg-blue-700 px-4 py-3 font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">
             {loading ? 'יוצר מסד ומקים את העסק…' : 'יצירת העסק והקישורים'}
           </button>
