@@ -18,6 +18,8 @@ import {
 import { normalizeILPhone } from '../util';
 import { applyTenantMigrations } from '../tenantMigrations';
 import { adminConnectionStringForTarget, adminServerConnectionString } from '../storageAdminResolver';
+import { connectionStringForTarget } from '../storageTargetResolver';
+import { assertTenantRlsSecurity } from '../tenantRlsPostflight';
 import { planProvisioningStorage } from '../provisioningStoragePlan';
 import { isSafePrimaryDedicatedDeletionTarget, isStorageAssignmentReady } from '../storageTargetResolver';
 import { normalizeDomain } from '../domain';
@@ -28,6 +30,12 @@ import { resolvePlatformMessageTranslation } from '../platformMessageLocalizatio
 import { decryptGoogleToken, isGoogleCalendarConfigured } from '../googleCalendarService';
 import { createManagementToken, decryptManagementToken, encryptManagementToken, extractManagementTokenFromUrl, managementTokenMatches } from '../managementTokenCrypto';
 import { monthlyAllowanceDelta, monthlyAllowanceTarget, monthlyAllowanceValidationError } from '../communicationQuota';
+
+const StorageServerInput = z.object({
+  server_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  display_name: z.string().trim().min(1).max(120),
+  provider: z.string().trim().max(80).nullable().optional(),
+}).strict();
 
 const StorageDefaultPolicyInput = z.object({
   default_mode: z.enum(['shared', 'dedicated']),
@@ -544,6 +552,219 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('preHandler', async (req) => {
     if (!env.SUPERADMIN_API_TOKEN && !env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'admin_not_configured');
     if (!authorized(req) && !(await authorizedBySession(req))) throw new HttpError(401, 'unauthorized');
+  });
+
+  // Register a PostgreSQL server only after its admin connection is configured
+  // server-side. Credentials never enter the request body or Registry.
+  app.post('/storage/servers', async (req) => {
+    const input = StorageServerInput.parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const adminUrl = adminServerConnectionString(input.server_id, process.env);
+    // Validate that the runtime URL is configured as well; it is used by tenant traffic.
+    connectionStringForTarget(input.server_id, 'postgres', process.env);
+    const probe = await connectClientWithRetry(adminUrl, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    let currentDatabase: string;
+    try {
+      const result = await probe.query('SELECT current_database() AS database_name');
+      currentDatabase = String(result.rows[0]?.database_name ?? '');
+      if (!currentDatabase) throw new Error('storage_server_connection_probe_failed');
+    } finally {
+      await probe.end().catch(() => {});
+    }
+
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      const envKey = input.server_id === 'primary'
+        ? 'DATABASE_ADMIN_URL'
+        : `STORAGE_SERVER_${input.server_id.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_ADMIN_DATABASE_URL`;
+      const saved = await registry.query(
+        `INSERT INTO app.storage_servers
+           (server_id, display_name, provider, secret_reference, enabled, updated_at)
+         VALUES ($1, $2, $3, $4, true, now())
+         ON CONFLICT (server_id) DO UPDATE SET
+           display_name = EXCLUDED.display_name,
+           provider = EXCLUDED.provider,
+           secret_reference = EXCLUDED.secret_reference,
+           enabled = true,
+           updated_at = now()
+         RETURNING server_id, display_name, provider, enabled`,
+        [input.server_id, input.display_name, input.provider ?? null, `env:${envKey}`],
+      );
+      await registry.query(
+        `INSERT INTO public.platform_audit_log
+           (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', 'super_admin', 'storage_server_registered', $1::jsonb)`,
+        [JSON.stringify({ server_id: input.server_id, provider: input.provider ?? null, probe_database: currentDatabase })],
+      );
+      return { server: saved.rows[0], connection_verified: true };
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  // Creates and validates the server's one designated Shared database. Existing
+  // unregistered databases are never adopted or overwritten by this operation.
+  app.post('/storage/shared-target', async (req) => {
+    const input = z.object({
+      server_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+    }).strict().parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+
+    const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
+    const databaseName = 'btime_shared';
+    const adminBaseUrl = adminServerConnectionString(input.server_id, process.env);
+    const admin = await connectClientWithRetry(adminBaseUrl, options);
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
+    let tenantAdmin: pg.Client | undefined;
+    let databaseCreated = false;
+    let targetId: string | undefined;
+    let operationId: string | undefined;
+    const migrationFiles = readdirSync(join(process.cwd(), 'migrations'))
+      .filter((file) => /^tenant-\\d{3}[-_][a-z0-9_-]+\\.sql$/i.test(file))
+      .sort();
+    const schemaVersion = migrationFiles[migrationFiles.length - 1] ?? 'tenant-schema.sql';
+
+    try {
+      await registry.query('BEGIN');
+      try {
+        const server = await registry.query(
+          'SELECT server_id FROM app.storage_servers WHERE server_id = $1 AND enabled = true FOR UPDATE',
+          [input.server_id],
+        );
+        if (!server.rowCount) throw new HttpError(409, 'storage_server_not_enabled');
+        const existingShared = await registry.query(
+          `SELECT target_id FROM app.storage_targets
+            WHERE server_id = $1 AND storage_mode = 'shared' AND is_default_shared = true
+            FOR UPDATE`,
+          [input.server_id],
+        );
+        if (existingShared.rowCount) throw new HttpError(409, 'shared_target_already_registered');
+        const physical = await admin.query(
+          'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
+          [databaseName],
+        );
+        if (physical.rows[0]?.exists === true) {
+          throw new HttpError(409, 'shared_database_exists_unregistered',
+            'A database with the Shared target name already exists. It must be reviewed and explicitly adopted before use.');
+        }
+        const target = await registry.query(
+          `INSERT INTO app.storage_targets
+             (server_id, database_name, storage_mode, is_default_shared, lifecycle_state, schema_version)
+           VALUES ($1, $2, 'shared', true, 'provisioning', $3)
+           RETURNING target_id`,
+          [input.server_id, databaseName, schemaVersion],
+        );
+        targetId = target.rows[0].target_id;
+        const operation = await registry.query(
+          `INSERT INTO app.storage_operations
+             (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by, started_at)
+           VALUES ('provision', NULL, $1, $2::jsonb, 'running', 'super_admin_shared_target', now())
+           RETURNING operation_id`,
+          [`shared-target:${input.server_id}:${databaseName}:${randomUUID()}`, JSON.stringify({
+            environment: process.env.NODE_ENV || 'production',
+            server_id: input.server_id,
+            target_id: targetId,
+            database_name: databaseName,
+            storage_mode: 'shared',
+            schema_version: schemaVersion,
+          })],
+        );
+        operationId = operation.rows[0].operation_id;
+        await registry.query('COMMIT');
+      } catch (error) {
+        await registry.query('ROLLBACK').catch(() => {});
+        throw error;
+      }
+
+      await admin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
+      databaseCreated = true;
+      await admin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName)} TO app_runtime, app_superadmin`);
+      tenantAdmin = await connectClientWithRetry(
+        adminConnectionStringForTarget(input.server_id, databaseName, process.env), options,
+      );
+      const schema = readFileSync(join(process.cwd(), 'migrations/tenant-schema.sql'), 'utf8');
+      await tenantAdmin.query(schema);
+      await applyTenantMigrations(tenantAdmin);
+      await assertTenantRlsSecurity(tenantAdmin, `${input.server_id}/${databaseName}`);
+
+      const runtime = await connectClientWithRetry(
+        connectionStringForTarget(input.server_id, databaseName, process.env), options,
+      );
+      try {
+        await runtime.query('SELECT 1');
+      } finally {
+        await runtime.end().catch(() => {});
+      }
+
+      await registry.query('BEGIN');
+      try {
+        await registry.query(
+          `UPDATE app.storage_targets
+              SET lifecycle_state = 'ready', readiness_verified_at = now(),
+                  schema_version = $2, readiness_error = NULL, updated_at = now()
+            WHERE target_id = $1 AND lifecycle_state = 'provisioning'`,
+          [targetId, schemaVersion],
+        );
+        await registry.query(
+          `UPDATE app.storage_operations SET status = 'succeeded', completed_at = now()
+            WHERE operation_id = $1 AND status = 'running'`,
+          [operationId],
+        );
+        await registry.query(
+          `INSERT INTO public.platform_audit_log
+             (actor_type, actor_email, action, metadata)
+           VALUES ('super_admin', 'super_admin', 'shared_storage_target_provisioned', $1::jsonb)`,
+          [JSON.stringify({ server_id: input.server_id, target_id: targetId, database_name: databaseName, schema_version: schemaVersion })],
+        );
+        await registry.query('COMMIT');
+      } catch (error) {
+        await registry.query('ROLLBACK').catch(() => {});
+        throw error;
+      }
+      return { target: { target_id: targetId, server_id: input.server_id, database_name: databaseName, storage_mode: 'shared', lifecycle_state: 'ready' } };
+    } catch (error) {
+      if (tenantAdmin) {
+        await tenantAdmin.end().catch(() => {});
+        tenantAdmin = undefined;
+      }
+      let cleanupFailed = false;
+      if (databaseCreated) {
+        try {
+          await admin.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
+        } catch (cleanupError) {
+          cleanupFailed = true;
+          req.log.error({ err: cleanupError, serverId: input.server_id, databaseName }, 'Shared target provisioning cleanup failed');
+        }
+      }
+      if (targetId) {
+        await registry.query(
+          `UPDATE app.storage_targets
+              SET lifecycle_state = 'error', is_default_shared = false,
+                  readiness_verified_at = NULL, readiness_error = $2, updated_at = now()
+            WHERE target_id = $1`,
+          [targetId, (error instanceof Error ? error.message : 'shared_target_provisioning_failed').slice(0, 1900)],
+        ).catch(() => {});
+      }
+      if (operationId) {
+        await registry.query(
+          `UPDATE app.storage_operations
+              SET status = 'failed', last_error = $2, completed_at = now()
+            WHERE operation_id = $1 AND status <> 'succeeded'`,
+          [operationId, (error instanceof Error ? error.message : 'shared_target_provisioning_failed').slice(0, 3900)],
+        ).catch(() => {});
+      }
+      if (error instanceof HttpError) throw error;
+      req.log.error({ err: error, serverId: input.server_id, databaseName, cleanupFailed }, 'Shared target provisioning failed');
+      throw new HttpError(500, cleanupFailed ? 'shared_target_cleanup_pending' : 'shared_target_provisioning_failed');
+    } finally {
+      if (tenantAdmin) await tenantAdmin.end().catch(() => {});
+      await admin.end().catch(() => {});
+      await registry.end().catch(() => {});
+    }
   });
 
   // Read-only catalog for the Super Admin creation UI. This does not connect to
