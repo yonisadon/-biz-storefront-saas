@@ -21,6 +21,15 @@ SELECT set_config('app.current_tenant', '00000000-0000-0000-0000-000000000001', 
 
 DO $tenant_a$
 BEGIN
+  IF (SELECT count(*) FROM public.businesses
+       WHERE id IN ('00000000-0000-0000-0000-000000000001',
+                    '00000000-0000-0000-0000-000000000099')) <> 1
+     OR NOT EXISTS (SELECT 1 FROM public.businesses
+                     WHERE id = '00000000-0000-0000-0000-000000000001')
+     OR EXISTS (SELECT 1 FROM public.businesses
+                 WHERE id = '00000000-0000-0000-0000-000000000099') THEN
+    RAISE EXCEPTION 'app_runtime tenant A can see another tenant business or cannot see its own';
+  END IF;
   IF (SELECT count(*) FROM public.products
        WHERE id IN ('00000000-0000-0000-0000-000000000301',
                     '00000000-0000-0000-0000-000000000302')) <> 1
@@ -37,6 +46,13 @@ DO $tenant_a_write$
 DECLARE
   affected integer;
 BEGIN
+  UPDATE public.businesses SET name = 'cross-tenant business update must be blocked'
+   WHERE id = '00000000-0000-0000-0000-000000000099';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'app_runtime tenant A updated tenant B business';
+  END IF;
+
   UPDATE public.products SET name = 'cross-tenant update must be blocked'
    WHERE id = '00000000-0000-0000-0000-000000000302';
   GET DIAGNOSTICS affected = ROW_COUNT;
@@ -68,6 +84,15 @@ SELECT set_config('app.current_tenant', '00000000-0000-0000-0000-000000000099', 
 
 DO $tenant_b$
 BEGIN
+  IF (SELECT count(*) FROM public.businesses
+       WHERE id IN ('00000000-0000-0000-0000-000000000001',
+                    '00000000-0000-0000-0000-000000000099')) <> 1
+     OR NOT EXISTS (SELECT 1 FROM public.businesses
+                     WHERE id = '00000000-0000-0000-0000-000000000099')
+     OR EXISTS (SELECT 1 FROM public.businesses
+                 WHERE id = '00000000-0000-0000-0000-000000000001') THEN
+    RAISE EXCEPTION 'app_runtime tenant B can see another tenant business or cannot see its own';
+  END IF;
   IF (SELECT count(*) FROM public.products
        WHERE id IN ('00000000-0000-0000-0000-000000000301',
                     '00000000-0000-0000-0000-000000000302')) <> 1
@@ -84,6 +109,13 @@ DO $tenant_b_write$
 DECLARE
   affected integer;
 BEGIN
+  UPDATE public.businesses SET name = 'cross-tenant business update must be blocked'
+   WHERE id = '00000000-0000-0000-0000-000000000001';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'app_runtime tenant B updated tenant A business';
+  END IF;
+
   UPDATE public.products SET name = 'cross-tenant update must be blocked'
    WHERE id = '00000000-0000-0000-0000-000000000301';
   GET DIAGNOSTICS affected = ROW_COUNT;
@@ -104,6 +136,11 @@ SELECT set_config('app.current_tenant', '', true);
 
 DO $no_tenant$
 BEGIN
+  IF EXISTS (SELECT 1 FROM public.businesses
+              WHERE id IN ('00000000-0000-0000-0000-000000000001',
+                           '00000000-0000-0000-0000-000000000099')) THEN
+    RAISE EXCEPTION 'app_runtime without a tenant context can see tenant business rows';
+  END IF;
   IF EXISTS (SELECT 1 FROM public.products
               WHERE id IN ('00000000-0000-0000-0000-000000000301',
                            '00000000-0000-0000-0000-000000000302')) THEN
