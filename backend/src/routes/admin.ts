@@ -764,7 +764,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     } finally {
       if (tenantAdmin) await tenantAdmin.end().catch(() => {});
       await admin.end().catch(() => {});
-      await admin.end().catch(() => {});
       if (registry) await registry.end().catch(() => {});
     }
   });
