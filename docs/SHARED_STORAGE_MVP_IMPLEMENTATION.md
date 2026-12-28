@@ -3433,3 +3433,23 @@ Reviewed the target-selection calls in `backend/src/routes/admin.ts`. This is a 
 - The Super Admin source review identified verification boundaries, not a confirmed code defect that can safely be patched from source inspection alone: storage-server registration checks configuration, while each actual target provisioning path performs its own runtime connection probe; the live Railway start commands and environment values remain unverified. Do not treat registration alone as proof that all assigned databases are reachable.
 - The remaining communication-document discrepancies are deliberately deferred: `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` is unchanged per the explicit instruction to wait until after Production activation. Its retry wording and stale PR references must be reconciled only at that authorized documentation stage.
 - No application code, migrations, environment settings, Safety Sweep enablement/schedule, Production database, or tenant assignment was changed in this follow-up.
+
+
+### Owner-signup Runtime activation gate — functional defect fixed (2026-12-28)
+
+A source review of `backend/src/provisioning.ts` found an asymmetry in the owner self-signup path:
+
+- Dedicated provisioning configured the tenant runtime role and attempted a runtime connection, but its probe only ran `SELECT 1`.
+- Shared owner signup did not perform a runtime connection probe before the final Registry transaction activated the business and inserted its storage assignment.
+
+This meant the owner-signup flow could proceed to activation without proving that the configured `app_runtime` connection could enter the new tenant context and read the newly initialized tenant business row on the selected target.
+
+**Fix committed:** `001f82d7bcf0aeb715a65843b9101b73e58e9b0c`.
+
+- Added `verifyTenantRuntimeAccess(serverId, databaseName, tenantId)` in `backend/src/provisioning.ts`.
+- The probe connects using `runtimeConnectionStringForTarget`, opens a transaction, sets transaction-local `app.current_tenant`, and requires exactly one matching `public.businesses` row.
+- The same probe now runs after tenant business and Push initialization and before the final Registry assignment/activation transaction, for both Shared and Dedicated owner-signup paths.
+- On failure, provisioning enters its existing cleanup/recovery path and does not activate the business.
+- The existing `sharedStorageProvisioning.integration.ts` exercises owner Shared signup and owner Dedicated signup; when the integration suite runs, both now pass through this runtime access gate. The integration fixture still aliases primary and secondary URLs to one physical PostgreSQL endpoint, so it does not validate independent physical servers.
+
+**Verification status:** source change and documentation only at this point. CI has not yet reported a build or integration result for this commit. No Production database, Railway setting, storage assignment, Safety Sweep setting, or live tenant was changed.
