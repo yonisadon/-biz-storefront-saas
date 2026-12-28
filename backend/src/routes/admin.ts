@@ -28,6 +28,19 @@ import { decryptGoogleToken, isGoogleCalendarConfigured } from '../googleCalenda
 import { createManagementToken, decryptManagementToken, encryptManagementToken, extractManagementTokenFromUrl, managementTokenMatches } from '../managementTokenCrypto';
 import { monthlyAllowanceDelta, monthlyAllowanceTarget, monthlyAllowanceValidationError } from '../communicationQuota';
 
+const StorageDefaultPolicyInput = z.object({
+  default_mode: z.enum(['shared', 'dedicated']),
+  default_server_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  default_shared_target_id: z.string().uuid().nullable().optional(),
+}).strict().superRefine((value, ctx) => {
+  if (value.default_mode === 'shared' && !value.default_shared_target_id) {
+    ctx.addIssue({ code: 'custom', path: ['default_shared_target_id'], message: 'shared_default_target_required' });
+  }
+  if (value.default_mode === 'dedicated' && value.default_shared_target_id) {
+    ctx.addIssue({ code: 'custom', path: ['default_shared_target_id'], message: 'dedicated_default_must_not_include_shared_target' });
+  }
+});
+
 const CreateBusiness = z.object({
   name: z.string().trim().min(2).max(120),
   slug: z.string().trim().toLowerCase().min(2).max(63).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
@@ -495,6 +508,88 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   // Read-only catalog for the Super Admin creation UI. This does not connect to
   // external servers, create infrastructure, or select a global default.
+  app.get('/storage/default-policy', async () => {
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      const result = await registry.query(
+        `SELECT default_mode, default_server_id, default_shared_target_id, updated_at, updated_by
+           FROM app.storage_default_policy WHERE policy_id = 1`,
+      );
+      return {
+        policy: result.rows[0] ?? {
+          default_mode: 'shared',
+          default_server_id: null,
+          default_shared_target_id: null,
+          configured: false,
+        },
+      };
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.put('/storage/default-policy', async (req) => {
+    const input = StorageDefaultPolicyInput.parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      try {
+        const server = await registry.query(
+          'SELECT 1 FROM app.storage_servers WHERE server_id = $1 AND enabled = true FOR SHARE',
+          [input.default_server_id],
+        );
+        if (!server.rowCount) throw new HttpError(409, 'storage_server_not_enabled');
+        if (input.default_mode === 'shared') {
+          const target = await registry.query(
+            `SELECT 1 FROM app.storage_targets
+              WHERE target_id = $1 AND server_id = $2 AND storage_mode = 'shared'
+                AND is_default_shared = true AND lifecycle_state = 'ready'
+                AND schema_version IS NOT NULL AND readiness_verified_at IS NOT NULL
+              FOR SHARE`,
+            [input.default_shared_target_id, input.default_server_id],
+          );
+          if (!target.rowCount) throw new HttpError(409, 'shared_target_not_ready');
+        }
+        const saved = await registry.query(
+          `INSERT INTO app.storage_default_policy
+             (policy_id, default_server_id, default_mode, default_shared_target_id, updated_at, updated_by)
+           VALUES (1, $1, $2, $3, now(), 'super_admin')
+           ON CONFLICT (policy_id) DO UPDATE SET
+             default_server_id = EXCLUDED.default_server_id,
+             default_mode = EXCLUDED.default_mode,
+             default_shared_target_id = EXCLUDED.default_shared_target_id,
+             updated_at = now(),
+             updated_by = 'super_admin'
+           RETURNING default_mode, default_server_id, default_shared_target_id, updated_at, updated_by`,
+          [input.default_server_id, input.default_mode, input.default_shared_target_id ?? null],
+        );
+        await registry.query(
+          `INSERT INTO public.platform_audit_log
+             (actor_type, actor_email, action, metadata)
+           VALUES ('super_admin', 'super_admin', 'storage_default_policy_updated', $1::jsonb)`,
+          [JSON.stringify({
+            default_mode: input.default_mode,
+            default_server_id: input.default_server_id,
+            default_shared_target_id: input.default_shared_target_id ?? null,
+          })],
+        );
+        await registry.query('COMMIT');
+        return { saved: true, policy: saved.rows[0] };
+      } catch (error) {
+        await registry.query('ROLLBACK').catch(() => {});
+        throw error;
+      }
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
   app.get('/storage/creation-options', async () => {
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
