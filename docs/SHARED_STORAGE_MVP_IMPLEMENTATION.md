@@ -3157,3 +3157,28 @@ Audit conclusion so far: the inspected application route and worker paths show n
 - The script still skips businesses already represented by a legacy mapping or normalized assignment. The guard does not run the script, change any existing business, or access Production.
 - Use this legacy script only for a specifically reviewed legacy migration plan. It is not the mechanism for new business signup, Super Admin provisioning, or moving an existing business between storage targets. New placement and future moves must use the normalized storage workflow.
 - This code change is branch-only and awaits CI verification.
+
+## Tenant-routing inventory — consolidated pass (2026-12-28)
+
+### Scope
+Completed a repository-tree inventory of all 86 TypeScript/JavaScript files under `backend/src` and `backend/scripts`. Each file was checked for direct PostgreSQL Pool/Client creation, raw connection environment variables, Registry storage-catalog lookups, and SQL query entry points. Higher-risk route, worker, provisioning, resolver and migration files were then inspected in context, including the callers of the central communication-inventory and tenant outbox paths.
+
+### Final classification from source review
+1. **Tenant business data:** route handlers and services use `withTenant(tenantId, ...)` or receive a tenant-scoped `PoolClient`. The resolver selects the normalized server/database target. The Registry pool is used to look up the assignment and, only for legacy businesses, the existing legacy mapping.
+2. **Central Registry/control plane:** owner and Super Admin provisioning, storage catalog, platform accounts, domain/token resolution, communication dispatch queue, provider inventory, push/communication tenant enumeration, business-sync ledger and platform content use Registry connections by design. These must not be redirected to tenant databases.
+3. **Operational target-aware access:** tenant schema migration, CRM cleanup, PII index backfill, lead-delete grants and Google Calendar sync use the normalized assignment/server-aware resolver or delegate tenant SQL to target-aware services. Legacy fallback is retained only for the documented pre-normalized businesses.
+4. **Object storage:** media routes use tenant-scoped object keys; no direct PostgreSQL tenant pool is opened in those handlers.
+5. **Legacy one-time migration:** `migrate-tenants-to-databases.ts` was the only confirmed operational path whose unassigned-business behavior could create a primary Dedicated database outside the new policy. It is now disabled unless `ALLOW_LEGACY_TENANT_DATABASE_MIGRATION=true` is explicitly provided. It is not called by the new provisioning flows or by the reviewed GitHub Actions workflows. The tenant schema deployment workflow uses the separate target-aware `migrate-tenant-schemas:deploy` command.
+
+### Conclusion and limitations
+- No additional confirmed primary-only tenant-data connection was found in the 86-file source inventory.
+- No further tenant routing refactor was made: Registry-only and target-aware paths were left intact to avoid duplicating or destabilizing working code.
+- This is a code-routing inventory, not proof of live server connectivity, runtime role privileges, RLS isolation under adversarial conditions, or Production readiness.
+- The CI runs for the current branch head are still queued; no pass/fail conclusion is drawn from them. CI must finish before the move workflow work begins.
+- Production role audit (`npm run audit:db-roles`) and the read-only existing-tenant preflight remain explicit activation gates requiring the user's authorization and are not run by this source audit.
+
+### Next engineering sequence
+1. Obtain green CI for the latest code commit; inspect and repair any failures.
+2. Complete any CI-only or test-coverage gaps revealed by those runs.
+3. Begin the separately scoped existing-business move workflow using the previously documented snapshot/copy/validate/cutover/rollback contract. No direct assignment update or destructive source cleanup is permitted.
+4. Produce a consolidated Gemini review package after the implementation and verification pass: architecture decisions, exact implemented paths, migrations, tests and results, remaining operational gates, and known limitations. The PR and docs can be shared for read-only review; no GitHub write permission is needed for Gemini to review exported documents.
