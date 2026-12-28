@@ -56,6 +56,15 @@ test('Shared assignment resolves to its configured physical server and shares it
   assert.equal(url.pathname, '/btime_shared_eu');
 });
 
+test('normalized runtime routing rejects assignments without an actor', () => {
+  assert.throws(
+    () => resolveReadyStorageAssignment(tenantId, assignment({ assigned_by: null }), {
+      APP_DATABASE_URL: 'postgresql://app_runtime:strong-runtime-password@primary.example:5432/registry',
+    }),
+    /assignment actor is missing/,
+  );
+});
+
 test('non-ready or disabled targets are not eligible for runtime routing', () => {
   assert.equal(isStorageAssignmentReady(assignment({ lifecycle_state: 'provisioning' })), false);
   assert.equal(isStorageAssignmentReady(assignment({ server_enabled: false })), false);
