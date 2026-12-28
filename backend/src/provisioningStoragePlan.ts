@@ -11,8 +11,9 @@ export type ProvisioningStoragePlan =
   | { mode: 'shared'; serverId: string; targetId: string; databaseName: string; schemaVersion: string };
 
 // Planning only: does not create databases, assign tenants or change defaults.
-// Callers must authorize the request and revalidate the plan in the operation
-// transaction before any provisioning work. No implicit fallback to primary.
+// Callers must authorize the request, freeze the resolved target in an operation
+// snapshot, and revalidate/lock it in the final assignment transaction. No
+// implicit fallback to primary.
 export async function planProvisioningStorage(
   registry: Pick<PoolClient | Client, 'query'>,
   choice: ProvisioningStorageChoice,
