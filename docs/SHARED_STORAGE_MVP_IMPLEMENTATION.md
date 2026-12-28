@@ -1,6 +1,6 @@
 # Shared storage MVP — implementation workstream
 
-Status: source audit completed for the mapped application, worker, admin and maintenance scope; Phase A Registry contract/design closed; Phase 0 external/data gates and later Shared runtime implementation remain pending. No production rollout authorized.
+Status (2026-12-28): the branch contains the Shared/Dedicated multi-server implementation for new-business provisioning, target-aware tenant routing, mode-aware deletion, target-aware maintenance consumers, runtime-role/RLS postflight and source-level inventory of all 86 backend TypeScript/JavaScript files. The current code is still awaiting branch-head CI; CI has not been certified green. Existing-business Move workflow, full owner-signup HTTP Shared tests, authorized live PostgreSQL role/preflight checks and Production activation remain open. No Production rollout is authorized.
 
 ## Working index — current decisions, coverage and open items (authoritative summary)
 
@@ -25,21 +25,25 @@ This index is the first place to check before adding another audit note. The dat
 - The current application remains Dedicated-only. Helper types/proposals and documentation do not mean Shared or multi-server routing is live.
 
 
-### Coverage status — source inspection, not runtime certification
+### Current implementation and verification status (authoritative 2026-12-28)
 
-| Area | Current audit status | Remaining gate |
+| Area | Branch code status | Verification / remaining work |
 |---|---|---|
-| Registry schema, mapping readers/writers, permissions and migration runner | Broad source review completed | Final schema contract, DDL and migration smoke tests |
-| Storage resolver, pools and environment profiles | Current single-server assumptions identified | Design/implement resolver and validate profiles |
-| Admin creation and owner self-signup | Both workflows traced; common storage layer clarified | Implement and test caller-specific policy |
-| Business status, domains, subscriptions and deletion | Main lifecycle routes traced | Shared/multi-server implementation and failure tests |
-| Appointments, waitlist, CRM/catalog, seller settings, reviews, Push, Calendar | End-to-end source checkpoints completed for major workflows | Remaining route/helper and negative isolation coverage |
-| Communication Outbox, Relay, Worker, provider, recovery | End-to-end source checkpoint completed | Multi-target worker tests and failure injection |
-| Background scripts and maintenance | Direct DB consumers and tenant enumeration traced for CRM cleanup, schema migrations, grants, PII backfill, media cleanup, Push, Google Calendar and communication relay | Replace database-name URL construction with target resolution; deduplicate physical DB migrations/grants; preserve tenant-scoped row cleanup and per-tenant initialization |
-| Frontend storefront/manage routing | Main flows and helpers traced | Remaining component state, host/proxy exceptions and browser E2E |
-| Super Admin and account UI | Primary pages and their API actions cross-checked against backend routes | Storage controls are not implemented; browser E2E, authorization and failure-state tests remain |
-| Tenant schema, constraints, RLS and migration chain | Significant blockers identified | Full schema-derived inventory and isolated PostgreSQL catalog/postflight verification |
-| Runtime tests | Not executed in this audit | Approved isolated environment only |
+| Registry storage catalog, assignments, server/target records and default policy | Implemented in Migration 044 and storage admin routes | Migration CI smoke tests pending; not applied to Production |
+| Tenant resolver and pool identity | Implemented for normalized Shared/Dedicated assignments by server + database; legacy Dedicated fallback retained | CI pending; live connectivity/role audit not run |
+| Owner self-signup | Separate flow uses persisted admin default and shared storage provisioning primitives | Function-level Shared integration exists; full HTTP Shared signup, rollback and retry tests remain |
+| Super Admin business creation | Separate flow; explicit mode/server choice overrides global default for that business only | Lifecycle integration coverage exists; browser E2E and failure-state tests remain |
+| Shared target/server setup | Server registration and Shared target initialization implemented; Shared default bootstraps only if no admin policy exists | Isolated PostgreSQL CI pending; no live server setup performed |
+| Tenant-facing business operations | Source inventory of 86 backend TS/JS files; reviewed tenant queries route through target resolver/withTenant | Source-level review only; CI and negative cross-tenant isolation tests remain |
+| Platform/Super Admin operations | Registry-owned platform metadata, users, subscriptions, domains, legal content, central queues/inventory remain Registry paths; tenant-owned details use target-aware access | Verify each lifecycle reconciliation path and CI |
+| Media, Push, Calendar, CRM, communication Outbox/Relay/Worker | Target-aware tenant data paths and central Registry coordination are implemented | Multi-target runtime/failure-injection coverage remains incomplete |
+| Deletion | Shared tenant-only cleanup and Dedicated exact-target deletion implemented | CI lifecycle tests pending; no Production deletion run |
+| Existing-business Move | Design contract documented only; not implemented | Must implement copy, validate, cutover, rollback, retry and controlled source cleanup |
+| Tenant schema migrations | Per physical target migration grouping and schema version tracking implemented | CI migration checks pending; future Shared tenant schema changes must continue to be database-level once per physical target |
+| Security | app_runtime role setup, privilege checks and RLS postflight implemented in provisioning path | Live `npm run audit:db-roles` and read-only preflight for every existing tenant DB not run; require explicit authorization |
+| CI | Latest branch code commit `dec6ba63951cd5e50ddc5cf5b6835fb08cc6acea` has 12 workflows created | Latest observed status: queued; do not report green until completed |
+
+The earlier historical coverage tables and statements below that say “current application remains Dedicated-only”, “storage controls are not implemented”, or that runtime resolver/provisioning are merely proposals describe an earlier stage and are superseded by this current table and the dated implementation checkpoints. Keep those historical entries for audit traceability, but do not use them as current status.
 
 ### Remaining implementation and environment gates
 
