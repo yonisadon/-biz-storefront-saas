@@ -201,7 +201,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     );
     const secondaryOwnerSlug = `owner-dedicated-secondary-${secondaryOwnerId.replace(/-/g, '').slice(0, 12)}`;
     const secondaryOwnerBusiness = await provisionBusinessForOwner(
-      { id: secondaryOwnerId, email: secondaryOwnerEmail, phone: ownerPhone },
+      { id: secondaryOwnerId, email: secondaryOwnerEmail, phone: '+972501234568' },
       { name: 'Owner Dedicated Secondary Integration', slug: secondaryOwnerSlug, storefront_language: 'he' },
     );
     const secondaryOwnerAssignment = await pool.query(
