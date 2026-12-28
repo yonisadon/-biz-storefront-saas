@@ -3308,3 +3308,38 @@ A follow-up read of both `backend/src/provisioning.ts` and the Super Admin busin
 Therefore, a normal successful owner-signup flow should not create an active tenant assignment pointing at a target that is still in its initial provisioning state. This check does not certify the separate Super Admin creation path, later server disablement, manual lifecycle edits, or every failure-recovery state; those remain separate review/test items.
 
 The Safety Sweep intentionally enumerates active businesses with a normalized assignment (or eligible legacy mapping), not only assignments currently marked ready. If an active tenant's target is disabled, malformed, or no longer ready, `withTenant` fails closed and the sweep records a failure rather than silently skipping the tenant. The failed cycle is retried from the beginning on a later scheduled run. This is safer than hiding an active tenant with an invalid assignment, but can keep a full sweep from completing until the assignment/server is repaired. No automatic skip, lifecycle mutation, Safety Sweep enablement, or schedule change was made.
+
+
+### Safety Sweep and targeted Wakeup failure matrix — source review (2026-12-28)
+
+This section records the detailed failure-path review of `backend/src/communicationQueue.ts`, `backend/src/communicationRunner.ts`, `backend/src/routes/communicationRecovery.ts`, and their current tests. It is source-level verification only; no live storage target or Production process was exercised.
+
+#### Safety Sweep cursor and retry behavior
+
+- The Safety Sweep uses a Registry advisory lock, enumerates active businesses with either a normalized `tenant_storage_assignments` row or an eligible legacy `tenant_databases` row, and processes at most 50 tenants per invocation with concurrency 10.
+- Each tenant's status reconciliation, Outbox relay, and monthly summary repair is isolated in its own error-handling block. One tenant failure does not prevent the other tenants in that batch from being attempted.
+- The cursor is persisted only after the entire concurrency chunk has been attempted. If the process exits before that checkpoint, the next invocation starts from the prior cursor and safely repeats the chunk.
+- A failure in any chunk sets the persistent `sweep_has_failures` flag. When the cursor reaches the end, the sweep does not advance `last_full_sweep_at`; it resets the cursor so the next scheduled cycle retries from the beginning. Only a full cycle without current or prior-cycle failures advances the completion timestamp.
+- If a tenant's active assignment points to a disabled, malformed, or unavailable target, target resolution fails closed through `withTenant`. The sweep records the failure; it does not silently fall back to another server or mark the tenant processed successfully.
+- The Runner preflight reads only Registry state. A transient Registry preflight error receives five bounded checks (with 1s, 3s, 7s, and 15s delays); if still unavailable, the Runner skips that trigger and waits for the next configured interval. It does not call the API without confirmed Registry work.
+
+#### Targeted Wakeup lease and recovery behavior
+
+- The Runner checks the central Wakeup table every 30 minutes by default. The API claims at most 50 due Wakeups, sets a 180-second lease, and processes at concurrency 10.
+- A process crash after claiming a Wakeup leaves the row leased; after the lease expires, it is eligible for another claim. Reprocessing is designed to be safe because the central queue insert is idempotent on `(tenant_id, communication_id)`.
+- A concurrent new Wakeup increments the row's generation. A worker deletes only the generation it claimed; if a newer generation exists, the stale delete cannot remove it and the worker releases the lease for prompt processing.
+- A successful pass that relays a full 100-row batch makes the Wakeup immediately eligible for another bounded pass. A processing failure attempts to release the lease and reschedule with exponential backoff capped at 30 minutes.
+- If the Registry is unavailable during that failure-reschedule write, the code logs that manual recovery may be required. If the process crashed instead, the existing lease expiry allows another attempt after 180 seconds.
+- Normal post-commit relay failure is supposed to create a central Wakeup. If both the tenant relay and the subsequent Registry Wakeup insert fail, there is no durable central recovery marker for that tenant. Because the Safety Sweep is currently disabled by default, automatic discovery of that particular double-failure case is not guaranteed until another mechanism or an enabled sweep finds the pending tenant Outbox row. This is a known recovery gap, not a confirmed data leak or cross-tenant routing defect.
+
+#### What the existing tests actually prove
+
+- `communicationQueue.integration.ts` verifies central Wakeup generation increments and that an older generation cannot delete a newer one. It also exercises central dispatch queue claiming and expired job-lease recovery. It does not invoke the real `runCommunicationRelayWakeups` processor or inject a simultaneous tenant-relay + Registry-Wakeup failure.
+- `communicationRecovery.test.ts` verifies the Runner schedules Worker and targeted Wakeups while the Safety Sweep is disabled, and that an enabled Sweep invocation processes only one 50-tenant batch. These are Runner scheduling tests, not multi-target tenant-routing integration tests.
+- `communicationRunner.test.ts` verifies Registry-only preflight and the disabled-Sweep guard. `communicationQueue.test.ts` verifies the isolated Outbox relay helper and related lifecycle logic; it does not provide full Wakeup processor failure-injection coverage.
+- No existing test currently proves the real Safety Sweep across two tenants sharing one physical Shared database plus a tenant on a second Shared server and a Dedicated target. No existing test injects a mid-sweep process interruption and then asserts the real cursor resumes correctly.
+- Consequently, the previously documented multi-target end-to-end and failure-injection test requirement remains open. The current source review supports the routing design, but does not certify its behavior across real multi-target PostgreSQL fixtures.
+
+#### Safety boundary
+
+No code, migration, Runner environment variable, Safety Sweep enablement, schedule, or Production configuration was changed as part of this review. The Safety Sweep remains disabled by default. The separate `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` remains read-only and unchanged until the explicitly authorized post-Production documentation pass.
