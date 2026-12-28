@@ -30,7 +30,6 @@ function tenantDatabaseUrl(tenant: Tenant): string {
     if (!tenant.assigned_by) throw new Error('Tenant storage assignment actor is missing; refusing operation.');
     return resolveReadyStorageAssignment(tenant.tenant_id, tenant, process.env).connectionString;
   }
-  if (tenant.has_assignment && tenant.assigned_by !== 'legacy-backfill') throw new Error('Invalid tenant storage assignment; refusing cleanup.');
   if (tenant.storage_mode && tenant.storage_mode !== 'dedicated') {
     throw new Error('Legacy tenant storage mapping is not Dedicated; refusing cleanup.');
   }
