@@ -856,6 +856,14 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             WHERE target_id = $1 AND lifecycle_state = 'provisioning'`,
           [targetId, schemaVersion],
         );
+        const defaultPolicy = await registry.query(
+          `INSERT INTO app.storage_default_policy
+             (policy_id, default_server_id, default_mode, default_shared_target_id, updated_by)
+           VALUES (1, $1, 'shared', $2, 'shared_target_bootstrap')
+           ON CONFLICT (policy_id) DO NOTHING
+           RETURNING policy_id`,
+          [input.server_id, targetId],
+        );
         await registry.query(
           `UPDATE app.storage_operations SET status = 'succeeded', completed_at = now()
             WHERE operation_id = $1 AND status = 'running'`,
@@ -865,8 +873,19 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           `INSERT INTO public.platform_audit_log
              (actor_type, actor_email, action, metadata)
            VALUES ('super_admin', 'super_admin', 'shared_storage_target_provisioned', $1::jsonb)`,
-          [JSON.stringify({ server_id: input.server_id, target_id: targetId, database_name: databaseName, schema_version: schemaVersion })],
+          [JSON.stringify({
+            server_id: input.server_id, target_id: targetId, database_name: databaseName,
+            schema_version: schemaVersion, default_policy_initialized: Boolean(defaultPolicy.rowCount),
+          })],
         );
+        if (defaultPolicy.rowCount) {
+          await registry.query(
+            `INSERT INTO public.platform_audit_log
+               (actor_type, actor_email, action, metadata)
+             VALUES ('system', 'storage-bootstrap', 'storage_default_policy_initialized', $1::jsonb)`,
+            [JSON.stringify({ default_mode: 'shared', default_server_id: input.server_id, default_shared_target_id: targetId })],
+          );
+        }
         await registry.query('COMMIT');
       } catch (error) {
         await registry.query('ROLLBACK').catch(() => {});
@@ -927,12 +946,14 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
            FROM app.storage_default_policy WHERE policy_id = 1`,
       );
       return {
-        policy: result.rows[0] ?? {
-          default_mode: 'shared',
-          default_server_id: null,
-          default_shared_target_id: null,
-          configured: false,
-        },
+        policy: result.rows[0]
+          ? { ...result.rows[0], configured: true }
+          : {
+              default_mode: 'shared',
+              default_server_id: null,
+              default_shared_target_id: null,
+              configured: false,
+            },
       };
     } finally {
       await registry.end().catch(() => {});
