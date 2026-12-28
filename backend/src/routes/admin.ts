@@ -491,6 +491,9 @@ async function getTenantStoragePlacement(
 async function deleteTenantRowsFromSharedDatabase(db: pg.Client, tenantId: string): Promise<void> {
   await db.query('BEGIN');
   try {
+    // Lock the tenant anchor first so concurrent inserts referencing this
+    // business cannot race the tenant-wide cleanup transaction.
+    await db.query('SELECT id FROM public.businesses WHERE id = $1 FOR UPDATE', [tenantId]);
     const tables = await db.query(
       `SELECT c.relname AS table_name
          FROM pg_class c
