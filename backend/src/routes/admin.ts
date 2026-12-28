@@ -18,7 +18,7 @@ import {
 import { normalizeILPhone } from '../util';
 import { applyTenantMigrations } from '../tenantMigrations';
 import { adminConnectionStringForTarget, adminServerConnectionString } from '../storageAdminResolver';
-import { configureTenantRuntimeRole, connectionStringForTarget, runtimeCredentialsForTarget } from '../storageTargetResolver';
+import { configureTenantRuntimeRole, runtimeConnectionStringForTarget, runtimeCredentialsForTarget } from '../storageTargetResolver';
 import { assertTenantRlsSecurity } from '../tenantRlsPostflight';
 import { planProvisioningStorage } from '../provisioningStoragePlan';
 import { isSafePrimaryDedicatedDeletionTarget, isStorageAssignmentReady } from '../storageTargetResolver';
@@ -865,7 +865,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       await assertTenantRlsSecurity(tenantAdmin, `${input.server_id}/${databaseName}`);
 
       const runtime = await connectClientWithRetry(
-        connectionStringForTarget(input.server_id, databaseName, process.env), options,
+        runtimeConnectionStringForTarget(input.server_id, databaseName, process.env), options,
       );
       try {
         await runtime.query('SELECT 1');
@@ -2811,7 +2811,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         await applyTenantMigrations(tenantAdmin);
         await assertTenantRlsSecurity(tenantAdmin, `${storageServerId}/${databaseName}`);
         const runtimeProbe = await connectClientWithRetry(
-          connectionStringForTarget(storageServerId, databaseName, process.env), clientOptions,
+          runtimeConnectionStringForTarget(storageServerId, databaseName, process.env), clientOptions,
         );
         try {
           await runtimeProbe.query('SELECT 1');
