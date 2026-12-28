@@ -777,11 +777,26 @@ export default function PlatformAdminPage() {
                   });
                   const data = await response.json().catch(() => null);
                   if (!response.ok) throw new Error(data?.message ?? data?.error ?? 'אתחול יעד Shared נכשל.');
-                  const optionsResponse = await fetch('/api/admin/storage/creation-options', { cache: 'no-store' });
-                  const optionsData = await optionsResponse.json().catch(() => null);
+                  const [optionsResponse, policyResponse] = await Promise.all([
+                    fetch('/api/admin/storage/creation-options', { cache: 'no-store' }),
+                    fetch('/api/admin/storage/default-policy', { cache: 'no-store' }),
+                  ]);
+                  const [optionsData, policyData] = await Promise.all([
+                    optionsResponse.json().catch(() => null),
+                    policyResponse.json().catch(() => null),
+                  ]);
                   if (!optionsResponse.ok) throw new Error(optionsData?.message ?? optionsData?.error ?? 'רענון רשימת השרתים נכשל.');
                   const servers = (optionsData?.servers ?? []) as StorageCreationServer[];
                   setStorageServers(servers);
+                  const policy = policyData?.policy as StorageDefaultPolicy | undefined;
+                  if (policy?.configured || policy?.default_server_id) {
+                    setStoragePolicyConfigured(Boolean(policy.configured));
+                    setStorageDefaultMode(policy.default_mode);
+                    setStorageDefaultServerId(policy.default_server_id ?? '');
+                    setStorageDefaultSharedTargetId(policy.default_shared_target_id ?? '');
+                    setCreateStorageMode(policy.default_mode);
+                    setCreateStorageServerId(policy.default_server_id ?? '');
+                  }
                   const updated = servers.find((item) => item.server_id === server.server_id);
                   if (updated?.shared_target) {
                     if (!storageDefaultServerId || storageDefaultServerId === server.server_id) {
