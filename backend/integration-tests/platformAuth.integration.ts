@@ -3812,9 +3812,11 @@ test('platform account lifecycle and independent marketing consents', async () =
         await tenantDb.end();
       }
       const registryState = await pool.query(
-        `SELECT b.status, s.status AS subscription_status, s.trial_ends_at, td.database_name
+        `SELECT b.status, s.status AS subscription_status, s.trial_ends_at,
+                t.database_name, a.storage_mode, t.server_id
            FROM public.businesses b
-           JOIN app.tenant_databases td ON td.tenant_id = b.id
+           JOIN app.tenant_storage_assignments a ON a.tenant_id = b.id
+           JOIN app.storage_targets t ON t.target_id = a.target_id
            JOIN public.platform_subscriptions s ON s.tenant_id = b.id
           WHERE b.id = $1`,
         [provisioned.id],
@@ -3823,6 +3825,8 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(registryState.rows[0].status, 'active');
       assert.equal(registryState.rows[0].subscription_status, 'trialing');
       assert.equal(registryState.rows[0].database_name, provisioned.database);
+      assert.equal(registryState.rows[0].storage_mode, 'dedicated');
+      assert.equal(registryState.rows[0].server_id, 'primary');
       assert.ok(new Date(registryState.rows[0].trial_ends_at).getTime() > Date.now());
       await assert.rejects(
         provisionBusinessForOwner({ id: userId, email, phone: '+972501234567' }, { name: 'Duplicate Business', slug: `duplicate-${businessSlug}`, storefront_language: 'he' }),
@@ -3882,6 +3886,8 @@ test('platform account lifecycle and independent marketing consents', async () =
     } finally {
       if (provisioned) {
         await pool.query(`DROP DATABASE IF EXISTS "${provisioned.database}" WITH (FORCE)`).catch(() => {});
+        await pool.query('DELETE FROM app.tenant_storage_assignments WHERE tenant_id = $1', [provisioned.id]).catch(() => {});
+        await pool.query('DELETE FROM app.storage_targets WHERE database_name = $1 AND server_id = $2', [provisioned.database, 'primary']).catch(() => {});
         await pool.query('DELETE FROM public.businesses WHERE id = $1', [provisioned.id]).catch(() => {});
       }
     }
