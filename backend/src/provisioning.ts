@@ -45,12 +45,6 @@ async function connectClientWithRetry(connectionString: string): Promise<pg.Clie
   throw new Error('PostgreSQL did not become available');
 }
 
-function databaseUrl(baseUrl: string, databaseName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${databaseName}`;
-  return url.toString();
-}
-
 function quoteIdentifier(identifier: string): string {
   return '"' + identifier.replace(/"/g, '""') + '"';
 }
