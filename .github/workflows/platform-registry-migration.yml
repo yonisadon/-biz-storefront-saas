@@ -826,6 +826,22 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/registry-storage-contract-assertions.sql
+      - name: Configure isolated Dedicated default for owner signup integration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          UPDATE app.storage_servers SET enabled = true WHERE server_id = 'primary';
+          INSERT INTO app.storage_default_policy
+            (policy_id, default_server_id, default_mode, default_shared_target_id, updated_by)
+          VALUES (1, 'primary', 'dedicated', NULL, 'ci')
+          ON CONFLICT (policy_id) DO UPDATE SET
+            default_server_id = EXCLUDED.default_server_id,
+            default_mode = EXCLUDED.default_mode,
+            default_shared_target_id = NULL,
+            updated_by = 'ci',
+            updated_at = now();
+          SQL
       - uses: actions/setup-node@v4
         with:
           node-version: 22
