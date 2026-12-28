@@ -8,12 +8,14 @@ const ssl = process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } 
 
 if (!registryUrl) throw new Error('SUPERADMIN_DATABASE_URL is required');
 
-type TargetMapping = StorageAssignmentRow & { tenant_id: string; legacy_database_name: string | null };
+type TargetMapping = StorageAssignmentRow & { tenant_id: string; legacy_database_name: string | null; has_assignment: boolean };
 function adminUrlFor(mapping: TargetMapping): string {
-  if (mapping.assigned_by && mapping.assigned_by !== 'legacy-backfill') {
+  if (mapping.has_assignment && mapping.assigned_by !== 'legacy-backfill') {
+    if (!mapping.assigned_by) throw new Error(`Missing storage assignment actor for tenant ${mapping.tenant_id}`);
     const resolved = resolveReadyStorageAssignment(mapping.tenant_id, mapping, environment);
     return adminConnectionStringForTarget(resolved.serverId, resolved.databaseName, environment);
   }
+  if (mapping.has_assignment && mapping.assigned_by !== 'legacy-backfill') throw new Error(`Invalid tenant storage assignment for tenant ${mapping.tenant_id}`);
   if (mapping.storage_mode && mapping.storage_mode !== 'dedicated') {
     throw new Error(`Refusing non-Dedicated legacy mapping for tenant ${mapping.tenant_id}`);
   }
@@ -47,7 +49,8 @@ async function main() {
                 td.database_name AS legacy_database_name,
                 COALESCE(t.server_id, 'primary') AS server_id,
                 COALESCE(a.storage_mode, 'dedicated') AS storage_mode,
-                a.assigned_by, t.lifecycle_state, t.schema_version, t.readiness_verified_at,
+                a.assigned_by, a.tenant_id IS NOT NULL AS has_assignment,
+                t.lifecycle_state, t.schema_version, t.readiness_verified_at,
                 s.enabled AS server_enabled
            FROM public.businesses b
            LEFT JOIN app.tenant_storage_assignments a ON a.tenant_id = b.id
@@ -64,7 +67,7 @@ async function main() {
       const result = await registry.query(
         `SELECT tenant_id::text, database_name, database_name AS legacy_database_name,
                 'primary'::text AS server_id, 'dedicated'::text AS storage_mode,
-                NULL::text AS assigned_by, NULL::text AS lifecycle_state,
+                NULL::text AS assigned_by, false AS has_assignment, NULL::text AS lifecycle_state,
                 NULL::text AS schema_version, NULL::timestamptz AS readiness_verified_at,
                 true AS server_enabled
            FROM app.tenant_databases ORDER BY tenant_id`,
