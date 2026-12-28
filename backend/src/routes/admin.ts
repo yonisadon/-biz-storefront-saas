@@ -2508,6 +2508,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
       const result = await registry.query(
         `SELECT b.id, b.name, b.slug, b.status, b.email, b.phone, b.created_at,
+                COALESCE(tsa.storage_mode, 'dedicated') AS storage_mode,
+                COALESCE(st.server_id, 'primary') AS storage_server_id,
                 s.status AS subscription_status, s.plan_code, s.trial_ends_at, s.current_period_ends_at,
                 u.email AS owner_email, u.phone AS owner_phone,
                 (u.email_verified_at IS NOT NULL) AS owner_email_verified,
@@ -2516,7 +2518,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 COALESCE(json_agg(json_build_object('domain', d.domain, 'is_verified', d.is_verified, 'is_primary', d.is_primary)
                   ORDER BY d.is_primary DESC, d.domain) FILTER (WHERE d.id IS NOT NULL), '[]'::json) AS domains
            FROM public.businesses b
-           JOIN app.tenant_databases td ON td.tenant_id = b.id
+           LEFT JOIN app.tenant_databases td ON td.tenant_id = b.id
+           LEFT JOIN app.tenant_storage_assignments tsa ON tsa.tenant_id = b.id
+           LEFT JOIN app.storage_targets st ON st.target_id = tsa.target_id
            LEFT JOIN public.business_domains d ON d.tenant_id = b.id
            LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
            LEFT JOIN public.platform_business_owners bo ON bo.tenant_id = b.id
@@ -2540,7 +2544,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               LIMIT 1
            ) candidate_owner ON bo.user_id IS NULL
            LEFT JOIN public.platform_users u ON u.id = COALESCE(bo.user_id, candidate_owner.id)
-          GROUP BY b.id, s.status, s.plan_code, s.trial_ends_at, s.current_period_ends_at, u.email, u.phone, u.email_verified_at
+          WHERE td.tenant_id IS NOT NULL OR tsa.tenant_id IS NOT NULL
+          GROUP BY b.id, tsa.storage_mode, st.server_id, s.status, s.plan_code, s.trial_ends_at, s.current_period_ends_at, u.email, u.phone, u.email_verified_at
           ORDER BY b.created_at DESC`,
       );
       return { businesses: result.rows };
@@ -2643,9 +2648,19 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       const result = await registry.query(`
         SELECT
-          (SELECT count(*)::int FROM public.businesses b JOIN app.tenant_databases td ON td.tenant_id = b.id) AS total_businesses,
-          (SELECT count(*)::int FROM public.businesses b JOIN app.tenant_databases td ON td.tenant_id = b.id WHERE b.status = 'active') AS active_businesses,
-          (SELECT count(*)::int FROM public.businesses b JOIN app.tenant_databases td ON td.tenant_id = b.id WHERE b.status = 'suspended') AS suspended_businesses,
+          (SELECT count(*)::int FROM public.businesses b
+            WHERE EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id)
+               OR EXISTS (SELECT 1 FROM app.tenant_storage_assignments tsa WHERE tsa.tenant_id = b.id)) AS total_businesses,
+          (SELECT count(*)::int FROM public.businesses b
+            WHERE b.status = 'active' AND (
+              EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id)
+              OR EXISTS (SELECT 1 FROM app.tenant_storage_assignments tsa WHERE tsa.tenant_id = b.id)
+            )) AS active_businesses,
+          (SELECT count(*)::int FROM public.businesses b
+            WHERE b.status = 'suspended' AND (
+              EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id)
+              OR EXISTS (SELECT 1 FROM app.tenant_storage_assignments tsa WHERE tsa.tenant_id = b.id)
+            )) AS suspended_businesses,
           (SELECT count(*)::int FROM public.platform_subscriptions WHERE status = 'trialing' AND trial_ends_at > now()) AS trialing_subscriptions,
           (SELECT count(*)::int FROM public.platform_subscriptions WHERE status = 'active') AS paid_subscriptions,
           (SELECT count(*)::int FROM public.business_deletion_requests WHERE status = 'pending') AS pending_deletion_requests
