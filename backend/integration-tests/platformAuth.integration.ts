@@ -366,6 +366,16 @@ test('platform account lifecycle and independent marketing consents', async () =
         { name: 'Integration Test Business', slug: businessSlug, storefront_language: 'en' },
       );
       assert.match(provisioned.database, /^biz_[a-f0-9]{24}$/);
+      const ownerStorageAssignment = await pool.query(
+        `SELECT a.storage_mode, t.server_id, t.database_name
+           FROM app.tenant_storage_assignments a
+           JOIN app.storage_targets t ON t.target_id = a.target_id
+          WHERE a.tenant_id = $1`,
+        [provisioned.id],
+      );
+      assert.equal(ownerStorageAssignment.rows[0]?.storage_mode, 'dedicated');
+      assert.equal(ownerStorageAssignment.rows[0]?.server_id, 'primary');
+      assert.equal(ownerStorageAssignment.rows[0]?.database_name, provisioned.database);
       assert.equal(provisioned.slug, businessSlug);
       const ownerAccountAccess = await app.inject({ method: 'GET', url: '/api/auth/account-access', headers: { cookie: sessionCookie } });
       assert.equal(ownerAccountAccess.statusCode, 200, 'self-registered business owners can access their account');
