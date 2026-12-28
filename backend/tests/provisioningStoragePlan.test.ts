@@ -36,25 +36,25 @@ test('Shared planning resolves the designated ready target on the selected serve
 test('Shared planning honors the exact administrator-selected target ID', async () => {
   const { client, calls } = registry([
     { rowCount: 1, rows: [{ server_id: 'external' }] },
-    { rowCount: 1, rows: [{ target_id: 'chosen-target', database_name: 'btime_shared', schema_version: '7' }] },
+    { rowCount: 1, rows: [{ target_id: '00000000-0000-0000-0000-000000000010', database_name: 'btime_shared', schema_version: '7' }] },
   ]);
   const plan = await planProvisioningStorage(client, {
-    mode: 'shared', serverId: 'external', targetId: 'chosen-target',
+    mode: 'shared', serverId: 'external', targetId: '00000000-0000-0000-0000-000000000010',
   });
   assert.equal(plan.mode, 'shared');
   if (plan.mode !== 'shared') throw new Error('expected Shared plan');
-  assert.equal(plan.targetId, 'chosen-target');
-  assert.deepEqual(calls[1][1], ['external', 'chosen-target']);
+  assert.equal(plan.targetId, '00000000-0000-0000-0000-000000000010');
+  assert.deepEqual(calls[1][1], ['external', '00000000-0000-0000-0000-000000000010']);
 });
 
 test('final provisioning validation locks the enabled server and exact ready target', async () => {
   const { client, calls } = registry([
     { rowCount: 1, rows: [{ server_id: 'external' }] },
-    { rowCount: 1, rows: [{ target_id: 'chosen-target' }] },
+    { rowCount: 1, rows: [{ target_id: '00000000-0000-0000-0000-000000000010' }] },
   ]);
   await assertProvisioningTargetReady(client, {
     serverId: 'external',
-    targetId: 'chosen-target',
+    targetId: '00000000-0000-0000-0000-000000000010',
     databaseName: 'btime_shared',
     mode: 'shared',
     schemaVersion: '7',
@@ -63,13 +63,13 @@ test('final provisioning validation locks the enabled server and exact ready tar
   assert.match(String(calls[0][0]), /enabled = true FOR SHARE/);
   assert.match(String(calls[1][0]), /lifecycle_state = 'ready'/);
   assert.match(String(calls[1][0]), /readiness_verified_at IS NOT NULL/);
-  assert.deepEqual(calls[1][1], ['chosen-target', 'external', 'btime_shared', 'shared', '7']);
+  assert.deepEqual(calls[1][1], ['00000000-0000-0000-0000-000000000010', 'external', 'btime_shared', 'shared', '7']);
 });
 
 test('final provisioning validation fails closed if the server or target is no longer ready', async () => {
   await assert.rejects(
     assertProvisioningTargetReady(registry([{ rowCount: 0, rows: [] }]).client, {
-      serverId: 'external', targetId: 'chosen-target', databaseName: 'btime_shared',
+      serverId: 'external', targetId: '00000000-0000-0000-0000-000000000010', databaseName: 'btime_shared',
       mode: 'shared', schemaVersion: '7',
     }),
     /storage_server_not_enabled/,
@@ -79,7 +79,7 @@ test('final provisioning validation fails closed if the server or target is no l
       { rowCount: 1, rows: [{ server_id: 'external' }] },
       { rowCount: 0, rows: [] },
     ]).client, {
-      serverId: 'external', targetId: 'chosen-target', databaseName: 'btime_shared',
+      serverId: 'external', targetId: '00000000-0000-0000-0000-000000000010', databaseName: 'btime_shared',
       mode: 'shared', schemaVersion: '7',
     }),
     /storage_target_not_ready/,
