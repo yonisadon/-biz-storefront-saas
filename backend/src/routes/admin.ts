@@ -3153,8 +3153,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const business = await registry.query(
         `SELECT b.id, b.name, b.slug
            FROM public.businesses b
-           JOIN app.tenant_databases td ON td.tenant_id = b.id
+           LEFT JOIN app.tenant_databases td ON td.tenant_id = b.id
+           LEFT JOIN app.tenant_storage_assignments tsa ON tsa.tenant_id = b.id
           WHERE b.id = $1
+            AND (td.tenant_id IS NOT NULL OR tsa.tenant_id IS NOT NULL)
           LIMIT 1`,
         [tenantId],
       );
