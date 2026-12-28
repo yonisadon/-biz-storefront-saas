@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { resolveLegacyDedicatedStorage, resolveReadyStorageAssignment, type StorageAssignmentRow } from '../src/storageTargetResolver';
 
 const registryUrl = process.env.APP_DATABASE_URL;
 const ssl = process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined;
@@ -9,8 +10,13 @@ type PolicyRow = {
   plan_code: PlanCode; record_type: 'lead' | 'appointment' | 'waitlist' | 'push';
   record_status: string; delete_enabled: boolean; retention_days: number | null;
 };
-type Tenant = { tenant_id: string; database_name: string; plan_code: PlanCode };
-type CommunicationTenant = { tenant_id: string; database_name: string };
+type Tenant = StorageAssignmentRow & {
+  tenant_id: string;
+  legacy_database_name: string | null;
+  plan_code: PlanCode;
+  status: string;
+};
+type CommunicationTenant = Tenant;
 type TenantPolicy = Record<string, number | null>;
 
 const statuses = [
@@ -18,10 +24,23 @@ const statuses = [
   'waitlist:waiting', 'waitlist:rejected', 'waitlist:closed', 'waitlist:scheduled_without_booking', 'push:completed',
 ];
 
-function databaseUrl(name: string): string {
-  const url = new URL(registryUrl!); url.pathname = '/' + name; return url.toString();
+function tenantDatabaseUrl(tenant: Tenant): string {
+  if (tenant.assigned_by && tenant.assigned_by !== 'legacy-backfill') {
+    return resolveReadyStorageAssignment(tenant.tenant_id, tenant, process.env).connectionString;
+  }
+  if (tenant.storage_mode && tenant.storage_mode !== 'dedicated') {
+    throw new Error('Legacy tenant storage mapping is not Dedicated; refusing cleanup.');
+  }
+  if (tenant.server_id && tenant.server_id !== 'primary') {
+    throw new Error('Legacy tenant storage server is not primary; refusing cleanup.');
+  }
+  if (tenant.database_name !== tenant.legacy_database_name) {
+    throw new Error('Legacy and normalized tenant mappings disagree; refusing cleanup.');
+  }
+  return resolveLegacyDedicatedStorage(
+    tenant.tenant_id, tenant.legacy_database_name ?? tenant.database_name, process.env,
+  ).connectionString;
 }
-function expectedDatabaseName(id: string): string { return 'biz_' + id.replace(/-/g, '').slice(0, 24); }
 const MAX_COMMUNICATION_RETENTION_ROWS_PER_TENANT = 2000;
 const COMMUNICATION_RETENTION_BATCH_SIZE = 500;
 const MAX_PLATFORM_SUMMARY_EVENTS_PER_RUN = 5000;
@@ -343,28 +362,50 @@ async function main() {
       throw new Error('Communication Registry retention schema is incomplete; refusing cleanup.');
     }
 
-    const communicationTenantResult = await registry.query(
-      `SELECT td.tenant_id, td.database_name
-         FROM app.tenant_databases td
-         JOIN public.businesses b ON b.id = td.tenant_id
-        ORDER BY td.tenant_id`,
-    );
-    const communicationTenants = communicationTenantResult.rows as CommunicationTenant[];
-    // Validate every tenant database mapping, including suspended/blocked businesses
-    // that are excluded from configurable CRM retention but still enter communication retention.
-    for (const tenant of communicationTenants) {
-      if (tenant.database_name !== expectedDatabaseName(tenant.tenant_id)) {
-        throw new Error('Unexpected tenant database mapping; refusing communication cleanup.');
-      }
+    let inventoryRows: Tenant[];
+    try {
+      const inventory = await registry.query(
+        `SELECT b.id::text AS tenant_id, COALESCE(t.database_name, td.database_name) AS database_name,
+                td.database_name AS legacy_database_name,
+                COALESCE(t.server_id, 'primary') AS server_id,
+                COALESCE(a.storage_mode, 'dedicated') AS storage_mode,
+                a.assigned_by, t.lifecycle_state, t.schema_version, t.readiness_verified_at,
+                s.enabled AS server_enabled, app.get_tenant_plan_code(b.id) AS plan_code,
+                b.status
+           FROM public.businesses b
+           LEFT JOIN app.tenant_storage_assignments a ON a.tenant_id = b.id
+           LEFT JOIN app.storage_targets t ON t.target_id = a.target_id
+           LEFT JOIN app.storage_servers s ON s.server_id = t.server_id
+           LEFT JOIN app.tenant_databases td ON td.tenant_id = b.id
+          WHERE a.tenant_id IS NOT NULL OR td.tenant_id IS NOT NULL
+          ORDER BY b.id`,
+      );
+      inventoryRows = inventory.rows as Tenant[];
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code !== '42P01' && code !== '3F000') throw error;
+      const legacy = await registry.query(
+        `SELECT b.id::text AS tenant_id, td.database_name, td.database_name AS legacy_database_name,
+                'primary'::text AS server_id, 'dedicated'::text AS storage_mode,
+                NULL::text AS assigned_by, NULL::text AS lifecycle_state,
+                NULL::text AS schema_version, NULL::timestamptz AS readiness_verified_at,
+                true AS server_enabled, app.get_tenant_plan_code(b.id) AS plan_code, b.status
+           FROM app.tenant_databases td
+           JOIN public.businesses b ON b.id = td.tenant_id
+          ORDER BY b.id`,
+      );
+      inventoryRows = legacy.rows as Tenant[];
     }
 
-    const tenantResult = await registry.query(
-      'SELECT td.tenant_id, td.database_name, app.get_tenant_plan_code(td.tenant_id) AS plan_code FROM app.tenant_databases td JOIN public.businesses b ON b.id = td.tenant_id WHERE b.status = \'active\' ORDER BY td.tenant_id',
-    );
+    // Validate every tenant's physical target before any cleanup starts. Shared
+    // tenants may point to the same database; each remains processed under its
+    // own tenant context and is never treated as a separate physical database.
+    for (const tenant of inventoryRows) tenantDatabaseUrl(tenant);
+    const communicationTenants = inventoryRows as CommunicationTenant[];
     const policyResult = await registry.query(
       'SELECT plan_code, record_type, record_status, delete_enabled, retention_days FROM public.platform_retention_policies',
     );
-    const tenants = tenantResult.rows as Tenant[];
+    const tenants = inventoryRows.filter((tenant) => tenant.status === 'active');
     const rows = policyResult.rows as PolicyRow[];
     const policies = new Map<PlanCode, TenantPolicy>([
       ['standard', policyFor('standard', rows)], ['plus', policyFor('plus', rows)],
@@ -372,13 +413,12 @@ async function main() {
 
     // Check every tenant before the first destructive operation.
     for (const tenant of tenants) {
-      if (tenant.database_name !== expectedDatabaseName(tenant.tenant_id)) throw new Error('Unexpected tenant database mapping; refusing cleanup.');
       if (tenant.plan_code !== 'standard' && tenant.plan_code !== 'plus') throw new Error('Unsupported tenant plan; refusing cleanup.');
       let preflightPassed = false;
       for (let preflightAttempt = 1; preflightAttempt <= 3; preflightAttempt++) {
         let db: pg.Client | undefined;
         try {
-          db = await connectWithRetry(databaseUrl(tenant.database_name), 'preflight for ' + tenant.database_name);
+          db = await connectWithRetry(tenantDatabaseUrl(tenant), 'preflight for ' + tenant.database_name);
           const check = await db.query(
             "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='leads' AND column_name='retention_closed_at') AS has_closed_at, " +
             "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='leads' AND column_name='retention_opened_at') AS has_opened_at, " +
@@ -480,7 +520,7 @@ async function main() {
     for (const tenant of tenants) {
       const p = policies.get(tenant.plan_code);
       if (!p) throw new Error('No retention policy for tenant plan; refusing cleanup.');
-      const db = await connectReadyWithRetry(databaseUrl(tenant.database_name), 'cleanup for ' + tenant.database_name);
+      const db = await connectReadyWithRetry(tenantDatabaseUrl(tenant), 'cleanup for ' + tenant.database_name);
       try {
         await db.query('BEGIN');
         await db.query("SELECT set_config('app.current_tenant', $1, true), set_config('statement_timeout', '30000', true)", [tenant.tenant_id]);
