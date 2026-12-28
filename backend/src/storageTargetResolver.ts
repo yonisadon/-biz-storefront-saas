@@ -56,7 +56,7 @@ export async function configureTenantRuntimeRole(
     registryConnection &&
     decodeURIComponent(registryConnection.username) === 'app_superadmin' &&
     registryConnection.hostname === adminConnection.hostname &&
-    registryConnection.port === adminConnection.port,
+    (registryConnection.port || '5432') === (adminConnection.port || '5432'),
   );
   const appSuperadminLoginRequired = loginOverride === 'true' ||
     (loginOverride !== 'false' && registryUsesAppSuperadmin);
