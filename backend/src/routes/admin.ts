@@ -3747,6 +3747,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
           [databaseName],
         );
+        if (placement.mode === 'shared' && tenantDatabaseExists.rows[0]?.exists !== true) {
+          throw new HttpError(503, 'shared_target_database_missing',
+            'מסד Shared של העסק אינו זמין. לא בוצעו מחיקת מדיה או נתונים.');
+        }
         if (tenantDatabaseExists.rows[0]?.exists === true) {
           const communicationTenant = await connectClientWithRetry(
             adminConnectionStringForTarget(placement.serverId, databaseName, process.env), options,
@@ -3983,7 +3987,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           : 'העסק, מסד הנתונים הייעודי וקובצי המדיה שנרשמו הוסרו.',
       };
     } catch (error) {
-      if (error instanceof HttpError) throw error;
       if (storageOperationId && registry) {
         await registry.query(
           `UPDATE app.storage_operations
@@ -3992,6 +3995,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           [storageOperationId, (error instanceof Error ? error.message : 'business_deletion_failed').slice(0, 3900)],
         ).catch(() => {});
       }
+      if (error instanceof HttpError) throw error;
       req.log.error({ err: error }, 'approved business deletion failed');
       throw new HttpError(500, 'business_deletion_failed', 'Business deletion failed; the approved request can be retried safely.');
     } finally {
