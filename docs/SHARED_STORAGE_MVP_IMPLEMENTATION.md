@@ -2971,3 +2971,12 @@ Implementation and verification of this UI, API validation and both provisioning
 - This is a planning primitive only, not yet connected to either creation flow or the Super Admin UI. It does not create infrastructure, write assignments, or activate Shared. The caller must authorize and revalidate the plan in the operation transaction before use.
 - Owner signup and Super Admin creation remain separate workflows; only storage-level primitives may be reused. No change to their current behavior in this step.
 - On PR head `50a216e2d7b5e2a2bb2faf7e7e9b74c2bd15e85a`, all 12 GitHub Actions checks completed successfully. This result does not cover the new planner commit; its build and integration checks must be verified separately.
+
+
+## Checkpoint — Super Admin storage catalog (read only)
+
+- Added authenticated `GET /storage/creation-options` in the existing admin router. It lists enabled registered servers and the designated ready Shared target, if any. No connection strings or secret references are returned.
+- The catalog does not provision servers or databases, change defaults, or assign tenants. Enabled is a registry flag, not a live connectivity check. Dedicated availability and credentials must still be validated before provisioning; the endpoint does not certify either.
+- Added configuration validation for the explicit storage plan (server-specific admin and runtime URLs, no credentials in the plan), with unit cases. This validates configuration only, not connectivity or privileges.
+- The UI and both separate creation workflows are not wired to the catalog yet. Shared provisioning, rollback, deletion, workers and cross-mode integration remain open. No default was selected and no production operation was performed.
+- All 12 checks passed on `af117145c038fe89560fd266f99f3441d1560daf` (planner checkpoint). Later configuration validation and catalog changes require their own CI verification.
