@@ -220,3 +220,9 @@ This closes the architecture definition only. The proposal remains review-only a
 
 
 > סגירת שלב א׳ (27.12.2026): חוזה ה־Registry, מטריצת ההרשאות, guards ל־provision/move/readiness/deletion ובדיקות PostgreSQL Disposable הושלמו. כל שמונת ה־workflows ב־PR #168 עברו ב־commit `880f4766da70d5614933d51ce439399a705874d0`. זהו אישור לסגירת שלב החוזה בלבד — לא מיגרציה ממוספרת, לא שינוי Production ולא הפעלת Runtime. עכשיו חוזרים לשלב 0.
+
+## עדכון 28.12.2026 — מצב מימוש PR #168
+
+המסמך ממשיך לשמש Baseline של התשתית הישנה ושל מצב Production שנצפה בעבר. הוא אינו מתאר את כל המימוש החדש בענף. ב-PR #168 נוספו Registry storage servers/targets, assignments, default policy, Shared/Dedicated provisioning, target-aware routing/deletion/migrations, runtime role ו-RLS postflight. ה-Super Admin שולט בברירת המחדל המלאה לעסקים חדשים (mode + server + Shared target); Owner signup קורא את המדיניות, ויצירה ידנית מאפשרת override לעסק יחיד.
+
+המצב המדויק, מפת התהליכים, בדיקות ה-CI והפערים שנותרו נמצאים במסמך העבודה המרכזי: `docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md`. אין להתייחס לסעיפי Phase A/הצעת DDL ההיסטוריים במסמך זה כאל סטטוס נוכחי. PR #168 עדיין Draft; לא בוצעו מיזוג, Migration או שינוי Production.
