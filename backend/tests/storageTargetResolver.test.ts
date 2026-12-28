@@ -31,7 +31,7 @@ function assignment(overrides: Partial<StorageAssignmentRow> = {}): StorageAssig
 
 test('ready Dedicated assignment preserves the primary connection and tenant-specific pool key', () => {
   const resolved = resolveReadyStorageAssignment(tenantId, assignment(), {
-    APP_DATABASE_URL: 'postgresql://user:pass@primary.example:5432/registry?sslmode=require',
+    APP_DATABASE_URL: 'postgresql://app_runtime:strong-runtime-password@primary.example:5432/registry?sslmode=require',
   });
   assert.equal(resolved.databaseName, dedicatedName);
   assert.equal(resolved.cacheKey, `primary:${dedicatedName}`);
@@ -47,8 +47,8 @@ test('Shared assignment resolves to its configured physical server and shares it
     database_name: 'btime_shared_eu',
     server_id: 'secondary-1',
   }), {
-    APP_DATABASE_URL: 'postgresql://registry:secret@primary.example:5432/registry',
-    STORAGE_SERVER_SECONDARY_1_DATABASE_URL: 'postgres://runtime:secret@secondary.example:5432/postgres',
+    APP_DATABASE_URL: 'postgresql://app_runtime:strong-runtime-password@primary.example:5432/registry',
+    STORAGE_SERVER_SECONDARY_1_DATABASE_URL: 'postgres://app_runtime:strong-runtime-password@secondary.example:5432/postgres',
   });
   assert.equal(resolved.cacheKey, 'secondary-1:btime_shared_eu');
   const url = new URL(resolved.connectionString);
