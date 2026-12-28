@@ -5,12 +5,18 @@ on:
     branches: [main]
     paths:
       - 'backend/migrations/tenant-schema.sql'
+      - 'backend/migrations/tenant-025-sms-dry-run-and-customer-appointment-access.sql'
+      - 'backend/migrations/tenant-026-communication-outbox-and-customer-cancelled-crm.sql'
+      - 'backend/migrations/tenant-034-channel-neutral-communication-model.sql'
       - 'backend/tests/fixtures/tenant-shared-rls-assertions.sql'
       - '.github/workflows/shared-storage-rls-smoke.yml'
   push:
     branches: ['**']
     paths:
       - 'backend/migrations/tenant-schema.sql'
+      - 'backend/migrations/tenant-025-sms-dry-run-and-customer-appointment-access.sql'
+      - 'backend/migrations/tenant-026-communication-outbox-and-customer-cancelled-crm.sql'
+      - 'backend/migrations/tenant-034-channel-neutral-communication-model.sql'
       - 'backend/tests/fixtures/tenant-shared-rls-assertions.sql'
       - '.github/workflows/shared-storage-rls-smoke.yml'
 
@@ -40,6 +46,17 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_shared_rls_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-schema.sql
+      - name: Apply communication Outbox schema and tenant RLS before the shared isolation assertions
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          for migration in \
+            backend/migrations/tenant-025-sms-dry-run-and-customer-appointment-access.sql \
+            backend/migrations/tenant-026-communication-outbox-and-customer-cancelled-crm.sql \
+            backend/migrations/tenant-034-channel-neutral-communication-model.sql; do
+            psql -h localhost -U postgres -d btime_shared_rls_test -v ON_ERROR_STOP=1 -f "$migration"
+          done
       - name: Verify two tenants share one database without sharing rows under app_runtime
         env:
           PGPASSWORD: postgres
