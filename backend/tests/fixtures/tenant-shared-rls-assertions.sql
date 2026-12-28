@@ -33,6 +33,37 @@ BEGIN
 END
 $tenant_a$;
 
+DO $tenant_a_write$
+DECLARE
+  affected integer;
+BEGIN
+  UPDATE public.products SET name = 'cross-tenant update must be blocked'
+   WHERE id = '00000000-0000-0000-0000-000000000302';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'app_runtime tenant A updated tenant B product';
+  END IF;
+
+  DELETE FROM public.products
+   WHERE id = '00000000-0000-0000-0000-000000000302';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'app_runtime tenant A deleted tenant B product';
+  END IF;
+
+  BEGIN
+    INSERT INTO public.products (id, tenant_id, kind, name)
+    VALUES ('00000000-0000-0000-0000-000000000303',
+            '00000000-0000-0000-0000-000000000099',
+            'product', 'cross-tenant insert must be blocked');
+    RAISE EXCEPTION 'app_runtime tenant A inserted a row for tenant B';
+  EXCEPTION
+    WHEN insufficient_privilege OR check_violation THEN
+      NULL;
+  END;
+END
+$tenant_a_write$;
+
 SELECT set_config('app.current_tenant', '00000000-0000-0000-0000-000000000099', true);
 
 DO $tenant_b$
@@ -49,6 +80,26 @@ BEGIN
 END
 $tenant_b$;
 
+DO $tenant_b_write$
+DECLARE
+  affected integer;
+BEGIN
+  UPDATE public.products SET name = 'cross-tenant update must be blocked'
+   WHERE id = '00000000-0000-0000-0000-000000000301';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'app_runtime tenant B updated tenant A product';
+  END IF;
+
+  DELETE FROM public.products
+   WHERE id = '00000000-0000-0000-0000-000000000301';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'app_runtime tenant B deleted tenant A product';
+  END IF;
+END
+$tenant_b_write$;
+
 SELECT set_config('app.current_tenant', '', true);
 
 DO $no_tenant$
@@ -60,6 +111,21 @@ BEGIN
   END IF;
 END
 $no_tenant$;
+
+DO $no_tenant_write$
+BEGIN
+  BEGIN
+    INSERT INTO public.products (id, tenant_id, kind, name)
+    VALUES ('00000000-0000-0000-0000-000000000304',
+            '00000000-0000-0000-0000-000000000001',
+            'product', 'missing tenant context must be blocked');
+    RAISE EXCEPTION 'app_runtime without tenant context inserted a tenant row';
+  EXCEPTION
+    WHEN insufficient_privilege OR check_violation THEN
+      NULL;
+  END;
+END
+$no_tenant_write$;
 
 RESET ROLE;
 
