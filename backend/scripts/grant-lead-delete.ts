@@ -27,10 +27,6 @@ function adminUrlFor(mapping: TargetMapping): string {
   return adminConnectionStringForTarget(resolved.serverId, resolved.databaseName, environment);
 }
 
-function identifier(value: string) {
-  return '"' + value.replace(/"/g, '""') + '"';
-}
-
 /**
  * Applies the lead-delete privilege to already-provisioned tenant databases.
  * This changes permissions only; it does not delete or modify inquiry data.
