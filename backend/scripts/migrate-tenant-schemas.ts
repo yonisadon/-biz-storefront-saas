@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { applyTenantMigrations, getPendingTenantMigrations } from '../src/tenantMigrations';
+import { applyTenantMigrations, getLatestTenantMigrationVersion, getPendingTenantMigrations } from '../src/tenantMigrations';
 import { isTenantMigrationAuthorizedWithoutBackup } from '../src/tenantMigrationPolicy';
 import { assertTenantRlsSecurity } from '../src/tenantRlsPostflight';
 import { isTenantAwareAppointmentOverlapDefinition } from '../src/appointmentOverlap';
@@ -498,6 +498,15 @@ async function main() {
         if (!overlapConstraint.rowCount || overlapConstraint.rows[0]?.has_btree_gist !== true ||
             !isTenantAwareAppointmentOverlapDefinition(overlapDefinition)) {
           throw new Error(`Postflight failed for ${target.databaseName}: appointment overlap constraint is missing or not tenant-aware. Actual definition: ${overlapDefinition || 'missing'}`);
+        }
+        const latestSchemaVersion = getLatestTenantMigrationVersion();
+        if (latestSchemaVersion) {
+          await registry.query(
+            `UPDATE app.storage_targets
+                SET schema_version = $3, updated_at = now()
+              WHERE server_id = $1 AND database_name = $2 AND storage_mode = $4`,
+            [target.serverId, target.databaseName, latestSchemaVersion, target.mode],
+          );
         }
         console.log(`${target.databaseName}: ${applied.length ? applied.join(', ') : 'already up to date'}; booking postflight passed`);
       } finally {
