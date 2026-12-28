@@ -1690,7 +1690,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       if (central.rows[0].business_exists !== true) {
         return { central: central.rows[0], outbox: null, inventory_events: inventoryEvents.rows };
       }
-      if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'communication_queue_detail_unavailable');
       tenant = new pg.Client({
         connectionString: await getTenantAdminConnectionString(registry, tenantId),
         connectionTimeoutMillis: 5000,
@@ -1931,7 +1930,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         const quantityDelta = monthlyAllowanceDelta(currentAllowance, targetAllowance);
         let actualUnitsUsed = 0;
         if (input.action === 'subtract') {
-          if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'communication_usage_unavailable', 'לא ניתן לוודא את השימוש בפועל כרגע. לא בוצעה הפחתה.');
           const tenant = new pg.Client({ connectionString: await getTenantAdminConnectionString(registry, id), connectionTimeoutMillis: 5000, ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined });
           try {
             await tenant.connect();
@@ -3533,7 +3531,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.get('/businesses/:id/domains', async (req) => {
     const tenantId = String((req.params as { id: string }).id);
     if (!/^[0-9a-f-]{36}$/i.test(tenantId)) throw new HttpError(404, 'business_not_found');
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     try {
@@ -3570,7 +3568,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw new HttpError(409, 'domain_already_registered');
       }
 
-      tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
+      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
       const existingTenant = await tenant.query(
         'SELECT tenant_id FROM public.business_domains WHERE domain = $1',
         [domain],
@@ -3758,7 +3756,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     let lease: Awaited<ReturnType<typeof startBusinessSyncOperation>> | undefined;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
-      const databaseName = await getTenantDatabase(registry, tenantId);
       const registryDomain = await registry.query(
         'SELECT tenant_id FROM public.business_domains WHERE domain = $1',
         [domain],
