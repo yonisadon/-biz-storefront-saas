@@ -1,3 +1,33 @@
+import type { Client } from 'pg';
+export function runtimeCredentialsForTarget(
+  serverId: string,
+  environment: Record<string, string | undefined>,
+): { username: 'app_runtime'; password: string } {
+  const url = new URL(connectionStringForTarget(serverId, 'postgres', environment));
+  const username = decodeURIComponent(url.username);
+  const password = decodeURIComponent(url.password);
+  if (username !== 'app_runtime' || !password || password === 'CHANGE_ME_RUNTIME') {
+    throw new Error('storage_runtime_url_must_use_app_runtime_with_a_configured_password');
+  }
+  return { username: 'app_runtime', password };
+}
+
+// The tenant schema bootstraps a placeholder password only for first-time role
+// creation. Replace it with the password from the server's runtime URL before
+// marking a target ready; credentials are never persisted in Registry.
+export async function configureTenantRuntimeRole(
+  client: Pick<Client, 'query'>,
+  serverId: string,
+  environment: Record<string, string | undefined>,
+): Promise<void> {
+  const credentials = runtimeCredentialsForTarget(serverId, environment);
+  const passwordLiteral = credentials.password.replace(/'/g, "''");
+  await client.query(
+    `ALTER ROLE app_runtime WITH LOGIN PASSWORD '${passwordLiteral}'
+       NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`,
+  );
+}
+
 export type StorageAssignmentRow = {
   storage_mode: string;
   assigned_by: string | null;
