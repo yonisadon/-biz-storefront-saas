@@ -2914,7 +2914,7 @@ No Railway database was queried or changed, no migration was run on Production, 
 The first target-aware resolver must not be mistaken for end-to-end storage support. The next implementation units were checked against source:
 
 1. **Owner self-signup — `backend/src/provisioning.ts`:** currently requires `DATABASE_ADMIN_URL`, creates a new `biz_<tenant>` database, applies the full tenant schema/migrations, seeds the business row, then inserts only the legacy `app.tenant_databases` mapping. Its compensation path issues `DROP DATABASE IF EXISTS`. It is Dedicated-only and must be refactored into a storage-operation workflow before Shared signup can be enabled. A Shared rollback must remove only the newly created tenant's rows and Registry records; it must never drop the Shared database.
-2. **Super Admin create — `backend/src/routes/admin.ts`:** contains a separate provisioning/deletion implementation and a legacy `getTenantDatabase` helper. It must use the same shared provisioning service as owner signup, with Super Admin's server/target choice and audit attribution, rather than maintaining a second independent CREATE DATABASE path.
+2. **Super Admin create — `backend/src/routes/admin.ts`:** contains a separate provisioning/deletion implementation and a legacy `getTenantDatabase` helper. Keep the Super Admin creation flow separate from owner signup. Adapt each independently to storage targeting, preserving their different business rules. Super Admin supplies server/target choice and audit attribution.
 3. **Tenant schema migration — `backend/scripts/migrate-tenant-schemas.ts`:** enumerates `app.tenant_databases` and derives every tenant connection from one `DATABASE_ADMIN_URL`. This must migrate each physical target once (Shared schema once per target) and keep per-tenant readiness/seed checks separate. It must not apply a tenant schema repeatedly for every tenant sharing the same database.
 4. **CRM retention cleanup — `backend/scripts/cleanup-expired-crm.ts`:** enumerates legacy tenant mappings and connects using the primary `APP_DATABASE_URL`; it also sets a session-scoped tenant setting on its direct client. Shared support requires target grouping plus a fresh tenant-scoped transaction/context for each tenant, not one physical DB pass with a stale session identity.
 5. **PII backfill and seller grant scripts — `backfill-customer-pii-indexes.ts`, `grant-lead-delete.ts`:** also enumerate legacy mappings and assume one admin/primary connection profile. They need an explicit Dedicated-only guard until converted to target-aware operations; they must not accidentally treat a Shared database as one tenant.
@@ -2933,7 +2933,7 @@ No initial default mode or default server is selected by this implementation. Th
 - The resolver validates server/database identifiers and PostgreSQL URL protocols, overrides only the database path, and refuses to use primary admin credentials for a non-primary server.
 - Added unit tests for the primary compatibility path, secondary-server credentials, fail-closed missing secondary credentials and invalid identifiers/protocols.
 - Owner self-signup (`backend/src/provisioning.ts`) and Super Admin create (`backend/src/routes/admin.ts`) now use this resolver when opening the newly created tenant database. At this stage both callers explicitly pass `primary`; this preserves existing Dedicated behavior and does **not** imply that server selection, Shared provisioning or a default policy has been implemented.
-- Next step is to extract the common provisioning lifecycle so both callers invoke one service, then pass an explicit immutable target selection into that service. Shared provisioning must initialize/verify the Shared schema once and insert only the new tenant's rows; its rollback must never drop the Shared physical database.
+- Next step is to extract the common provisioning lifecycle so both callers invoke one service, then pass an explicit immutable target selection into each existing flow independently. Shared provisioning must initialize/verify the Shared schema once and insert only the new tenant's rows; its rollback must never drop the Shared physical database.
 
 
 - The admin resolver also exposes a server-level connection (without replacing its configured maintenance database path), for the future privileged `CREATE DATABASE` step on a selected physical server. The target-specific connection helper separately overrides the path to the target database after creation. Both helpers require an explicit server ID and never fall back to primary credentials for another server.
@@ -2945,3 +2945,21 @@ No initial default mode or default server is selected by this implementation. Th
 - Updated `getTenantDatabase` in `backend/src/routes/admin.ts` to inspect the Migration-044 assignment before returning a database name. A non-legacy assignment is accepted for physical deletion only when it is a fully-ready Dedicated target on `primary` and the database name exactly matches the tenant UUID. Shared, remote-server, disabled, provisioning or otherwise unready assignments are rejected with an explicit conflict instead of reaching `DROP DATABASE`.
 - Legacy-backfill assignments retain the validated legacy Dedicated mapping path so existing businesses remain deletable while their imported catalog rows are intentionally unready. If Migration 044 is not installed, the pre-existing legacy mapping remains the compatibility path.
 - This is a protective guard, **not** Shared deletion support. The future Shared deletion workflow must use the immutable storage-operation snapshot, backup-attested approval, tenant-scoped cleanup, and the Registry completion function; it must never drop the shared physical database.
+
+
+### Operator decision — two distinct creation flows (2026-12-28)
+
+Owner self-signup and Super Admin creation MUST remain separate. Do not merge or replace their business logic with a single provisioning flow. Adapt each existing flow independently to the storage contract; shared low-level connection/target helpers are acceptable. Preserve existing differences and test each path separately.
+
+### Super Admin storage selection — required UX and scope
+
+This is the intended design, not a claim that the UI or API is already implemented:
+
+- Show only registered, connected and eligible storage servers. Server onboarding and infrastructure creation are separate operator tasks; selecting a server must not create a new PostgreSQL service or provision infrastructure automatically.
+- After server selection, show only storage services supported and ready on that server. Dedicated means creating a new business-specific database on that selected server. Shared means selecting an existing, ready shared database target on that server.
+- If the server has no eligible service/target, explain why creation cannot proceed. Do not silently choose a different server or fall back to primary.
+- Validate server, service and target again on the backend at creation time. Record the selected placement in the Registry and operation history; credentials remain in server-side configuration.
+- Self-signup does not expose storage choices to customers. Its placement policy and the initial default remain undecided until both modes are complete.
+- The Super Admin flow and owner signup each need independent integration coverage, including failure and rollback. Existing production assignments must remain unchanged.
+
+Implementation and verification of this UI, API validation and both provisioning paths remain pending.
