@@ -62,7 +62,7 @@ async function main() {
     try {
       const result = await registry.query(
         `SELECT b.id::text AS tenant_id, td.database_name AS legacy_database_name,
-                a.assigned_by, a.storage_mode, t.server_id,
+                a.assigned_by, a.tenant_id IS NOT NULL AS has_assignment, a.storage_mode, t.server_id,
                 t.database_name AS target_database_name, t.lifecycle_state,
                 t.schema_version, t.readiness_verified_at, s.enabled AS server_enabled
            FROM public.businesses b
@@ -77,6 +77,7 @@ async function main() {
         tenantId: row.tenant_id as string,
         legacyDatabaseName: row.legacy_database_name as string | null,
         assignedBy: row.assigned_by as string | null,
+        hasAssignment: row.has_assignment as boolean,
         storageMode: row.storage_mode as string | null,
         serverId: row.server_id as string | null,
         targetDatabaseName: row.target_database_name as string | null,
@@ -96,6 +97,7 @@ async function main() {
       assignments = legacy.rows.map((row) => ({
         tenantId: row.tenant_id as string,
         legacyDatabaseName: row.database_name as string,
+        hasAssignment: false,
       }));
     }
 
