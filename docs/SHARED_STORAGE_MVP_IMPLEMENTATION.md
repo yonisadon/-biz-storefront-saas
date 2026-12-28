@@ -3040,3 +3040,22 @@ Implementation and verification of this UI, API validation and both provisioning
 3. Add integration coverage for owner signup and Super Admin creation in both Shared and Dedicated modes, including explicit Super Admin overrides and rollback failures.
 4. Complete target registration/connectivity/readiness and provisioning workflows for additional PostgreSQL servers.
 5. Verify the new CI runs on the final branch head, then run the read-only production preflight and DB-role checks only with explicit operational authorization.
+
+## Phase B checkpoint — Super Admin storage setup and Shared deletion (2026-12-28)
+
+- Added Super Admin server registration. It accepts only a server identifier and display metadata; credentials remain in deployment environment variables. Registration verifies the configured admin connection and requires the runtime URL configuration before enabling the server. No connection strings or credentials are returned to the browser or stored in Registry.
+- Added an explicit Shared-target initialization action for an enabled server. It reserves the target as provisioning, records an immutable storage operation, creates only the fixed `btime_shared` database when that name is unused, installs the tenant schema and numbered migrations, runs the tenant RLS/role postflight, verifies the runtime connection, and marks the target ready only after all checks pass. Failed initialization attempts compensate by dropping only the database created by that operation; failed compensation is recorded and leaves the target in error state.
+- Added Super Admin UI controls to register a configured server and initialize its Shared target. The UI never accepts database credentials. Once ready, the target becomes selectable for the persisted global default and per-business manual creation.
+- Added mode-aware deletion. Dedicated businesses drop only their assigned database on the assigned server. Shared businesses delete rows belonging to that tenant inside a transaction, preserve the Shared database and other tenants, and verify that no tenant-owned rows remain. Both paths use an immutable delete operation snapshot, backup-attested deletion request, idempotent recovery state, and the Registry's `complete_tenant_storage_deletion` guard before removing the assignment.
+- Added a Shared storage integration test covering server registration, target initialization, explicit Shared choice without changing the global policy, saving Shared as the default, per-business Dedicated override without changing that default, and deleting one Shared tenant while preserving another business and the Shared target.
+- Added RLS/role postflight before a Dedicated target is marked ready in both owner signup and Super Admin manual creation. The default Shared target initialization uses the same postflight.
+- The new integration and backend CI runs are pending. Do not treat this checkpoint as verified until the final branch-head workflows complete.
+- No live production Registry, tenant database, Railway service, or customer data was accessed or modified.
+
+### Remaining before production activation
+
+1. Complete and pass CI for the latest code, including the new Shared provisioning/deletion integration test; fix any failures before advancing.
+2. Add end-to-end coverage for owner self-signup using the persisted Shared default, including rollback and retry behavior. Super Admin Shared/Dedicated flows are covered separately.
+3. Complete safe business migration/move between registered servers and storage modes, with source/target snapshots, consistency checks, cutover, and rollback. No existing business is moved by current code.
+4. Review remaining operational consumers and lifecycle paths against Shared and remote targets, especially provider integrations and any remaining primary-only assumptions.
+5. Complete production operational gates (per-server role audit and read-only preflight for each existing tenant) only with explicit authorization. Existing production businesses remain on their current Dedicated databases.
