@@ -56,6 +56,25 @@ test('Shared assignment resolves to its configured physical server and shares it
   assert.equal(url.pathname, '/btime_shared_eu');
 });
 
+test('different tenants on one Shared target resolve to the same physical pool identity', () => {
+  const tenantB = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  const environment = {
+    APP_DATABASE_URL: 'postgresql://app_runtime:strong-runtime-password@primary.example:5432/registry',
+  };
+  const sharedAssignment = assignment({
+    storage_mode: 'shared',
+    database_name: 'btime_shared',
+    server_id: 'primary',
+  });
+  const tenantAResolved = resolveReadyStorageAssignment(tenantId, sharedAssignment, environment);
+  const tenantBResolved = resolveReadyStorageAssignment(tenantB, sharedAssignment, environment);
+  assert.equal(tenantAResolved.cacheKey, 'primary:btime_shared');
+  assert.equal(tenantBResolved.cacheKey, tenantAResolved.cacheKey,
+    'same physical Shared database must reuse one pool regardless of tenant ID');
+  assert.notEqual(tenantAResolved.cacheKey, `secondary:btime_shared`,
+    'the same database name on another server must remain a separate physical pool');
+});
+
 test('normalized runtime routing rejects assignments without an actor', () => {
   assert.throws(
     () => resolveReadyStorageAssignment(tenantId, assignment({ assigned_by: null }), {
