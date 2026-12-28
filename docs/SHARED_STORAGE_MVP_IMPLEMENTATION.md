@@ -3074,3 +3074,20 @@ Implementation and verification of this UI, API validation and both provisioning
 - The same isolated integration suite also registers a second logical PostgreSQL server and provisions/deletes a Dedicated business through that server's own admin/runtime URLs. This validates server-specific routing and that deletion drops only the assigned remote database; the CI fixture points both logical servers at its disposable PostgreSQL cluster, not production.
 
 - After each physical target migration and full postflight, `migrate-tenant-schemas.ts` now updates the matching Registry `storage_targets.schema_version` to the latest applied tenant migration. This metadata update is skipped when Migration 044's target catalog is not installed, preserving the legacy-only migration path.
+
+## Existing business move — implementation contract (not yet enabled)
+
+Migration 044 already makes a direct placement change impossible: an update to `tenant_storage_assignments` must reference a running/succeeded `move` operation whose immutable source snapshot matches the current assignment and whose target snapshot matches a ready target. The operational move workflow is not implemented yet; no existing business has been moved.
+
+The move implementation must follow this sequence:
+
+1. Resolve and lock the current source assignment; validate the selected enabled target and schema version. Reject same physical target and any in-progress operation.
+2. Create a `storage_operations` row with `operation_type='move'`, immutable source and target snapshots, and an idempotency key. Do not change the assignment yet.
+3. Suspend the business for writes and drain or pause tenant-specific workers, message dispatch, push recovery, calendar sync, and cleanup jobs. Existing in-flight work must be reconciled before copying.
+4. Prepare the target: create and migrate a new Dedicated database, or use an already-ready Shared target. Copy only this tenant's rows, preserving IDs and foreign-key order; never truncate or replace a Shared database.
+5. Validate the copy before cutover: tenant row counts, key relationships, required schema version, storage-object references, and tenant-scoped read/write smoke tests. The source remains authoritative during this phase.
+6. In one Registry transaction, update the existing assignment to the target with the `move` operation ID; the Migration-044 trigger verifies the source snapshot. Only after this commit may traffic be routed to the new target.
+7. Keep the source data intact and read-only through a verification window. Source deletion is a separate, explicitly approved cleanup operation with its own backup evidence and recovery record.
+8. If copying or validation fails before cutover, keep the source assignment unchanged and clean only the target rows/database created by this operation. If cutover succeeds but source cleanup fails, keep the new assignment active and retain the source for recovery.
+
+Open engineering work: implement bounded/streamed row transfer for Shared-to-Shared, Shared-to-Dedicated, Dedicated-to-Shared, and Dedicated-to-Dedicated; handle sequences and dependent tables; add rollback/retry integration tests; and expose the operation in Super Admin. Do not implement this as a blind reassignment or `DROP DATABASE` shortcut.
