@@ -164,3 +164,34 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 ## 10. כלל בטיחות
 
 מסמך זה אינו אישור למיזוג או לפעולה חיה. PR 168 נשאר Draft. אין להריץ migrations, role audit, preflight, שינויי אחסון או פעולות מחיקה/העברה ב־Production בלי אישור מפורש מהמשתמש.
+
+
+## Communication Worker / Relay / Wakeup routing in Shared and Dedicated storage (2026-12-28)
+
+### Verified implementation flow
+
+1. **Runner service (crmCommunicationRunner.ts / communicationRunner.ts)** is the scheduler/orchestrator, not a tenant-data worker. It connects only to the central Registry using APP_DATABASE_URL, performs indexed read-only preflight checks against the central dispatch queue / wakeup table / relay state, and calls the API's internal HTTPS endpoints with COMMUNICATION_RECOVERY_TOKEN. It does not open tenant databases and does not read message bodies or recipient details.
+2. **API internal endpoints (routes/communicationRecovery.ts)** invoke the actual in-process tasks: runCommunicationWorker, runCommunicationRelayWakeups, and the optional runCommunicationRelay safety sweep. These endpoints require the internal bearer token and return 404 for unauthorized requests.
+3. **Communication Worker (communicationQueue.ts)** claims jobs from public.platform_communication_dispatch_queue in the central Registry. Each job carries tenant_id and communication_id. When it reads or updates the authoritative tenant Outbox, it calls withTenant(tenant_id, ...); it does not choose a database from a fixed primary URL.
+4. **Tenant routing (db.ts + storageTargetResolver.ts)** resolves the normalized assignment to server_id + database_name, chooses that server's runtime URL, and caches pools by physical target (server_id:database_name). Thus businesses A and B on the same Shared target reuse the physical pool, but each withTenant call starts a transaction and sets app.current_tenant transaction-locally. RLS then scopes all tenant-owned rows to that tenant. A business on another server resolves to that server's Shared or Dedicated target through the same path.
+5. **Normal Outbox Relay (dispatchCommunicationOutboxAfterCommit)** runs immediately after the business transaction commits. It reads the tenant-local communication_outbox through withTenant, inserts only a central queue reference (tenant ID, communication ID, channel/event metadata, priority/quota units and availability time), then marks the tenant Outbox row queued. The insert is idempotent on (tenant_id, communication_id). Message body and recipient PII remain in the tenant database.
+6. **Targeted Relay Wakeup** is a central Registry row keyed by tenant ID and generation. It contains routing/retry metadata, not message content. The scheduler checks due wakeups every 30 minutes by default; the API claims a bounded batch with leases, resolves each tenant through withTenant, reconciles queue/Outbox state, and relays up to 100 rows per tenant. A new generation prevents an older worker from deleting a newer wakeup. Failures are rescheduled with bounded backoff; a full batch leaves the wakeup eligible for another pass.
+7. **Timing and fallback:** the communication Worker preflight runs every 10 minutes by default; targeted Wakeup preflight every 30 minutes. Normal Outbox Relay and Worker nudges happen immediately after commit. The 30-minute Wakeup interval is recovery for a failed/deferred relay, not the normal message-delivery schedule. The full safety sweep is disabled by default (COMMUNICATION_RELAY_SWEEP_ENABLED=false); if enabled, it rotates through bounded tenant batches. Do not enable it merely to make Shared work.
+8. **Other server/runtime processes:** the API process must have the runtime URL env vars for every enabled storage server that it can route to. A separately run tenant-aware maintenance script (for example process-communication-relay.ts or process-push-outbox.ts) also needs those runtime env vars. The standalone CRM/communication Runner itself needs the Registry URL and API/token settings only; it does not need each tenant server's password because it never opens tenant pools.
+
+### Shared-specific implication
+
+There is no per-business Worker, Relay service, or Wakeup table inside each Shared database. The central Registry coordinates all tenants; tenant-specific operations are routed dynamically. Two tenants on one Shared database use the same physical pool but separate transaction-local tenant contexts and RLS. Tenants on different storage servers use the same worker code and differ only in the resolved server/database assignment.
+
+### Coverage gap — must be closed before Shared storage sign-off
+
+Source inspection confirms the routing calls above, but the existing communicationQueue.integration.ts and communicationRunner.test.ts do not by themselves prove the complete Worker → tenant Outbox → central queue → Wakeup recovery path with two tenants sharing one physical database and a second Shared target on another server. The Shared provisioning integration test does not currently exercise communication Outbox/Worker behavior. Add an integration test using the existing storage resolver and real PostgreSQL test fixtures (provider adapter stubbed; no external SMS send) that proves:
+
+- two tenants on one Shared target can relay and process their own messages without cross-tenant reads/updates;
+- one tenant on a second server/Shared target is resolved correctly by the same Worker;
+- a failed post-commit Relay creates a central Wakeup, then targeted Wakeup recovers the correct tenant only;
+- duplicate Relay/Wakeup retries are idempotent, generation fencing preserves concurrent wakeups, and >25 / >100 pending rows are drained in bounded follow-up batches;
+- tenant database unavailability keeps the central job recoverable and does not mark the Outbox terminal while its state is unknown;
+- RLS denies cross-tenant Outbox reads and writes even when two tenants share one physical database.
+
+Do not create a second communication worker or a second relay implementation. Extend the existing communication queue/outbox tests and Shared storage integration harness. This is a test-coverage gap, not evidence of a confirmed routing defect. CI is still pending; no live Staging or Production validation has been performed.
