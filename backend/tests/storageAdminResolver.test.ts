@@ -31,7 +31,7 @@ test('secondary target never falls back to primary admin credentials', () => {
 test('rejects unsafe identifiers and non-PostgreSQL connection URLs', () => {
   assert.throws(() => adminConnectionStringForTarget('secondary;drop', 'btime_shared', {
     STORAGE_SERVER_SECONDARY_DROP_ADMIN_DATABASE_URL: 'postgresql://admin:secret@secondary.example:5432/postgres',
-  }), /Invalid storage target identity/);
+  }), /Invalid storage server identity/);
   assert.throws(() => adminConnectionStringForTarget('primary', 'biz_123456781234123412341234', {
     DATABASE_ADMIN_URL: 'https://example.test/database',
   }), /Unsupported database admin URL protocol/);
