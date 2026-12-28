@@ -1,4 +1,6 @@
 import type { PoolClient, Client } from 'pg';
+import { adminServerConnectionString, adminConnectionStringForTarget } from './storageAdminResolver';
+import { connectionStringForTarget } from './storageTargetResolver';
 
 export type ProvisioningStorageChoice =
   | { mode: 'dedicated'; serverId: string }
@@ -40,4 +42,20 @@ export async function planProvisioningStorage(
     mode: 'shared', serverId: choice.serverId, targetId: target.target_id,
     databaseName: target.database_name, schemaVersion: target.schema_version,
   };
+}
+
+// Validate deployment configuration before allocating resources. Never return or
+// persist credentials in a plan. This is not a connectivity/readiness probe.
+export function validateProvisioningStorageConfiguration(
+  plan: ProvisioningStoragePlan,
+  environment: Record<string, string | undefined>,
+): void {
+  adminServerConnectionString(plan.serverId, environment);
+  if (plan.mode === 'shared') {
+    adminConnectionStringForTarget(plan.serverId, plan.databaseName, environment);
+    connectionStringForTarget(plan.serverId, plan.databaseName, environment);
+  } else {
+    // Dedicated runtime URLs are resolved after the tenant ID is allocated.
+    connectionStringForTarget(plan.serverId, 'postgres', environment);
+  }
 }
