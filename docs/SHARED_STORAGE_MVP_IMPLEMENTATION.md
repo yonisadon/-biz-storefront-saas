@@ -3182,3 +3182,8 @@ Completed a repository-tree inventory of all 86 TypeScript/JavaScript files unde
 2. Complete any CI-only or test-coverage gaps revealed by those runs.
 3. Begin the separately scoped existing-business move workflow using the previously documented snapshot/copy/validate/cutover/rollback contract. No direct assignment update or destructive source cleanup is permitted.
 4. Produce a consolidated Gemini review package after the implementation and verification pass: architecture decisions, exact implemented paths, migrations, tests and results, remaining operational gates, and known limitations. The PR and docs can be shared for read-only review; no GitHub write permission is needed for Gemini to review exported documents.
+
+### PR base drift and unrelated waitlist API fix — review before merge (2026-12-28)
+
+- Current comparison reports the branch is 2 commits ahead of the merge base relative to current `main` (the PR branch itself is 511 commits ahead due to its existing history). The two main-only commits are `9b9fc247` (waitlist service FK error mapped to HTTP 409) and `919ef62a` (revert removing that helper from main). This drift must be reconciled and reviewed before merge; no rebase/merge was performed in this pass.
+- The PR branch contains the equivalent helper as commit `27fe64e` in `backend/src/catalogMutationErrors.ts`, imported by `routes/catalog.ts`. It is an independent waitlist/catalog API behavior fix, not part of Shared/Dedicated storage. Because current main explicitly reverted the helper, do not silently drop or reintroduce it during branch synchronization. Confirm with the product owner whether it should remain in this PR or be moved to a separate PR.
