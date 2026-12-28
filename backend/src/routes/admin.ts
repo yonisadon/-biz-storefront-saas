@@ -727,7 +727,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     });
     try {
       const envKey = input.server_id === 'primary'
-        ? 'DATABASE_ADMIN_URL'
+        ? (process.env.STORAGE_SERVER_PRIMARY_ADMIN_DATABASE_URL
+          ? 'STORAGE_SERVER_PRIMARY_ADMIN_DATABASE_URL'
+          : 'DATABASE_ADMIN_URL')
         : `STORAGE_SERVER_${input.server_id.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_ADMIN_DATABASE_URL`;
       const saved = await registry.query(
         `INSERT INTO app.storage_servers
