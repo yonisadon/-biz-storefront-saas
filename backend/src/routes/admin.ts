@@ -18,7 +18,7 @@ import {
 import { normalizeILPhone } from '../util';
 import { applyTenantMigrations } from '../tenantMigrations';
 import { adminConnectionStringForTarget, adminServerConnectionString } from '../storageAdminResolver';
-import { configureTenantRuntimeRole, connectionStringForTarget } from '../storageTargetResolver';
+import { configureTenantRuntimeRole, connectionStringForTarget, runtimeCredentialsForTarget } from '../storageTargetResolver';
 import { assertTenantRlsSecurity } from '../tenantRlsPostflight';
 import { planProvisioningStorage } from '../provisioningStoragePlan';
 import { isSafePrimaryDedicatedDeletionTarget, isStorageAssignmentReady } from '../storageTargetResolver';
@@ -709,7 +709,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const adminUrl = adminServerConnectionString(input.server_id, process.env);
     // Validate that the runtime URL is configured as well; it is used by tenant traffic.
-    connectionStringForTarget(input.server_id, 'postgres', process.env);
+    runtimeCredentialsForTarget(input.server_id, process.env);
     const probe = await connectClientWithRetry(adminUrl, {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
