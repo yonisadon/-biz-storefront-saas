@@ -3294,3 +3294,17 @@ Source inspection confirms the routing calls above, but the existing communicati
 - The SQL fixture now verifies cross-tenant Outbox reads and writes are denied at the app_runtime/RLS boundary; the end-to-end API test must additionally prove that privileged Super Admin detail reads remain tenant-scoped.
 
 Do not create a second communication worker or a second relay implementation. Extend the existing communication queue/outbox tests and Shared storage integration harness. This is a test-coverage gap, not evidence of a confirmed routing defect. CI is still pending; no live Staging or Production validation has been performed.
+
+
+### Safety Sweep — provisioning/readiness lifecycle cross-check (2026-12-28)
+
+A follow-up read of `backend/src/provisioning.ts` confirms the owner-signup path does not intentionally expose a newly provisioned tenant to the Safety Sweep while its storage target is still provisioning:
+
+- The Registry business is initially created as `suspended`.
+- For a new Dedicated target, schema setup, tenant migrations, RLS audit, and an `app_runtime` connection probe run before the target is marked `ready`.
+- For Shared, signup selects an already initialized target and calls `assertProvisioningTargetReady` before inserting the tenant assignment.
+- The storage operation is marked succeeded and the tenant assignment is written before the Registry and tenant business rows are changed to `active`.
+
+Therefore, a normal successful owner-signup flow should not create an active tenant assignment pointing at a target that is still in its initial provisioning state. This check does not certify the separate Super Admin creation path, later server disablement, manual lifecycle edits, or every failure-recovery state; those remain separate review/test items.
+
+The Safety Sweep intentionally enumerates active businesses with a normalized assignment (or eligible legacy mapping), not only assignments currently marked ready. If an active tenant's target is disabled, malformed, or no longer ready, `withTenant` fails closed and the sweep records a failure rather than silently skipping the tenant. The failed cycle is retried from the beginning on a later scheduled run. This is safer than hiding an active tenant with an invalid assignment, but can keep a full sweep from completing until the assignment/server is repaired. No automatic skip, lifecycle mutation, Safety Sweep enablement, or schedule change was made.
