@@ -223,7 +223,6 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
         const r = await db.query(`UPDATE products SET ${sets.join(', ')} WHERE id = ${vals.length} RETURNING id`, vals);
         if (!r.rows[0]) throw new HttpError(404, 'not_found');
         return shapeProduct((await db.query(`${PRODUCT_SELECT} WHERE p.id = $1`, [id])).rows[0]);
-      });
     });
   });
 
