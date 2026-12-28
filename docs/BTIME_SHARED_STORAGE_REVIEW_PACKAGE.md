@@ -127,6 +127,8 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 
 ## 8. פתוחים וחסמי הפעלה
 
+- Business deletion spans PostgreSQL and external media storage and is a retryable saga, not an atomic cross-system transaction: the business is suspended, a manifest/snapshot is persisted, media objects are removed before tenant DB deletion, and failures remain retryable. Partial S3 deletion can leave some media removed while tenant DB remains suspended. This behavior requires failure-injection coverage and explicit product acceptance; do not claim all-or-nothing rollback.
+- Actual Railway service commands/cron schedules/wake settings are external deployment configuration and have not been verified against the correct Production project in this branch review.
 - Existing-business Move is documented as a contract but not implemented.
 - Full HTTP Shared owner signup + rollback/retry coverage remains open. Function-level integration now also verifies that an administrator-selected Dedicated default on a secondary server is honored by a subsequent owner signup.
 - CI for final branch head must finish; failures must be fixed and rerun.
