@@ -129,6 +129,7 @@ export function resolveReadyStorageAssignment(
     ? row.database_name === expectedDedicatedDatabaseName(tenantId)
     : mode === 'shared' && /^btime_shared(?:_[a-z0-9]+)*$/.test(row.database_name);
   if (!validDatabase) throw new Error('Storage target does not match tenant/mode');
+  runtimeCredentialsForTarget(row.server_id, environment);
   return {
     serverId: row.server_id,
     databaseName: row.database_name,
@@ -144,6 +145,7 @@ export function resolveLegacyDedicatedStorage(
 ): ResolvedTenantStorage {
   const expected = expectedDedicatedDatabaseName(tenantId);
   if (databaseName !== expected) throw new Error('Legacy tenant database mapping is invalid');
+  runtimeCredentialsForTarget('primary', environment);
   return {
     serverId: 'primary',
     databaseName: expected,
