@@ -3137,3 +3137,15 @@ Scope checked directly on the current branch:
 
 ### Next audit slice
 Continue with the remaining backend route modules and service files, especially any direct `pg.Pool`/`pg.Client` construction, raw `APP_DATABASE_URL` use, and queries that combine Registry tenant IDs with tenant-owned tables. For each hit, classify it as Registry-only, target-aware tenant access, or a confirmed gap before changing code. Do not change already target-aware paths merely to make them look different.
+
+### Tenant database access audit — pass 2 (2026-12-28)
+
+Additional modules inspected: `server.ts`, `crmLeadsQuery.ts`, `crmRouting.ts`, `storage.ts`, `customerReviews.ts`, appointment availability/overlap services, `businessActivity.ts`, `crmCommunicationRunner.ts`, `communicationRunner.ts`, `routes/platformContent.ts`, and `tenant.ts`.
+
+- No new direct tenant-database connection path was identified in these additional modules.
+- `communicationRunner.ts` creates a Registry connection for central queue scheduling/coordination; tenant-specific work is delegated to the target-aware communication services and `withTenant`.
+- `routes/platformContent.ts` uses separate Registry pools for platform content/contact data; these are control-plane data paths, not tenant business database connections.
+- `tenant.ts` resolves tenant/domain identity through the Registry pool; it does not read tenant-owned business tables.
+- The appointment, review, CRM query/routing, storage-object, and business-activity helpers are invoked with tenant-scoped database clients or operate on non-PostgreSQL storage; no independent tenant connection was found in the inspected files.
+
+Audit conclusion so far: the inspected application route and worker paths show no confirmed remaining primary-only tenant SQL connection. This is a source inspection conclusion only, not a full audit sign-off: finish reviewing the remaining backend modules and deployment scripts, then validate with tests/CI. Do not refactor Registry-only pools into tenant pools.
