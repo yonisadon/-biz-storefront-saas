@@ -16,6 +16,14 @@ VALUES
   ('00000000-0000-0000-0000-000000000302', '00000000-0000-0000-0000-000000000099', 'product', 'Tenant B product')
 ON CONFLICT (id) DO NOTHING;
 
+-- communication_outbox is created from sms_outbox by tenant migration 026;
+-- its existing RLS policy must survive the rename and later channel-neutral changes.
+INSERT INTO public.communication_outbox (id, tenant_id, event_type, language, message_text)
+VALUES
+  ('00000000-0000-0000-0000-000000000401', '00000000-0000-0000-0000-000000000001', 'appointment_confirmation', 'he', 'Tenant A message'),
+  ('00000000-0000-0000-0000-000000000402', '00000000-0000-0000-0000-000000000099', 'appointment_confirmation', 'he', 'Tenant B message')
+ON CONFLICT (id) DO NOTHING;
+
 SET LOCAL ROLE app_runtime;
 SELECT set_config('app.current_tenant', '00000000-0000-0000-0000-000000000001', true);
 
@@ -38,6 +46,15 @@ BEGIN
      OR EXISTS (SELECT 1 FROM public.products
                  WHERE id = '00000000-0000-0000-0000-000000000302') THEN
     RAISE EXCEPTION 'app_runtime tenant A can see another tenant product or cannot see its own';
+  END IF;
+  IF (SELECT count(*) FROM public.communication_outbox
+       WHERE id IN ('00000000-0000-0000-0000-000000000401',
+                    '00000000-0000-0000-0000-000000000402')) <> 1
+     OR NOT EXISTS (SELECT 1 FROM public.communication_outbox
+                     WHERE id = '00000000-0000-0000-0000-000000000401')
+     OR EXISTS (SELECT 1 FROM public.communication_outbox
+                 WHERE id = '00000000-0000-0000-0000-000000000402') THEN
+    RAISE EXCEPTION 'app_runtime tenant A can see another tenant communication Outbox row or cannot see its own';
   END IF;
 END
 $tenant_a$;
@@ -81,6 +98,38 @@ BEGIN
     RAISE EXCEPTION 'app_runtime tenant A deleted tenant B product';
   END IF;
 
+  UPDATE public.communication_outbox SET message_text = 'Tenant A message updated'
+   WHERE id = '00000000-0000-0000-0000-000000000401';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 1 THEN
+    RAISE EXCEPTION 'app_runtime tenant A cannot update its own communication Outbox row';
+  END IF;
+
+  UPDATE public.communication_outbox SET message_text = 'cross-tenant message update must be blocked'
+   WHERE id = '00000000-0000-0000-0000-000000000402';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'app_runtime tenant A updated tenant B communication Outbox row';
+  END IF;
+
+  DELETE FROM public.communication_outbox
+   WHERE id = '00000000-0000-0000-0000-000000000402';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'app_runtime tenant A deleted tenant B communication Outbox row';
+  END IF;
+
+  BEGIN
+    INSERT INTO public.communication_outbox (id, tenant_id, event_type, language, message_text)
+    VALUES ('00000000-0000-0000-0000-000000000403',
+            '00000000-0000-0000-0000-000000000099',
+            'appointment_confirmation', 'he', 'cross-tenant insert must be blocked');
+    RAISE EXCEPTION 'app_runtime tenant A inserted a communication Outbox row for tenant B';
+  EXCEPTION
+    WHEN insufficient_privilege OR check_violation THEN
+      NULL;
+  END;
+
   BEGIN
     INSERT INTO public.products (id, tenant_id, kind, name)
     VALUES ('00000000-0000-0000-0000-000000000303',
@@ -115,6 +164,15 @@ BEGIN
      OR EXISTS (SELECT 1 FROM public.products
                  WHERE id = '00000000-0000-0000-0000-000000000301') THEN
     RAISE EXCEPTION 'app_runtime tenant B can see another tenant product or cannot see its own';
+  END IF;
+  IF (SELECT count(*) FROM public.communication_outbox
+       WHERE id IN ('00000000-0000-0000-0000-000000000401',
+                    '00000000-0000-0000-0000-000000000402')) <> 1
+     OR NOT EXISTS (SELECT 1 FROM public.communication_outbox
+                     WHERE id = '00000000-0000-0000-0000-000000000402')
+     OR EXISTS (SELECT 1 FROM public.communication_outbox
+                 WHERE id = '00000000-0000-0000-0000-000000000401') THEN
+    RAISE EXCEPTION 'app_runtime tenant B can see another tenant communication Outbox row or cannot see its own';
   END IF;
 END
 $tenant_b$;
@@ -157,6 +215,20 @@ BEGIN
   IF affected <> 0 THEN
     RAISE EXCEPTION 'app_runtime tenant B deleted tenant A product';
   END IF;
+
+  UPDATE public.communication_outbox SET message_text = 'cross-tenant message update must be blocked'
+   WHERE id = '00000000-0000-0000-0000-000000000401';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'app_runtime tenant B updated tenant A communication Outbox row';
+  END IF;
+
+  DELETE FROM public.communication_outbox
+   WHERE id = '00000000-0000-0000-0000-000000000401';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 0 THEN
+    RAISE EXCEPTION 'app_runtime tenant B deleted tenant A communication Outbox row';
+  END IF;
 END
 $tenant_b_write$;
 
@@ -173,6 +245,11 @@ BEGIN
               WHERE id IN ('00000000-0000-0000-0000-000000000301',
                            '00000000-0000-0000-0000-000000000302')) THEN
     RAISE EXCEPTION 'app_runtime without a tenant context can see tenant rows';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.communication_outbox
+              WHERE id IN ('00000000-0000-0000-0000-000000000401',
+                           '00000000-0000-0000-0000-000000000402')) THEN
+    RAISE EXCEPTION 'app_runtime without a tenant context can see communication Outbox rows';
   END IF;
 END
 $no_tenant$;
@@ -193,6 +270,11 @@ END
 $no_tenant_write$;
 
 RESET ROLE;
+
+DELETE FROM public.communication_outbox
+ WHERE id IN ('00000000-0000-0000-0000-000000000401',
+              '00000000-0000-0000-0000-000000000402',
+              '00000000-0000-0000-0000-000000000403');
 
 DELETE FROM public.products
  WHERE id IN ('00000000-0000-0000-0000-000000000301',
