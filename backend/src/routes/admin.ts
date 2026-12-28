@@ -3764,7 +3764,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw new HttpError(409, 'domain_already_registered');
       }
 
-      tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
+      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
       const tenantDomain = await tenant.query(
         'SELECT tenant_id FROM public.business_domains WHERE domain = $1',
         [domain],
