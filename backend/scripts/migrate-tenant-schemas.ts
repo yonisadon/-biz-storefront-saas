@@ -3,19 +3,18 @@ import { applyTenantMigrations, getPendingTenantMigrations } from '../src/tenant
 import { isTenantMigrationAuthorizedWithoutBackup } from '../src/tenantMigrationPolicy';
 import { assertTenantRlsSecurity } from '../src/tenantRlsPostflight';
 import { isTenantAwareAppointmentOverlapDefinition } from '../src/appointmentOverlap';
+import { adminConnectionStringForTarget } from '../src/storageAdminResolver';
+import { groupTenantSchemaMigrationTargets } from '../src/tenantSchemaMigrationTargets';
 
-const adminUrl = process.env.DATABASE_ADMIN_URL;
 const registryUrl = process.env.SUPERADMIN_DATABASE_URL;
 const ssl = process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined;
 
-if (!adminUrl || !registryUrl) {
-  throw new Error('DATABASE_ADMIN_URL and SUPERADMIN_DATABASE_URL are required');
+if (!registryUrl) {
+  throw new Error('SUPERADMIN_DATABASE_URL is required');
 }
 
-function databaseUrl(databaseName: string): string {
-  const url = new URL(adminUrl!);
-  url.pathname = `/${databaseName}`;
-  return url.toString();
+function databaseUrl(serverId: string, databaseName: string): string {
+  return adminConnectionStringForTarget(serverId, databaseName, process.env);
 }
 
 function expectedDatabaseName(tenantId: string): string {
@@ -63,26 +62,62 @@ async function connect(connectionString: string, label: string): Promise<pg.Clie
 async function main() {
   const registry = await connect(registryUrl!, 'tenant registry');
   try {
-    const result = await registry.query(
-      'SELECT tenant_id, database_name FROM app.tenant_databases ORDER BY tenant_id',
-    );
-    const tenants = result.rows as { tenant_id: string; database_name: string }[];
+    let assignments;
+    try {
+      const result = await registry.query(
+        `SELECT b.id::text AS tenant_id, td.database_name AS legacy_database_name,
+                a.assigned_by, a.storage_mode, t.server_id,
+                t.database_name AS target_database_name, t.lifecycle_state,
+                t.schema_version, t.readiness_verified_at, s.enabled AS server_enabled
+           FROM public.businesses b
+           LEFT JOIN app.tenant_databases td ON td.tenant_id = b.id
+           LEFT JOIN app.tenant_storage_assignments a ON a.tenant_id = b.id
+           LEFT JOIN app.storage_targets t ON t.target_id = a.target_id
+           LEFT JOIN app.storage_servers s ON s.server_id = t.server_id
+          WHERE td.tenant_id IS NOT NULL OR a.tenant_id IS NOT NULL
+          ORDER BY b.id`,
+      );
+      assignments = result.rows.map((row) => ({
+        tenantId: row.tenant_id as string,
+        legacyDatabaseName: row.legacy_database_name as string | null,
+        assignedBy: row.assigned_by as string | null,
+        storageMode: row.storage_mode as string | null,
+        serverId: row.server_id as string | null,
+        targetDatabaseName: row.target_database_name as string | null,
+        lifecycleState: row.lifecycle_state as string | null,
+        schemaVersion: row.schema_version as string | null,
+        readinessVerifiedAt: row.readiness_verified_at as string | Date | null,
+        serverEnabled: row.server_enabled as boolean | null,
+      }));
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code !== '42P01' && code !== '3F000') throw error;
+      // Before Registry migration 044 exists, retain the legacy Dedicated-only
+      // inventory. This keeps the pre-migration workflow backward compatible.
+      const legacy = await registry.query(
+        'SELECT tenant_id, database_name FROM app.tenant_databases ORDER BY tenant_id',
+      );
+      assignments = legacy.rows.map((row) => ({
+        tenantId: row.tenant_id as string,
+        legacyDatabaseName: row.database_name as string,
+      }));
+    }
 
-    if (!tenants.length) {
-      console.log('No tenant databases are registered; nothing to migrate.');
+    const targets = groupTenantSchemaMigrationTargets(assignments);
+    if (!targets.length) {
+      console.log('No tenant storage targets are registered; nothing to migrate.');
       return;
     }
 
-    // Preflight every mapped DB before changing any of them.
-    const pendingByTenant = new Map<string, string[]>();
-    for (const tenant of tenants) {
-      if (tenant.database_name !== expectedDatabaseName(tenant.tenant_id)) {
-        throw new Error(`Unexpected database mapping for tenant ${tenant.tenant_id}; stopped before applying migrations.`);
-      }
-      const db = await connect(databaseUrl(tenant.database_name), `tenant database ${tenant.database_name}`);
+    // Schema migrations and their postflight run once per physical database.
+    // Each logical tenant is still checked independently before any changes.
+    const pendingByTarget = new Map<string, string[]>();
+    for (const target of targets) {
+      const targetKey = JSON.stringify([target.serverId, target.databaseName]);
+      const db = await connect(databaseUrl(target.serverId, target.databaseName), `tenant target ${target.serverId}/${target.databaseName}`);
       try {
         const pendingMigrations = await getPendingTenantMigrations(db);
-        pendingByTenant.set(tenant.database_name, pendingMigrations);
+        pendingByTarget.set(targetKey, pendingMigrations);
         const schema = await db.query(
           `SELECT to_regclass('public.businesses') AS businesses,
                   to_regclass('public.products') AS products,
@@ -91,12 +126,14 @@ async function main() {
         );
         const row = schema.rows[0];
         if (!row.businesses || !row.products || !row.leads || !row.portfolio_images) {
-          throw new Error(`Tenant database ${tenant.database_name} is missing expected core tables; stopped before applying migrations.`);
+          throw new Error(`Tenant database ${target.databaseName} is missing expected core tables; stopped before applying migrations.`);
         }
 
-        const tenantRow = await db.query('SELECT id FROM public.businesses WHERE id = $1', [tenant.tenant_id]);
-        if (!tenantRow.rowCount) {
-          throw new Error(`Tenant database ${tenant.database_name} does not contain its mapped business row; stopped before applying migrations.`);
+        for (const tenantId of target.tenantIds) {
+          const tenantRow = await db.query('SELECT id FROM public.businesses WHERE id = $1', [tenantId]);
+          if (!tenantRow.rowCount) {
+            throw new Error(`Tenant target ${target.databaseName} does not contain mapped business row ${tenantId}; stopped before applying migrations.`);
+          }
         }
 
         const columnResult = await db.query(
@@ -156,13 +193,13 @@ async function main() {
       }
     }
 
-    console.log(`Preflight passed for ${tenants.length} tenant database(s).`);
+    console.log(`Preflight passed for ${targets.length} physical target(s) covering ${targets.reduce((count, target) => count + target.tenantIds.length, 0)} tenant(s).`);
     const applyRequested = process.argv.includes('--apply');
     if (!applyRequested) {
       console.log('Dry run only: no changes were made. Use the explicit --apply flag only in the configured Railway pre-deploy migration step.');
       return;
     }
-    const pendingCount = [...pendingByTenant.values()].reduce((sum, files) => sum + files.length, 0);
+    const pendingCount = [...pendingByTarget.values()].reduce((sum, files) => sum + files.length, 0);
     if (pendingCount === 0) {
       console.log('No pending tenant migrations; backup approval is not required.');
     } else {
@@ -187,9 +224,9 @@ async function main() {
         );
       }
     }
-    console.log('Applying pending tenant migrations...');
-    for (const tenant of tenants) {
-      const db = await connect(databaseUrl(tenant.database_name), `tenant database ${tenant.database_name}`);
+    console.log('Applying pending tenant migrations once per physical target...');
+    for (const target of targets) {
+      const db = await connect(databaseUrl(target.serverId, target.databaseName), `tenant target ${target.serverId}/${target.databaseName}`);
       try {
         const applied = await applyTenantMigrations(db);
         const postflight = await db.query(
