@@ -216,6 +216,13 @@ BEGIN
     RAISE EXCEPTION 'app_runtime tenant B deleted tenant A product';
   END IF;
 
+  UPDATE public.communication_outbox SET message_text = 'Tenant B message updated'
+   WHERE id = '00000000-0000-0000-0000-000000000402';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 1 THEN
+    RAISE EXCEPTION 'app_runtime tenant B cannot update its own communication Outbox row';
+  END IF;
+
   UPDATE public.communication_outbox SET message_text = 'cross-tenant message update must be blocked'
    WHERE id = '00000000-0000-0000-0000-000000000401';
   GET DIAGNOSTICS affected = ROW_COUNT;
@@ -256,6 +263,17 @@ $no_tenant$;
 
 DO $no_tenant_write$
 BEGIN
+  BEGIN
+    INSERT INTO public.communication_outbox (id, tenant_id, event_type, language, message_text)
+    VALUES ('00000000-0000-0000-0000-000000000404',
+            '00000000-0000-0000-0000-000000000001',
+            'appointment_confirmation', 'he', 'missing tenant context must be blocked');
+    RAISE EXCEPTION 'app_runtime without tenant context inserted a communication Outbox row';
+  EXCEPTION
+    WHEN insufficient_privilege OR check_violation THEN
+      NULL;
+  END;
+
   BEGIN
     INSERT INTO public.products (id, tenant_id, kind, name)
     VALUES ('00000000-0000-0000-0000-000000000304',
