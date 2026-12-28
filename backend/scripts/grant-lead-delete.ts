@@ -15,7 +15,6 @@ function adminUrlFor(mapping: TargetMapping): string {
     const resolved = resolveReadyStorageAssignment(mapping.tenant_id, mapping, environment);
     return adminConnectionStringForTarget(resolved.serverId, resolved.databaseName, environment);
   }
-  if (mapping.has_assignment && mapping.assigned_by !== 'legacy-backfill') throw new Error(`Invalid tenant storage assignment for tenant ${mapping.tenant_id}`);
   if (mapping.storage_mode && mapping.storage_mode !== 'dedicated') {
     throw new Error(`Refusing non-Dedicated legacy mapping for tenant ${mapping.tenant_id}`);
   }
