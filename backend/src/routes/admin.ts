@@ -578,12 +578,6 @@ function phone(value: string | undefined): string | null {
   return normalized;
 }
 
-function databaseUrl(baseUrl: string, databaseName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${databaseName}`;
-  return url.toString();
-}
-
 function quoteIdentifier(identifier: string): string {
   return '"' + identifier.replace(/"/g, '""') + '"';
 }
