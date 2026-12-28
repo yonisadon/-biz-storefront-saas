@@ -192,6 +192,6 @@ Source inspection confirms the routing calls above. The Shared SQL fixture now d
 - a failed post-commit Relay creates a central Wakeup, then targeted Wakeup recovers the correct tenant only;
 - duplicate Relay/Wakeup retries are idempotent, generation fencing preserves concurrent wakeups, and >25 / >100 pending rows are drained in bounded follow-up batches;
 - tenant database unavailability keeps the central job recoverable and does not mark the Outbox terminal while its state is unknown;
-- RLS denies cross-tenant Outbox reads and writes even when two tenants share one physical database.
+- The SQL fixture now verifies cross-tenant Outbox reads and writes are denied at the app_runtime/RLS boundary; the end-to-end API test must additionally prove that privileged Super Admin detail reads remain tenant-scoped.
 
 Do not create a second communication worker or a second relay implementation. Extend the existing communication queue/outbox tests and Shared storage integration harness. This is a test-coverage gap, not evidence of a confirmed routing defect. CI is still pending; no live Staging or Production validation has been performed.
