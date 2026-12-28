@@ -206,7 +206,7 @@ $trigger$;
 INSERT INTO app.storage_servers
   (server_id, display_name, provider, secret_reference, enabled)
 VALUES
-  ('primary', 'Existing primary PostgreSQL server', 'existing', 'env:APP_DATABASE_URL', false)
+  ('primary', 'Existing primary PostgreSQL server', 'existing', 'env:DATABASE_ADMIN_URL', false)
 ON CONFLICT (server_id) DO NOTHING;
 
 INSERT INTO app.storage_targets
