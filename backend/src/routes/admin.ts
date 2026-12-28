@@ -385,6 +385,7 @@ async function getTenantAdminConnectionString(registry: pg.Client, tenantId: str
   }
 
   if (assignment && assignment.assigned_by !== 'legacy-backfill') {
+    if (!assignment.assigned_by) throw new HttpError(503, 'tenant_storage_assignment_actor_missing');
     if (!isStorageAssignmentReady(assignment)) throw new HttpError(503, 'tenant_storage_target_not_ready');
     const expected = assignment.storage_mode === 'dedicated'
       ? `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`
