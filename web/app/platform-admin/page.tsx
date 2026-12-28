@@ -27,6 +27,9 @@ type StorageMappingRecovery = { tenant_id: string; slug?: string | null; busines
 
 type DomainSetup = { domain: string; verified: boolean; verification: { type: string; name: string; value: string }; next_step: string };
 type ManagementLinkInfo = { available: boolean; requires_association: boolean; management_url?: string };
+type StorageCreationServer = { server_id: string; display_name: string; provider: string | null; shared_target: { target_id: string; database_name: string } | null };
+type StorageDefaultPolicy = { default_mode: 'shared' | 'dedicated'; default_server_id: string | null; default_shared_target_id: string | null; configured?: boolean };
+
 
 export default function PlatformAdminPage() {
   const [accessState, setAccessState] = useState<'checking' | 'allowed'>('checking');
@@ -66,12 +69,23 @@ export default function PlatformAdminPage() {
   const [legacyLinkInputs, setLegacyLinkInputs] = useState<Record<string, string>>({});
   const [managementLinkLoading, setManagementLinkLoading] = useState<string | null>(null);
   const [platformManagementOpen, setPlatformManagementOpen] = useState(false);
+  const [storageServers, setStorageServers] = useState<StorageCreationServer[]>([]);
+  const [storageDefaultMode, setStorageDefaultMode] = useState<'shared' | 'dedicated'>('shared');
+  const [storageDefaultServerId, setStorageDefaultServerId] = useState('');
+  const [storageDefaultSharedTargetId, setStorageDefaultSharedTargetId] = useState('');
+  const [storagePolicyConfigured, setStoragePolicyConfigured] = useState(false);
+  const [storagePolicySaving, setStoragePolicySaving] = useState(false);
+
 
   useEffect(() => {
     let cancelled = false;
     let verifying = false;
     const clearProtectedState = () => {
       setBusinesses([]);
+      setStorageServers([]);
+      setStorageDefaultServerId('');
+      setStorageDefaultSharedTargetId('');
+      setStoragePolicyConfigured(false);
       setOverview(null);
       setDeletionRequests([]);
       setBusinessSyncRecovery([]);
@@ -222,17 +236,21 @@ export default function PlatformAdminPage() {
     setAdminLoading(true);
     setAdminMessage('');
     try {
-      const [overviewResponse, businessesResponse, deletionResponse, recoveryResponse] = await Promise.all([
+      const [overviewResponse, businessesResponse, deletionResponse, recoveryResponse, storageOptionsResponse, storagePolicyResponse] = await Promise.all([
         fetch('/api/admin/overview', { cache: 'no-store' }),
         fetch('/api/admin/businesses', { cache: 'no-store' }),
         fetch('/api/admin/deletion-requests', { cache: 'no-store' }),
         fetch('/api/admin/business-sync-recovery', { cache: 'no-store' }),
+        fetch('/api/admin/storage/creation-options', { cache: 'no-store' }),
+        fetch('/api/admin/storage/default-policy', { cache: 'no-store' }),
       ]);
-      const [overviewData, businessesData, deletionData, recoveryData] = await Promise.all([
+      const [overviewData, businessesData, deletionData, recoveryData, storageOptionsData, storagePolicyData] = await Promise.all([
         overviewResponse.json().catch(() => null),
         businessesResponse.json().catch(() => null),
         deletionResponse.json().catch(() => null),
         recoveryResponse.json().catch(() => null),
+        storageOptionsResponse.json().catch(() => null),
+        storagePolicyResponse.json().catch(() => null),
       ]);
       if (!overviewResponse.ok || !businessesResponse.ok || !deletionResponse.ok || !recoveryResponse.ok) {
         throw new Error('לא ניתן לטעון את נתוני הניהול. התחבר באמצעות חשבון שהוגדר במסד הנתונים בתפקיד super_admin.');
@@ -242,6 +260,22 @@ export default function PlatformAdminPage() {
       setDeletionRequests((deletionData?.requests ?? []) as DeletionRequest[]);
       setBusinessSyncRecovery((recoveryData?.operations ?? []) as BusinessSyncRecovery[]);
       setStorageMappingRecovery((recoveryData?.storage_mappings ?? []) as StorageMappingRecovery[]);
+      const servers = (storageOptionsData?.servers ?? []) as StorageCreationServer[];
+      setStorageServers(servers);
+      const policy = storagePolicyData?.policy as StorageDefaultPolicy | undefined;
+      if (policy?.configured || policy?.default_server_id) {
+        setStorageDefaultMode(policy.default_mode);
+        setStorageDefaultServerId(policy.default_server_id ?? '');
+        setStorageDefaultSharedTargetId(policy.default_shared_target_id ?? '');
+        setStoragePolicyConfigured(Boolean(policy.configured ?? true));
+      } else {
+        const sharedServer = servers.find((server) => server.shared_target);
+        const firstServer = sharedServer ?? servers[0];
+        setStorageDefaultMode('shared');
+        setStorageDefaultServerId(firstServer?.server_id ?? '');
+        setStorageDefaultSharedTargetId(sharedServer?.shared_target?.target_id ?? '');
+        setStoragePolicyConfigured(false);
+      }
       setAdminMessage('נתוני המערכת עודכנו.');
     } catch (err) {
       setAdminMessage(err instanceof Error ? err.message : 'טעינת נתוני הניהול נכשלה.');
@@ -652,6 +686,66 @@ export default function PlatformAdminPage() {
             </div>)}
           </div>
         </section>}
+
+        <section className="mb-6 space-y-4 rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm sm:p-7">
+          <div>
+            <h2 className="text-lg font-bold">ברירת מחדל לאחסון עסקים חדשים</h2>
+            <p className="mt-1 text-sm leading-6 text-slate-600">ברירת המחדל היא Shared. אפשר לשנות אותה כאן; השינוי נשמר ב־Registry ומשפיע על יצירות חדשות בלבד. עסקים קיימים אינם מועברים או משתנים.</p>
+            {!storagePolicyConfigured && <p className="mt-2 text-sm text-amber-800">מדיניות ברירת המחדל עדיין לא נשמרה. יש לבחור שרת ויעד Shared מוכן לפני שמירת המדיניות.</p>}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="block text-sm font-semibold">מצב ברירת מחדל
+              <select value={storageDefaultMode} onChange={(event) => setStorageDefaultMode(event.target.value as 'shared' | 'dedicated')} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                <option value="shared">Shared — מסד משותף</option>
+                <option value="dedicated">Dedicated — מסד נפרד לכל עסק</option>
+              </select>
+            </label>
+            <label className="block text-sm font-semibold">שרת אחסון
+              <select value={storageDefaultServerId} onChange={(event) => {
+                const serverId = event.target.value;
+                setStorageDefaultServerId(serverId);
+                const server = storageServers.find((item) => item.server_id === serverId);
+                setStorageDefaultSharedTargetId(server?.shared_target?.target_id ?? '');
+              }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3" required>
+                <option value="">בחירת שרת</option>
+                {storageServers.map((server) => <option key={server.server_id} value={server.server_id}>{server.display_name}</option>)}
+              </select>
+            </label>
+            {storageDefaultMode === 'shared' && <label className="block text-sm font-semibold">יעד Shared מוכן
+              <select value={storageDefaultSharedTargetId} onChange={(event) => setStorageDefaultSharedTargetId(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3" required>
+                <option value="">בחירת יעד Shared</option>
+                {storageServers.filter((server) => server.server_id === storageDefaultServerId && server.shared_target).map((server) => <option key={server.shared_target!.target_id} value={server.shared_target!.target_id}>{server.shared_target!.database_name}</option>)}
+              </select>
+            </label>}
+          </div>
+          {storageDefaultMode === 'shared' && !storageServers.some((server) => server.server_id === storageDefaultServerId && server.shared_target) && <p className="text-sm text-amber-800">בשרת שנבחר עדיין אין יעד Shared שסומן כמוכן. לא ניתן לשמור אותו כברירת מחדל.</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" disabled={storagePolicySaving || !storageDefaultServerId || (storageDefaultMode === 'shared' && !storageDefaultSharedTargetId)} onClick={async () => {
+              setStoragePolicySaving(true);
+              setAdminMessage('');
+              try {
+                const response = await fetch('/api/admin/storage/default-policy', {
+                  method: 'PUT', headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({
+                    default_mode: storageDefaultMode,
+                    default_server_id: storageDefaultServerId,
+                    default_shared_target_id: storageDefaultMode === 'shared' ? storageDefaultSharedTargetId : null,
+                  }),
+                  cache: 'no-store',
+                });
+                const data = await response.json().catch(() => null);
+                if (!response.ok) throw new Error(data?.message ?? data?.error ?? 'שמירת מדיניות האחסון נכשלה.');
+                setStoragePolicyConfigured(true);
+                setAdminMessage('ברירת המחדל לאחסון נשמרה. היא תחול על יצירות חדשות בלבד.');
+              } catch (error) {
+                setAdminMessage(error instanceof Error ? error.message : 'שמירת מדיניות האחסון נכשלה.');
+              } finally {
+                setStoragePolicySaving(false);
+              }
+            }} className="rounded-xl bg-indigo-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{storagePolicySaving ? 'שומר…' : 'שמירת ברירת המחדל'}</button>
+            <span className="text-xs text-slate-500">השרתים מוצגים רק אם הם מופעלים ברישום האחסון.</span>
+          </div>
+        </section>
 
         <form onSubmit={submit} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
           <div>
