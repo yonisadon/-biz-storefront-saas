@@ -3022,3 +3022,21 @@ Implementation and verification of this UI, API validation and both provisioning
 - Business listing and overview count both legacy mappings and new assignments; the UI shows each business's mode/server.
 - The lifecycle CI fixture now applies Migration 044 and seeds a persisted Dedicated policy for its isolated owner-provisioning test. The test asserts the new assignment and physical target, not the legacy `tenant_databases` mapping.
 - Remaining before Shared can be safely enabled broadly: migrate all non-admin direct DB consumers, workers/queues/cleanup scripts and external integrations to target-aware resolution; implement full Shared/remote deletion and recovery; add Shared end-to-end provisioning and rollback tests; finish server registration/connectivity readiness workflow; verify the owner and Super Admin flows on both modes; and run the complete CI suite on the final head. Existing production tenants remain untouched.
+
+## Phase B checkpoint — shared-aware maintenance and lifecycle consumers (2026-12-28)
+
+- Updated the expired CRM/communication retention job to enumerate businesses through both tenant_storage_assignments and legacy tenant_databases, resolve the actual server/database, and process each logical tenant under its own tenant context. Shared tenants can share one physical database without being mistaken for separate databases; legacy-backfill mappings retain the exact old Dedicated resolution. The script validates the full inventory before its first cleanup operation.
+- Updated the customer PII search-index backfill to resolve Shared and Dedicated assignments and to process each tenant independently. It validates the complete inventory before changing any index rows.
+- Updated the lead-delete permission maintenance script to resolve server-specific admin credentials and grant once per unique physical target, including Shared targets.
+- Hardened the old one-time tenant-to-database migration so it skips any business that already has a normalized storage assignment (including Shared), rather than accidentally creating a second Dedicated database. It retains compatibility with Registries that predate migration 044.
+- Super Admin deletion-request lookup now recognizes businesses mapped through either the legacy table or the normalized assignment table. This only permits opening a request; physical Shared/remote deletion is still explicitly blocked until its dedicated deletion and recovery flow is implemented.
+- Latest CI failure analysis found two TypeScript identifier mistakes in the new owner/admin provisioning changes and a missing Dedicated default-policy seed in the platform-auth integration fixture. These were corrected; the next backend build run has been queued. Earlier runs are not treated as verification for these subsequent changes.
+- No live Registry, tenant database, Railway service or production resource was accessed or modified.
+
+### Still open before Shared can be enabled for general use
+
+1. Complete mode-aware business deletion and recovery, including Shared-row deletion (never drop a shared database) and remote Dedicated deletion with idempotent operation state and compensation.
+2. Audit remaining admin lifecycle paths and all operational scripts against the new storage assignment contract, with fail-closed handling for unready/unknown targets.
+3. Add integration coverage for owner signup and Super Admin creation in both Shared and Dedicated modes, including explicit Super Admin overrides and rollback failures.
+4. Complete target registration/connectivity/readiness and provisioning workflows for additional PostgreSQL servers.
+5. Verify the new CI runs on the final branch head, then run the read-only production preflight and DB-role checks only with explicit operational authorization.
