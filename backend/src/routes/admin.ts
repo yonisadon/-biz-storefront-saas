@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveTxt } from 'node:dns/promises';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -17,7 +17,8 @@ import {
 } from '../businessSync';
 import { normalizeILPhone } from '../util';
 import { applyTenantMigrations } from '../tenantMigrations';
-import { adminConnectionStringForTarget } from '../storageAdminResolver';
+import { adminConnectionStringForTarget, adminServerConnectionString } from '../storageAdminResolver';
+import { planProvisioningStorage } from '../provisioningStoragePlan';
 import { isSafePrimaryDedicatedDeletionTarget } from '../storageTargetResolver';
 import { normalizeDomain } from '../domain';
 import { storage, variantKeys } from '../storage';
@@ -47,6 +48,8 @@ const CreateBusiness = z.object({
   phone: z.string().trim().max(40).optional(),
   whatsapp_number: z.string().trim().max(40).optional(),
   email: z.string().trim().email().max(254).optional().or(z.literal('')),
+  storage_mode: z.enum(['shared', 'dedicated']).optional(),
+  storage_server_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).optional(),
   branding: z.object({ colors: z.object({
     primary: z.string().regex(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i), secondary: z.string().regex(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i),
     accent: z.string().regex(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i), background: z.string().regex(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i),
@@ -58,8 +61,10 @@ const CreateBusiness = z.object({
     product_layout: z.enum(['cards', 'gallery', 'list', 'grid', 'carousel', 'luxury_catalog']).optional(),
     service_layout: z.enum(['cards', 'gallery', 'list', 'grid', 'carousel', 'luxury_catalog']).optional(),
   }).strict().optional(),
-}).strict();
-
+}).strict().refine((value) => Boolean(value.storage_mode) === Boolean(value.storage_server_id), {
+  message: 'storage_mode_and_server_must_be_selected_together',
+  path: ['storage_server_id'],
+});
 
 
 const BusinessStatusInput = z.object({
@@ -2218,7 +2223,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/businesses', async (req, reply) => {
     const input = CreateBusiness.parse(req.body);
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL || !env.PUBLIC_BASE_URL) {
+    if (!env.SUPERADMIN_DATABASE_URL || !env.PUBLIC_BASE_URL) {
       throw new HttpError(503, 'provisioning_not_configured');
     }
 
@@ -2230,14 +2235,50 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     let tenantAdmin: pg.Client | undefined;
     let tenantId: string | undefined;
     let databaseName: string | undefined;
+    let targetId: string | undefined;
+    let operationId: string | undefined;
+    let storageMode: 'shared' | 'dedicated' | undefined;
+    let storageServerId: string | undefined;
 
     try {
-      // Both connections can race PostgreSQL's wake-up after a quiet period.
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, clientOptions);
-      databaseAdmin = await connectClientWithRetry(env.DATABASE_ADMIN_URL, clientOptions);
 
-      // Create the registry row as suspended atomically so no request can
-      // resolve a partially provisioned storefront between these statements.
+      // An explicit per-business choice wins. Otherwise use the persisted platform
+      // policy. Before Registry migration 044 exists, preserve legacy primary/Dedicated.
+      let choice: { mode: 'shared' | 'dedicated'; serverId: string };
+      if (input.storage_mode && input.storage_server_id) {
+        choice = { mode: input.storage_mode, serverId: input.storage_server_id };
+      } else {
+        try {
+          const policy = await registry.query(
+            'SELECT default_mode, default_server_id FROM app.storage_default_policy WHERE policy_id = 1',
+          );
+          if (!policy.rows[0]) throw new HttpError(409, 'storage_default_policy_not_configured');
+          choice = {
+            mode: policy.rows[0].default_mode,
+            serverId: policy.rows[0].default_server_id,
+          };
+        } catch (error) {
+          const code = (error as { code?: string }).code;
+          if (code === '42P01' || code === '3F000') {
+            choice = { mode: 'dedicated', serverId: 'primary' };
+          } else {
+            throw error;
+          }
+        }
+      }
+      const storagePlan = await planProvisioningStorage(registry, choice);
+      storageMode = storagePlan.mode;
+      storageServerId = storagePlan.serverId;
+      databaseName = storagePlan.mode === 'shared'
+        ? storagePlan.databaseName
+        : undefined;
+
+      databaseAdmin = await connectClientWithRetry(
+        adminServerConnectionString(storageServerId, process.env),
+        clientOptions,
+      );
+
       await registry.query('BEGIN');
       try {
         const created = await registry.query(
@@ -2254,7 +2295,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               },
               opening_hours: {
                 days: { sun: [], mon: [], tue: [], wed: [], thu: [], fri: [], sat: [] },
-              out_of_hours_banner: { enabled: false, message: '' },
+                out_of_hours_banner: { enabled: false, message: '' },
               },
             }),
           ],
@@ -2271,20 +2312,66 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw err;
       }
 
-      // Database identifiers are generated from the server-created UUID, never user input.
-      databaseName = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
-      await databaseAdmin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
-      await databaseAdmin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName)} TO app_runtime, app_superadmin`);
+      if (storagePlan.mode === 'dedicated') {
+        databaseName = `biz_${tenantId!.replace(/-/g, '').slice(0, 24)}`;
+        const migrationFiles = readdirSync(join(process.cwd(), 'migrations'))
+          .filter((file) => /^tenant-\d{3}[-_][a-z0-9_-]+\.sql$/i.test(file))
+          .sort();
+        const schemaVersion = migrationFiles[migrationFiles.length - 1] ?? 'tenant-schema.sql';
+        const target = await registry.query(
+          `INSERT INTO app.storage_targets
+             (server_id, database_name, storage_mode, lifecycle_state, schema_version)
+           VALUES ($1, $2, 'dedicated', 'provisioning', $3)
+           RETURNING target_id`,
+          [storageServerId, databaseName, schemaVersion],
+        );
+        targetId = target.rows[0].target_id;
+      } else {
+        targetId = storagePlan.targetId;
+      }
+
+      const schemaVersion = storagePlan.mode === 'shared'
+        ? storagePlan.schemaVersion
+        : (await registry.query('SELECT schema_version FROM app.storage_targets WHERE target_id = $1', [targetId])).rows[0]?.schema_version;
+      if (!schemaVersion) throw new Error('storage_target_schema_version_missing');
+
+      const operation = await registry.query(
+        `INSERT INTO app.storage_operations
+           (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by, started_at)
+         VALUES ('provision', $1, $2, $3::jsonb, 'running', 'super_admin', now())
+         RETURNING operation_id`,
+        [tenantId, randomUUID(), JSON.stringify({
+          environment: process.env.NODE_ENV || 'production',
+          server_id: storageServerId,
+          target_id: targetId,
+          database_name: databaseName,
+          storage_mode: storageMode,
+          schema_version: schemaVersion,
+        })],
+      );
+      operationId = operation.rows[0].operation_id;
+
+      if (storageMode === 'dedicated') {
+        await databaseAdmin.query(`CREATE DATABASE ${quoteIdentifier(databaseName!)}`);
+        await databaseAdmin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName!)} TO app_runtime, app_superadmin`);
+      }
 
       tenantAdmin = await connectClientWithRetry(
-        adminConnectionStringForTarget('primary', databaseName, process.env),
+        adminConnectionStringForTarget(storageServerId, databaseName!, process.env),
         clientOptions,
       );
 
-      // Each new database gets the exact same schema as the current application.
-      const schema = readFileSync(join(process.cwd(), 'migrations/tenant-schema.sql'), 'utf8');
-      await tenantAdmin.query(schema);
-      await applyTenantMigrations(tenantAdmin);
+      if (storageMode === 'dedicated') {
+        const schema = readFileSync(join(process.cwd(), 'migrations/tenant-schema.sql'), 'utf8');
+        await tenantAdmin.query(schema);
+        await applyTenantMigrations(tenantAdmin);
+        await registry.query(
+          `UPDATE app.storage_targets
+              SET lifecycle_state = 'ready', readiness_verified_at = now(), updated_at = now()
+            WHERE target_id = $1 AND lifecycle_state = 'provisioning'`,
+          [targetId],
+        );
+      }
 
       const business = await registry.query(
         `SELECT id, slug, name, status, whatsapp_number, phone, email, about_text,
@@ -2293,55 +2380,59 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         [tenantId],
       );
       if (!business.rows[0]) throw new Error('created_business_not_found');
-
       const b = business.rows[0];
+
       await tenantAdmin.query(
         `INSERT INTO public.businesses
            (id, slug, name, status, whatsapp_number, phone, email, about_text, locale, timezone, config)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`,
-        [b.id, b.slug, b.name, b.status, b.whatsapp_number, phoneNumber, input.email || null,
+        [b.id, b.slug, b.name, 'suspended', b.whatsapp_number, phoneNumber, input.email || null,
          b.about_text, b.locale, b.timezone, JSON.stringify(b.config)],
       );
-
-      // tenant-schema and migration 013 run before the tenant business row exists,
-      // so their initial backfill cannot create this tenant's Push defaults.
-      // Create them only after the tenant row is present; do not rely on a later
-      // seller settings page request to initialize public customer Push config.
       await tenantAdmin.query(
         'INSERT INTO public.push_settings (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING',
         [tenantId],
       );
 
-      // The registry DB resolves public slugs and seller tokens; only business data
-      // and day-to-day operations live in the dedicated business database.
       const managementToken = createManagementToken();
-      await registry.query(
-        "INSERT INTO public.access_tokens (tenant_id, token_hash, encrypted_token, label) VALUES ($1, $2, $3, 'permanent seller link')",
-        [tenantId, managementToken.tokenHash, managementToken.encryptedToken],
-      );
-      await registry.query(
-        'INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ($1, $2)',
-        [tenantId, databaseName],
-      );
-
-      // Publish only after the dedicated DB and registry mapping are ready.
       await tenantAdmin.query('UPDATE public.businesses SET status = $2 WHERE id = $1', [tenantId, 'active']);
-      await registry.query('UPDATE public.businesses SET status = $2 WHERE id = $1', [tenantId, 'active']);
+
+      await registry.query('BEGIN');
+      try {
+        await registry.query(
+          "INSERT INTO public.access_tokens (tenant_id, token_hash, encrypted_token, label) VALUES ($1, $2, $3, 'permanent seller link')",
+          [tenantId, managementToken.tokenHash, managementToken.encryptedToken],
+        );
+        await registry.query(
+          `UPDATE app.storage_operations SET status = 'succeeded', completed_at = now()
+            WHERE operation_id = $1 AND status = 'running'`,
+          [operationId],
+        );
+        await registry.query(
+          `INSERT INTO app.tenant_storage_assignments
+             (tenant_id, target_id, storage_mode, assigned_by, last_operation_id)
+           VALUES ($1, $2, $3, 'super_admin', $4)`,
+          [tenantId, targetId, storageMode, operationId],
+        );
+        await registry.query('UPDATE public.businesses SET status = $2 WHERE id = $1', [tenantId, 'active']);
+        await registry.query('COMMIT');
+      } catch (error) {
+        await registry.query('ROLLBACK').catch(() => {});
+        throw error;
+      }
 
       return reply.code(201).send({
         id: tenantId,
         name: b.name,
         slug: b.slug,
         database: databaseName,
+        storage_mode: storageMode,
+        storage_server_id: storageServerId,
         public_url: `${env.PUBLIC_BASE_URL.replace(/\/+$/, '')}/biz/${b.slug}`,
         management_url: `${env.PUBLIC_BASE_URL.replace(/\/+$/, '')}/manage/${managementToken.token}`,
         status: 'active',
       });
     } catch (err) {
-      // Provisioning uses compensating cleanup across two databases, so a
-      // failure cannot be globally atomic. Never hide a failed compensation:
-      // keep the registry business suspended and mapped so an operator can
-      // safely retry deletion instead of leaving an invisible orphan database.
       if (tenantAdmin) {
         await tenantAdmin.end().catch((cleanupErr) => {
           req.log.error({ err: cleanupErr, tenantId }, 'tenant connection close failed during provisioning rollback');
@@ -2350,45 +2441,46 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       }
 
       let cleanupFailed = false;
-      if (databaseName && databaseAdmin) {
+      if (storageMode === 'dedicated' && databaseName && databaseAdmin) {
         try {
-          // Try even when CREATE DATABASE returned an ambiguous network error:
-          // the generated name belongs only to the UUID created in this request.
           await databaseAdmin.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
         } catch (cleanupErr) {
           cleanupFailed = true;
-          req.log.error({ err: cleanupErr, tenantId, databaseName }, 'tenant database cleanup failed; preserving suspended registry record');
+          req.log.error({ err: cleanupErr, tenantId, databaseName, storageServerId }, 'Dedicated tenant database cleanup failed');
+        }
+      } else if (storageMode === 'shared' && databaseName && tenantId && databaseAdmin) {
+        let sharedCleanup: pg.Client | undefined;
+        try {
+          sharedCleanup = await connectClientWithRetry(
+            adminConnectionStringForTarget(storageServerId!, databaseName, process.env),
+            clientOptions,
+          );
+          await sharedCleanup.query('DELETE FROM public.businesses WHERE id = $1', [tenantId]);
+        } catch (cleanupErr) {
+          cleanupFailed = true;
+          req.log.error({ err: cleanupErr, tenantId, databaseName, storageServerId }, 'Shared tenant row cleanup failed');
+        } finally {
+          if (sharedCleanup) await sharedCleanup.end().catch(() => {});
         }
       }
 
       if (tenantId && registry) {
-        if (cleanupFailed && databaseName) {
-          try {
-            await registry.query(
-              'INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ($1, $2) ON CONFLICT (tenant_id) DO UPDATE SET database_name = EXCLUDED.database_name',
-              [tenantId, databaseName],
-            );
-            await registry.query("UPDATE public.businesses SET status = 'suspended' WHERE id = $1", [tenantId]);
-          } catch (cleanupErr) {
-            req.log.error({ err: cleanupErr, tenantId, databaseName }, 'could not preserve failed provisioning record for operator recovery');
-          }
+        if (operationId) {
+          await registry.query(
+            `UPDATE app.storage_operations SET status = 'failed', last_error = $2, completed_at = now()
+              WHERE operation_id = $1 AND status <> 'succeeded'`,
+            [operationId, err instanceof Error ? err.message.slice(0, 3900) : 'provisioning_failed'],
+          ).catch((recordErr) => req.log.error({ err: recordErr, operationId }, 'could not record failed storage operation'));
+        }
+        if (cleanupFailed) {
+          await registry.query("UPDATE public.businesses SET status = 'suspended' WHERE id = $1", [tenantId]).catch(() => {});
         } else {
-          try {
-            await registry.query('DELETE FROM public.businesses WHERE id = $1', [tenantId]);
-          } catch (cleanupErr) {
+          await registry.query('DELETE FROM public.businesses WHERE id = $1', [tenantId]).catch((cleanupErr) => {
             cleanupFailed = true;
-            req.log.error({ err: cleanupErr, tenantId }, 'registry cleanup failed during provisioning rollback');
-            if (databaseName) {
-              await registry.query(
-                'INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ($1, $2) ON CONFLICT (tenant_id) DO UPDATE SET database_name = EXCLUDED.database_name',
-                [tenantId, databaseName],
-              ).catch((preserveErr) => {
-                req.log.error({ err: preserveErr, tenantId, databaseName }, 'could not preserve tenant database mapping for recovery');
-              });
-            }
-            await registry.query("UPDATE public.businesses SET status = 'suspended' WHERE id = $1", [tenantId]).catch((preserveErr) => {
-              req.log.error({ err: preserveErr, tenantId }, 'could not suspend partially provisioned business');
-            });
+            req.log.error({ err: cleanupErr, tenantId }, 'Registry business cleanup failed');
+          });
+          if (cleanupFailed) {
+            await registry.query("UPDATE public.businesses SET status = 'suspended' WHERE id = $1", [tenantId]).catch(() => {});
           }
         }
       }
@@ -2397,11 +2489,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw new HttpError(500, 'business_provisioning_cleanup_pending',
           'Business setup failed and automatic cleanup could not be completed. The business was kept suspended for safe recovery.');
       }
-      if ((err as { code?: string }).code === '23505') {
-        throw new HttpError(409, 'slug_already_exists');
-      }
+      if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'slug_already_exists');
       if (err instanceof HttpError) throw err;
-      req.log.error({ err }, 'business provisioning failed');
+      req.log.error({ err, tenantId, storageMode, storageServerId }, 'business provisioning failed');
       throw new HttpError(500, 'business_provisioning_failed');
     } finally {
       if (tenantAdmin) await tenantAdmin.end().catch(() => {});
@@ -2409,7 +2499,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       if (registry) await registry.end().catch(() => {});
     }
   });
-
 
   app.get('/businesses', async (req) => {
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
