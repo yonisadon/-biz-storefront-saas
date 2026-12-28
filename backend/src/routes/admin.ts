@@ -784,12 +784,14 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         );
         if (!server.rowCount) throw new HttpError(409, 'storage_server_not_enabled');
         const existingShared = await registry.query(
-          `SELECT target_id FROM app.storage_targets
+          `SELECT target_id, lifecycle_state FROM app.storage_targets
             WHERE server_id = $1 AND storage_mode = 'shared' AND is_default_shared = true
             FOR UPDATE`,
           [input.server_id],
         );
-        if (existingShared.rowCount) throw new HttpError(409, 'shared_target_already_registered');
+        if (existingShared.rowCount && existingShared.rows[0].lifecycle_state !== 'error') {
+          throw new HttpError(409, 'shared_target_already_registered');
+        }
         const physical = await admin.query(
           'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
           [databaseName],
@@ -798,14 +800,35 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           throw new HttpError(409, 'shared_database_exists_unregistered',
             'A database with the Shared target name already exists. It must be reviewed and explicitly adopted before use.');
         }
-        const target = await registry.query(
-          `INSERT INTO app.storage_targets
-             (server_id, database_name, storage_mode, is_default_shared, lifecycle_state, schema_version)
-           VALUES ($1, $2, 'shared', true, 'provisioning', $3)
-           RETURNING target_id`,
-          [input.server_id, databaseName, schemaVersion],
+        const existingTarget = await registry.query(
+          `SELECT target_id, lifecycle_state FROM app.storage_targets
+            WHERE server_id = $1 AND database_name = $2 AND storage_mode = 'shared'
+            FOR UPDATE`,
+          [input.server_id, databaseName],
         );
-        targetId = target.rows[0].target_id;
+        if (existingTarget.rowCount) {
+          if (existingTarget.rows[0].lifecycle_state !== 'error') {
+            throw new HttpError(409, 'shared_target_already_registered');
+          }
+          targetId = existingTarget.rows[0].target_id;
+          await registry.query(
+            `UPDATE app.storage_targets
+                SET is_default_shared = true, lifecycle_state = 'provisioning',
+                    schema_version = $2, readiness_verified_at = NULL,
+                    readiness_error = NULL, updated_at = now()
+              WHERE target_id = $1`,
+            [targetId, schemaVersion],
+          );
+        } else {
+          const target = await registry.query(
+            `INSERT INTO app.storage_targets
+               (server_id, database_name, storage_mode, is_default_shared, lifecycle_state, schema_version)
+             VALUES ($1, $2, 'shared', true, 'provisioning', $3)
+             RETURNING target_id`,
+            [input.server_id, databaseName, schemaVersion],
+          );
+          targetId = target.rows[0].target_id;
+        }
         const operation = await registry.query(
           `INSERT INTO app.storage_operations
              (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by, started_at)
