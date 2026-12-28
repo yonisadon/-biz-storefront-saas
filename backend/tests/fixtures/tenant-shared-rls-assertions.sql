@@ -46,11 +46,25 @@ DO $tenant_a_write$
 DECLARE
   affected integer;
 BEGIN
+  UPDATE public.businesses SET name = 'Tenant A business updated'
+   WHERE id = '00000000-0000-0000-0000-000000000001';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 1 THEN
+    RAISE EXCEPTION 'app_runtime tenant A cannot update its own business';
+  END IF;
+
   UPDATE public.businesses SET name = 'cross-tenant business update must be blocked'
    WHERE id = '00000000-0000-0000-0000-000000000099';
   GET DIAGNOSTICS affected = ROW_COUNT;
   IF affected <> 0 THEN
     RAISE EXCEPTION 'app_runtime tenant A updated tenant B business';
+  END IF;
+
+  UPDATE public.products SET name = 'Tenant A product updated'
+   WHERE id = '00000000-0000-0000-0000-000000000301';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 1 THEN
+    RAISE EXCEPTION 'app_runtime tenant A cannot update its own product';
   END IF;
 
   UPDATE public.products SET name = 'cross-tenant update must be blocked'
@@ -109,11 +123,25 @@ DO $tenant_b_write$
 DECLARE
   affected integer;
 BEGIN
+  UPDATE public.businesses SET name = 'Tenant B business updated'
+   WHERE id = '00000000-0000-0000-0000-000000000099';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 1 THEN
+    RAISE EXCEPTION 'app_runtime tenant B cannot update its own business';
+  END IF;
+
   UPDATE public.businesses SET name = 'cross-tenant business update must be blocked'
    WHERE id = '00000000-0000-0000-0000-000000000001';
   GET DIAGNOSTICS affected = ROW_COUNT;
   IF affected <> 0 THEN
     RAISE EXCEPTION 'app_runtime tenant B updated tenant A business';
+  END IF;
+
+  UPDATE public.products SET name = 'Tenant B product updated'
+   WHERE id = '00000000-0000-0000-0000-000000000302';
+  GET DIAGNOSTICS affected = ROW_COUNT;
+  IF affected <> 1 THEN
+    RAISE EXCEPTION 'app_runtime tenant B cannot update its own product';
   END IF;
 
   UPDATE public.products SET name = 'cross-tenant update must be blocked'
