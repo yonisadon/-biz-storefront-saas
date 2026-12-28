@@ -123,6 +123,7 @@ export function resolveReadyStorageAssignment(
   row: StorageAssignmentRow,
   environment: Record<string, string | undefined>,
 ): ResolvedTenantStorage {
+  if (!row.assigned_by) throw new Error('Storage assignment actor is missing');
   if (!isStorageAssignmentReady(row)) throw new Error('Storage target is not ready');
   const mode = row.storage_mode;
   const validDatabase = mode === 'dedicated'
