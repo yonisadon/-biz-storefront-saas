@@ -3091,3 +3091,25 @@ The move implementation must follow this sequence:
 8. If copying or validation fails before cutover, keep the source assignment unchanged and clean only the target rows/database created by this operation. If cutover succeeds but source cleanup fails, keep the new assignment active and retain the source for recovery.
 
 Open engineering work: implement bounded/streamed row transfer for Shared-to-Shared, Shared-to-Dedicated, Dedicated-to-Shared, and Dedicated-to-Dedicated; handle sequences and dependent tables; add rollback/retry integration tests; and expose the operation in Super Admin. Do not implement this as a blind reassignment or `DROP DATABASE` shortcut.
+
+## Progress reconciliation — 2026-12-28 09:40 Israel time
+
+This checkpoint reconciles the current branch and the existing implementation notes to prevent duplicate implementation.
+
+### Current branch state
+- PR: #168, Draft, base `main`, head `de61902fab772bd4898484346469fdb0638f47c7`.
+- The branch already contains the owner-signup and Super Admin provisioning paths, Shared target initialization, persisted default policy, per-business override, Shared and Dedicated deletion paths, remote Dedicated target handling, and the operational consumer/script changes described above.
+- The separate owner-signup and Super Admin flows remain separate. Do not create a second implementation of either flow; extend the existing path only when a concrete gap is identified.
+- Existing businesses remain on their current Dedicated targets. No production database or Railway resource has been accessed or changed.
+
+### Verification status at this checkpoint
+The latest branch-head Actions checks were created for commit `de61902fab772bd4898484346469fdb0638f47c7` and are still queued. This includes Backend build/tests, Web lint/build, Shared RLS isolation, provisioning/deletion lifecycle, Registry migration, DB role boundary, communication and Web Push migration smoke tests, CRM integration, appointment-buffer migration and accessibility checks. No result from these latest runs is being represented as passed.
+
+### Next work — in this order
+1. Wait for and inspect the latest branch-head CI results. Fix failures in the existing implementation and rerun the affected checks; do not start a duplicate provisioning/deletion implementation while those checks are pending.
+2. After CI is green, perform a gap-only inventory of all tenant database access paths and operational consumers against the current resolver. Record each path as covered by an existing change, still primary-only, or not applicable. Only implement confirmed uncovered paths.
+3. Only after that inventory, begin the separate existing-business move workflow already specified in the section above. This is new work, not another provisioning implementation: copy tenant data, validate, cut over transactionally, preserve source for rollback, and test retry/recovery.
+4. Keep production role audits and read-only preflight as explicit operational gates. Do not connect to or modify Production without the user's separate authorization.
+
+### Anti-duplication rule
+Before adding a new function, route, migration, test, or UI flow, search the existing branch for the corresponding implementation and tests. Prefer extending the existing storage resolver/provisioning/deletion primitives. Do not duplicate owner signup, Super Admin creation, Shared initialization, deletion, or server registration under a second name. Update this document in the same change whenever the status or scope changes.
