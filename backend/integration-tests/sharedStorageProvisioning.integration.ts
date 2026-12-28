@@ -128,6 +128,42 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     });
     assert.equal(savedPolicy.statusCode, 200, savedPolicy.body);
 
+    // Exercise the independent owner self-signup provisioning flow against the
+    // persisted Shared default; it must not use the Super Admin creation route.
+    const ownerId = randomUUID();
+    const ownerEmail = `shared-owner-${ownerId.slice(0, 8)}@example.test`;
+    const ownerPhone = '+972501234567';
+    await pool.query(
+      `INSERT INTO public.platform_users
+         (id, email, phone, password_hash, email_verified_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [ownerId, ownerEmail, ownerPhone, randomUUID().replace(/-/g, '').padEnd(64, 'a')],
+    );
+    const { provisionBusinessForOwner } = await import('../src/provisioning');
+    const ownerSlug = `owner-shared-${ownerId.replace(/-/g, '').slice(0, 12)}`;
+    const ownerBusiness = await provisionBusinessForOwner(
+      { id: ownerId, email: ownerEmail, phone: ownerPhone },
+      { name: 'Owner Shared Integration', slug: ownerSlug, storefront_language: 'he' },
+    );
+    const ownerAssignment = await pool.query(
+      'SELECT storage_mode, target_id FROM app.tenant_storage_assignments WHERE tenant_id = $1',
+      [ownerBusiness.id],
+    );
+    assert.equal(ownerAssignment.rows[0]?.storage_mode, 'shared');
+    assert.equal(ownerAssignment.rows[0]?.target_id, target.target_id);
+    const ownerSharedDb = new pg.Client({ connectionString: sharedDbUrl.toString() });
+    await ownerSharedDb.connect();
+    try {
+      const ownerRow = await ownerSharedDb.query(
+        'SELECT id, slug FROM public.businesses WHERE id = $1',
+        [ownerBusiness.id],
+      );
+      assert.equal(ownerRow.rowCount, 1);
+      assert.equal(ownerRow.rows[0].slug, ownerSlug);
+    } finally {
+      await ownerSharedDb.end();
+    }
+
     const inheritedSlug = `shared-default-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
     const inherited = await app.inject({
       method: 'POST',
