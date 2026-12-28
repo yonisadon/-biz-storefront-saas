@@ -1856,11 +1856,13 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
     const lastTenantId = cursor.rows[0]?.last_tenant_id ?? null;
     const sweepSince = cursor.rows[0]?.last_full_sweep_at ? new Date(cursor.rows[0].last_full_sweep_at) : null;
     let tenants = await queryRegistryWithRetry(
-      `SELECT td.tenant_id
-         FROM app.tenant_databases td
-         JOIN public.businesses b ON b.id = td.tenant_id
-        WHERE ($1::uuid IS NULL OR td.tenant_id > $1::uuid)
-        ORDER BY td.tenant_id
+      `SELECT b.id AS tenant_id
+         FROM public.businesses b
+        WHERE b.status = 'active'
+          AND (EXISTS (SELECT 1 FROM app.tenant_storage_assignments a WHERE a.tenant_id = b.id)
+            OR EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id))
+          AND ($1::uuid IS NULL OR b.id > $1::uuid)
+        ORDER BY b.id
         LIMIT $2`,
       [lastTenantId, TENANTS_PER_TICK],
     );
@@ -1868,10 +1870,12 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
     // Wrap to the beginning when the cursor reaches the end of the tenant list.
     if (!tenants.rows.length && lastTenantId) {
       tenants = await queryRegistryWithRetry(
-        `SELECT td.tenant_id
-           FROM app.tenant_databases td
-           JOIN public.businesses b ON b.id = td.tenant_id
-          ORDER BY td.tenant_id
+        `SELECT b.id AS tenant_id
+           FROM public.businesses b
+          WHERE b.status = 'active'
+            AND (EXISTS (SELECT 1 FROM app.tenant_storage_assignments a WHERE a.tenant_id = b.id)
+              OR EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id))
+          ORDER BY b.id
           LIMIT $1`,
         [TENANTS_PER_TICK],
       );
@@ -1953,9 +1957,11 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       : lastTenantId;
     const remaining = await queryRegistryWithRetry(
       `SELECT EXISTS (
-         SELECT 1 FROM app.tenant_databases td
-         JOIN public.businesses b ON b.id = td.tenant_id
-        WHERE ($1::uuid IS NULL OR td.tenant_id > $1::uuid)
+         SELECT 1 FROM public.businesses b
+          WHERE b.status = 'active'
+            AND (EXISTS (SELECT 1 FROM app.tenant_storage_assignments a WHERE a.tenant_id = b.id)
+              OR EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id))
+            AND ($1::uuid IS NULL OR b.id > $1::uuid)
        ) AS has_more`,
       [lastProcessedTenantId],
     );
