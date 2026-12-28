@@ -112,6 +112,21 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/042_platform_optional_registration_phone.sql
           # Durable Registry/Tenant business synchronization and recovery ledger.
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/043_business_sync_recovery.sql
+          # Storage Registry contract for Shared/Dedicated tenant placement.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/044_storage_target_registry.sql
+          # Exercise owner signup against a persisted Dedicated default in this isolated lifecycle fixture.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          UPDATE app.storage_servers SET enabled = true WHERE server_id = 'primary';
+          INSERT INTO app.storage_default_policy
+            (policy_id, default_server_id, default_mode, default_shared_target_id, updated_by)
+          VALUES (1, 'primary', 'dedicated', NULL, 'ci')
+          ON CONFLICT (policy_id) DO UPDATE SET
+            default_server_id = EXCLUDED.default_server_id,
+            default_mode = EXCLUDED.default_mode,
+            default_shared_target_id = NULL,
+            updated_by = 'ci',
+            updated_at = now();
+          SQL
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/043_business_sync_recovery.sql
           # The seed migration intentionally ships Hebrew-only legal content.
           # Populate unpublished EN/RU fixture bodies so the operational SMS
