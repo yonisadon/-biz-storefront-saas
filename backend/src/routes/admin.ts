@@ -748,7 +748,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
          VALUES ('super_admin', 'super_admin', 'storage_server_registered', $1::jsonb)`,
         [JSON.stringify({ server_id: input.server_id, provider: input.provider ?? null, probe_database: currentDatabase })],
       );
-      return { server: saved.rows[0], connection_verified: true };
+      return { server: saved.rows[0], admin_connection_verified: true, runtime_url_configured: true };
     } finally {
       await registry.end().catch(() => {});
     }
