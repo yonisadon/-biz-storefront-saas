@@ -12,7 +12,7 @@ This index is the first place to check before adding another audit note. Dated s
 - Existing businesses remain on their persisted current storage placement. Changing defaults never moves or reassigns existing businesses.
 - Registry remains in its current location for the initial implementation. Independent Registry hosting is a future capability, not an MVP prerequisite.
 - Server IDs and database/target identities are stored in Registry. Connection strings and credentials remain in deployment-managed environment secrets; they are never stored in Registry rows or exposed to browser clients.
-- **The Super Admin controls the complete default placement for future owner self-signups:** storage mode (`shared` or `dedicated`), storage server ID, and—when mode is Shared—the ready Shared target on that server. The saved policy is persisted in `app.storage_default_policy`. The Super Admin UI exposes these controls; the API validates that the selected server is enabled and that a Shared target belongs to that server and is ready, migrated, and readiness-verified.
+- **The Super Admin controls the complete default placement for future owner self-signups:** storage mode (`shared` or `dedicated`), storage server ID, and—when mode is Shared—the exact ready Shared target on that server. The saved policy is persisted in `app.storage_default_policy`. The Super Admin UI exposes these controls; the API validates that the selected server is enabled and that the Shared target belongs to that server and is ready, migrated, and readiness-verified. Provisioning now passes the persisted `default_shared_target_id` into the planner rather than resolving a possibly different target by server alone.
 - Owner self-signup remains its own workflow. It reads the saved administrator policy and provisions on that mode/server/target without exposing storage controls to the business owner. It must not silently use the current UI selection or a stale default.
 - Super Admin manual business creation remains a separate workflow. The admin can explicitly choose mode and server for that individual business; that explicit choice overrides the global default for that creation only and does not mutate the saved default.
 - A first successfully initialized Shared target bootstraps Shared as the default only if no administrator policy row already exists. A previously saved Dedicated or other administrator-selected policy must never be overwritten by that bootstrap.
@@ -43,6 +43,25 @@ This index is the first place to check before adding another audit note. Dated s
 | Source inventory | Reviewed all 86 TypeScript/JavaScript files under `backend/src` and `backend/scripts` | Source-level inspection is not runtime proof |
 | Waitlist catalog conflict response | Intentionally excluded from PR 168; TODO comments remain at catalog patch/delete paths for a separate PR | Do not reintroduce into storage PR |
 | CI | Branch workflows cover backend/web builds, Registry and tenant migrations, lifecycle provisioning/deletion, Shared RLS and DB-role smoke tests | Latest runs remain queued/in progress; do not report green until all required head checks finish |
+
+### Operational path inventory — source review (2026-12-28)
+
+| Process family | Control-plane source | Tenant data access | Current source finding |
+|---|---|---|---|
+| Public storefront/customer APIs | Host/slug resolution and subscription/entitlement checks use Registry | Catalog, booking, waitlist, reviews, customer preferences and push consent use `withTenant` | Registry lookups are platform metadata; tenant reads/writes are target-resolved |
+| Business management | Subscription/plan/retention policy checks use Registry | Business profile, settings, hours, calendar, CRM, reviews, waitlist and outbox use `withTenant` | Business profile writes use the business-sync ledger to reconcile Registry mirror and Tenant row |
+| Super Admin | Accounts, subscriptions, domain, storage policy, central queues and audit use Registry | Tenant-specific details/actions use `getTenantAdminConnectionString` / stored assignment | Direct tenant admin connections resolve server + DB from the persisted assignment; legacy fallback is restricted to primary Dedicated |
+| Communication Relay / Worker / Wakeup | `communicationRunner.ts` checks central Registry queues and triggers the worker endpoints; `process-communication-relay.ts` invokes relay processing | `communicationQueue.ts` uses `withTenant` for tenant Outbox, appointments, quotas and reconciliation | Runner does not read tenant message content; tenant operations resolve via the target-aware pool |
+| Push recovery | Registry scan finds active tenants with normalized or legacy mapping | `processPushOutboxForTenant` / `pushService.ts` use `withTenant` | Per-tenant failures are isolated and counted; advisory lock prevents overlapping recovery runs |
+| Media cleanup | Registry scan finds active tenants | `mediaCleanup.ts` uses `withTenant`; object keys are tenant-scoped | Media rows are retained when external deletion fails, enabling retry |
+| CRM retention cleanup | Registry owns retention policy, central queue summaries and global usage | Script resolves each normalized assignment via `resolveReadyStorageAssignment`; legacy fallback is primary Dedicated only | Runtime connection is resolved per tenant; malformed or conflicting mapping fails closed |
+| Customer PII index backfill | Registry enumerates tenant assignments | Script resolves target-aware runtime URL and sets tenant context in transaction | Backfill does not assume primary for normalized assignments |
+| Lead-delete grant maintenance | Registry enumerates tenant assignments | Script uses target-aware admin connection resolver | Permission-only script; no business data deletion |
+| Google Calendar sync | Registry enumerates active tenants with storage assignments | `processGoogleCalendarJobs` uses `withTenant` | Job selection is central; job state/token access is tenant-routed |
+| Business email verification | Platform users, tokens, consents and owner association are Registry-owned | Business provisioning starts only after authenticated owner calls the separate `/business` flow | Brevo is an external delivery provider; no tenant DB is required for account verification |
+| Tenant schema migration | Registry enumerates and groups physical targets | Admin URL resolves by server + database; migrations run once per physical target | Shared targets are grouped once; Dedicated targets per business |
+
+The legacy `getTenantDatabase` helper is intentionally a primary-Dedicated compatibility resolver for unnormalized/legacy mappings only. It must not be used as a general resolver for new Shared or remote placements. The old bulk migration script is separately guarded by explicit opt-in and is not an owner signup path.
 
 ### Remaining implementation and environment gates
 
