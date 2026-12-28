@@ -336,12 +336,12 @@ async function getTenantDatabase(registry: pg.Client, tenantId: string): Promise
   }
 
   if (assignment && assignment.assigned_by !== 'legacy-backfill') {
-    // This deletion implementation physically drops a database on the primary
-    // server. Until the Shared/remote-target deletion workflow is implemented,
-    // refuse every target that is not a fully-ready Dedicated database on primary.
+    // Legacy-only fallback: this helper is intentionally restricted to the
+    // primary Dedicated mapping. New Shared/remote placements must use the
+    // target-aware placement/deletion path and must never fall back here.
     if (!isSafePrimaryDedicatedDeletionTarget(assignment)) {
       throw new HttpError(409, 'business_storage_deletion_not_supported',
-        'מחיקת עסק באחסון Shared או בשרת אחר תתאפשר לאחר השלמת תהליך המחיקה הייעודי.');
+        'מיפוי האחסון אינו נתמך במסלול הישן; יש להשתמש בתהליך אחסון ייעודי.');
     }
     const expected = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
     if (assignment.database_name !== expected) throw new HttpError(503, 'tenant_database_unavailable');
