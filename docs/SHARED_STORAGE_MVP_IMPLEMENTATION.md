@@ -3059,3 +3059,9 @@ Implementation and verification of this UI, API validation and both provisioning
 3. Complete safe business migration/move between registered servers and storage modes, with source/target snapshots, consistency checks, cutover, and rollback. No existing business is moved by current code.
 4. Review remaining operational consumers and lifecycle paths against Shared and remote targets, especially provider integrations and any remaining primary-only assumptions.
 5. Complete production operational gates (per-server role audit and read-only preflight for each existing tenant) only with explicit authorization. Existing production businesses remain on their current Dedicated databases.
+
+## Policy bootstrap and retry clarification (2026-12-28)
+
+- The Registry migration itself intentionally does not insert a default policy because no Shared target is ready at migration time. When the first Shared target completes provisioning and all postflight/runtime checks pass, the provisioning transaction inserts a Shared default policy only if no policy row exists. If the Super Admin already saved Dedicated or another explicit policy, it is preserved unchanged.
+- Super Admin can subsequently change the default mode/server/Shared target through the persisted policy API. A per-business override during manual creation never changes this global policy.
+- Shared-target provisioning can safely retry after a failed attempt only when compensation removed the database and the target is recorded in `error`. If the physical database remains after failed compensation, automatic retry is blocked for manual recovery rather than adopting or overwriting it.
