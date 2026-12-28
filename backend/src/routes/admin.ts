@@ -3732,7 +3732,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       assertTenantStorageManifest(request.tenant_id, storageKeys);
 
       // Destructive deletion is blocked unless an operator explicitly attests that
-      // a Railway backup was created and its restore/readability was verified.
+      // a backup for the assigned storage target was created and its restore/readability was verified.
       const backupRecorded = await registry.query(
         'UPDATE public.business_deletion_requests SET backup_verified_at = now(), backup_reference = $2, backup_verified_by = $3 WHERE id = $1 AND status = \'approved\' RETURNING id',
         [requestId, backupInput.backupReference, 'super_admin'],
