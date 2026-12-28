@@ -3250,6 +3250,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const requestId = String((req.params as { id: string }).id);
     if (!/^[0-9a-f-]{36}$/i.test(requestId)) throw new HttpError(404, 'deletion_request_not_found');
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
     const backupInput = ExecuteDeletionInput.parse(req.body);
 
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
@@ -3551,7 +3552,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     if (!/^[0-9a-f-]{36}$/i.test(tenantId)) throw new HttpError(404, 'business_not_found');
     const { domain: rawDomain } = DomainInput.parse(req.body);
     const domain = requireDomain(rawDomain);
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let tenant: pg.Client | undefined;
@@ -3662,7 +3663,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const tenantId = String((req.params as { id: string }).id);
     const domain = requireDomain(decodeURIComponent(String((req.params as { domain: string }).domain)));
     if (!/^[0-9a-f-]{36}$/i.test(tenantId)) throw new HttpError(404, 'business_not_found');
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let tenant: pg.Client | undefined;
@@ -3749,7 +3750,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const tenantId = String((req.params as { id: string }).id);
     const domain = requireDomain(decodeURIComponent(String((req.params as { domain: string }).domain)));
     if (!/^[0-9a-f-]{36}$/i.test(tenantId)) throw new HttpError(404, 'business_not_found');
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let tenant: pg.Client | undefined;
