@@ -3411,3 +3411,15 @@ This section distinguishes which executable needs Registry access, tenant runtim
 - Before Production sign-off, verify the API service has the runtime URL for every assigned server; verify Runner has Registry/API/token settings only; and verify any separately scheduled tenant-aware job has Registry plus all required runtime URLs. Do not copy storage-admin credentials into the Runner. Perform these checks in an explicitly isolated Staging environment first; no Production inspection or change is authorized by this document.
 
 No application code, deployment command, Railway variable, credential, schedule, Safety Sweep setting, or Production resource was changed as part of this review. `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` remains unchanged pending the post-Production documentation authorization.
+
+
+### Super Admin target routing — functional source review (2026-12-28)
+
+Reviewed the target-selection calls in `backend/src/routes/admin.ts`. This is a source-level functional routing review, not a live integration test or a security certification.
+
+- `getTenantAdminConnectionString` reads the normalized tenant assignment and target/server state from Registry, checks readiness and expected database naming, then resolves the admin URL for the selected server and database. The eligible legacy mapping uses the primary server.
+- The business status update and business-sync recovery paths use this helper. Domain creation, verification and deletion also use it.
+- Communication queue detail and Outbox-only lookup use the same helper; the detail lookup includes both tenant ID and communication ID.
+- Business creation and deletion use the selected placement's server and database directly. Shared deletion invokes the tenant-row deletion routine; Dedicated deletion drops the dedicated database. These paths must still be exercised in isolated integration tests.
+- Registering a storage server checks the admin connection and checks that a runtime URL is configured. The registration check alone does not establish that the runtime URL successfully connects to every assigned database; provisioning and deployment verification need their own runtime probes.
+- The review does not establish that all possible routes are covered, nor that real multi-server execution succeeds. Existing CI and isolated multi-server integration gates remain open. No Production operation or configuration change was made.
