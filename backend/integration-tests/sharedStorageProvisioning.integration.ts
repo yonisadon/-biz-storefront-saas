@@ -36,7 +36,8 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       payload: { server_id: 'primary', display_name: 'CI PostgreSQL', provider: 'postgres' },
     });
     assert.equal(registered.statusCode, 200, registered.body);
-    assert.equal(JSON.parse(registered.body).connection_verified, true);
+    assert.equal(JSON.parse(registered.body).admin_connection_verified, true);
+    assert.equal(JSON.parse(registered.body).runtime_url_configured, true);
 
     const initialized = await app.inject({
       method: 'POST',
