@@ -83,7 +83,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 - Storage resolver ו־pool routing לפי server + database; legacy Dedicated fallback נשמר.
 - Runtime role `app_runtime`, בדיקות הרשאות, RLS postflight וחיבור probe בעת אתחול יעד.
 - רישום שרתים ואתחול Shared דרך Super Admin; Dedicated provisioning בשרת הנבחר.
-- Owner signup ו־Super Admin create מותאמים בנפרד למדיניות; Owner signup קורא גם את `default_shared_target_id`, ושני המסלולים מאמתים/נועלים מחדש את השרת והיעד לפני commit של ה־assignment.
+- Owner signup ו־Super Admin create מותאמים בנפרד למדיניות; Owner signup קורא גם את `default_shared_target_id`, ושני המסלולים מאמתים/נועלים מחדש את השרת והיעד לפני commit של ה־assignment. נוספו integration tests למסלול HTTP מאומת של Owner signup ב־Shared, כשל מוזרק אחרי יצירת שורת Tenant, rollback וניסיון חוזר מוצלח.
 - Shared deletion מוחק שורות tenant בלבד; Dedicated deletion מכוון ליעד המדויק.
 - Tenant schema migrations מקובצות לפי יעד פיזי; Shared migration אינה רצה פעם לכל עסק.
 - תחזוקה ו־consumers כגון CRM cleanup, PII backfill, grants ו־Google Calendar sync משתמשים בפתרון target-aware.
@@ -130,7 +130,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 - Business deletion spans PostgreSQL and external media storage and is a retryable saga, not an atomic cross-system transaction: the business is suspended, a manifest/snapshot is persisted, media objects are removed before tenant DB deletion, and failures remain retryable. Partial S3 deletion can leave some media removed while tenant DB remains suspended. This behavior requires failure-injection coverage and explicit product acceptance; do not claim all-or-nothing rollback.
 - Actual Railway service commands/cron schedules/wake settings are external deployment configuration and have not been verified against the correct Production project in this branch review.
 - Existing-business Move is documented as a contract but not implemented.
-- Full HTTP Shared owner signup + rollback/retry coverage remains open. Function-level integration now also verifies that an administrator-selected Dedicated default on a secondary server is honored by a subsequent owner signup.
+- CI עדיין צריך להריץ ולאשר את בדיקות ה־HTTP Shared owner signup, rollback/retry ואת בדיקת Owner Dedicated בשרת משני. אין לסמן אותן כמאומתות עד שה־workflow מסתיים בהצלחה.
 - CI for final branch head must finish; failures must be fixed and rerun.
 - Broader multi-target/failure-injection tests for Relay, Worker, Wakeup, email, cleanup and provider delivery remain open.
 - Cross-tenant negative tests under actual `app_runtime` must be comprehensive.
