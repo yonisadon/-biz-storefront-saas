@@ -8,7 +8,7 @@ import { HttpError } from './errors';
 import { normalizeILPhone } from './util';
 import { applyTenantMigrations } from './tenantMigrations';
 import { adminConnectionStringForTarget, adminServerConnectionString } from './storageAdminResolver';
-import { planProvisioningStorage } from './provisioningStoragePlan';
+import { assertProvisioningTargetReady, planProvisioningStorage } from './provisioningStoragePlan';
 import { assertTenantRlsSecurity } from './tenantRlsPostflight';
 import { configureTenantRuntimeRole, runtimeConnectionStringForTarget } from './storageTargetResolver';
 
@@ -92,13 +92,15 @@ export async function provisionBusinessForOwner(
     );
     if (duplicateContact.rowCount) throw new HttpError(409, 'business_contact_already_registered');
 
-    let choice: { mode: 'shared' | 'dedicated'; serverId: string };
+    let choice: { mode: 'shared' | 'dedicated'; serverId: string; targetId?: string };
     try {
       const policy = await registry.query(
-        'SELECT default_mode, default_server_id FROM app.storage_default_policy WHERE policy_id = 1',
+        'SELECT default_mode, default_server_id, default_shared_target_id FROM app.storage_default_policy WHERE policy_id = 1',
       );
       if (!policy.rows[0]) throw new HttpError(409, 'storage_default_policy_not_configured');
-      choice = { mode: policy.rows[0].default_mode, serverId: policy.rows[0].default_server_id };
+      choice = policy.rows[0].default_mode === 'shared'
+        ? { mode: 'shared', serverId: policy.rows[0].default_server_id, targetId: policy.rows[0].default_shared_target_id }
+        : { mode: 'dedicated', serverId: policy.rows[0].default_server_id };
     } catch (error) {
       const code = (error as { code?: string }).code;
       if (code === '42P01' || code === '3F000') choice = { mode: 'dedicated', serverId: 'primary' };
@@ -244,6 +246,13 @@ export async function provisionBusinessForOwner(
     let trialEndsAt = '';
     try {
       await client.query('BEGIN');
+      await assertProvisioningTargetReady(client, {
+        serverId: storagePlan.serverId,
+        targetId,
+        databaseName,
+        mode: storagePlan.mode,
+        schemaVersion,
+      });
       await client.query(
         `UPDATE app.storage_operations SET status = 'succeeded', completed_at = now()
           WHERE operation_id = $1 AND status = 'running'`,
