@@ -7,7 +7,10 @@ import { loadBusyMinuteRanges } from '../src/appointmentAvailability';
 
 test('platform account lifecycle and independent marketing consents', async () => {
   const databaseUrl = 'postgres://postgres:postgres@localhost:5432/btime_registry_test';
-  process.env.APP_DATABASE_URL = databaseUrl;
+  const runtimeUrl = new URL(databaseUrl);
+  runtimeUrl.username = 'app_runtime';
+  runtimeUrl.password = 'integration-runtime-password';
+  process.env.APP_DATABASE_URL = runtimeUrl.toString();
   process.env.SUPERADMIN_DATABASE_URL = databaseUrl;
   process.env.DATABASE_ADMIN_URL = databaseUrl;
   process.env.MEDIA_BASE_URL = 'http://localhost:3000';
@@ -40,10 +43,18 @@ test('platform account lifecycle and independent marketing consents', async () =
     return new Response(null, { status: 201 });
   }) as typeof fetch;
 
-  const [{ buildServer }, pgModule] = await Promise.all([
-    import('../src/server'),
-    import('pg'),
-  ]);
+  const pgModule = await import('pg');
+  const roleSetup = new pgModule.default.Client({ connectionString: databaseUrl });
+  await roleSetup.connect();
+  await roleSetup.query(`DO $ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_runtime') THEN
+      CREATE ROLE app_runtime LOGIN;
+    END IF;
+  END $`);
+  await roleSetup.query(`ALTER ROLE app_runtime WITH LOGIN PASSWORD 'integration-runtime-password'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`);
+  await roleSetup.end();
+  const { buildServer } = await import('../src/server');
   const Pool = pgModule.default.Pool;
   const pool = new Pool({ connectionString: databaseUrl });
   let inventoryAccountId: string | null = null;
