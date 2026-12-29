@@ -4520,7 +4520,15 @@ test('platform account lifecycle and independent marketing consents', async () =
         ), 'Super Admin recovery view must expose businesses without a tenant database mapping');
         await pool.query('DELETE FROM app.business_sync_operations WHERE id = $1', [strandedOperation.rows[0].id]);
       } finally {
-        if (syncTenantDb) await syncTenantDb.end().catch(() => {});
+        await pool.query('DROP TRIGGER IF EXISTS integration_fail_profile_mirror ON public.businesses').catch(() => {});
+        await pool.query('DROP FUNCTION IF EXISTS public.integration_fail_profile_mirror()').catch(() => {});
+        if (syncTenantDb) {
+          await syncTenantDb.query('DROP TRIGGER IF EXISTS integration_fail_status_mirror ON public.businesses').catch(() => {});
+          await syncTenantDb.query('DROP FUNCTION IF EXISTS public.integration_fail_status_mirror()').catch(() => {});
+          await syncTenantDb.query('DROP TRIGGER IF EXISTS integration_fail_domain_mirror ON public.business_domains').catch(() => {});
+          await syncTenantDb.query('DROP FUNCTION IF EXISTS public.integration_fail_domain_mirror()').catch(() => {});
+          await syncTenantDb.end().catch(() => {});
+        }
         if (syncBusiness) {
           await pool.query('DELETE FROM app.business_sync_operations WHERE tenant_id = $1', [syncBusiness.id]).catch(() => {});
           await pool.query('DROP DATABASE IF EXISTS "' + syncBusiness.database.replace(/"/g, '""') + '" WITH (FORCE)').catch(() => {});
