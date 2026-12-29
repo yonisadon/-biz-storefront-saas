@@ -486,7 +486,7 @@
 
 **ענף:** `fix/ui-display-waitlist-validation`  
 **PR:** #169 — BTime: complete focused UI feedback and accessibility improvements  
-**קוד שנבדק בסבב זה:** `afb70947548ab225ffd4b1676838d4de50f7cc7a`  
+**HEAD קוד ותיעוד לאחר השלמת התיקונים:** `982044cb4787610d46a2518730f3839243580c03`  
 **מצב:** אין Merge ואין Deploy. הענף ממתין לאימות בדיקות; אין להתייחס למימוש כמאומת עד לקבלת תוצאות.
 
 ### מימושים ותיקונים שהושלמו בענף
@@ -509,10 +509,10 @@
 
 ### מצב CI נכון לעדכון זה
 ריצות ה-PR האחרונות שנבדקו:
-- `52531338187` — Web build and lint.
-- `52531338366` — CRM PostgreSQL integration checks.
-- `52531338169` — BTime frontend accessibility smoke test.
-- `52531338172` — Validate (Backend build and tests + Web lint and build).
+- `52531737075` — Web build and lint.
+- `52531737062` — CRM PostgreSQL integration checks.
+- `52531737039` — BTime frontend accessibility smoke test.
+- `52531737149` — Validate (Backend build and tests + Web lint and build).
 
 כל ה-jobs בארבע הריצות עדיין `queued`, ללא conclusion. אין תוצאת Pass או Fail. אין להסיק שהבדיקות עברו, ואין לשכפל ריצות queued ללא אבחון נוסף.
 
