@@ -4,6 +4,7 @@ import { getCtx, getLegal, getStorefront } from '@/lib/api';
 import { LEGAL_DOCS } from '@/lib/legalDefaults';
 import { themeVars } from '@/lib/theme';
 import StorefrontLanguageProvider, { StorefrontLanguageSwitcher, StorefrontText } from '@/components/StorefrontLanguageProvider';
+import StorefrontAccessibilityToolbar from '@/components/StorefrontAccessibilityToolbar';
 import StorefrontLegalDefaultText, { StorefrontLegalDocumentTitle, StorefrontLegalLanguageNotice, StorefrontLegalVersion } from '@/components/StorefrontLegalDefaultText';
 import { normalizeStorefrontLanguage } from '@/lib/storefrontI18n';
 
@@ -49,6 +50,7 @@ export default async function LegalPage({ params }: Props) {
     <StorefrontLanguageProvider slug={slug} businessDefaultLanguage={biz.business.storefront_language}>
     <div className="brand-root min-h-screen bg-surface text-ink" style={themeVars(biz.branding?.colors)}>
       <StorefrontLanguageSwitcher />
+      <StorefrontAccessibilityToolbar statementHref={ctx.base ? `${ctx.base}/legal#accessibility_statement` : '/biz/_site/legal#accessibility_statement'} />
       <a href="#legal-main" className="sr-only z-[100] rounded-md bg-white px-4 py-3 font-bold text-black focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:outline-4 focus:outline-offset-2 focus:outline-black"><StorefrontText message="skipToMainContent" /></a>
       <main id="legal-main" tabIndex={-1} className="mx-auto max-w-3xl px-4 py-8 sm:py-12">
         <a href={ctx.base || '/'} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><StorefrontText message="legalBackToStorefront" /> <span dir="auto">{biz.business.name}</span></a>
