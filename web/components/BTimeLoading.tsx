@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Image from 'next/image';
 
 export default function BTimeLoading({ active = true }: { active?: boolean }) {
   const [visible, setVisible] = useState(false);
@@ -13,7 +14,7 @@ export default function BTimeLoading({ active = true }: { active?: boolean }) {
   return (
     <div className="btime-loading-overlay" role="status" aria-live="polite" aria-label="BTime loading">
       <div className="btime-loading-mark">
-        <img src="/btime-icon.svg" alt="" />
+        <Image src="/btime-icon.svg" alt="" width={88} height={88} priority />
         <span className="btime-loading-hand" />
       </div>
       <span className="btime-loading-wordmark">BTime</span>
