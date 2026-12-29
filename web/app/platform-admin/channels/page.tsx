@@ -400,8 +400,7 @@ export default function ChannelEntitlementsPage() {
           <strong>הכנה פנימית בלבד.</strong> אין עדיין שליחה לספק. ההודעות שעברו הכנה ממתינות לספק, והמכסה נשארת משוריינת עד לתשובת ספק או לכשל סופי.
         </section>
 
-        {error && <BTimeFeedbackToast message={error} variant="error" dismissLabel="סגירת הודעה" onDismiss={() => setError('')} />}
-        {message && <BTimeFeedbackToast message={message} variant="success" dismissLabel="סגירת הודעה" onDismiss={() => setMessage('')} />}
+        {error ? <BTimeFeedbackToast message={error} variant="error" dismissLabel="סגירת הודעה" onDismiss={() => { setError(''); setMessage(''); }} /> : message ? <BTimeFeedbackToast message={message} variant="success" dismissLabel="סגירת הודעה" onDismiss={() => setMessage('')} /> : null}
         {loading ? <p role="status" className="rounded-xl bg-white p-5 text-sm text-slate-600">טוען עסקים…</p> : (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-3">

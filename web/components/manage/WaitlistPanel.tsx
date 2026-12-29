@@ -127,7 +127,7 @@ export default function WaitlistPanel({ token }: { token: string }) {
       setError(err instanceof Error && err.name === 'AbortError'
         ? t('waitlistScheduleDelayed')
         : errorCode === 'invalid_appointment_time'
-          ? t('appointmentPast')
+          ? t('invalidAppointmentTime')
           : errorCode === 'slot_taken'
             ? t('slotTaken')
             : errorCode === 'waitlist_already_scheduled'

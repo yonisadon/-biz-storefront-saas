@@ -217,7 +217,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
         <p className="text-sm font-semibold text-[#17365d]">BTime</p>
         <h1 className="mt-2 text-2xl font-bold">{t.title}</h1>
         {loading && <p role="status" className="mt-5 text-sm text-ink/70">{t.loading}</p>}
-        {!loading && error && <BTimeFeedbackToast message={error === 'unavailable' ? t.unavailable : error === 'conflict' ? t.conflict : error === 'serviceUnavailable' ? t.serviceUnavailable : error === 'missingService' ? t.missingService : error === 'calendarDisabled' ? t.calendarDisabled : t.error} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setError('')} />}
+        {!loading && error && <BTimeFeedbackToast message={error === 'unavailable' ? t.unavailable : error === 'conflict' ? t.conflict : error === 'serviceUnavailable' ? t.serviceUnavailable : error === 'missingService' ? t.missingService : error === 'calendarDisabled' ? t.calendarDisabled : t.error} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => { setError(''); setMessage(''); }} />}
         {!loading && error === 'unavailable' && !appointment && <a href={'/biz/' + encodeURIComponent(businessSlug)} className="mt-3 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-center font-semibold text-white">{t.newBooking}</a>}
 
         {appointment && <>
@@ -282,7 +282,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
             </div>}</>}
           {(appointment.status === 'cancelled' || appointment.is_past) && <a href={'/biz/' + encodeURIComponent(appointment.business_slug)} data-appointment-new-booking="true" className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-center font-semibold text-white">{t.newBooking}</a>}
         </>}
-        {message && <BTimeFeedbackToast message={message === 'updated' ? t.updated : message} variant="success" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setMessage('')} />}
+        {!error && message && <BTimeFeedbackToast message={message === 'updated' ? t.updated : message} variant="success" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setMessage('')} />}
       </section>
     </div>
   );

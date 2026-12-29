@@ -250,8 +250,7 @@ export default function CommunicationQueuePage() {
           </div>
         </header>
 
-        {error && <BTimeFeedbackToast message={error} variant="error" dismissLabel="סגירת הודעה" onDismiss={() => setError('')} />}
-        {notice && <BTimeFeedbackToast message={notice} variant="success" dismissLabel="סגירת הודעה" onDismiss={() => setNotice('')} />}
+        {error ? <BTimeFeedbackToast message={error} variant="error" dismissLabel="סגירת הודעה" onDismiss={() => { setError(''); setNotice(''); }} /> : notice ? <BTimeFeedbackToast message={notice} variant="success" dismissLabel="סגירת הודעה" onDismiss={() => setNotice('')} /> : null}
 
         <form onSubmit={(event) => void runSearch(event, 1)} className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
