@@ -721,8 +721,19 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     }
 
 
+    // expireStaleProviderReadyMessages accepts central dispatch-queue row IDs,
+    // not tenant-local communication_outbox IDs.
+    const cleanupQueueRows = await pool.query(
+      `SELECT id
+         FROM public.platform_communication_dispatch_queue
+        WHERE communication_id = ANY($1::uuid[])
+          AND status = 'completed' AND provider_status IS NULL`,
+      [primarySharedCommunicationIds],
+    );
+    assert.equal(cleanupQueueRows.rowCount, sharedCommunicationTenants.length,
+      'each provider-free Shared communication must have one completed central queue row before cleanup');
     const releasedForTestCleanup = await expireStaleProviderReadyMessages(
-      10, primarySharedCommunicationIds, 'provider_ready_expired',
+      10, cleanupQueueRows.rows.map((row: { id: string }) => row.id), 'provider_ready_expired',
     );
     assert.equal(releasedForTestCleanup, sharedCommunicationTenants.length,
       'provider-free Worker preparation must be explicitly expired and its reservations released before deletion');
