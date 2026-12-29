@@ -3854,7 +3854,7 @@ A deeper end-to-end review found that both Super Admin retry paths previously cr
 
 - `platformAuth.integration.ts` now creates a real Tenant Outbox intent and central queue row, seeds both as a safe internal failure, and injects a PostgreSQL trigger that rejects the Registry transition from the manual-retry lease to `pending` after the Tenant Outbox has reopened.
 - The test asserts the API does not report success, the Tenant row is `pending_dispatch`, the central row remains `processing` under a `manual-retry:` lease, and after expiring that lease the ordinary Worker recovers the intent to `ready_for_provider` while `provider_status` remains null. Provider dispatch is explicitly skipped; no external SMS is sent.
-- This test source was added but has **not** been executed in CI or against PostgreSQL in this session. It is not a pass claim. The batch endpoint's parallel failure path still needs its own integration case.
+- This test source was added but has **not** been executed in CI or against PostgreSQL in this session. It is not a pass claim. The same fixture now also injects the batch transient-retry route: it verifies a second independent lease, `deferred_count`, attempt-budget reset, and Worker recovery for both messages. Both route cases remain unexecuted pending CI/runtime results.
 
 ### Remaining communication acceptance gates
 
@@ -3870,3 +3870,8 @@ A deeper end-to-end review found that both Super Admin retry paths previously cr
 A follow-up review of the newly added recovery lease found an important attempt-budget edge case: the Worker increments `attempt_count` when it reclaims an expired `processing` row and has a terminalization guard for exhausted attempts. If the previous failed attempt count were retained in the manual lease, a crash after Tenant reopen could immediately exhaust that guard instead of preparing the reopened intent. Both single and batch retry now reset the dispatch attempt budget when reserving the manual lease; a definite non-reopenable result restores the prior attempt count (and the single-message capacity counter). Batch successful finalization continues to increment the capacity-retry counter and clears `completed_at`.
 
 The injected single-message recovery fixture now seeds a prior `attempt_count=4` and asserts the manual lease resets it to zero before the Worker reclaims it. This test source remains unexecuted pending CI/runtime results. Batch failure injection is still open.
+
+
+### Batch retry failure injection added (2026-12-29)
+
+The `platformAuth.integration.ts` scenario now exercises both manual retry endpoints under the same controlled Registry trigger failure. In addition to the single-message route, it seeds a second safe failure using `tenant_database_unavailable`, invokes the per-business batch retry endpoint, verifies that the endpoint reports the message as deferred while preserving a separate `manual-retry:` lease and a reset attempt budget, then expires both leases and verifies ordinary Worker recovery for both Outbox intents. Provider dispatch is skipped and both provider statuses must remain null. This is test source only; it has not been executed in CI or against PostgreSQL in this session.
