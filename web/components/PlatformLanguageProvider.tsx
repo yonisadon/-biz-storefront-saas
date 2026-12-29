@@ -96,7 +96,7 @@ export function usePlatformLanguage() {
 
 export function PlatformLanguageSwitcher({ className = '' }: { className?: string }) {
   const { language, setLanguage, t } = usePlatformLanguage();
-  return <label className={'platform-language-switcher relative inline-flex min-h-9 items-center gap-2 rounded-full border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm transition-shadow focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-slate-700 ' + className}>
+  return <label className={'platform-language-switcher relative inline-flex min-h-9 items-center gap-2 rounded-full border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm transition-shadow ' + className}>
     <span aria-hidden="true">{t('language')}</span>
     <span aria-hidden="true" className="inline-flex items-center gap-2">
       <span>{language === 'he' ? 'עברית' : language === 'en' ? 'English' : 'Русский'}</span>
