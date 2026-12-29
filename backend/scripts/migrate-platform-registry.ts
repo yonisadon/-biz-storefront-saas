@@ -54,6 +54,7 @@ const migrations = [
   'migrations/042_platform_optional_registration_phone.sql',
   'migrations/043_business_sync_recovery.sql',
   'migrations/044_storage_target_registry.sql',
+  'migrations/045_storage_target_recovery_inventory.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
