@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
+
 type Props = {
   message: string;
   variant: 'error' | 'success';
