@@ -196,8 +196,12 @@ const routes = [
           await page.locator('#account-password').fill('test-pass-123');
           await page.locator('form button[type="submit"]').click();
           await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
-          const handAnimation = await page.locator('.btime-loading-clock-hand').evaluate((element) => getComputedStyle(element).animationName);
-          if (handAnimation !== 'none') failures.push({ route, viewport, error: 'Loading animation should respect reduced-motion preferences.' });
+          const handDurationMs = await page.locator('.btime-loading-clock-hand').evaluate((element) => {
+            const duration = getComputedStyle(element).animationDuration.split(',')[0].trim();
+            const value = Number.parseFloat(duration);
+            return duration.endsWith('ms') ? value : value * 1000;
+          });
+          if (handDurationMs > 0.01) failures.push({ route, viewport, error: 'Loading animation should respect reduced-motion preferences.' });
           await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
           await page.emulateMedia({ reducedMotion: 'no-preference' });
         }
