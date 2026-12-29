@@ -207,3 +207,13 @@ Do not create a second communication worker or a second relay implementation. Ex
 - Migrations 045/046, their fixtures, migration-runner registration and disposable workflow steps have been added to the branch. They have not been executed yet because the relevant GitHub Actions runs remain queued. No Production migrations, moves, deletions, or data changes were performed.
 
 This follow-up does not close Shared storage sign-off. CI and isolated Staging must still validate the new recovery inventory and immutable deletion manifest, and the previously listed communication Worker/Relay cross-target integration coverage remains open.
+
+### Follow-up review — deletion operator visibility and complete seller-profile entrypoints (2026-12-29)
+
+- Seller business profile/config writes from `BusinessPanel`, `DesignPanel`, `GalleryPanel`, `LegalPanel` and `HoursPanel` all use the same `PATCH /business` route. The route's durable business-profile sync ledger and target-aware `withTenant` path are therefore the single seller profile write path. No additional Super Admin profile-edit route was found; status, subscription, owner verification, domain and deletion operations remain distinct platform workflows.
+- The deletion request and storage operation records already retain the business identity, storage operation ID, immutable target snapshot and media manifest after business removal. However, the current `GET /deletion-requests` returns only pending/approved rows and omits operation metadata; the Super Admin UI has no completed-history or failed-operation detail view. A failed saga attempt remains an approved request but is shown as if it were awaiting its first execution.
+- The deletion confirmation UI still hard-codes a Railway Dedicated backup instruction. It must become target-aware for Shared/Dedicated and registered server/provider while preserving the explicit manual backup-attestation gate.
+- Current Dedicated and Shared deletion integration tests do not create `media_assets` or storage keys and do not mock object removal. The manifest immutability assertion can pass with an empty array. Add a non-empty tenant media fixture including variants and inject partial object-removal and post-OAuth failures before considering deletion saga fully verified.
+- Owner self-service `POST /deletion-request` in `routes/auth.ts` creates only a Registry request; it does not choose a storage target or perform suspension/deletion. Super Admin approval suspends the Registry business; execution is separate.
+
+These are implementation/test gaps, not reasons to change the approved deletion saga order. Keep the communication implementation plan unchanged until the authorized post-Production documentation phase. No Production action was taken.
