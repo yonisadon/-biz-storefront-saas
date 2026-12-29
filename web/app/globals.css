@@ -3337,78 +3337,23 @@ html[dir="rtl"] { direction: rtl; }
 .btime-feedback-close:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 html.a11y-contrast .btime-feedback-toast { border: 2px solid #000; background: #fff; color: #000; }
 
-/* Storefront language control: keep touch focus inside the pill, with visible keyboard focus. */
-.brand-root .storefront-language-switcher .storefront-language-select:focus:not(:focus-visible) { outline: none !important; box-shadow: none !important; }
-.brand-root .storefront-language-switcher .storefront-language-select:focus-visible { border-radius: 999px; outline: 2px solid currentColor; outline-offset: -2px; }
-
-/* Override the global .brand-root :focus-visible !important rule for the language control only. */
-.brand-root .storefront-language-switcher .storefront-language-select,
-.brand-root .storefront-language-switcher .storefront-language-select:focus {
-  border: 0; border-radius: 999px !important; outline: none !important; box-shadow: none !important;
-}
-.brand-root .storefront-language-switcher:has(.storefront-language-select:focus-visible) {
-  outline: 3px solid #111 !important; outline-offset: 2px !important; border-radius: 999px !important;
-}
-html.a11y-focus .brand-root .storefront-language-switcher:has(.storefront-language-select:focus-visible) {
-  outline: 4px solid #ffbf00 !important; box-shadow: 0 0 0 2px #111 !important;
-}
-
-/* Storefront language picker: native select remains keyboard accessible.
-   Only the enclosing pill receives the keyboard focus indicator. */
-.brand-root .storefront-language-switcher .storefront-language-select,
-.brand-root .storefront-language-switcher .storefront-language-select:focus,
-.brand-root .storefront-language-switcher .storefront-language-select:focus-visible {
-  appearance: none !important;
-  -webkit-appearance: none !important;
-  outline: none !important;
-  box-shadow: none !important;
-  border: 0 !important;
-  background: transparent !important;
-  border-radius: 999px !important;
-  padding-inline-end: 1.1rem;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23757575' stroke-width='1.5'/%3E%3C/svg%3E") !important;
-  background-repeat: no-repeat !important;
-  background-position: right center !important;
-}
-.brand-root .storefront-language-switcher:dir(rtl) .storefront-language-select {
-  background-position: left center !important;
-}
-.brand-root .storefront-language-switcher:has(.storefront-language-select:focus:not(:focus-visible)) {
-  outline: none !important;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 12%) !important;
-}
-/* Opt-in dark appearance; keep imagery unchanged and preserve focus indicators. */
-html.a11y-dark .brand-root {
-  color-scheme: dark;
-  --brand-background: #151515 !important;
-  --brand-text: #f5f5f5 !important;
-  --brand-primary: #a8d9ff !important;
-  --brand-primary-fg: #111 !important;
-  --brand-secondary: #292929 !important;
-  --brand-accent: #ffcf70 !important;
-  --brand-surface: #242424 !important;
-  color: #f5f5f5;
-  background-color: #151515;
-}
-html.a11y-dark .brand-root :is(.storefront-card, .storefront-language-switcher, .storefront-accessibility-toolbar section) {
-  background-color: #242424 !important;
-  color: #f5f5f5 !important;
-  border-color: #777 !important;
-}
-html.a11y-dark .brand-root .business-title { color: #f5f5f5 !important; }
-html.a11y-dark .brand-root :is(input, select, textarea) { color: #f5f5f5; }
-html.a11y-dark .brand-root .storefront-language-switcher .storefront-language-select { color: #f5f5f5 !important; }
-
-/* Android/Chrome can draw a native rectangular focus frame around a focused
-   select even when its CSS outline is reset. The select is visually transparent;
-   draw the keyboard indicator only on the rounded, visible language pill. */
-.brand-root .storefront-language-switcher {
+/* Language selectors share one focus treatment across storefront, platform and legal routes.
+   The native select remains the full-size accessible target; its own platform-drawn
+   focus frame is suppressed. Keyboard focus is shown on the rounded visible wrapper. */
+.brand-root .storefront-language-switcher,
+.platform-language-switcher {
+  position: relative;
   overflow: visible;
   border-radius: 9999px !important;
 }
 .brand-root .storefront-language-switcher .storefront-language-select,
+.platform-language-switcher .platform-language-select,
 .brand-root .storefront-language-switcher .storefront-language-select:focus,
-.brand-root .storefront-language-switcher .storefront-language-select:focus-visible {
+.platform-language-switcher .platform-language-select:focus,
+.brand-root .storefront-language-switcher .storefront-language-select:focus-visible,
+.platform-language-switcher .platform-language-select:focus-visible {
+  appearance: none !important;
+  -webkit-appearance: none !important;
   opacity: 0 !important;
   outline: none !important;
   box-shadow: none !important;
@@ -3416,34 +3361,16 @@ html.a11y-dark .brand-root .storefront-language-switcher .storefront-language-se
   border-radius: 9999px !important;
   background: transparent !important;
 }
-.brand-root .storefront-language-switcher:has(.storefront-language-select:focus-visible) {
+.brand-root .storefront-language-switcher:has(.storefront-language-select:focus-visible),
+.platform-language-switcher:has(.platform-language-select:focus-visible) {
   outline: 3px solid #111 !important;
   outline-offset: 2px !important;
   box-shadow: 0 0 0 2px #fff !important;
-  border-radius: 9999px !important;
 }
-html.a11y-focus .brand-root .storefront-language-switcher:has(.storefront-language-select:focus-visible) {
+html.a11y-focus .brand-root .storefront-language-switcher:has(.storefront-language-select:focus-visible),
+html.a11y-focus .platform-language-switcher:has(.platform-language-select:focus-visible) {
   outline: 4px solid #ffbf00 !important;
   outline-offset: 3px !important;
-  box-shadow: 0 0 0 2px #111 !important;
-}
-
-/* Platform, legal and business-management language controls use the same
-   rounded focus surface as the customer storefront. The native select remains
-   the full-size accessible control but does not paint its own square outline. */
-.platform-language-switcher { overflow: visible; border-radius: 9999px !important; }
-.platform-language-switcher .platform-language-select,
-.platform-language-switcher .platform-language-select:focus,
-.platform-language-switcher .platform-language-select:focus-visible {
-  opacity: 0 !important; outline: none !important; box-shadow: none !important;
-  border: 0 !important; border-radius: 9999px !important; background: transparent !important;
-}
-.platform-language-switcher:has(.platform-language-select:focus-visible) {
-  outline: 3px solid #111 !important; outline-offset: 2px !important;
-  box-shadow: 0 0 0 2px #fff !important; border-radius: 9999px !important;
-}
-html.a11y-focus .platform-language-switcher:has(.platform-language-select:focus-visible) {
-  outline: 4px solid #ffbf00 !important; outline-offset: 3px !important;
   box-shadow: 0 0 0 2px #111 !important;
 }
 .btime-marketing .bm-language-switcher { border-radius: 9999px !important; }
