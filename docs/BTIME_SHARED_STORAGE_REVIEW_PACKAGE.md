@@ -217,3 +217,15 @@ This follow-up does not close Shared storage sign-off. CI and isolated Staging m
 - Owner self-service `POST /deletion-request` in `routes/auth.ts` creates only a Registry request; it does not choose a storage target or perform suspension/deletion. Super Admin approval suspends the Registry business; execution is separate.
 
 These are implementation/test gaps, not reasons to change the approved deletion saga order. Keep the communication implementation plan unchanged until the authorized post-Production documentation phase. No Production action was taken.
+
+
+### Super Admin deletion history and retry evidence — 2026-12-29
+
+The branch now adds an operational view over the deletion evidence already retained by the Registry:
+- The deletion-list API returns recent active and terminal requests, and joins the storage operation snapshot so completed requests remain target-identifiable after the business row/tenant ID is removed.
+- Super Admin sees operation ID/status/error, Shared/Dedicated mode, server/database/target, media manifest count, backup attestation and review/completion timestamps. Failed saga attempts remain visible as failed operations under an approved request.
+- The backup confirmation is target-aware and explicitly treats backup creation/readability/restore verification as an operator attestation; the application does not claim to create or technically verify backups.
+- Integration coverage was added for target projection before deletion, completed history after `tenant_id = NULL`, a non-empty media manifest including the generated OG variant, partial object-removal failure followed by retry with the exact frozen manifest, and retry after Google OAuth revocation.
+- The tests have not yet been run in CI. This work does not change saga ordering, backup gate, Production state, Safety Sweep, or the communication implementation plan.
+
+Remaining: business-sync failure/retry matrix, physical multi-target communication integration, isolated Staging acceptance, and final CI verification. PR #168 remains Draft/open/unmerged.
