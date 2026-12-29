@@ -4435,12 +4435,33 @@ test('platform account lifecycle and independent marketing consents', async () =
            RETURNING id`,
           [syncBusiness.id, JSON.stringify(recoveryDesiredState)],
         );
+        await pool.query(
+          `UPDATE app.business_sync_operations
+              SET status = 'running', lease_owner = $2,
+                  lease_expires_at = now() + interval '5 minutes'
+            WHERE id = $1`,
+          [recoveryOperation.rows[0].id, randomUUID()],
+        );
+        const contendedRecoveryRetry = await app.inject({
+          method: 'POST',
+          url: '/api/admin/business-sync-recovery/' + recoveryOperation.rows[0].id + '/retry',
+          headers: adminHeaders,
+        });
+        assert.equal(contendedRecoveryRetry.statusCode, 409,
+          'a live recovery lease must prevent a concurrent Super Admin retry');
+        await pool.query(
+          `UPDATE app.business_sync_operations
+              SET lease_expires_at = now() - interval '1 second'
+            WHERE id = $1`,
+          [recoveryOperation.rows[0].id],
+        );
         const recoveryRetry = await app.inject({
           method: 'POST',
           url: '/api/admin/business-sync-recovery/' + recoveryOperation.rows[0].id + '/retry',
           headers: adminHeaders,
         });
-        assert.equal(recoveryRetry.statusCode, 200, 'Super Admin must be able to retry a durable profile sync operation');
+        assert.equal(recoveryRetry.statusCode, 200,
+          'an expired recovery lease must be reclaimable by Super Admin');
         const recoveredCopies = await Promise.all([
           pool.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
           syncTenantDb.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
