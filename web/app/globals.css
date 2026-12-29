@@ -3485,3 +3485,44 @@ html.a11y-dark .brand-root .seller-dashboard-header {
   color: #f3f4f6 !important;
   border-color: #64748b !important;
 }
+
+/* Responsive customer storefront intro: identity and gallery share the desktop row,
+   while mobile keeps the familiar identity-then-gallery vertical flow. */
+.brand-root .storefront-universal-intro-layout {
+  display: grid !important;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: clamp(1.25rem, 3vw, 2.75rem);
+  min-width: 0;
+}
+.brand-root .storefront-universal-intro-layout[data-has-gallery="false"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.brand-root .storefront-universal-intro-layout > .storefront-universal-hero,
+.brand-root .storefront-universal-intro-layout > .storefront-universal-hero-media {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  margin-block: 0;
+}
+.brand-root .storefront-universal-intro-layout > .storefront-universal-hero {
+  align-self: center;
+}
+.brand-root .storefront-universal-intro-layout > .storefront-universal-hero-media {
+  align-self: center;
+}
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-intro-layout,
+  .brand-root .storefront-universal-intro-layout[data-has-gallery="false"] {
+    display: flex !important;
+    flex-direction: column;
+    align-items: stretch;
+    gap: .75rem;
+  }
+  .brand-root .storefront-universal-intro-layout > .storefront-universal-hero,
+  .brand-root .storefront-universal-intro-layout > .storefront-universal-hero-media {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
