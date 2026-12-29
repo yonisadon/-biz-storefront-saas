@@ -689,6 +689,13 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     assert.ok(preparedSharedCommunications.readyForProvider >= sharedCommunicationTenants.length,
       'Worker must prepare messages for two tenants sharing one DB and, when configured, a third tenant on the distinct secondary cluster');
     for (const tenantId of sharedCommunicationTenants) {
+      assert.equal(await relayTenantCommunicationOutbox(tenantId), 0,
+        'a second Relay pass must not create a duplicate central dispatch reference');
+    }
+    const replayedWorker = await runCommunicationWorker({ skipProviderDispatch: true });
+    assert.equal(replayedWorker.readyForProvider, 0,
+      'a second Worker pass must not prepare or dispatch the same communication twice');
+    for (const tenantId of sharedCommunicationTenants) {
       const communicationId = await withTenant(tenantId, async (db) => {
         const row = await db.query(
           `SELECT id, status, provider_status
