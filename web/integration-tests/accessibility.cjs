@@ -102,7 +102,7 @@ const routes = [
           await page.getByRole('heading', { name: 'A11y Demo Business' }).waitFor({ state: 'visible', timeout: 10000 });
         }
         if (route === '/platform-admin/communication-queue') {
-          await page.getByRole('button', { name: 'חיפוש' }).click();
+          await page.getByRole('button', { name: 'חיפוש בתור' }).click();
           await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
         }
         if (route === '/account') {
