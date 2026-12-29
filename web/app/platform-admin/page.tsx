@@ -25,7 +25,7 @@ type BusinessOption = { id: string; name: string; slug: string; status: string; 
 type AdminOverview = { total_businesses: number; active_businesses: number; suspended_businesses: number; trialing_subscriptions: number; paid_subscriptions: number; pending_deletion_requests: number };
 type DeletionRequest = { id: string; tenant_id: string | null; reason: string | null; status: string; requested_at: string; business_name: string; business_slug: string; owner_email?: string | null; owner_phone?: string | null; database_name?: string | null };
 type BusinessSyncRecovery = { id: string; tenant_id: string; business_name?: string | null; slug?: string | null; operation_type: string; resource_key: string; status: string; attempts: number; last_error_code?: string | null; requested_by: string; created_at: string; updated_at: string; desired_action?: string | null };
-type StorageMappingRecovery = { tenant_id: string; slug?: string | null; business_status?: string | null; database_name?: string | null; expected_database_name?: string | null; mapping_status: string };
+type StorageMappingRecovery = { tenant_id: string; slug?: string | null; business_status?: string | null; database_name?: string | null; expected_database_name?: string | null; mapping_status: string; server_id?: string | null; target_id?: string | null; storage_mode?: 'shared' | 'dedicated' | null; target_state?: string | null; server_enabled?: boolean | null; mapping_source?: string | null };
 
 type DomainSetup = { domain: string; verified: boolean; verification: { type: string; name: string; value: string }; next_step: string };
 type ManagementLinkInfo = { available: boolean; requires_association: boolean; management_url?: string };
@@ -618,9 +618,23 @@ export default function PlatformAdminPage() {
             <h3 className="text-sm font-semibold">שיוכי אחסון חריגים ({storageMappingRecovery.length})</h3>
             {storageMappingRecovery.map((mapping) => <div key={mapping.tenant_id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
               <p className="text-sm font-semibold">{mapping.slug ?? mapping.tenant_id}</p>
-              <p className="mt-1 text-xs text-slate-600">{mapping.mapping_status}</p>
+              <p className="mt-1 text-xs text-slate-600">
+                {mapping.mapping_status === 'missing_mapping' ? 'חסר שיוך אחסון'
+                  : mapping.mapping_status === 'legacy_mapping' ? 'מיפוי ישן שטרם הומר לשיוך מנורמל'
+                  : mapping.mapping_status === 'legacy_mapping_mismatch' ? 'סתירה בין המיפוי המנורמל למיפוי הישן'
+                  : mapping.mapping_status === 'invalid_database_name' ? 'שם מסד הנתונים אינו תואם לעסק'
+                  : mapping.mapping_status === 'server_disabled' ? 'שרת האחסון אינו פעיל'
+                  : mapping.mapping_status === 'target_not_ready' ? 'יעד האחסון עדיין אינו מוכן'
+                  : mapping.mapping_status === 'missing_target' ? 'יעד האחסון חסר'
+                  : mapping.mapping_status === 'missing_server' ? 'שרת האחסון חסר'
+                  : mapping.mapping_status === 'orphan_mapping' ? 'מיפוי ישן ללא עסק תואם'
+                  : mapping.mapping_status}
+              </p>
               <p className="mt-1 break-all font-mono text-xs text-slate-500" dir="ltr">
-                {mapping.database_name ?? 'missing mapping'}{mapping.expected_database_name ? ' → ' + mapping.expected_database_name : ''}
+                {mapping.storage_mode ? mapping.storage_mode.toUpperCase() + ' · ' : 'LEGACY · '}
+                {mapping.server_id ?? 'unknown server'} · {mapping.database_name ?? 'missing mapping'}
+                {mapping.target_state ? ' · ' + mapping.target_state : ''}
+                {mapping.expected_database_name ? ' → ' + mapping.expected_database_name : ''}
               </p>
             </div>)}
           </div>}
