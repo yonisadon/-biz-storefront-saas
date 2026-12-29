@@ -1,3 +1,4 @@
+const managementToken = 'a'.repeat(43);
 const routes = [
   '/',
   '/register',
@@ -10,6 +11,7 @@ const routes = [
   '/platform-admin',
   '/platform-admin/retention',
   '/platform-admin/communication-inventory',
+  `/manage/${managementToken}`,
 ];
 
 (async () => {
@@ -30,9 +32,10 @@ const routes = [
         phone: '',
         email_verified_at: '2026-01-01T00:00:00.000Z',
         created_at: '2026-01-01T00:00:00.000Z',
-        business_id: null,
-        business_name: null,
-        business_slug: null,
+        business_id: activePath.startsWith('/manage/') ? 'accessibility-test-business' : null,
+        business_name: activePath.startsWith('/manage/') ? 'A11y Demo Business' : null,
+        business_slug: activePath.startsWith('/manage/') ? 'a11y-demo' : null,
+        is_self_registered_business: activePath.startsWith('/manage/'),
         business_status: null,
         subscription_status: null,
         trial_ends_at: null,
@@ -41,6 +44,28 @@ const routes = [
       };
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user }) });
     });
+    await page.route('**/api/manage/' + managementToken + '/business', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        name: 'A11y Demo Business',
+        slug: 'a11y-demo',
+        status: 'active',
+        phone: null,
+        whatsapp_number: null,
+        email: null,
+        about_text: 'Accessibility test business',
+        locale: 'he',
+        timezone: 'Asia/Jerusalem',
+        config: {},
+        onboarding_completed_at: '2026-01-01T00:00:00.000Z',
+      }),
+    }));
+    await page.route('**/api/manage/' + managementToken + '/calendar/attention', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ waitlist: 0, pending_leads: 0 }),
+    }));
     await page.route('**/api/auth/account-access', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
     await page.route('**/api/auth/logout', async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 450));
@@ -64,6 +89,9 @@ const routes = [
           continue;
         }
         await page.locator('main').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+        if (route === '/manage/' + managementToken) {
+          await page.getByRole('heading', { name: 'A11y Demo Business' }).waitFor({ state: 'visible', timeout: 10000 });
+        }
         if (route === '/account') {
           await page.getByRole('button', { name: 'התנתקות' }).waitFor({ state: 'visible', timeout: 10000 });
         }
@@ -113,6 +141,13 @@ const routes = [
           });
         }
         if (route === '/account' && viewport.width > 760) {
+          await page.getByRole('button', { name: 'התנתקות' }).click();
+          await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
+          await page.waitForURL('**/login', { timeout: 5000 });
+        }
+        if (route === '/manage/' + managementToken && viewport.width > 760) {
+          await page.getByRole('button', { name: 'ניווט' }).click();
+          await page.getByRole('button', { name: 'התנתקות' }).waitFor({ state: 'visible', timeout: 10000 });
           await page.getByRole('button', { name: 'התנתקות' }).click();
           await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
           await page.waitForURL('**/login', { timeout: 5000 });
