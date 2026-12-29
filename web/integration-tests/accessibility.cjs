@@ -42,6 +42,10 @@ const routes = [
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user }) });
     });
     await page.route('**/api/auth/account-access', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    await page.route('**/api/auth/logout', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
     await page.route('**/api/auth/notifications', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ notifications: [] }) }));
     await page.route('**/api/auth/consents', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ marketingEmail: false, marketingSms: false }) }));
     await page.route('**/api/admin/retention-policies', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ policies: [] }) }));
@@ -60,6 +64,11 @@ const routes = [
           continue;
         }
         await page.locator('main').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+        if (route === '/account' && viewport.width > 760) {
+          await page.getByRole('button', { name: 'התנתקות' }).click();
+          await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
+          await page.waitForURL('**/login', { timeout: 5000 });
+        }
         if (route === '/' && viewport.width <= 760) {
           const arrows = page.locator('.bm-hero-carousel-controls > button:not(.bm-hero-dot)');
           for (let index = 0; index < await arrows.count(); index += 1) {
