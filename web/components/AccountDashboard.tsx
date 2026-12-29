@@ -55,6 +55,7 @@ export default function AccountDashboard() {
   const [notifications,setNotifications]=useState<PlatformNotification[]>([]);
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
+  const [loggingOut,setLoggingOut]=useState(false);
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
   const [name,setName]=useState('');
@@ -286,7 +287,7 @@ export default function AccountDashboard() {
   }
 
   async function logout(){
-    setSaving(true);
+    setLoggingOut(true);
     await fetchWithTimeout('/api/auth/logout',{method:'POST',cache:'no-store',credentials:'same-origin'},5000).catch(()=>{});
     clearAccountState();
     try{window.localStorage.setItem('btime-session-ended',String(Date.now()));}catch{}
@@ -294,6 +295,7 @@ export default function AccountDashboard() {
     window.location.replace('/login');
   }
 
+  if(loggingOut)return <BTimeLoading active={loggingOut} />;
   if(loading)return <><BTimeLoading active={loading} /><main dir={language === 'he' ? 'rtl' : 'ltr'} className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-600">{t('accountLoading')}</main></>;
 
   const trialExpired=Boolean(user?.subscription_status==='trialing'&&user.trial_ends_at&&new Date(user.trial_ends_at).getTime()<=Date.now());
