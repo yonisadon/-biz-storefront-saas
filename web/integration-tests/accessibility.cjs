@@ -85,6 +85,36 @@ const routes = [
       contentType: 'application/json',
       body: JSON.stringify({ channels: { sms: { entitled: false, available: false, remaining_units: 0 } } }),
     }));
+    await page.route('**/api/manage/' + managementToken + '/leads*', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ leads: [], total: 0, limit: 25, offset: 0 }),
+    }));
+    await page.route('**/api/manage/' + managementToken + '/waitlist*', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ entries: [], total: 0, timezone: 'Asia/Jerusalem' }),
+    }));
+    await page.route('**/api/manage/' + managementToken + '/reviews', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ available: true, reviews: [] }),
+    }));
+    await page.route('**/api/manage/' + managementToken + '/gallery', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([]),
+    }));
+    await page.route('**/api/manage/' + managementToken + '/push/settings', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ entitled: false, configured: false, public_key: null, seller_enabled: false, customer_enabled: false, seller_effective: false, customer_effective: false }),
+    }));
+    await page.route('**/api/manage/' + managementToken + '/crm-retention', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ enabled: false, retention_days: null, eligible_count: 0, pending_count: 0 }),
+    }));
     await page.route('**/api/auth/account-access', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
     await page.route('**/api/auth/login', async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 450));
