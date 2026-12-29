@@ -64,11 +64,6 @@ const routes = [
           continue;
         }
         await page.locator('main').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
-        if (route === '/account' && viewport.width > 760) {
-          await page.getByRole('button', { name: 'התנתקות' }).click();
-          await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
-          await page.waitForURL('**/login', { timeout: 5000 });
-        }
         if (route === '/' && viewport.width <= 760) {
           const arrows = page.locator('.bm-hero-carousel-controls > button:not(.bm-hero-dot)');
           for (let index = 0; index < await arrows.count(); index += 1) {
@@ -113,6 +108,11 @@ const routes = [
               })),
             })),
           });
+        }
+        if (route === '/account' && viewport.width > 760) {
+          await page.getByRole('button', { name: 'התנתקות' }).click();
+          await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
+          await page.waitForURL('**/login', { timeout: 5000 });
         }
       }
     }
