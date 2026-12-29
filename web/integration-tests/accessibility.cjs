@@ -230,6 +230,21 @@ const routes = [
               failures.push({ route, viewport, error: 'Touch interaction should not leave the language selector visually focused after its menu closes.' });
             }
             await languageSelect.evaluate((element) => element.blur());
+
+            await page.locator('.bm-header .bm-brand').first().focus();
+            let keyboardFocusVisible = false;
+            for (let tab = 0; tab < 10; tab += 1) {
+              await page.keyboard.press('Tab');
+              const isLanguageFocused = await languageSelect.evaluate((element) => element === document.activeElement);
+              if (isLanguageFocused) {
+                keyboardFocusVisible = await languageSelect.evaluate((element) => element.matches(':focus-visible'));
+                break;
+              }
+            }
+            if (!keyboardFocusVisible) {
+              failures.push({ route, viewport, error: 'Keyboard focus must remain visibly indicated on the language selector.' });
+            }
+            await languageSelect.evaluate((element) => element.blur());
           }
 
           const arrowDisplays = await page.evaluate(() => {
