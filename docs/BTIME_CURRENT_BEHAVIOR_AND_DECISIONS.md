@@ -605,3 +605,10 @@
 - User reported that dark appearance was still absent on business workspace/legal document pages and the accessibility toolbar was missing on legal pages. Root layout mounts GlobalAccessibilityToolbar for platform routes and intentionally omits it only under /biz/ (customer storefronts mount their tenant-themed toolbar locally). Reinforced this ownership rule and expanded global dark CSS to platform/legal/workspace surfaces, shared Tailwind backgrounds/text/borders and form controls. Verify the visible toolbar and actual toggle on /platform-legal and business workspace routes in preview.
 - Customer storefront business name and optional description were centered because the identity header explicitly used text-center/mx-auto. Changed both to text-start and removed centering margins; also removed mobile theme overrides that forced flat/creative headers back to center. In RTL this aligns to the right reading edge; in LTR it aligns to the left.
 - No merge. Pending preview visual verification, accessibility and notification checks, and CI.
+
+
+### תיקון סדר העבודה — בורר שפות ונגישות (29.12.2026)
+- תיקון תיעוד: סרגל הנגישות ואפשרות התצוגה הכהה הם יכולות קיימות שהמשתמש ביקש לשמר בכל הדפים. אין להתייחס אליהן כתכונות חדשות ואין להוסיף/להסיר מופעים שלהן במסגרת תיקון בורר השפה.
+- בבדיקת PR #169 נמצא כי נוספו מספר מקטעי CSS חופפים לאותו בורר שפות, לרבות כללים חוזרים ל-focus ולמראה ה-select. אוחדו כללי בורר השפה למקטע אחד משותף ללקוח ולפלטפורמה; הוסרו כללי focus-within כפולים מה-markup כדי למנוע שתי שכבות focus מתחרות.
+- ה-select המקורי נשאר אלמנט נגיש ואינטראקטיבי מלא; המסגרת המיועדת למקלדת מוצגת על המעטפת המעוגלת בלבד. יש לאמת בפועל במובייל Android/Chrome, במחשב, במקלדת ובמעבר RTL/LTR לפני קביעה שהתיקון הושלם.
+- לא שונו רכיבי סרגל הנגישות, מצב התצוגה הכהה, API, DB או לוגיקה עסקית. אין Merge ל-main. יש לאמת build, CI ו-Preview עדכני לפני אישור.
