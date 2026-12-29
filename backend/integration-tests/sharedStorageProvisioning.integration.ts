@@ -772,13 +772,13 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
           AND status = 'completed' AND provider_status IS NULL`,
       [primarySharedCommunicationIds],
     );
-    assert.equal(cleanupQueueRows.rowCount, sharedCommunicationTenants.length,
-      'each provider-free Shared communication must have one completed central queue row before cleanup');
+    assert.equal(cleanupQueueRows.rowCount, primarySharedCommunicationIds.length,
+      'each provider-free Shared communication, including Wakeup-recovered messages, must have one completed central queue row before cleanup');
     const releasedForTestCleanup = await expireStaleProviderReadyMessages(
       10, cleanupQueueRows.rows.map((row: { id: string }) => row.id), 'provider_ready_expired',
     );
-    assert.equal(releasedForTestCleanup, sharedCommunicationTenants.length,
-      'provider-free Worker preparation must be explicitly expired and its reservations released before deletion');
+    assert.equal(releasedForTestCleanup, primarySharedCommunicationIds.length,
+      'provider-free Worker/Wakeup preparation must be explicitly expired and its reservations released before deletion');
     const deletionRequest = await app.inject({
       method: 'POST',
       url: `/api/admin/businesses/${sharedBusiness.id}/deletion-request`,
