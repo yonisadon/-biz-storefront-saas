@@ -1,6 +1,6 @@
 # Shared storage MVP — implementation workstream
 
-Status (2026-12-29): the branch contains the Shared/Dedicated multi-server implementation for new-business provisioning, target-aware tenant routing, mode-aware staged deletion, target-aware maintenance consumers, runtime-role/RLS postflight, authenticated HTTP Owner Shared signup with injected rollback/retry coverage, and source-level inventory of all 86 backend TypeScript/JavaScript files. The latest inspected PR #168 head has 12 associated workflows queued; CI is not certified green. Existing-business Move, remaining deletion/business-sync/communication failure-injection, Super Admin deletion-history visibility, isolated Staging deployment and physical multi-server verification remain open. No Production rollout is authorized.
+Status (2026-12-29): the branch contains Shared/Dedicated multi-server provisioning and routing, target-aware maintenance and communication source paths, staged deletion with Super Admin history/retry visibility, target-aware backup attestation, and expanded deletion/Business Sync failure-injection test sources. The latest inspected PR #168 head has 12 associated workflows queued; CI is not certified green and none of these source additions is reported as passed. Remaining gates include Shared and physically separate secondary validation for Business Sync, multi-target Communication Relay/Worker/Wakeup integration (source-inspected only), existing-business Move, isolated Staging acceptance, and physical multi-server verification. No Production rollout is authorized.
 
 ## Working index — authoritative current decisions and status
 
@@ -3793,3 +3793,37 @@ The Business Sync integration test now exercises real PostgreSQL failures at the
 ### Business Sync matrix extension — domain deletion (2026-12-29)
 - Extended the domain failure matrix to cover deletion as well as registration: a Tenant-side DELETE trigger fails after central Registry routing is removed; the test asserts Registry has no domain row while Tenant still has it, then removes the trigger and retries the durable operation to remove the Tenant mirror.
 - This addition is source-only and remains unexecuted pending CI. It uses the same Dedicated primary integration fixture; Shared and physical secondary verification remain outstanding.
+
+
+## Implementation checkpoint — 2026-12-29 (Communication routing source review)
+
+This pass traced the communication pipeline from Registry enumeration through tenant Outbox relay, central dispatch, Worker preparation, targeted Wakeup and provider dispatch. Findings below are **source-inspected only**; no multi-target communication integration test was run or added in this pass.
+
+### Routing behavior found in branch code
+
+- **Tenant Outbox → Registry Relay:** `relayTenantCommunicationOutbox(tenantId)` opens tenant data through `withTenant(tenantId)`. It reads only that tenant's pending Outbox rows, inserts an idempotent central reference keyed by `(tenant_id, communication_id)`, and only then marks the tenant row as queued. Message content and recipient data are not copied into the central queue.
+- **Full Safety Sweep:** `runCommunicationRelay()` enumerates active Registry businesses that have either a normalized `app.tenant_storage_assignments` row or a legacy `app.tenant_databases` row. It scans a bounded batch of 50 businesses, processes up to 10 businesses concurrently, reconciles queue↔Outbox state, relays each tenant through the same `withTenant` path, and schedules a targeted wakeup when a tenant has another bounded batch. The cursor advances only after each chunk has been attempted; failures are retained for a later full cycle.
+- **Targeted Relay Wakeups:** wakeup claims and leases are Registry-owned and tenant-keyed. Processing a wakeup uses the same tenant-scoped reconciliation and Relay functions, then invokes the Worker when messages were relayed. Generation checks preserve a newer wakeup arriving while an older generation is being processed; failures are rescheduled with bounded backoff.
+- **Central Worker:** the Worker claims central queue jobs, then resolves each job's `tenant_id` and reads/updates the authoritative Tenant Outbox through `withTenant`. Preparation, appointment eligibility checks, Outbox status reconciliation, failure marking and provider-ready preparation are therefore routed by the persisted tenant assignment rather than by the Registry connection. The central queue remains the dispatch coordination/lease ledger.
+- **Provider dispatch and reconciliation:** provider-ready message lookup and authoritative message state are tenant-scoped; central provider status/inventory mirrors are keyed by tenant and communication ID. This source trace does not prove a real provider request or delivery, and no real SMS was sent.
+- **Storage resolver:** `withTenant` looks up the normalized assignment and joins its storage target/server in Registry, resolves the server-specific runtime connection, and caches pools by resolved target identity plus database. It establishes `app.current_tenant` transaction-locally. Explicit assignments that are missing readiness, disabled, malformed or lack a configured connection fail closed; legacy fallback is limited to the approved legacy Dedicated path.
+
+### What current integration sources do and do not prove
+
+- `communicationQueue.integration.ts` exercises central queue leasing/fairness, provider inventory and related Registry behavior. It requires `APP_DATABASE_URL`; it does not provision multiple Shared tenants, invoke tenant Relay/Worker across multiple storage targets, or prove cross-server routing.
+- `sharedStorageProvisioning.integration.ts` sets both primary and secondary storage URL variables to the same `STORAGE_INTEGRATION_DATABASE_URL`. It verifies logical secondary-server assignment/provisioning behavior, but both logical server IDs resolve to the same physical PostgreSQL endpoint in that fixture. It is not physical multi-server proof.
+- No test in this pass demonstrates two businesses sharing one physical Shared DB while both have independent Outbox/queue lifecycles, nor one additional business on a physically distinct PostgreSQL server. No test currently proves Relay, Wakeup, Worker or Safety Sweep recovery across those placements.
+- Accordingly, target-aware routing is implemented and source-inspected, but communication multi-target functional acceptance remains **open**. A real secondary endpoint must be supplied by an explicitly isolated test/Staging environment; do not simulate physical separation by aliasing two server IDs to one URL.
+
+### Safety Sweep and scope
+
+- Safety Sweep remains disabled by default. No environment flag, schedule, route behavior or trigger was changed.
+- The previously documented distinction remains: the Runner flag disables scheduled/manual Runner triggers, while the authenticated internal route itself does not independently check the flag. This remains an unresolved control-semantics decision; do not change it without approval.
+- No Production database/data, migration, tenant assignment, storage service, environment secret, Staging infrastructure, or `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` was changed.
+
+### Next acceptance work
+
+1. Add and run a Shared communication integration case with two tenants assigned to the same Shared target, verifying Outbox isolation, idempotent Relay, queue state, Worker preparation and failure/retry isolation.
+2. Run the same lifecycle for a tenant assigned to a physically distinct secondary PostgreSQL endpoint; assert that the resolved server/database is the expected target and that another tenant's Outbox rows are never visible or mutated.
+3. Cover targeted Wakeup generation/lease recovery and Safety Sweep tenant enumeration/recovery across the same placements while keeping the configured Safety Sweep disabled in the normal deployment. Any direct route-level test must preserve the existing flag-semantics question rather than silently changing it.
+4. Execute these only in an approved isolated integration/Staging environment. Do not create that infrastructure or enable the sweep without the user's explicit authorization.
