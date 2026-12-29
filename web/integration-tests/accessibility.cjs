@@ -204,6 +204,24 @@ const routes = [
             if (!Number.isFinite(radius) || radius < 16) {
               failures.push({ route, viewport, error: `Customer storefront language selector must have a rounded frame; computed radius was ${radius}px.` });
             }
+            const languageSelect = languageWrapper.locator('select.storefront-language-select');
+            if (await languageSelect.count()) {
+              await languageSelect.evaluate((element) => element.focus({ focusVisible: true }));
+              const focusState = await languageSelect.evaluate((element) => ({
+                visible: element.matches(':focus-visible'),
+                wrapperShadow: getComputedStyle(element.closest('.storefront-language-switcher')).boxShadow,
+              }));
+              if (focusState.visible && (!focusState.wrapperShadow || focusState.wrapperShadow === 'none')) {
+                failures.push({ route, viewport, error: 'Keyboard focus on the customer language selector must show a rounded wrapper focus ring.' });
+              }
+              await languageSelect.evaluate((element) => element.blur());
+              await languageSelect.selectOption('en');
+              const englishDirection = await languageWrapper.evaluate((element) => element.closest('[dir]')?.getAttribute('dir'));
+              if (englishDirection !== 'ltr') failures.push({ route, viewport, error: 'Selecting English must switch the customer storefront direction to LTR.' });
+              await languageSelect.selectOption('he');
+              const hebrewDirection = await languageWrapper.evaluate((element) => element.closest('[dir]')?.getAttribute('dir'));
+              if (hebrewDirection !== 'rtl') failures.push({ route, viewport, error: 'Selecting Hebrew must restore the customer storefront direction to RTL.' });
+            }
           }
           if (viewport.width > 760) {
             const identity = page.locator('.storefront-universal-hero-copy .storefront-hero');
