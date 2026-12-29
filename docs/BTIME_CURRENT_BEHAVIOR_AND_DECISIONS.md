@@ -1,6 +1,6 @@
 # BTime — מקור אמת להתנהגות הנוכחית, החלטות ושינויים
 
-**עודכן:** 29.12.2026  
+**עודכן:** 23.12.2026  
 **בסיס הקוד:** `main` ב-commit `c256898b5af2870bd8154d330811ee14cf4262c5`  
 **מטרת המסמך:** לרכז במקום אחד את החלטות המוצר, ההתנהגות שנכנסה לקוד, היסטוריית השינויים והבדיקות שעדיין נדרשות. המסמך נועד למנוע שינוי חוזר של התנהגות שכבר אושרה.
 
@@ -367,28 +367,3 @@
 - תרחישי האינטגרציה רצים בתוך סביבת PostgreSQL זמנית של GitHub Actions דרך test:platform-integration; אין בהם גישה למסד הייצור.
 - ממשק הלקוח מתרגם slot_taken להודעת שעה לא זמינה. לא נטען לרענון אוטומטי של לוח הזמינות לאחר ההתנגשות.
 - CI עבר בהצלחה על commit הקוד `2cad8f3d395d837900ed37c8e825b5065f4e2fa5` ב-23.12.2026: Backend build/tests, Web lint/build, Validate, Provisioning/Deletion integration (כולל כל תרחישי הזמינות וההתנגשות שנוספו), Tenant appointment-buffer migration smoke ו-Platform registry migration smoke. בדיקת האינטגרציה רצה מול PostgreSQL זמני; אין מיגרציה חדשה או שינוי DB ב-PR הזה.
-
-## 10. עבודה בענף `fix/ui-display-waitlist-validation` — טעינה ממותגת ותיקון שגיאות Waitlist
-
-**סטטוס:** קוד ותיעוד עודכנו בענף נפרד; הענף אינו ממוזג ל-`main`. אין שינוי בייצור או ב-DB. בדיקות GitHub Actions של Web Build/Lint הופעלו אך נצפו במצב `queued`; אין עדיין תוצאת CI ואין להציג את המימוש כמאומת.
-
-### 10.1 חיווי טעינה ממותג
-- נוסף `web/components/BTimeLoading.tsx`: סמל BTime הקיים עם מחוג שעון מונפש; ללא קובץ וידאו כבד.
-- החיווי מופיע לאחר 220ms בלבד ונעלם עם סיום מצב הטעינה, ללא השהיה מלאכותית. מכבד `prefers-reduced-motion`.
-- שולב בתהליך התחברות (לא בהרשמה), בטעינת מסך הבית של החשבון, בטעינת Dashboard העסק, בבדיקת הרשאות Super Admin ובטעינת Route של ממשק ניהול העסק.
-- העיצוב והכללים המחייבים נמצאים במסמך מקור האמת לעיצוב: `docs/BTIME_DESIGN_SYSTEM_SPEC.md`, סעיפים 3.8 ו-7.5.
-
-### 10.2 תיקון הודעות שגיאה בשיבוץ Waitlist
-- מקור התקלה: `web/components/manage/WaitlistPanel.tsx` התייחס לכל תגובת HTTP 409 כאילו `slot_taken`, אף ששרת `backend/src/routes/waitlist.ts` מחזיר 409 גם עבור `waitlist_already_scheduled`, `waitlist_not_active` ו-`waitlist_services_unavailable`.
-- הממשק ממפה כעת את קודי השגיאה המפורשים להודעות נפרדות; `slot_taken` בלבד מציג הודעת התנגשות שעה. שגיאות 400 ותאריך/שעה לא תקינים נשארו ממופות להודעות המתאימות, ושגיאות לא מוכרות מקבלות הודעת כשל כללית.
-- נוספו תרגומים בעברית, באנגלית וברוסית ב-`web/lib/platformI18n.ts`.
-- לא שונו endpoint, כללי שיבוץ, זרימת Waitlist בצד הלקוח, מנגנון התקשורת או התנהגות שליחת הודעות.
-
-### 10.3 קבצים, גבולות ובדיקות
-- קבצי קוד: `web/components/BTimeLoading.tsx`, `web/components/AccountAuthForm.tsx`, `web/components/AccountDashboard.tsx`, `web/components/manage/Dashboard.tsx`, `web/app/platform-admin/page.tsx`, `web/app/manage/[token]/loading.tsx`, `web/app/globals.css`, `web/components/manage/WaitlistPanel.tsx`, `web/lib/platformI18n.ts`.
-- לא נגעו ב-PR #168, במסמכי התשתית או במסמך מנוע התקשורת, משום שאין כאן שינוי תשתיתי או שינוי בלוגיקת ההודעות.
-- נדרשת השלמת CI ובדיקת UI בפועל, לרבות כל קודי השגיאה ושלוש השפות, לפני סגירת העבודה או פתיחת PR למיזוג.
-- אין מיזוג ל-`main`, פריסה או שינוי Production ללא אישור נפרד.
-
-### המשך – טעינת מסכים
-בענף fix/ui-display-waitlist-validation הוחלף המחוג הנוסף בהנפשת המחוג המקורי, והלוגו הוגדל באופן רספונסיבי. נוסף loading.tsx ברמת האפליקציה עבור מעברי נתיבים שבהם Next.js מציג fallback. פעולות מקומיות אינן מפעילות במכוון מסך טעינה מלא. הסף הוא 220ms מרגע הרכבת הרכיב, ללא עיכוב מלאכותי. טעינה ראשונית לפני שהשרת מחזיר HTML אינה מכוסה בהכרח על ידי fallback זה; יש לבדוק בפועל התעוררות שרת וניווט. טרם אומת בדפדפן או ב-CI. אין שינוי בייצור.
