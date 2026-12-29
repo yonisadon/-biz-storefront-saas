@@ -4228,6 +4228,91 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(completedProfileOperation.rows[0]?.attempts, 1);
         assert.equal(completedProfileOperation.rows[0]?.desired_name, 'Sync Lifecycle Updated');
 
+        // Inject a real Registry PostgreSQL failure after the Tenant profile write.
+        await pool.query(`
+          CREATE OR REPLACE FUNCTION public.integration_fail_profile_mirror()
+          RETURNS trigger LANGUAGE plpgsql AS $
+          BEGIN
+            IF NEW.name = 'Sync Profile Failure Injected' THEN
+              RAISE EXCEPTION 'integration_profile_registry_failure' USING ERRCODE = 'P0001';
+            END IF;
+            RETURN NEW;
+          END $`);
+        await pool.query('CREATE TRIGGER integration_fail_profile_mirror BEFORE UPDATE ON public.businesses FOR EACH ROW EXECUTE FUNCTION public.integration_fail_profile_mirror()');
+        const failedProfileSync = await app.inject({
+          method: 'PATCH',
+          url: '/api/manage/' + syncToken + '/business',
+          headers: { cookie: ownerSessionCookie, 'content-type': 'application/json' },
+          payload: { name: 'Sync Profile Failure Injected' },
+        });
+        assert.equal(failedProfileSync.statusCode, 503);
+        const partialProfileCopies = await Promise.all([
+          pool.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+          syncTenantDb.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+        ]);
+        assert.equal(partialProfileCopies[0].rows[0].name, 'Sync Lifecycle Updated');
+        assert.equal(partialProfileCopies[1].rows[0].name, 'Sync Profile Failure Injected');
+        const failedProfileOperation = await pool.query(
+          `SELECT id, status, last_error_code FROM app.business_sync_operations
+            WHERE tenant_id = $1 AND operation_type = 'business_profile'
+            ORDER BY created_at DESC LIMIT 1`,
+          [syncBusiness.id],
+        );
+        assert.equal(failedProfileOperation.rows[0]?.status, 'needs_attention');
+        assert.equal(failedProfileOperation.rows[0]?.last_error_code, 'P0001');
+        await pool.query('DROP TRIGGER integration_fail_profile_mirror ON public.businesses');
+        await pool.query('DROP FUNCTION public.integration_fail_profile_mirror()');
+        const profileRecovery = await app.inject({
+          method: 'POST',
+          url: '/api/admin/business-sync-recovery/' + failedProfileOperation.rows[0].id + '/retry',
+          headers: adminHeaders,
+        });
+        assert.equal(profileRecovery.statusCode, 200);
+        const reconciledProfileCopies = await Promise.all([
+          pool.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+          syncTenantDb.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+        ]);
+        assert.equal(reconciledProfileCopies[0].rows[0].name, 'Sync Profile Failure Injected');
+        assert.equal(reconciledProfileCopies[1].rows[0].name, 'Sync Profile Failure Injected');
+
+        await syncTenantDb.query(`
+          CREATE OR REPLACE FUNCTION public.integration_fail_status_mirror()
+          RETURNS trigger LANGUAGE plpgsql AS $
+          BEGIN
+            IF NEW.status = 'suspended' THEN
+              RAISE EXCEPTION 'integration_status_tenant_failure' USING ERRCODE = 'P0001';
+            END IF;
+            RETURN NEW;
+          END $`);
+        await syncTenantDb.query('CREATE TRIGGER integration_fail_status_mirror BEFORE UPDATE ON public.businesses FOR EACH ROW EXECUTE FUNCTION public.integration_fail_status_mirror()');
+        const failedStatusSync = await app.inject({
+          method: 'PATCH',
+          url: '/api/admin/businesses/' + syncBusiness.id + '/status',
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { status: 'suspended', reason: 'integration failure injection' },
+        });
+        assert.equal(failedStatusSync.statusCode, 503);
+        const partialStatusCopies = await Promise.all([
+          pool.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+          syncTenantDb.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+        ]);
+        assert.equal(partialStatusCopies[0].rows[0].status, 'suspended');
+        assert.equal(partialStatusCopies[1].rows[0].status, 'active');
+        const failedStatusOperation = await pool.query(
+          `SELECT id, status FROM app.business_sync_operations
+            WHERE tenant_id = $1 AND operation_type = 'business_status'
+            ORDER BY created_at DESC LIMIT 1`,
+          [syncBusiness.id],
+        );
+        assert.equal(failedStatusOperation.rows[0]?.status, 'needs_attention');
+        await syncTenantDb.query('DROP TRIGGER integration_fail_status_mirror ON public.businesses');
+        await syncTenantDb.query('DROP FUNCTION public.integration_fail_status_mirror()');
+        const statusRecovery = await app.inject({
+          method: 'POST',
+          url: '/api/admin/business-sync-recovery/' + failedStatusOperation.rows[0].id + '/retry',
+          headers: adminHeaders,
+        });
+        assert.equal(statusRecovery.statusCode, 200);
         const suspendSyncBusiness = await app.inject({
           method: 'PATCH',
           url: '/api/admin/businesses/' + syncBusiness.id + '/status',
@@ -4263,6 +4348,45 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(completedStatusOperations.rows[0].n, 2);
 
         const syncDomain = 'sync-' + randomUUID().replace(/-/g, '').slice(0, 12) + '.example.test';
+        await syncTenantDb.query(`
+          CREATE OR REPLACE FUNCTION public.integration_fail_domain_mirror()
+          RETURNS trigger LANGUAGE plpgsql AS $
+          BEGIN
+            IF NEW.domain LIKE 'sync-%' THEN
+              RAISE EXCEPTION 'integration_domain_tenant_failure' USING ERRCODE = 'P0001';
+            END IF;
+            RETURN NEW;
+          END $`);
+        await syncTenantDb.query('CREATE TRIGGER integration_fail_domain_mirror BEFORE INSERT OR UPDATE ON public.business_domains FOR EACH ROW EXECUTE FUNCTION public.integration_fail_domain_mirror()');
+        const failedDomainSync = await app.inject({
+          method: 'POST',
+          url: '/api/admin/businesses/' + syncBusiness.id + '/domains',
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { domain: syncDomain },
+        });
+        assert.equal(failedDomainSync.statusCode, 503);
+        const partialDomainCopies = await Promise.all([
+          pool.query('SELECT domain FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+          syncTenantDb.query('SELECT domain FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+        ]);
+        assert.equal(partialDomainCopies[0].rowCount, 1);
+        assert.equal(partialDomainCopies[1].rowCount, 0);
+        const failedDomainOperation = await pool.query(
+          `SELECT id, status FROM app.business_sync_operations
+            WHERE tenant_id = $1 AND operation_type = 'business_domain'
+              AND resource_key = $2
+            ORDER BY created_at DESC LIMIT 1`,
+          [syncBusiness.id, 'business.domain:' + syncDomain],
+        );
+        assert.equal(failedDomainOperation.rows[0]?.status, 'needs_attention');
+        await syncTenantDb.query('DROP TRIGGER integration_fail_domain_mirror ON public.business_domains');
+        await syncTenantDb.query('DROP FUNCTION public.integration_fail_domain_mirror()');
+        const domainRecovery = await app.inject({
+          method: 'POST',
+          url: '/api/admin/business-sync-recovery/' + failedDomainOperation.rows[0].id + '/retry',
+          headers: adminHeaders,
+        });
+        assert.equal(domainRecovery.statusCode, 200);
         const registerDomain = await app.inject({
           method: 'POST',
           url: '/api/admin/businesses/' + syncBusiness.id + '/domains',
