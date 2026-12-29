@@ -8,6 +8,10 @@ type Props = {
 };
 
 export default function BTimeFeedbackToast({ message, variant, dismissLabel, onDismiss }: Props) {
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, []);
   if (!message) return null;
   const isError = variant === 'error';
   return (
@@ -19,7 +23,7 @@ export default function BTimeFeedbackToast({ message, variant, dismissLabel, onD
     >
       <span className="btime-feedback-symbol" aria-hidden="true">{isError ? '!' : '✓'}</span>
       <p className="min-w-0 flex-1 whitespace-pre-line">{message}</p>
-      <button type="button" onClick={onDismiss} aria-label={dismissLabel} className="btime-feedback-close">×</button>
+      <button type="button" onClick={() => { previousFocusRef.current?.focus(); onDismiss(); }} aria-label={dismissLabel} className="btime-feedback-close">×</button>
     </div>
   );
 }
