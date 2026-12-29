@@ -1057,6 +1057,89 @@ test('platform account lifecycle and independent marketing consents', async () =
           assert.equal(queueAfterInterruptedRetry.rows[0]?.attempt_count, 0,
             'the retry budget must reset before lease recovery so a prior failed attempt limit cannot strand the reopened intent');
           assert.match(queueAfterInterruptedRetry.rows[0]?.locked_by, /^manual-retry:/);
+
+          // Exercise the batch transient-retry route under the same injected
+          // central finalization failure. It must retain an independent lease
+          // for this message and report it as deferred rather than claiming
+          // that it was requeued.
+          const manualRetryBatchEventKey = 'integration-manual-retry-batch-saga-' + randomUUID();
+          await tenantDb.query('BEGIN');
+          try {
+            await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+            const savedBatchRetryIntent = await writeAuthorizedCommunicationBestEffort(
+              tenantDb as unknown as import('pg').PoolClient,
+              provisionedTenantId,
+              {
+                channel: 'sms',
+                appointmentId: noPhoneAppointment.rows[0].id,
+                eventType: 'appointment_confirmation',
+                idempotencyKey: manualRetryBatchEventKey,
+                language: 'he',
+                recipientPhone: '+972501234567',
+                messageText: 'בדיקת התאוששות של ניסיון חוזר מרוכז',
+                smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+              },
+            );
+            assert.equal(savedBatchRetryIntent, true);
+            await tenantDb.query('COMMIT');
+          } catch (error) {
+            await tenantDb.query('ROLLBACK').catch(() => {});
+            throw error;
+          }
+          assert.equal(await relayTenantCommunicationOutbox(provisionedTenantId), 1);
+          const batchRetryIntent = await tenantDb.query(
+            'SELECT id FROM public.communication_outbox WHERE idempotency_key = $1',
+            [manualRetryBatchEventKey],
+          );
+          assert.equal(batchRetryIntent.rowCount, 1);
+          const batchRetryCommunicationId = batchRetryIntent.rows[0].id as string;
+          await tenantDb.query('BEGIN');
+          try {
+            await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+            await tenantDb.query(
+              `UPDATE public.communication_outbox
+                  SET status = 'failed', failed_at = now(), last_error_code = 'tenant_database_unavailable',
+                      provider_quota_units_reserved = 0, provider_units_reserved = 0
+                WHERE id = $1`,
+              [batchRetryCommunicationId],
+            );
+            await tenantDb.query('COMMIT');
+          } catch (error) {
+            await tenantDb.query('ROLLBACK').catch(() => {});
+            throw error;
+          }
+          await pool.query(
+            `UPDATE public.platform_communication_dispatch_queue
+                SET status = 'failed', attempt_count = 4, last_error_code = 'tenant_database_unavailable',
+                    locked_until = NULL, locked_by = NULL, provider_status = NULL,
+                    provider_run_id = NULL, provider_inventory_reserved_units = 0
+              WHERE tenant_id = $1 AND communication_id = $2`,
+            [provisionedTenantId, batchRetryCommunicationId],
+          );
+          const batchRetryResponse = await app.inject({
+            method: 'POST',
+            url: `/api/admin/businesses/${provisionedTenantId}/communication-queue/retry`,
+            headers: storageAdminHeaders,
+          });
+          assert.equal(batchRetryResponse.statusCode, 200, batchRetryResponse.body);
+          assert.ok(batchRetryResponse.json().deferred_count >= 1,
+            'batch retry must report the message as deferred when Registry finalization fails');
+          const batchQueueAfterInterruptedRetry = await pool.query(
+            `SELECT status, attempt_count, locked_by
+               FROM public.platform_communication_dispatch_queue
+              WHERE tenant_id = $1 AND communication_id = $2`,
+            [provisionedTenantId, batchRetryCommunicationId],
+          );
+          assert.equal(batchQueueAfterInterruptedRetry.rows[0]?.status, 'processing');
+          assert.equal(batchQueueAfterInterruptedRetry.rows[0]?.attempt_count, 0,
+            'batch retry must reset the Worker attempt budget before lease recovery');
+          assert.match(batchQueueAfterInterruptedRetry.rows[0]?.locked_by, /^manual-retry:/);
+          const batchOutboxAfterInterruptedRetry = await tenantDb.query(
+            'SELECT status FROM public.communication_outbox WHERE id = $1',
+            [batchRetryCommunicationId],
+          );
+          assert.equal(batchOutboxAfterInterruptedRetry.rows[0]?.status, 'pending_dispatch');
+
         } finally {
           await pool.query(`DROP TRIGGER IF EXISTS ${manualRetryFailureTrigger} ON public.platform_communication_dispatch_queue`).catch(() => {});
           await pool.query(`DROP FUNCTION IF EXISTS public.${manualRetryFailureFunction}()`).catch(() => {});
@@ -1064,26 +1147,39 @@ test('platform account lifecycle and independent marketing consents', async () =
         await pool.query(
           `UPDATE public.platform_communication_dispatch_queue
               SET locked_until = now() - interval '1 second'
-            WHERE tenant_id = $1 AND communication_id = $2 AND status = 'processing'`,
-          [provisionedTenantId, manualRetryCommunicationId],
+            WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[]) AND status = 'processing'`,
+          [provisionedTenantId, [manualRetryCommunicationId, batchRetryCommunicationId]],
         );
-        const manualRetryRecovery = await runCommunicationWorker({ skipProviderDispatch: true });
-        assert.ok(manualRetryRecovery.readyForProvider >= 1,
-          'the normal Worker must reclaim the expired manual retry lease and prepare the reopened Tenant intent');
-        const manualRetryOutboxAfterRecovery = await tenantDb.query(
-          'SELECT status, provider_status FROM public.communication_outbox WHERE id = $1',
-          [manualRetryCommunicationId],
+        for (let recoveryAttempt = 0; recoveryAttempt < 20; recoveryAttempt++) {
+          await runCommunicationWorker({ skipProviderDispatch: true });
+          const recoveredRows = await tenantDb.query(
+            'SELECT id, status, provider_status FROM public.communication_outbox WHERE id = ANY($1::uuid[])',
+            [[manualRetryCommunicationId, batchRetryCommunicationId]],
+          );
+          if (recoveredRows.rowCount === 2 && recoveredRows.rows.every((row: any) => row.status === 'ready_for_provider')) break;
+        }
+        const recoveredRetryOutboxes = await tenantDb.query(
+          'SELECT id, status, provider_status FROM public.communication_outbox WHERE id = ANY($1::uuid[])',
+          [[manualRetryCommunicationId, batchRetryCommunicationId]],
         );
-        assert.equal(manualRetryOutboxAfterRecovery.rows[0]?.status, 'ready_for_provider');
-        assert.equal(manualRetryOutboxAfterRecovery.rows[0]?.provider_status, null,
-          'the recovery test must not call a provider or claim delivery');
-        const manualRetryQueueAfterRecovery = await pool.query(
-          `SELECT status, locked_by FROM public.platform_communication_dispatch_queue
-            WHERE tenant_id = $1 AND communication_id = $2`,
-          [provisionedTenantId, manualRetryCommunicationId],
+        assert.equal(recoveredRetryOutboxes.rowCount, 2);
+        for (const row of recoveredRetryOutboxes.rows) {
+          assert.equal(row.status, 'ready_for_provider',
+            'the ordinary Worker must recover each reopened intent after the manual lease expires');
+          assert.equal(row.provider_status, null,
+            'recovery tests must not call a provider or claim delivery');
+        }
+        const recoveredRetryQueues = await pool.query(
+          `SELECT communication_id, status, locked_by
+             FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1 AND communication_id = ANY($2::uuid[])`,
+          [provisionedTenantId, [manualRetryCommunicationId, batchRetryCommunicationId]],
         );
-        assert.equal(manualRetryQueueAfterRecovery.rows[0]?.status, 'completed');
-        assert.equal(manualRetryQueueAfterRecovery.rows[0]?.locked_by, null);
+        assert.equal(recoveredRetryQueues.rowCount, 2);
+        for (const row of recoveredRetryQueues.rows) {
+          assert.equal(row.status, 'completed');
+          assert.equal(row.locked_by, null);
+        }
 
         assert.equal(reminderWorkerOutbox.rows[0].provider_status, null,
           'without an active provider the reminder must not be marked accepted or sent');
