@@ -3481,3 +3481,12 @@ Reviewed the current branch implementations of `cleanup-expired-crm.ts`, `sync-g
 - `migrate-tenants-to-databases.ts` is explicitly documented and gated as a legacy one-time migration. It requires `ALLOW_LEGACY_TENANT_DATABASE_MIGRATION=true`, skips businesses already assigned in the normalized catalog, and is not a routine Shared/Dedicated provisioning path.
 
 No additional confirmed routing defect was found in these inspected scripts. This is source review only; no maintenance script, migration, or live database was executed. In particular, the legacy migration script must not be enabled as part of normal Shared rollout.
+
+
+### Business status synchronization and recovery — focused source review (2026-12-29)
+
+- Reviewed the Super Admin status route and the business-sync recovery retry implementation in `backend/src/routes/admin.ts`, and the lease/journal helpers in `backend/src/businessSync.ts`.
+- Status changes create a durable sync operation. For non-active states the Registry is updated first; for activation the tenant business row is updated first. A failure after operation creation is marked for recovery where possible, and the API reports pending recovery rather than success.
+- The retry handler resolves the tenant target from the Registry and supports status, profile and domain operations. Status/profile completion is recorded in a Registry transaction; domain retry uses its own sequence of writes. The lease helper allows retry of pending, needs-attention or expired-running operations.
+- This is a source-level confirmation of the status and retry paths, not a full verification of all profile write entry points, concurrent operations, or crash recovery. Those remain open. Deletion lifecycle cross-check remains open as well.
+- CI correction: at HEAD `bf7b854d7d200d9175fb703102060c3500e055fe`, a fresh PR workflow query returned 12 queued runs, including provisioning/deletion integration and Shared tenant isolation smoke tests. No completed results or commit statuses were returned. Queued is not passed; the cause of the queue is not established. No Production changes or migrations were performed.
