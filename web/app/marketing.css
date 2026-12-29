@@ -78,11 +78,11 @@
 .bm-header { position: relative; z-index: 2; border-bottom-color: #e9edf4; }
 .bm-header-inner { width: min(1180px, calc(100% - 48px)); min-height: 76px; gap: 28px; }
 .bm-brand { gap: 10px; font-size: 23px; letter-spacing: -.045em; }
-.bm-brand-mark { width: 32px; height: 32px; border-radius: 10px 10px 10px 3px; font-size: 18px; }
+.bm-brand-mark { width: 34px; height: 34px; display:block; object-fit:contain; border-radius: 9px; }
 .bm-nav { gap: clamp(18px, 2.5vw, 32px); }
 .bm-nav a, .bm-login, .bm-contact-legal { font-size: 14px; transition: color 180ms ease; }
-.bm-login { padding: 10px 15px; border: 1px solid #e5eaf2; border-radius: 10px; }
-.bm-login:hover { border-color: #cbd5e1; }
+.bm-login { min-height: 44px; display:inline-flex; align-items:center; justify-content:center; padding: 10px 20px; border: 1px solid #17365d; border-radius: 10px; background:#17365d; color:#fff; font-weight:800; box-shadow:0 5px 14px rgb(23 54 93 / 16%); }
+.bm-login:hover { border-color: #102947; background:#102947; color:#fff; }
 .bm-button {
   min-height: 52px; padding-inline: 25px; border-radius: 11px;
   box-shadow: 0 8px 18px rgb(52 86 209 / 18%);
