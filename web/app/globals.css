@@ -320,7 +320,7 @@ html.a11y-contrast .brand-root :focus-visible {
     grid-column: 1; grid-row: auto; transform: none;
   }
   .brand-root[data-storefront-theme="flat"] .storefront-hero,
-  .brand-root[data-storefront-theme="creative"] .storefront-hero { text-align: center; }
+  .brand-root[data-storefront-theme="creative"] .storefront-hero { text-align: start; }
 }
 
 .brand-root .storefront-intro[data-has-gallery="false"] .storefront-hero { grid-column: 1 / -1; }
@@ -3483,3 +3483,50 @@ html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer, .bm-features, .bm-qu
 }
 html.a11y-dark .platform-language-switcher { background: #1f2937 !important; color: #f3f4f6 !important; border-color: #6b7280 !important; }
 html.a11y-dark .platform-language-switcher svg { color: #f3f4f6 !important; }
+
+/* Dark appearance shared by storefront, business workspace, marketing and legal pages. */
+html.a11y-dark { color-scheme: dark; background: #111827 !important; }
+html.a11y-dark body { color: #f3f4f6 !important; background: #111827 !important; }
+html.a11y-dark body > div,
+html.a11y-dark body main,
+html.a11y-dark body [class*="min-h-screen"] {
+  background-color: #111827 !important;
+  color: #f3f4f6 !important;
+}
+html.a11y-dark body :is(header, footer, nav, aside, article, section, form, dialog, [role="dialog"]) {
+  border-color: #4b5563;
+}
+html.a11y-dark body :is([class*="bg-white"], [class*="bg-slate-50"], [class*="bg-slate-100"], [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-surface"]) {
+  background-color: #1f2937 !important;
+  color: #f3f4f6 !important;
+}
+html.a11y-dark body :is([class*="text-slate-900"], [class*="text-slate-800"], [class*="text-slate-700"], [class*="text-gray-900"], [class*="text-gray-800"], [class*="text-gray-700"], [class*="text-ink"]) {
+  color: #f3f4f6 !important;
+}
+html.a11y-dark body :is([class*="border-slate-"], [class*="border-gray-"], [class*="border-ink"]) {
+  border-color: #4b5563 !important;
+}
+html.a11y-dark body :is(input, select, textarea) {
+  color: #f9fafb !important; background-color: #1f2937 !important; border-color: #6b7280 !important;
+}
+html.a11y-dark body :is(input, textarea)::placeholder { color: #cbd5e1 !important; }
+html.a11y-dark .storefront-accessibility-toolbar { z-index: 9999 !important; }
+html.a11y-dark .storefront-accessibility-toolbar :is(button, section, h2, p, a) {
+  color: #f3f4f6;
+}
+html.a11y-dark .brand-root {
+  --brand-background: #111827 !important;
+  --brand-text: #f3f4f6 !important;
+  --brand-surface: #1f2937 !important;
+  background: #111827 !important;
+  color: #f3f4f6 !important;
+}
+html.a11y-dark .brand-root :is(.storefront-card, .storefront-language-switcher, .storefront-accessibility-toolbar section) {
+  background-color: #1f2937 !important;
+  color: #f3f4f6 !important;
+  border-color: #6b7280 !important;
+}
+html.a11y-dark .btime-marketing,
+html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer, .bm-features, .bm-quick-points) {
+  background: #111827 !important; color: #f3f4f6 !important; border-color: #4b5563 !important;
+}
