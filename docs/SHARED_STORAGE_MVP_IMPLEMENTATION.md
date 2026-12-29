@@ -3875,3 +3875,11 @@ The injected single-message recovery fixture now seeds a prior `attempt_count=4`
 ### Batch retry failure injection added (2026-12-29)
 
 The `platformAuth.integration.ts` scenario now exercises both manual retry endpoints under the same controlled Registry trigger failure. In addition to the single-message route, it seeds a second safe failure using `tenant_database_unavailable`, invokes the per-business batch retry endpoint, verifies that the endpoint reports the message as deferred while preserving a separate `manual-retry:` lease and a reset attempt budget, then expires both leases and verifies ordinary Worker recovery for both Outbox intents. Provider dispatch is skipped and both provider statuses must remain null. This is test source only; it has not been executed in CI or against PostgreSQL in this session.
+
+
+### Provider callback / settlement source trace (2026-12-29)
+
+- Vibrate webhook validates the signed raw request and resolves `runId` against the central Registry queue. Ambiguous/non-unique matches are rejected for retry rather than guessed.
+- The callback then calls `recordCommunicationProviderResponse`, which updates the authoritative provider event ledger and Tenant Outbox through `withTenant(tenantId)`. Provider event IDs are deduplicated within tenant scope; status progression and billing evidence are applied transactionally with Tenant quota counters.
+- The central provider-status mirror and provider inventory settlement are separate Registry operations. If either fails after the Tenant commit, the code logs the reconciliation need and attempts to enqueue a tenant-keyed Relay Wakeup; the Tenant Outbox remains authoritative. Summary events are also keyed by tenant/communication/event.
+- Source inspection shows no primary-database assumption in this callback path; physical Shared/secondary callback execution and settlement remain untested. The existing integration path uses a primary Dedicated fixture and does not exercise a real external webhook or provider request.
