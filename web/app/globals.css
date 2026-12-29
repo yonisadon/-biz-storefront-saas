@@ -3352,3 +3352,49 @@ html.a11y-contrast .btime-feedback-toast { border: 2px solid #000; background: #
 html.a11y-focus .brand-root .storefront-language-switcher:has(.storefront-language-select:focus-visible) {
   outline: 4px solid #ffbf00 !important; box-shadow: 0 0 0 2px #111 !important;
 }
+
+/* Storefront language picker: native select remains keyboard accessible.
+   Only the enclosing pill receives the keyboard focus indicator. */
+.brand-root .storefront-language-switcher .storefront-language-select,
+.brand-root .storefront-language-switcher .storefront-language-select:focus,
+.brand-root .storefront-language-switcher .storefront-language-select:focus-visible {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  background: transparent !important;
+  border-radius: 999px !important;
+  padding-inline-end: 1.1rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23757575' stroke-width='1.5'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right center !important;
+}
+.brand-root .storefront-language-switcher:dir(rtl) .storefront-language-select {
+  background-position: left center !important;
+}
+.brand-root .storefront-language-switcher:has(.storefront-language-select:focus:not(:focus-visible)) {
+  outline: none !important;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%) !important;
+}
+/* Opt-in dark appearance; keep imagery unchanged and preserve focus indicators. */
+html.a11y-dark .brand-root {
+  color-scheme: dark;
+  --brand-background: #151515 !important;
+  --brand-text: #f5f5f5 !important;
+  --brand-primary: #a8d9ff !important;
+  --brand-primary-fg: #111 !important;
+  --brand-secondary: #292929 !important;
+  --brand-accent: #ffcf70 !important;
+  --brand-surface: #242424 !important;
+  color: #f5f5f5;
+  background-color: #151515;
+}
+html.a11y-dark .brand-root :is(.storefront-card, .storefront-language-switcher, .storefront-accessibility-toolbar section) {
+  background-color: #242424 !important;
+  color: #f5f5f5 !important;
+  border-color: #777 !important;
+}
+html.a11y-dark .brand-root .business-title { color: #f5f5f5 !important; }
+html.a11y-dark .brand-root :is(input, select, textarea) { color: #f5f5f5; }
+html.a11y-dark .brand-root .storefront-language-switcher .storefront-language-select { color: #f5f5f5 !important; }
