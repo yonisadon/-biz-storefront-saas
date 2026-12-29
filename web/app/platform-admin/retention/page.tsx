@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type PlanCode = 'standard' | 'plus';
 type RecordType = 'lead' | 'appointment' | 'waitlist' | 'push';
