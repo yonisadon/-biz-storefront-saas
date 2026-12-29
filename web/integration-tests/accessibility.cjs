@@ -8,6 +8,7 @@ const routes = [
   '/reset-password?token=integration-test-token',
   '/verify-email?token=integration-test-token',
   '/platform-legal',
+  '/biz/a11y-demo',
   '/platform-admin',
   '/platform-admin/retention',
   '/platform-admin/communication-inventory',
