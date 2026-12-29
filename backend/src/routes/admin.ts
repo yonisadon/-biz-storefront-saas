@@ -3162,7 +3162,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         ),
         registry.query(
           `SELECT tenant_id, slug, business_status, database_name,
-                  expected_database_name, mapping_status
+                  expected_database_name, mapping_status, server_id, target_id,
+                  storage_mode, target_state, server_enabled, mapping_source
              FROM app.v_tenant_storage_recovery
             WHERE mapping_status <> 'mapped'
             ORDER BY slug NULLS LAST, tenant_id
