@@ -70,6 +70,21 @@ const routes = [
       contentType: 'application/json',
       body: JSON.stringify({ waitlist: 0, pending_leads: 0 }),
     }));
+    await page.route('**/api/manage/' + managementToken + '/appointments*', (route) => {
+      const url = new URL(route.request().url());
+      const date = url.searchParams.get('date') || url.searchParams.get('from') || '2026-12-29';
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ date, timezone: 'Asia/Jerusalem', appointments: [], blocks: [] }) });
+    });
+    await page.route('**/api/manage/' + managementToken + '/products*', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [], total: 0, limit: 100, offset: 0 }),
+    }));
+    await page.route('**/api/manage/' + managementToken + '/communication/settings', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ channels: { sms: { entitled: false, available: false, remaining_units: 0 } } }),
+    }));
     await page.route('**/api/auth/account-access', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
     await page.route('**/api/auth/login', async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 450));
