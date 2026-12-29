@@ -400,6 +400,6 @@
 - לפני העדכונים הנוכחיים, ריצות GitHub Actions האחרונות שנבדקו היו `queued` על commit הקוד `907c918d0a4f02eb28c04ecb9a5fbe1c65cb3a92`; אין תוצאת Pass מאומתת ל-HEAD.
 - במהלך הבדיקה זוהה חוסר import של `useEffect` ו-`useRef` ב-`BTimeFeedbackToast.tsx`; תוקן ב-commit `b04a4e30ea32c88569a03884a1f4405e0289fb11`. נדרשת הוכחת Build עדכנית.
 - שינויי הטעינה/משוב אינם אמורים לשנות API עסקי, כללי תורים, מסד נתונים או מנגנון הודעות.
-- אין Preview חזותי מאומת כרגע. יש לבדוק את ה-Preview של הענף לפני אישור מוכנות עיצובית.
+- נוצר Preview ייעודי ב-Vercel לענף, ללא קידום ל-Production: https://biz-storefront-saas-eje39xklf-yonis-projects-5cd49eab.vercel.app (Deployment `dpl_byN5MQcntd9zeb3D7Scas9WcZox6`, commit `5aa788c52e957348be5f6fd61b6058dd9dcabb06`, מצב `READY`, 29.12.2026). Build של Next.js הסתיים בהצלחה: compilation, בדיקת טיפוסים, יצירת 18/18 דפים ואיסוף קובצי פריסה. שלב lint דולג ב-Vercel; בדיקת lint/CI של GitHub עדיין queued. בקשות GET לדף הבית ולדף ההתחברות החזירו HTTP 200. בדיקת HTML מאשרת סדר התחברות לפני בורר שפה ואת האייקון הרשמי גם בכותרת התחתונה. בדיקת HTML אינה תחליף לבדיקה חזותית/אינטראקטיבית אמיתית במכשיר.
 - לפני Merge יש להשלים את כל הפערים לעיל, לקבל CI ירוק על HEAD עדכני, לבצע בדיקת Preview חזותית ולאשר בנפרד את המיזוג.
 - PR #168 והענף `implementation/shared-storage-mvp` נשארים נפרדים; אין כאן שינוי או קידום שלהם.
