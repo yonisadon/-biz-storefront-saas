@@ -2043,12 +2043,18 @@ html.a11y-reduce-motion .brand-root .storefront-gallery-wrap * {
   overflow-wrap: anywhere;
 }
 
-/* Business identity and its contact link stay centered in every theme. */
-.brand-root .storefront-hero {
-  text-align: center !important;
+/* Business identity follows the active language direction on the customer storefront.
+   Keep the title and description start-aligned (RTL right / LTR left) on desktop and mobile. */
+.brand-root .storefront-universal-hero-copy .storefront-hero {
+  text-align: start !important;
 }
-.brand-root .storefront-hero > div[aria-hidden="true"] {
-  margin-inline: auto !important;
+.brand-root .storefront-universal-hero-copy .storefront-hero h1,
+.brand-root .storefront-universal-hero-copy .storefront-description {
+  text-align: start !important;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero > div[aria-hidden="true"] {
+  margin-inline-start: 0 !important;
+  margin-inline-end: auto !important;
 }
 .brand-root .storefront-hero-actions {
   display: flex;
