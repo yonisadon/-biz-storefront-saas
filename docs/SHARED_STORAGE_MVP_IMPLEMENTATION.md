@@ -3732,7 +3732,7 @@ Do not change the flag, schedule, or route behavior without the agreed review/ap
 
 ## Resume checkpoint — 2026-12-29 (latest branch/CI verification)
 
-- Latest inspected PR #168 head: `0c89c00db0435069dd003eab9d91122c272ba4ec`. PR remains open, Draft, unmerged.
+- Latest inspected PR #168 head: `c5e0276da5c5552785ac41dd8c5ba91ca13f5ac2` (documentation checkpoint commit). The preceding code-affecting head was `0c89c00db0435069dd003eab9d91122c272ba4ec`. PR remains open, Draft, unmerged.
 - GitHub reports 12 PR workflows at this head and all 12 are `queued`; there are no completed conclusions and no commit statuses. Do not diagnose the queue cause or treat this as pass/fail. Leave these runs alone and batch the required test suite later as agreed.
 - Latest documentation updates in this review: main implementation record now includes the explicit resume checkpoint, communication routing source review, deletion history/API/UI gap, non-empty media test-fixture gap, owner deletion request path, full frontend-to-API business profile inventory, business-sync retry coverage limitations, and Safety Sweep internal-route disable semantics. `BTIME_SHARED_STORAGE_REVIEW_PACKAGE.md` also records the new deletion/profile findings. `COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` remains unchanged.
 - Newly recorded Safety Sweep nuance: the Runner flag disables its scheduled and manual Runner trigger, but the authenticated internal `/relay-sweep` route itself does not check that flag. Decide later whether this is intended as a hard disable or only a scheduler switch; no route/config/schedule change was made.
