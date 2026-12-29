@@ -5113,6 +5113,82 @@ test('platform account lifecycle and independent marketing consents', async () =
       await pool.query('DELETE FROM public.businesses WHERE id = $1', [partialBusinessId]).catch(() => {});
     }
 
+    // A Dedicated database that disappeared after an immutable deletion
+    // snapshot exists is a valid interrupted-saga recovery case.
+    const droppedAfterSnapshotSlug = `dropped-after-snapshot-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    const droppedAfterSnapshotCreated = await pool.query(
+      'SELECT app.create_business($1, $2, NULL, $3::jsonb) AS id',
+      [droppedAfterSnapshotSlug, 'Dropped After Snapshot Integration Business', JSON.stringify({})],
+    );
+    const droppedAfterSnapshotId = droppedAfterSnapshotCreated.rows[0].id as string;
+    const droppedAfterSnapshotDb = `biz_${droppedAfterSnapshotId.replace(/-/g, '').slice(0, 24)}`;
+    try {
+      await pool.query(`CREATE DATABASE "${droppedAfterSnapshotDb}"`);
+      await pool.query(
+        'INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ($1, $2)',
+        [droppedAfterSnapshotId, droppedAfterSnapshotDb],
+      );
+      const droppedRequest = await app.inject({
+        method: 'POST',
+        url: `/api/admin/businesses/${droppedAfterSnapshotId}/deletion-request`,
+        headers: adminHeaders,
+      });
+      assert.equal(droppedRequest.statusCode, 201);
+      const droppedRequestId = droppedRequest.json().request.id as string;
+      const droppedApproval = await app.inject({
+        method: 'PATCH',
+        url: `/api/admin/deletion-requests/${droppedRequestId}/review`,
+        headers: { ...adminHeaders, 'content-type': 'application/json' },
+        payload: { decision: 'approve', note: 'interrupted deletion recovery test' },
+      });
+      assert.equal(droppedApproval.statusCode, 200);
+      const frozenTargetSnapshot = {
+        environment: process.env.NODE_ENV || 'production',
+        target_id: null,
+        server_id: 'primary',
+        database_name: droppedAfterSnapshotDb,
+        storage_mode: 'dedicated',
+        schema_version: null,
+        media_manifest: [],
+      };
+      const frozenOperation = await pool.query(
+        `INSERT INTO app.storage_operations
+           (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by)
+         VALUES ('delete', $1, $2, $3::jsonb, 'failed', 'integration-test')
+         RETURNING operation_id`,
+        [droppedAfterSnapshotId, `business-delete:${droppedRequestId}`, JSON.stringify(frozenTargetSnapshot)],
+      );
+      await pool.query(
+        'UPDATE public.business_deletion_requests SET storage_operation_id = $2, storage_keys = $3::jsonb WHERE id = $1',
+        [droppedRequestId, frozenOperation.rows[0].operation_id, JSON.stringify([])],
+      );
+      await pool.query(`DROP DATABASE "${droppedAfterSnapshotDb}"`);
+      const resumedDeletion = await app.inject({
+        remoteAddress: '127.0.0.10',
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${droppedRequestId}/execute`,
+        headers: { ...adminHeaders, 'content-type': 'application/json' },
+        payload: { backupVerified: true, backupReference: 'railway-backup-after-snapshot-001' },
+      });
+      assert.equal(resumedDeletion.statusCode, 200, resumedDeletion.body);
+      const resumedOperation = await pool.query(
+        'SELECT status, target_snapshot FROM app.storage_operations WHERE operation_id = $1',
+        [frozenOperation.rows[0].operation_id],
+      );
+      assert.equal(resumedOperation.rows[0].status, 'succeeded');
+      assert.deepEqual(resumedOperation.rows[0].target_snapshot.media_manifest, [],
+        'recovery after database removal must reuse the previously frozen media manifest');
+      assert.equal((await pool.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1',
+        [droppedAfterSnapshotId],
+      )).rowCount, 0);
+    } finally {
+      await pool.query(`DROP DATABASE IF EXISTS "${droppedAfterSnapshotDb}" WITH (FORCE)`).catch(() => {});
+      await pool.query('DELETE FROM public.business_deletion_requests WHERE business_slug = $1', [droppedAfterSnapshotSlug]).catch(() => {});
+      await pool.query('DELETE FROM app.tenant_databases WHERE tenant_id = $1', [droppedAfterSnapshotId]).catch(() => {});
+      await pool.query('DELETE FROM public.businesses WHERE id = $1', [droppedAfterSnapshotId]).catch(() => {});
+    }
+
     // A missing Dedicated database without a previously persisted immutable
     // deletion snapshot is ambiguous: do not invent an empty media manifest.
     const missingDbSlug = `missing-db-${randomUUID().replace(/-/g, '').slice(0, 16)}`;
