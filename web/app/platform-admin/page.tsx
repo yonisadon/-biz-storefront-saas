@@ -23,7 +23,7 @@ type CreatedBusiness = {
 
 type BusinessOption = { id: string; name: string; slug: string; status: string; storage_mode?: 'shared' | 'dedicated'; storage_server_id?: string; email?: string | null; phone?: string | null; owner_email?: string | null; owner_phone?: string | null; owner_email_verified?: boolean; created_at?: string; subscription_status?: string | null; plan_code?: 'standard' | 'plus' | null; trial_ends_at?: string | null; current_period_ends_at?: string | null; deletion_request_status?: string | null; domains: { domain: string; is_verified: boolean; is_primary: boolean }[] };
 type AdminOverview = { total_businesses: number; active_businesses: number; suspended_businesses: number; trialing_subscriptions: number; paid_subscriptions: number; pending_deletion_requests: number };
-type DeletionRequest = { id: string; tenant_id: string | null; reason: string | null; status: string; requested_at: string; business_name: string; business_slug: string; owner_email?: string | null; owner_phone?: string | null; database_name?: string | null };
+type DeletionRequest = { id: string; tenant_id: string | null; reason: string | null; status: string; requested_at: string; reviewed_at?: string | null; review_note?: string | null; completed_at?: string | null; business_name: string; business_slug: string; owner_email?: string | null; owner_phone?: string | null; database_name?: string | null; storage_operation_id?: string | null; storage_operation_status?: string | null; storage_operation_last_error?: string | null; storage_mode?: 'shared' | 'dedicated' | null; storage_server_id?: string | null; storage_server_name?: string | null; storage_database_name?: string | null; storage_target_id?: string | null; media_manifest_count?: number | null; backup_verified_at?: string | null; backup_reference?: string | null; backup_verified_by?: string | null };
 type BusinessSyncRecovery = { id: string; tenant_id: string; business_name?: string | null; slug?: string | null; operation_type: string; resource_key: string; status: string; attempts: number; last_error_code?: string | null; requested_by: string; created_at: string; updated_at: string; desired_action?: string | null };
 type StorageMappingRecovery = { tenant_id: string; slug?: string | null; business_status?: string | null; database_name?: string | null; expected_database_name?: string | null; mapping_status: string; server_id?: string | null; target_id?: string | null; storage_mode?: 'shared' | 'dedicated' | null; target_state?: string | null; server_enabled?: boolean | null; mapping_source?: string | null };
 
@@ -456,12 +456,23 @@ export default function PlatformAdminPage() {
   }
 
   async function executeDeletion(id: string) {
-    const backupReference = window.prompt('לפני מחיקה יש ליצור גיבוי למסד הנתונים ב-Railway, לוודא שניתן לשחזר/לקרוא אותו, ולהזין כאן מזהה גיבוי או אסמכתה (לפחות 8 תווים):');
+    const request = deletionRequests.find((item) => item.id === id);
+    const modeLabel = request?.storage_mode === 'shared' ? 'Shared — מסד משותף'
+      : request?.storage_mode === 'dedicated' ? 'Dedicated — מסד נפרד לעסק'
+      : 'מצב אחסון לא זוהה';
+    const serverLabel = request?.storage_server_name ?? request?.storage_server_id ?? 'שרת לא מזוהה';
+    const databaseLabel = request?.storage_database_name ?? request?.database_name ?? 'מסד לא מזוהה';
+    const targetSummary = `${modeLabel} · שרת: ${serverLabel} · מסד: ${databaseLabel}`;
+    const backupReference = window.prompt(
+      `לפני מחיקה יש ליצור גיבוי ליעד האחסון המדויק הבא, ולבדוק שניתן לקרוא ממנו/לשחזר ממנו:\n\n${targetSummary}\n\nהזן מזהה גיבוי או אסמכתה (לפחות 8 תווים). המערכת שומרת את ההצהרה והאסמכתה, אך אינה יוצרת או מאמתת את הגיבוי בעצמה:`,
+    );
     if (!backupReference || backupReference.trim().length < 8) {
-      setAdminMessage('המחיקה בוטלה. נדרשת אסמכתה לגיבוי מאומת.');
+      setAdminMessage('המחיקה בוטלה. נדרשת אסמכתה לגיבוי מאומת עבור יעד האחסון המוצג.');
       return;
     }
-    if (!window.confirm('אני מאשר/ת שיצרתי גיבוי Railway למסד הנתונים הייעודי, בדקתי שהוא תקין ושניתן לשחזר ממנו, והאסמכתה שהזנתי נכונה. המחיקה בלתי הפיכה. להמשיך?')) return;
+    if (!window.confirm(
+      `אני מאשר/ת שיצרתי ובדקתי גיבוי עבור היעד הבא, ושהאסמכתה שהזנתי נכונה:\n\n${targetSummary}\n\nידוע לי שהמערכת שומרת הצהרה זו אך אינה מאמתת טכנית את הגיבוי. המחיקה בלתי הפיכה. להמשיך?`,
+    )) return;
     setAdminLoading(true); setAdminMessage('');
     try {
       const response = await fetch(`/api/admin/deletion-requests/${id}/execute`, {
@@ -701,22 +712,45 @@ export default function PlatformAdminPage() {
           </article>)}
         </section>}
 
-        {deletionRequests.length > 0 && <section className="mb-6 rounded-2xl border border-amber-200 bg-white p-5 shadow-sm">
-          <h2 className="font-bold">בקשות מחיקה ממתינות ({deletionRequests.length})</h2>
+        {deletionRequests.some((request) => request.status === 'pending' || request.status === 'approved') && <section className="mb-6 rounded-2xl border border-amber-200 bg-white p-5 shadow-sm">
+          <h2 className="font-bold">בקשות מחיקה לטיפול ({deletionRequests.filter((request) => request.status === 'pending' || request.status === 'approved').length})</h2>
           <div className="mt-3 space-y-3">
-            {deletionRequests.map(request => <div key={request.id} className="rounded-xl bg-amber-50 p-3">
+            {deletionRequests.filter((request) => request.status === 'pending' || request.status === 'approved').map(request => <div key={request.id} className="rounded-xl bg-amber-50 p-3">
               <p className="font-semibold">{request.business_name}</p><p className="mt-1 text-xs text-slate-600">{request.owner_email ?? 'ללא חשבון בעלים'}{request.owner_phone ? ` · ${request.owner_phone}` : ''}</p>
               {request.reason && <p className="mt-2 text-sm">{request.reason}</p>}
+              <p className="mt-2 text-xs text-slate-700">{request.storage_mode === 'shared' ? 'Shared' : request.storage_mode === 'dedicated' ? 'Dedicated' : 'אחסון לא מזוהה'} · {request.storage_server_name ?? request.storage_server_id ?? 'שרת לא מזוהה'} · {request.storage_database_name ?? request.database_name ?? 'מסד לא מזוהה'}</p>
               <p className="mt-2 text-xs font-semibold text-amber-900">{request.status === 'approved' ? 'אושרה — העסק חסום וממתין למחיקה מלאה' : 'ממתינה לאישור'}</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 {request.status === 'approved' ? <>
-                  <button type="button" disabled={adminLoading} onClick={()=>executeDeletion(request.id)} className="rounded-lg bg-red-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">ביצוע מחיקה מלאה</button>
+                  {request.storage_operation_status === 'failed' && <span className="self-center text-xs font-semibold text-red-800">הניסיון הקודם נכשל — ניתן לנסות שוב לאחר בדיקה</span>}
+                  <button type="button" disabled={adminLoading} onClick={()=>executeDeletion(request.id)} className="rounded-lg bg-red-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">ביצוע / ניסיון מחיקה</button>
                 </> : <>
                   <button type="button" disabled={adminLoading} onClick={()=>reviewDeletion(request.id,'approve')} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">אישור והקפאת העסק</button>
                   <button type="button" disabled={adminLoading} onClick={()=>reviewDeletion(request.id,'reject')} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">דחיית בקשה</button>
                 </>}
               </div>
             </div>)}
+          </div>
+        </section>}
+        {deletionRequests.some((request) => !['pending', 'approved'].includes(request.status)) && <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="font-bold">היסטוריית מחיקות ({deletionRequests.filter((request) => !['pending', 'approved'].includes(request.status)).length})</h2>
+          <div className="mt-3 space-y-3">
+            {deletionRequests.filter((request) => !['pending', 'approved'].includes(request.status)).map(request => <article key={request.id} className="rounded-xl border border-slate-200 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="font-semibold">{request.business_name || request.business_slug || 'עסק ללא שם שמור'}</p>
+                  <p className="mt-1 text-xs text-slate-600">{request.status === 'completed' ? 'המחיקה הושלמה' : request.status === 'rejected' ? 'הבקשה נדחתה' : request.status === 'cancelled' ? 'הבקשה בוטלה' : request.status}</p>
+                </div>
+                <p className="text-xs text-slate-500">{request.completed_at ? new Date(request.completed_at).toLocaleString('he-IL') : request.reviewed_at ? new Date(request.reviewed_at).toLocaleString('he-IL') : new Date(request.requested_at).toLocaleString('he-IL')}</p>
+              </div>
+              <p className="mt-2 text-xs text-slate-600">{request.storage_mode === 'shared' ? 'Shared' : request.storage_mode === 'dedicated' ? 'Dedicated' : 'אחסון לא ידוע'} · {request.storage_server_name ?? request.storage_server_id ?? 'שרת לא ידוע'} · {request.storage_database_name ?? request.database_name ?? 'מסד לא זמין'}</p>
+              <p className="mt-1 text-xs text-slate-600">מזהה בקשה: <span dir="ltr" className="font-mono">{request.id}</span></p>
+              {request.storage_operation_id && <p className="mt-1 break-all text-xs text-slate-600">פעולת אחסון: <span dir="ltr" className="font-mono">{request.storage_operation_id}</span> · מצב: {request.storage_operation_status ?? 'לא זמין'}</p>}
+              <p className="mt-1 text-xs text-slate-600">פריטי מדיה במניפסט: {request.media_manifest_count ?? 0}</p>
+              {request.backup_verified_at && <p className="mt-1 break-words text-xs text-slate-600">הצהרת גיבוי נשמרה: {new Date(request.backup_verified_at).toLocaleString('he-IL')} · אסמכתה: {request.backup_reference ?? 'לא נשמרה'}</p>}
+              {request.storage_operation_last_error && <p className="mt-2 break-words text-xs text-red-800">שגיאת פעולה: {request.storage_operation_last_error}</p>}
+              {request.review_note && <p className="mt-2 text-xs text-slate-600">הערת טיפול: {request.review_note}</p>}
+            </article>)}
           </div>
         </section>}
 
