@@ -3737,3 +3737,32 @@ Do not change the flag, schedule, or route behavior without the agreed review/ap
 - Latest documentation updates in this review: main implementation record now includes the explicit resume checkpoint, communication routing source review, deletion history/API/UI gap, non-empty media test-fixture gap, owner deletion request path, full frontend-to-API business profile inventory, business-sync retry coverage limitations, and Safety Sweep internal-route disable semantics. `BTIME_SHARED_STORAGE_REVIEW_PACKAGE.md` also records the new deletion/profile findings. `COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` remains unchanged.
 - Newly recorded Safety Sweep nuance: the Runner flag disables its scheduled and manual Runner trigger, but the authenticated internal `/relay-sweep` route itself does not check that flag. Decide later whether this is intended as a hard disable or only a scheduler switch; no route/config/schedule change was made.
 - Next work: (1) implement the additive Super Admin deletion history/operation projection and target-aware backup prompt without changing saga semantics; (2) add non-empty media and object-store failure-injection tests; (3) finish business-sync failure matrix; (4) add multi-target communication integration; (5) complete isolated Staging. Keep Production untouched, keep Safety Sweep disabled, and do not edit the communication implementation plan until the authorized post-Production stage.
+
+
+## Implementation checkpoint — 2026-12-29 (Super Admin deletion visibility + media retry coverage)
+
+The first deletion follow-up tranche is now implemented on the branch. This supersedes the earlier checkpoint's first three next actions; the remaining business-sync, communication and Staging gates remain open.
+
+### Additive Super Admin deletion API/UI
+- `GET /deletion-requests` now returns the latest 100 requests across statuses instead of filtering to only `pending`/`approved`. It joins the retained `app.storage_operations` snapshot and, while the business still exists, its current normalized assignment/target/server.
+- The API projection includes review/completion timestamps and note, backup attestation timestamp/reference/operator, operation ID/status/error, storage mode, server ID/display name, database/target identity and media-manifest item count. The operation snapshot remains the authoritative target source after `tenant_id` is NULL.
+- The Super Admin page separates actionable pending/approved requests from completed/rejected/cancelled history. Completed history remains visible after tenant removal; failed storage operations remain attached to their approved request and display the failure and retry affordance rather than looking like a first-time waiting request.
+- The listing is intentionally bounded to the most recent 100 requests. If operational requirements later demand full archival pagination/export, add that as a separate UI/API enhancement; do not silently claim this page is an unlimited archive.
+
+### Target-aware manual backup attestation
+- The deletion prompt now identifies Shared vs Dedicated, registered server display name/ID and exact database from the API's current assignment or immutable operation snapshot.
+- Confirmation wording explicitly states that the operator must create/read/restore-check the backup and that BTime records the operator's attestation/reference but does not itself create or technically verify the backup.
+- The API's required `backupVerified: true` + reference gate and the persisted backup-attestation fields are unchanged. The deletion saga order and destructive semantics were not changed.
+
+### Deletion integration coverage added (not yet CI-verified)
+- `platformAuth.integration.ts` now seeds a non-empty tenant `media_assets` row with its tenant-scoped original key. The expected frozen manifest includes both the original object and generated OG variant.
+- The test replaces the storage adapter's `remove` method with a controlled mock: the first attempt simulates one object already removed and then a batch failure; the retry receives the exact same frozen key list and completes idempotently.
+- The same test checks that a failure after Google OAuth revocation leaves the approved request and operation recoverable, and that retry tolerates Google's already-revoked response (HTTP 400) before finishing.
+- API assertions verify the approved request exposes its Dedicated primary target before deletion, and that completed history still exposes target/operation/backup evidence after `tenant_id` is cleared.
+- These tests have been added to source but have not been executed in this work session. Do not report them as passing until the appropriate CI batch finishes.
+
+### Scope and next steps
+- No migration, Production database/data, existing tenant assignment, storage service, environment secret, Safety Sweep flag/schedule or communication implementation plan was changed.
+- PR #168 remains Draft/open/unmerged. CI state must be re-read against the new HEAD; previous queued-run observations are not evidence for this updated code.
+- Next: complete the business-sync failure matrix (real Tenant/Registry failure, status/domain retry, lease expiry/contention, Shared + physically separate secondary); then multi-target communication integration; then isolated Staging and its full acceptance matrix.
+- Do not enable Safety Sweep, merge, run Production actions or create Staging infrastructure without the previously agreed explicit authorization.
