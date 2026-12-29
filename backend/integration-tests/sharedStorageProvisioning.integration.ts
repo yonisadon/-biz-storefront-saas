@@ -816,6 +816,55 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     assert.equal(recoveredRetry.rows[0]?.provider_status, null);
     sharedCommunicationIdsForCleanup.push(retryCommunicationId);
 
+    // Simulate a new enqueue after the current generation was claimed, using a
+    // test-only trigger on the central insert. The old generation must not delete it.
+    const fenceTenantId = sharedCommunicationTenants[0];
+    const fenceCommunicationId = await queueSharedCommunication(fenceTenantId, 'Wakeup generation fence', false);
+    await enqueueCommunicationRelayWakeup(fenceTenantId);
+    const originalGeneration = await pool.query(
+      'SELECT generation FROM public.platform_communication_relay_wakeups WHERE tenant_id = $1', [fenceTenantId],
+    );
+    await pool.query(
+      'CREATE FUNCTION public.test_bump_shared_wakeup_generation() RETURNS trigger LANGUAGE plpgsql AS $ ' +
+      'BEGIN UPDATE public.platform_communication_relay_wakeups SET generation = generation + 1 ' +
+      'WHERE tenant_id = NEW.tenant_id; RETURN NEW; END $',
+    );
+    try {
+      await pool.query(
+        "CREATE TRIGGER test_bump_shared_wakeup_generation AFTER INSERT ON public.platform_communication_dispatch_queue " +
+        "FOR EACH ROW WHEN (NEW.tenant_id = '" + fenceTenantId + "'::uuid) " +
+        'EXECUTE FUNCTION public.test_bump_shared_wakeup_generation()',
+      );
+      const fenced = await runCommunicationRelayWakeups({ skipProviderDispatch: true });
+      assert.equal(fenced.failures, 0);
+      assert.equal(fenced.messagesRelayed, 1);
+      const retained = await pool.query(
+        'SELECT generation, locked_by, available_at <= now() AS due FROM public.platform_communication_relay_wakeups WHERE tenant_id = $1',
+        [fenceTenantId],
+      );
+      assert.equal(retained.rowCount, 1, 'a newer generation must survive completion of the claimed generation');
+      assert.equal(BigInt(retained.rows[0].generation), BigInt(originalGeneration.rows[0].generation) + 1n);
+      assert.equal(retained.rows[0].locked_by, null);
+      assert.equal(retained.rows[0].due, true);
+    } finally {
+      await pool.query('DROP TRIGGER IF EXISTS test_bump_shared_wakeup_generation ON public.platform_communication_dispatch_queue');
+      await pool.query('DROP FUNCTION IF EXISTS public.test_bump_shared_wakeup_generation()');
+    }
+    const drainedGeneration = await runCommunicationRelayWakeups({ skipProviderDispatch: true });
+    assert.equal(drainedGeneration.failures, 0);
+    assert.equal(drainedGeneration.messagesRelayed, 0, 'reprocessing a newer generation must not duplicate the relay');
+    const clearedGeneration = await pool.query(
+      'SELECT tenant_id FROM public.platform_communication_relay_wakeups WHERE tenant_id = $1', [fenceTenantId],
+    );
+    assert.equal(clearedGeneration.rowCount, 0);
+    await runCommunicationWorker({ skipProviderDispatch: true });
+    const fencedOutbox = await withTenant(fenceTenantId, async (db) => db.query(
+      'SELECT status, provider_status FROM public.communication_outbox WHERE id = $1', [fenceCommunicationId],
+    ));
+    assert.equal(fencedOutbox.rows[0]?.status, 'ready_for_provider');
+    assert.equal(fencedOutbox.rows[0]?.provider_status, null);
+    sharedCommunicationIdsForCleanup.push(fenceCommunicationId);
+
     const cleanupQueueRows = await pool.query(
       `SELECT id
          FROM public.platform_communication_dispatch_queue
