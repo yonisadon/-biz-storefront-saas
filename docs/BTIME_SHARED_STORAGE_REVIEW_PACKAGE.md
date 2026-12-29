@@ -291,3 +291,9 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 
 - Actual migration source confirms `tenant-025` enables/forces RLS on `sms_outbox` with `tenant_isolation` for `app_runtime` (`USING` + `WITH CHECK` on `app.current_tenant_id()`), and `tenant-026` renames the same relation to `communication_outbox`, preserving the policy. Later provider migrations do not remove it.
 - `tenantRlsPostflight.ts` checks the renamed table/policy; the Shared RLS fixture tests tenant A/B isolation and no-context fail-closed behavior. Source/fixture verified; current-branch CI execution remains pending.
+
+
+### Communication producer entrypoints — source trace (2026-12-29)
+
+- Public booking (`routes/public.ts`), seller appointment flows (`routes/appointments.ts`), waitlist rejection (`routes/waitlist.ts`) and reminder scheduling all create Outbox intents in tenant context. Post-commit dispatch routes through the common `dispatchCommunicationOutboxAfterCommit(tenantId)` helper; cancellation/supersession also routes through tenant-scoped helpers.
+- This closes the producer-side source inventory, but not HTTP acceptance on Shared/secondary physical targets. All such entrypoint tests remain required in isolated integration/Staging acceptance.
