@@ -401,7 +401,7 @@ export default function PlatformAdminPage() {
   }
 
   if (accessState !== 'allowed') {
-    return <BTimeLoading active={accessState === 'checking'} />;
+    return <BTimeLoading active={accessState === 'checking'} label="בודק הרשאות גישה" />;
   }
 
   return (
