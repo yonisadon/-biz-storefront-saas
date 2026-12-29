@@ -3918,3 +3918,8 @@ This makes the multi-target Shared Outbox → Relay → Worker preparation scena
 ### Multi-target test reservation cleanup (2026-12-29)
 
 The Shared communication integration fixture now explicitly calls `expireStaleProviderReadyMessages` for all test communications after asserting `ready_for_provider`. It verifies each message is expired and the Worker/provider inventory reservations are released before the fixture proceeds to the Shared-business deletion saga. This prevents the test itself from leaving unsettled reservations that would correctly block deletion. Provider dispatch remains skipped; no real SMS is sent.
+
+
+### Multi-target Relay/Worker idempotency assertions (2026-12-29)
+
+The Shared integration fixture now repeats Relay for every participating tenant after the first successful relay and asserts zero additional rows are relayed. It then repeats the Worker pass and asserts zero additional `readyForProvider` transitions. These assertions cover duplicate suppression for the same communication IDs across two tenants sharing one target and, when configured, a third tenant on a distinct PostgreSQL cluster.
