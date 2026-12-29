@@ -4934,7 +4934,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(googleRevocationCount, 1,
         'a deletion blocked by unresolved communications must not revoke Google Calendar before the business is actually deleted');
       const deletionAudit = await pool.query(
-        `SELECT status, tenant_id, database_name, backup_reference, backup_verified_at
+        `SELECT status, tenant_id, database_name, backup_reference, backup_verified_at, storage_operation_id
            FROM public.business_deletion_requests WHERE id = $1`,
         [deletionRequestId],
       );
@@ -4943,6 +4943,27 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(deletionAudit.rows[0].database_name, manualDatabase);
       assert.equal(deletionAudit.rows[0].backup_reference, 'railway-backup-integration-001');
       assert.ok(deletionAudit.rows[0].backup_verified_at);
+      assert.ok(deletionAudit.rows[0].storage_operation_id,
+        'completed deletion must retain its immutable storage operation reference');
+      const deletionOperation = await pool.query(
+        'SELECT target_snapshot FROM app.storage_operations WHERE operation_id = $1',
+        [deletionAudit.rows[0].storage_operation_id],
+      );
+      const frozenMediaManifest = deletionOperation.rows[0]?.target_snapshot?.media_manifest;
+      assert.ok(Array.isArray(frozenMediaManifest),
+        'deletion must freeze a complete media manifest in the immutable target snapshot');
+      assert.ok(frozenMediaManifest.every((key: unknown) => typeof key === 'string'),
+        'frozen media manifest must contain only string storage keys');
+      await assert.rejects(
+        pool.query(
+          `UPDATE app.storage_operations
+              SET target_snapshot = jsonb_set(target_snapshot, '{media_manifest}', '[]'::jsonb, true)
+            WHERE operation_id = $1`,
+          [deletionAudit.rows[0].storage_operation_id],
+        ),
+        (error: { message?: string }) => error.message?.includes('storage_operation_identity_is_immutable') === true,
+        'the media manifest must be immutable after the deletion operation is created',
+      );
       const databaseAfterDeletion = await pool.query('SELECT 1 FROM pg_database WHERE datname = $1', [manualDatabase]);
       assert.equal(databaseAfterDeletion.rowCount, 0);
       const businessAfterDeletion = await pool.query('SELECT 1 FROM public.businesses WHERE id = $1', [manualBusinessId]);
