@@ -3748,6 +3748,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           'מחיקת העסק נעצרה: רשימת המדיה השמורה אינה תקינה.');
       }
       let storageKeys = rawStorageKeys as string[];
+      const idempotencyKey = `business-delete:${requestId}`;
       assertTenantStorageManifest(request.tenant_id, storageKeys);
 
       // Destructive deletion is blocked unless an operator explicitly attests that
@@ -3821,6 +3822,18 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           throw new HttpError(503, 'shared_target_database_missing',
             'מסד Shared של העסק אינו זמין. לא בוצעו מחיקת מדיה או נתונים.');
         }
+        if (placement.mode === 'dedicated' && tenantDatabaseExists.rows[0]?.exists !== true) {
+          const priorDeletionOperation = await registry.query(
+            `SELECT operation_id FROM app.storage_operations
+              WHERE idempotency_key = $1 OR operation_id = $2
+              LIMIT 1`,
+            [idempotencyKey, request.storage_operation_id ?? null],
+          );
+          if (!priorDeletionOperation.rows[0]) {
+            throw new HttpError(409, 'tenant_database_missing_without_snapshot',
+              'מסד Dedicated חסר לפני שנשמר צילום מצב מחיקה בלתי־משתנה. המחיקה נעצרה ונדרשת בדיקה ידנית.');
+          }
+        }
         if (tenantDatabaseExists.rows[0]?.exists === true) {
           const communicationTenant = await connectClientWithRetry(
             adminConnectionStringForTarget(placement.serverId, databaseName, process.env), options,
@@ -3864,9 +3877,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         }
       }
       if (databaseName) {
-        // A failed provisioning rollback may have left a Registry mapping after
-        // successfully dropping the tenant DB. Treat that as an empty tenant,
-        // not as an unconnectable database that blocks recovery forever.
+        // A Dedicated database may already be absent after a prior deletion
+        // attempt dropped it and failed during Registry finalization. Continue
+        // only when that attempt's immutable operation snapshot already exists;
+        // never invent an empty media manifest after the database is gone.
         const databaseExists = await databaseAdmin!.query(
           'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
           [databaseName],
@@ -3911,7 +3925,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         }
         // Persist an immutable operation snapshot and the complete media manifest
         // before removing external objects or tenant rows.
-        const idempotencyKey = `business-delete:${requestId}`;
         const targetSnapshot = {
           environment: process.env.NODE_ENV || 'production',
           target_id: placement.targetId,
