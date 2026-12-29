@@ -29,6 +29,33 @@ const routes = [
           continue;
         }
         await page.locator('main').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+        if (route === '/' && viewport.width <= 760) {
+          const arrows = page.locator('.bm-hero-carousel-controls > button:not(.bm-hero-dot)');
+          for (let index = 0; index < await arrows.count(); index += 1) {
+            if (await arrows.nth(index).isVisible()) {
+              failures.push({ route, viewport, error: 'Hero carousel arrow controls should be hidden on mobile.' });
+            }
+          }
+        }
+        if (route === '/' && await page.locator('.bm-hero-carousel-slide').count() > 0) {
+          const firstSlide = page.locator('.bm-hero-carousel-slide').first();
+          await firstSlide.click();
+          const dialog = page.getByRole('dialog');
+          await dialog.waitFor({ state: 'visible' });
+          const closeButton = dialog.getByRole('button');
+          if (!(await closeButton.evaluate((element) => element === document.activeElement))) {
+            failures.push({ route, viewport, error: 'Image dialog should move keyboard focus to its close button.' });
+          }
+          await page.keyboard.press('Tab');
+          if (!(await closeButton.evaluate((element) => element === document.activeElement))) {
+            failures.push({ route, viewport, error: 'Image dialog should keep keyboard focus within its controls.' });
+          }
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+          if (!(await firstSlide.evaluate((element) => element === document.activeElement))) {
+            failures.push({ route, viewport, error: 'Image dialog should restore focus to the image that opened it.' });
+          }
+        }
         const results = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
           .analyze();
