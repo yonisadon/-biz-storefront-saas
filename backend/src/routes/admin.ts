@@ -3933,6 +3933,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           database_name: databaseName,
           storage_mode: placement.mode,
           schema_version: placement.schemaVersion,
+          // The full media manifest is captured in the immutable operation snapshot
+          // before any external object or tenant data is removed.
+          media_manifest: storageKeys,
         };
         const priorOperation = await registry.query(
           `SELECT operation_id, operation_type, tenant_id, target_snapshot, status
@@ -3952,6 +3955,18 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             throw new HttpError(409, 'storage_deletion_operation_mismatch');
           }
           storageOperationId = prior.operation_id;
+          const savedManifest = snapshot.media_manifest;
+          if (!Array.isArray(savedManifest) || savedManifest.some((key: unknown) => typeof key !== 'string')) {
+            throw new HttpError(409, 'storage_deletion_manifest_missing',
+              'The existing deletion operation has no immutable media manifest; stop for manual reconciliation.');
+          }
+          // A retry may discover fewer keys after partial deletion, but it must
+          // never silently add a new object to an already-frozen manifest.
+          if (storageKeys.some((key) => !(savedManifest as string[]).includes(key))) {
+            throw new HttpError(409, 'storage_deletion_manifest_changed',
+              'The tenant media inventory changed after the deletion manifest was frozen; stop for manual reconciliation.');
+          }
+          storageKeys = [...savedManifest] as string[];
           if (prior.status !== 'succeeded') {
             await registry.query(
               `UPDATE app.storage_operations
@@ -3971,6 +3986,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           );
           storageOperationId = operation.rows[0].operation_id;
         }
+        assertTenantStorageManifest(request.tenant_id, storageKeys);
         await registry.query(
           `UPDATE public.business_deletion_requests
               SET database_name = $2, storage_keys = $3::jsonb, storage_operation_id = $4
