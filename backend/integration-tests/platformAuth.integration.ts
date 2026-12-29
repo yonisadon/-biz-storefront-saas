@@ -5064,9 +5064,9 @@ test('platform account lifecycle and independent marketing consents', async () =
       }
     }
 
-    // A provisioning rollback can leave a Registry mapping after the tenant
-    // database has already been dropped. The deletion workflow must also handle
-    // an existing but only partially initialized tenant database.
+    // A failed provisioning path can leave a Registry mapping and an existing
+    // but only partially initialized Dedicated database. Deletion must clean
+    // only that exact target and finalize the Registry state.
     const partialSlug = `partial-${randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const partialCreated = await pool.query(
       'SELECT app.create_business($1, $2, NULL, $3::jsonb) AS id',
