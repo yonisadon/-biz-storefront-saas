@@ -199,6 +199,19 @@ BEGIN
     RAISE EXCEPTION 'Dedicated secondary-server assignment was falsely reported missing';
   END IF;
 
+  -- The legacy table implicitly routes to primary; retaining such a row for a
+  -- secondary-server assignment is a stale/conflicting mapping even if the DB
+  -- name happens to be identical.
+  v_database_name := 'biz_' || substring(replace(v_dedicated_secondary::text, '-', '') FROM 1 FOR 24);
+  INSERT INTO app.tenant_databases (tenant_id, database_name)
+  VALUES (v_dedicated_secondary, v_database_name);
+  IF NOT EXISTS (
+    SELECT 1 FROM app.v_tenant_storage_recovery
+     WHERE tenant_id = v_dedicated_secondary AND mapping_status = 'legacy_mapping_mismatch'
+  ) THEN
+    RAISE EXCEPTION 'stale primary legacy mapping was not flagged for a secondary-server assignment';
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1 FROM app.v_tenant_storage_recovery
      WHERE tenant_id = v_disabled AND mapping_status = 'server_disabled'
