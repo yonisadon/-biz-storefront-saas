@@ -3789,3 +3789,7 @@ The Business Sync integration test now exercises real PostgreSQL failures at the
 1. Validate this expanded test file through CI and fix any failures before marking Business Sync failure/retry verified.
 2. Add equivalent Business Sync failure/retry coverage on Shared and a physically distinct secondary storage server in isolated Staging.
 3. Continue with physically multi-target Communication Worker/Relay/Safety Sweep verification, keeping Safety Sweep disabled.
+
+### Business Sync matrix extension — domain deletion (2026-12-29)
+- Extended the domain failure matrix to cover deletion as well as registration: a Tenant-side DELETE trigger fails after central Registry routing is removed; the test asserts Registry has no domain row while Tenant still has it, then removes the trigger and retries the durable operation to remove the Tenant mirror.
+- This addition is source-only and remains unexecuted pending CI. It uses the same Dedicated primary integration fixture; Shared and physical secondary verification remain outstanding.
