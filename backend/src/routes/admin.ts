@@ -2255,6 +2255,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         `UPDATE public.platform_communication_dispatch_queue
             SET status = 'pending', attempt_count = 0, capacity_attempt_count = 0,
                 available_at = now(), locked_until = NULL, locked_by = NULL,
+                provider_account_id = NULL, provider_inventory_reserved_units = 0,
+                provider_inventory_reservation_key = NULL,
                 last_error_code = NULL, completed_at = NULL, updated_at = now()
           WHERE tenant_id = $1 AND communication_id = $2
             AND status = 'processing' AND locked_by = $3
