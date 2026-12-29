@@ -3612,3 +3612,37 @@ The test is authored but not executed; CI remains queued. No external OAuth call
 - The route now continues through a missing-Dedicated-database path only when the same deletion request already has a prior storage operation. The later snapshot checks must still match the exact environment, target ID, server ID, database name, mode and schema version, and the immutable media manifest must exist. Without that prior snapshot it returns `tenant_database_missing_without_snapshot` and leaves the request approved/suspended for manual reconciliation.
 - Added integration coverage for both sides: an interrupted deletion with a previously frozen manifest can complete after the Dedicated database has disappeared; a missing Dedicated database with no prior snapshot is blocked and no new empty deletion operation is created. The existing partially initialized Dedicated database test remains separate.
 - These integration assertions are authored but not executed; the CI runs remain queued. No database was dropped by this source change.
+
+## Work checkpoint — 2026-12-29 11:45 Israel time (resume from this section)
+
+This is the current continuation point. Use this checkpoint and the source sections above as the working record; do not repeat closed reviews unless a new code change or test result gives a reason.
+
+### What was re-checked in this continuation
+
+**Communication engine and storage routing — source review only**
+- Reviewed `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` without editing it. Its logical separation remains correct: Tenant Outbox and customer/message content live with the tenant; dispatch queue, provider inventory ledger/routes and monthly summaries live in the central Registry.
+- The plan does not yet describe the physical storage resolver (Shared/Dedicated, `server_id`, target assignment, runtime pool identity) in detail. This is a documentation gap to close only after the approved Production rollout, as previously agreed. Do not edit this plan now.
+- Re-read `communicationQueue.ts`: tenant Outbox reads/writes and reconciliation paths use `withTenant(tenantId)`; Registry queue, provider inventory, wakeups, and monthly summaries remain central. Safety Sweep enumerates logical active businesses that have either a normalized `tenant_storage_assignments` row or a legacy `tenant_databases` row, then performs reconciliation/relay/summary work per tenant via the common resolver. It batches 50 tenants, concurrency 10, and relays up to 100 rows per tenant before enqueueing a targeted wakeup.
+- Re-read `communicationRunner.ts`: `APP_DATABASE_URL` is the Registry preflight connection, not a direct Tenant DB connection. Worker defaults to 10 minutes, targeted Relay Wakeups to 30 minutes, Safety Sweep defaults disabled and has a 20-hour default interval. Manual Safety Sweep trigger is skipped while disabled. No schedule or setting was changed.
+- Re-read `crmCommunicationRunner.ts`: the existing CRM cleanup child process is launched with inherited environment at its existing UTC schedule. Its tenant-aware cleanup script remains a separate validation item for isolated Staging; no environment was inspected or changed.
+- Reviewed `communicationRunner.test.ts`, `communicationRecovery.test.ts`, and `communicationQueue.integration.ts`. Existing tests cover central queue leases/fairness, inventory, wakeup generation, runner scheduling, disabled Safety Sweep, and historical inventory after business deletion. They do **not** prove a full Worker/Relay/Safety Sweep run across multiple physically distinct tenant storage targets. This remains an explicit integration/Staging gap.
+- The communication plan contains a few generic singular phrases such as “Tenant DB” and “before dropping the tenant database”; these are conceptual ownership descriptions, not explicit single-server routing code. Clarify the physical resolver in that plan only after Production rollout.
+
+**Business update endpoint inventory**
+- Owner-facing business profile endpoints in `routes/manage.ts`: `GET /business` and `PATCH /business`. The PATCH starts a durable `business_profile` sync operation, updates the tenant business row through `withTenant`, then mirrors the intended profile into Registry and completes the operation.
+- Super Admin route inventory in `routes/admin.ts`: business profile is not separately edited by a Super Admin endpoint. The platform-side mutations are distinct: status (durable sync operation to Tenant + Registry), owner email verification (Registry identity), subscription (Registry entitlement), domains (durable Tenant + Registry sync), and deletion. New-business creation remains its own provisioning workflow.
+- Therefore do not invent a second Super Admin profile-update flow or combine the owner and Super Admin creation flows. Continue checking the remaining profile-related entrypoints only where a separate route or service actually writes tenant-owned business fields.
+
+### Current known open work — do not mark these as complete
+
+1. Finish the Super Admin deletion recovery visibility review: confirm the deletion request list/detail can still expose the retained `storage_operation_id`, immutable `target_snapshot`, media manifest and failed/retry state after the business Registry row is removed.
+2. Add/verify failure-injection coverage for partial media removal, successful Google revocation followed by later failure, Shared tenant-row deletion followed by Registry finalization failure, and concurrent owner changes during deletion.
+3. Finish business-sync recovery tests: retry of status/domain operations, interrupted writes between Tenant and Registry, lease expiry/contention, and Shared/secondary-server recovery.
+4. Add a true multi-target communication integration scenario: Worker/Relay/Safety Sweep must process multiple logical tenants across Shared and Dedicated assignments, including a distinct physical secondary PostgreSQL endpoint. Current central queue integration is not that test.
+5. Complete Staging isolation and target-aware migration execution/postflight on disposable infrastructure. No Staging resources have been provisioned as part of this checkpoint.
+6. Leave all 12 queued GitHub Actions runs alone for now. Batch them with the remaining test suite later; do not infer why they are queued.
+7. Re-check current PR head and workflow states before reporting test status. PR #168 remains Draft/open/unmerged at the last verified checkpoint; no Production changes or migrations.
+
+### Immediate next action
+
+Inspect the Super Admin deletion request API and frontend together, especially the persisted operation ID and post-deletion visibility. Then document exact findings and move to the remaining failure-injection matrix. Do not edit `COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md`, enable Safety Sweep, change its schedule, merge PR #168, or touch Production.
