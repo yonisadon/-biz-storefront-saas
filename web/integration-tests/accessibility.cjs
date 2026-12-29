@@ -1,4 +1,5 @@
 const managementToken = 'a'.repeat(43);
+const customerToken = 'c'.repeat(16);
 const routes = [
   '/',
   '/register',
@@ -9,7 +10,9 @@ const routes = [
   '/verify-email?token=integration-test-token',
   '/platform-legal',
   '/biz/a11y-demo',
+  `/biz/a11y-demo?manage=${customerToken}`,
   '/platform-admin',
+  '/platform-admin/content',
   '/platform-admin/retention',
   '/platform-admin/communication-inventory',
   '/platform-admin/channels',
@@ -27,6 +30,7 @@ const routes = [
     const page = await context.newPage();
     let activePath = '';
     let failConsentSave = false;
+    let loginAsUnverified = false;
     await page.route('**/api/auth/me', async (route) => {
       const isAdmin = activePath.startsWith('/platform-admin');
       const user = {
@@ -118,13 +122,33 @@ const routes = [
     await page.route('**/api/auth/account-access', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
     await page.route('**/api/auth/login', async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 450));
-      await route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'login_failed' }) });
+      await route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: loginAsUnverified ? 'email_not_verified' : 'login_failed' }) });
+    });
+    await page.route('**/api/auth/resend-verification', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     });
     await page.route('**/api/auth/logout', async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 450));
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     });
     await page.route('**/api/auth/notifications', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ notifications: [] }) }));
+    await page.route('**/api/platform-content/marketing', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: { heroImageUrls: ['/btime-icon.svg', '/pwa-192.svg'] } }) }));
+    await page.route('**/api/platform-content/contact', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ email: null, phone: null }) }));
+    await page.route('**/api/admin/platform-content/marketing_page', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: {} }) }));
+    await page.route('**/api/admin/platform-content/legal_documents', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: {} }) }));
+    await page.route('**/api/admin/businesses', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ businesses: [] }) }));
+    await page.route('**/api/admin/messages', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ messages: [] }) }));
+    await page.route('**/api/biz/a11y-demo/customer-appointments/' + customerToken, (route) => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({
+        business_name: 'A11y Demo Business', business_slug: 'a11y-demo', language: 'he', status: 'reserved',
+        is_past: false, timezone: 'Asia/Jerusalem', service_name: 'בדיקת נגישות',
+        service_items: [{ product_id: '11111111-1111-4111-8111-111111111111', quantity: 1 }],
+        start_at: '2027-01-15T10:00:00.000Z', end_at: '2027-01-15T10:30:00.000Z',
+      }),
+    }));
+    await page.route('**/api/biz/a11y-demo/availability/month?*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ available_dates: ['2027-01-16'] }) }));
+    await page.route('**/api/biz/a11y-demo/availability?*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ slots: ['10:00', '11:00'] }) }));
     await page.route('**/api/auth/consents', (route) => {
       if (route.request().method() === 'PUT' && failConsentSave) {
         return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
@@ -152,7 +176,7 @@ const routes = [
           await page.getByRole('heading', { name: 'A11y Demo Business' }).waitFor({ state: 'visible', timeout: 10000 });
           if (viewport.width > 760) {
             const desktopTabs = page.locator('.seller-dashboard-tabs').nth(1);
-            const panelNames = ['פניות', 'רשימת המתנה', 'ביקורות', 'מוצרים', 'גלריה', 'שעות', 'פרטי העסק', 'עיצוב האתר', 'מסמכי האתר', 'התראות'];
+            const panelNames = ['יומן תורים', 'פניות', 'רשימת המתנה', 'ביקורות', 'מוצרים', 'גלריה', 'שעות', 'פרטי העסק', 'עיצוב האתר', 'מסמכי האתר', 'התראות'];
             for (const panelName of panelNames) {
               const panelTab = desktopTabs.getByRole('button', { name: panelName, exact: true });
               await panelTab.click();
@@ -177,6 +201,13 @@ const routes = [
         } else {
           await page.locator('main').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
         }
+        if (route.startsWith('/biz/a11y-demo?manage=')) {
+          await page.locator('[data-customer-appointment-manager="true"]').waitFor({ state: 'visible', timeout: 10000 });
+          await page.getByRole('heading', { name: 'פרטי התור שלך' }).waitFor({ state: 'visible', timeout: 10000 });
+        }
+        if (route === '/platform-admin/content') {
+          await page.getByRole('heading', { name: 'תוכן ותקשורת' }).waitFor({ state: 'visible', timeout: 10000 });
+        }
         if (route === '/platform-admin/communication-queue') {
           await page.getByRole('button', { name: 'חיפוש בתור' }).click();
           await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
@@ -190,7 +221,7 @@ const routes = [
             failures.push({ route, viewport, error: 'Accessibility panel should move focus into the panel when opened.' });
           }
         }
-        if (route === '/login' && viewport.width > 760) {
+        if (route === '/login') {
           await page.emulateMedia({ reducedMotion: 'reduce' });
           await page.locator('#account-email').fill('a11y@example.invalid');
           await page.locator('#account-password').fill('test-pass-123');
@@ -204,6 +235,18 @@ const routes = [
           if (handDurationMs > 0.01) failures.push({ route, viewport, error: 'Loading animation should respect reduced-motion preferences.' });
           await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
           await page.emulateMedia({ reducedMotion: 'no-preference' });
+          loginAsUnverified = true;
+          await page.locator('#account-email').fill('a11y@example.invalid');
+          await page.locator('#account-password').fill('test-pass-123');
+          await page.locator('form button[type="submit"]').click();
+          await page.getByRole('button', { name: 'שליחת קישור אימות חדש' }).waitFor({ state: 'visible', timeout: 5000 });
+          await page.getByRole('button', { name: 'שליחת קישור אימות חדש' }).click();
+          await page.waitForTimeout(300);
+          if (await page.locator('.btime-loading-overlay').count()) {
+            failures.push({ route, viewport, error: 'Resending email verification is an in-page action and must not show the full-screen loading overlay.' });
+          }
+          await page.getByRole('status').waitFor({ state: 'visible', timeout: 5000 });
+          loginAsUnverified = false;
         }
         if (route === '/account') {
           await page.getByRole('button', { name: 'התנתקות' }).waitFor({ state: 'visible', timeout: 10000 });
@@ -251,18 +294,11 @@ const routes = [
             await languageSelect.evaluate((element) => element.blur());
           }
 
-          const arrowDisplays = await page.evaluate(() => {
-            const root = document.querySelector('.btime-marketing') ?? document.body;
-            const controls = document.createElement('div');
-            controls.className = 'bm-hero-carousel-controls';
-            const previous = document.createElement('button');
-            const next = document.createElement('button');
-            controls.append(previous, next);
-            root.appendChild(controls);
-            const displays = Array.from(controls.querySelectorAll(':scope > button')).map((button) => getComputedStyle(button).display);
-            controls.remove();
-            return displays;
-          });
+          await page.locator('.bm-hero-carousel-slide').nth(1).waitFor({ state: 'attached', timeout: 5000 });
+          const arrowButtons = page.locator('.bm-hero-carousel-controls > button:not(.bm-hero-dot)');
+          const arrowCount = await arrowButtons.count();
+          if (arrowCount !== 2) failures.push({ route, viewport, error: `Expected two real Hero carousel arrow buttons; found ${arrowCount}.` });
+          const arrowDisplays = await arrowButtons.evaluateAll((buttons) => buttons.map((button) => getComputedStyle(button).display));
           const arrowsHidden = arrowDisplays.every((display) => display === 'none');
           const arrowsVisible = arrowDisplays.every((display) => display !== 'none');
           if (viewport.width <= 760 && !arrowsHidden) {
@@ -317,7 +353,7 @@ const routes = [
             failures.push({ route, viewport, error: 'Dismissing feedback should restore focus to the triggering action.' });
           }
         }
-        if (route === '/account' && viewport.width > 760) {
+        if (route === '/account') {
           await page.getByRole('button', { name: 'התנתקות' }).click();
           await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
           await page.waitForURL('**/login', { timeout: 5000 });
