@@ -589,3 +589,8 @@
 - Customer screenshot showed a square language-select focus ring on the production URL. The earlier fix was not visually verified there. Updated branch styling to keep keyboard focus on the rounded wrapper and suppress native select appearance; verify on Android and with keyboard on preview before merge.
 - Added an opt-in dark appearance preference to the storefront accessibility toolbar, persisted with other preferences and reset by reset-all. High contrast remains a separate setting. Verify actual contrast, all customer dialogs and controls, and interaction with existing tenant palettes on preview; not yet certified.
 - Pending: full page-by-page accessibility and notification end-to-end verification, mobile visual review and CI. No production merge approved by this entry.
+
+### 2026-12-29 — Customer language picker: Android focus correction
+- User confirmed the prior preview still showed a square native focus frame around the customer-facing language selector. The previous CSS-only approach was insufficient on Android/Chrome.
+- Reworked the customer language control so the native select remains the accessible, full-pill interaction target but is visually transparent; the visible language label/chevron is rendered in a rounded pill. Keyboard focus is drawn on the rounded wrapper via focus-within/has, not on the native select.
+- Must verify Android Chrome touch and keyboard focus, desktop keyboard navigation, language changes in Hebrew/English/Russian, and ensure the invisible native select still opens reliably. CI and preview verification pending; do not merge until verified.
