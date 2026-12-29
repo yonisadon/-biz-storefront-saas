@@ -769,6 +769,53 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       'successful targeted Wakeup processing must clear only the generations it claimed');
     sharedCommunicationIdsForCleanup.push(...wakeupCommunicationIds);
 
+    // Inject a central Relay failure; the Wakeup must back off and preserve the intent.
+    const retryTenantId = sharedCommunicationTenants[0];
+    const retryCommunicationId = await queueSharedCommunication(retryTenantId, 'Wakeup retry', false);
+    await enqueueCommunicationRelayWakeup(retryTenantId);
+    await pool.query(
+      'CREATE FUNCTION public.test_fail_shared_wakeup_relay() RETURNS trigger LANGUAGE plpgsql AS $ ' +
+      "BEGIN IF NEW.tenant_id::text = TG_ARGV[0] THEN RAISE EXCEPTION 'injected_wakeup_relay_failure'; END IF; RETURN NEW; END $",
+    );
+    try {
+      await pool.query(
+        "CREATE TRIGGER test_fail_shared_wakeup_relay BEFORE INSERT ON public.platform_communication_dispatch_queue " +
+        "FOR EACH ROW EXECUTE FUNCTION public.test_fail_shared_wakeup_relay('" + retryTenantId + "')",
+      );
+      const failedWakeup = await runCommunicationRelayWakeups({ skipProviderDispatch: true });
+      assert.equal(failedWakeup.failures, 1);
+      const scheduled = await pool.query(
+        'SELECT attempt_count, last_error_code, locked_by, available_at > now() AS deferred ' +
+        'FROM public.platform_communication_relay_wakeups WHERE tenant_id = $1', [retryTenantId],
+      );
+      assert.equal(scheduled.rowCount, 1);
+      assert.ok(Number(scheduled.rows[0].attempt_count) >= 1);
+      assert.ok(scheduled.rows[0].last_error_code);
+      assert.equal(scheduled.rows[0].locked_by, null);
+      assert.equal(scheduled.rows[0].deferred, true);
+      const pending = await withTenant(retryTenantId, async (db) => db.query(
+        'SELECT status FROM public.communication_outbox WHERE id = $1', [retryCommunicationId],
+      ));
+      assert.equal(pending.rows[0]?.status, 'pending_dispatch');
+    } finally {
+      await pool.query('DROP TRIGGER IF EXISTS test_fail_shared_wakeup_relay ON public.platform_communication_dispatch_queue');
+      await pool.query('DROP FUNCTION IF EXISTS public.test_fail_shared_wakeup_relay()');
+    }
+    await pool.query(
+      'UPDATE public.platform_communication_relay_wakeups SET available_at = now() WHERE tenant_id = $1',
+      [retryTenantId],
+    );
+    const retriedWakeup = await runCommunicationRelayWakeups({ skipProviderDispatch: true });
+    assert.equal(retriedWakeup.failures, 0);
+    assert.equal(retriedWakeup.messagesRelayed, 1);
+    await runCommunicationWorker({ skipProviderDispatch: true });
+    const recoveredRetry = await withTenant(retryTenantId, async (db) => db.query(
+      'SELECT status, provider_status FROM public.communication_outbox WHERE id = $1', [retryCommunicationId],
+    ));
+    assert.equal(recoveredRetry.rows[0]?.status, 'ready_for_provider');
+    assert.equal(recoveredRetry.rows[0]?.provider_status, null);
+    sharedCommunicationIdsForCleanup.push(retryCommunicationId);
+
     const cleanupQueueRows = await pool.query(
       `SELECT id
          FROM public.platform_communication_dispatch_queue
