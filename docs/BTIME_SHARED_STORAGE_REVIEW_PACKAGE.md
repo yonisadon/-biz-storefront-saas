@@ -343,3 +343,10 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 - An optional `skipProviderDispatch` argument was added to `runCommunicationRelayWakeups` for deterministic provider-free integration tests; default production behavior is unchanged. No real SMS/provider dispatch occurs.
 - The cleanup fixture includes both directly relayed and Wakeup-recovered messages and uses central queue row IDs for expiry/reservation release.
 - Source only; CI remains queued. Concurrent generation fencing, Wakeup failure/backoff retry, and bounded-batch continuation remain open.
+
+
+### Latest code / CI checkpoint (2026-12-29)
+
+- Latest code/test commit: `d0d28caaaba72f021922a83fa95526cfe9ecdf0e`; 12 pull_request workflows are currently `queued` with no conclusions. Automated verification is pending, not passed.
+- Added source coverage includes Shared Outbox→Relay→Worker, duplicate suppression, targeted Wakeup recovery across primary and optional physically distinct secondary Shared targets, and provider-free reservation cleanup. Wakeup generation fencing and failure/backoff injection, maintenance-job secondary acceptance, and existing-business Move remain open.
+- PR #168 remains Draft/open/unmerged. No Production or Staging environment changes and no external provider calls were made.
