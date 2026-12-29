@@ -40,6 +40,8 @@ const ACCESSIBILITY_LABELS = {
 export default function GlobalAccessibilityToolbar() {
   const pathname = usePathname();
   const { language } = usePlatformLanguage();
+  // Customer storefronts render their tenant-themed toolbar inside the storefront root.
+  // All platform, business-workspace and legal routes use this global toolbar.
   if (pathname.startsWith('/biz/')) return null;
   const returnTo = pathname && !pathname.startsWith('/platform-legal')
     ? `?returnTo=${encodeURIComponent(pathname)}`
