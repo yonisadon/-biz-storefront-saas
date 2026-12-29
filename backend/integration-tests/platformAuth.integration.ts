@@ -4334,6 +4334,14 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(recoveryOverview.statusCode, 200);
         assert.ok(Array.isArray(recoveryOverview.json().operations));
         assert.ok(Array.isArray(recoveryOverview.json().storage_mappings));
+        const syncBusinessMapping = recoveryOverview.json().storage_mappings.find(
+          (mapping: { tenant_id: string }) => mapping.tenant_id === syncBusiness!.id,
+        );
+        assert.equal(syncBusinessMapping?.mapping_status, 'mapped');
+        assert.equal(syncBusinessMapping?.storage_mode, 'dedicated');
+        assert.equal(syncBusinessMapping?.server_id, 'primary');
+        assert.ok(syncBusinessMapping?.target_id);
+        assert.equal(syncBusinessMapping?.mapping_source, 'normalized');
 
         const strandedOperation = await pool.query(
           `INSERT INTO app.business_sync_operations
