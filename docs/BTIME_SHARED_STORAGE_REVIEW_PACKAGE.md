@@ -334,3 +334,12 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 - CRM cleanup resolves normalized storage assignments via `resolveReadyStorageAssignment`, validates all targets before deletion, and runs tenant-scoped work per business; legacy fallback is restricted to primary Dedicated.
 - Google Calendar sync and Push Recovery enumerate Registry tenants but process tenant-owned data through `withTenant`. Communication Runner remains Registry/API-only; Relay/Worker own tenant access.
 - These paths are source-reviewed, not physically multi-target integration-tested. Staging acceptance still needs CRM cleanup, Calendar sync and Push Recovery on the secondary target, in addition to the Shared communication scenario. No scheduled job or Production configuration was changed.
+
+
+### Targeted Wakeup multi-target source coverage (2026-12-29)
+
+- The Shared integration test now leaves one pending Tenant Outbox intent per participating tenant unrelayed, writes central tenant-keyed Wakeup records, and executes the actual targeted Wakeup processor on the primary Shared DB and optional physically distinct secondary cluster.
+- It checks claimed/relayed counts, completed central references, Tenant Outbox `ready_for_provider`, null provider status, and cleared Wakeup rows. A final provider-free Worker pass accounts for concurrent Wakeup processing with a single-flight Worker.
+- An optional `skipProviderDispatch` argument was added to `runCommunicationRelayWakeups` for deterministic provider-free integration tests; default production behavior is unchanged. No real SMS/provider dispatch occurs.
+- The cleanup fixture includes both directly relayed and Wakeup-recovered messages and uses central queue row IDs for expiry/reservation release.
+- Source only; CI remains queued. Concurrent generation fencing, Wakeup failure/backoff retry, and bounded-batch continuation remain open.
