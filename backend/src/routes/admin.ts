@@ -2193,6 +2193,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const claimed = await registry.query(
         `UPDATE public.platform_communication_dispatch_queue
             SET status = 'processing', attempt_count = 0, capacity_attempt_count = 0,
+                provider_account_id = NULL, provider_inventory_reserved_units = 0,
+                provider_inventory_reservation_key = NULL,
                 locked_until = now() + interval '5 minutes', locked_by = $3, updated_at = now()
           WHERE tenant_id = $1 AND communication_id = $2 AND status = 'failed'
           RETURNING id`,
@@ -2639,6 +2641,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         const claimed = await registry.query(
           `UPDATE public.platform_communication_dispatch_queue
               SET status = 'processing', attempt_count = 0,
+                  provider_account_id = NULL, provider_inventory_reserved_units = 0,
+                  provider_inventory_reservation_key = NULL,
                   locked_until = now() + interval '5 minutes', locked_by = $2, updated_at = now()
             WHERE id = $1 AND tenant_id = $3 AND status = 'failed'
               AND provider_status IS NULL AND provider_inventory_reserved_units = 0
