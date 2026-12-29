@@ -3295,3 +3295,44 @@ html[dir="rtl"] { direction: rtl; }
 @keyframes btime-loading-clock{to{transform:rotate(360deg)}}
 @keyframes btime-loading-breathe{0%,100%{transform:scale(.96)}50%{transform:scale(1.03)}}
 @media(prefers-reduced-motion:reduce){.btime-loading-mark,.btime-loading-clock-hand{animation:none}}
+
+
+/* Accessible feedback stays in the viewport, is announced, and can be dismissed. */
+.btime-feedback-toast {
+  position: fixed;
+  top: max(1rem, env(safe-area-inset-top));
+  inset-inline: 1rem;
+  z-index: 11000;
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  width: min(42rem, calc(100% - 2rem));
+  margin-inline: auto;
+  padding: .9rem 1rem;
+  border: 1px solid;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 12px 36px rgb(15 23 42 / 18%);
+  color: #172033;
+  font-size: .95rem;
+  line-height: 1.55;
+}
+.btime-feedback-toast p { margin: 0; }
+.btime-feedback-error { border-color: #b91c1c; background: #fff7f7; }
+.btime-feedback-success { border-color: #15803d; background: #f0fdf4; }
+.btime-feedback-symbol { flex: 0 0 1.5rem; font-size: 1.1rem; font-weight: 900; text-align: center; }
+.btime-feedback-error .btime-feedback-symbol { color: #b91c1c; }
+.btime-feedback-success .btime-feedback-symbol { color: #15803d; }
+.btime-feedback-close {
+  flex: 0 0 2.75rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  margin: -.35rem -.4rem -.35rem 0;
+  border-radius: .65rem;
+  color: inherit;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+.btime-feedback-close:hover { background: rgb(15 23 42 / 7%); }
+.btime-feedback-close:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+html.a11y-contrast .btime-feedback-toast { border: 2px solid #000; background: #fff; color: #000; }
