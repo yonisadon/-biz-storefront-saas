@@ -297,3 +297,10 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 
 - Public booking (`routes/public.ts`), seller appointment flows (`routes/appointments.ts`), waitlist rejection (`routes/waitlist.ts`) and reminder scheduling all create Outbox intents in tenant context. Post-commit dispatch routes through the common `dispatchCommunicationOutboxAfterCommit(tenantId)` helper; cancellation/supersession also routes through tenant-scoped helpers.
 - This closes the producer-side source inventory, but not HTTP acceptance on Shared/secondary physical targets. All such entrypoint tests remain required in isolated integration/Staging acceptance.
+
+
+### Shared communication multi-target integration source added (2026-12-29)
+
+- `sharedStorageProvisioning.integration.ts` now creates two businesses on one primary Shared target, writes isolated appointment/Outbox intents, runs Relay, and runs Worker preparation through `ready_for_provider` with provider dispatch skipped. It asserts each tenant sees only its own Outbox row and each central queue row is completed with no provider status.
+- Optional `STORAGE_INTEGRATION_SECONDARY_DATABASE_URL` enables a third Shared business on a distinct PostgreSQL cluster. The test compares `pg_control_system().system_identifier` to reject a primary-cluster alias. Optional primary/secondary runtime URLs assert `current_user = app_runtime`.
+- This does not create Staging infrastructure. Without the optional secondary endpoint the third-business physical-cluster branch does not run; without runtime-role URLs the fixture uses its admin URL fallback and does not prove RLS. Test source has not run yet; CI is pending.
