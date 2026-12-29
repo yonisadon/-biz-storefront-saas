@@ -285,3 +285,9 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 
 - Vibrate callbacks resolve the run ID in Registry, then persist provider events and quota evidence in the selected Tenant Outbox via `withTenant(tenantId)`. Tenant event ledger deduplicates callbacks; Registry mirrors and provider inventory settlements are separate recoverable operations, with tenant-keyed Relay Wakeup attempted after mirror/settlement failure.
 - No primary-server assumption was found in this path. Real webhook delivery, secondary-target callback execution and settlement recovery remain untested; existing integration does not send a real provider request.
+
+
+### Communication Outbox RLS provenance (2026-12-29)
+
+- Actual migration source confirms `tenant-025` enables/forces RLS on `sms_outbox` with `tenant_isolation` for `app_runtime` (`USING` + `WITH CHECK` on `app.current_tenant_id()`), and `tenant-026` renames the same relation to `communication_outbox`, preserving the policy. Later provider migrations do not remove it.
+- `tenantRlsPostflight.ts` checks the renamed table/policy; the Shared RLS fixture tests tenant A/B isolation and no-context fail-closed behavior. Source/fixture verified; current-branch CI execution remains pending.
