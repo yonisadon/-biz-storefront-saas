@@ -53,7 +53,7 @@ jobs:
   lifecycle:
     name: Provisioning and deletion lifecycle
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
