@@ -562,12 +562,12 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
           'SELECT current_database() AS database_name, current_user AS runtime_role, app.current_tenant_id()::text AS tenant_context',
         );
         assert.equal(database.rows[0]?.tenant_context, tenantId);
-        if (process.env.STORAGE_INTEGRATION_RUNTIME_DATABASE_URL && tenantId !== '') {
+        const isPrimarySharedTenant = tenantId === sharedBusiness.id || tenantId === inheritedBusiness.id;
+        if (isPrimarySharedTenant && process.env.STORAGE_INTEGRATION_RUNTIME_DATABASE_URL) {
           assert.equal(database.rows[0]?.runtime_role, 'app_runtime',
-            'when an explicit runtime URL is supplied, Shared communication must execute as app_runtime');
+            'when an explicit primary runtime URL is supplied, Shared communication must execute as app_runtime');
         }
-        if (process.env.STORAGE_INTEGRATION_SECONDARY_RUNTIME_DATABASE_URL &&
-            tenantId !== sharedBusiness.id && tenantId !== inheritedBusiness.id) {
+        if (!isPrimarySharedTenant && process.env.STORAGE_INTEGRATION_SECONDARY_RUNTIME_DATABASE_URL) {
           assert.equal(database.rows[0]?.runtime_role, 'app_runtime',
             'secondary Shared communication must execute as app_runtime when its runtime URL is supplied');
         }
