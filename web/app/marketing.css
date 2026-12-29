@@ -661,3 +661,8 @@
     height: 34px;
   }
 }
+
+/* Final homepage header hierarchy and touch-friendly carousel controls. */
+.btime-marketing .bm-login { color:#fff !important; background:#17365d !important; border-color:#17365d !important; font-weight:800; box-shadow:0 5px 14px rgb(23 54 93 / 16%); }
+.btime-marketing .bm-login:hover { color:#fff !important; background:#102947 !important; border-color:#102947 !important; }
+@media (max-width:760px) { .btime-marketing .bm-hero-carousel-controls > button:not(.bm-hero-dot) { display:none; } }
