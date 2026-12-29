@@ -29,7 +29,7 @@ SELECT
       AND st.database_name <> ('biz_' || substring(replace(b.id::text, '-', '') FROM 1 FOR 24))
       THEN 'invalid_database_name'
     WHEN td.tenant_id IS NOT NULL
-      AND (a.storage_mode <> 'dedicated' OR td.database_name <> st.database_name)
+      AND (a.storage_mode <> 'dedicated' OR td.database_name <> st.database_name OR st.server_id <> 'primary')
       THEN 'legacy_mapping_mismatch'
     WHEN ss.enabled IS DISTINCT FROM true THEN 'server_disabled'
     WHEN st.lifecycle_state <> 'ready'
