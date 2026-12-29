@@ -2161,7 +2161,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
     const retryLeaseOwner = 'manual-retry:' + randomUUID();
-    let retryLeaseCommitted = false;
+    let registryTransactionOpen = false;
     try {
       // Cross-database retry is a small recoverable saga. First reserve the
       // central queue row with a lease, then reopen the authoritative Tenant
@@ -2169,6 +2169,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       // process crashes at either boundary, the ordinary Worker reclaims the
       // expired processing lease and reconciles against the Tenant Outbox.
       await registry.query('BEGIN');
+      registryTransactionOpen = true;
       const row = await registry.query(
         `SELECT status, provider_status, provider_run_id, provider_inventory_reserved_units,
                 last_error_code, created_at
@@ -2207,7 +2208,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         })],
       );
       await registry.query('COMMIT');
-      retryLeaseCommitted = true;
+      registryTransactionOpen = false;
 
       const { reopenFailedCommunication } = await import('../communicationOutbox');
       let reopened = false;
@@ -2227,6 +2228,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
       if (!reopened) {
         await registry.query('BEGIN');
+        registryTransactionOpen = true;
         await registry.query(
           `UPDATE public.platform_communication_dispatch_queue
               SET status = 'failed', locked_until = NULL, locked_by = NULL, updated_at = now()
@@ -2240,11 +2242,13 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           [actor.email, JSON.stringify({ tenant_id: tenantId, communication_id: communicationId })],
         );
         await registry.query('COMMIT');
+        registryTransactionOpen = false;
         throw new HttpError(409, 'communication_outbox_item_not_reopenable',
           'רשומת ההודעה אינה ניתנת לפתיחה מחדש. ייתכן שהיא ישנה, כבר טופלה או שיש לה שריון.');
       }
 
       await registry.query('BEGIN');
+      registryTransactionOpen = true;
       const updated = await registry.query(
         `UPDATE public.platform_communication_dispatch_queue
             SET status = 'pending', attempt_count = 0, capacity_attempt_count = 0,
@@ -2265,6 +2269,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         [actor.email, JSON.stringify({ tenant_id: tenantId, communication_id: communicationId })],
       );
       await registry.query('COMMIT');
+      registryTransactionOpen = false;
       void import('../communicationQueue').then(({ runCommunicationWorker }) =>
         runCommunicationWorker().catch((error) => console.warn(
           'Manual communication retry worker nudge failed; scheduled worker will recover.',
@@ -2272,13 +2277,12 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         )));
       return { retried: true, message: 'ההודעה הוחזרה לתור ותעבור שוב את כל בדיקות הזכאות והמלאי.' };
     } catch (error) {
-      if (!retryLeaseCommitted) {
+      if (registryTransactionOpen) {
         await registry.query('ROLLBACK').catch(() => {});
-      } else {
-        // A post-claim failure deliberately leaves the five-minute lease in
-        // place. Expiry makes the normal Worker the single recovery authority.
-        await registry.query('ROLLBACK').catch(() => {});
+        registryTransactionOpen = false;
       }
+      // A post-claim failure deliberately leaves the five-minute lease in
+      // place. Expiry makes the normal Worker the single recovery authority.
       throw error;
     } finally {
       await registry.end().catch(() => {});
