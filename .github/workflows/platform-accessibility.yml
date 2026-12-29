@@ -1,4 +1,4 @@
-name: Platform account accessibility smoke test
+name: BTime frontend accessibility smoke test
 
 on:
   push:
