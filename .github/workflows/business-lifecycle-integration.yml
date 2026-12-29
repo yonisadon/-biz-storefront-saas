@@ -128,6 +128,10 @@ jobs:
             updated_at = now();
           SQL
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/043_business_sync_recovery.sql
+          # Restore the target-aware recovery view after re-running the legacy recovery migration.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/045_storage_target_recovery_inventory.sql
+          # Exercise Shared, primary Dedicated, secondary-server Dedicated, legacy, and unready mappings.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/storage-recovery-view-assertions.sql
           # The seed migration intentionally ships Hebrew-only legal content.
           # Populate unpublished EN/RU fixture bodies so the operational SMS
           # migration can verify all supported locales without publishing them.
