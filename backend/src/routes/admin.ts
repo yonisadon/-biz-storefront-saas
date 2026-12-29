@@ -3638,15 +3638,37 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       const result = await registry.query(
         `SELECT dr.id, dr.tenant_id, dr.reason, dr.status, dr.requested_at,
+                dr.reviewed_at, dr.review_note, dr.completed_at,
+                dr.backup_verified_at, dr.backup_reference, dr.backup_verified_by,
                 COALESCE(dr.business_name, b.name) AS business_name,
                 COALESCE(dr.business_slug, b.slug) AS business_slug,
                 dr.database_name, COALESCE(u.email, CASE WHEN dr.requested_by_admin THEN 'סופר אדמין' END) AS owner_email,
-                u.phone AS owner_phone
+                u.phone AS owner_phone,
+                dr.storage_operation_id,
+                so.status AS storage_operation_status,
+                so.last_error AS storage_operation_last_error,
+                COALESCE(so.target_snapshot->>'storage_mode', tsa.storage_mode) AS storage_mode,
+                COALESCE(so.target_snapshot->>'server_id', st.server_id) AS storage_server_id,
+                COALESCE(ss.display_name, so.target_snapshot->>'server_id', st.server_id) AS storage_server_name,
+                COALESCE(so.target_snapshot->>'database_name', dr.database_name, st.database_name) AS storage_database_name,
+                COALESCE(so.target_snapshot->>'target_id', st.target_id::text) AS storage_target_id,
+                CASE
+                  WHEN jsonb_typeof(so.target_snapshot->'media_manifest') = 'array'
+                    THEN jsonb_array_length(so.target_snapshot->'media_manifest')
+                  WHEN jsonb_typeof(dr.storage_keys) = 'array'
+                    THEN jsonb_array_length(dr.storage_keys)
+                  ELSE 0
+                END AS media_manifest_count
            FROM public.business_deletion_requests dr
            LEFT JOIN public.businesses b ON b.id = dr.tenant_id
            LEFT JOIN public.platform_users u ON u.id = dr.requested_by_user_id
-          WHERE dr.status IN ('pending', 'approved')
-          ORDER BY dr.requested_at ASC`,
+           LEFT JOIN app.storage_operations so ON so.operation_id = dr.storage_operation_id
+           LEFT JOIN app.tenant_storage_assignments tsa ON tsa.tenant_id = dr.tenant_id
+           LEFT JOIN app.storage_targets st ON st.target_id = tsa.target_id
+           LEFT JOIN app.storage_servers ss ON ss.server_id = st.server_id
+          ORDER BY CASE WHEN dr.status = 'pending' THEN 0 WHEN dr.status = 'approved' THEN 1 ELSE 2 END,
+                   dr.requested_at DESC
+          LIMIT 100`,
       );
       return { requests: result.rows };
     } finally {
