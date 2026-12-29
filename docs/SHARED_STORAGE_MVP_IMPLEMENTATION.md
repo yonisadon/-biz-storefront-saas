@@ -3906,3 +3906,10 @@ Expanded `sharedStorageProvisioning.integration.ts` so the communication path is
 - No Staging/secondary infrastructure is created by the code. The secondary-cluster branch runs only when an independently provisioned endpoint is supplied by the test environment.
 
 This is new integration-test source only. It has not been executed in CI or against two real PostgreSQL clusters in this session. The latest CI run set is still queued; do not mark this acceptance gate passed until the test runs with the optional secondary endpoint and (ideally) both runtime-role URLs.
+
+
+### CI execution wiring for physical secondary Shared communication (2026-12-29)
+
+The `business-lifecycle-integration.yml` workflow now starts a second disposable PostgreSQL 16 service on a separate port/cluster and passes its admin URL to `sharedStorageProvisioning.integration.ts` as `STORAGE_INTEGRATION_SECONDARY_DATABASE_URL`. It also passes explicit `app_runtime` URLs for primary and secondary clusters using the test-only `CHANGE_ME_RUNTIME` role password established by the disposable tenant schema. The test compares cluster system identifiers and asserts `current_user = app_runtime` on each configured target. The workflow path filters now include `sharedStorageProvisioning.integration.ts`, so edits to this test trigger the lifecycle workflow. This is ephemeral CI infrastructure only—not a Staging environment and not a Production change.
+
+This makes the multi-target Shared Outbox → Relay → Worker preparation scenario runnable automatically in CI against two independent PostgreSQL clusters, with provider dispatch skipped. It is still **not verified** until the queued workflow run completes successfully; no pass is claimed at source-edit time.
