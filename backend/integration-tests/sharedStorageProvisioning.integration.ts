@@ -563,15 +563,8 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
           'SELECT current_database() AS database_name, current_user AS runtime_role, app.current_tenant_id()::text AS tenant_context',
         );
         assert.equal(database.rows[0]?.tenant_context, tenantId);
-        const isPrimarySharedTenant = tenantId === sharedBusiness.id || tenantId === inheritedBusiness.id;
-        if (isPrimarySharedTenant && process.env.STORAGE_INTEGRATION_RUNTIME_DATABASE_URL) {
-          assert.equal(database.rows[0]?.runtime_role, 'app_runtime',
-            'when an explicit primary runtime URL is supplied, Shared communication must execute as app_runtime');
-        }
-        if (!isPrimarySharedTenant && process.env.STORAGE_INTEGRATION_SECONDARY_RUNTIME_DATABASE_URL) {
-          assert.equal(database.rows[0]?.runtime_role, 'app_runtime',
-            'secondary Shared communication must execute as app_runtime when its runtime URL is supplied');
-        }
+        assert.equal(database.rows[0]?.runtime_role, 'app_runtime',
+          'Shared communication tenant transactions must use the least-privilege runtime role');
         const appointmentStart = new Date(Date.now() + 3 * 60 * 60 * 1000);
         const appointment = await db.query(
           `INSERT INTO public.appointments
