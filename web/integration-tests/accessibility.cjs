@@ -106,6 +106,15 @@ const routes = [
           await page.getByRole('button', { name: 'חיפוש בתור' }).click();
           await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
         }
+        if (route === '/biz/a11y-demo') {
+          const accessibilityTrigger = page.locator('button[aria-haspopup="dialog"]').first();
+          await accessibilityTrigger.click();
+          const accessibilityPanel = page.getByRole('dialog');
+          await accessibilityPanel.waitFor({ state: 'visible', timeout: 5000 });
+          if (!(await accessibilityPanel.evaluate((element) => element.contains(document.activeElement)))) {
+            failures.push({ route, viewport, error: 'Accessibility panel should move focus into the panel when opened.' });
+          }
+        }
         if (route === '/account') {
           await page.getByRole('button', { name: 'התנתקות' }).waitFor({ state: 'visible', timeout: 10000 });
         }
@@ -173,6 +182,13 @@ const routes = [
           await page.getByRole('button', { name: 'התנתקות' }).click();
           await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
           await page.waitForURL('**/login', { timeout: 5000 });
+        }
+        if (route === '/biz/a11y-demo') {
+          await page.keyboard.press('Escape');
+          await page.getByRole('dialog').waitFor({ state: 'hidden', timeout: 3000 });
+          if (!(await page.locator('button[aria-haspopup="dialog"]').first().evaluate((element) => element === document.activeElement))) {
+            failures.push({ route, viewport, error: 'Closing the accessibility panel should restore focus to its trigger.' });
+          }
         }
         if (route === '/manage/' + managementToken && viewport.width > 760) {
           await page.getByRole('button', { name: 'ניווט' }).click();
