@@ -2628,7 +2628,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
       const claimedJobs: Array<{
         id: string; communication_id: string; channel: 'sms' | 'whatsapp';
-        created_at: Date; leaseOwner: string;
+        created_at: Date; attempt_count: number; leaseOwner: string;
       }> = [];
       for (const job of candidates.rows as Array<{
         id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date; attempt_count: number;
