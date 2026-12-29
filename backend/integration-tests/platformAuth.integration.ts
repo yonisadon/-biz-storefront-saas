@@ -4231,13 +4231,13 @@ test('platform account lifecycle and independent marketing consents', async () =
         // Inject a real Registry PostgreSQL failure after the Tenant profile write.
         await pool.query(`
           CREATE OR REPLACE FUNCTION public.integration_fail_profile_mirror()
-          RETURNS trigger LANGUAGE plpgsql AS $
+          RETURNS trigger LANGUAGE plpgsql AS $function$
           BEGIN
             IF NEW.name = 'Sync Profile Failure Injected' THEN
               RAISE EXCEPTION 'integration_profile_registry_failure' USING ERRCODE = 'P0001';
             END IF;
             RETURN NEW;
-          END $`);
+          END $function$`);
         await pool.query('CREATE TRIGGER integration_fail_profile_mirror BEFORE UPDATE ON public.businesses FOR EACH ROW EXECUTE FUNCTION public.integration_fail_profile_mirror()');
         const failedProfileSync = await app.inject({
           method: 'PATCH',
@@ -4277,13 +4277,13 @@ test('platform account lifecycle and independent marketing consents', async () =
 
         await syncTenantDb.query(`
           CREATE OR REPLACE FUNCTION public.integration_fail_status_mirror()
-          RETURNS trigger LANGUAGE plpgsql AS $
+          RETURNS trigger LANGUAGE plpgsql AS $function$
           BEGIN
             IF NEW.status = 'suspended' THEN
               RAISE EXCEPTION 'integration_status_tenant_failure' USING ERRCODE = 'P0001';
             END IF;
             RETURN NEW;
-          END $`);
+          END $function$`);
         await syncTenantDb.query('CREATE TRIGGER integration_fail_status_mirror BEFORE UPDATE ON public.businesses FOR EACH ROW EXECUTE FUNCTION public.integration_fail_status_mirror()');
         const failedStatusSync = await app.inject({
           method: 'PATCH',
@@ -4343,13 +4343,13 @@ test('platform account lifecycle and independent marketing consents', async () =
         const syncDomain = 'sync-' + randomUUID().replace(/-/g, '').slice(0, 12) + '.example.test';
         await syncTenantDb.query(`
           CREATE OR REPLACE FUNCTION public.integration_fail_domain_mirror()
-          RETURNS trigger LANGUAGE plpgsql AS $
+          RETURNS trigger LANGUAGE plpgsql AS $function$
           BEGIN
             IF NEW.domain LIKE 'sync-%' THEN
               RAISE EXCEPTION 'integration_domain_tenant_failure' USING ERRCODE = 'P0001';
             END IF;
             RETURN NEW;
-          END $`);
+          END $function$`);
         await syncTenantDb.query('CREATE TRIGGER integration_fail_domain_mirror BEFORE INSERT OR UPDATE ON public.business_domains FOR EACH ROW EXECUTE FUNCTION public.integration_fail_domain_mirror()');
         const failedDomainSync = await app.inject({
           method: 'POST',
