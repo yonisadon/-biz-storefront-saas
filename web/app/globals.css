@@ -3290,7 +3290,7 @@ html[dir="rtl"] { direction: rtl; }
 .btime-loading-overlay{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(248,250,252,.96);color:#17324d}
 .btime-loading-mark{position:relative;width:clamp(104px, 24vw, 144px);height:clamp(104px, 24vw, 144px);animation:btime-loading-breathe 1.8s ease-in-out infinite}
 .btime-loading-mark svg{display:block;width:100%;height:100%}
-.btime-loading-second-hand{transform-origin:256px 256px;animation:btime-loading-clock 1.8s linear infinite}
+.btime-loading-second-hand{transform-origin:256px 256px;animation:btime-loading-clock 2.6s linear infinite}
 .btime-loading-wordmark{font-size:18px;font-weight:750;letter-spacing:.02em}
 @keyframes btime-loading-clock{to{transform:rotate(360deg)}}
 @keyframes btime-loading-breathe{0%,100%{transform:scale(.96)}50%{transform:scale(1.03)}}
