@@ -252,3 +252,10 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 - Still required: two businesses on one Shared DB with isolated Outbox/queue lifecycle; a third tenant on a physically distinct secondary PostgreSQL server; Relay/Worker/Wakeup/Safety Sweep recovery and failure isolation across those targets. Do not alias URLs and call it physical separation.
 - Safety Sweep remains disabled by default. The documented distinction between Runner flag and direct authenticated internal route remains unresolved; no setting, schedule or route behavior was changed. No Production, migration, tenant assignment, Staging infrastructure or communication implementation plan change was made.
 - No communication multi-target tests were run or added in this pass. CI remains pending/queued; do not treat source inspection as a passing test.
+
+
+### Super Admin communication queue diagnostics — source trace (2026-12-29)
+
+- Registry remains the source for central queue rows and inventory ledger. For tenant Outbox-only rows and detail views, admin.ts resolves the tenant connection through getTenantAdminConnectionString, which validates the persisted assignment and calls adminConnectionStringForTarget(serverId, databaseName, ...).
+- Outbox queries are constrained by both tenant ID and communication ID (or the selected tenant's central ID set); decrypted recipient/message PII uses the tenant ID as crypto context, while encrypted fields are excluded from the response projection.
+- This closes the source-level primary-server assumption for queue diagnostics, but is not integration proof. Shared two-tenant and physically distinct secondary tests must still cover list/detail and retry/reconcile.
