@@ -3534,3 +3534,25 @@ The status/profile/domain retry handler itself resolves the persisted target and
 - `backend/integration-tests/businessActivity.integration.ts` tests business activity data and is not a business-sync recovery test.
 - Consequently, the current evidence is: helper and route source review; a useful SQL fixture exists but is not wired into the inspected lifecycle workflow; end-to-end recovery behavior for status/profile/domain, lease contention, process interruption, and target-specific recovery remains untested in the current workflow.
 - The fixture's legacy storage-view expectation must be revised alongside the normalized Shared/multi-server recovery view described above. Do not simply add the old fixture unchanged as proof of Shared compatibility.
+
+### Business deletion saga — focused source review (2026-12-29)
+
+Reviewed the Super Admin deletion approval/execution path in `backend/src/routes/admin.ts` and the deletion/operation contract in `backend/migrations/044_storage_target_registry.sql`.
+
+Confirmed in source:
+- Approval changes the Registry business status to `suspended` in the same Registry transaction as the approval/audit record.
+- Execution obtains the persisted tenant placement, validates the requested database name against the resolved Shared/Dedicated target, and connects through that target's configured server admin URL. Shared and Dedicated deletion branches are distinct.
+- Before external deletion it checks central communication queue reservations/outcomes and tenant Outbox reservations when the target database exists. A Shared target that is missing stops before media/data deletion.
+- It reads tenant media keys, expands variant keys, validates the tenant-scoped manifest, and attempts Google Calendar token revocation before deleting the tenant database. It persists a target snapshot and manifest reference before deleting external media.
+- Shared deletion removes tenant-scoped rows and retains the physical Shared database. Dedicated deletion drops only the assigned database. Final Registry work marks the storage operation succeeded, releases the assignment through `app.complete_tenant_storage_deletion`, retires an unassigned Dedicated target, removes the legacy mapping/business row, completes the deletion request and writes an audit entry in one Registry transaction.
+- A per-request advisory lock prevents concurrent execution of the same deletion request. A failed attempt leaves the request approved and records the storage operation as failed where possible; a retry reuses the idempotency key and checks the stored target snapshot before continuing.
+- If a Dedicated database was already dropped by a prior interrupted attempt, the code treats it as an empty tenant and can continue from the persisted request manifest. No move or reassignment of an existing business is performed by this deletion path.
+
+Open items before Stage 7 can be closed:
+1. The physical target snapshot in `app.storage_operations.target_snapshot` is immutable, but the media manifest is stored separately in mutable `business_deletion_requests.storage_keys`. The execution path updates that field on retries. This is durable before object deletion, but it is not the immutable media manifest required by the agreed saga design. Decide whether the manifest should be included in an immutable operation snapshot or stored in a separately immutable manifest record, and add an immutability assertion.
+2. Approval currently suspends the Registry row only. The inspected deletion execution route does not update the tenant-side `public.businesses.status` before reading the manifest/deleting. Confirm from the actual owner/admin request lifecycle that tenant mutations and background work are blocked as soon as the Registry status is suspended; otherwise add an explicit tenant-side suspension step with a recoverable ordering. This was not established by this source review.
+3. The target snapshot records environment, target ID, server ID, database name, mode and schema version; verify the retry path also checks the same target snapshot after any configuration change and cannot silently follow a newly changed placement. The code compares current target ID/server/database/mode with the stored snapshot; schema version/environment are recorded but not part of the shown equality check.
+4. Validate partial external-media removal, Google revocation followed by later failure, Dedicated database already absent, Shared row deletion followed by Registry commit failure, and concurrent owner edits during deletion in isolated Staging.
+5. The deletion request manifest and the operation snapshot should remain inspectable after the business row is removed; confirm the Super Admin UI/runbook exposes the relevant operation ID and recovery state.
+
+Source review only. No deletion, backup, database connection, external object removal, OAuth revocation, or Production change was executed.
