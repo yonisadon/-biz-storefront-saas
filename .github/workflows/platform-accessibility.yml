@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'web/app/layout.tsx'
+      - 'web/app/page.tsx'
+      - 'web/app/marketing.css'
+      - 'web/components/PlatformMarketingPage.tsx'
       - 'web/app/globals.css'
       - 'web/app/register/**'
       - 'web/app/login/**'
