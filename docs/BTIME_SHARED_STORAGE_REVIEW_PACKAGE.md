@@ -242,3 +242,13 @@ Integration tests now inject PostgreSQL trigger failures across all three sync o
 Test hooks are cleaned up after each scenario and in the enclosing finally block. Source is updated but CI has not run these tests yet. Current failure injection uses the Dedicated primary integration fixture only; Shared and physically separate secondary coverage remain open. No Production, migration, reassignment, Safety Sweep or Staging changes.
 
 - Follow-up: domain deletion is also failure-injected. The Tenant DELETE fails after Registry routing removal; the test checks the partial state and successful idempotent retry. This source addition has not yet run in CI.
+
+
+### Follow-up — Communication Relay / Worker routing source review (2026-12-29)
+
+- Source inspection traced Tenant Outbox Relay, full Safety Sweep enumeration, targeted Registry Wakeups, central Worker preparation and provider dispatch. Tenant reads/writes use `withTenant(tenantId)`; Registry owns dispatch references, leases and wakeup metadata. The resolver selects the persisted server/database assignment, establishes transaction-local tenant context and fails closed for invalid/unready explicit assignments.
+- Full Safety Sweep is bounded (50 tenants per batch, up to 10 tenants concurrently); targeted Wakeups use generation/lease protection and bounded retry. Relay inserts an idempotent central reference before marking the Tenant Outbox row queued.
+- This is **source-inspected only**, not runtime proof. `communicationQueue.integration.ts` exercises central Registry queue/inventory behavior but does not test multi-target tenant Relay/Worker. The Shared provisioning fixture maps its logical primary and secondary server URL variables to the same physical PostgreSQL endpoint; it cannot prove physical multi-server separation.
+- Still required: two businesses on one Shared DB with isolated Outbox/queue lifecycle; a third tenant on a physically distinct secondary PostgreSQL server; Relay/Worker/Wakeup/Safety Sweep recovery and failure isolation across those targets. Do not alias URLs and call it physical separation.
+- Safety Sweep remains disabled by default. The documented distinction between Runner flag and direct authenticated internal route remains unresolved; no setting, schedule or route behavior was changed. No Production, migration, tenant assignment, Staging infrastructure or communication implementation plan change was made.
+- No communication multi-target tests were run or added in this pass. CI remains pending/queued; do not treat source inspection as a passing test.
