@@ -260,9 +260,11 @@ export type CommunicationRelayWakeupResult = {
 let communicationRelayWakeupsInFlight = false;
 let communicationRelayWakeupsPromise: Promise<CommunicationRelayWakeupResult> | null = null;
 
-export function runCommunicationRelayWakeups(): Promise<CommunicationRelayWakeupResult> {
+export function runCommunicationRelayWakeups(
+  options: { skipProviderDispatch?: boolean } = {},
+): Promise<CommunicationRelayWakeupResult> {
   if (communicationRelayWakeupsPromise) return communicationRelayWakeupsPromise;
-  const currentRun = performCommunicationRelayWakeups();
+  const currentRun = performCommunicationRelayWakeups(options);
   communicationRelayWakeupsPromise = currentRun;
   void currentRun.then(
     () => { if (communicationRelayWakeupsPromise === currentRun) communicationRelayWakeupsPromise = null; },
@@ -439,7 +441,9 @@ async function recoverSupersededCommunicationDispatchJobs(tenantId: string): Pro
   if (centralCandidates.rowCount >= 100) await enqueueCommunicationRelayWakeup(tenantId);
 }
 
-async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWakeupResult> {
+async function performCommunicationRelayWakeups(
+  options: { skipProviderDispatch?: boolean } = {},
+): Promise<CommunicationRelayWakeupResult> {
   if (communicationRelayWakeupsInFlight) {
     return { claimed: 0, tenantsRelayed: 0, messagesRelayed: 0, failures: 0, skipped: true };
   }
@@ -482,7 +486,7 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
         if (relayed > 0) {
           // Await the shared Worker promise so an HTTP-triggered Relay request
           // does not finish while its follow-up work is still running.
-          await runCommunicationWorker();
+          await runCommunicationWorker({ skipProviderDispatch: options.skipProviderDispatch });
         }
 
         if (relayed >= 100) {
