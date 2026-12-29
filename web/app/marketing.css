@@ -673,3 +673,24 @@
 .btime-marketing .bm-login { color:#fff !important; background:#17365d !important; border-color:#17365d !important; font-weight:800; box-shadow:0 5px 14px rgb(23 54 93 / 16%); }
 .btime-marketing .bm-login:hover { color:#fff !important; background:#102947 !important; border-color:#102947 !important; }
 @media (max-width:760px) { .btime-marketing .bm-hero-carousel-controls > button:not(.bm-hero-dot) { display:none; } }
+
+
+/* The homepage login action is the primary account entry point. Keep this scoped to the public marketing header. */
+.btime-marketing .bm-header .bm-login {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  border: 1px solid #17365d;
+  border-radius: 999px;
+  color: #fff !important;
+  background: #17365d;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.btime-marketing .bm-header .bm-login:hover {
+  color: #fff !important;
+  background: #102947;
+  border-color: #102947;
+}
