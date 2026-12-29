@@ -3893,3 +3893,16 @@ Verified the actual migration chain rather than relying only on the isolated fix
 ### Communication producer entrypoints — source inventory (2026-12-29)
 
 The current application producer call sites were traced: public booking in `routes/public.ts`, seller appointment create/update flows in `routes/appointments.ts`, waitlist rejection in `routes/waitlist.ts`, and reminder scheduling in `appointmentReminderScheduling.ts`. They write through the tenant transaction/client and invoke `dispatchCommunicationOutboxAfterCommit(tenantId)` only after the business transaction has committed (waitlist rejection does so when a message was actually queued). That shared post-commit helper relays through `withTenant`, writes only a central queue reference, and on failure attempts a tenant-keyed Wakeup. Cancellation/supersession uses `cancelCommunicationDispatchJobsBestEffort`, which also resolves the tenant through `withTenant` before updating central references. This is a source inventory, not a complete HTTP acceptance run across all four entrypoints or physical targets.
+
+
+## Implementation checkpoint — 2026-12-29 (Shared communication multi-target integration source)
+
+Expanded `sharedStorageProvisioning.integration.ts` so the communication path is no longer limited to a primary Dedicated fixture:
+
+- The integration test creates two Shared businesses on the same primary `btime_shared` target, each with its own appointment and encrypted Tenant Outbox intent. It asserts both assignments resolve to the same Shared target, each Tenant context sees only its own Outbox row, and Relay creates the corresponding central queue references.
+- The central Worker then prepares both messages to `ready_for_provider`, reserves the test provider inventory and business quota, and completes the central queue rows. Provider dispatch is explicitly skipped; `provider_status` must remain null. No real SMS/provider request occurs.
+- The test accepts optional `STORAGE_INTEGRATION_SECONDARY_DATABASE_URL`. When supplied, it compares PostgreSQL `system_identifier` values and fails if the endpoint is an alias of the primary cluster; it then initializes a Shared target on that second cluster, creates a third Shared business there, and runs the same Outbox → Relay → Worker preparation lifecycle.
+- Optional `STORAGE_INTEGRATION_RUNTIME_DATABASE_URL` and `STORAGE_INTEGRATION_SECONDARY_RUNTIME_DATABASE_URL` let the fixture run tenant paths as `app_runtime`; when supplied, the test asserts `current_user = app_runtime`. Without those URLs, the fixture's existing admin URL fallback proves target routing but does not itself prove RLS enforcement; the separate Shared RLS smoke remains the RLS acceptance check.
+- No Staging/secondary infrastructure is created by the code. The secondary-cluster branch runs only when an independently provisioned endpoint is supplied by the test environment.
+
+This is new integration-test source only. It has not been executed in CI or against two real PostgreSQL clusters in this session. The latest CI run set is still queued; do not mark this acceptance gate passed until the test runs with the optional secondary endpoint and (ideally) both runtime-role URLs.
