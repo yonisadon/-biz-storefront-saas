@@ -1009,7 +1009,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         }
         await pool.query(
           `UPDATE public.platform_communication_dispatch_queue
-              SET status = 'failed', last_error_code = 'integration_manual_retry_seed',
+              SET status = 'failed', attempt_count = 4, last_error_code = 'integration_manual_retry_seed',
                   locked_until = NULL, locked_by = NULL, provider_status = NULL,
                   provider_run_id = NULL, provider_inventory_reserved_units = 0
             WHERE tenant_id = $1 AND communication_id = $2`,
@@ -1047,13 +1047,15 @@ test('platform account lifecycle and independent marketing consents', async () =
           assert.equal(outboxAfterInterruptedRetry.rows[0]?.status, 'pending_dispatch',
             'the Tenant intent may be reopened before the central finalization failure');
           const queueAfterInterruptedRetry = await pool.query(
-            `SELECT status, locked_by, locked_until
+            `SELECT status, attempt_count, locked_by, locked_until
                FROM public.platform_communication_dispatch_queue
               WHERE tenant_id = $1 AND communication_id = $2`,
             [provisionedTenantId, manualRetryCommunicationId],
           );
           assert.equal(queueAfterInterruptedRetry.rows[0]?.status, 'processing',
             'the durable manual retry lease must remain as the recovery marker');
+          assert.equal(queueAfterInterruptedRetry.rows[0]?.attempt_count, 0,
+            'the retry budget must reset before lease recovery so a prior failed attempt limit cannot strand the reopened intent');
           assert.match(queueAfterInterruptedRetry.rows[0]?.locked_by, /^manual-retry:/);
         } finally {
           await pool.query(`DROP TRIGGER IF EXISTS ${manualRetryFailureTrigger} ON public.platform_communication_dispatch_queue`).catch(() => {});
