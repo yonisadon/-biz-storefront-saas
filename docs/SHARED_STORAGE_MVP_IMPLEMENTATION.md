@@ -3766,3 +3766,26 @@ The first deletion follow-up tranche is now implemented on the branch. This supe
 - PR #168 remains Draft/open/unmerged. CI state must be re-read against the new HEAD; previous queued-run observations are not evidence for this updated code.
 - Next: complete the business-sync failure matrix (real Tenant/Registry failure, status/domain retry, lease expiry/contention, Shared + physically separate secondary); then multi-target communication integration; then isolated Staging and its full acceptance matrix.
 - Do not enable Safety Sweep, merge, run Production actions or create Staging infrastructure without the previously agreed explicit authorization.
+
+
+## Implementation checkpoint — 2026-12-29 (Business Sync failure-injection matrix added)
+
+The Business Sync integration test now exercises real PostgreSQL failures at the Tenant/Registry boundary, in addition to the existing happy paths and manually seeded recovery case.
+
+### Added failure/recovery scenarios
+- **Owner profile update:** a Registry-side PostgreSQL trigger rejects the mirror update after the Tenant profile write commits. The test asserts HTTP 503, Registry rollback, durable Tenant desired state, and a `needs_attention` operation with PostgreSQL error code `P0001`; after removing the trigger, the Super Admin retry reconciles both copies.
+- **Super Admin status change:** a Tenant-side PostgreSQL trigger rejects suspension after Registry routing is disabled. The test asserts Registry remains suspended while Tenant remains active, then removes the trigger and retries; both copies must converge to suspended before the normal reactivation test proceeds.
+- **Domain registration:** a Tenant-side PostgreSQL trigger rejects the mirror insert after the Registry domain record is written. The test asserts the central domain remains while the Tenant mirror is absent, then removes the trigger and uses the recovery endpoint to converge both records. The normal delete path then removes both.
+- **Lease contention/expiry:** the recovery test creates a live `running` lease and asserts a concurrent retry is rejected with HTTP 409. It then expires the lease and asserts the operation can be reclaimed and completed.
+- Injected trigger/function objects are removed both after each successful scenario and from the enclosing `finally` cleanup, so failed assertions do not intentionally leave test hooks behind.
+
+### Validation status and boundaries
+- These are integration-test source additions only. They have **not yet run** in CI or against a live PostgreSQL test environment in this session; no pass claim is made.
+- The current test fixture uses the existing Dedicated primary integration database path. It does not prove a physically separate secondary PostgreSQL server or Shared DB routing for these Business Sync failures.
+- Business Sync still resolves the tenant connection from the persisted current assignment on retry. No reassignment/move behavior was added; do not run a retry concurrently with any separately approved storage reassignment.
+- No application runtime logic, migration, Production data, tenant assignment, Safety Sweep setting, communication implementation plan, or Staging infrastructure was changed in this tranche.
+
+### Remaining work
+1. Validate this expanded test file through CI and fix any failures before marking Business Sync failure/retry verified.
+2. Add equivalent Business Sync failure/retry coverage on Shared and a physically distinct secondary storage server in isolated Staging.
+3. Continue with physically multi-target Communication Worker/Relay/Safety Sweep verification, keeping Safety Sweep disabled.
