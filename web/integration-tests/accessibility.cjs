@@ -102,9 +102,11 @@ const routes = [
           failures.push({ route, viewport, error: `page returned HTTP ${response?.status() ?? 'no response'}` });
           continue;
         }
-        await page.locator('main').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
         if (route === '/manage/' + managementToken) {
+          await page.locator('[data-seller-dashboard="true"]').waitFor({ state: 'visible', timeout: 10000 });
           await page.getByRole('heading', { name: 'A11y Demo Business' }).waitFor({ state: 'visible', timeout: 10000 });
+        } else {
+          await page.locator('main').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
         }
         if (route === '/platform-admin/communication-queue') {
           await page.getByRole('button', { name: 'חיפוש בתור' }).click();
