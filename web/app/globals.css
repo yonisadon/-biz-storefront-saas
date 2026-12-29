@@ -3525,4 +3525,9 @@ html.a11y-dark .brand-root .seller-dashboard-header {
     max-width: 100%;
   }
 }
+/* Preserve DOM order (identity first, gallery second) in both grid and mobile flex layouts. */
+.brand-root .storefront-universal-intro-layout > .storefront-universal-hero,
+.brand-root .storefront-universal-intro-layout > .storefront-universal-hero-media {
+  order: initial !important;
+}
 
