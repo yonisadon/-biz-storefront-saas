@@ -304,3 +304,9 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 - `sharedStorageProvisioning.integration.ts` now creates two businesses on one primary Shared target, writes isolated appointment/Outbox intents, runs Relay, and runs Worker preparation through `ready_for_provider` with provider dispatch skipped. It asserts each tenant sees only its own Outbox row and each central queue row is completed with no provider status.
 - Optional `STORAGE_INTEGRATION_SECONDARY_DATABASE_URL` enables a third Shared business on a distinct PostgreSQL cluster. The test compares `pg_control_system().system_identifier` to reject a primary-cluster alias. Optional primary/secondary runtime URLs assert `current_user = app_runtime`.
 - This does not create Staging infrastructure. Without the optional secondary endpoint the third-business physical-cluster branch does not run; without runtime-role URLs the fixture uses its admin URL fallback and does not prove RLS. Test source has not run yet; CI is pending.
+
+
+### Dual-cluster CI wiring (2026-12-29)
+
+- `business-lifecycle-integration.yml` now starts a second disposable PostgreSQL 16 cluster and supplies its admin endpoint plus explicit `app_runtime` URLs for both clusters to the Shared provisioning/communication integration test. The test compares PostgreSQL system identifiers and checks runtime identity on each target.
+- The workflow path filters now include `sharedStorageProvisioning.integration.ts`. This is ephemeral CI-only infrastructure, not Staging/Production. The new run must complete before acceptance is marked passed.
