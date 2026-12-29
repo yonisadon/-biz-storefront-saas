@@ -3913,3 +3913,8 @@ This is new integration-test source only. It has not been executed in CI or agai
 The `business-lifecycle-integration.yml` workflow now starts a second disposable PostgreSQL 16 service on a separate port/cluster and passes its admin URL to `sharedStorageProvisioning.integration.ts` as `STORAGE_INTEGRATION_SECONDARY_DATABASE_URL`. It also passes explicit `app_runtime` URLs for primary and secondary clusters using the test-only `CHANGE_ME_RUNTIME` role password established by the disposable tenant schema. The test compares cluster system identifiers and asserts `current_user = app_runtime` on each configured target. The workflow path filters now include `sharedStorageProvisioning.integration.ts`, so edits to this test trigger the lifecycle workflow. This is ephemeral CI infrastructure only—not a Staging environment and not a Production change.
 
 This makes the multi-target Shared Outbox → Relay → Worker preparation scenario runnable automatically in CI against two independent PostgreSQL clusters, with provider dispatch skipped. It is still **not verified** until the queued workflow run completes successfully; no pass is claimed at source-edit time.
+
+
+### Multi-target test reservation cleanup (2026-12-29)
+
+The Shared communication integration fixture now explicitly calls `expireStaleProviderReadyMessages` for all test communications after asserting `ready_for_provider`. It verifies each message is expired and the Worker/provider inventory reservations are released before the fixture proceeds to the Shared-business deletion saga. This prevents the test itself from leaving unsettled reservations that would correctly block deletion. Provider dispatch remains skipped; no real SMS is sent.
