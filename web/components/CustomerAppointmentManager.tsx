@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useStorefrontLanguage } from '@/components/StorefrontLanguageProvider';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type ServiceItem = { product_id: string; quantity: number };
 type Appointment = {
@@ -216,7 +217,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
         <p className="text-sm font-semibold text-[#17365d]">BTime</p>
         <h1 className="mt-2 text-2xl font-bold">{t.title}</h1>
         {loading && <p role="status" className="mt-5 text-sm text-ink/70">{t.loading}</p>}
-        {!loading && error && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error === 'unavailable' ? t.unavailable : error === 'conflict' ? t.conflict : error === 'serviceUnavailable' ? t.serviceUnavailable : error === 'missingService' ? t.missingService : error === 'calendarDisabled' ? t.calendarDisabled : t.error}</p>}
+        {!loading && error && <BTimeFeedbackToast message={error === 'unavailable' ? t.unavailable : error === 'conflict' ? t.conflict : error === 'serviceUnavailable' ? t.serviceUnavailable : error === 'missingService' ? t.missingService : error === 'calendarDisabled' ? t.calendarDisabled : t.error} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setError('')} />}
         {!loading && error === 'unavailable' && !appointment && <a href={'/biz/' + encodeURIComponent(businessSlug)} className="mt-3 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-center font-semibold text-white">{t.newBooking}</a>}
 
         {appointment && <>
@@ -281,7 +282,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
             </div>}</>}
           {(appointment.status === 'cancelled' || appointment.is_past) && <a href={'/biz/' + encodeURIComponent(appointment.business_slug)} data-appointment-new-booking="true" className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-center font-semibold text-white">{t.newBooking}</a>}
         </>}
-        {message && <p role="status" className="mt-5 rounded-xl bg-green-50 p-4 text-sm text-green-900">{message === 'updated' ? t.updated : message}</p>}
+        {message && <BTimeFeedbackToast message={message === 'updated' ? t.updated : message} variant="success" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setMessage('')} />}
       </section>
     </div>
   );
