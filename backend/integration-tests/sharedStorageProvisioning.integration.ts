@@ -23,6 +23,8 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
   process.env.NODE_ENV = 'test';
   process.env.SUPERADMIN_API_TOKEN = 's'.repeat(48);
   process.env.MANAGEMENT_TOKEN_ENCRYPTION_KEY = 'a'.repeat(64);
+  process.env.CUSTOMER_PII_ENCRYPTION_KEY = 'b'.repeat(64);
+  process.env.CUSTOMER_PII_SEARCH_HMAC_KEY = 'c'.repeat(64);
 
   const [{ buildServer }] = await Promise.all([import('../src/server')]);
   const pool = new pg.Pool({ connectionString: databaseUrl });
