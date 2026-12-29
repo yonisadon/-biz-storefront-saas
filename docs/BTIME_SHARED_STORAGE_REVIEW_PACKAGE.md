@@ -87,6 +87,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 - Shared deletion מוחק שורות tenant בלבד; Dedicated deletion מכוון ליעד המדויק.
 - Tenant schema migrations מקובצות לפי יעד פיזי; Shared migration אינה רצה פעם לכל עסק.
 - תחזוקה ו־consumers כגון CRM cleanup, PII backfill, grants ו־Google Calendar sync משתמשים בפתרון target-aware.
+- נוספה בדיקת אינטגרציה ל־Shared Communication Outbox→Relay→Worker: שני tenants באותו Shared DB, tenant שלישי על PostgreSQL cluster נפרד כאשר ה־endpoint מוגדר, בדיקות RLS תחת `app_runtime`, idempotency, והכנה ל־`ready_for_provider` ללא dispatch לספק. בדיקת CI dual-cluster מחוברת ל־workflow אך עדיין לא עברה הרצה מאומתת.
 - source inventory נבדק עבור 86 קובצי TypeScript/JavaScript ב־`backend/src` וב־`backend/scripts`.
 - סקריפט legacy `migrate-tenants-to-databases.ts` דורש opt-in מפורש `ALLOW_LEGACY_TENANT_DATABASE_MIGRATION=true`.
 - PR 168 נשאר Draft ולא מוזג.
@@ -140,7 +141,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 - Existing-business Move is documented as a contract but not implemented.
 - בדיקות HTTP Shared owner signup, rollback/retry ובדיקת Owner Dedicated בשרת משני נוספו לקוד. הן עדיין ממתינות ל־CI; אין לסמן אותן כמאומתות עד שה־workflow מסתיים בהצלחה.
 - CI for final branch head must finish; failures must be fixed and rerun.
-- Broader multi-target/failure-injection tests for Relay, Worker, Wakeup, email, cleanup and provider delivery remain open.
+- Multi-target Outbox→Relay→Worker preparation and duplicate-suppression source tests have now been added; their CI result is pending. Targeted Wakeup recovery, CRM cleanup, Google Calendar sync, Push Recovery, email and real-provider callback/settlement failure-injection remain open. Provider dispatch is intentionally skipped in the new Shared fixture; no external SMS is sent.
 - Cross-tenant negative tests under actual `app_runtime` must be comprehensive.
 - Live role audit and per-tenant read-only preflight are Production gates requiring user authorization.
 - The second database in the same Railway project/service is only a logical DB boundary; it does not prove independent server/compute/failure isolation.
@@ -315,6 +316,7 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 ### Shared communication fixture cleanup (2026-12-29)
 
 - After Worker preparation assertions, the integration fixture expires its provider-free test messages and releases business/provider inventory reservations before running the Shared-business deletion saga. This avoids leaving test-only unsettled reservations that should correctly block deletion. No provider dispatch is made.
+- The cleanup call now resolves the central dispatch-queue row IDs by `communication_id` before calling `expireStaleProviderReadyMessages`; that function's forced-ID parameter is keyed to queue-row `id`, not tenant Outbox `communication_id`. The assertion checks one completed central row per test communication. This corrects a test-fixture identifier mismatch, not production queue behavior.
 
 
 ### Multi-target duplicate suppression (2026-12-29)
