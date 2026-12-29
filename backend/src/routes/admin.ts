@@ -2160,7 +2160,14 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
+    const retryLeaseOwner = 'manual-retry:' + randomUUID();
+    let retryLeaseCommitted = false;
     try {
+      // Cross-database retry is a small recoverable saga. First reserve the
+      // central queue row with a lease, then reopen the authoritative Tenant
+      // Outbox, and only then release the queue row back to pending. If the
+      // process crashes at either boundary, the ordinary Worker reclaims the
+      // expired processing lease and reconciles against the Tenant Outbox.
       await registry.query('BEGIN');
       const row = await registry.query(
         `SELECT status, provider_status, provider_run_id, provider_inventory_reserved_units,
@@ -2180,30 +2187,82 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw new HttpError(409, 'communication_queue_item_not_safely_retryable',
           'אפשר לנסות שוב רק לאחר כשל פנימי ודאי, לפני פנייה לספק וללא שריון פתוח.');
       }
+      const actor = await resolveSuperAdminActor(req);
+      const claimed = await registry.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'processing', locked_until = now() + interval '5 minutes',
+                locked_by = $3, updated_at = now()
+          WHERE tenant_id = $1 AND communication_id = $2 AND status = 'failed'
+          RETURNING id`,
+        [tenantId, communicationId, retryLeaseOwner],
+      );
+      if (!claimed.rowCount) throw new HttpError(409, 'communication_queue_retry_race');
+      await registry.query(
+        `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_queue_manual_retry_claimed', $2::jsonb)`,
+        [actor.email, JSON.stringify({
+          tenant_id: tenantId, communication_id: communicationId,
+          retry_lease_owner: retryLeaseOwner,
+          previous_error_code: current.last_error_code, previous_created_at: current.created_at,
+        })],
+      );
+      await registry.query('COMMIT');
+      retryLeaseCommitted = true;
+
       const { reopenFailedCommunication } = await import('../communicationOutbox');
-      const reopened = await reopenFailedCommunication(tenantId, communicationId);
+      let reopened = false;
+      try {
+        reopened = await reopenFailedCommunication(tenantId, communicationId);
+      } catch (error) {
+        // Do not release the lease on an ambiguous Tenant commit. The Worker
+        // will inspect the authoritative Outbox after lease expiry and either
+        // process the reopened intent or close the still-failed queue row.
+        console.warn('Manual communication retry Tenant Outbox step is uncertain; queue lease retained for recovery.', {
+          tenantId, communicationId,
+          error: error instanceof Error ? error.message : 'unknown error',
+        });
+        throw new HttpError(503, 'communication_queue_retry_recovery_pending',
+          'פתיחת ההודעה בתהליך התאוששות. יש לרענן את התור לפני ניסיון נוסף.');
+      }
+
       if (!reopened) {
+        await registry.query('BEGIN');
+        await registry.query(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET status = 'failed', locked_until = NULL, locked_by = NULL, updated_at = now()
+            WHERE tenant_id = $1 AND communication_id = $2
+              AND status = 'processing' AND locked_by = $3`,
+          [tenantId, communicationId, retryLeaseOwner],
+        );
+        await registry.query(
+          `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+           VALUES ('super_admin', $1, 'communication_queue_manual_retry_not_reopened', $2::jsonb)`,
+          [actor.email, JSON.stringify({ tenant_id: tenantId, communication_id: communicationId })],
+        );
+        await registry.query('COMMIT');
         throw new HttpError(409, 'communication_outbox_item_not_reopenable',
           'רשומת ההודעה אינה ניתנת לפתיחה מחדש. ייתכן שהיא ישנה, כבר טופלה או שיש לה שריון.');
       }
+
+      await registry.query('BEGIN');
       const updated = await registry.query(
         `UPDATE public.platform_communication_dispatch_queue
             SET status = 'pending', attempt_count = 0, capacity_attempt_count = 0,
                 available_at = now(), locked_until = NULL, locked_by = NULL,
                 last_error_code = NULL, completed_at = NULL, updated_at = now()
-          WHERE tenant_id = $1 AND communication_id = $2 AND status = 'failed'
+          WHERE tenant_id = $1 AND communication_id = $2
+            AND status = 'processing' AND locked_by = $3
           RETURNING id`,
-        [tenantId, communicationId],
+        [tenantId, communicationId, retryLeaseOwner],
       );
-      if (!updated.rowCount) throw new HttpError(409, 'communication_queue_retry_race');
-      const actor = await resolveSuperAdminActor(req);
+      if (!updated.rowCount) {
+        throw new HttpError(503, 'communication_queue_retry_lease_lost',
+          'ההודעה נפתחה ב־Outbox, אך נעילת התור השתנתה. מנגנון ה־Worker ישלים התאוששות; יש לרענן את התור.');
+      }
       await registry.query(
         `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
          VALUES ('super_admin', $1, 'communication_queue_manual_retry', $2::jsonb)`,
-        [actor.email, JSON.stringify({
-          tenant_id: tenantId, communication_id: communicationId,
-          previous_error_code: current.last_error_code, previous_created_at: current.created_at,
-        })],
+        [actor.email, JSON.stringify({ tenant_id: tenantId, communication_id: communicationId })],
       );
       await registry.query('COMMIT');
       void import('../communicationQueue').then(({ runCommunicationWorker }) =>
@@ -2213,13 +2272,18 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         )));
       return { retried: true, message: 'ההודעה הוחזרה לתור ותעבור שוב את כל בדיקות הזכאות והמלאי.' };
     } catch (error) {
-      await registry.query('ROLLBACK').catch(() => {});
+      if (!retryLeaseCommitted) {
+        await registry.query('ROLLBACK').catch(() => {});
+      } else {
+        // A post-claim failure deliberately leaves the five-minute lease in
+        // place. Expiry makes the normal Worker the single recovery authority.
+        await registry.query('ROLLBACK').catch(() => {});
+      }
       throw error;
     } finally {
       await registry.end().catch(() => {});
     }
   });
-
 
   app.post('/communication-queue/:tenantId/:communicationId/reconcile', async (req) => {
     const { tenantId, communicationId } = z.object({
