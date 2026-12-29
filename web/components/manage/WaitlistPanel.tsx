@@ -127,11 +127,17 @@ export default function WaitlistPanel({ token }: { token: string }) {
         ? t('waitlistScheduleDelayed')
         : errorCode === 'invalid_appointment_time'
           ? t('appointmentPast')
-          : errorCode === 'slot_taken' || (err instanceof ApiError && err.status === 409)
+          : errorCode === 'slot_taken'
             ? t('slotTaken')
-            : err instanceof ApiError && err.status === 400
-              ? t('invalidAppointmentTime')
-              : t('waitlistScheduleFailed'));
+            : errorCode === 'waitlist_already_scheduled'
+              ? t('waitlistAlreadyScheduled')
+              : errorCode === 'waitlist_not_active'
+                ? t('waitlistNotActive')
+                : errorCode === 'waitlist_services_unavailable'
+                  ? t('waitlistServicesUnavailable')
+                  : err instanceof ApiError && err.status === 400
+                    ? t('invalidAppointmentTime')
+                    : t('waitlistScheduleFailed'));
       setBusy(false);
     }
   }
