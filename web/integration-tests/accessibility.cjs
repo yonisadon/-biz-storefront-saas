@@ -11,6 +11,8 @@ const routes = [
   '/platform-admin',
   '/platform-admin/retention',
   '/platform-admin/communication-inventory',
+  '/platform-admin/channels',
+  '/platform-admin/communication-queue',
   `/manage/${managementToken}`,
 ];
 
@@ -79,6 +81,7 @@ const routes = [
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ marketingEmail: false, marketingSms: false }) });
     });
+    await page.route('**/api/admin/channel-entitlements*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ businesses: [], plan_limits: [], total_count: 0 }) }));
     await page.route('**/api/admin/retention-policies', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ policies: [] }) }));
     await page.route('**/api/admin/communication-inventory', (route) => route.fulfill({
       status: 200,
@@ -97,6 +100,10 @@ const routes = [
         await page.locator('main').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
         if (route === '/manage/' + managementToken) {
           await page.getByRole('heading', { name: 'A11y Demo Business' }).waitFor({ state: 'visible', timeout: 10000 });
+        }
+        if (route === '/platform-admin/communication-queue') {
+          await page.getByRole('button', { name: 'חיפוש' }).click();
+          await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
         }
         if (route === '/account') {
           await page.getByRole('button', { name: 'התנתקות' }).waitFor({ state: 'visible', timeout: 10000 });
