@@ -538,9 +538,9 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     const { withTenant } = await import('../src/db');
     const { writeAuthorizedCommunicationBestEffort } = await import('../src/communicationOutbox');
     const { encryptCustomerPii } = await import('../src/customerPiiCrypto');
-    const { expireStaleProviderReadyMessages, relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
+    const { enqueueCommunicationRelayWakeup, expireStaleProviderReadyMessages, relayTenantCommunicationOutbox, runCommunicationRelayWakeups, runCommunicationWorker } = await import('../src/communicationQueue');
 
-    const queueSharedCommunication = async (tenantId: string, label: string) => {
+    const queueSharedCommunication = async (tenantId: string, label: string, relayImmediately = true) => {
       const entitlement = await pool.query(
         `UPDATE public.platform_channel_entitlements
             SET enabled = true, updated_at = now()
@@ -601,8 +601,10 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       });
       assert.equal(result.outboxStatus, 'pending_dispatch');
       assert.equal(result.databaseName, 'btime_shared');
-      assert.equal(await relayTenantCommunicationOutbox(tenantId), 1,
-        'Relay must read the Outbox from the tenant assigned to this Shared target');
+      if (relayImmediately) {
+        assert.equal(await relayTenantCommunicationOutbox(tenantId), 1,
+          'Relay must read the Outbox from the tenant assigned to this Shared target');
+      }
       return result.communicationId;
     };
 
@@ -723,6 +725,46 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
 
     // expireStaleProviderReadyMessages accepts central dispatch-queue row IDs,
     // not tenant-local communication_outbox IDs.
+    // Exercise targeted Wakeup on every physical Shared target. These
+    // messages deliberately skip the immediate Relay and are recovered only
+    // through the Registry wakeup table. Provider dispatch remains disabled.
+    const wakeupCommunicationIds = await Promise.all(sharedCommunicationTenants.map(
+      (tenantId, index) => queueSharedCommunication(
+        tenantId, 'Shared Wakeup Recovery ' + index, false,
+      ),
+    ));
+    await Promise.all(sharedCommunicationTenants.map((tenantId) =>
+      enqueueCommunicationRelayWakeup(tenantId),
+    ));
+    const wakeupRecovery = await runCommunicationRelayWakeups({ skipProviderDispatch: true });
+    assert.equal(wakeupRecovery.claimed, sharedCommunicationTenants.length);
+    assert.equal(wakeupRecovery.tenantsRelayed, sharedCommunicationTenants.length);
+    assert.equal(wakeupRecovery.messagesRelayed, sharedCommunicationTenants.length);
+    assert.equal(wakeupRecovery.failures, 0);
+    for (let index = 0; index < sharedCommunicationTenants.length; index++) {
+      const tenantId = sharedCommunicationTenants[index];
+      const communicationId = wakeupCommunicationIds[index];
+      const recovered = await withTenant(tenantId, async (db) => db.query(
+        'SELECT status, provider_status FROM public.communication_outbox WHERE id = $1',
+        [communicationId],
+      ));
+      assert.equal(recovered.rows[0]?.status, 'ready_for_provider');
+      assert.equal(recovered.rows[0]?.provider_status, null);
+      const central = await pool.query(
+        'SELECT status, provider_status FROM public.platform_communication_dispatch_queue WHERE tenant_id = $1 AND communication_id = $2',
+        [tenantId, communicationId],
+      );
+      assert.equal(central.rows[0]?.status, 'completed');
+      assert.equal(central.rows[0]?.provider_status, null);
+    }
+    const remainingWakeups = await pool.query(
+      'SELECT tenant_id FROM public.platform_communication_relay_wakeups WHERE tenant_id = ANY($1::uuid[])',
+      [sharedCommunicationTenants],
+    );
+    assert.equal(remainingWakeups.rowCount, 0,
+      'successful targeted Wakeup processing must clear only the generations it claimed');
+    primarySharedCommunicationIds.push(...wakeupCommunicationIds);
+
     const cleanupQueueRows = await pool.query(
       `SELECT id
          FROM public.platform_communication_dispatch_queue
