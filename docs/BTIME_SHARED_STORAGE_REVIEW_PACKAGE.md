@@ -315,3 +315,8 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 ### Shared communication fixture cleanup (2026-12-29)
 
 - After Worker preparation assertions, the integration fixture expires its provider-free test messages and releases business/provider inventory reservations before running the Shared-business deletion saga. This avoids leaving test-only unsettled reservations that should correctly block deletion. No provider dispatch is made.
+
+
+### Multi-target duplicate suppression (2026-12-29)
+
+- The Shared integration fixture now repeats Relay and Worker after successful preparation and asserts zero additional relay rows and zero repeated `ready_for_provider` transitions for the same communication IDs.
