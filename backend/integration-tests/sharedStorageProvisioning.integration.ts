@@ -608,7 +608,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       return result.communicationId;
     };
 
-    const primarySharedCommunicationIds = await Promise.all([
+    const sharedCommunicationIdsForCleanup = await Promise.all([
       queueSharedCommunication(sharedBusiness.id, 'Primary Shared Business A'),
       queueSharedCommunication(inheritedBusiness.id, 'Primary Shared Business B'),
     ]);
@@ -628,7 +628,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     for (const tenantId of [sharedBusiness.id, inheritedBusiness.id]) {
       const visible = await withTenant(tenantId, async (db) => db.query(
         'SELECT id FROM public.communication_outbox WHERE id = ANY($1::uuid[])',
-        [primarySharedCommunicationIds],
+        [sharedCommunicationIdsForCleanup],
       ));
       assert.equal(visible.rowCount, 1,
         'each business on the same Shared database must see only its own Outbox row under app_runtime');
@@ -684,7 +684,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       assert.equal(secondaryVisible.rows[0]?.database_name, 'btime_shared');
       assert.equal(secondaryVisible.rowCount, 1);
       sharedCommunicationTenants.push(secondarySharedBusiness.id);
-      primarySharedCommunicationIds.push(secondaryCommunicationId);
+      sharedCommunicationIdsForCleanup.push(secondaryCommunicationId);
     }
 
     const preparedSharedCommunications = await runCommunicationWorker({ skipProviderDispatch: true });
@@ -767,21 +767,21 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     );
     assert.equal(remainingWakeups.rowCount, 0,
       'successful targeted Wakeup processing must clear only the generations it claimed');
-    primarySharedCommunicationIds.push(...wakeupCommunicationIds);
+    sharedCommunicationIdsForCleanup.push(...wakeupCommunicationIds);
 
     const cleanupQueueRows = await pool.query(
       `SELECT id
          FROM public.platform_communication_dispatch_queue
         WHERE communication_id = ANY($1::uuid[])
           AND status = 'completed' AND provider_status IS NULL`,
-      [primarySharedCommunicationIds],
+      [sharedCommunicationIdsForCleanup],
     );
-    assert.equal(cleanupQueueRows.rowCount, primarySharedCommunicationIds.length,
+    assert.equal(cleanupQueueRows.rowCount, sharedCommunicationIdsForCleanup.length,
       'each provider-free Shared communication, including Wakeup-recovered messages, must have one completed central queue row before cleanup');
     const releasedForTestCleanup = await expireStaleProviderReadyMessages(
       10, cleanupQueueRows.rows.map((row: { id: string }) => row.id), 'provider_ready_expired',
     );
-    assert.equal(releasedForTestCleanup, primarySharedCommunicationIds.length,
+    assert.equal(releasedForTestCleanup, sharedCommunicationIdsForCleanup.length,
       'provider-free Worker/Wakeup preparation must be explicitly expired and its reservations released before deletion');
     const deletionRequest = await app.inject({
       method: 'POST',
