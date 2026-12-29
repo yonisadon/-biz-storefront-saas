@@ -173,6 +173,12 @@ const routes = [
           continue;
         }
         if (route === '/biz/a11y-demo') {
+          const introLayout = page.locator('.storefront-universal-intro-layout').first();
+          const introDisplay = await introLayout.evaluate((element) => getComputedStyle(element).display);
+          const expectedIntroDisplay = viewport.width > 767 ? 'grid' : 'flex';
+          if (introDisplay !== expectedIntroDisplay) {
+            failures.push({ route, viewport, error: `Customer storefront intro must use ${expectedIntroDisplay} layout at this viewport; computed display was ${introDisplay}.` });
+          }
           const languageWrapper = page.locator('.storefront-language-switcher').first();
           if (!(await languageWrapper.isVisible().catch(() => false))) {
             failures.push({ route, viewport, error: 'Customer storefront language selector must be visible.' });
