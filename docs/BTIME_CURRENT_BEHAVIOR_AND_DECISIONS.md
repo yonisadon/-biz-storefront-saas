@@ -661,4 +661,7 @@
 - קבצים: `web/components/StorefrontPageComposition.tsx`, `web/app/globals.css`, `web/integration-tests/accessibility.cjs`.
 - Commits: markup `4853f3cac7a9b7a91f3c8974835bbc378a046a82`; CSS `5b115b3e0b2a437955b1e08d902b533c3bc6b79e`; tests `5730ef3ef4166effbe275a9cdb8d39f29419c9f9`.
 - אין Merge ל-`main`, אין Deploy ל-Production, ואין לבצע כתיבות ל-Production API במהלך בדיקת Preview.
+- הבהרת מימוש לאחר בדיקת סדר CSS: הוגדר במפורש `order: initial` לשני הפריטים הישירים של אזור הפתיחה, כדי שכללי order ישנים לא יהפכו את הסדר. כך זהות העסק נשארת ראשונה במובייל, ובדסקטופ היא ממוקמת בצד תחילת השורה לפי כיוון השפה.
+- בדיקות Playwright בודקות גם את המיקום היחסי של שני האזורים כאשר הגלריה קיימת: זהות העסק מימין לגלריה ב-RTL, משמאל ב-LTR, ומעליה במובייל.
+- Commits משלימים: CSS סדר DOM `c12b1a63f791bfdbb4b211fd252ea55a1aac7756`; בדיקת מיקום `a17fe6d1e7bae8da4bb4c4382b63d54ab841678c`.
 
