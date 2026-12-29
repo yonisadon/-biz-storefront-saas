@@ -3664,3 +3664,13 @@ Required follow-up before Stage 7 sign-off:
 4. Add integration/UI coverage proving completed requests remain inspectable after `tenant_id` becomes NULL and that Shared/secondary-server target metadata comes from the immutable operation snapshot rather than a now-deleted assignment.
 
 Next review action: trace the deletion request creation/list/execution schema and frontend behavior together, then implement this observability correction without changing deletion semantics or touching Production.
+
+### Deletion request retention and operator prompt — deeper schema/UI trace (2026-12-29)
+
+- `business_deletion_requests` already preserves `business_name`, `business_slug`, `database_name`, `storage_keys`, request/review/completion timestamps, backup attestation and status. Its `tenant_id` is `ON DELETE SET NULL`, intentionally allowing the request to survive business deletion.
+- Migration 044 adds `storage_operation_id` with an `ON DELETE RESTRICT` foreign key to `app.storage_operations`; the operation's `target_snapshot` is retained separately and its identity is protected by the immutability trigger. Migration 046 adds the immutable media-manifest requirement for new deletion operations.
+- Thus, the evidence needed for historical inspection is already persisted. The current limitation is the read/API/UI projection: the list endpoint filters out completed/rejected/cancelled requests and does not join the retained operation. No new persistence table is currently indicated by this finding.
+- The current UI confirmation text still explicitly asks for a Railway backup of a Dedicated database. This conflicts with the new supported Shared mode and multiple storage-server/provider model. The API itself accepts an operator attestation string; it does not validate that the referenced backup matches the selected target. The workflow must therefore make the target and backup procedure explicit to the operator before attestation, without pretending that a UI prompt creates or verifies a backup.
+- The current `business_deletion_requests` completed-state constraint requires a backup attestation for all modes. This is a deliberate existing gate and must not be weakened as part of the UI correction. The wording and target context should be corrected while preserving the explicit operator attestation requirement.
+
+The implementation scope for the observability correction should remain additive: project retained request + operation data from Registry, preserve completed history after `tenant_id = NULL`, and render the immutable target snapshot in Super Admin. Do not modify the saga order, deletion semantics, backup gate, or existing business provisioning flows as part of that UI/API change.
