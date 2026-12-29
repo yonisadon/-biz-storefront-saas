@@ -3498,6 +3498,9 @@ html.a11y-dark .brand-root .seller-dashboard-header {
 .brand-root .storefront-universal-intro-layout[data-has-gallery="false"] {
   grid-template-columns: minmax(0, 1fr);
 }
+.brand-root .storefront-universal-intro-layout[data-has-gallery="false"] > .storefront-universal-hero {
+  grid-column: 1 / -1;
+}
 .brand-root .storefront-universal-intro-layout > .storefront-universal-hero,
 .brand-root .storefront-universal-intro-layout > .storefront-universal-hero-media {
   min-width: 0;
@@ -3507,9 +3510,12 @@ html.a11y-dark .brand-root .seller-dashboard-header {
 }
 .brand-root .storefront-universal-intro-layout > .storefront-universal-hero {
   align-self: center;
+  /* Grid line 2 is the physical left column in RTL and the physical right column in LTR. */
+  grid-column: 2;
 }
 .brand-root .storefront-universal-intro-layout > .storefront-universal-hero-media {
   align-self: center;
+  grid-column: 1;
 }
 @media (max-width: 767px) {
   .brand-root .storefront-universal-intro-layout,
