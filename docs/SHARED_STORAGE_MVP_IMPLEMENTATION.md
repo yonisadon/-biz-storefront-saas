@@ -3949,3 +3949,10 @@ These paths are source-inspected and target-aware, but the current CI additions 
 - `runCommunicationRelayWakeups` now accepts an optional `skipProviderDispatch` test control and forwards it to Worker. The default remains unchanged for production callers. No provider request is sent by this fixture.
 - Cleanup now includes both immediate-Relay and Wakeup-recovered messages, resolves central dispatch queue row IDs (the expiry API's expected identifiers), and asserts all provider-free reservations are released before the deletion saga.
 - This is integration-test source and a testability option only; CI has not completed. Wakeup generation-fencing under a concurrent enqueue, failure/backoff retry, and bounded-batch continuation still need dedicated failure-injection tests.
+
+
+### Latest code and CI checkpoint — 2026-12-29
+
+- Latest code/test commit: `d0d28caaaba72f021922a83fa95526cfe9ecdf0e`. The 12 associated `pull_request` workflows were observed in `queued` status; none has a conclusion yet. Do not mark any build, migration smoke test, RLS test, lifecycle test, or integration test as passed.
+- This head includes the corrected queue-row identifiers for reservation cleanup, multi-target Shared Outbox→Relay→Worker preparation, and successful targeted Wakeup recovery across the primary Shared target and the optional distinct secondary PostgreSQL cluster. Provider dispatch remains skipped.
+- PR #168 remains Draft/open/unmerged. No Production migrations, data changes, tenant moves, Staging creation, provider calls, or Safety Sweep configuration changes were performed.
