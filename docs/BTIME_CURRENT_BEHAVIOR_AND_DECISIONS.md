@@ -486,7 +486,7 @@
 
 **ענף:** `fix/ui-display-waitlist-validation`  
 **PR:** #169 — BTime: complete focused UI feedback and accessibility improvements  
-**Commit אחרון הכולל שינויי קוד:** `982044cb4787610d46a2518730f3839243580c03` (עדכוני התיעוד המאוחרים יותר אינם משנים את הקוד).  
+**Commit אחרון הכולל שינויי קוד ובדיקות:** `03d8bcd0bd8dd70899770761c91225eee81929a7` (עדכוני התיעוד המאוחרים יותר אינם משנים את הקוד).  
 **מצב:** אין Merge ואין Deploy. הענף ממתין לאימות בדיקות; אין להתייחס למימוש כמאומת עד לקבלת תוצאות.
 
 ### מימושים ותיקונים שהושלמו בענף
@@ -508,13 +508,11 @@
 - ה-workflow של נגישות מוגדר עם timeout של 15 דקות כדי לאפשר התקנה, build וסריקה.
 
 ### מצב CI נכון לעדכון זה
-ריצות ה-PR האחרונות שנבדקו:
-- `52531737075` — Web build and lint.
-- `52531737062` — CRM PostgreSQL integration checks.
-- `52531737039` — BTime frontend accessibility smoke test.
-- `52531737149` — Validate (Backend build and tests + Web lint and build).
+ריצות ה-Push האחרונות שנבדקו על commit הקוד `03d8bcd0bd8dd70899770761c91225eee81929a7`:
+- `52532194582` — Web build and lint.
+- `52532194570` — BTime frontend accessibility smoke test.
 
-כל ה-jobs בארבע הריצות עדיין `queued`, ללא conclusion. אין תוצאת Pass או Fail. אין להסיק שהבדיקות עברו, ואין לשכפל ריצות queued ללא אבחון נוסף.
+שתי הריצות עדיין `queued`, ללא conclusion. ריצות PR קודמות שכללו גם Validate ו-CRM PostgreSQL integration checks נותרו אף הן בתור, אך נוצרו על commit קוד קודם. אין תוצאת Pass או Fail על ה-HEAD העדכני. אין להסיק שהבדיקות עברו, ואין לשכפל ריצות queued ללא אבחון נוסף.
 
 ### מה עדיין לא אומת
 - לא התקבלה תוצאת CI ירוקה על הקוד המעודכן.
