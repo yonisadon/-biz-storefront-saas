@@ -23,6 +23,7 @@ const routes = [
     const context = await browser.newContext();
     const page = await context.newPage();
     let activePath = '';
+    let failConsentSave = false;
     await page.route('**/api/auth/me', async (route) => {
       const isAdmin = activePath.startsWith('/platform-admin');
       const user = {
@@ -72,7 +73,12 @@ const routes = [
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     });
     await page.route('**/api/auth/notifications', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ notifications: [] }) }));
-    await page.route('**/api/auth/consents', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ marketingEmail: false, marketingSms: false }) }));
+    await page.route('**/api/auth/consents', (route) => {
+      if (route.request().method() === 'PUT' && failConsentSave) {
+        return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ marketingEmail: false, marketingSms: false }) });
+    });
     await page.route('**/api/admin/retention-policies', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ policies: [] }) }));
     await page.route('**/api/admin/communication-inventory', (route) => route.fulfill({
       status: 200,
@@ -94,6 +100,15 @@ const routes = [
         }
         if (route === '/account') {
           await page.getByRole('button', { name: 'התנתקות' }).waitFor({ state: 'visible', timeout: 10000 });
+        }
+        if (route === '/account' && viewport.width > 760) {
+          const savePreferences = page.getByRole('button', { name: 'שמירת העדפות' });
+          await savePreferences.click();
+          await page.getByRole('status').last().waitFor({ state: 'visible', timeout: 5000 });
+          failConsentSave = true;
+          await savePreferences.click();
+          await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
+          failConsentSave = false;
         }
         if (route === '/' && viewport.width <= 760) {
           const arrows = page.locator('.bm-hero-carousel-controls > button:not(.bm-hero-dot)');
