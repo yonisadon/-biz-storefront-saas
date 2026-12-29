@@ -82,7 +82,7 @@ export function StorefrontLanguageSwitcher() {
 
   return (
     <div className="mx-auto flex max-w-6xl justify-end px-4 pt-3">
-      <label className="storefront-language-switcher relative mx-auto inline-flex min-h-10 items-center gap-2 rounded-full border border-ink/15 bg-white px-3 text-sm font-semibold text-ink shadow-sm transition-shadow focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-current">
+      <label className="storefront-language-switcher relative mx-auto inline-flex min-h-10 items-center gap-2 rounded-full border border-ink/15 bg-white px-3 text-sm font-semibold text-ink shadow-sm transition-shadow">
         <span aria-hidden="true">{translateStorefront(language, "language")}</span>
         <span aria-hidden="true" className="inline-flex items-center gap-2">
           <span>{language === "he" ? "עברית" : language === "en" ? "English" : "Русский"}</span>
