@@ -203,8 +203,7 @@ export default function WaitlistPanel({ token }: { token: string }) {
           <button type="button" onClick={() => void load()} disabled={busy} className="min-h-10 rounded-full border border-gray-300 px-4 text-sm">{t('refresh')}</button>
         </div>
       </div>
-      {error && <BTimeFeedbackToast message={error} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setError(null)} />}
-      {message && <BTimeFeedbackToast message={message} variant="success" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setMessage(null)} />}
+      {error ? <BTimeFeedbackToast message={error} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => { setError(null); setMessage(null); }} /> : message ? <BTimeFeedbackToast message={message} variant="success" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setMessage(null)} /> : null}
       {busy && !entries.length && <p className="text-sm text-gray-500">{t('loading')}</p>}
       {!busy && !entries.length && <p className="rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500">{t('noWaitlist')}</p>}
       {total > 0 && <p className="text-xs text-gray-500">{t('shown')} {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} {t('of')} {total} {t('requests')}</p>}
