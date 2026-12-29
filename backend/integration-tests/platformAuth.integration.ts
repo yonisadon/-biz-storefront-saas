@@ -1032,6 +1032,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           CREATE TRIGGER ${manualRetryFailureTrigger}
           BEFORE UPDATE ON public.platform_communication_dispatch_queue
           FOR EACH ROW EXECUTE FUNCTION public.${manualRetryFailureFunction}()`);
+        let batchRetryCommunicationId = '';
         try {
           const manualRetryResponse = await app.inject({
             method: 'POST',
@@ -1092,7 +1093,7 @@ test('platform account lifecycle and independent marketing consents', async () =
             [manualRetryBatchEventKey],
           );
           assert.equal(batchRetryIntent.rowCount, 1);
-          const batchRetryCommunicationId = batchRetryIntent.rows[0].id as string;
+          batchRetryCommunicationId = batchRetryIntent.rows[0].id as string;
           await tenantDb.query('BEGIN');
           try {
             await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
