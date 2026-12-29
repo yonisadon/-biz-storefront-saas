@@ -259,3 +259,11 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 - Registry remains the source for central queue rows and inventory ledger. For tenant Outbox-only rows and detail views, admin.ts resolves the tenant connection through getTenantAdminConnectionString, which validates the persisted assignment and calls adminConnectionStringForTarget(serverId, databaseName, ...).
 - Outbox queries are constrained by both tenant ID and communication ID (or the selected tenant's central ID set); decrypted recipient/message PII uses the tenant ID as crypto context, while encrypted fields are excluded from the response projection.
 - This closes the source-level primary-server assumption for queue diagnostics, but is not integration proof. Shared two-tenant and physically distinct secondary tests must still cover list/detail and retry/reconcile.
+
+
+### Manual communication retry recovery — 2026-12-29
+
+- Found and corrected a cross-database gap in both Super Admin retry routes: the Tenant Outbox was reopened before the Registry queue row was changed, so a crash between commits could strand a pending Tenant intent behind a failed central row.
+- Both single-message and batch retry now persist a per-message `processing` lease (`manual-retry:<uuid>`, five minutes) in Registry before touching the Tenant Outbox. They release the row to `pending` only after the Tenant intent is reopened. Definite non-reopenable rows return to `failed`; ambiguous failures keep the lease for ordinary Worker recovery.
+- Added a PostgreSQL failure-injection scenario to `platformAuth.integration.ts`: fail Registry finalization after Tenant reopen, assert the lease and Outbox state, expire the lease, then recover through Worker to `ready_for_provider` without provider dispatch. Test source is not yet CI/runtime verified. Batch route still needs its own equivalent failure-injection case.
+- This closes a source-level recovery gap for manual retry, not the broader multi-target acceptance. Still required: two Shared tenants, one physically distinct secondary PostgreSQL target, Worker/Relay/Wakeup/Safety Sweep isolation, batch retry failure injection and Super Admin queue detail/reconcile across targets. Safety Sweep remains disabled; no Production or Staging changes were made.
