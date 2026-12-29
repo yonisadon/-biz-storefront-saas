@@ -956,6 +956,133 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(reminderWorkerOutbox.rowCount, 1);
         assert.equal(reminderWorkerOutbox.rows[0].status, 'ready_for_provider',
           'appointment reminders must reach the same provider-ready stage as confirmations');
+
+        // Inject a Registry failure after the Tenant Outbox is reopened by the
+        // Super Admin retry route. The five-minute central lease must preserve
+        // a recoverable state; after lease expiry the ordinary Worker must
+        // inspect the Tenant Outbox and finish preparation without a duplicate.
+        const manualRetryEventKey = 'integration-manual-retry-saga-' + randomUUID();
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          const savedRetryIntent = await writeAuthorizedCommunicationBestEffort(
+            tenantDb as unknown as import('pg').PoolClient,
+            provisionedTenantId,
+            {
+              channel: 'sms',
+              appointmentId: noPhoneAppointment.rows[0].id,
+              eventType: 'appointment_confirmation',
+              idempotencyKey: manualRetryEventKey,
+              language: 'he',
+              recipientPhone: '+972501234567',
+              messageText: 'בדיקת התאוששות של ניסיון חוזר',
+              smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+            },
+          );
+          assert.equal(savedRetryIntent, true);
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        assert.equal(await relayTenantCommunicationOutbox(provisionedTenantId), 1);
+        const manualRetryIntent = await tenantDb.query(
+          'SELECT id FROM public.communication_outbox WHERE idempotency_key = $1',
+          [manualRetryEventKey],
+        );
+        assert.equal(manualRetryIntent.rowCount, 1);
+        const manualRetryCommunicationId = manualRetryIntent.rows[0].id as string;
+        await tenantDb.query('BEGIN');
+        try {
+          await tenantDb.query("SELECT set_config('app.current_tenant', $1, true)", [provisionedTenantId]);
+          await tenantDb.query(
+            `UPDATE public.communication_outbox
+                SET status = 'failed', failed_at = now(), last_error_code = 'integration_manual_retry_seed',
+                    provider_quota_units_reserved = 0, provider_units_reserved = 0
+              WHERE id = $1`,
+            [manualRetryCommunicationId],
+          );
+          await tenantDb.query('COMMIT');
+        } catch (error) {
+          await tenantDb.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+        await pool.query(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET status = 'failed', last_error_code = 'integration_manual_retry_seed',
+                  locked_until = NULL, locked_by = NULL, provider_status = NULL,
+                  provider_run_id = NULL, provider_inventory_reserved_units = 0
+            WHERE tenant_id = $1 AND communication_id = $2`,
+          [provisionedTenantId, manualRetryCommunicationId],
+        );
+        const manualRetryFailureSuffix = randomUUID().replace(/-/g, '').slice(0, 16);
+        const manualRetryFailureFunction = 'fail_manual_retry_finalize_' + manualRetryFailureSuffix;
+        const manualRetryFailureTrigger = 'fail_manual_retry_finalize_trigger_' + manualRetryFailureSuffix;
+        await pool.query(`
+          CREATE FUNCTION public.${manualRetryFailureFunction}()
+          RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            IF OLD.locked_by LIKE 'manual-retry:%' AND NEW.status = 'pending' THEN
+              RAISE EXCEPTION 'forced_manual_retry_finalize_failure';
+            END IF;
+            RETURN NEW;
+          END;
+          $$`);
+        await pool.query(`
+          CREATE TRIGGER ${manualRetryFailureTrigger}
+          BEFORE UPDATE ON public.platform_communication_dispatch_queue
+          FOR EACH ROW EXECUTE FUNCTION public.${manualRetryFailureFunction}()`);
+        try {
+          const manualRetryResponse = await app.inject({
+            method: 'POST',
+            url: `/api/admin/communication-queue/${provisionedTenantId}/${manualRetryCommunicationId}/retry`,
+            headers: storageAdminHeaders,
+          });
+          assert.equal(manualRetryResponse.statusCode, 500,
+            'the injected Registry finalization failure must be visible, not reported as a successful retry');
+          const outboxAfterInterruptedRetry = await tenantDb.query(
+            'SELECT status FROM public.communication_outbox WHERE id = $1',
+            [manualRetryCommunicationId],
+          );
+          assert.equal(outboxAfterInterruptedRetry.rows[0]?.status, 'pending_dispatch',
+            'the Tenant intent may be reopened before the central finalization failure');
+          const queueAfterInterruptedRetry = await pool.query(
+            `SELECT status, locked_by, locked_until
+               FROM public.platform_communication_dispatch_queue
+              WHERE tenant_id = $1 AND communication_id = $2`,
+            [provisionedTenantId, manualRetryCommunicationId],
+          );
+          assert.equal(queueAfterInterruptedRetry.rows[0]?.status, 'processing',
+            'the durable manual retry lease must remain as the recovery marker');
+          assert.match(queueAfterInterruptedRetry.rows[0]?.locked_by, /^manual-retry:/);
+        } finally {
+          await pool.query(`DROP TRIGGER IF EXISTS ${manualRetryFailureTrigger} ON public.platform_communication_dispatch_queue`).catch(() => {});
+          await pool.query(`DROP FUNCTION IF EXISTS public.${manualRetryFailureFunction}()`).catch(() => {});
+        }
+        await pool.query(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET locked_until = now() - interval '1 second'
+            WHERE tenant_id = $1 AND communication_id = $2 AND status = 'processing'`,
+          [provisionedTenantId, manualRetryCommunicationId],
+        );
+        const manualRetryRecovery = await runCommunicationWorker({ skipProviderDispatch: true });
+        assert.ok(manualRetryRecovery.readyForProvider >= 1,
+          'the normal Worker must reclaim the expired manual retry lease and prepare the reopened Tenant intent');
+        const manualRetryOutboxAfterRecovery = await tenantDb.query(
+          'SELECT status, provider_status FROM public.communication_outbox WHERE id = $1',
+          [manualRetryCommunicationId],
+        );
+        assert.equal(manualRetryOutboxAfterRecovery.rows[0]?.status, 'ready_for_provider');
+        assert.equal(manualRetryOutboxAfterRecovery.rows[0]?.provider_status, null,
+          'the recovery test must not call a provider or claim delivery');
+        const manualRetryQueueAfterRecovery = await pool.query(
+          `SELECT status, locked_by FROM public.platform_communication_dispatch_queue
+            WHERE tenant_id = $1 AND communication_id = $2`,
+          [provisionedTenantId, manualRetryCommunicationId],
+        );
+        assert.equal(manualRetryQueueAfterRecovery.rows[0]?.status, 'completed');
+        assert.equal(manualRetryQueueAfterRecovery.rows[0]?.locked_by, null);
+
         assert.equal(reminderWorkerOutbox.rows[0].provider_status, null,
           'without an active provider the reminder must not be marked accepted or sent');
         assert.equal(Number(reminderWorkerOutbox.rows[0].provider_quota_units_reserved), 1);
