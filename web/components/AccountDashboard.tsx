@@ -6,6 +6,7 @@ import { sameOriginManagementPath } from '@/lib/managementUrl';
 import Link from 'next/link';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 import BTimeLoading from '@/components/BTimeLoading';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type PlatformNotification = { id: string; title: string; body: string; created_at: string; in_app_read_at: string | null };
 
@@ -309,8 +310,8 @@ export default function AccountDashboard() {
         <div><p className="text-sm font-semibold text-[#17365d]">BTime</p><h1 className="mt-1 text-2xl font-bold">{t('accountTitle')}</h1></div>
         <PlatformLanguageSwitcher /><button type="button" onClick={logout} disabled={saving} className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50">{t('logout')}</button>
       </header>
-      {error&&<p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-      {message&&<p role="status" className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
+      {error && <BTimeFeedbackToast message={error} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setError('')} />}
+      {message && <BTimeFeedbackToast message={message} variant="success" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setMessage('')} />}
       {notifications.length>0&&<section aria-labelledby="platform-notifications-title" className="mb-5 rounded-2xl border border-indigo-100 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="platform-notifications-title" className="font-bold">{t('updatesFromBtime')}</h2>
