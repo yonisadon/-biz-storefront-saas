@@ -274,3 +274,8 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 - Manual retry lease acquisition now resets the Worker attempt budget before a possible crash handoff. Otherwise a previously exhausted attempt count could cause the Worker to terminalize a reopened Tenant Outbox row instead of preparing it.
 - A definite non-reopenable result restores the previous attempt count; the single-message path also restores its capacity-attempt counter. Batch success increments the capacity retry counter and clears `completed_at`.
 - The failure-injection test now seeds `attempt_count=4` and asserts it is reset while the central manual lease is held. Still source-only; CI/runtime execution pending.
+
+
+### Batch retry failure injection (2026-12-29)
+
+`platformAuth.integration.ts` now injects a central Registry finalization failure for both the single-message retry and the batch transient-retry route. Each route must leave the Tenant Outbox reopened and a unique `manual-retry:` lease in Registry; after lease expiry, ordinary Worker processing must bring both rows to `ready_for_provider` with `provider_status=NULL`. The test skips provider dispatch. Not yet executed.
