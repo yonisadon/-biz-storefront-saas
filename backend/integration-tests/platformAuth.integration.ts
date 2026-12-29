@@ -4798,10 +4798,24 @@ test('platform account lifecycle and independent marketing consents', async () =
       const originalFetch = globalThis.fetch;
       let revokedGoogleToken: string | null = null;
       let googleRevocationCount = 0;
+      let manifestWasPersistedBeforeGoogleRevoke = false;
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         if (String(input) === 'https://oauth2.googleapis.com/revoke') {
           googleRevocationCount++;
           revokedGoogleToken = new URLSearchParams(String(init?.body ?? '')).get('token');
+          const deletionState = await pool.query(
+            'SELECT storage_operation_id FROM public.business_deletion_requests WHERE id = $1',
+            [deletionRequestId],
+          );
+          const operationState = deletionState.rows[0]?.storage_operation_id
+            ? await pool.query(
+                'SELECT target_snapshot FROM app.storage_operations WHERE operation_id = $1',
+                [deletionState.rows[0].storage_operation_id],
+              )
+            : null;
+          manifestWasPersistedBeforeGoogleRevoke = Array.isArray(
+            operationState?.rows[0]?.target_snapshot?.media_manifest,
+          );
           return new Response(null, { status: 200 });
         }
         return originalFetch(input, init);
@@ -4933,6 +4947,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         'business deletion must revoke its Google OAuth refresh token before dropping the tenant database');
       assert.equal(googleRevocationCount, 1,
         'a deletion blocked by unresolved communications must not revoke Google Calendar before the business is actually deleted');
+      assert.equal(manifestWasPersistedBeforeGoogleRevoke, true,
+        'the immutable operation snapshot and media manifest must be persisted before Google OAuth revocation');
       const deletionAudit = await pool.query(
         `SELECT status, tenant_id, database_name, backup_reference, backup_verified_at, storage_operation_id
            FROM public.business_deletion_requests WHERE id = $1`,
