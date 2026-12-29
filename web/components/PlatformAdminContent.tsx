@@ -3,6 +3,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type MarketingTranslation = {
   heroEyebrow: string;
