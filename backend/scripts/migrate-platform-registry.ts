@@ -55,6 +55,7 @@ const migrations = [
   'migrations/043_business_sync_recovery.sql',
   'migrations/044_storage_target_registry.sql',
   'migrations/045_storage_target_recovery_inventory.sql',
+  'migrations/046_storage_deletion_immutable_media_manifest.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {
