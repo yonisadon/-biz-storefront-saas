@@ -230,6 +230,6 @@ const routes = [
     process.stderr.write(JSON.stringify(failures, null, 2) + '\n');
     process.exitCode = 1;
   } else {
-    process.stdout.write(`axe accessibility scan passed for ${routes.length} platform routes at mobile and desktop widths.\n`);
+    process.stdout.write(`axe accessibility scan passed for ${routes.length} BTime frontend routes at mobile and desktop widths.\n`);
   }
 })();
