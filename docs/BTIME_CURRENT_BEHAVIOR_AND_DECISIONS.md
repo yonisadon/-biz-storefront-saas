@@ -417,6 +417,8 @@
 
 ### סטטוס אימות עדכני לאחר תיקוני 29.12.2026
 - HEAD התיעוד הנוכחי: 2c2ba1005b4a669e3067d378867eb036f193c807. השינויים בקוד שבוצעו מיד לפניו: 3539a0fce0029d969ff47661fe7475205fc01fa2 (CSS כפתור התחברות) ו-55efca2fbdf95f38197cff7fbb01027f20d40ef3 (תיקון בדיקת Reduced Motion).
-- נוצר Preview חדש שמכוון במפורש ל-HEAD הזה: Deployment dpl_F6TG9BFmY981tGevpv7tWJx9xYPj, כתובת https://biz-storefront-saas-zcdml6qt7-yonis-projects-5cd49eab.vercel.app. בזמן עדכון זה מצב Vercel הוא BUILDING; קומפילציית Next.js הסתיימה בהצלחה ובדיקת TypeScript עדיין בתהליך. Lint אינו רץ כחלק מ-Vercel build.
+- נוצר Preview חדש שמכוון במפורש לקוד ב-commit 2c2ba1005b4a669e3067d378867eb036f193c807: Deployment dpl_F6TG9BFmY981tGevpv7tWJx9xYPj, כתובת https://biz-storefront-saas-zcdml6qt7-yonis-projects-5cd49eab.vercel.app. מצב Vercel עודכן ל-READY. לוג הבנייה מאשר קומפילציית Next.js מוצלחת; בדיקת TypeScript לא אומתה בנפרד בתיעוד הריצה הזמין. Lint אינו רץ כחלק מ-Vercel build.
 - GitHub Actions יצר שתי ריצות חדשות עבור commit הקוד 55efca2fbdf95f38197cff7fbb01027f20d40ef3: Web build and lint — run 5022 (52524377159), Accessibility smoke test — run 2427 (52524377258). שתיהן queued, ללא תוצאה; אין לטעון שעברו.
 - ה-Preview הקודם שמופיע בסעיף ההיסטורי מבוסס על commit 5aa788c52e957348be5f6fd61b6058dd9dcabb06 ואינו כולל את תיקוני ה-CSS/בדיקה החדשים. יש להשתמש בכתובת ה-Preview החדשה רק לאחר שה-Deployment יגיע ל-READY.
+
+- בדיקה חוזרת לאחר מכן: ה-Deployment הגיע ל-READY. ריצות GitHub Actions 52524377159 ו-52524377258 נשארו queued, ללא Runner וללא conclusion; לכן אין עדיין תוצאת lint או accessibility smoke test, והענף אינו מאושר למיזוג.
