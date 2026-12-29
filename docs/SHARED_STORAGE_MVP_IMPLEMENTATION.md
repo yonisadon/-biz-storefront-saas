@@ -3962,3 +3962,10 @@ These paths are source-inspected and target-aware, but the current CI additions 
 - Added an integration fixture that injects a Registry dispatch-queue insert failure for one test tenant. It checks that Wakeup retains the pending Outbox intent, releases its lease and schedules a deferred retry with an error code.
 - After removing the test trigger, the fixture makes the Wakeup due, retries, and checks provider-free recovery to `ready_for_provider`. The recovered message is included in reservation cleanup.
 - Source only; CI has not completed. Concurrent generation fencing and bounded-batch continuation still need dedicated tests. No real provider dispatch is performed.
+
+### Wakeup generation fencing — integration source checkpoint
+
+- Added a deterministic test-only Registry trigger that simulates a newer Wakeup generation arriving after claim, during central queue insertion. It checks that completion of the older generation preserves the newer row, releases the lease, and leaves it due.
+- A second Wakeup pass must clear the newer generation without relaying a duplicate; the Outbox must reach provider-free `ready_for_provider`, and its reservation is included in cleanup.
+- This simulates the generation change at the relevant boundary; it is not a real concurrent-load test. The bounded-batch continuation test remains open.
+- Source only, pending CI. No provider dispatch or Production changes.
