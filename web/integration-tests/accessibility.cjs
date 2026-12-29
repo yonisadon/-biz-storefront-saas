@@ -10,6 +10,7 @@ const routes = [
   '/verify-email?token=integration-test-token',
   '/platform-legal',
   '/biz/a11y-demo',
+  '/biz/a11y-demo/legal',
   `/biz/a11y-demo?manage=${customerToken}`,
   '/platform-admin',
   '/platform-admin/content',
@@ -170,6 +171,27 @@ const routes = [
         if (!response || response.status() >= 500) {
           failures.push({ route, viewport, error: `page returned HTTP ${response?.status() ?? 'no response'}` });
           continue;
+        }
+        const accessibilityTrigger = page.locator('button[aria-haspopup="dialog"]').first();
+        if (!(await accessibilityTrigger.isVisible().catch(() => false))) {
+          failures.push({ route, viewport, error: 'Every rendered application route must show an accessibility toolbar trigger.' });
+        } else {
+          await accessibilityTrigger.click();
+          const accessibilityPanel = page.getByRole('dialog');
+          await accessibilityPanel.waitFor({ state: 'visible', timeout: 5000 });
+          const darkToggle = accessibilityPanel.getByRole('button').filter({ hasText: /תצוגה כהה|Dark appearance|Dark mode|Тёмный режим/ }).first();
+          if (!(await darkToggle.isVisible().catch(() => false))) {
+            failures.push({ route, viewport, error: 'The accessibility toolbar must expose the dark appearance option on every route.' });
+          } else {
+            if (await darkToggle.getAttribute('aria-pressed') !== 'true') await darkToggle.click();
+            const darkEnabled = await page.evaluate(() => document.documentElement.classList.contains('a11y-dark'));
+            if (!darkEnabled) failures.push({ route, viewport, error: 'The dark appearance option must activate on every route.' });
+            await darkToggle.click();
+            const darkDisabled = await page.evaluate(() => !document.documentElement.classList.contains('a11y-dark'));
+            if (!darkDisabled) failures.push({ route, viewport, error: 'The dark appearance option must be reversible on every route.' });
+          }
+          await accessibilityTrigger.click();
+          await accessibilityPanel.waitFor({ state: 'hidden', timeout: 5000 });
         }
         if (route === '/manage/' + managementToken) {
           await page.locator('[data-seller-dashboard="true"]').waitFor({ state: 'visible', timeout: 10000 });
