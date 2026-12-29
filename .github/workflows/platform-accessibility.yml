@@ -9,22 +9,7 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'web/app/layout.tsx'
-      - 'web/app/page.tsx'
-      - 'web/app/marketing.css'
-      - 'web/components/PlatformMarketingPage.tsx'
-      - 'web/app/globals.css'
-      - 'web/app/register/**'
-      - 'web/app/login/**'
-      - 'web/app/account/**'
-      - 'web/app/forgot-password/**'
-      - 'web/app/reset-password/**'
-      - 'web/app/verify-email/**'
-      - 'web/app/platform-admin/**'
-      - 'web/app/platform-legal/**'
-      - 'web/components/Account*.tsx'
-      - 'web/components/GlobalAccessibilityToolbar.tsx'
-      - 'web/integration-tests/**'
+      - 'web/**'
       - '.github/workflows/platform-accessibility.yml'
 
 jobs:
