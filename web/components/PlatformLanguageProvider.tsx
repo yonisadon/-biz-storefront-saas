@@ -96,9 +96,13 @@ export function usePlatformLanguage() {
 
 export function PlatformLanguageSwitcher({ className = '' }: { className?: string }) {
   const { language, setLanguage, t } = usePlatformLanguage();
-  return <label className={'inline-flex min-h-9 items-center gap-2 rounded-full border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 ' + className}>
-    <span>{t('language')}</span>
-    <select value={language} onChange={event => setLanguage(event.target.value as PlatformLanguage)} className="min-h-8 rounded-full bg-transparent px-1 outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-500" aria-label={t('language')}>
+  return <label className={'platform-language-switcher relative inline-flex min-h-9 items-center gap-2 rounded-full border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm transition-shadow focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-slate-700 ' + className}>
+    <span aria-hidden="true">{t('language')}</span>
+    <span aria-hidden="true" className="inline-flex items-center gap-2">
+      <span>{language === 'he' ? 'עברית' : language === 'en' ? 'English' : 'Русский'}</span>
+      <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="m2 4 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    </span>
+    <select value={language} onChange={event => setLanguage(event.target.value as PlatformLanguage)} className="platform-language-select absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={t('language')}>
       <option value="he">עברית</option><option value="en">English</option><option value="ru">Русский</option>
     </select>
   </label>;
