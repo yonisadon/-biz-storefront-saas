@@ -130,6 +130,8 @@ jobs:
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/043_business_sync_recovery.sql
           # Restore the target-aware recovery view after re-running the legacy recovery migration.
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/045_storage_target_recovery_inventory.sql
+          # Require new deletion operations to freeze their media manifest in the immutable target snapshot.
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/046_storage_deletion_immutable_media_manifest.sql
           # Exercise Shared, primary Dedicated, secondary-server Dedicated, legacy, and unready mappings.
           psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/storage-recovery-view-assertions.sql
           # The seed migration intentionally ships Hebrew-only legal content.
