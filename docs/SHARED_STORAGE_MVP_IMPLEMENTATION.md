@@ -3590,3 +3590,14 @@ This change has not been executed against PostgreSQL or CI because the relevant 
 - **Stage 7 — deletion/recreation:** the deletion path uses the persisted server/target and distinguishes Shared row deletion from Dedicated database deletion. The media manifest is now frozen inside the immutable storage-operation snapshot, with migration 046 enforcing the new-operation contract and integration assertions added. Shared deletion, partial external-media failure, concurrent-change and full retry/reconciliation scenarios remain pending.
 - **Current PR CI:** the last code/test-triggering head inspected was `e43b15e67f48f0259bab839e7e71399cc1e12ca4`; GitHub reported 12 workflow runs in `queued` state and no commit statuses, with no completed conclusions. The current PR head `c480822336f1fd826a796d7dffef27e5c14356fe` is a documentation-only follow-up and has no new workflow runs or statuses. The reason for queueing is not established; do not treat this as a passed or failed test. Per the agreed approach, leave the queued runs alone and batch the required tests later rather than repeatedly triggering them.
 - PR #168 remains Draft/open/unmerged. No Production database, migration, tenant assignment, media object, OAuth grant, or customer communication was touched.
+
+### Deletion side-effect ordering correction — implementation added (2026-12-29)
+
+A second deletion-order issue was corrected after reviewing the complete route sequence:
+
+- The route now reads and retains the encrypted Google refresh token without revoking it, closes the tenant connection, persists the immutable storage-operation snapshot and media manifest, and only then calls Google's revoke endpoint.
+- External media removal and Shared-row/Dedicated-database deletion follow the durable snapshot and OAuth revocation.
+- If OAuth revocation is unavailable or fails, the operation and manifest already exist and the request remains recoverable. A retry reuses the frozen manifest; it does not reconstruct or expand the deletion scope.
+- The Dedicated deletion integration test now inspects the Registry during the mocked Google revoke call and asserts that the operation ID and media manifest were already persisted. It also asserts the manifest remains immutable after completion.
+
+The test is authored but not executed; CI remains queued. No external OAuth call or deletion was performed during this source change.
