@@ -110,8 +110,8 @@ export default function PlatformMarketingPage() {
           <nav className="bm-nav" aria-label={t('navBenefits')}>
             <a href="#hero">{t('homeLabel')}</a><a href="#quick-points">{t('navBenefits')}</a><a href="#contact">{t('navContact')}</a>
           </nav>
-          <PlatformLanguageSwitcher className="bm-language-switcher" />
           <Link href="/login" className="bm-login">{t('login')}</Link>
+          <PlatformLanguageSwitcher className="bm-language-switcher" />
         </div>
       </header>
 
@@ -208,7 +208,7 @@ export default function PlatformMarketingPage() {
       </div>}
 
       <footer className="bm-footer" id="contact">
-        <div className="bm-footer-brand"><Link href="/" className="bm-brand"><span className="bm-brand-mark" aria-hidden="true">B</span><span>BTime</span></Link>
+        <div className="bm-footer-brand"><Link href="/" className="bm-brand"><Image className="bm-brand-mark" src="/btime-icon.svg" alt="" width={29} height={29} /><span>BTime</span></Link>
           <p>{t('footerText')}</p></div>
         <div className="bm-contact-links">
           {whatsappHref && <a href={whatsappHref} target="_blank" rel="noreferrer" className="bm-contact-link">WhatsApp</a>}
