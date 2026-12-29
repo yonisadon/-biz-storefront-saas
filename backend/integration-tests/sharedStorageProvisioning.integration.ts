@@ -737,6 +737,10 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       enqueueCommunicationRelayWakeup(tenantId),
     ));
     const wakeupRecovery = await runCommunicationRelayWakeups({ skipProviderDispatch: true });
+    // Wakeups are processed concurrently and Worker execution is single-flight;
+    // run one final provider-free pass so every relayed tenant is drained even
+    // if its relay completed after the shared Worker pass had already claimed.
+    await runCommunicationWorker({ skipProviderDispatch: true });
     assert.equal(wakeupRecovery.claimed, sharedCommunicationTenants.length);
     assert.equal(wakeupRecovery.tenantsRelayed, sharedCommunicationTenants.length);
     assert.equal(wakeupRecovery.messagesRelayed, sharedCommunicationTenants.length);
