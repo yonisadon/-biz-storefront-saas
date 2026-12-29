@@ -3336,3 +3336,7 @@ html[dir="rtl"] { direction: rtl; }
 .btime-feedback-close:hover { background: rgb(15 23 42 / 7%); }
 .btime-feedback-close:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 html.a11y-contrast .btime-feedback-toast { border: 2px solid #000; background: #fff; color: #000; }
+
+/* Storefront language control: keep touch focus inside the pill, with visible keyboard focus. */
+.brand-root .storefront-language-switcher .storefront-language-select:focus:not(:focus-visible) { outline: none !important; box-shadow: none !important; }
+.brand-root .storefront-language-switcher .storefront-language-select:focus-visible { border-radius: 999px; outline: 2px solid currentColor; outline-offset: -2px; }
