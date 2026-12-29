@@ -188,8 +188,8 @@ const routes = [
               if (viewport.width > 767) {
                 const direction = await introLayout.evaluate((element) => getComputedStyle(element).direction);
                 const correctSide = direction === 'rtl'
-                  ? identityBox.x > galleryBox.x
-                  : identityBox.x < galleryBox.x;
+                  ? identityBox.x < galleryBox.x
+                  : identityBox.x > galleryBox.x;
                 if (!correctSide) failures.push({ route, viewport, error: 'Desktop storefront identity and gallery must sit side by side in the active language direction.' });
               } else if (identityBox.y >= galleryBox.y) {
                 failures.push({ route, viewport, error: 'Mobile storefront must show business identity above the gallery.' });
@@ -218,9 +218,23 @@ const routes = [
               await languageSelect.selectOption('en');
               const englishDirection = await languageWrapper.evaluate((element) => element.closest('[dir]')?.getAttribute('dir'));
               if (englishDirection !== 'ltr') failures.push({ route, viewport, error: 'Selecting English must switch the customer storefront direction to LTR.' });
+              if (viewport.width > 767 && await galleryPanel.count()) {
+                const identityBox = await identityPanel.boundingBox();
+                const galleryBox = await galleryPanel.boundingBox();
+                if (identityBox && galleryBox && identityBox.x <= galleryBox.x) {
+                  failures.push({ route, viewport, error: 'In English, the business identity must be on the physical right and the gallery on the physical left.' });
+                }
+              }
               await languageSelect.selectOption('he');
               const hebrewDirection = await languageWrapper.evaluate((element) => element.closest('[dir]')?.getAttribute('dir'));
               if (hebrewDirection !== 'rtl') failures.push({ route, viewport, error: 'Selecting Hebrew must restore the customer storefront direction to RTL.' });
+              if (viewport.width > 767 && await galleryPanel.count()) {
+                const identityBox = await identityPanel.boundingBox();
+                const galleryBox = await galleryPanel.boundingBox();
+                if (identityBox && galleryBox && identityBox.x >= galleryBox.x) {
+                  failures.push({ route, viewport, error: 'In Hebrew, the business identity must be on the physical left and the gallery on the physical right.' });
+                }
+              }
             }
           }
           if (viewport.width > 760) {
