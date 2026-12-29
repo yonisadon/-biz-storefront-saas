@@ -3715,3 +3715,9 @@ Therefore, the authored test currently proves ordering and snapshot immutability
 5. Then finish multi-target Communication Worker/Relay/Safety Sweep integration and isolated Staging.
 
 **Do not** edit `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` before the authorized post-Production documentation stage; enable/change Safety Sweep; merge PR #168; run Production migrations or touch Production data; or create Staging infrastructure without explicit workspace selection and approval. Leave the 12 queued Actions runs alone until the agreed batched test run.
+
+### Owner business profile — frontend-to-API closure (2026-12-29)
+
+Completed the frontend side of the profile update inventory: `web/components/manage/Dashboard.tsx` loads the business via `mcallWithTimeout(token, 'business')`; the editable panels `BusinessPanel.tsx`, `DesignPanel.tsx`, `GalleryPanel.tsx`, `LegalPanel.tsx`, and `HoursPanel.tsx` read the latest profile/config as needed and submit changes through the same `PATCH /business` endpoint. `manageApi.ts` routes these calls through `/api/manage/{token}/...`.
+`backend/src/routes/manage.ts` has one business-profile write route (`PATCH /business`); it starts the `business_profile` sync operation, updates the resolved tenant row with `withTenant`, then mirrors the desired profile into Registry and completes the operation. No separate Super Admin profile-edit route or alternate frontend business-profile write endpoint was found. SMS/communication/Push settings use their own routes and are not additional `public.businesses` profile writes.
+This closes the source inventory for seller-editable business profile/config entrypoints. It does not close failure/retry validation for the cross-database sync operation.
