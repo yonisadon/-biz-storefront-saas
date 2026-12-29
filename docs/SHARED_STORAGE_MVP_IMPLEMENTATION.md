@@ -3863,3 +3863,10 @@ A deeper end-to-end review found that both Super Admin retry paths previously cr
 - Batch transient retry failure injection and route-level queue diagnostics/reconcile coverage across Shared and secondary targets.
 - Targeted Wakeup lease/generation recovery and Safety Sweep full-cycle retry on those placements, in an approved isolated environment.
 - Safety Sweep remains disabled by default; the Runner scheduling flag versus direct authenticated `/internal/communication/relay-sweep` route semantics remain unchanged and unresolved. No Production, tenant assignment, migration, Staging infrastructure, provider credential, or external delivery action was changed.
+
+
+### Retry-lease edge-case hardening (2026-12-29)
+
+A follow-up review of the newly added recovery lease found an important attempt-budget edge case: the Worker increments `attempt_count` when it reclaims an expired `processing` row and has a terminalization guard for exhausted attempts. If the previous failed attempt count were retained in the manual lease, a crash after Tenant reopen could immediately exhaust that guard instead of preparing the reopened intent. Both single and batch retry now reset the dispatch attempt budget when reserving the manual lease; a definite non-reopenable result restores the prior attempt count (and the single-message capacity counter). Batch successful finalization continues to increment the capacity-retry counter and clears `completed_at`.
+
+The injected single-message recovery fixture now seeds a prior `attempt_count=4` and asserts the manual lease resets it to zero before the Worker reclaims it. This test source remains unexecuted pending CI/runtime results. Batch failure injection is still open.
