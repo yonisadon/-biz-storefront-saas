@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type Channel = 'push' | 'sms' | 'whatsapp';
 type PlanCode = 'standard' | 'plus';
