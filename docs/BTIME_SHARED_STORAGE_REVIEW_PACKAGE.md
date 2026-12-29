@@ -240,3 +240,5 @@ Integration tests now inject PostgreSQL trigger failures across all three sync o
 - lease: live running lease blocks concurrent retry (409), expired lease can be reclaimed.
 
 Test hooks are cleaned up after each scenario and in the enclosing finally block. Source is updated but CI has not run these tests yet. Current failure injection uses the Dedicated primary integration fixture only; Shared and physically separate secondary coverage remain open. No Production, migration, reassignment, Safety Sweep or Staging changes.
+
+- Follow-up: domain deletion is also failure-injected. The Tenant DELETE fails after Registry routing removal; the test checks the partial state and successful idempotent retry. This source addition has not yet run in CI.
