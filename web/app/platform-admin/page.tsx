@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { FormEvent } from 'react';
 import PalettePicker from '@/components/PalettePicker';
 import StorefrontDesignPicker from '@/components/StorefrontDesignPicker';
+import BTimeLoading from '@/components/BTimeLoading';
 import { BRAND_PALETTES, type PaletteId } from '@/lib/palettes';
 import { translatePlatform, type PlatformLanguage } from '@/lib/platformI18n';
 import './admin.css';
@@ -404,11 +405,7 @@ export default function PlatformAdminPage() {
   }
 
   if (accessState !== 'allowed') {
-    return (
-      <main dir="rtl" className="flex min-h-screen items-center justify-center bg-slate-50 px-4 text-slate-700">
-        <p role="status" aria-live="polite">{checkingLanguage ? translatePlatform(checkingLanguage, 'checkingAdminAccess') : null}</p>
-      </main>
-    );
+    return <BTimeLoading active={accessState === 'checking'} />;
   }
 
   return (
