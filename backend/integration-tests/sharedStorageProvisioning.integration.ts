@@ -4,10 +4,11 @@ import { test } from 'node:test';
 import pg from 'pg';
 
 const databaseUrl = process.env.STORAGE_INTEGRATION_DATABASE_URL;
-const secondaryDatabaseUrl = process.env.STORAGE_INTEGRATION_SECONDARY_DATABASE_URL ?? databaseUrl;
-const primaryRuntimeDatabaseUrl = process.env.STORAGE_INTEGRATION_RUNTIME_DATABASE_URL ?? databaseUrl;
-const secondaryRuntimeDatabaseUrl = process.env.STORAGE_INTEGRATION_SECONDARY_RUNTIME_DATABASE_URL ?? secondaryDatabaseUrl;
-const hasDistinctSecondaryEndpoint = Boolean(process.env.STORAGE_INTEGRATION_SECONDARY_DATABASE_URL);
+const secondaryEndpoint = process.env.STORAGE_INTEGRATION_SECONDARY_DATABASE_URL?.trim();
+const secondaryDatabaseUrl = secondaryEndpoint || databaseUrl;
+const primaryRuntimeDatabaseUrl = process.env.STORAGE_INTEGRATION_RUNTIME_DATABASE_URL?.trim() || databaseUrl;
+const secondaryRuntimeDatabaseUrl = process.env.STORAGE_INTEGRATION_SECONDARY_RUNTIME_DATABASE_URL?.trim() || secondaryDatabaseUrl;
+const hasDistinctSecondaryEndpoint = Boolean(secondaryEndpoint);
 
 test('Super Admin provisions Shared targets and preserves per-business storage overrides', {
   skip: !databaseUrl,
