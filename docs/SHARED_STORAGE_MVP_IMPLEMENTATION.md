@@ -3827,3 +3827,12 @@ This pass traced the communication pipeline from Registry enumeration through te
 2. Run the same lifecycle for a tenant assigned to a physically distinct secondary PostgreSQL endpoint; assert that the resolved server/database is the expected target and that another tenant's Outbox rows are never visible or mutated.
 3. Cover targeted Wakeup generation/lease recovery and Safety Sweep tenant enumeration/recovery across the same placements while keeping the configured Safety Sweep disabled in the normal deployment. Any direct route-level test must preserve the existing flag-semantics question rather than silently changing it.
 4. Execute these only in an approved isolated integration/Staging environment. Do not create that infrastructure or enable the sweep without the user's explicit authorization.
+
+
+### Super Admin communication queue — tenant detail routing source trace
+
+A follow-up trace of `backend/src/routes/admin.ts` closed part of the Super Admin communication-queue source inventory:
+
+- The queue list is read from Registry. When a Super Admin explicitly filters to a business, the route resolves that business's tenant connection through `getTenantAdminConnectionString(registry, tenantId)`, which validates the normalized assignment and uses `adminConnectionStringForTarget(serverId, databaseName, process.env)`. Tenant Outbox-only rows are filtered by both `tenant_id` and the central communication IDs already visible for that tenant.
+- The detail endpoint uses the same target-aware admin connection helper for the tenant's Outbox row and filters by both `tenant_id` and communication ID. Recipient/message PII is decrypted with the tenant ID as the crypto context; encrypted fields are omitted from the returned Outbox projection.
+- The source therefore no longer assumes that Super Admin queue diagnostics live on the primary database. This is a source finding, not an executed Shared/secondary-server integration test. Continue to test queue list/detail and retry/reconcile behavior with two Shared tenants and a physically separate secondary target before calling the admin diagnostics path verified.
