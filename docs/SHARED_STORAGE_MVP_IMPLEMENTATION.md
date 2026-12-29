@@ -3646,3 +3646,21 @@ This is the current continuation point. Use this checkpoint and the source secti
 ### Immediate next action
 
 Inspect the Super Admin deletion request API and frontend together, especially the persisted operation ID and post-deletion visibility. Then document exact findings and move to the remaining failure-injection matrix. Do not edit `COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md`, enable Safety Sweep, change its schedule, merge PR #168, or touch Production.
+
+### Super Admin deletion visibility — confirmed UI/API gap (2026-12-29)
+
+Source review of `backend/src/routes/admin.ts` and `web/app/platform-admin/page.tsx` found that deletion recovery evidence is not yet visible to Super Admin after execution:
+
+- `GET /deletion-requests` selects only requests in `pending` or `approved`; it does not return completed history. It also omits `storage_operation_id`, the operation status, `target_snapshot`, and the frozen `media_manifest`.
+- The frontend `DeletionRequest` type contains only request identity/status/business/contact/database fields. The UI renders only the pending/approved request section and has no historical deletion/recovery section.
+- Therefore, after successful deletion (where `tenant_id` is nulled and status becomes `completed`), the Super Admin UI cannot inspect the retained storage operation ID, original target snapshot, media manifest or final operation state, even though the Registry retains the deletion request and storage operation records.
+- The execution prompt/confirmation in `executeDeletion()` still specifically says to create a Railway backup for a Dedicated database. That wording is not correct for a Shared target or a non-Railway/secondary storage server. The actual operator procedure must be target-aware and must not imply that a Shared database can be backed up as though it belonged only to one business.
+- No code was changed in this review step. This is a confirmed functional/documentation gap, not a claim that the underlying immutable operation data is missing.
+
+Required follow-up before Stage 7 sign-off:
+1. Extend the Registry API to expose deletion operation metadata for pending, approved, failed/retryable and completed requests, including operation ID/status and the immutable target snapshot. Expose the manifest in a controlled Super Admin view (at minimum count and inspectable details).
+2. Add a historical deletion/recovery section in Super Admin that remains visible after the business row is removed and identifies the original business, target server, Shared/Dedicated mode, database/target, operation status and recovery state.
+3. Replace the Railway/Dedicated-only prompt with instructions derived from the stored target placement and the approved backup/restore procedure for that provider and storage mode. Do not perform or attest a backup automatically.
+4. Add integration/UI coverage proving completed requests remain inspectable after `tenant_id` becomes NULL and that Shared/secondary-server target metadata comes from the immutable operation snapshot rather than a now-deleted assignment.
+
+Next review action: trace the deletion request creation/list/execution schema and frontend behavior together, then implement this observability correction without changing deletion semantics or touching Production.
