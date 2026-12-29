@@ -325,3 +325,10 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 ### Manual retry provider route reset (2026-12-29)
 
 - Both retry lease acquisitions clear stale provider account and reservation-reference fields after confirming there are zero reserved inventory units and no provider response/run ID. This ensures recovery selects the current channel route. The integration fixture seeds stale account/key values and asserts they are cleared under both single and batch leases.
+
+
+### Background worker/maintenance source review (2026-12-29)
+
+- CRM cleanup resolves normalized storage assignments via `resolveReadyStorageAssignment`, validates all targets before deletion, and runs tenant-scoped work per business; legacy fallback is restricted to primary Dedicated.
+- Google Calendar sync and Push Recovery enumerate Registry tenants but process tenant-owned data through `withTenant`. Communication Runner remains Registry/API-only; Relay/Worker own tenant access.
+- These paths are source-reviewed, not physically multi-target integration-tested. Staging acceptance still needs CRM cleanup, Calendar sync and Push Recovery on the secondary target, in addition to the Shared communication scenario. No scheduled job or Production configuration was changed.
