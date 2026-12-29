@@ -4673,6 +4673,21 @@ test('platform account lifecycle and independent marketing consents', async () =
       });
       assert.equal(approval.statusCode, 200);
 
+      const approvedDeletionHistory = await app.inject({
+        method: 'GET',
+        url: '/api/admin/deletion-requests',
+        headers: adminHeaders,
+      });
+      assert.equal(approvedDeletionHistory.statusCode, 200);
+      const approvedDeletionEntry = approvedDeletionHistory.json().requests.find(
+        (entry: any) => entry.id === deletionRequestId,
+      );
+      assert.equal(approvedDeletionEntry?.status, 'approved');
+      assert.equal(approvedDeletionEntry?.storage_mode, 'dedicated');
+      assert.equal(approvedDeletionEntry?.storage_server_id, 'primary');
+      assert.equal(approvedDeletionEntry?.storage_database_name, manualDatabase,
+        'Super Admin deletion view must identify the actual Dedicated database before execution');
+
       const deletionLockClient = new pgModule.default.Client({ connectionString: databaseUrl });
       await deletionLockClient.connect();
       try {
@@ -4969,6 +4984,27 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.ok(deletionAudit.rows[0].backup_verified_at);
       assert.ok(deletionAudit.rows[0].storage_operation_id,
         'completed deletion must retain its immutable storage operation reference');
+
+      const completedDeletionHistory = await app.inject({
+        method: 'GET',
+        url: '/api/admin/deletion-requests',
+        headers: adminHeaders,
+      });
+      assert.equal(completedDeletionHistory.statusCode, 200);
+      const completedDeletionEntry = completedDeletionHistory.json().requests.find(
+        (entry: any) => entry.id === deletionRequestId,
+      );
+      assert.equal(completedDeletionEntry?.status, 'completed',
+        'Super Admin history must retain completed requests after tenant_id is cleared');
+      assert.equal(completedDeletionEntry?.tenant_id, null);
+      assert.equal(completedDeletionEntry?.storage_mode, 'dedicated');
+      assert.equal(completedDeletionEntry?.storage_server_id, 'primary');
+      assert.equal(completedDeletionEntry?.storage_database_name, manualDatabase);
+      assert.equal(completedDeletionEntry?.storage_operation_id, deletionAudit.rows[0].storage_operation_id);
+      assert.equal(completedDeletionEntry?.storage_operation_status, 'succeeded');
+      assert.ok(completedDeletionEntry?.backup_verified_at);
+      assert.equal(completedDeletionEntry?.backup_reference, 'railway-backup-integration-001');
+
       const deletionOperation = await pool.query(
         'SELECT target_snapshot FROM app.storage_operations WHERE operation_id = $1',
         [deletionAudit.rows[0].storage_operation_id],
