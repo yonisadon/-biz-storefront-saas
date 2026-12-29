@@ -3934,10 +3934,12 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           const prior = priorOperation.rows[0];
           const snapshot = prior.target_snapshot ?? {};
           if (prior.operation_type !== 'delete' || prior.tenant_id !== request.tenant_id ||
+              snapshot.environment !== targetSnapshot.environment ||
               snapshot.target_id !== targetSnapshot.target_id ||
               snapshot.server_id !== targetSnapshot.server_id ||
               snapshot.database_name !== targetSnapshot.database_name ||
-              snapshot.storage_mode !== targetSnapshot.storage_mode) {
+              snapshot.storage_mode !== targetSnapshot.storage_mode ||
+              snapshot.schema_version !== targetSnapshot.schema_version) {
             throw new HttpError(409, 'storage_deletion_operation_mismatch');
           }
           storageOperationId = prior.operation_id;
