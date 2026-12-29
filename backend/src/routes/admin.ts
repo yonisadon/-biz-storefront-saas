@@ -2675,7 +2675,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                     available_at = now(), locked_until = NULL, locked_by = NULL,
                     provider_account_id = NULL, provider_inventory_reserved_units = 0,
                     provider_inventory_reservation_key = NULL,
-                    last_error_code = NULL, updated_at = now()
+                    last_error_code = NULL, completed_at = NULL, updated_at = now()
               WHERE id = $1 AND tenant_id = $2
                 AND status = 'processing' AND locked_by = $3
               RETURNING id, updated_at`,
