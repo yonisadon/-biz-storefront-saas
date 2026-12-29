@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import pg from 'pg';
 
 const databaseUrl = process.env.STORAGE_INTEGRATION_DATABASE_URL;
+const secondaryDatabaseUrl = process.env.STORAGE_INTEGRATION_SECONDARY_DATABASE_URL ?? databaseUrl;
+const hasDistinctSecondaryEndpoint = Boolean(process.env.STORAGE_INTEGRATION_SECONDARY_DATABASE_URL);
 
 test('Super Admin provisions Shared targets and preserves per-business storage overrides', {
   skip: !databaseUrl,
@@ -13,8 +15,8 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
   process.env.DATABASE_ADMIN_URL = databaseUrl!;
   process.env.STORAGE_SERVER_PRIMARY_ADMIN_DATABASE_URL = databaseUrl!;
   process.env.STORAGE_SERVER_PRIMARY_DATABASE_URL = databaseUrl!;
-  process.env.STORAGE_SERVER_SECONDARY_ADMIN_DATABASE_URL = databaseUrl!;
-  process.env.STORAGE_SERVER_SECONDARY_DATABASE_URL = databaseUrl!;
+  process.env.STORAGE_SERVER_SECONDARY_ADMIN_DATABASE_URL = secondaryDatabaseUrl!;
+  process.env.STORAGE_SERVER_SECONDARY_DATABASE_URL = secondaryDatabaseUrl!;
   process.env.MEDIA_BASE_URL = 'http://localhost:3000';
   process.env.PUBLIC_BASE_URL = 'http://localhost:3000';
   process.env.DATABASE_SSL = 'false';
@@ -24,11 +26,20 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
 
   const [{ buildServer }] = await Promise.all([import('../src/server')]);
   const pool = new pg.Pool({ connectionString: databaseUrl });
+  const secondaryPool = new pg.Pool({ connectionString: secondaryDatabaseUrl! });
   const app = await buildServer();
   const headers = { authorization: `Bearer ${process.env.SUPERADMIN_API_TOKEN}` };
 
   try {
     await app.ready();
+    if (hasDistinctSecondaryEndpoint) {
+      const [primaryIdentity, secondaryIdentity] = await Promise.all([
+        pool.query('SELECT system_identifier::text AS system_identifier FROM pg_control_system()'),
+        secondaryPool.query('SELECT system_identifier::text AS system_identifier FROM pg_control_system()'),
+      ]);
+      assert.notEqual(primaryIdentity.rows[0]?.system_identifier, secondaryIdentity.rows[0]?.system_identifier,
+        'STORAGE_INTEGRATION_SECONDARY_DATABASE_URL must point to a distinct PostgreSQL cluster, not an alias of the primary endpoint');
+    }
     // The fixture starts with a Dedicated policy; remove it to verify that
     // first Shared-target readiness bootstraps Shared only when no policy exists.
     await pool.query('DELETE FROM app.storage_default_policy WHERE policy_id = 1');
@@ -440,7 +451,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     assert.equal(secondaryAssignment.rows[0]?.server_id, 'secondary');
     assert.equal(secondaryAssignment.rows[0]?.lifecycle_state, 'ready');
     const secondaryDatabaseName = secondaryAssignment.rows[0].database_name as string;
-    const secondaryDatabaseBeforeDelete = await pool.query(
+    const secondaryDatabaseBeforeDelete = await secondaryPool.query(
       'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
       [secondaryDatabaseName],
     );
@@ -467,7 +478,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       payload: { backupVerified: true, backupReference: 'secondary-dedicated-backup-integration-001' },
     });
     assert.equal(secondaryDeleted.statusCode, 200, secondaryDeleted.body);
-    const secondaryDatabaseAfterDelete = await pool.query(
+    const secondaryDatabaseAfterDelete = await secondaryPool.query(
       'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
       [secondaryDatabaseName],
     );
@@ -547,6 +558,6 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     assert.ok(sharedTargetStillReady.rows[0]?.readiness_verified_at);
   } finally {
     await app.close();
-    await pool.end();
+    await Promise.all([pool.end(), secondaryPool.end()]);
   }
 });
