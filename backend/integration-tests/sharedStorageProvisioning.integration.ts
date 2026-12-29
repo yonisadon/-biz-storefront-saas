@@ -489,6 +489,221 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     );
     assert.equal(secondaryTargetAfterDelete.rows[0]?.lifecycle_state, 'disabled');
 
+    // End-to-end communication routing on Shared storage: two businesses share
+    // the primary Shared database, and (when a distinct cluster endpoint is
+    // supplied) a third business uses a Shared target on the secondary cluster.
+    // Provider dispatch is deliberately skipped; this validates preparation,
+    // not real SMS delivery.
+    const providerCode = 'integration_shared_storage';
+    await pool.query(
+      `INSERT INTO public.platform_communication_providers
+         (provider_code, display_name, adapter_key, supported_channels, enabled)
+       VALUES ($1, 'Shared Storage Integration Provider', 'integration_test', ARRAY['sms']::text[], true)
+       ON CONFLICT (provider_code) DO UPDATE
+         SET enabled = true, supported_channels = ARRAY['sms']::text[]`,
+      [providerCode],
+    );
+    const providerAccount = await pool.query(
+      `INSERT INTO public.platform_communication_provider_accounts
+         (provider_code, channel, account_label, external_account_ref, enabled, inventory_unit_policy)
+       VALUES ($1, 'sms', $2, $3, true, 'btime_sms_segments')
+       RETURNING id`,
+      [providerCode, 'Shared Storage Test ' + randomUUID().slice(0, 8), 'shared-storage-' + randomUUID()],
+    );
+    const providerAccountId = providerAccount.rows[0].id as string;
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_channel_routes (channel, account_id, enabled)
+       VALUES ('sms', $1, true)
+       ON CONFLICT (channel) DO UPDATE SET account_id = EXCLUDED.account_id, enabled = true`,
+      [providerAccountId],
+    );
+    await pool.query(
+      `INSERT INTO public.platform_communication_provider_inventory_events
+         (account_id, event_type, idempotency_key, units, available_delta, purchased_delta, reason)
+       VALUES ($1, 'opening_balance', $2, 100, 100, 100, 'Shared storage integration opening stock')`,
+      [providerAccountId, 'shared-storage-opening-' + randomUUID()],
+    );
+    await pool.query(
+      `UPDATE public.platform_communication_plan_limits
+          SET enabled = true, monthly_limit = 1000, updated_at = now()
+        WHERE channel = 'sms'`,
+    );
+
+    const { withTenant } = await import('../src/db');
+    const { writeCommunicationOutbox } = await import('../src/communicationOutbox');
+    const { encryptCustomerPii } = await import('../src/customerPiiCrypto');
+    const { relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
+
+    const queueSharedCommunication = async (tenantId: string, label: string) => {
+      await pool.query(
+        `UPDATE public.platform_channel_entitlements
+            SET enabled = true, updated_at = now()
+          WHERE tenant_id = $1 AND channel = 'sms'`,
+        [tenantId],
+      );
+      const subscription = await pool.query(
+        `UPDATE public.platform_subscriptions
+            SET status = 'active', current_period_ends_at = now() + interval '30 days'
+          WHERE tenant_id = $1
+          RETURNING tenant_id`,
+        [tenantId],
+      );
+      assert.equal(subscription.rowCount, 1, 'Shared test business must have an active subscription row');
+      const idempotencyKey = 'shared-storage-communication-' + randomUUID();
+      const result = await withTenant(tenantId, async (db) => {
+        const database = await db.query(
+          'SELECT current_database() AS database_name, app.current_tenant_id()::text AS tenant_context',
+        );
+        assert.equal(database.rows[0]?.tenant_context, tenantId);
+        const appointmentStart = new Date(Date.now() + 3 * 60 * 60 * 1000);
+        const appointment = await db.query(
+          `INSERT INTO public.appointments
+             (tenant_id, service_name, customer_phone, customer_phone_encrypted, customer_language,
+              start_at, end_at, source, status)
+           VALUES ($1, $2, NULL, $3, 'he', $4, $5, 'manual', 'reserved')
+           RETURNING id`,
+          [tenantId, label,
+            encryptCustomerPii(tenantId, 'appointments', 'customer_phone', '+972501234567'),
+            appointmentStart, new Date(appointmentStart.getTime() + 30 * 60 * 1000)],
+        );
+        const appointmentId = appointment.rows[0].id as string;
+        const saved = await writeCommunicationOutbox(db, tenantId, {
+          channel: 'sms',
+          appointmentId,
+          eventType: 'appointment_confirmation',
+          idempotencyKey,
+          language: 'he',
+          recipientPhone: '+972501234567',
+          messageText: 'Shared storage routing integration ' + label,
+          smsLength: { encoding: 'UCS-2', units: 1, singleUnitLimit: 70, fitsSingleUnit: true },
+        });
+        assert.equal(saved, true, 'Shared business must create its own tenant-local Outbox intent');
+        const outbox = await db.query(
+          'SELECT id, status FROM public.communication_outbox WHERE idempotency_key = $1',
+          [idempotencyKey],
+        );
+        assert.equal(outbox.rowCount, 1);
+        return {
+          communicationId: outbox.rows[0].id as string,
+          outboxStatus: outbox.rows[0].status as string,
+          databaseName: database.rows[0].database_name as string,
+        };
+      });
+      assert.equal(result.outboxStatus, 'pending_dispatch');
+      assert.equal(result.databaseName, 'btime_shared');
+      assert.equal(await relayTenantCommunicationOutbox(tenantId), 1,
+        'Relay must read the Outbox from the tenant assigned to this Shared target');
+      return result.communicationId;
+    };
+
+    const primarySharedCommunicationIds = await Promise.all([
+      queueSharedCommunication(sharedBusiness.id, 'Primary Shared Business A'),
+      queueSharedCommunication(inheritedBusiness.id, 'Primary Shared Business B'),
+    ]);
+    const primarySharedAssignments = await pool.query(
+      `SELECT a.tenant_id, a.storage_mode, t.server_id, t.target_id, t.database_name
+         FROM app.tenant_storage_assignments a
+         JOIN app.storage_targets t ON t.target_id = a.target_id
+        WHERE a.tenant_id = ANY($1::uuid[])
+        ORDER BY a.tenant_id`,
+      [[sharedBusiness.id, inheritedBusiness.id]],
+    );
+    assert.equal(primarySharedAssignments.rowCount, 2);
+    assert.ok(primarySharedAssignments.rows.every((row) =>
+      row.storage_mode === 'shared' && row.server_id === 'primary' && row.database_name === 'btime_shared' &&
+      row.target_id === target.target_id),
+    'two Shared businesses must resolve to the same primary Shared target');
+    for (const tenantId of [sharedBusiness.id, inheritedBusiness.id]) {
+      const visible = await withTenant(tenantId, async (db) => db.query(
+        'SELECT id FROM public.communication_outbox WHERE id = ANY($1::uuid[])',
+        [primarySharedCommunicationIds],
+      ));
+      assert.equal(visible.rowCount, 1,
+        'each business on the same Shared database must see only its own Outbox row under app_runtime');
+    }
+
+    const sharedCommunicationTenants = [sharedBusiness.id, inheritedBusiness.id];
+    if (hasDistinctSecondaryEndpoint) {
+      const secondarySharedInitialized = await app.inject({
+        method: 'POST',
+        url: '/api/admin/storage/shared-target',
+        headers,
+        payload: { server_id: 'secondary' },
+      });
+      assert.equal(secondarySharedInitialized.statusCode, 200, secondarySharedInitialized.body);
+      const secondarySharedTarget = secondarySharedInitialized.json().target as {
+        target_id: string; database_name: string; lifecycle_state: string;
+      };
+      assert.equal(secondarySharedTarget.database_name, 'btime_shared');
+      assert.equal(secondarySharedTarget.lifecycle_state, 'ready');
+
+      const secondarySharedSlug = 'secondary-shared-' + randomUUID().replace(/-/g, '').slice(0, 12);
+      const secondarySharedCreated = await app.inject({
+        method: 'POST',
+        url: '/api/admin/businesses',
+        headers,
+        payload: {
+          name: 'Secondary Shared Communication Integration',
+          slug: secondarySharedSlug,
+          storage_mode: 'shared',
+          storage_server_id: 'secondary',
+        },
+      });
+      assert.equal(secondarySharedCreated.statusCode, 201, secondarySharedCreated.body);
+      const secondarySharedBusiness = secondarySharedCreated.json();
+      const secondarySharedAssignment = await pool.query(
+        `SELECT a.storage_mode, t.server_id, t.target_id, t.database_name
+           FROM app.tenant_storage_assignments a
+           JOIN app.storage_targets t ON t.target_id = a.target_id
+          WHERE a.tenant_id = $1`,
+        [secondarySharedBusiness.id],
+      );
+      assert.equal(secondarySharedAssignment.rows[0]?.storage_mode, 'shared');
+      assert.equal(secondarySharedAssignment.rows[0]?.server_id, 'secondary');
+      assert.equal(secondarySharedAssignment.rows[0]?.target_id, secondarySharedTarget.target_id);
+      assert.equal(secondarySharedAssignment.rows[0]?.database_name, 'btime_shared');
+      const secondaryCommunicationId = await queueSharedCommunication(
+        secondarySharedBusiness.id, 'Secondary Shared Business',
+      );
+      const secondaryVisible = await withTenant(secondarySharedBusiness.id, async (db) => db.query(
+        'SELECT current_database() AS database_name, id FROM public.communication_outbox WHERE id = $1',
+        [secondaryCommunicationId],
+      ));
+      assert.equal(secondaryVisible.rows[0]?.database_name, 'btime_shared');
+      assert.equal(secondaryVisible.rowCount, 1);
+      sharedCommunicationTenants.push(secondarySharedBusiness.id);
+      primarySharedCommunicationIds.push(secondaryCommunicationId);
+    }
+
+    const preparedSharedCommunications = await runCommunicationWorker({ skipProviderDispatch: true });
+    assert.ok(preparedSharedCommunications.readyForProvider >= sharedCommunicationTenants.length,
+      'Worker must prepare messages for two tenants sharing one DB and, when configured, a third tenant on the distinct secondary cluster');
+    for (const tenantId of sharedCommunicationTenants) {
+      const communicationId = await withTenant(tenantId, async (db) => {
+        const row = await db.query(
+          `SELECT id, status, provider_status
+             FROM public.communication_outbox
+            WHERE idempotency_key LIKE 'shared-storage-communication-%'
+            ORDER BY created_at DESC LIMIT 1`,
+        );
+        assert.equal(row.rowCount, 1);
+        assert.equal(row.rows[0].status, 'ready_for_provider');
+        assert.equal(row.rows[0].provider_status, null,
+          'provider dispatch must be skipped in the multi-target integration test');
+        return row.rows[0].id as string;
+      });
+      const central = await pool.query(
+        `SELECT status, provider_status, provider_account_id
+           FROM public.platform_communication_dispatch_queue
+          WHERE tenant_id = $1 AND communication_id = $2`,
+        [tenantId, communicationId],
+      );
+      assert.equal(central.rows[0]?.status, 'completed');
+      assert.equal(central.rows[0]?.provider_status, null);
+      assert.equal(central.rows[0]?.provider_account_id, providerAccountId);
+    }
+
+
     const deletionRequest = await app.inject({
       method: 'POST',
       url: `/api/admin/businesses/${sharedBusiness.id}/deletion-request`,
