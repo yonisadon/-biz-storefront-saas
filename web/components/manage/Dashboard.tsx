@@ -18,6 +18,7 @@ import GoogleCalendarPanel from './GoogleCalendarPanel';
 import PushSettingsPanel from './PushSettingsPanel';
 import CommunicationSettingsPanel from './CommunicationSettingsPanel';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import BTimeLoading from '@/components/BTimeLoading';
 import type { PlatformMessageKey } from '@/lib/platformI18n';
 
 type Tab = 'leads' | 'calendar' | 'waitlist' | 'reviews' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push';
@@ -481,7 +482,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           );
         })()}
 
-        {businessLoading && <p role="status" className="mt-5 text-sm text-ink/65">{t('loading')}</p>}
+        {businessLoading && <BTimeLoading active={businessLoading} />}
         {businessLoadError && <p role="alert" className="mt-5 text-sm text-red-700">{businessLoadError}</p>}
         {businessLoadError && <button type="button" onClick={() => { businessRequestStarted.current = false; setBusinessLoadAttempt((attempt) => attempt + 1); }} className="mt-2 rounded-full border border-ink/20 px-3 py-2 text-sm font-semibold">{t('retry')}</button>}
         <div className="seller-dashboard-panel mt-5">
