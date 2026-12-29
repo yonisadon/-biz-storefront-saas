@@ -3285,3 +3285,14 @@ html[dir="rtl"] { direction: rtl; }
     border-radius: 9999px;
   }
 }
+
+/* Branded loading state: shown only after a short delay, never as an artificial wait. */
+.btime-loading-overlay{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(248,250,252,.96);color:#17324d}
+.btime-loading-mark{position:relative;width:88px;height:88px;animation:btime-loading-breathe 1.8s ease-in-out infinite}
+.btime-loading-mark img{display:block;width:100%;height:100%}
+.btime-loading-hand{position:absolute;left:50%;top:50%;width:3px;height:29px;border-radius:3px;background:#72d6c3;transform-origin:50% 100%;animation:btime-loading-clock 1.8s linear infinite}
+.btime-loading-hand:after{content:"";position:absolute;left:50%;bottom:-4px;width:7px;height:7px;border-radius:50%;background:#72d6c3;transform:translateX(-50%)}
+.btime-loading-wordmark{font-size:18px;font-weight:750;letter-spacing:.02em}
+@keyframes btime-loading-clock{to{transform:rotate(360deg)}}
+@keyframes btime-loading-breathe{0%,100%{transform:scale(.96)}50%{transform:scale(1.03)}}
+@media(prefers-reduced-motion:reduce){.btime-loading-mark,.btime-loading-hand{animation:none}}
