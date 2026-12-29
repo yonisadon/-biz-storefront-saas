@@ -127,12 +127,22 @@ const routes = [
           await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
           failConsentSave = false;
         }
-        if (route === '/' && viewport.width <= 760) {
-          const arrows = page.locator('.bm-hero-carousel-controls > button:not(.bm-hero-dot)');
-          for (let index = 0; index < await arrows.count(); index += 1) {
-            if (await arrows.nth(index).isVisible()) {
-              failures.push({ route, viewport, error: 'Hero carousel arrow controls should be hidden on mobile.' });
-            }
+        if (route === '/') {
+          const arrowDisplay = await page.evaluate(() => {
+            const controls = document.createElement('div');
+            controls.className = 'bm-hero-carousel-controls';
+            const arrow = document.createElement('button');
+            controls.appendChild(arrow);
+            document.body.appendChild(controls);
+            const display = getComputedStyle(arrow).display;
+            controls.remove();
+            return display;
+          });
+          if (viewport.width <= 760 && arrowDisplay !== 'none') {
+            failures.push({ route, viewport, error: 'Hero carousel arrow controls should be hidden on mobile.' });
+          }
+          if (viewport.width > 760 && arrowDisplay === 'none') {
+            failures.push({ route, viewport, error: 'Hero carousel arrow controls should remain visible on desktop.' });
           }
         }
         if (route === '/' && await page.locator('.bm-hero-carousel-slide').count() > 0) {
