@@ -5,6 +5,8 @@ import pg from 'pg';
 
 const databaseUrl = process.env.STORAGE_INTEGRATION_DATABASE_URL;
 const secondaryDatabaseUrl = process.env.STORAGE_INTEGRATION_SECONDARY_DATABASE_URL ?? databaseUrl;
+const primaryRuntimeDatabaseUrl = process.env.STORAGE_INTEGRATION_RUNTIME_DATABASE_URL ?? databaseUrl;
+const secondaryRuntimeDatabaseUrl = process.env.STORAGE_INTEGRATION_SECONDARY_RUNTIME_DATABASE_URL ?? secondaryDatabaseUrl;
 const hasDistinctSecondaryEndpoint = Boolean(process.env.STORAGE_INTEGRATION_SECONDARY_DATABASE_URL);
 
 test('Super Admin provisions Shared targets and preserves per-business storage overrides', {
@@ -14,9 +16,9 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
   process.env.SUPERADMIN_DATABASE_URL = databaseUrl!;
   process.env.DATABASE_ADMIN_URL = databaseUrl!;
   process.env.STORAGE_SERVER_PRIMARY_ADMIN_DATABASE_URL = databaseUrl!;
-  process.env.STORAGE_SERVER_PRIMARY_DATABASE_URL = databaseUrl!;
+  process.env.STORAGE_SERVER_PRIMARY_DATABASE_URL = primaryRuntimeDatabaseUrl!;
   process.env.STORAGE_SERVER_SECONDARY_ADMIN_DATABASE_URL = secondaryDatabaseUrl!;
-  process.env.STORAGE_SERVER_SECONDARY_DATABASE_URL = secondaryDatabaseUrl!;
+  process.env.STORAGE_SERVER_SECONDARY_DATABASE_URL = secondaryRuntimeDatabaseUrl!;
   process.env.MEDIA_BASE_URL = 'http://localhost:3000';
   process.env.PUBLIC_BASE_URL = 'http://localhost:3000';
   process.env.DATABASE_SSL = 'false';
@@ -525,11 +527,12 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
        VALUES ($1, 'opening_balance', $2, 100, 100, 100, 'Shared storage integration opening stock')`,
       [providerAccountId, 'shared-storage-opening-' + randomUUID()],
     );
-    await pool.query(
+    const planLimits = await pool.query(
       `UPDATE public.platform_communication_plan_limits
           SET enabled = true, monthly_limit = 1000, updated_at = now()
         WHERE channel = 'sms'`,
     );
+    assert.ok(planLimits.rowCount >= 1, 'at least one SMS plan limit must be available for the Worker fixture');
 
     const { withTenant } = await import('../src/db');
     const { writeCommunicationOutbox } = await import('../src/communicationOutbox');
@@ -537,12 +540,14 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     const { relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
 
     const queueSharedCommunication = async (tenantId: string, label: string) => {
-      await pool.query(
+      const entitlement = await pool.query(
         `UPDATE public.platform_channel_entitlements
             SET enabled = true, updated_at = now()
-          WHERE tenant_id = $1 AND channel = 'sms'`,
+          WHERE tenant_id = $1 AND channel = 'sms'
+          RETURNING tenant_id`,
         [tenantId],
       );
+      assert.equal(entitlement.rowCount, 1, 'Shared test business must have a platform SMS entitlement row');
       const subscription = await pool.query(
         `UPDATE public.platform_subscriptions
             SET status = 'active', current_period_ends_at = now() + interval '30 days'
