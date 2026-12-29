@@ -5113,6 +5113,66 @@ test('platform account lifecycle and independent marketing consents', async () =
       await pool.query('DELETE FROM public.businesses WHERE id = $1', [partialBusinessId]).catch(() => {});
     }
 
+    // A missing Dedicated database without a previously persisted immutable
+    // deletion snapshot is ambiguous: do not invent an empty media manifest.
+    const missingDbSlug = `missing-db-${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const missingDbCreated = await pool.query(
+      'SELECT app.create_business($1, $2, NULL, $3::jsonb) AS id',
+      [missingDbSlug, 'Missing Database Integration Business', JSON.stringify({})],
+    );
+    const missingDbBusinessId = missingDbCreated.rows[0].id as string;
+    const missingDbName = `biz_${missingDbBusinessId.replace(/-/g, '').slice(0, 24)}`;
+    try {
+      await pool.query(
+        'INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ($1, $2)',
+        [missingDbBusinessId, missingDbName],
+      );
+      const missingDbRequest = await app.inject({
+        method: 'POST',
+        url: `/api/admin/businesses/${missingDbBusinessId}/deletion-request`,
+        headers: adminHeaders,
+      });
+      assert.equal(missingDbRequest.statusCode, 201);
+      const missingDbRequestId = missingDbRequest.json().request.id as string;
+      const missingDbApproval = await app.inject({
+        method: 'PATCH',
+        url: `/api/admin/deletion-requests/${missingDbRequestId}/review`,
+        headers: { ...adminHeaders, 'content-type': 'application/json' },
+        payload: { decision: 'approve', note: 'missing database without snapshot test' },
+      });
+      assert.equal(missingDbApproval.statusCode, 200);
+      const missingDbDeletion = await app.inject({
+        remoteAddress: '127.0.0.9',
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${missingDbRequestId}/execute`,
+        headers: { ...adminHeaders, 'content-type': 'application/json' },
+        payload: { backupVerified: true, backupReference: 'railway-backup-missing-db-001' },
+      });
+      assert.equal(missingDbDeletion.statusCode, 409);
+      assert.equal(missingDbDeletion.json().error, 'tenant_database_missing_without_snapshot');
+      const missingDbState = await pool.query(
+        `SELECT d.status, d.storage_operation_id, b.status AS business_status
+           FROM public.business_deletion_requests d
+           JOIN public.businesses b ON b.id = d.tenant_id
+          WHERE d.id = $1`,
+        [missingDbRequestId],
+      );
+      assert.equal(missingDbState.rows[0].status, 'approved',
+        'an ambiguous missing target must remain recoverable and not be marked completed');
+      assert.equal(missingDbState.rows[0].storage_operation_id, null,
+        'no empty deletion snapshot may be created when the Dedicated database is already missing');
+      assert.equal(missingDbState.rows[0].business_status, 'suspended',
+        'the Registry suspension must remain in place while the missing target is reconciled');
+      assert.equal((await pool.query(
+        'SELECT 1 FROM app.storage_operations WHERE idempotency_key = $1',
+        [`business-delete:${missingDbRequestId}`],
+      )).rowCount, 0);
+    } finally {
+      await pool.query('DELETE FROM public.business_deletion_requests WHERE business_slug = $1', [missingDbSlug]).catch(() => {});
+      await pool.query('DELETE FROM app.tenant_databases WHERE tenant_id = $1', [missingDbBusinessId]).catch(() => {});
+      await pool.query('DELETE FROM public.businesses WHERE id = $1', [missingDbBusinessId]).catch(() => {});
+    }
+
     const rejectedEmail = `no-consent-${randomUUID()}@example.test`;
     const rejectedRegistration = await app.inject({
       remoteAddress: '127.0.0.4',
