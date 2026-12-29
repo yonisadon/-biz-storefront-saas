@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-export default function BTimeLoading({ active = true }: { active?: boolean }) {
+export default function BTimeLoading({ active = true, label = 'Loading' }: { active?: boolean; label?: string }) {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     if (!active) { setVisible(false); return; }
@@ -11,7 +11,7 @@ export default function BTimeLoading({ active = true }: { active?: boolean }) {
   }, [active]);
   if (!active || !visible) return null;
   return (
-    <div className="btime-loading-overlay" role="status" aria-live="polite" aria-label="BTime loading">
+    <div className="btime-loading-overlay" role="status" aria-live="polite" aria-label={label}>
       <div className="btime-loading-mark">
         <svg viewBox="0 0 512 512" aria-hidden="true">
           <rect width="512" height="512" rx="112" fill="#17324d"/>
