@@ -3557,3 +3557,16 @@ Open items before Stage 7 can be closed:
 5. The deletion request manifest and the operation snapshot should remain inspectable after the business row is removed; confirm the Super Admin UI/runbook exposes the relevant operation ID and recovery state.
 
 Source review only. No deletion, backup, database connection, external object removal, OAuth revocation, or Production change was executed.
+
+### Recovery inventory correction — implementation added, verification pending (2026-12-29)
+
+The confirmed migration-043 / migration-044 mismatch has now been corrected in the branch:
+
+- Added Registry migration `045_storage_target_recovery_inventory.sql`. It replaces the legacy-only view with a normalized catalog view over `tenant_storage_assignments`, `storage_targets`, and `storage_servers`. It reports assignment/readiness states and does not claim to inspect a remote server's physical `pg_database` catalog.
+- Updated `GET /business-sync-recovery` to return server ID, target ID, mode, target lifecycle state, server enabled state and mapping source.
+- Updated the Super Admin recovery UI to display the normalized placement and human-readable status.
+- Added `backend/tests/fixtures/storage-recovery-view-assertions.sql`, covering two tenants on one Shared target, Dedicated on primary, Dedicated on a secondary server, disabled server, unready target, legacy-only mapping and missing mapping.
+- Registered migration 045 in `backend/scripts/migrate-platform-registry.ts`, the manual Registry migration workflow and its idempotence/test steps. The business lifecycle disposable workflow also applies migration 045 after its second run of migration 043 and invokes the new fixture.
+- Rewrote `docs/BUSINESS_SYNC_RECOVERY_RUNBOOK.md` for normalized Shared/Dedicated/multi-server placement. It explicitly distinguishes Registry readiness from physical database existence and prohibits retry during a storage move.
+
+This is implementation and source review only. The SQL migration and fixture have not been executed because the relevant GitHub Actions runs remain queued; no live database or Production migration was run. Stage 6 remains open until the migration, fixture, route/UI behavior and retry flows pass in CI and isolated Staging. Even after the view is validated, a `mapped` status means Registry assignment/readiness is consistent; it is not proof that the physical database is reachable.
