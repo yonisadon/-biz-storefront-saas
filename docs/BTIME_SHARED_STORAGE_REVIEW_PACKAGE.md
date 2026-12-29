@@ -87,7 +87,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 - Shared deletion מוחק שורות tenant בלבד; Dedicated deletion מכוון ליעד המדויק.
 - Tenant schema migrations מקובצות לפי יעד פיזי; Shared migration אינה רצה פעם לכל עסק.
 - תחזוקה ו־consumers כגון CRM cleanup, PII backfill, grants ו־Google Calendar sync משתמשים בפתרון target-aware.
-- נוספה בדיקת אינטגרציה ל־Shared Communication Outbox→Relay→Worker: שני tenants באותו Shared DB, tenant שלישי על PostgreSQL cluster נפרד כאשר ה־endpoint מוגדר, בדיקות RLS תחת `app_runtime`, idempotency, והכנה ל־`ready_for_provider` ללא dispatch לספק. בדיקת CI dual-cluster מחוברת ל־workflow אך עדיין לא עברה הרצה מאומתת.
+- נוספה בדיקת אינטגרציה ל־Shared Communication Outbox→Relay→Worker וגם targeted Wakeup recovery: שני tenants באותו Shared DB, tenant שלישי על PostgreSQL cluster נפרד כאשר ה־endpoint מוגדר, בדיקות RLS תחת `app_runtime`, idempotency, Wakeup שמרים Outbox שלא עבר Relay מיידי, והכנה ל־`ready_for_provider` ללא dispatch לספק. בדיקת CI dual-cluster מחוברת ל־workflow אך עדיין לא עברה הרצה מאומתת. Generation fencing בזמן enqueue מקביל, backoff/retry אחרי כשל Wakeup ו־bounded batches עדיין דורשים failure-injection.
 - source inventory נבדק עבור 86 קובצי TypeScript/JavaScript ב־`backend/src` וב־`backend/scripts`.
 - סקריפט legacy `migrate-tenants-to-databases.ts` דורש opt-in מפורש `ALLOW_LEGACY_TENANT_DATABASE_MIGRATION=true`.
 - PR 168 נשאר Draft ולא מוזג.
@@ -141,7 +141,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 - Existing-business Move is documented as a contract but not implemented.
 - בדיקות HTTP Shared owner signup, rollback/retry ובדיקת Owner Dedicated בשרת משני נוספו לקוד. הן עדיין ממתינות ל־CI; אין לסמן אותן כמאומתות עד שה־workflow מסתיים בהצלחה.
 - CI for final branch head must finish; failures must be fixed and rerun.
-- Multi-target Outbox→Relay→Worker preparation and duplicate-suppression source tests have now been added; their CI result is pending. Targeted Wakeup recovery, CRM cleanup, Google Calendar sync, Push Recovery, email and real-provider callback/settlement failure-injection remain open. Provider dispatch is intentionally skipped in the new Shared fixture; no external SMS is sent.
+- Multi-target Outbox→Relay→Worker preparation, duplicate-suppression and successful targeted Wakeup recovery source tests have now been added; their CI result is pending. Wakeup generation fencing and failure/backoff retry, CRM cleanup, Google Calendar sync, Push Recovery, email and real-provider callback/settlement failure-injection remain open. Provider dispatch is intentionally skipped in the new Shared fixture; no external SMS is sent.
 - Cross-tenant negative tests under actual `app_runtime` must be comprehensive.
 - Live role audit and per-tenant read-only preflight are Production gates requiring user authorization.
 - The second database in the same Railway project/service is only a logical DB boundary; it does not prove independent server/compute/failure isolation.
