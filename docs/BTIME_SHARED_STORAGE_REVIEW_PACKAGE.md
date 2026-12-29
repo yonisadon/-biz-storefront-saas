@@ -310,3 +310,8 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 
 - `business-lifecycle-integration.yml` now starts a second disposable PostgreSQL 16 cluster and supplies its admin endpoint plus explicit `app_runtime` URLs for both clusters to the Shared provisioning/communication integration test. The test compares PostgreSQL system identifiers and checks runtime identity on each target.
 - The workflow path filters now include `sharedStorageProvisioning.integration.ts`. This is ephemeral CI-only infrastructure, not Staging/Production. The new run must complete before acceptance is marked passed.
+
+
+### Shared communication fixture cleanup (2026-12-29)
+
+- After Worker preparation assertions, the integration fixture expires its provider-free test messages and releases business/provider inventory reservations before running the Shared-business deletion saga. This avoids leaving test-only unsettled reservations that should correctly block deletion. No provider dispatch is made.
