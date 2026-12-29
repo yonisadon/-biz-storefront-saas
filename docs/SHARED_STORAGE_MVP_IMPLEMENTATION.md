@@ -3923,3 +3923,8 @@ The Shared communication integration fixture now explicitly calls `expireStalePr
 ### Multi-target Relay/Worker idempotency assertions (2026-12-29)
 
 The Shared integration fixture now repeats Relay for every participating tenant after the first successful relay and asserts zero additional rows are relayed. It then repeats the Worker pass and asserts zero additional `readyForProvider` transitions. These assertions cover duplicate suppression for the same communication IDs across two tenants sharing one target and, when configured, a third tenant on a distinct PostgreSQL cluster.
+
+
+### Manual retry provider-route reset (2026-12-29)
+
+Manual retry lease acquisition now clears any stale `provider_account_id`, `provider_inventory_reserved_units` and `provider_inventory_reservation_key` before the Worker can reclaim the row. The single and batch paths therefore select a fresh current channel route after recovery rather than accidentally reusing a previous unconsumed account assignment. The failure-injection fixture seeds a stale provider account/key on both retry cases and asserts they are cleared while the lease is held. The inventory-reserved guard remains unchanged, so no live reservation can be discarded by this reset.
