@@ -3836,3 +3836,30 @@ A follow-up trace of `backend/src/routes/admin.ts` closed part of the Super Admi
 - The queue list is read from Registry. When a Super Admin explicitly filters to a business, the route resolves that business's tenant connection through `getTenantAdminConnectionString(registry, tenantId)`, which validates the normalized assignment and uses `adminConnectionStringForTarget(serverId, databaseName, process.env)`. Tenant Outbox-only rows are filtered by both `tenant_id` and the central communication IDs already visible for that tenant.
 - The detail endpoint uses the same target-aware admin connection helper for the tenant's Outbox row and filters by both `tenant_id` and communication ID. Recipient/message PII is decrypted with the tenant ID as the crypto context; encrypted fields are omitted from the returned Outbox projection.
 - The source therefore no longer assumes that Super Admin queue diagnostics live on the primary database. This is a source finding, not an executed Shared/secondary-server integration test. Continue to test queue list/detail and retry/reconcile behavior with two Shared tenants and a physically separate secondary target before calling the admin diagnostics path verified.
+
+
+## Implementation checkpoint — 2026-12-29 (Manual communication retry saga)
+
+A deeper end-to-end review found that both Super Admin retry paths previously crossed the Registry and Tenant databases without a durable recovery boundary: they reopened the Tenant Outbox first and only then changed the central queue row. A process/Registry failure between those commits could leave a `pending_dispatch` Tenant row paired with a terminal `failed` Registry row; ordinary Relay rejects terminal central rows, so the intent could remain stranded.
+
+### Changes made
+
+- Single-message Super Admin retry (`POST /communication-queue/:tenantId/:communicationId/retry`) now claims the central row as `processing` with a unique `manual-retry:<uuid>` owner and five-minute lease, commits that recovery marker, then reopens the Tenant Outbox. It only returns the central row to `pending` after the Tenant step succeeds.
+- Batch transient retry (`POST /businesses/:id/communication-queue/retry`) now claims each eligible failed row with its own five-minute lease before opening the Tenant Outbox. Each row is finalized independently; one tenant/database failure does not roll back already completed retries for other messages.
+- If the Tenant step returns a definite non-reopenable result, the central row is restored to `failed` and audited. If the Tenant step or central finalization has an ambiguous failure, the lease is intentionally retained. After expiry the normal Worker claims the row and consults the authoritative Tenant Outbox: it prepares a reopened `pending_dispatch` intent, or closes the still-failed intent without sending.
+- Batch response now distinguishes `requeued_count`, `not_reopened_count`, and `deferred_count`; successful batch retry also clears the stale `completed_at` value.
+- Audit events distinguish claimed, completed and not-reopened single-message retries; batch retry records claim and final counts.
+
+### Failure-injection coverage added
+
+- `platformAuth.integration.ts` now creates a real Tenant Outbox intent and central queue row, seeds both as a safe internal failure, and injects a PostgreSQL trigger that rejects the Registry transition from the manual-retry lease to `pending` after the Tenant Outbox has reopened.
+- The test asserts the API does not report success, the Tenant row is `pending_dispatch`, the central row remains `processing` under a `manual-retry:` lease, and after expiring that lease the ordinary Worker recovers the intent to `ready_for_provider` while `provider_status` remains null. Provider dispatch is explicitly skipped; no external SMS is sent.
+- This test source was added but has **not** been executed in CI or against PostgreSQL in this session. It is not a pass claim. The batch endpoint's parallel failure path still needs its own integration case.
+
+### Remaining communication acceptance gates
+
+- Shared two-tenant Outbox/Relay/Worker/Wakeup end-to-end test.
+- A third tenant on a physically distinct secondary PostgreSQL endpoint, with assertions for target identity and tenant isolation.
+- Batch transient retry failure injection and route-level queue diagnostics/reconcile coverage across Shared and secondary targets.
+- Targeted Wakeup lease/generation recovery and Safety Sweep full-cycle retry on those placements, in an approved isolated environment.
+- Safety Sweep remains disabled by default; the Runner scheduling flag versus direct authenticated `/internal/communication/relay-sweep` route semantics remain unchanged and unresolved. No Production, tenant assignment, migration, Staging infrastructure, provider credential, or external delivery action was changed.
