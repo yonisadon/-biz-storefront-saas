@@ -1,7 +1,7 @@
 # BTime loading experience and waitlist scheduling fix
 
 **Branch:** `fix/ui-display-waitlist-validation`  
-**Status:** implementation committed; automated validation has started but GitHub Actions runners are still queued (latest observed jobs: Web build and lint runs #4930 and #4933). No test result is available yet.  
+**Status:** implementation committed; GitHub Actions Web build/lint runs were triggered for the changed code commits but remain queued. No automated test result is available yet.  
 **Scope:** login loading feedback, application entry/loading feedback, and seller waitlist scheduling error accuracy.
 
 ## Implemented
