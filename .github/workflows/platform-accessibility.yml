@@ -1,6 +1,11 @@
 name: Platform account accessibility smoke test
 
 on:
+  push:
+    branches: ['fix/ui-display-waitlist-validation']
+    paths:
+      - 'web/**'
+      - '.github/workflows/platform-accessibility.yml'
   pull_request:
     branches: [main]
     paths:
