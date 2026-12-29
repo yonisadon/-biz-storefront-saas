@@ -3699,6 +3699,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     let registry: pg.Client | undefined;
     let databaseAdmin: pg.Client | undefined;
     let tenant: pg.Client | undefined;
+    let googleRefreshTokenEncrypted: string | null = null;
     let storageOperationId: string | undefined;
     let deletionLockAcquired = false;
     try {
@@ -3889,9 +3890,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             // Validate the complete manifest before revoking OAuth or deleting any object.
             assertTenantStorageManifest(request.tenant_id, storageKeys);
 
-            // Revoke Google OAuth before dropping the tenant database. Match the
-            // existing disconnect policy: revoke BTime access, but leave events
-            // already created in the user's Google Calendar untouched.
+            // Capture the encrypted token now, but do not revoke it until the
+            // immutable operation snapshot and complete media manifest are persisted.
             const googleTable = await tenant.query(
               "SELECT to_regclass('public.google_calendar_connections') IS NOT NULL AS exists",
             );
@@ -3901,21 +3901,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 [request.tenant_id],
               );
               if (googleConnection.rows[0]) {
-                if (!isGoogleCalendarConfigured()) {
-                  throw new HttpError(503, 'google_calendar_revocation_not_configured',
-                    'לעסק יש חיבור Google Calendar פעיל, אך הגדרות הביטול אינן זמינות. המחיקה נעצרה כדי לא להשאיר הרשאה חיצונית פעילה.');
-                }
-                const refreshToken = decryptGoogleToken(googleConnection.rows[0].refresh_token_encrypted as string);
-                const revokeResponse = await fetch('https://oauth2.googleapis.com/revoke', {
-                  method: 'POST',
-                  headers: { 'content-type': 'application/x-www-form-urlencoded' },
-                  body: new URLSearchParams({ token: refreshToken }),
-                  signal: AbortSignal.timeout(12_000),
-                });
-                if (!revokeResponse.ok && revokeResponse.status !== 400) {
-                  throw new HttpError(502, 'google_calendar_revocation_failed',
-                    'לא הצלחנו לבטל את הרשאת Google Calendar. אפשר לנסות שוב; העסק עדיין לא נמחק.');
-                }
+                googleRefreshTokenEncrypted = googleConnection.rows[0].refresh_token_encrypted as string;
               }
             }
           } finally {
@@ -3995,8 +3981,28 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         );
       }
 
+      // The immutable operation snapshot and media manifest now exist. Only
+      // after that durable recovery point may we revoke external integrations.
+      if (googleRefreshTokenEncrypted) {
+        if (!isGoogleCalendarConfigured()) {
+          throw new HttpError(503, 'google_calendar_revocation_not_configured',
+            'לעסק יש חיבור Google Calendar פעיל, אך הגדרות הביטול אינן זמינות. המחיקה נעצרה כדי לא להשאיר הרשאה חיצונית פעילה.');
+        }
+        const refreshToken = decryptGoogleToken(googleRefreshTokenEncrypted);
+        const revokeResponse = await fetch('https://oauth2.googleapis.com/revoke', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ token: refreshToken }),
+          signal: AbortSignal.timeout(12_000),
+        });
+        if (!revokeResponse.ok && revokeResponse.status !== 400) {
+          throw new HttpError(502, 'google_calendar_revocation_failed',
+            'לא הצלחנו לבטל את הרשאת Google Calendar. אפשר לנסות שוב; העסק עדיין לא נמחק.');
+        }
+      }
+
       // Re-check immediately before the destructive storage operation. The
-      // manifest may contain legacy keys persisted by an earlier failed attempt.
+      // manifest is frozen in the immutable operation snapshot and reused on retries.
       assertTenantStorageManifest(request.tenant_id, storageKeys);
 
       for (let offset = 0; offset < storageKeys.length; offset += 1000) {
