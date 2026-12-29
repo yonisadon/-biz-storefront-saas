@@ -120,11 +120,15 @@ const routes = [
           }
         }
         if (route === '/login' && viewport.width > 760) {
+          await page.emulateMedia({ reducedMotion: 'reduce' });
           await page.locator('#account-email').fill('a11y@example.invalid');
           await page.locator('#account-password').fill('test-pass-123');
           await page.locator('form button[type="submit"]').click();
           await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
+          const handAnimation = await page.locator('.btime-loading-clock-hand').evaluate((element) => getComputedStyle(element).animationName);
+          if (handAnimation !== 'none') failures.push({ route, viewport, error: 'Loading animation should respect reduced-motion preferences.' });
           await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
+          await page.emulateMedia({ reducedMotion: 'no-preference' });
         }
         if (route === '/account') {
           await page.getByRole('button', { name: 'התנתקות' }).waitFor({ state: 'visible', timeout: 10000 });
