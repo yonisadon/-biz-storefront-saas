@@ -538,7 +538,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     const { withTenant } = await import('../src/db');
     const { writeAuthorizedCommunicationBestEffort } = await import('../src/communicationOutbox');
     const { encryptCustomerPii } = await import('../src/customerPiiCrypto');
-    const { relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
+    const { expireStaleProviderReadyMessages, relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
 
     const queueSharedCommunication = async (tenantId: string, label: string) => {
       const entitlement = await pool.query(
@@ -714,6 +714,11 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     }
 
 
+    const releasedForTestCleanup = await expireStaleProviderReadyMessages(
+      10, primarySharedCommunicationIds, 'provider_ready_expired',
+    );
+    assert.equal(releasedForTestCleanup, sharedCommunicationTenants.length,
+      'provider-free Worker preparation must be explicitly expired and its reservations released before deletion');
     const deletionRequest = await app.inject({
       method: 'POST',
       url: `/api/admin/businesses/${sharedBusiness.id}/deletion-request`,
