@@ -4968,12 +4968,16 @@ test('platform account lifecycle and independent marketing consents', async () =
           await reservationFinalTenant.end();
         }
         const removedStorageBatches: string[][] = [];
+        const mockRemovedStorageObjects = new Set<string>();
         storage.remove = async (keys: string[]) => {
           removedStorageBatches.push([...keys]);
           if (removedStorageBatches.length === 1) {
-            // Simulate S3 partial success: one object is gone, then the batch reports failure.
+            // Simulate S3 partial success: the first object is already gone when
+            // the batch reports failure. The retry must safely include it again.
+            if (keys[0]) mockRemovedStorageObjects.add(keys[0]);
             throw new Error('integration_storage_partial_failure_after_one_object');
           }
+          for (const key of keys) mockRemovedStorageObjects.add(key);
         };
         const partialMediaDeletion = await app.inject({
           remoteAddress: '127.0.0.7',
@@ -5011,6 +5015,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           'retry must reattempt the frozen manifest after partial external deletion');
         assert.deepEqual(removedStorageBatches[1], removedStorageBatches[0],
           'retry must reuse the exact immutable object list, including objects partially removed before failure');
+        assert.ok(mockRemovedStorageObjects.has(deletionMediaStorageKey));
+        assert.ok(mockRemovedStorageObjects.has(deletionMediaStorageKey.replace(/\\.jpg$/, '.og.jpg')));
       } finally {
         globalThis.fetch = originalFetch;
       }
