@@ -101,8 +101,8 @@ export default function RetentionAdminPage() {
         </div>
 
         {loading && <p role="status" className="rounded-xl bg-white p-4 text-sm text-slate-600">טוען הגדרות…</p>}
-        {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
-        {message && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{message}</p>}
+        {error && <BTimeFeedbackToast message={error} variant="error" dismissLabel="סגירת הודעה" onDismiss={() => setError('')} />}
+        {message && <BTimeFeedbackToast message={message} variant="success" dismissLabel="סגירת הודעה" onDismiss={() => setMessage('')} />}
 
         {(['standard', 'plus'] as PlanCode[]).map((plan) => (
           <section key={plan} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
