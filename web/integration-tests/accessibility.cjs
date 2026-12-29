@@ -71,6 +71,10 @@ const routes = [
       body: JSON.stringify({ waitlist: 0, pending_leads: 0 }),
     }));
     await page.route('**/api/auth/account-access', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    await page.route('**/api/auth/login', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      await route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'login_failed' }) });
+    });
     await page.route('**/api/auth/logout', async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 450));
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
@@ -114,6 +118,13 @@ const routes = [
           if (!(await accessibilityPanel.evaluate((element) => element.contains(document.activeElement)))) {
             failures.push({ route, viewport, error: 'Accessibility panel should move focus into the panel when opened.' });
           }
+        }
+        if (route === '/login' && viewport.width > 760) {
+          await page.locator('#account-email').fill('a11y@example.invalid');
+          await page.locator('#account-password').fill('test-pass-123');
+          await page.locator('form button[type="submit"]').click();
+          await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
+          await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
         }
         if (route === '/account') {
           await page.getByRole('button', { name: 'התנתקות' }).waitFor({ state: 'visible', timeout: 10000 });
