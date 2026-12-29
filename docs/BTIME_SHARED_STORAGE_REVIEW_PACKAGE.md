@@ -350,3 +350,9 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 - Latest code/test commit: `d0d28caaaba72f021922a83fa95526cfe9ecdf0e`; 12 pull_request workflows are currently `queued` with no conclusions. Automated verification is pending, not passed.
 - Added source coverage includes Shared Outbox→Relay→Worker, duplicate suppression, targeted Wakeup recovery across primary and optional physically distinct secondary Shared targets, and provider-free reservation cleanup. Wakeup generation fencing and failure/backoff injection, maintenance-job secondary acceptance, and existing-business Move remain open.
 - PR #168 remains Draft/open/unmerged. No Production or Staging environment changes and no external provider calls were made.
+
+### Wakeup failure and backoff test — 2026-12-29
+
+- Added an integration fixture that injects a Registry dispatch-queue insert failure for one test tenant. It checks that Wakeup retains the pending Outbox intent, releases its lease and schedules a deferred retry with an error code.
+- After removing the test trigger, the fixture makes the Wakeup due, retries, and checks provider-free recovery to `ready_for_provider`. The recovered message is included in reservation cleanup.
+- Source only; CI has not completed. Concurrent generation fencing and bounded-batch continuation still need dedicated tests. No real provider dispatch is performed.
