@@ -3427,3 +3427,59 @@ html.a11y-focus .brand-root .storefront-language-switcher:has(.storefront-langua
   outline-offset: 3px !important;
   box-shadow: 0 0 0 2px #111 !important;
 }
+
+/* Platform, legal and business-management language controls use the same
+   rounded focus surface as the customer storefront. The native select remains
+   the full-size accessible control but does not paint its own square outline. */
+.platform-language-switcher { overflow: visible; border-radius: 9999px !important; }
+.platform-language-switcher .platform-language-select,
+.platform-language-switcher .platform-language-select:focus,
+.platform-language-switcher .platform-language-select:focus-visible {
+  opacity: 0 !important; outline: none !important; box-shadow: none !important;
+  border: 0 !important; border-radius: 9999px !important; background: transparent !important;
+}
+.platform-language-switcher:has(.platform-language-select:focus-visible) {
+  outline: 3px solid #111 !important; outline-offset: 2px !important;
+  box-shadow: 0 0 0 2px #fff !important; border-radius: 9999px !important;
+}
+html.a11y-focus .platform-language-switcher:has(.platform-language-select:focus-visible) {
+  outline: 4px solid #ffbf00 !important; outline-offset: 3px !important;
+  box-shadow: 0 0 0 2px #111 !important;
+}
+.btime-marketing .bm-language-switcher { border-radius: 9999px !important; }
+.btime-marketing .bm-language-switcher .platform-language-select { max-width: none !important; }
+
+/* Dark appearance is a site-wide preference, not a storefront-only option.
+   Cover shared platform/legal/account surfaces and common Tailwind surfaces. */
+html.a11y-dark body { color: #f3f4f6 !important; background: #111827 !important; color-scheme: dark; }
+html.a11y-dark body :is(main, header, footer, nav, aside, article, section, form, dialog) {
+  border-color: #4b5563;
+}
+html.a11y-dark body [class*="bg-white"],
+html.a11y-dark body [class*="bg-slate-50"],
+html.a11y-dark body [class*="bg-slate-100"],
+html.a11y-dark body [class*="bg-gray-50"],
+html.a11y-dark body [class*="bg-gray-100"] {
+  background-color: #1f2937 !important; color: #f3f4f6 !important;
+}
+html.a11y-dark body [class*="text-slate-900"],
+html.a11y-dark body [class*="text-slate-800"],
+html.a11y-dark body [class*="text-slate-700"],
+html.a11y-dark body [class*="text-gray-900"],
+html.a11y-dark body [class*="text-gray-800"],
+html.a11y-dark body [class*="text-gray-700"] { color: #f3f4f6 !important; }
+html.a11y-dark body [class*="border-slate-"],
+html.a11y-dark body [class*="border-gray-"] { border-color: #4b5563 !important; }
+html.a11y-dark body input,
+html.a11y-dark body select,
+html.a11y-dark body textarea {
+  color: #f3f4f6; background-color: #1f2937; border-color: #6b7280;
+}
+html.a11y-dark body input::placeholder,
+html.a11y-dark body textarea::placeholder { color: #cbd5e1; }
+html.a11y-dark .btime-marketing { background: #111827 !important; color: #f3f4f6 !important; }
+html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer, .bm-features, .bm-quick-points) {
+  background: #1f2937 !important; color: #f3f4f6 !important; border-color: #4b5563 !important;
+}
+html.a11y-dark .platform-language-switcher { background: #1f2937 !important; color: #f3f4f6 !important; border-color: #6b7280 !important; }
+html.a11y-dark .platform-language-switcher svg { color: #f3f4f6 !important; }
