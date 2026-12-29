@@ -279,3 +279,9 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 ### Batch retry failure injection (2026-12-29)
 
 `platformAuth.integration.ts` now injects a central Registry finalization failure for both the single-message retry and the batch transient-retry route. Each route must leave the Tenant Outbox reopened and a unique `manual-retry:` lease in Registry; after lease expiry, ordinary Worker processing must bring both rows to `ready_for_provider` with `provider_status=NULL`. The test skips provider dispatch. Not yet executed.
+
+
+### Provider webhook and settlement routing — source trace (2026-12-29)
+
+- Vibrate callbacks resolve the run ID in Registry, then persist provider events and quota evidence in the selected Tenant Outbox via `withTenant(tenantId)`. Tenant event ledger deduplicates callbacks; Registry mirrors and provider inventory settlements are separate recoverable operations, with tenant-keyed Relay Wakeup attempted after mirror/settlement failure.
+- No primary-server assumption was found in this path. Real webhook delivery, secondary-target callback execution and settlement recovery remain untested; existing integration does not send a real provider request.
