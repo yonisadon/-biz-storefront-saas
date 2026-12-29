@@ -720,6 +720,8 @@ export default function PlatformAdminPage() {
               {request.reason && <p className="mt-2 text-sm">{request.reason}</p>}
               <p className="mt-2 text-xs text-slate-700">{request.storage_mode === 'shared' ? 'Shared' : request.storage_mode === 'dedicated' ? 'Dedicated' : 'אחסון לא מזוהה'} · {request.storage_server_name ?? request.storage_server_id ?? 'שרת לא מזוהה'} · {request.storage_database_name ?? request.database_name ?? 'מסד לא מזוהה'}</p>
               <p className="mt-2 text-xs font-semibold text-amber-900">{request.status === 'approved' ? 'אושרה — העסק חסום וממתין למחיקה מלאה' : 'ממתינה לאישור'}</p>
+              {request.storage_operation_id && <p className="mt-1 break-all text-xs text-slate-600">פעולת אחסון: <span dir="ltr" className="font-mono">{request.storage_operation_id}</span> · מצב: {request.storage_operation_status ?? 'לא זמין'} · פריטי מדיה: {request.media_manifest_count ?? 0}</p>}
+              {request.storage_operation_last_error && <p className="mt-1 break-words text-xs text-red-800">שגיאת הניסיון האחרון: {request.storage_operation_last_error}</p>}
               <div className="mt-3 flex flex-wrap gap-2">
                 {request.status === 'approved' ? <>
                   {request.storage_operation_status === 'failed' && <span className="self-center text-xs font-semibold text-red-800">הניסיון הקודם נכשל — ניתן לנסות שוב לאחר בדיקה</span>}
