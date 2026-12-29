@@ -3940,3 +3940,12 @@ A final pass over recurring maintenance entrypoints found:
 - The Communication Runner itself remains Registry/API-only; tenant access occurs in Relay/Worker via `withTenant`. The combined CRM/Communication Runner also launches CRM cleanup, which requires runtime credentials for every assigned storage server.
 
 These paths are source-inspected and target-aware, but the current CI additions focus on Shared communication Relay/Worker and do not yet execute CRM cleanup, Google Calendar sync or Push Recovery against the distinct secondary cluster. Add those to the isolated multi-target acceptance matrix before Production activation. No schedule, Production process or external integration was changed.
+
+
+### Targeted Wakeup recovery on Shared and secondary targets — source checkpoint (2026-12-29)
+
+- The multi-target Shared integration fixture now creates one additional pending Outbox intent for every participating tenant (two on the primary Shared DB and, when configured, one on the distinct secondary cluster), deliberately skips immediate Relay, inserts tenant-keyed Registry Wakeups, and runs the actual targeted Wakeup processor.
+- The fixture asserts each Wakeup is claimed and relays its tenant's message, central dispatch references complete, and each authoritative Tenant Outbox reaches `ready_for_provider` with `provider_status=NULL`. It runs a final provider-free Worker pass because Wakeups are processed concurrently while Worker execution is single-flight; this makes the final assertions deterministic without changing the normal provider path.
+- `runCommunicationRelayWakeups` now accepts an optional `skipProviderDispatch` test control and forwards it to Worker. The default remains unchanged for production callers. No provider request is sent by this fixture.
+- Cleanup now includes both immediate-Relay and Wakeup-recovered messages, resolves central dispatch queue row IDs (the expiry API's expected identifiers), and asserts all provider-free reservations are released before the deletion saga.
+- This is integration-test source and a testability option only; CI has not completed. Wakeup generation-fencing under a concurrent enqueue, failure/backoff retry, and bounded-batch continuation still need dedicated failure-injection tests.
