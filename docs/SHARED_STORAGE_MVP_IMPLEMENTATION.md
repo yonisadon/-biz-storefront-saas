@@ -3601,3 +3601,10 @@ A second deletion-order issue was corrected after reviewing the complete route s
 - The Dedicated deletion integration test now inspects the Registry during the mocked Google revoke call and asserts that the operation ID and media manifest were already persisted. It also asserts the manifest remains immutable after completion.
 
 The test is authored but not executed; CI remains queued. No external OAuth call or deletion was performed during this source change.
+
+### Missing Dedicated target handling — fail-closed correction and tests added (2026-12-29)
+
+- The deletion route previously treated any missing Dedicated database as an empty tenant. That could create a new empty manifest after the source database was already gone, even when no immutable snapshot existed.
+- The route now continues through a missing-Dedicated-database path only when the same deletion request already has a prior storage operation. The later snapshot checks must still match the exact environment, target ID, server ID, database name, mode and schema version, and the immutable media manifest must exist. Without that prior snapshot it returns `tenant_database_missing_without_snapshot` and leaves the request approved/suspended for manual reconciliation.
+- Added integration coverage for both sides: an interrupted deletion with a previously frozen manifest can complete after the Dedicated database has disappeared; a missing Dedicated database with no prior snapshot is blocked and no new empty deletion operation is created. The existing partially initialized Dedicated database test remains separate.
+- These integration assertions are authored but not executed; the CI runs remain queued. No database was dropped by this source change.
