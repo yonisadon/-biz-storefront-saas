@@ -144,7 +144,7 @@ const routes = [
         business_name: 'A11y Demo Business', business_slug: 'a11y-demo', language: 'he', status: 'reserved',
         is_past: false, timezone: 'Asia/Jerusalem', service_name: 'בדיקת נגישות',
         service_items: [{ product_id: '11111111-1111-4111-8111-111111111111', quantity: 1 }],
-        start_at: '2027-01-15T10:00:00.000Z', end_at: '2027-01-15T10:30:00.000Z',
+        start_at: '2027-01-15T10:00', end_at: '2027-01-15T10:30',
       }),
     }));
     await page.route('**/api/biz/a11y-demo/availability/month?*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ available_dates: ['2027-01-16'] }) }));
@@ -204,6 +204,7 @@ const routes = [
         if (route.startsWith('/biz/a11y-demo?manage=')) {
           await page.locator('[data-customer-appointment-manager="true"]').waitFor({ state: 'visible', timeout: 10000 });
           await page.getByRole('heading', { name: 'פרטי התור שלך' }).waitFor({ state: 'visible', timeout: 10000 });
+          await page.locator('[data-appointment-summary="true"]').waitFor({ state: 'visible', timeout: 10000 });
         }
         if (route === '/platform-admin/content') {
           await page.getByRole('heading', { name: 'תוכן ותקשורת' }).waitFor({ state: 'visible', timeout: 10000 });
