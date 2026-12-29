@@ -179,6 +179,23 @@ const routes = [
           if (introDisplay !== expectedIntroDisplay) {
             failures.push({ route, viewport, error: `Customer storefront intro must use ${expectedIntroDisplay} layout at this viewport; computed display was ${introDisplay}.` });
           }
+          const identityPanel = introLayout.locator(':scope > .storefront-universal-hero');
+          const galleryPanel = introLayout.locator(':scope > .storefront-universal-hero-media');
+          if (await galleryPanel.count()) {
+            const identityBox = await identityPanel.boundingBox();
+            const galleryBox = await galleryPanel.boundingBox();
+            if (identityBox && galleryBox) {
+              if (viewport.width > 767) {
+                const direction = await introLayout.evaluate((element) => getComputedStyle(element).direction);
+                const correctSide = direction === 'rtl'
+                  ? identityBox.x > galleryBox.x
+                  : identityBox.x < galleryBox.x;
+                if (!correctSide) failures.push({ route, viewport, error: 'Desktop storefront identity and gallery must sit side by side in the active language direction.' });
+              } else if (identityBox.y >= galleryBox.y) {
+                failures.push({ route, viewport, error: 'Mobile storefront must show business identity above the gallery.' });
+              }
+            }
+          }
           const languageWrapper = page.locator('.storefront-language-switcher').first();
           if (!(await languageWrapper.isVisible().catch(() => false))) {
             failures.push({ route, viewport, error: 'Customer storefront language selector must be visible.' });
