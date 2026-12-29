@@ -55,6 +55,8 @@ test('platform account lifecycle and independent marketing consents', async () =
     NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`);
   await roleSetup.end();
   const { buildServer } = await import('../src/server');
+  const { storage } = await import('../src/storage');
+  const originalStorageRemove = storage.remove;
   const Pool = pgModule.default.Pool;
   const pool = new Pool({ connectionString: databaseUrl });
   let inventoryAccountId: string | null = null;
@@ -4641,6 +4643,8 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.ok(registryResourcesBefore.rows[0].entitlements > 0);
 
       const { encryptGoogleToken } = await import('../src/googleCalendarService');
+      const deletionMediaAssetId = randomUUID();
+      const deletionMediaStorageKey = `${manualBusinessId}/${deletionMediaAssetId}.jpg`;
       const googleTenant = new pgModule.default.Client({
         connectionString: databaseUrl.replace(/\/[^/]*$/, `/${manualDatabase}`),
       });
@@ -4652,6 +4656,12 @@ test('platform account lifecycle and independent marketing consents', async () =
               access_token_expires_at, calendar_id, connected_at)
            VALUES ($1, 'owner@example.test', $2, $3, now() + interval '1 hour', 'primary', now())`,
           [manualBusinessId, encryptGoogleToken('integration-access-token'), encryptGoogleToken('integration-refresh-token')],
+        );
+        await googleTenant.query(
+          `INSERT INTO public.media_assets
+             (tenant_id, storage_key, original_filename, mime_type, size_bytes, width, height)
+           VALUES ($1, $2, 'deletion-fixture.jpg', 'image/jpeg', 1024, 24, 24)`,
+          [manualBusinessId, deletionMediaStorageKey],
         );
       } finally {
         await googleTenant.end();
@@ -4839,7 +4849,9 @@ test('platform account lifecycle and independent marketing consents', async () =
           manifestWasPersistedBeforeGoogleRevoke = Array.isArray(
             operationState?.rows[0]?.target_snapshot?.media_manifest,
           );
-          return new Response(null, { status: 200 });
+          // Google treats a repeated revoke of an already-revoked token as HTTP 400;
+          // the deletion saga deliberately accepts that idempotent retry response.
+          return new Response(null, { status: googleRevocationCount === 1 ? 200 : 400 });
         }
         return originalFetch(input, init);
       }) as typeof fetch;
@@ -4955,21 +4967,58 @@ test('platform account lifecycle and independent marketing consents', async () =
         } finally {
           await reservationFinalTenant.end();
         }
-        executedDeletion = await app.inject({
+        const removedStorageBatches: string[][] = [];
+        storage.remove = async (keys: string[]) => {
+          removedStorageBatches.push([...keys]);
+          if (removedStorageBatches.length === 1) {
+            // Simulate S3 partial success: one object is gone, then the batch reports failure.
+            throw new Error('integration_storage_partial_failure_after_one_object');
+          }
+        };
+        const partialMediaDeletion = await app.inject({
           remoteAddress: '127.0.0.7',
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
           payload: { backupVerified: true, backupReference: 'railway-backup-integration-001' },
         });
+        assert.equal(partialMediaDeletion.statusCode, 500,
+          'a partial external media deletion failure must leave the request recoverable');
+        assert.equal(removedStorageBatches.length, 1);
+        const failedMediaOperation = await pool.query(
+          `SELECT so.status, so.target_snapshot
+             FROM app.storage_operations so
+             JOIN public.business_deletion_requests dr ON dr.storage_operation_id = so.operation_id
+            WHERE dr.id = $1`,
+          [deletionRequestId],
+        );
+        assert.equal(failedMediaOperation.rows[0]?.status, 'failed');
+        const frozenBeforeRetry = failedMediaOperation.rows[0]?.target_snapshot?.media_manifest;
+        assert.deepEqual(
+          [...(frozenBeforeRetry ?? [])].sort(),
+          [deletionMediaStorageKey, deletionMediaStorageKey.replace(/\\.jpg$/, '.og.jpg')].sort(),
+          'the immutable manifest must include the original media object and generated OG variant',
+        );
+
+        executedDeletion = await app.inject({
+          remoteAddress: '127.0.0.8',
+          method: 'POST',
+          url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { backupVerified: true, backupReference: 'railway-backup-integration-retry-001' },
+        });
+        assert.equal(removedStorageBatches.length, 2,
+          'retry must reattempt the frozen manifest after partial external deletion');
+        assert.deepEqual(removedStorageBatches[1], removedStorageBatches[0],
+          'retry must reuse the exact immutable object list, including objects partially removed before failure');
       } finally {
         globalThis.fetch = originalFetch;
       }
       assert.equal(executedDeletion.statusCode, 200);
       assert.equal(revokedGoogleToken, 'integration-refresh-token',
         'business deletion must revoke its Google OAuth refresh token before dropping the tenant database');
-      assert.equal(googleRevocationCount, 1,
-        'a deletion blocked by unresolved communications must not revoke Google Calendar before the business is actually deleted');
+      assert.equal(googleRevocationCount, 2,
+        'a retry after media cleanup failure must tolerate Google reporting that the token was already revoked');
       assert.equal(manifestWasPersistedBeforeGoogleRevoke, true,
         'the immutable operation snapshot and media manifest must be persisted before Google OAuth revocation');
       const deletionAudit = await pool.query(
@@ -5310,6 +5359,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     const rejectedUser = await pool.query('SELECT 1 FROM public.platform_users WHERE email = $1', [rejectedEmail]);
     assert.equal(rejectedUser.rowCount, 0);
   } finally {
+    storage.remove = originalStorageRemove;
     if (app) await app.close();
     if (emptyInventoryAccountId) {
       await pool.query('DELETE FROM public.platform_communication_dispatch_queue WHERE provider_account_id = $1', [emptyInventoryAccountId]).catch(() => {});
