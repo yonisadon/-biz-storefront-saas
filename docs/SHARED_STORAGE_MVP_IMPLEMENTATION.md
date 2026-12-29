@@ -3570,3 +3570,15 @@ The confirmed migration-043 / migration-044 mismatch has now been corrected in t
 - Rewrote `docs/BUSINESS_SYNC_RECOVERY_RUNBOOK.md` for normalized Shared/Dedicated/multi-server placement. It explicitly distinguishes Registry readiness from physical database existence and prohibits retry during a storage move.
 
 This is implementation and source review only. The SQL migration and fixture have not been executed because the relevant GitHub Actions runs remain queued; no live database or Production migration was run. Stage 6 remains open until the migration, fixture, route/UI behavior and retry flows pass in CI and isolated Staging. Even after the view is validated, a `mapped` status means Registry assignment/readiness is consistent; it is not proof that the physical database is reachable.
+
+### Deletion media manifest correction — implementation added, verification pending (2026-12-29)
+
+The deletion-saga gap identified above has now been addressed in the branch:
+
+- The deletion route now stores the complete tenant-scoped media key list (including variants) as `media_manifest` inside `app.storage_operations.target_snapshot` before removing external objects or tenant data. The existing target-snapshot immutability trigger therefore also freezes the manifest.
+- On retry, the route reads the manifest from the existing immutable snapshot and uses that exact list. It permits the currently discovered inventory to be a subset after partial deletion, but refuses to add keys that were not in the frozen manifest; that case requires manual reconciliation rather than silently expanding deletion scope.
+- Added migration `046_storage_deletion_immutable_media_manifest.sql`. Its NOT VALID check constraint preserves legacy delete-operation rows for explicit reconciliation while requiring every new delete operation to include a JSON-array media manifest.
+- Registered migration 046 in the central Registry migration runner and disposable Registry/lifecycle workflows. The Dedicated deletion integration test now asserts the retained operation has an array manifest and that attempts to alter the snapshot are rejected.
+- `business_deletion_requests.storage_keys` remains a compatibility/recovery copy; the immutable operation snapshot is now the authoritative manifest.
+
+This change has not been executed against PostgreSQL or CI because the relevant Actions runs remain queued. The existing Shared deletion path and partial-failure retry cases still require isolated Staging tests. Stage 7 remains open until those tests pass; no Production database, object store, OAuth connection, or tenant was touched.
