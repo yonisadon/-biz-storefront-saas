@@ -320,3 +320,8 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 ### Multi-target duplicate suppression (2026-12-29)
 
 - The Shared integration fixture now repeats Relay and Worker after successful preparation and asserts zero additional relay rows and zero repeated `ready_for_provider` transitions for the same communication IDs.
+
+
+### Manual retry provider route reset (2026-12-29)
+
+- Both retry lease acquisitions clear stale provider account and reservation-reference fields after confirming there are zero reserved inventory units and no provider response/run ID. This ensures recovery selects the current channel route. The integration fixture seeds stale account/key values and asserts they are cleared under both single and batch leases.
