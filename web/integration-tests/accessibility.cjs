@@ -1,4 +1,5 @@
 const routes = [
+  '/',
   '/register',
   '/login',
   '/account',
