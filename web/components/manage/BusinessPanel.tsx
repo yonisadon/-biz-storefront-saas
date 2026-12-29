@@ -48,7 +48,7 @@ function saveError(err: unknown, t: (key: import('@/lib/platformI18n').PlatformM
 export default function BusinessPanel({ token, biz, onSaved }: {
   token: string; biz: ManageBusiness; onSaved: (b: ManageBusiness) => void;
 }) {
-  const { t } = usePlatformLanguage();
+  const { t, language } = usePlatformLanguage();
   const flow = biz.config.order_flow ?? {};
   const businessStorefrontLanguage: StorefrontLanguage = biz.config.storefront_language === 'en' || biz.config.storefront_language === 'ru' ? biz.config.storefront_language : 'he';
   const customWhatsAppIntro = hasCustomWhatsAppIntro(flow);
