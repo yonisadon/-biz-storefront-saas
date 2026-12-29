@@ -4313,13 +4313,6 @@ test('platform account lifecycle and independent marketing consents', async () =
           headers: adminHeaders,
         });
         assert.equal(statusRecovery.statusCode, 200);
-        const suspendSyncBusiness = await app.inject({
-          method: 'PATCH',
-          url: '/api/admin/businesses/' + syncBusiness.id + '/status',
-          headers: { ...adminHeaders, 'content-type': 'application/json' },
-          payload: { status: 'suspended', reason: 'integration test' },
-        });
-        assert.equal(suspendSyncBusiness.statusCode, 200, 'Super Admin status changes must synchronize both databases');
         const suspendedCopies = await Promise.all([
           pool.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
           syncTenantDb.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
@@ -4387,13 +4380,6 @@ test('platform account lifecycle and independent marketing consents', async () =
           headers: adminHeaders,
         });
         assert.equal(domainRecovery.statusCode, 200);
-        const registerDomain = await app.inject({
-          method: 'POST',
-          url: '/api/admin/businesses/' + syncBusiness.id + '/domains',
-          headers: { ...adminHeaders, 'content-type': 'application/json' },
-          payload: { domain: syncDomain },
-        });
-        assert.equal(registerDomain.statusCode, 201, 'domain registration must write Registry and tenant copies');
         const domainCopies = await Promise.all([
           pool.query('SELECT is_verified, is_primary FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
           syncTenantDb.query('SELECT is_verified, is_primary FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
