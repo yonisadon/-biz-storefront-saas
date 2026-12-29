@@ -758,3 +758,6 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - WhatsApp with CRM requires a valid customer phone before creating the inquiry; name remains optional. The phone is saved in the CRM lead and included in the prepared WhatsApp message. The server enforces the requirement as well.
 - WhatsApp ללא CRM אינו אוסף פרטי לקוח ואינו יוצר ליד CRM. לאחר שהשרת מאשר את שמירת פרטי הבחירה, הלקוח מועבר ישירות ל־WhatsApp עם ההודעה המוכנה; אין מסך ביניים או הודעת אישור.
 - Customer gallery images remain fully contained without cropping. Unused space uses a neutral light/dark slate background.
+
+### עדכון טעינה – מחוג מקורי ופריסה
+במסך טעינה ממותג, המחוג הארוך המקורי מסתובב והמחוג הקצר והאות B נשארים קבועים. גודל הלוגו רספונסיבי (104–144px). לאחר 220ms של טעינת מסך מוצג החיווי, ללא השהיה מלאכותית. בפעולות מקומיות כגון שמירה משתמשים בחיווי מקומי ולא במסך טעינה מלא. יש לכבד reduced motion.
