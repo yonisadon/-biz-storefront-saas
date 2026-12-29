@@ -292,6 +292,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
       className="brand-root min-h-screen bg-surface text-ink"
       data-seller-dashboard="true"
     >
+      {loggingOut && <BTimeLoading active={loggingOut} />}
       <div className="seller-dashboard-shell mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-7">
         <header className="seller-dashboard-header relative z-40 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ink/10 bg-white px-3 py-2.5 shadow-sm sm:gap-3 sm:rounded-2xl sm:px-4 sm:py-3">
           <div>
