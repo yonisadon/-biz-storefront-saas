@@ -9,6 +9,7 @@ on:
       - 'backend/src/db.ts'
       - 'backend/src/tenantMigrations.ts'
       - 'backend/integration-tests/tenantMigrations.integration.ts'
+      - 'backend/integration-tests/sharedStorageProvisioning.integration.ts'
       - 'backend/src/routes/admin.ts'
       - 'backend/src/routes/manage.ts'
       - 'web/app/platform-admin/page.tsx'
@@ -63,6 +64,19 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d btime_registry_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      postgres-secondary:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: btime_secondary_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d btime_secondary_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -217,4 +231,7 @@ jobs:
         working-directory: backend
         env:
           STORAGE_INTEGRATION_DATABASE_URL: postgres://postgres:postgres@localhost:5432/btime_registry_test
+          STORAGE_INTEGRATION_SECONDARY_DATABASE_URL: postgres://postgres:postgres@localhost:5433/btime_secondary_test
+          STORAGE_INTEGRATION_RUNTIME_DATABASE_URL: postgres://app_runtime:CHANGE_ME_RUNTIME@localhost:5432/postgres
+          STORAGE_INTEGRATION_SECONDARY_RUNTIME_DATABASE_URL: postgres://app_runtime:CHANGE_ME_RUNTIME@localhost:5433/postgres
         run: npm run test:shared-storage-integration
