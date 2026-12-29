@@ -267,3 +267,10 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 - Both single-message and batch retry now persist a per-message `processing` lease (`manual-retry:<uuid>`, five minutes) in Registry before touching the Tenant Outbox. They release the row to `pending` only after the Tenant intent is reopened. Definite non-reopenable rows return to `failed`; ambiguous failures keep the lease for ordinary Worker recovery.
 - Added a PostgreSQL failure-injection scenario to `platformAuth.integration.ts`: fail Registry finalization after Tenant reopen, assert the lease and Outbox state, expire the lease, then recover through Worker to `ready_for_provider` without provider dispatch. Test source is not yet CI/runtime verified. Batch route still needs its own equivalent failure-injection case.
 - This closes a source-level recovery gap for manual retry, not the broader multi-target acceptance. Still required: two Shared tenants, one physically distinct secondary PostgreSQL target, Worker/Relay/Wakeup/Safety Sweep isolation, batch retry failure injection and Super Admin queue detail/reconcile across targets. Safety Sweep remains disabled; no Production or Staging changes were made.
+
+
+### Retry attempt-budget recovery guard (2026-12-29)
+
+- Manual retry lease acquisition now resets the Worker attempt budget before a possible crash handoff. Otherwise a previously exhausted attempt count could cause the Worker to terminalize a reopened Tenant Outbox row instead of preparing it.
+- A definite non-reopenable result restores the previous attempt count; the single-message path also restores its capacity-attempt counter. Batch success increments the capacity retry counter and clears `completed_at`.
+- The failure-injection test now seeds `attempt_count=4` and asserts it is reset while the central manual lease is held. Still source-only; CI/runtime execution pending.
