@@ -559,9 +559,18 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       const idempotencyKey = 'shared-storage-communication-' + randomUUID();
       const result = await withTenant(tenantId, async (db) => {
         const database = await db.query(
-          'SELECT current_database() AS database_name, app.current_tenant_id()::text AS tenant_context',
+          'SELECT current_database() AS database_name, current_user AS runtime_role, app.current_tenant_id()::text AS tenant_context',
         );
         assert.equal(database.rows[0]?.tenant_context, tenantId);
+        if (process.env.STORAGE_INTEGRATION_RUNTIME_DATABASE_URL && tenantId !== '') {
+          assert.equal(database.rows[0]?.runtime_role, 'app_runtime',
+            'when an explicit runtime URL is supplied, Shared communication must execute as app_runtime');
+        }
+        if (process.env.STORAGE_INTEGRATION_SECONDARY_RUNTIME_DATABASE_URL &&
+            tenantId !== sharedBusiness.id && tenantId !== inheritedBusiness.id) {
+          assert.equal(database.rows[0]?.runtime_role, 'app_runtime',
+            'secondary Shared communication must execute as app_runtime when its runtime URL is supplied');
+        }
         const appointmentStart = new Date(Date.now() + 3 * 60 * 60 * 1000);
         const appointment = await db.query(
           `INSERT INTO public.appointments
