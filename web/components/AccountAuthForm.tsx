@@ -197,7 +197,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
 
   return (
     <>
-    {loading && !isRegister && <BTimeLoading active={loading} />}
+    {loading && !isRegister && <BTimeLoading active={loading} label={t('loading')} />}
     <main dir={language === 'he' ? 'rtl' : 'ltr'} className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10 text-slate-900">
       <section className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <div className="flex items-center justify-between gap-3"><Link href="/" className="text-sm font-semibold text-[#17365d]">BTime</Link><PlatformLanguageSwitcher /></div>
