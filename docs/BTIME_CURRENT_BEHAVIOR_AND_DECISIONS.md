@@ -577,3 +577,10 @@
 - Homepage: swap login and language switcher positions in the header.
 - Business, design and opening-hours save feedback now uses the shared success/error toast instead of inline messages. Verify in preview; other save flows still require manual verification.
 - No production merge; CI remains unverified. Preview testing against production must be read-only unless explicitly approved.
+
+### 2026-12-29 — Customer language focus follow-up
+- Previous fix was insufficient: global brand focus rule uses !important. Added a scoped override on the native select and a rounded focus indicator on its enclosing label, retaining keyboard and accessibility focus indication.
+- Accessibility review: toolbar has labelled trigger, expanded state, non-modal dialog, Escape/close focus return, text size, contrast, links, spacing, readable font, focus and reduced motion preferences stored locally. Browser and assistive-technology verification remains pending; not a compliance certification.
+- CI push runs for 54eed1a6: frontend accessibility smoke and web build/lint queued; no passing result yet.
+- Header mobile review means compact header sizing and visibility of brand, login and language selector; not a separate new page. Verify ordering visually in RTL and LTR.
+- Save feedback: business/design/hours migrated to toast; remaining save flows need end-to-end review. No merge to production.
