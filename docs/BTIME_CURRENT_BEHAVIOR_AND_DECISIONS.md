@@ -570,3 +570,10 @@
 - Preview נוצר ונבנה בהצלחה; אין בכך אישור שהבדיקות האוטומטיות או הבדיקות הידניות עברו.
 - אין Merge ל-`main` ואין Deploy ל-Production.
 - יש להשלים בדיקת UI/UX מול המשתמש, בדיקת תהליכים קריטיים ללא כתיבה, ולאחר מכן להחליט על תיקונים והמשך.
+
+
+### 2026-12-29 — Preview UI follow-up
+- Storefront language selector: touch focus should not leave a square outline; keyboard focus remains visible within the rounded control.
+- Homepage: swap login and language switcher positions in the header.
+- Business, design and opening-hours save feedback now uses the shared success/error toast instead of inline messages. Verify in preview; other save flows still require manual verification.
+- No production merge; CI remains unverified. Preview testing against production must be read-only unless explicitly approved.
