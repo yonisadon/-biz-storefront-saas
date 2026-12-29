@@ -584,3 +584,8 @@
 - CI push runs for 54eed1a6: frontend accessibility smoke and web build/lint queued; no passing result yet.
 - Header mobile review means compact header sizing and visibility of brand, login and language selector; not a separate new page. Verify ordering visually in RTL and LTR.
 - Save feedback: business/design/hours migrated to toast; remaining save flows need end-to-end review. No merge to production.
+
+### 2026-12-29 — Accessibility follow-up (PR 169)
+- Customer screenshot showed a square language-select focus ring on the production URL. The earlier fix was not visually verified there. Updated branch styling to keep keyboard focus on the rounded wrapper and suppress native select appearance; verify on Android and with keyboard on preview before merge.
+- Added an opt-in dark appearance preference to the storefront accessibility toolbar, persisted with other preferences and reset by reset-all. High contrast remains a separate setting. Verify actual contrast, all customer dialogs and controls, and interaction with existing tenant palettes on preview; not yet certified.
+- Pending: full page-by-page accessibility and notification end-to-end verification, mobile visual review and CI. No production merge approved by this entry.
