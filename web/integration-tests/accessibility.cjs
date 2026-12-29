@@ -133,7 +133,7 @@ const routes = [
             controls.className = 'bm-hero-carousel-controls';
             const arrow = document.createElement('button');
             controls.appendChild(arrow);
-            document.body.appendChild(controls);
+            (document.querySelector('.btime-marketing') ?? document.body).appendChild(controls);
             const display = getComputedStyle(arrow).display;
             controls.remove();
             return display;
