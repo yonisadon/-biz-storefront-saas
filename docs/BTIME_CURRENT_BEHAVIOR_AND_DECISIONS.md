@@ -594,3 +594,9 @@
 - User confirmed the prior preview still showed a square native focus frame around the customer-facing language selector. The previous CSS-only approach was insufficient on Android/Chrome.
 - Reworked the customer language control so the native select remains the accessible, full-pill interaction target but is visually transparent; the visible language label/chevron is rendered in a rounded pill. Keyboard focus is drawn on the rounded wrapper via focus-within/has, not on the native select.
 - Must verify Android Chrome touch and keyboard focus, desktop keyboard navigation, language changes in Hebrew/English/Russian, and ensure the invisible native select still opens reliably. CI and preview verification pending; do not merge until verified.
+
+### 2026-12-29 — Cross-site language focus and dark appearance
+- Follow-up to user report: square language focus was still present on business/platform and legal screens. Root cause: separate platform language switcher markup and styles had not been updated; earlier work only addressed the customer storefront selector. PlatformLanguageSwitcher now uses a full-pill transparent native select with a visible rounded wrapper and keyboard focus ring.
+- Global accessibility toolbar lacked the localized a11yDark label in its translation map. Added Hebrew, English and Russian labels; the dark preference now has a real label in the global toolbar.
+- Expanded dark appearance CSS beyond .brand-root to shared site surfaces, legal pages, platform marketing and common form controls. Customer storefront keeps its tenant-aware palette treatment.
+- Pending visual verification on customer storefront, business management, platform home and all legal documents at desktop/mobile; keyboard focus and language change tests; check contrast on marketing colors and admin screens; CI. Do not merge until verified.
