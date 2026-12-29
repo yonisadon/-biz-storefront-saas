@@ -172,6 +172,26 @@ const routes = [
           failures.push({ route, viewport, error: `page returned HTTP ${response?.status() ?? 'no response'}` });
           continue;
         }
+        if (route === '/biz/a11y-demo') {
+          const languageWrapper = page.locator('.storefront-language-switcher').first();
+          if (!(await languageWrapper.isVisible().catch(() => false))) {
+            failures.push({ route, viewport, error: 'Customer storefront language selector must be visible.' });
+          } else {
+            const radius = await languageWrapper.evaluate((element) => Number.parseFloat(getComputedStyle(element).borderTopLeftRadius));
+            if (!Number.isFinite(radius) || radius < 16) {
+              failures.push({ route, viewport, error: `Customer storefront language selector must have a rounded frame; computed radius was ${radius}px.` });
+            }
+          }
+          if (viewport.width > 760) {
+            const identity = page.locator('.storefront-universal-hero-copy .storefront-hero');
+            const title = identity.locator('.business-title');
+            const description = identity.locator('.storefront-description');
+            for (const [label, element] of [['business title', title], ['business description', description]]) {
+              const alignment = await element.evaluate((node) => getComputedStyle(node).textAlign);
+              if (alignment !== 'start') failures.push({ route, viewport, error: `${label} must align to the active language direction on desktop; computed text-align was ${alignment}.` });
+            }
+          }
+        }
         const accessibilityTrigger = page.locator('button[aria-haspopup="dialog"]').first();
         if (!(await accessibilityTrigger.isVisible().catch(() => false))) {
           failures.push({ route, viewport, error: 'Every rendered application route must show an accessibility toolbar trigger.' });
