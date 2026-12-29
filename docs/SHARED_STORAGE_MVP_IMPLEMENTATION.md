@@ -3507,3 +3507,22 @@ Limitations / follow-up:
 - Still to verify: tenant transaction commit failure after the Registry operation is created, Registry outage/retry, simultaneous profile and status changes, duplicate submissions while an operation is pending, and process interruption between tenant commit and Registry mirror. Existing recovery code provides a durable retry path, but these failure/concurrency cases are not yet proven end-to-end.
 - The route's generic pending-recovery message says the profile was saved to the tenant database. A failure at the tenant transaction commit boundary could mean that statement is not necessarily true; confirm actual error paths and consider making the response wording neutral before declaring this flow fully verified.
 - No Production data, configuration, database, migration, or tenant assignment was changed. `docs/COMMUNICATION_ENGINE_IMPLEMENTATION_PLAN.md` remains untouched pending the previously agreed post-Production authorization.
+
+### Recovery inventory compatibility with Shared / multi-server storage — confirmed gap (2026-12-29)
+
+A focused comparison of Registry migration `043_business_sync_recovery.sql`, storage migration `044_storage_target_registry.sql`, and the Super Admin recovery route/UI found a remaining incompatibility:
+
+- Migration 043 defines `app.v_tenant_storage_recovery` by joining businesses to legacy `app.tenant_databases` and checking `pg_database` on the Registry connection's own PostgreSQL server.
+- Migration 044 creates the normalized `app.storage_servers`, `app.storage_targets`, and `app.tenant_storage_assignments` catalog, but does not replace `app.v_tenant_storage_recovery`.
+- The Super Admin `GET /business-sync-recovery` endpoint still reads that view and returns its rows as `storage_mappings`; the platform-admin UI displays every non-`mapped` row as an exceptional storage assignment.
+- Therefore a Shared tenant represented only by `tenant_storage_assignments` can be reported as `missing_mapping`. A Dedicated target on a different PostgreSQL server can be reported as `database_missing`, because the view checks the Registry server's `pg_database` catalog rather than the assigned target server. These are false positives, not proof that the actual tenant database is missing.
+- The actual business-sync retry path is separately target-aware: it resolves the tenant admin connection through `getTenantAdminConnectionString(registry, tenantId)`, which uses the persisted normalized assignment. This does not repair the inaccurate recovery inventory.
+
+Required follow-up before calling recovery fully compatible:
+1. Replace the legacy-only recovery view with a Registry-catalog-based view over normalized assignments, targets and servers. It must report logical assignment/readiness state without pretending that a remote server's physical database can be inspected from the Registry connection.
+2. Preserve a clearly labeled legacy-fallback state only where the runtime resolver still permits it; include Shared/Dedicated mode and server/target identity in the returned recovery data where useful.
+3. Update the Super Admin recovery UI/types to show those states without presenting a Registry-local `pg_database` result as physical proof.
+4. Rewrite `docs/BUSINESS_SYNC_RECOVERY_RUNBOOK.md` for normalized Shared/Dedicated/multi-server assignments after the implementation is fixed. Its current instructions explicitly describe Dedicated-only recovery, one `DATABASE_ADMIN_URL`, and the legacy `app.tenant_databases` mapping; those instructions are obsolete for the current branch.
+5. Add disposable integration assertions for Shared, Dedicated on primary, Dedicated on a second server, missing assignment, disabled server, and target not ready. No remote physical database inspection should be claimed unless a connection to that target server was actually made.
+
+The status/profile/domain retry handler itself resolves the persisted target and applies the immutable desired state through that target connection. Source inspection only; no retry was executed, no live database was queried, and no Production change was made. This recovery-inventory gap remains open and must be resolved before Stage 6 is marked complete.
