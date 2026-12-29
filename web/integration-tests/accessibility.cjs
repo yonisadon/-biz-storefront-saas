@@ -20,9 +20,40 @@ const routes = [
   try {
     const context = await browser.newContext();
     const page = await context.newPage();
+    let activePath = '';
+    await page.route('**/api/auth/me', async (route) => {
+      const isAdmin = activePath.startsWith('/platform-admin');
+      const user = {
+        id: 'accessibility-test-user',
+        role: isAdmin ? 'super_admin' : 'owner',
+        email: 'accessibility@example.invalid',
+        phone: '',
+        email_verified_at: '2026-01-01T00:00:00.000Z',
+        created_at: '2026-01-01T00:00:00.000Z',
+        business_id: null,
+        business_name: null,
+        business_slug: null,
+        business_status: null,
+        subscription_status: null,
+        trial_ends_at: null,
+        current_period_ends_at: null,
+        deletion_request_status: null,
+      };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user }) });
+    });
+    await page.route('**/api/auth/account-access', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    await page.route('**/api/auth/notifications', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ notifications: [] }) }));
+    await page.route('**/api/auth/consents', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ marketingEmail: false, marketingSms: false }) }));
+    await page.route('**/api/admin/retention-policies', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ policies: [] }) }));
+    await page.route('**/api/admin/communication-inventory', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ providers: [], accounts: [], recent_events: [], tenant_routes: [], businesses: [], monitoring: { manual_review_count: 0, unknown_due_count: 0, provider_status_due_count: 0 } }),
+    }));
     for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
       await page.setViewportSize(viewport);
       for (const route of routes) {
+        activePath = route.split('?')[0];
         const response = await page.goto(`http://localhost:3000${route}`, { waitUntil: 'domcontentloaded' });
         if (!response || response.status() >= 500) {
           failures.push({ route, viewport, error: `page returned HTTP ${response?.status() ?? 'no response'}` });
