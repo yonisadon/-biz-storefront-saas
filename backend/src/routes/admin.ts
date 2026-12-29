@@ -2599,12 +2599,19 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
     let requeuedCount = 0;
+    let notReopenedCount = 0;
     const channelCounts: Record<string, number> = {};
     const requeuedSummaryEvents: Array<{ queueId: string; communicationId: string; channel: 'sms' | 'whatsapp'; periodStart: string; updatedAt: Date }> = [];
+    let registryTransactionOpen = false;
     try {
+      // Reserve each central row before touching the separate Tenant DB. The
+      // five-minute lease makes a crash recoverable by the ordinary Worker:
+      // after expiry it inspects the authoritative Outbox and either processes
+      // the reopened intent or closes the still-failed central row.
       await registry.query('BEGIN');
+      registryTransactionOpen = true;
       const candidates = await registry.query(
-`SELECT id, communication_id, channel, created_at
+        `SELECT id, communication_id, channel, created_at
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND status = 'failed'
             AND provider_status IS NULL
@@ -2617,43 +2624,100 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         [id, RETRYABLE_COMMUNICATION_QUEUE_ERRORS],
       );
 
-      const { reopenFailedCommunication } = await import('../communicationOutbox');
-      for (const job of candidates.rows as Array<{ id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date }>) {
-        const reopened = await reopenFailedCommunication(id, job.communication_id);
-        if (!reopened) continue;
-
-        const queued = await registry.query(
+      const claimedJobs: Array<{
+        id: string; communication_id: string; channel: 'sms' | 'whatsapp';
+        created_at: Date; leaseOwner: string;
+      }> = [];
+      for (const job of candidates.rows as Array<{
+        id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date;
+      }>) {
+        const leaseOwner = 'manual-retry:' + randomUUID();
+        const claimed = await registry.query(
           `UPDATE public.platform_communication_dispatch_queue
-              SET status = 'pending', attempt_count = 0,
-                  capacity_attempt_count = capacity_attempt_count + 1,
-                  available_at = now(), locked_until = NULL, locked_by = NULL,
-                  provider_account_id = NULL, provider_inventory_reserved_units = 0,
-                  provider_inventory_reservation_key = NULL,
-                  last_error_code = NULL, updated_at = now()
-            WHERE id = $1 AND tenant_id = $2 AND status = 'failed'
+              SET status = 'processing', locked_until = now() + interval '5 minutes',
+                  locked_by = $2, updated_at = now()
+            WHERE id = $1 AND tenant_id = $3 AND status = 'failed'
               AND provider_status IS NULL AND provider_inventory_reserved_units = 0
-            RETURNING id, updated_at`,
-          [job.id, id],
+            RETURNING id`,
+          [job.id, leaseOwner, id],
         );
-        if (!queued.rowCount) continue;
-        requeuedCount++;
-        channelCounts[job.channel] = (channelCounts[job.channel] ?? 0) + 1;
-        requeuedSummaryEvents.push({
-          queueId: job.id,
-          communicationId: job.communication_id,
-          channel: job.channel,
-          periodStart: new Date(job.created_at).toISOString().slice(0, 7) + '-01',
-          updatedAt: queued.rows[0].updated_at as Date,
-        });
+        if (claimed.rowCount) claimedJobs.push({ ...job, leaseOwner });
+      }
+      await registry.query(
+        `INSERT INTO public.platform_audit_log
+           (actor_type, actor_email, action, tenant_id, metadata)
+         VALUES ('super_admin', 'super_admin', 'communication_queue_transient_retry_claimed', $1, $2::jsonb)`,
+        [id, JSON.stringify({ claimed_count: claimedJobs.length, max_batch_size: 100 })],
+      );
+      await registry.query('COMMIT');
+      registryTransactionOpen = false;
+
+      const { reopenFailedCommunication } = await import('../communicationOutbox');
+      for (const job of claimedJobs) {
+        try {
+          const reopened = await reopenFailedCommunication(id, job.communication_id);
+          if (!reopened) {
+            await registry.query(
+              `UPDATE public.platform_communication_dispatch_queue
+                  SET status = 'failed', locked_until = NULL, locked_by = NULL, updated_at = now()
+                WHERE id = $1 AND tenant_id = $2
+                  AND status = 'processing' AND locked_by = $3`,
+              [job.id, id, job.leaseOwner],
+            );
+            notReopenedCount++;
+            continue;
+          }
+
+          const queued = await registry.query(
+            `UPDATE public.platform_communication_dispatch_queue
+                SET status = 'pending', attempt_count = 0,
+                    capacity_attempt_count = capacity_attempt_count + 1,
+                    available_at = now(), locked_until = NULL, locked_by = NULL,
+                    provider_account_id = NULL, provider_inventory_reserved_units = 0,
+                    provider_inventory_reservation_key = NULL,
+                    last_error_code = NULL, updated_at = now()
+              WHERE id = $1 AND tenant_id = $2
+                AND status = 'processing' AND locked_by = $3
+              RETURNING id, updated_at`,
+            [job.id, id, job.leaseOwner],
+          );
+          if (!queued.rowCount) {
+            // Tenant intent is reopened, but the central lease was changed or
+            // lost. Leave recovery to the Worker; never create a second job.
+            console.warn('Transient communication retry lost its central lease after reopening Tenant Outbox.', {
+              tenantId: id, communicationId: job.communication_id,
+            });
+            continue;
+          }
+          requeuedCount++;
+          channelCounts[job.channel] = (channelCounts[job.channel] ?? 0) + 1;
+          requeuedSummaryEvents.push({
+            queueId: job.id,
+            communicationId: job.communication_id,
+            channel: job.channel,
+            periodStart: new Date(job.created_at).toISOString().slice(0, 7) + '-01',
+            updatedAt: queued.rows[0].updated_at as Date,
+          });
+        } catch (error) {
+          // Keep the lease for expiry recovery. The Worker will resolve the
+          // actual Tenant state before any provider dispatch can occur.
+          console.warn('Transient communication retry deferred to lease recovery.', {
+            tenantId: id, communicationId: job.communication_id,
+            error: error instanceof Error ? error.message : 'unknown error',
+          });
+        }
       }
 
       await registry.query(
         `INSERT INTO public.platform_audit_log
            (actor_type, actor_email, action, tenant_id, metadata)
          VALUES ('super_admin', 'super_admin', 'communication_queue_transient_retry', $1, $2::jsonb)`,
-        [id, JSON.stringify({ requeued_count: requeuedCount, channel_counts: channelCounts, max_batch_size: 100 })],
-      );
-      await registry.query('COMMIT');
+        [id, JSON.stringify({
+          requeued_count: requeuedCount, not_reopened_count: notReopenedCount,
+          claimed_count: claimedJobs.length, channel_counts: channelCounts, max_batch_size: 100,
+        })],
+      ).catch((error) => console.warn('Communication retry audit summary could not be written.', error instanceof Error ? error.message : 'unknown error'));
+
       if (requeuedCount > 0) {
         const { dispatchCommunicationOutboxAfterCommit, recordPlatformCommunicationSummaryEvent, runCommunicationWorker } = await import('../communicationQueue');
         for (const event of requeuedSummaryEvents) {
@@ -2673,11 +2737,15 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           console.warn('Manual communication retry Worker nudge failed; scheduled Worker will recover.', error instanceof Error ? error.message : 'unknown error');
         });
       }
-      return { requeued_count: requeuedCount, channel_counts: channelCounts, max_batch_size: 100 };
+      return {
+        requeued_count: requeuedCount, not_reopened_count: notReopenedCount,
+        deferred_count: Math.max(0, claimedJobs.length - requeuedCount - notReopenedCount),
+        channel_counts: channelCounts, max_batch_size: 100,
+      };
     } catch (error) {
-      await registry.query('ROLLBACK').catch(() => {});
-      if ((error as { code?: string }).code === '42P01') {
-        throw new HttpError(503, 'communication_queue_not_migrated');
+      if (registryTransactionOpen) {
+        await registry.query('ROLLBACK').catch(() => {});
+        registryTransactionOpen = false;
       }
       throw error;
     } finally {
