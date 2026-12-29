@@ -214,21 +214,43 @@ const routes = [
           failConsentSave = false;
         }
         if (route === '/') {
-          const arrowDisplay = await page.evaluate(() => {
+          const headerOrder = await page.evaluate(() => {
+            const login = document.querySelector('.bm-header .bm-login');
+            const language = document.querySelector('.bm-header .bm-language-switcher');
+            return Boolean(login && language && (login.compareDocumentPosition(language) & Node.DOCUMENT_POSITION_FOLLOWING));
+          });
+          if (!headerOrder) failures.push({ route, viewport, error: 'Homepage login should appear before the language selector.' });
+
+          const languageSelect = page.locator('.bm-header .bm-language-switcher select');
+          if (await languageSelect.count()) {
+            await languageSelect.click();
+            await page.keyboard.press('Escape');
+            const touchFocusVisible = await languageSelect.evaluate((element) => element.matches(':focus-visible'));
+            if (viewport.width <= 760 && touchFocusVisible) {
+              failures.push({ route, viewport, error: 'Touch interaction should not leave the language selector visually focused after its menu closes.' });
+            }
+            await languageSelect.evaluate((element) => element.blur());
+          }
+
+          const arrowDisplays = await page.evaluate(() => {
+            const root = document.querySelector('.btime-marketing') ?? document.body;
             const controls = document.createElement('div');
             controls.className = 'bm-hero-carousel-controls';
-            const arrow = document.createElement('button');
-            controls.appendChild(arrow);
-            (document.querySelector('.btime-marketing') ?? document.body).appendChild(controls);
-            const display = getComputedStyle(arrow).display;
+            const previous = document.createElement('button');
+            const next = document.createElement('button');
+            controls.append(previous, next);
+            root.appendChild(controls);
+            const displays = Array.from(controls.querySelectorAll(':scope > button')).map((button) => getComputedStyle(button).display);
             controls.remove();
-            return display;
+            return displays;
           });
-          if (viewport.width <= 760 && arrowDisplay !== 'none') {
-            failures.push({ route, viewport, error: 'Hero carousel arrow controls should be hidden on mobile.' });
+          const arrowsHidden = arrowDisplays.every((display) => display === 'none');
+          const arrowsVisible = arrowDisplays.every((display) => display !== 'none');
+          if (viewport.width <= 760 && !arrowsHidden) {
+            failures.push({ route, viewport, error: 'Hero carousel arrow buttons should be hidden on mobile.' });
           }
-          if (viewport.width > 760 && arrowDisplay === 'none') {
-            failures.push({ route, viewport, error: 'Hero carousel arrow controls should remain visible on desktop.' });
+          if (viewport.width > 760 && !arrowsVisible) {
+            failures.push({ route, viewport, error: 'Hero carousel arrow buttons should remain visible on desktop.' });
           }
         }
         if (route === '/' && await page.locator('.bm-hero-carousel-slide').count() > 0) {
