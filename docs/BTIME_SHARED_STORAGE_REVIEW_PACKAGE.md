@@ -229,3 +229,14 @@ The branch now adds an operational view over the deletion evidence already retai
 - The tests have not yet been run in CI. This work does not change saga ordering, backup gate, Production state, Safety Sweep, or the communication implementation plan.
 
 Remaining: business-sync failure/retry matrix, physical multi-target communication integration, isolated Staging acceptance, and final CI verification. PR #168 remains Draft/open/unmerged.
+
+
+### Business Sync failure/recovery tests added — 2026-12-29
+
+Integration tests now inject PostgreSQL trigger failures across all three sync operation families:
+- profile: Registry mirror fails after Tenant write; assert durable Tenant value, rolled-back Registry, needs_attention operation, and successful retry;
+- status: Tenant update fails after Registry is suspended; assert routing remains disabled and retry converges both stores;
+- domain: Tenant mirror insert fails after Registry domain insert; assert partial state and retry convergence;
+- lease: live running lease blocks concurrent retry (409), expired lease can be reclaimed.
+
+Test hooks are cleaned up after each scenario and in the enclosing finally block. Source is updated but CI has not run these tests yet. Current failure injection uses the Dedicated primary integration fixture only; Shared and physically separate secondary coverage remain open. No Production, migration, reassignment, Safety Sweep or Staging changes.
