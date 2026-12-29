@@ -3526,3 +3526,11 @@ Required follow-up before calling recovery fully compatible:
 5. Add disposable integration assertions for Shared, Dedicated on primary, Dedicated on a second server, missing assignment, disabled server, and target not ready. No remote physical database inspection should be claimed unless a connection to that target server was actually made.
 
 The status/profile/domain retry handler itself resolves the persisted target and applies the immutable desired state through that target connection. Source inspection only; no retry was executed, no live database was queried, and no Production change was made. This recovery-inventory gap remains open and must be resolved before Stage 6 is marked complete.
+
+### Business-sync recovery test coverage — source review (2026-12-29)
+
+- The disposable SQL fixture `backend/tests/fixtures/business-sync-recovery-assertions.sql` checks Registry ledger privileges, one open operation per tenant/resource, recovery-view visibility, expired lease visibility, immutable operation identity/desired state, and removal from the recovery view after completion.
+- The inspected `.github/workflows/business-lifecycle-integration.yml` applies migration 043 and migration 044, but does not execute `business-sync-recovery-assertions.sql`. The backend `package.json` has no dedicated business-sync recovery test script. Its listed integration scripts cover platform provisioning/auth, Shared provisioning, tenant migrations, communication queue, CRM and business activity; none is a focused HTTP integration test for `POST /business-sync-recovery/:id/retry`.
+- `backend/integration-tests/businessActivity.integration.ts` tests business activity data and is not a business-sync recovery test.
+- Consequently, the current evidence is: helper and route source review; a useful SQL fixture exists but is not wired into the inspected lifecycle workflow; end-to-end recovery behavior for status/profile/domain, lease contention, process interruption, and target-specific recovery remains untested in the current workflow.
+- The fixture's legacy storage-view expectation must be revised alongside the normalized Shared/multi-server recovery view described above. Do not simply add the old fixture unchanged as proof of Shared compatibility.
