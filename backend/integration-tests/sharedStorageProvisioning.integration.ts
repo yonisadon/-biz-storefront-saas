@@ -536,7 +536,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     assert.ok(planLimits.rowCount >= 1, 'at least one SMS plan limit must be available for the Worker fixture');
 
     const { withTenant } = await import('../src/db');
-    const { writeCommunicationOutbox } = await import('../src/communicationOutbox');
+    const { writeAuthorizedCommunicationBestEffort } = await import('../src/communicationOutbox');
     const { encryptCustomerPii } = await import('../src/customerPiiCrypto');
     const { relayTenantCommunicationOutbox, runCommunicationWorker } = await import('../src/communicationQueue');
 
@@ -584,7 +584,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
             appointmentStart, new Date(appointmentStart.getTime() + 30 * 60 * 1000)],
         );
         const appointmentId = appointment.rows[0].id as string;
-        const saved = await writeCommunicationOutbox(db, tenantId, {
+        const saved = await writeAuthorizedCommunicationBestEffort(db, tenantId, {
           channel: 'sms',
           appointmentId,
           eventType: 'appointment_confirmation',
