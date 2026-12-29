@@ -156,6 +156,12 @@ const routes = [
           });
         }
         if (route === '/account' && viewport.width > 760) {
+          const closeFeedback = page.getByRole('button', { name: 'סגירת הודעה' }).first();
+          await closeFeedback.click();
+          await page.getByRole('alert').waitFor({ state: 'hidden', timeout: 3000 });
+          if (!(await page.getByRole('button', { name: 'שמירת העדפות' }).evaluate((element) => element === document.activeElement))) {
+            failures.push({ route, viewport, error: 'Dismissing feedback should restore focus to the triggering action.' });
+          }
           await page.getByRole('button', { name: 'התנתקות' }).click();
           await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
           await page.waitForURL('**/login', { timeout: 5000 });
