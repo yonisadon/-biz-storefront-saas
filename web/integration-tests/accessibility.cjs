@@ -268,6 +268,10 @@ const routes = [
             return Boolean(login && language && (login.compareDocumentPosition(language) & Node.DOCUMENT_POSITION_FOLLOWING));
           });
           if (!headerOrder) failures.push({ route, viewport, error: 'Homepage login should appear before the language selector.' });
+          if (viewport.width <= 760) {
+            const headerOverflows = await page.locator('.bm-header-inner').evaluate((element) => element.scrollWidth > element.clientWidth);
+            if (headerOverflows) failures.push({ route, viewport, error: 'Homepage header should not overflow horizontally on mobile.' });
+          }
 
           const languageSelect = page.locator('.bm-header .bm-language-switcher select');
           if (await languageSelect.count()) {

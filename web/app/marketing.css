@@ -694,3 +694,14 @@
   background: #102947;
   border-color: #102947;
 }
+
+/* Restore compact header dimensions after the desktop-first marketing refresh. */
+@media (max-width: 760px) {
+  .btime-marketing .bm-header-inner {
+    width: calc(100% - 30px);
+    min-height: 58px;
+    gap: 12px;
+  }
+  .btime-marketing .bm-brand { font-size: 20px; }
+  .btime-marketing .bm-brand-mark { width: 27px; height: 27px; }
+}
