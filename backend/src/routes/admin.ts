@@ -2172,7 +2172,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       registryTransactionOpen = true;
       const row = await registry.query(
         `SELECT status, provider_status, provider_run_id, provider_inventory_reserved_units,
-                last_error_code, created_at
+                attempt_count, capacity_attempt_count, last_error_code, created_at
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND communication_id = $2
           FOR UPDATE`,
@@ -2181,7 +2181,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       if (!row.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
       const current = row.rows[0] as {
         status: string; provider_status: string | null; provider_run_id: string | null;
-        provider_inventory_reserved_units: number; last_error_code: string | null; created_at: Date;
+        provider_inventory_reserved_units: number; attempt_count: number; capacity_attempt_count: number;
+        last_error_code: string | null; created_at: Date;
       };
       if (current.status !== 'failed' || current.provider_status !== null ||
           current.provider_run_id !== null || Number(current.provider_inventory_reserved_units) !== 0) {
@@ -2191,8 +2192,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const actor = await resolveSuperAdminActor(req);
       const claimed = await registry.query(
         `UPDATE public.platform_communication_dispatch_queue
-            SET status = 'processing', locked_until = now() + interval '5 minutes',
-                locked_by = $3, updated_at = now()
+            SET status = 'processing', attempt_count = 0, capacity_attempt_count = 0,
+                locked_until = now() + interval '5 minutes', locked_by = $3, updated_at = now()
           WHERE tenant_id = $1 AND communication_id = $2 AND status = 'failed'
           RETURNING id`,
         [tenantId, communicationId, retryLeaseOwner],
@@ -2231,10 +2232,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         registryTransactionOpen = true;
         await registry.query(
           `UPDATE public.platform_communication_dispatch_queue
-              SET status = 'failed', locked_until = NULL, locked_by = NULL, updated_at = now()
+              SET status = 'failed', attempt_count = $4, capacity_attempt_count = $5,
+                  locked_until = NULL, locked_by = NULL, updated_at = now()
             WHERE tenant_id = $1 AND communication_id = $2
               AND status = 'processing' AND locked_by = $3`,
-          [tenantId, communicationId, retryLeaseOwner],
+          [tenantId, communicationId, retryLeaseOwner, current.attempt_count, current.capacity_attempt_count],
         );
         await registry.query(
           `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
@@ -2611,7 +2613,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       await registry.query('BEGIN');
       registryTransactionOpen = true;
       const candidates = await registry.query(
-        `SELECT id, communication_id, channel, created_at
+        `SELECT id, communication_id, channel, created_at, attempt_count
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND status = 'failed'
             AND provider_status IS NULL
@@ -2629,13 +2631,13 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         created_at: Date; leaseOwner: string;
       }> = [];
       for (const job of candidates.rows as Array<{
-        id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date;
+        id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date; attempt_count: number;
       }>) {
         const leaseOwner = 'manual-retry:' + randomUUID();
         const claimed = await registry.query(
           `UPDATE public.platform_communication_dispatch_queue
-              SET status = 'processing', locked_until = now() + interval '5 minutes',
-                  locked_by = $2, updated_at = now()
+              SET status = 'processing', attempt_count = 0,
+                  locked_until = now() + interval '5 minutes', locked_by = $2, updated_at = now()
             WHERE id = $1 AND tenant_id = $3 AND status = 'failed'
               AND provider_status IS NULL AND provider_inventory_reserved_units = 0
             RETURNING id`,
@@ -2659,10 +2661,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           if (!reopened) {
             await registry.query(
               `UPDATE public.platform_communication_dispatch_queue
-                  SET status = 'failed', locked_until = NULL, locked_by = NULL, updated_at = now()
+                  SET status = 'failed', attempt_count = $4,
+                    locked_until = NULL, locked_by = NULL, updated_at = now()
                 WHERE id = $1 AND tenant_id = $2
                   AND status = 'processing' AND locked_by = $3`,
-              [job.id, id, job.leaseOwner],
+              [job.id, id, job.leaseOwner, job.attempt_count],
             );
             notReopenedCount++;
             continue;
