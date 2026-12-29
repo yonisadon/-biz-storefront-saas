@@ -150,6 +150,30 @@ const routes = [
         if (route === '/manage/' + managementToken) {
           await page.locator('[data-seller-dashboard="true"]').waitFor({ state: 'visible', timeout: 10000 });
           await page.getByRole('heading', { name: 'A11y Demo Business' }).waitFor({ state: 'visible', timeout: 10000 });
+          if (viewport.width > 760) {
+            const desktopTabs = page.locator('.seller-dashboard-tabs').nth(1);
+            const panelNames = ['פניות', 'רשימת המתנה', 'ביקורות', 'מוצרים', 'גלריה', 'שעות', 'פרטי העסק', 'עיצוב האתר', 'מסמכי האתר', 'התראות'];
+            for (const panelName of panelNames) {
+              const panelTab = desktopTabs.getByRole('button', { name: panelName, exact: true });
+              await panelTab.click();
+              await page.waitForTimeout(150);
+              const panelResults = await new AxeBuilder({ page })
+                .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+                .analyze();
+              if (panelResults.violations.length) {
+                failures.push({
+                  route: route + ' [' + panelName + ']',
+                  viewport,
+                  violations: panelResults.violations.map((violation) => ({
+                    id: violation.id,
+                    impact: violation.impact,
+                    description: violation.description,
+                    nodes: violation.nodes.map((node) => ({ target: node.target, summary: node.failureSummary })),
+                  })),
+                });
+              }
+            }
+          }
         } else {
           await page.locator('main').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
         }
