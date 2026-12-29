@@ -3928,3 +3928,15 @@ The Shared integration fixture now repeats Relay for every participating tenant 
 ### Manual retry provider-route reset (2026-12-29)
 
 Manual retry lease acquisition now clears any stale `provider_account_id`, `provider_inventory_reserved_units` and `provider_inventory_reservation_key` before the Worker can reclaim the row. The single and batch paths therefore select a fresh current channel route after recovery rather than accidentally reusing a previous unconsumed account assignment. The failure-injection fixture seeds a stale provider account/key on both retry cases and asserts they are cleared while the lease is held. The inventory-reserved guard remains unchanged, so no live reservation can be discarded by this reset.
+
+
+### Background maintenance and recovery routing — source trace (2026-12-29)
+
+A final pass over recurring maintenance entrypoints found:
+
+- `backend/scripts/cleanup-expired-crm.ts` enumerates active and inactive business storage assignments from Registry, validates every resolved target before destructive work, uses `resolveReadyStorageAssignment` for normalized placements and permits legacy fallback only for primary Dedicated mappings. It connects with the target runtime credentials, sets the tenant context, and processes each Shared tenant independently even when multiple tenants share one database. Central queue/summary retention remains Registry-scoped.
+- `backend/scripts/sync-google-calendar.ts` enumerates active Registry tenants and calls `processGoogleCalendarJobs(tenantId, 20)`; the service uses `withTenant` for tenant-owned calendar tokens/jobs and closes tenant pools on exit.
+- `pushRecovery.ts` uses a Registry advisory lock and tenant enumeration; `processPushOutboxForTenant` reads/updates each tenant's Push Outbox through `withTenant`.
+- The Communication Runner itself remains Registry/API-only; tenant access occurs in Relay/Worker via `withTenant`. The combined CRM/Communication Runner also launches CRM cleanup, which requires runtime credentials for every assigned storage server.
+
+These paths are source-inspected and target-aware, but the current CI additions focus on Shared communication Relay/Worker and do not yet execute CRM cleanup, Google Calendar sync or Push Recovery against the distinct secondary cluster. Add those to the isolated multi-target acceptance matrix before Production activation. No schedule, Production process or external integration was changed.
