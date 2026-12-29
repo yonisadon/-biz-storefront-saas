@@ -1,0 +1,25 @@
+'use client';
+
+type Props = {
+  message: string;
+  variant: 'error' | 'success';
+  dismissLabel: string;
+  onDismiss: () => void;
+};
+
+export default function BTimeFeedbackToast({ message, variant, dismissLabel, onDismiss }: Props) {
+  if (!message) return null;
+  const isError = variant === 'error';
+  return (
+    <div
+      className={`btime-feedback-toast ${isError ? 'btime-feedback-error' : 'btime-feedback-success'}`}
+      role={isError ? 'alert' : 'status'}
+      aria-live={isError ? 'assertive' : 'polite'}
+      aria-atomic="true"
+    >
+      <span className="btime-feedback-symbol" aria-hidden="true">{isError ? '!' : '✓'}</span>
+      <p className="min-w-0 flex-1 whitespace-pre-line">{message}</p>
+      <button type="button" onClick={onDismiss} aria-label={dismissLabel} className="btime-feedback-close">×</button>
+    </div>
+  );
+}
