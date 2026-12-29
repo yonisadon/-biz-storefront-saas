@@ -1011,9 +1011,10 @@ test('platform account lifecycle and independent marketing consents', async () =
           `UPDATE public.platform_communication_dispatch_queue
               SET status = 'failed', attempt_count = 4, last_error_code = 'integration_manual_retry_seed',
                   locked_until = NULL, locked_by = NULL, provider_status = NULL,
-                  provider_run_id = NULL, provider_inventory_reserved_units = 0
+                  provider_run_id = NULL, provider_account_id = $3, provider_inventory_reserved_units = 0,
+                  provider_inventory_reservation_key = 'stale-manual-retry-single'
             WHERE tenant_id = $1 AND communication_id = $2`,
-          [provisionedTenantId, manualRetryCommunicationId],
+          [provisionedTenantId, manualRetryCommunicationId, inventoryAccountId],
         );
         const manualRetryFailureSuffix = randomUUID().replace(/-/g, '').slice(0, 16);
         const manualRetryFailureFunction = 'fail_manual_retry_finalize_' + manualRetryFailureSuffix;
@@ -1048,7 +1049,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           assert.equal(outboxAfterInterruptedRetry.rows[0]?.status, 'pending_dispatch',
             'the Tenant intent may be reopened before the central finalization failure');
           const queueAfterInterruptedRetry = await pool.query(
-            `SELECT status, attempt_count, locked_by, locked_until
+            `SELECT status, attempt_count, locked_by, locked_until, provider_account_id, provider_inventory_reservation_key
                FROM public.platform_communication_dispatch_queue
               WHERE tenant_id = $1 AND communication_id = $2`,
             [provisionedTenantId, manualRetryCommunicationId],
@@ -1057,6 +1058,9 @@ test('platform account lifecycle and independent marketing consents', async () =
             'the durable manual retry lease must remain as the recovery marker');
           assert.equal(queueAfterInterruptedRetry.rows[0]?.attempt_count, 0,
             'the retry budget must reset before lease recovery so a prior failed attempt limit cannot strand the reopened intent');
+          assert.equal(queueAfterInterruptedRetry.rows[0]?.provider_account_id, null,
+            'the manual retry lease must clear the previous provider account before recovery');
+          assert.equal(queueAfterInterruptedRetry.rows[0]?.provider_inventory_reservation_key, null);
           assert.match(queueAfterInterruptedRetry.rows[0]?.locked_by, /^manual-retry:/);
 
           // Exercise the batch transient-retry route under the same injected
@@ -1113,9 +1117,10 @@ test('platform account lifecycle and independent marketing consents', async () =
             `UPDATE public.platform_communication_dispatch_queue
                 SET status = 'failed', attempt_count = 4, last_error_code = 'tenant_database_unavailable',
                     locked_until = NULL, locked_by = NULL, provider_status = NULL,
-                    provider_run_id = NULL, provider_inventory_reserved_units = 0
+                    provider_run_id = NULL, provider_account_id = $3, provider_inventory_reserved_units = 0,
+                    provider_inventory_reservation_key = 'stale-manual-retry-batch'
               WHERE tenant_id = $1 AND communication_id = $2`,
-            [provisionedTenantId, batchRetryCommunicationId],
+            [provisionedTenantId, batchRetryCommunicationId, inventoryAccountId],
           );
           const batchRetryResponse = await app.inject({
             method: 'POST',
@@ -1126,7 +1131,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           assert.ok(batchRetryResponse.json().deferred_count >= 1,
             'batch retry must report the message as deferred when Registry finalization fails');
           const batchQueueAfterInterruptedRetry = await pool.query(
-            `SELECT status, attempt_count, locked_by
+            `SELECT status, attempt_count, locked_by, provider_account_id, provider_inventory_reservation_key
                FROM public.platform_communication_dispatch_queue
               WHERE tenant_id = $1 AND communication_id = $2`,
             [provisionedTenantId, batchRetryCommunicationId],
@@ -1134,6 +1139,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           assert.equal(batchQueueAfterInterruptedRetry.rows[0]?.status, 'processing');
           assert.equal(batchQueueAfterInterruptedRetry.rows[0]?.attempt_count, 0,
             'batch retry must reset the Worker attempt budget before lease recovery');
+          assert.equal(batchQueueAfterInterruptedRetry.rows[0]?.provider_account_id, null);
+          assert.equal(batchQueueAfterInterruptedRetry.rows[0]?.provider_inventory_reservation_key, null);
           assert.match(batchQueueAfterInterruptedRetry.rows[0]?.locked_by, /^manual-retry:/);
           const batchOutboxAfterInterruptedRetry = await tenantDb.query(
             'SELECT status FROM public.communication_outbox WHERE id = $1',
