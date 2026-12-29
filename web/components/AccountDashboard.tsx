@@ -5,6 +5,7 @@ import type React from 'react';
 import { sameOriginManagementPath } from '@/lib/managementUrl';
 import Link from 'next/link';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import BTimeLoading from '@/components/BTimeLoading';
 
 type PlatformNotification = { id: string; title: string; body: string; created_at: string; in_app_read_at: string | null };
 
@@ -293,7 +294,7 @@ export default function AccountDashboard() {
     window.location.replace('/login');
   }
 
-  if(loading)return <main dir={language === 'he' ? 'rtl' : 'ltr'} className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-600">{t('accountLoading')}</main>;
+  if(loading)return <><BTimeLoading active={loading} /><main dir={language === 'he' ? 'rtl' : 'ltr'} className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-600">{t('accountLoading')}</main></>;
 
   const trialExpired=Boolean(user?.subscription_status==='trialing'&&user.trial_ends_at&&new Date(user.trial_ends_at).getTime()<=Date.now());
   const canManage=Boolean(user?.business_id&&!trialExpired&&user?.subscription_status!=='canceled'&&user?.subscription_status!=='suspended'&&user?.business_status==='active');
