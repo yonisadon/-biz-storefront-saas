@@ -248,13 +248,6 @@ html.a11y-dark.a11y-contrast .btime-admin-content .bac-history-top > span {
   border-color: #bfdbfe !important;
 }
 
-
-/* Axe follow-up: secondary actions must retain readable foreground in dark mode. */
-html.a11y-dark .btime-admin-content .bac-secondary {
-  color: #ffffff !important;
-  background: #152844 !important;
-  border-color: #ffffff !important;
-}
 html.a11y-dark.a11y-contrast .btime-admin-content .bac-secondary {
   color: #ffffff !important;
   background: #050d1c !important;
