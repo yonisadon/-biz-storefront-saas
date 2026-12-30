@@ -221,7 +221,7 @@ const routes = [
       contentType: 'application/json',
       body: JSON.stringify({ providers: [], accounts: [], recent_events: [], tenant_routes: [], businesses: [], monitoring: { manual_review_count: 0, unknown_due_count: 0, provider_status_due_count: 0 } }),
     }));
-    for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }, { width: 1280, height: 800 }]) {
       await page.setViewportSize(viewport);
       for (const route of routes) {
         activePath = route.split('?')[0];
@@ -230,6 +230,8 @@ const routes = [
           failures.push({ route, viewport, error: `page returned HTTP ${response?.status() ?? 'no response'}` });
           continue;
         }
+        const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
+        if (horizontalOverflow) failures.push({ route, viewport, error: 'The page must reflow without document-level horizontal scrolling at this viewport.' });
         await page.emulateMedia({ reducedMotion: 'reduce' });
         const systemReducedMotion = await page.evaluate(() => {
           const target = document.querySelector('button, a, input, select, textarea') || document.body;
