@@ -1,8 +1,8 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import AccessibilityToolbar from '@/components/AccessibilityToolbar';
-import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
 
 const ACCESSIBILITY_LABELS = {
   he: {
@@ -37,18 +37,35 @@ const ACCESSIBILITY_LABELS = {
   },
 } as const;
 
-export default function GlobalAccessibilityToolbar({ isStorefrontHost = false }: { isStorefrontHost?: boolean }) {
+export default function GlobalAccessibilityToolbar() {
   const pathname = usePathname();
-  const { language } = usePlatformLanguage();
-  // Customer storefronts render their tenant-themed toolbar inside the storefront root.
-  // All platform, business-workspace and legal routes use this global toolbar.
-  if (isStorefrontHost || pathname.startsWith('/biz/')) return null;
-  const returnTo = pathname && !pathname.startsWith('/platform-legal')
-    ? `?returnTo=${encodeURIComponent(pathname)}`
-    : '';
+  const [language, setLanguage] = useState<'he' | 'en' | 'ru'>('he');
+
+  // The platform language provider and the storefront language provider both
+  // publish the active language on the document root. Observing that single
+  // source keeps this root-mounted toolbar in sync with every route.
+  useEffect(() => {
+    const syncLanguage = () => {
+      const value = document.documentElement.lang.toLowerCase().slice(0, 2);
+      setLanguage(value === 'en' || value === 'ru' ? value : 'he');
+    };
+    syncLanguage();
+    const observer = new MutationObserver(syncLanguage);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+    return () => observer.disconnect();
+  }, []);
+
+  const isStorefrontRoute = pathname.startsWith('/biz/');
+  const storefrontSlug = pathname.split('/')[2];
+  const statementHref = isStorefrontRoute
+    ? storefrontSlug && storefrontSlug !== '_site'
+      ? `/biz/${storefrontSlug}/legal#accessibility_statement`
+      : '/legal#accessibility_statement'
+    : `/platform-legal${pathname && !pathname.startsWith('/platform-legal') ? `?returnTo=${encodeURIComponent(pathname)}` : ''}#accessibility_statement`;
+
   return (
     <AccessibilityToolbar
-      statementHref={`/platform-legal${returnTo}#accessibility_statement`}
+      statementHref={statementHref}
       translate={(key) => ACCESSIBILITY_LABELS[language][key as keyof typeof ACCESSIBILITY_LABELS.he]}
     />
   );
