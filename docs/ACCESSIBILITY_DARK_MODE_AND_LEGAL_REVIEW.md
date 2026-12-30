@@ -249,3 +249,10 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - Commit a7083992138974c0b2f1ee00ce3caf05e5219637 adds explicit semantic mapping for admin content-editor surfaces, headings, blue info surfaces, form controls, seller calendar groups/active tabs, appointment manager cards, tenant links, and text-ink opacity utilities.
 - Commit 93e2fd5f4bf8cb7149bdcb9f32e8cdd674ae955b adds matching marketing.css overrides at the component stylesheet level so page-specific styles cannot defeat the global accessibility palette. Filled actions and links now have explicit foreground/background combinations for light contrast, dark, and combined dark+high-contrast.
 - The previous run on commit 1db1857 still failed, and these new fixes have not yet been validated by a fresh completed smoke test. Do not mark contrast closure until axe is green in all three modes.
+
+### Combined palette precedence and toolbar assertions
+
+- The latest axe report exposed a cascade-order issue: light-only high-contrast rules were still overriding headings, tenant links, group controls, and content-editor text when dark mode was also enabled. The combined mode now has explicit final overrides to restore the dark BTime surface/text palette while retaining accessible light-blue links and semantic success/warning/error hues.
+- Commit 11a87b3d0da8e849e6408140a6f661cd827efad0 adds the combined-mode precedence layer and explicit marketing action/link foregrounds in the global stylesheet.
+- Commit 4c181c7bdd624e0edf7c0000d26739ffb05187ff extends the route smoke test to assert computed foreground/background colors for active toolbar controls in dark and combined modes, plus a white accessibility-panel title in combined mode.
+- The prior failed run is still a valid failure for the earlier commit. A fresh CI run is required to validate these corrections.
