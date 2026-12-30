@@ -1,20 +1,24 @@
 # Accessibility dark-mode and legal Registry follow-up
 
-**Status:** In progress  
+**Status:** In progress — scope and static audit reconciled; implementation and visual/legal validation remain open  
 **Branch:** `fix/accessibility-dark-mode-and-legal-review`  
 **Base:** `main` at `cf6bad1d210dccaffdb286306e15529c26b1abba`  
 **Started:** 2026-12-30
 
 ## Scope
 
-1. Improve readability in the accessibility toolbar's dark appearance, with priority on customer storefront pages and service duration labels.
-2. Review other UI areas for weak or missing text, surfaces, borders, and focus states in dark appearance.
+1. Ensure the global accessibility toolbar and every preference work consistently on every existing BTime page: storefront, seller dashboard, account, auth, platform admin, marketing, and legal pages.
+2. Establish one platform-wide semantic color system for dark appearance and high contrast, while tenant branding remains active only on customer-facing business pages when accessibility modes are off.
+3. Review all UI areas for weak or missing text, surfaces, borders, focus states, keyboard behavior, and screen-reader support.
 3. Compare the three BTime platform legal documents (Terms of Use, Privacy Policy, Accessibility Statement) in Hebrew, English, and Russian between canonical Git Markdown and the live Registry record.
 4. Separate title-only differences from body-content differences. A title-only difference may be accepted if the displayed meaning remains correct; body differences require reconciliation before publication.
 
 ## Initial code findings
 
-- The accessibility preference is persisted as `a11y-prefs` and applied as `html.a11y-dark`. The dark preference must remain available; this work does not remove or disable it.
+- `GlobalAccessibilityToolbar` is mounted once from `web/app/layout.tsx`; `isStorefrontHost` is used to choose the accessibility-statement link, not to gate toolbar visibility.
+- Preferences are persisted under `a11y-prefs` and applied to the root `html` element. Persistence is intentional and must remain; do not reset preferences on navigation or reload.
+- Text-size classes are global. Current contrast, line-spacing, readable-font, and link-highlighting selectors are mostly scoped to `.brand-root`, so those options do not yet consistently affect all BTime pages. This is an implementation gap.
+- Dark mode has global `html.a11y-dark body` rules, but multiple overlapping rule groups and separate `.brand-root`, marketing, language-selector, and seller-dashboard overrides remain. The global scope is required; consolidation must not narrow it.
 - `web/app/globals.css` contains multiple overlapping dark-mode rule groups. Earlier global rules apply dark slate/navy colors (notably `#111827` and `#1f2937`) across shared surfaces, followed by more specific storefront and text-contrast rules.
 - Service duration is rendered in `web/components/StorefrontCatalogItem.tsx` as `.storefront-card-service-duration`. It previously relied on the tenant's `bg-secondary/30` tint and inherited text color, without a dedicated dark-mode contrast treatment.
 - The booking flow also displays duration in cart/appointment summaries in `web/components/OrderSection.tsx`; those locations remain part of the manual visual review.
@@ -22,8 +26,8 @@
 ## Changes made on this branch
 
 - Added an explicit, bordered service-duration treatment for light appearance.
-- Added a neutral charcoal storefront dark palette, rather than the previous blue-slate surfaces, while keeping dark appearance enabled.
-- Added explicit high-contrast colors for service-duration badges and storefront card secondary copy.
+- Added a neutral charcoal treatment for storefront surfaces and explicit contrast for service-duration badges and secondary card copy. This is an existing PR code change, not a complete platform-wide dark-mode token system.
+- The current dark rules still contain hard-coded tenant-root primary/accent overrides (including a gold-toned primary). These must be replaced with consistent BTime semantic roles during the implementation phase; normal-mode tenant branding must remain unchanged.
 - Preserved the existing price accent color and all accessibility toolbar preferences.
 
 ## Validation status
@@ -49,12 +53,43 @@
 
 ## Completion gates
 
-- [ ] Confirm CI for the latest branch commit.
-- [ ] Complete mobile/desktop visual review in light and dark appearance.
-- [ ] Check other shared platform and seller-management screens for regressions from global dark-mode rules.
+- [x] Confirm CI for branch commit `731298dc17f19371a34767511396d50661f67ff9`: Web build and lint, Validate, and BTime frontend accessibility smoke test all passed.
+- [ ] Implement global behavior for contrast, line spacing, readable font, and link highlighting (currently mostly `.brand-root` scoped).
+- [ ] Consolidate overlapping dark rules into one semantic token system without removing global dark-mode scope.
+- [ ] Complete mobile/desktop visual review in light, dark, and high-contrast modes.
+- [ ] Check all shared platform, auth, account, marketing, seller-management, and platform-admin screens for regressions.
 - [ ] Read the current Registry legal record without writing to it.
 - [ ] Compare all nine title/body pairs against canonical Git Markdown.
 - [ ] Resolve all body-content differences; document any accepted title-only differences.
 - [ ] Run `npm run sync:legal-documents:check`.
 - [ ] Obtain explicit approval before any Registry write or Production publication.
 - [ ] Keep PR #173 in draft until the visual, CI, and legal comparison gates are complete; only then mark it ready for review.
+
+
+## 2026-12-30 — global scope correction and static audit closure
+
+The active product decision is explicit: the accessibility toolbar is present on every existing BTime page, and every toolbar preference applies to the active page. Dark appearance and high contrast use one uniform BTime semantic color system across the platform. Tenant colors, fonts, themes, catalog layouts, and gallery settings apply only to that business's customer-facing pages; when accessibility modes are off, the original tenant presentation returns. Seller dashboard, account, auth, marketing, platform admin, and BTime legal pages retain BTime styling but still receive the global accessibility preferences.
+
+### Verified implementation facts
+
+- web/app/layout.tsx mounts one GlobalAccessibilityToolbar for all routes.
+- GlobalAccessibilityToolbar.tsx uses the host/path only to choose the accessibility statement URL. It does not conditionally hide the toolbar.
+- AccessibilityToolbar.tsx persists preferences in localStorage (a11y-prefs) and toggles classes on document.documentElement.
+- Text-size classes apply to the root html element. Contrast, spacing, readable-font, and link-highlighting CSS are currently mostly scoped to .brand-root, which is narrower than the approved global behavior.
+- Dark appearance is already global at the body level, but its CSS is duplicated across several blocks and includes additional .brand-root, marketing, language-switcher, and seller-dashboard exceptions. These are not reasons to remove global scope; they are candidates for controlled semantic-token consolidation.
+- The dark .brand-root override currently changes its primary token to a gold tone. This conflicts with the approved uniform BTime semantic palette while dark mode is active. Tenant brand colors must return when dark mode is disabled.
+- General accessibility remains required even when toolbar settings are all off: keyboard navigation, visible focus, semantic landmarks/headings, labels and accessible names, screen-reader announcements, errors/statuses, contrast, zoom/reflow, RTL/LTR, touch targets, reduced motion, and correct focus management in dialogs/portals.
+
+### CSS cleanup rules
+
+- Do not remove the global html.a11y-dark body rules or seller-dashboard dark styles; the user requires dark mode on all BTime pages.
+- Do not delete repeated storefront selectors solely because they appear more than once. Several repetitions encode theme, layout, mobile, or interaction variants.
+- Consolidate only after mapping selector ownership and confirming replacement coverage. Preserve status colors, social-brand artwork, photos, and distinct action semantics.
+- Every future deletion must record the exact file and selector/declaration, why it is obsolete, its replacement, and the routes/tests that prove safety.
+
+### Current validation
+
+- CI for commit 731298dc17f19371a34767511396d50661f67ff9 passed all three named workflows: Web build and lint, Validate, and BTime frontend accessibility smoke test.
+- No claim is made that visual accessibility or WCAG 2.2 AA has been verified. Browser review, keyboard/screen-reader testing, contrast measurement, zoom/reflow, RTL/LTR, and portal/dialog checks remain outstanding.
+- The fresh read-only Production Registry comparison of all nine legal title/body pairs remains outstanding. No Registry write or publication is authorized by this review.
+- PR #173 remains Draft and unmerged. No Production deployment is part of this work.
