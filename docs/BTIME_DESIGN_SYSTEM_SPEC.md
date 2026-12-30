@@ -1779,3 +1779,8 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - The OS `prefers-reduced-motion` baseline previously applied generic duration reduction mainly within `.brand-root`. Commit 27fd5a888308e3c127c4c4f88a597b56eedf000e extends it to all `body` descendants and the root scrolling element, covering auth, account, marketing, seller and platform-admin routes as well as storefronts.
 - The toolbar reduce-motion preference now also disables smooth scrolling on `html` itself. Removed the old generic storefront-only and gallery-only reduced-motion rules made redundant by the global layer; retained specialized rules that suppress actual hover transforms.
 - Commit 75005e8b9f4a6910a6d4bf9e2a37565a283b7769 adds per-route mobile/desktop assertions for OS reduced-motion behavior. CI is pending.
+
+### General accessibility — 320px reflow check
+
+- Commit 80b184e998ae5a32730830b7e025e143f01a1590 extends the route-by-route Playwright matrix to 320px width and asserts no document-level horizontal overflow on all tested routes. Existing 390px mobile and 1280px desktop coverage remains.
+- Horizontal scrolling contained within widgets remains allowed. This is a 320 CSS-pixel reflow check, not a complete browser zoom certification. CI is pending.
