@@ -59,7 +59,7 @@ Before enabling customer reviews in production, update the Privacy Policy and Te
 
 ## BTime legal documents
 
-The canonical, reviewable source for the three platform-owned documents is now the version-controlled Markdown set under `docs/legal/2026-12-29/{he,en,ru}/`. The runtime API still reads the existing central Registry `platform_content` JSON record with content key `legal_documents`; the checked-in documents are synchronized to that record using `cd backend && npm run sync:legal-documents`. This keeps the current runtime and consent flow intact while making Git the source of truth for legal wording. The sync command requires `SUPERADMIN_DATABASE_URL` and updates only the `legal_documents` content key; it does not run a schema migration or touch tenant databases. It publishes Hebrew and leaves English and Russian as drafts until their translations are reviewed and explicitly published through the existing Super Admin flow. Use `BTIME_LEGAL_VERSION` to set the shared release version (default: `2026-12-29-v2`).
+The canonical, reviewable source for the three platform-owned documents is now the version-controlled Markdown set under `docs/legal/2026-12-29/{he,en,ru}/`. The runtime API still reads the existing central Registry `platform_content` JSON record with content key `legal_documents`; the checked-in documents are synchronized to that record using `cd backend && npm run sync:legal-documents`. This keeps the current runtime and consent flow intact while making Git the source of truth for legal wording. The sync command requires `SUPERADMIN_DATABASE_URL` and updates only the `legal_documents` content key; it does not run a schema migration or touch tenant databases. It preserves the Registry's current `defaultLanguage`, updates the shared release version for he/en/ru, and publishes all three languages together only after all nine document title/body pairs validate. The English and Russian translations for the 2026-12-30 release have been approved by the user. `BTIME_LEGAL_VERSION` can override the default date-based release version.
 
 The existing Super Admin legal editor is retained for review and publication controls. Any wording changed in that editor must also be committed to the canonical Markdown files; otherwise the next Git-to-Registry sync will overwrite the Registry edit. Do not treat Registry-only edits as the source of truth.
 
@@ -74,11 +74,11 @@ Each language stores a title and body for every document. One shared release ver
 
 ### Publication rules
 
-- Hebrew remains the baseline and the safe fallback.
-- English and Russian can each be published independently.
-- A language is publishable only when all three document titles and bodies are non-empty.
-- Editing an English or Russian document returns that language to draft without unpublishing the other translated language.
-- Changing the shared release version returns English and Russian to draft so the translations can be reviewed against the new release.
+- The existing Registry `defaultLanguage` is preserved by Git sync and must remain published.
+- The existing Super Admin editor continues to support independent language publication when editing manually.
+- The Git sync publishes all three languages as one approved release; it requires all three document titles and bodies in every language to be non-empty.
+- Editing an English or Russian document through the existing editor returns that language to draft without unpublishing the other translated language.
+- Changing the shared release version through the existing editor returns English and Russian to draft so the translations can be reviewed against the new release; the Git sync instead publishes all three languages together because the translations are approved for this release.
 - The backend rejects a changed document when its shared version has not changed.
 - The backend never returns a partial set of legal documents.
 
@@ -176,3 +176,12 @@ The automated checks cannot verify the actual translations currently saved in th
 - The existing global accessibility toolbar remains mounted through the platform root layout on platform pages, including `/platform-legal`. Storefront routes intentionally suppress the platform toolbar and use the existing storefront toolbar. This also covers custom-domain rewrites: the root layout uses the middleware-provided `x-original-host` request header to avoid rendering a duplicate platform toolbar when the browser URL remains at the custom domain root. The storefront legal page now includes that same toolbar as well; no separate toolbar implementation is introduced.
 - The platform accessibility smoke test checks toolbar presence on every platform route at mobile and desktop viewport sizes, including direct legal-document anchors.
 - Storefront legal-page toolbar presence must also be checked in an environment with the business API available; the platform-only smoke test does not establish that runtime behavior.
+
+
+### Git sync validation and release values — 2026-12-30
+
+- Git source files are Markdown; they are transformed into the Registry's existing nested JSON structure at sync time. They are not expected to be byte-for-byte identical to the JSON column.
+- The Registry sync preserves `defaultLanguage`, writes the same release version to `version.he/en/ru`, sets `published.he/en/ru` to true, writes all nine title/body pairs, and updates the row timestamp.
+- The sync is transactional, requires the existing `legal_documents` row, and refuses to reuse the previous version when document text changed.
+- `npm run sync:legal-documents:check` validates all nine Git files without connecting to Registry. It is included in Backend build CI.
+- Current release version: `2026-12-30`. No production Registry write or merge has been performed.
