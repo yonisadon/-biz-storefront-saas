@@ -587,7 +587,7 @@
 
 ### 2026-12-29 — Accessibility follow-up (PR 169)
 - Customer screenshot showed a square language-select focus ring on the production URL. The earlier fix was not visually verified there. Updated branch styling to keep keyboard focus on the rounded wrapper and suppress native select appearance; verify on Android and with keyboard on preview before merge.
-- Added an opt-in dark appearance preference to the storefront accessibility toolbar, persisted with other preferences and reset by reset-all. High contrast remains a separate setting. Verify actual contrast, all customer dialogs and controls, and interaction with existing tenant palettes on preview; not yet certified.
+- **Historical scope superseded 2026-12-30:** dark appearance and high contrast are global preferences for every BTime route, not storefront-only settings. They use one shared BTime semantic palette; tenant colors return when accessibility modes are disabled. Actual contrast and full browser validation remain pending.
 - Pending: full page-by-page accessibility and notification end-to-end verification, mobile visual review and CI. No production merge approved by this entry.
 
 ### 2026-12-29 — Customer language picker: Android focus correction
@@ -623,9 +623,7 @@
 
 
 ### 2026-12-29 — תיקון סרגל נגישות בדף מסמכי העסק
-- בבדיקת כל מסלולי הדפים נמצא חריג ממשי: ה-layout הראשי מציג את סרגל הנגישות בכל מסלולי הפלטפורמה, ובכוונה מסתיר אותו תחת `/biz/` כי דף העסק הציבורי מציג סרגל מותאם לעסק. עם זאת, דף המסמכים של העסק (`/biz/[slug]/legal`) לא הציג סרגל מקומי כלל.
-- נוסף `StorefrontAccessibilityToolbar` לדף המסמכים של העסק, בתוך `StorefrontLanguageProvider`, כך שהסרגל משתמש בשפה הפעילה של דף העסק ובאותן העדפות נגישות שמורות, לרבות תצוגה כהה.
-- קישור הצהרת הנגישות מתוך הסרגל מפנה למקטע הצהרת הנגישות במסמכי אותו עסק.
+- **הערה היסטורית — בוטלה ב-2026-12-30:** בעבר ה-layout הסתיר את סרגל הפלטפורמה תחת `/biz/` ותוכנן wrapper נפרד לאתר העסק. הארכיטקטורה הפעילה היא מופע יחיד של `GlobalAccessibilityToolbar` ב-root layout בכל route, ללא toolbar ייעודי נוסף ל-storefront. ה-host/path משמשים לבחירת קישור הצהרת הנגישות בלבד.
 - דף המסמכים של הפלטפורמה (`/platform-legal`) כבר נמצא תחת ה-layout הראשי ולכן מקבל את `GlobalAccessibilityToolbar`; לא נוסף לו מופע כפול.
 - מסלולי תור מקוצרים (`/t/...` ו-`/biz/.../appointment/...`) מבצעים redirect לדף העסק, שבו הסרגל המקומי כבר מוצג. אזור ניהול העסק ושאר מסלולי הפלטפורמה נשארים תחת הסרגל הגלובלי.
 - שינוי זה אינו משנה את רכיב הסרגל, את מנגנון שמירת ההעדפות, את היקף אפשרות התצוגה הכהה, או API/DB/לוגיקה עסקית.
@@ -769,3 +767,11 @@
 - The wrapper now anchors the pill to the physical left independently of page direction; the pill's own content direction follows the selected language.
 - The business title is explicitly centered on desktop and mobile. No change is intended to the business identity/gallery order or the seller-selected carousel.
 - These corrections are committed on `integration/169-170`; Preview must be rebuilt and visually verified before requesting user review. No merge or Production deployment.
+
+
+## 2026-12-30 — global accessibility architecture and cleanup correction
+
+- The active toolbar architecture is one GlobalAccessibilityToolbar mounted from web/app/layout.tsx for every route. No route suppresses it and no separate storefront wrapper is used.
+- StorefrontAccessibilityToolbar.tsx was verified to have no code references (search returned only the component file and historical documentation) and was deleted in PR #173. The customer storefront and legal routes already receive the root-mounted component.
+- Dark/high-contrast and all toolbar preferences are global. Tenant palette/fonts/themes/layout/gallery remain limited to customer-facing pages when preferences are off.
+- The canonical global CSS layer and actual cleanup are recorded in docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_REVIEW.md.
