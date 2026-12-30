@@ -260,9 +260,3 @@ html.a11y-dark.a11y-contrast .btime-admin-content .bac-secondary {
   background: #050d1c !important;
   border-color: #ffffff !important;
 }
-
-
-/* Every editor form label uses the same readable foreground in accessibility modes. */
-html.a11y-dark .btime-admin-content label { color: #f8fafc !important; }
-html.a11y-contrast .btime-admin-content label { color: #000000 !important; }
-html.a11y-dark.a11y-contrast .btime-admin-content label { color: #ffffff !important; }
