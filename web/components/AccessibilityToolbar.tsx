@@ -140,15 +140,15 @@ export default function AccessibilityToolbar({ statementHref, translate }: { sta
         >
           <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-ink/10 bg-surface px-3 py-3">
             <h2 id="a11y-title" className="text-base font-bold">{t('a11yTitle')}</h2>
-            <button ref={closeRef} type="button" onClick={() => { setOpen(false); triggerRef.current?.focus(); }} className="min-h-11 min-w-11 rounded-lg border border-ink/25 bg-surface px-3 text-sm font-semibold" aria-label={t('a11yCloseLabel')}>{t('a11yClose')}</button>
+            <button ref={closeRef} type="button" onClick={() => { setOpen(false); triggerRef.current?.focus(); }} className="min-h-11 min-w-11 rounded-lg border border-ink/25 bg-surface px-3 text-sm font-semibold" >{t('a11yClose')}</button>
           </div>
           <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-3">
             <div className="space-y-2">
               <p className="text-sm font-semibold">{t('a11yTextSize')}</p>
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                <button type="button" className="min-h-11 rounded-lg border border-ink/25 px-3 text-sm" onClick={() => update({ ...p, fontScale: Math.max(0, p.fontScale - 1) as Prefs['fontScale'] })} disabled={p.fontScale === 0} aria-label={t('a11yDecrease')}>{t('a11yFontMinus')}</button>
+                <button type="button" className="min-h-11 rounded-lg border border-ink/25 px-3 text-sm" onClick={() => update({ ...p, fontScale: Math.max(0, p.fontScale - 1) as Prefs['fontScale'] })} disabled={p.fontScale === 0} aria-label={`${t('a11yDecrease')} ${t('a11yFontMinus')}`}>{t('a11yFontMinus')}</button>
                 <span className="min-w-16 text-center text-sm" aria-live="polite">{[t('a11yNormal'), t('a11yLarge'), t('a11yLarger'), t('a11yLargest')][p.fontScale]}</span>
-                <button type="button" className="min-h-11 rounded-lg border border-ink/25 px-3 text-sm" onClick={() => update({ ...p, fontScale: Math.min(3, p.fontScale + 1) as Prefs['fontScale'] })} disabled={p.fontScale === 3} aria-label={t('a11yIncrease')}>{t('a11yFontPlus')}</button>
+                <button type="button" className="min-h-11 rounded-lg border border-ink/25 px-3 text-sm" onClick={() => update({ ...p, fontScale: Math.min(3, p.fontScale + 1) as Prefs['fontScale'] })} disabled={p.fontScale === 3} aria-label={`${t('a11yIncrease')} ${t('a11yFontPlus')}`}>{t('a11yFontPlus')}</button>
               </div>
             </div>
             <div className="space-y-2">
