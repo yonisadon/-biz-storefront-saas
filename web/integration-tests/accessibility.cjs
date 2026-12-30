@@ -341,6 +341,7 @@ const routes = [
             failures.push({ route, viewport, error: 'The accessibility toolbar must expose the dark appearance option on every route.' });
           } else {
             if (await darkToggle.getAttribute('aria-pressed') !== 'true') await darkToggle.click();
+            await page.waitForTimeout(250);
             const darkEnabled = await page.evaluate(() => document.documentElement.classList.contains('a11y-dark'));
             if (!darkEnabled) failures.push({ route, viewport, error: 'The dark appearance option must activate on every route.' });
             const darkState = await page.evaluate(() => {
@@ -422,6 +423,7 @@ const routes = [
 
             const contrastToggle = accessibilityPanel.getByRole('button').filter({ hasText: /ניגודיות גבוהה|High contrast|Высокая контрастность/ }).first();
             await contrastToggle.click();
+            await page.waitForTimeout(250);
             const combinedColors = await page.evaluate(() => {
               const root = document.querySelector('.brand-root');
               const style = root ? getComputedStyle(root) : null;
@@ -508,6 +510,7 @@ const routes = [
               }
             }
             await darkToggle.click();
+            await page.waitForTimeout(250);
             const contrastOnlyColors = await page.evaluate(() => {
               const root = document.querySelector('.brand-root');
               const style = root ? getComputedStyle(root) : null;
