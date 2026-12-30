@@ -1747,3 +1747,9 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - Commit 47034dbcc21d2847cd8c41edb06b8bfc70d01ebf explicitly applies the combined semantic palette to `.brand-root` as well as `html`.
 - Commit 6f8f010f1d331bb39e414ce97203d22521c5d8fb extends integration assertions to verify body and tenant-root computed background and semantic tokens in both light high-contrast and combined modes.
 - The new code has not yet passed its own CI run; the prior green run predates these commits.
+
+### Additional verified accessibility CSS simplification
+
+- Commit 00dce3081d5726b1c6649bcaf4d13f44713540e2 merged the repeated `html.a11y-spacing` selector blocks into one rule.
+- It also removed the lower-specificity `.brand-root` high-contrast focus override because the global high-contrast `:focus-visible` rule already has greater specificity and applies the same focus ring. The user-controlled keyboard-focus preference was left intact.
+- CSS is now 3,771 lines; this is a two-line net reduction from the previous 3,773-line version.
