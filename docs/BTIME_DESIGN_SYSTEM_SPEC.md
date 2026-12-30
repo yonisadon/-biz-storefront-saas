@@ -1789,3 +1789,8 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 
 - Commit 7040018c1fe7cb9ac2b2433fd70a1e58b6379f40 adds axe-core WCAG scans for dark, combined dark+high-contrast, and light high-contrast modes on every route at 390px.
 - Normal-mode axe remains on every route at 320px, 390px, and 1280px. CI is pending.
+
+### 320px language selector reflow correction
+
+- Commit 67075753ea9ac5c80563012533248ffc72cda85a adjusts the storefront language pill at widths up to 360px so its full control stays within the physical left half of the viewport. The change reduces only internal spacing and font size; labels, native select, keyboard focus treatment, and language behavior remain unchanged.
+- This correction was triggered by the new 320px reflow check. CI revalidation is pending.
