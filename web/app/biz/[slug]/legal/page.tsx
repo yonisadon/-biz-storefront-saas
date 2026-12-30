@@ -5,6 +5,7 @@ import { LEGAL_DOCS } from '@/lib/legalDefaults';
 import { themeVars } from '@/lib/theme';
 import StorefrontLanguageProvider, { StorefrontLanguageSwitcher, StorefrontText } from '@/components/StorefrontLanguageProvider';
 import StorefrontLegalDefaultText, { StorefrontLegalDocumentTitle, StorefrontLegalLanguageNotice, StorefrontLegalVersion } from '@/components/StorefrontLegalDefaultText';
+import StorefrontAccessibilityToolbar from '@/components/StorefrontAccessibilityToolbar';
 import { normalizeStorefrontLanguage } from '@/lib/storefrontI18n';
 
 export const revalidate = 60;
@@ -75,6 +76,7 @@ export default async function LegalPage({ params }: Props) {
           </section>)}
         </div>
       </main>
+      <StorefrontAccessibilityToolbar statementHref={`${ctx.base}/legal#accessibility_statement`} />
     </div>
     </StorefrontLanguageProvider>
   );
