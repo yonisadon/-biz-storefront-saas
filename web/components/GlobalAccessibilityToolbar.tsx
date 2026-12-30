@@ -37,10 +37,10 @@ const ACCESSIBILITY_LABELS = {
   },
 } as const;
 
-export default function GlobalAccessibilityToolbar() {
+export default function GlobalAccessibilityToolbar({ isStorefrontHost = false }: { isStorefrontHost?: boolean }) {
   const pathname = usePathname();
   const { language } = usePlatformLanguage();
-  if (pathname.startsWith('/biz/')) return null;
+  if (isStorefrontHost || pathname.startsWith('/biz/')) return null;
   const returnTo = pathname && !pathname.startsWith('/platform-legal')
     ? `?returnTo=${encodeURIComponent(pathname)}`
     : '';
