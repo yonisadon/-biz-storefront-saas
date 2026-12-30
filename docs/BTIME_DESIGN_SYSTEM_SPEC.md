@@ -1773,3 +1773,9 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 
 - The corrected smoke test passed on commit `c0861456acd1f7222dd7277d7ee84cffce153b83`. GitHub Actions logs confirm the axe scan passed for all 21 BTime frontend routes at mobile and desktop widths.
 - This successful run includes the body and `.brand-root` semantic-token checks for light high contrast and combined dark+high-contrast. Latest follow-up CSS deduplication is being revalidated separately.
+
+### General accessibility — global OS reduced-motion baseline
+
+- The OS `prefers-reduced-motion` baseline previously applied generic duration reduction mainly within `.brand-root`. Commit 27fd5a888308e3c127c4c4f88a597b56eedf000e extends it to all `body` descendants and the root scrolling element, covering auth, account, marketing, seller and platform-admin routes as well as storefronts.
+- The toolbar reduce-motion preference now also disables smooth scrolling on `html` itself. Removed the old generic storefront-only and gallery-only reduced-motion rules made redundant by the global layer; retained specialized rules that suppress actual hover transforms.
+- Commit 75005e8b9f4a6910a6d4bf9e2a37565a283b7769 adds per-route mobile/desktop assertions for OS reduced-motion behavior. CI is pending.
