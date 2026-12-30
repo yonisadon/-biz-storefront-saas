@@ -547,8 +547,20 @@ const routes = [
           }
         }
         if (route === '/manage/' + managementToken && viewport.width > 760) {
-          await page.locator('[data-seller-dashboard="true"]').waitFor({ state: 'visible', timeout: 15000 });
-          const navigationToggle = page.locator('[data-seller-dashboard="true"] button[aria-controls="seller-navigation-menu"]');
+          const sellerDashboard = page.locator('[data-seller-dashboard="true"]').first();
+          try {
+            await sellerDashboard.waitFor({ state: 'visible', timeout: 15000 });
+          } catch (error) {
+            const diagnostic = await page.evaluate(() => ({
+              href: location.href,
+              title: document.title,
+              bodyText: document.body.innerText.slice(0, 1200),
+              dashboardCount: document.querySelectorAll('[data-seller-dashboard="true"]').length,
+            }));
+            failures.push({ route, viewport, error: 'Seller dashboard did not render: ' + JSON.stringify(diagnostic) + '; ' + String(error) });
+            continue;
+          }
+          const navigationToggle = sellerDashboard.locator('button[aria-controls="seller-navigation-menu"]');
           await navigationToggle.waitFor({ state: 'visible', timeout: 10000 });
           await navigationToggle.click();
           await page.locator('#seller-navigation-menu').waitFor({ state: 'visible', timeout: 5000 });
