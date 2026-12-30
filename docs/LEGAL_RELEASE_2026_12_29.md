@@ -1,56 +1,72 @@
-# BTime — Legal documents release 2026-12-29
+# BTime — Legal documents and platform localization release 2026-12-30
 
-Source: user-approved Hebrew text dated 29.12.2026. Preserve exact wording; English and Russian translations must be reviewed against this source before publication.
-
-Status: implementation changes committed to the feature branch; automated validation is running. No production deployment or merge authorized.
+**Branch:** `legal-documents-git-source`  
+**Pull request:** [#170](https://github.com/yonisadon/-biz-storefront-saas/pull/170)  
+**Status:** Open draft; not merged. No deployment or automated production Registry write has been performed by this work.
 
 ## Scope
-- Platform-owned terms of use, privacy policy and accessibility statement.
-- Language selection must follow the existing platform or storefront language context, including consent version and actual displayed language.
-- Retain the existing Super Admin editor for now; document the new source of truth and avoid silently presenting edits as published if Git is authoritative.
-- Do not change business-authored content.
 
-## Mandatory cross-site rule — 2026-12-30
+- Platform-owned Terms of Use, Privacy Policy and Accessibility Statement.
+- Hebrew, English and Russian content.
+- Preserve the existing legal API, registration consent capture, and business-specific legal additions.
+- Keep the same accessibility toolbar across platform and storefront pages; do not introduce a second implementation.
+- Respect platform default language, account/browser language choice, and each business's independent storefront default.
 
-The accessibility toolbar is mandatory on every page, including legal-document pages and all entry points to them. Legal documents must be accessible from every existing link/entry point, not only the platform homepage. Preserve the existing toolbar and its settings; do not introduce a separate legal-page toolbar or duplicate it.
+## Source files and publication intent
 
-- Cover platform, account, registration, management, storefront and business legal pages, including direct links and document anchors.
-- Preserve the correct platform/storefront language context, including Hebrew, English and Russian, and the existing return navigation.
-- Platform legal documents must be available from all existing legal links; preserve business-specific additions separately.
-- Verify the toolbar is present and usable on every page, including legal pages, on mobile and desktop; check keyboard navigation, language switching and direct links.
-- Do not merge or deploy to production before review. Record test results and any outstanding gaps here.
+The canonical, reviewed source files are:
 
-## Completed implementation work — 2026-12-30
+`docs/legal/2026-12-29/{he,en,ru}/{terms,privacy,accessibility}.md`
 
-- Added the English and Russian translations for the Terms of Use and Privacy Policy. The Accessibility Statement already exists in Hebrew, English and Russian.
-- Preserved the explicit operational appointment-SMS disclosures previously added by migration 015 in the version-controlled Privacy Policy and Terms of Use for all three languages, so the Git-to-Registry sync does not drop those notices.
-- Added `backend/scripts/sync-legal-documents.ts` and the `npm run sync:legal-documents` command. It reads the version-controlled Markdown documents and updates only the central Registry `legal_documents` record. It does not run migrations or touch tenant databases.
-- The sync command publishes the Hebrew baseline and leaves English and Russian as drafts. Translations must be reviewed before they are published. The existing Super Admin editor is retained for publication/review; wording changed there must also be committed back to the Markdown source before the next sync.
-- Added the existing storefront accessibility toolbar to the storefront legal page, retaining the same toolbar implementation and settings.
-- Prevented duplicate toolbars on custom business domains by using the middleware-provided host marker to suppress the platform toolbar when a storefront toolbar is rendered.
-- Expanded the platform accessibility smoke test to assert that the toolbar is present on all tested platform routes, including direct legal-document links, at mobile and desktop widths.
-- Updated `docs/LOCALIZATION_AND_LEGAL_CONTENT.md` with the Git source-of-truth and synchronization workflow.
+They contain all nine document/language combinations. The English and Russian translations were approved by the user for this release. All three languages are intended to be published together under release version `2026-12-30`.
 
-## Validation and remaining release gates
+## Implementation
 
-- Backend build, audit, TypeScript build and unit tests: **passed** on the latest PR head (run #52723034162).
-- Platform accessibility browser workflow: **passed** on the latest PR head (run #52723034165); axe scan and mandatory toolbar-presence assertion passed on all 13 platform routes at mobile and desktop viewport sizes.
-- Web lint/build, full validation, CRM PostgreSQL integration, platform Registry migration smoke test, and tenant Push migration smoke test: **all passed** on the latest PR head (runs #52723034172, #52723034164, #52723034184, #52723034170 and #52723034225).
-- The storefront legal-page toolbar still requires a runtime check against a reachable business API/business slug; the platform-only smoke test does not cover that route.
-- Run `cd backend && npm run sync:legal-documents:check` to validate all nine source files without connecting to a database. The backend build workflow now runs this check.
-- The write command `cd backend && npm run sync:legal-documents` preserves the existing `defaultLanguage`, updates all document fields, the shared version, publication flags and `updated_at` in one Registry transaction. It refuses to create a missing legal record or reuse an unchanged release version when document text changed. This write command has **not** been run against production.
-- Review the English and Russian legal translations against the Hebrew source and applicable law before enabling their publication flags.
-- Confirm the deployed Registry document set and actual consent version/language returned by the API before release.
-- No merge, production deployment, Registry write, or tenant-data change has been performed in this work.
+- Added `backend/scripts/sync-legal-documents.ts` and `npm run sync:legal-documents`.
+- The sync reads the nine Markdown files and transforms them into the existing Registry JSON shape. It updates only the existing central `legal_documents` record; it does not run migrations or touch tenant databases.
+- The write is transactional, locks the existing Registry row, preserves the Registry's current `defaultLanguage`, writes all nine title/body pairs, sets the three publication flags, and updates the shared release version and `updated_at`.
+- The script refuses to create a missing Registry record, publish incomplete language sets, or reuse a release version when document text changed.
+- `npm run sync:legal-documents:check` validates all nine source files without connecting to a database and is included in Backend build CI.
+- The existing Super Admin editor remains available. Registry-only wording changes must be reconciled into Git before any later sync; otherwise the next sync will replace them.
+- Registration continues to record the actual legal language and version returned by the legal resolver, rather than assuming the requested interface language was served.
+- Business-authored legal additions remain separate and are not represented as automatically translated.
 
+## Platform default-language correction
 
-## Registry sync behavior reviewed — 2026-12-30
+A production read-only check found `marketing_page.defaultLanguage = "en"`, but the existing `PlatformLanguageProvider` initialized every new visitor in Hebrew and automatically persisted that Hebrew value as though the visitor had selected it. That prevented the admin-selected platform default from taking effect.
 
-- The Git source remains Markdown in `docs/legal/2026-12-29/{he,en,ru}/`; it is intentionally not stored as a prebuilt JSON copy of the Registry record.
-- The sync parser converts the nine files into the existing `documents[documentKey][language] = { title, body }` structure.
-- The sync preserves the Registry's current `defaultLanguage`; it does not force Hebrew and does not change platform/business/customer language selection logic.
-- The sync writes the shared `version` for he/en/ru, all three `published` flags, all nine title/body pairs, and Registry `updated_at`. It does not alter business-specific legal additions.
-- The approved English/Russian translations are published in the same release as Hebrew. All three languages must have all three document titles and bodies.
-- The sync is transactional and locks the existing Registry row. It refuses to create a missing row. A content change requires a new shared release version.
-- `npm run sync:legal-documents:check` is a database-free dry run and is part of Backend build CI. It validates that all nine source files exist and contain a title and body.
-- No production Registry write has been performed. The Super Admin screen can still be used for a manual save if the user prefers not to run the script; the shared release version should be `2026-12-30` for this content set, unless a later legal edit requires a new release.
+PR #170 now:
+- Uses the admin-selected platform default for a visitor with no explicit browser choice.
+- Keeps an explicit browser choice above the platform default.
+- Retains legacy English/Russian choices; does not treat legacy Hebrew values written automatically by the old provider as explicit choices.
+- Keeps an authenticated account's `preferred_language` above the platform default.
+- Keeps Super Admin UI in Hebrew and leaves the separate business storefront language provider and business defaults untouched.
+- Updates the Super Admin explanatory text to describe this precedence.
+
+## Production read-only verification — 2026-12-30
+
+The following checks were performed against the currently deployed production backend. They were read-only; no Registry data was changed.
+
+- `marketing_page` reports `defaultLanguage = "en"` and `updated_at = 2026-12-30T11:24:23.738Z`.
+- The public legal API returns complete documents in Hebrew, English and Russian. All three resolve to their requested languages and report the same live version: `2026-12-29-sms-v1`.
+- A field-by-field comparison of all nine live Registry documents against the reviewed Git release at commit `ee594c5c04b14c773b72785f65b5e0e9316978cb` found title and body differences in **all 9 of 9** combinations.
+- Therefore, the live legal documents are available and published, but they are **not yet verified as matching the Git source**. The live version is also not the intended release version `2026-12-30`. This must be reconciled before the legal release can be considered complete.
+- No automated sync, direct database write, migration, merge, or production deployment was performed by this work.
+
+## Accessibility and route coverage
+
+- The existing global platform accessibility toolbar remains in the platform root layout.
+- The existing storefront accessibility toolbar is used on the storefront legal page.
+- The middleware host marker prevents duplicate toolbars on custom business domains.
+- Platform accessibility smoke tests cover the existing platform routes and direct legal anchors at mobile and desktop sizes.
+- A live storefront legal-page runtime check still requires a reachable business API and a real business slug; the platform-only smoke test does not prove that route.
+
+## Validation and release gates
+
+- Backend build, audit, TypeScript build, legal-source dry run and unit tests must pass on the latest PR head.
+- Web lint/build and platform accessibility checks must pass on the latest PR head.
+- Confirm the storefront legal-page toolbar in a reachable Preview/business environment.
+- Reconcile the 9 live Registry documents with the Git source and confirm the shared release version before calling the legal content synchronized.
+- Review the combined state of PR #169 and PR #170 before any merge decision.
+
+**Release safety:** PR #170 remains open and draft. No merge, production deployment, automated Registry write, or tenant-data change has been performed.
