@@ -1,3 +1,5 @@
+// CommonJS is required by this standalone Node test fixture.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const http = require('node:http');
 
 const payload = {
