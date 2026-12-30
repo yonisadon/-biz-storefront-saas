@@ -555,8 +555,8 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - אין להסתמך על hover בלבד.
 - אזורי מגע נוחים.
 - תמיכה ב-`prefers-reduced-motion`.
-- **היסטורי — הוחלף בהחלטת מוצר מ-2026-12-30:** הנוסח הקודם דרש סרגל נגישות בכל דפי BTime. הכלל המחייב כיום הוא שהסרגל מוצג ומשפיע רק בחוויית הלקוח של עסק. אין להציגו בממשקי ניהול, חשבון, auth או Platform Admin.
-- **היסטורי — הוחלף בהחלטת מוצר מ-2026-12-30:** מצב כהה נגיש דרך סרגל הלקוח רק באתרי לקוחות. הוא אחיד בין עסקים ואינו חל על ממשקי BTime הפנימיים.
+- **הכלל המחייב:** סרגל הנגישות מופיע בכל הדפים הקיימים בפלטפורמת BTime, לרבות אתר לקוח, Dashboard בעל העסק, חשבון, auth, Platform Admin ודפי BTime משפטיים. אין להסתירו לפי route או host.
+- **הכלל המחייב:** מצב כהה וניגודיות גבוהה זמינים דרך הסרגל בכל הדפים ומשתמשים במערכת צבעים סמנטית אחידה של BTime. הם אינם מותאמים אישית לפי פלטת tenant. במצב רגיל, כל אזור חוזר לעיצוב המקורי שלו.
 - בדיקת קבלה מחייבת: מעבר על כלל קבוצות המסלולים, כולל דפי מסמכים משפטיים של הפלטפורמה ושל העסק, במובייל ובדסקטופ; לוודא שהסרגל מוצג, נפתח, שכל אפשרויותיו זמינות, שהתצוגה הכהה נדלקת ונכבית, ושהעדפות נשמרות. בדיקות אוטומטיות הן בסיס בלבד ויש להשלים בדיקה ידנית.
 
 ---
@@ -807,10 +807,10 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - אין ליצור Preview נוסף עד בקשה מפורשת. אין לבצע Merge או פריסה לפני השלמת אימותים ואישור המשתמש.
 
 
-### 2026-12-29 — כלל היסטורי (הוחלף ב-2026-12-30): סרגל נגישות ותצוגה כהה בכל דפי BTime
+### 2026-12-29 — כלל מחייב: סרגל נגישות ותצוגה כהה בכל דפי BTime
 
-- **החלטה זו בוטלה ב-2026-12-30.** בעבר נדרש סרגל בכל דפי BTime. היא נשמרת כאן לצורכי היסטוריה בלבד; אין ליישם אותה.
-- **החלטה זו בוטלה ב-2026-12-30.** מצב כהה חל כיום רק בחוויית הלקוח העסקית, לא באזורי ניהול BTime.
+- **החלטה פעילה ומאושרת:** סרגל הנגישות מוצג בכל דפי BTime. אין להסתיר אותו לפי סוג מסך, route או host.
+- **החלטה פעילה ומאושרת:** מצב כהה חל בכל דפי BTime, עם צבעים סמנטיים אחידים. הוא אינו משתמש בפלטת tenant במצב כהה.
 - הדרישה חלה על עברית, אנגלית ורוסית, ועל מובייל ודסקטופ. שינוי CSS, layout או routing חייב לכלול בדיקת regression של נוכחות הסרגל והתצוגה הכהה בכל קבוצות המסלולים.
 - אין להסיר, להסתיר, לצמצם או להחליף את הסרגל/התצוגה הכהה במסגרת תיקון עיצוב אחר ללא אישור מפורש של בעל המוצר.
 - בענף `fix/ui-display-waitlist-validation` בוצע תיקון כיסוי לדף מסמכי העסק והורחבה בדיקת Playwright/axe למסלול זה. בדיקות ה-CI עדיין לא הושלמו, ולכן התיעוד מתאר מימוש ובדיקות שנוספו — לא אישור שהדרישה עברה אימות מלא.
@@ -826,14 +826,14 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 ## 2026-12-30 — החלטה היסטורית שהוחלפה: Unified accessibility toolbar and language selector
 
-- **Superseded on 2026-12-30:** the toolbar is no longer mandatory across every application route. The current rule limits it to customer-facing business storefront routes.
-- **Superseded on 2026-12-30:** route/host classification must limit the toolbar to customer-facing business routes. Do not show it in seller/admin/account/auth/platform routes.
+- **Current approved rule:** the toolbar is mandatory across every existing BTime application route, including storefront, seller dashboard, account, authentication, platform admin, and legal pages.
+- **Current approved rule:** do not suppress the toolbar based on route or host. Keep one shared, consistent toolbar instance across all routes; avoid duplicate instances.
 - Preserve every current accessibility option, including font scaling, dark appearance, contrast, link highlighting, line spacing, readable font, keyboard-focus highlighting, reduced motion, reset, and the accessibility statement link.
 - The active toolbar language follows the active platform/storefront language (Hebrew, English, Russian). Storefront language changes must publish the active document language so the root-mounted toolbar updates immediately.
 - The accessibility statement link resolves to the current site's legal/accessibility document, including custom storefront domains.
 - Accessibility preferences continue to use the existing `a11y-prefs` storage key and must remain applied during route navigation.
 - The platform language selector must retain the same rounded pill appearance as the selector in the main BTime marketing header. The native select must not display an independent square focus frame; keyboard focus is shown on the rounded wrapper, while touch dismissal must not leave a focus frame.
-- **Superseded on 2026-12-30:** dark appearance is limited to customer storefront roots and must not affect BTime internal interfaces.
+- **Current approved rule:** dark appearance is available across all BTime routes. Scope it to the active page/application surface and map both tenant and BTime surfaces to the same semantic dark tokens.
 
 
 ## 2026-12-30 — Language selector alignment and dark appearance contrast
@@ -849,7 +849,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 - Keep the storefront language pill aligned to the side, not centered: inline-start means right in Hebrew/RTL and left in English/Russian/LTR. The rounded homepage pill treatment remains unchanged.
 - The platform homepage header keeps the login action before the language selector. The language select must not retain a visible focus state after touch/native-menu dismissal; keyboard focus must remain visible.
-- Accessibility toolbar close and text-size controls must have accessible names that include their visible labels. The shared toolbar remains a single instance only within customer storefront routes; it is not mounted on platform/seller/account/auth routes.
+- Accessibility toolbar close and text-size controls must have accessible names that include their visible labels. The shared toolbar remains a single consistent instance across all BTime routes.
 - Feedback notifications must restore focus to the control that triggered the latest notification, including when a success toast is replaced by an error toast.
 - Secondary text in light mode must meet WCAG AA contrast; dark appearance must also preserve readable text and visible surfaces. Preserve brand images and the user's selected carousel layout.
 
@@ -1378,8 +1378,8 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 2. הגדרות העסק כוללות את פלטת הצבעים, גופן, ערכת תצוגה, צבע כותרת העסק, פריסת מוצרים בנפרד מפריסת שירותים, פריסת גלריה, תמונת Hero, סדר ותוכן הגלריה ותוכן העסק. אין להחיל בחירה של עסק אחד על עסק אחר.
 3. **מצב נגישות הוא שכבה מעל עיצוב העסק, ולא עריכת מיתוג:** הפעלה/כיבוי של נגישות אינה משנה את הערכים השמורים של העסק. כאשר המצב כבוי, האתר חוזר בדיוק לבחירות העסק.
 4. **כהה וניגודיות גבוהה אחידים בכל אתרי הלקוחות:** הם משתמשים במערכת צבעים סמנטית אחידה של BTime, ולא בגוון כהה שונה לכל פלטת עסק. אין להכניס צבעי זהב או צבעי מותג של עסק כתחליף לצבעי הטקסט/הפעולה במצב כהה. יש לשמר צבעי תמונות ותוכן חזותי, וכן צבעים סמנטיים כשיש להם משמעות (הצלחה/שגיאה/אזהרה) בכפוף לניגודיות.
-5. **סרגל הנגישות שייך לחוויית הלקוח בלבד:** הוא יוצג במסלולי לקוח ולא בממשקי בעל העסק, החשבון או מנהל הפלטפורמה. כל אפשרויותיו משפיעות על אתר הלקוח בלבד. אין לשנות דרכו את תצוגת Dashboard, Account או Platform Admin.
-6. **ממשקי BTime הפנימיים:** ממשק בעל העסק, חשבון המשתמש ומנהל הפלטפורמה נשארים בשפת העיצוב של BTime (Navy/ניטרלי), ולא מקבלים את פלטת העסק. אין להציג בהם סרגל נגישות לקוח.
+5. **סרגל הנגישות גלובלי:** הוא מופיע בכל דפי BTime, וכל אפשרויות הנגישות משפיעות על הדף הפעיל — לקוח, ניהול עסק, חשבון, auth ומנהל פלטפורמה.
+6. **הפרדת מיתוג:** ממשקי BTime הפנימיים נשארים בשפת העיצוב של BTime (Navy/ניטרלי), ואינם מקבלים את פלטת העסק. סרגל הנגישות כן מוצג בהם.
 7. **הפרדה בין תצוגה לפונקציונליות:** פלטה, theme, פריסה, גופן, גלריה ונגישות משנים הצגה בלבד. הם אינם משנים נתונים, הרשאות, פעולות, זמינות, תורים, פניות, הזמנות, תקשורת או תהליכי API.
 
 #### ב. טבלת תחולה — מסך מול הגדרות
@@ -1393,7 +1393,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 | ניהול תור של לקוח | כן, ככל שמוצג כחלק ממסלול לקוח של אותו עסק | כן | לא במקום מיתוג העסק |
 | Dashboard של בעל העסק `/manage/[token]` | לא | לא | כן |
 | Account `/account` | לא | לא | כן |
-| Login/Register/Forgot password | לא | לא — סרגל לקוח אינו מוצג | כן |
+| Login/Register/Forgot password | לא | כן — סרגל נגישות גלובלי | כן |
 | Platform Admin וכלי ניהול פנימיים | לא; בחירת עיצוב לעסק בטופס יצירת עסק היא הגדרה שנשמרת לאותו עסק בלבד | לא | כן |
 | דף BTime הציבורי/שיווקי ומסמכי BTime | לא | לא — מחוץ לחוויית לקוח של עסק | כן |
 
@@ -1450,11 +1450,11 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 ממצא קוד קריטי: `GlobalAccessibilityToolbar` מורכב ב-root layout ונשלח לו `isStorefrontHost`; הוא מחשב את קישור ההצהרה לפי host ונתיב, אך עצם הצגתו אינה מוגבלת במסמך הרכיב למסלולי storefront בלבד. `AccessibilityToolbar` מוסיף classes על `html` כגון `a11y-dark`, `a11y-contrast`, `a11y-font-* ` ועוד.
 
-ממצא קוד קריטי נוסף: `globals.css` מכיל קבוצות dark כלליות המשתמשות ב-`html.a11y-dark body` וב-selectors רחבים על body, main, form, input, text/bg classes. הן משפיעות כיום גם על מסכי BTime שאינם אתר לקוח. בהמשך הקובץ יש overrides ייעודיים ל-`.brand-root`, marketing, seller dashboard, וכן overrides חוזרים שמכניסים זהב לכותרת העסק ולמחיר. לכן המימוש הקיים אינו תואם במלואו להחלטה שסרגול הנגישות ומצב כהה שייכים רק לאתר הלקוח.
+ממצא קוד קריטי נוסף: `globals.css` מכיל קבוצות dark כלליות המשתמשות ב-`html.a11y-dark body` וב-selectors רחבים, לצד overrides ל-`.brand-root`, marketing ו-seller dashboard. עצם ההשפעה על מסכי BTime הפנימיים אינה שגיאה — היא נדרשת לפי ההחלטה הגלובלית. הבעיה היא חוסר אחידות, overrides חופפים וצבעי זהב/חריגים שאינם מבוססים על semantic tokens. יש לאחד את כל הדפים למערכת dark אחידה, תוך מיפוי משטחי BTime ומשטחי tenant.
 
 **הכלל הנדרש לתיקון עתידי:**
-- סרגל נגישות יוצג רק כאשר ה-host/path זוהה כמסלול לקוח עסקי. אין להציגו ב-/manage, /account, /login, /register, /platform-admin, marketing או מסמכי BTime.
-- מצב dark/contrast/typography/spacing/links/focus/reduced-motion יחול רק על אזור הלקוח העסקי, ולא על כל `body`/כל ה-origin. יש להגדיר scope מפורש ל-root של storefront/appointment/legal לקוח.
+- סרגל הנגישות מוצג בכל המסלולים הקיימים; אין להוסיף תנאי host/path שמסתיר אותו ב-/manage, /account, /login, /register, /platform-admin, marketing או מסמכי BTime.
+- מצב dark/contrast/typography/spacing/links/focus/reduced-motion יחול על כל הדפים. יש להגדיר scope בטוח שמכסה את משטח התוכן הפעיל בלי לשבור רכיבים קבועים, dialogs או portals.
 - מצב dark יהיה אחיד בין עסקים: semantic tokens קבועים של BTime עבור רקע, משטח, טקסט, גבול, פעולה ומיקוד. אין להחזיר צבע זהב קבוע. בעת כיבוי dark/contrast חוזרים לצבעי העסק שנשמרו.
 - העדפות מקומיות ב-`localStorage` תחת `a11y-prefs` נשארות כפי שהוחלט; אין לשנות שמירה/איפוס כעת. יש לוודא שלא מוחלת העדפה על מסך BTime פנימי רק מפני שהוא חולק אותו origin.
 - יש לבדוק את ה-toolbar עצמו: הוא מחוץ ל-`.brand-root` ברמת root, ולכן יש לוודא שהוא מקבל palette כהה/ניגודיות קבועה של BTime ולא משתנה לפי צבעי עסק.
@@ -1513,9 +1513,9 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 `web/app/layout.tsx` מרנדר את `GlobalAccessibilityToolbar` תמיד לצד `children`, בכל route של האפליקציה. הוא מעביר `isStorefrontHost` על סמך קיום `x-original-host`; בתוך הרכיב נעשה שימוש בנתיב בעיקר לבחירת קישור הצהרת נגישות. אין תנאי שמונע את רינדור הסרגל ב-`/manage`, `/account`, `/login`, `/register` או `/platform-admin`.
 
-מסקנה: המצב הנוכחי אינו מממש את החלטת המוצר. נדרש בעתיד לתקן את תנאי ההצגה כך שהסרגל יופיע רק בחוויית לקוח עסקית מזוהה (כולל דומיין עסק ונתיב `/biz/[slug]`, דף legal וניהול תור לקוח). יש להבחין בין `/manage/[token]` של בעל העסק לבין `/biz/[slug]?manage=...` של לקוח. אין להסתפק ב-`x-original-host` בלבד, משום שהוא מסמן host עסקי ולא בהכרח כל מסלול לקוח; יש לבחון גם path/host routing לפני קביעה.
+מסקנה: אין לצמצם את הצגת הסרגל לפי host או path. יש לאמת שכל המסלולים הקיימים מקבלים מופע יחיד של הסרגל, כולל דומיין עסק, `/biz`, `/manage`, `/account`, auth ו-Platform Admin.
 
-בנוסף, `AccessibilityToolbar` מוסיף class ל-`html`, בעוד חלק ניכר מה-CSS משתמש ב-`html.a11y-dark body`. גם אם הסרגל יוסתר ממסכי הניהול, classes שנשארו ב-localStorage יכולים להמשיך להשפיע על אותו origin. לכן התיקון חייב לכלול scope של ההעדפות ל-root של אתר לקוח, ולא רק תנאי הצגה של הכפתור. יש לשמר את ההתמדה המקומית שכבר אושרה, אך למנוע השפעה על מסכי BTime פנימיים.
+בנוסף, `AccessibilityToolbar` מוסיף classes ל-`html`, ו-CSS משתמש בהם כדי להחיל העדפות. מאחר שההעדפות גלובליות, יש להבטיח שהן חלות באופן עקבי על כל המסכים, גם במעבר route, ולא משאירות רכיבים פנימיים/portals מחוץ לתחולה. יש לשמר את ההתמדה המקומית שכבר אושרה.
 
 #### ג. חלוקת CSS לשכבות — מצב יעד
 
@@ -1547,7 +1547,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 #### ה. תנאי קבלה (Definition of Done) למסמך ולתיקון עתידי
 
 1. כל route סווג כ-platform, seller, או customer storefront; אין route לא מסווג.
-2. סרגל הנגישות מוצג רק ב-customer storefront routes, ונבדק גם ב-domain rewrite וגם ב-`/biz`.
+2. סרגל הנגישות מוצג בכל route קיים, לרבות domain rewrite וגם `/biz`, seller, account, auth ו-platform admin.
 3. מצב כהה/ניגודיות אינם משנים שום מסך BTime פנימי.
 4. כל עסק רואה את הפלטה/פריסות/גופן/theme/גלריה שהוא שמר בכל מסכי הלקוח הרלוונטיים.
 5. dark/contrast אחידים בין עסקים, והכיבוי מחזיר את הגדרות העסק ללא שינוי.
@@ -1569,7 +1569,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 **סטטוס:** המיפוי הסטטי העיקרי הושלם. לפני סגירת PR #173 כמסמך מוכן לאישור נותר לבצע אימות אחרון של רשימת routes/קובצי CSS תת-מסכים, לוודא שכל ההחלטות ההיסטוריות במסמך אינן סותרות את חוקי התחולה החדשים, ולעדכן את סטטוס PR/commit. כל refactor והסרת קוד נשארים מחוץ להיקף עד אישור מפורש.
 
 
-**הבהרת קדימות למסמך:** כללי התחולה החדשים בסעיף "חוק מקור אמת — מי שולט בכל שכבת עיצוב" מ-2026-12-30 גוברים על כל החלטה היסטורית מוקדמת יותר, ובפרט על החלטת 2026-12-29 להציג סרגל נגישות ומצב כהה בכל מסלולי BTime. הנוסח ההיסטורי נשמר רק כדי להסביר מדוע הקוד הקיים גלובלי; הוא אינו דרישה פעילה.
+**הבהרת קדימות למסמך:** ההחלטה הפעילה היא שהסרגל והעדפות הנגישות זמינים בכל דפי BTime. כל ניסוח במסמך שמגביל אותם לאתרי לקוחות בלבד הוא שגוי ומבוטל. פלטת העסק עדיין מוגבלת לאתר הלקוחות של אותו עסק.
 
 
 ### 2026-12-30 — השלמת מיפוי routes פנימיים ותתי-מסכי Platform Admin
@@ -1578,15 +1578,15 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 | Route | רכיב/עיצוב | תחולה |
 |---|---|---|
-| `/login` | `AccountAuthForm`, `auth.css` | BTime; ללא סרגל לקוח וללא פלטת tenant |
-| `/register` | `AccountAuthForm`, `auth.css`; קבלת תנאים/פרטיות וגרסת מסמכים | BTime; ללא סרגל לקוח |
-| `/forgot-password` | `ForgotPasswordForm` | BTime; ללא סרגל לקוח |
-| `/reset-password` | `ResetPasswordClient` | BTime; ללא סרגל לקוח |
-| `/verify-email` | `VerifyEmailClient` | BTime; ללא סרגל לקוח |
-| `/platform-legal` | `PlatformLegalContent` | מסמכי BTime; ללא סרגל נגישות עסקי |
+| `/login` | `AccountAuthForm`, `auth.css` | BTime; סרגל נגישות גלובלי; ללא פלטת tenant |
+| `/register` | `AccountAuthForm`, `auth.css`; קבלת תנאים/פרטיות וגרסת מסמכים | BTime; סרגל נגישות גלובלי |
+| `/forgot-password` | `ForgotPasswordForm` | BTime; סרגל נגישות גלובלי |
+| `/reset-password` | `ResetPasswordClient` | BTime; סרגל נגישות גלובלי |
+| `/verify-email` | `VerifyEmailClient` | BTime; סרגל נגישות גלובלי |
+| `/platform-legal` | `PlatformLegalContent` | מסמכי BTime; סרגל נגישות גלובלי |
 | `/biz/[slug]/legal` | מסמכי העסק | אתר לקוח; פלטת העסק ונגישות לקוח |
 | `/biz/[slug]/appointment` ו-`/biz/[slug]?manage=...` | ניהול תור מצד הלקוח | אתר לקוח; פלטת העסק ונגישות לקוח |
-| `/manage/[token]` | Dashboard בעל העסק | BTime; ללא סרגל לקוח |
+| `/manage/[token]` | Dashboard בעל העסק | BTime; סרגל נגישות גלובלי |
 
 `auth.css` מעצב את מסכי Login/Register ברקע gradient בהיר, כרטיס לבן, Navy ושדות עם focus כחול. הוא משתמש ב-selectors מבוססי `:has()`; יש לבדוק scope ותמיכה לפני שינוי, אך לא להסירו אוטומטית. `ForgotPasswordForm`, `ResetPasswordClient` ו-`VerifyEmailClient` דורשים בדיקת רכיבים נפרדת אם משנים עיצוב auth; עצם היעדר import של auth.css בדפים אלה אינו הוכחה שהעיצוב חסר או מיותר.
 
@@ -1597,7 +1597,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - `/platform-admin/content`: `content.css` ו-`bac-*`; תוכן ותקשורת, קהלים, תמונות/מדיה, היסטוריה, מסמכים/שפות ונמענים. צבעי error/success/warning נשארים סמנטיים.
 - `/platform-admin/communication-inventory`: ניהול מלאי תקשורת/יחידות ספק, יתרה, שימוש, פעולות add/consume ובקרה. נדרש לשמר הפרדה בין מלאי, quota, reserved/consumed/billed/refunded.
 - `/platform-admin/communication-queue`: תור מרכזי, סטטוסי עיבוד, שגיאות, חסימות, ביטולים ו-retry. אין לשנות state machine או פעולות worker בתיקון חזותי.
-- כל מסכי Platform Admin משתמשים בצבעי BTime (slate/navy/blue) ואינם מקבלים branding של tenant או סרגל נגישות לקוח.
+- כל מסכי Platform Admin משתמשים בצבעי BTime (slate/navy/blue), אינם מקבלים branding של tenant, אך כן מקבלים סרגל נגישות גלובלי.
 
 #### ג. סיווג route מלא ברמת היישום
 
@@ -1625,3 +1625,45 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - בבדיקת GitHub Actions על commit זה, שלוש הריצות הבאות היו פעילות בזמן הבדיקה: `Web build and lint`, `BTime frontend accessibility smoke test`, `Validate`. אין עדיין תוצאה סופית ולכן אין לסמן אותן כעברו.
 - בדיקת CI אינה תחליף למעבר חזותי ידני, למדידת contrast בפועל או לאימות מסלולי host עסקי.
 - מסמך המיפוי עודכן; לא נעשתה הסרה של CSS/JS ולא נעשה שינוי נוסף בקוד המוצר.
+
+
+### 2026-12-30 — תיקון החלטת תחולת הנגישות לפי הבהרת בעל המוצר
+
+הניסוח הקודם שנוסף במסמך והגביל את סרגל הנגישות לאתרי לקוחות היה שגוי. הוא מתוקן כאן במפורש.
+
+#### החלטות מחייבות
+1. **סרגל הנגישות מוצג בכל הדפים הקיימים של BTime** — storefront, דומיין עסקי, seller dashboard, calendar/manage, account, login/register, forgot/reset password, verify email, platform admin, דפי BTime משפטיים ודפי שיווק.
+2. כל אפשרויות הסרגל זמינות בכל הדפים, והן משפיעות על הדף הפעיל. אין להסתיר או לכבות אפשרויות רק בגלל סוג route.
+3. **מצב כהה וניגודיות גבוהה אחידים בכל הפלטפורמה** מבחינת מערכת הצבעים הסמנטית. הם אינם נגזרים מפלטת עסק ואינם מייצרים dark palette נפרדת לכל tenant.
+4. במצב רגיל, אתר הלקוח חוזר לצבעי/גופן/ערכת/פריסת העסק שנשמרו. מסכי BTime הפנימיים חוזרים לעיצוב BTime. מצב נגישות אינו משנה את הגדרות המיתוג שנשמרו.
+5. פלטת העסק, גופן, theme, פריסות קטלוג/שירותים וגלריה ממשיכים לחול רק על חוויית הלקוח של העסק, ולא על Dashboard, Account או Platform Admin.
+6. יש לשמר מופע אחד עקבי של הסרגל בכל route. אין להוסיף סרגל נוסף ברמת דף אם כבר קיים מופע root משותף.
+
+#### נגישות כללית — דרישות בסיס שאינן תלויות בסרגל
+סרגל הנגישות אינו תחליף להנגשה תקינה של המוצר. כל דף וכל רכיב חייבים לעמוד בדרישות הבסיס גם כאשר כל האפשרויות בסרגל כבויות:
+- ניווט מלא במקלדת, סדר Tab הגיוני, ללא מלכודות מקלדת, ויכולת לצאת מכל dialog/popover.
+- focus-visible ברור ובעל ניגודיות מספקת לכל כפתור, קישור, שדה, לשונית ופקד.
+- מבנה סמנטי נכון: landmarks, headings בסדר הגיוני, buttons לפעולות ו-links לניווט, labels מחוברים לשדות.
+- שמות נגישים לפקדים ואייקונים; תמונות משמעותיות עם alt מתאים, ותמונות דקורטיביות מוסתרות מקוראי מסך.
+- הודעות שגיאה, הצלחה, טעינה ושינויי מצב נמסרות גם לקורא מסך (למשל aria-live/status כאשר מתאים), ולא באמצעות צבע בלבד.
+- ניגודיות טקסט/רקע ורכיבי UI עומדת ביעדי WCAG 2.2 AA המתאימים; מידע אינו מועבר באמצעות צבע בלבד.
+- הגדלת טקסט ו-zoom עד 200% לפחות, ללא חיתוך תוכן או אובדן פעולות; responsive ו-reflow ברוחב צר.
+- תמיכה ב-RTL/LTR, עברית/אנגלית/רוסית, ובשינויי שפה/כיוון בלי לפגוע בסדר קריאה.
+- אזורי מגע בגודל נוח, ריווח בין פעולות, ושימוש ללא hover בלבד.
+- תמיכה ב-`prefers-reduced-motion`, ללא אנימציות חיוניות/מהירות שאינן ניתנות להפחתה.
+- dialogs, lightbox, dropdowns ו-portals: העברת focus פנימה, מניעת בריחת focus כשנדרש, סגירה במקלדת והחזרת focus למפעיל.
+- אין להסתמך על placeholder כתחליף ל-label; לכל שדה יש תווית והנחיות/שגיאות ברורות.
+- בדיקה עם קורא מסך ומקלדת, ולא רק בדיקת CSS/אוטומציה.
+
+#### חוקי dark mode אחיד
+ה-dark mode משתמש באותם semantic roles בכל האזורים: page background, surface/card, primary text, secondary text, border/divider, interactive/action, focus ring, disabled, success, warning, error, info. הערכים צריכים להיות אחידים בין tenant storefront לבין מסכי BTime; אין להכניס צבעי זהב/tenant overrides כתחליף ל-token סמנטי. צבעי תמונות ותוכן מדיה נשמרים, וצבעי סטטוס נשארים מובחנים אך נבדקים לניגודיות.
+
+#### תכנית מימוש מעודכנת
+1. להשאיר את הרינדור הגלובלי של `GlobalAccessibilityToolbar`; לבדוק שאין כפילויות במסלולים או layouts.
+2. למפות את כל ה-classes וה-selectors שהסרגל מפעיל ולוודא שהשפעתם עקבית על כל סוגי הדפים.
+3. לאחד קבוצות dark/contrast חופפות ל-semantic tokens גלובליים, ולספק מיפוי לרכיבי BTime ולרכיבי tenant.
+4. להסיר רק overrides שסותרים את הכללים המאושרים (למשל צבעי זהב קשיחים במצב dark) לאחר בדיקת כל הרכיבים והמצבים.
+5. לבצע תיקוני נגישות בסיסיים לכל הרכיבים, גם ללא מצב נגישות פעיל.
+6. להריץ בדיקות route × מצב נגישות × RTL/LTR × breakpoint × keyboard/screen reader, ולתעד תוצאות לפני הסרה/איחוד של קוד.
+
+**הערת תחולה:** כל סעיף מוקדם במסמך שאומר שהסרגל או מצב כהה אינם חלים על Seller/Account/Auth/Platform Admin מבוטל. אין לפרש אותו כדרישה פעילה.
