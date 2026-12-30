@@ -3733,9 +3733,9 @@ html.a11y-dark .btime-marketing :is(
   color: var(--brand-primary) !important;
 }
 html.a11y-dark .btime-marketing :is(.bm-button, .bm-login) {
-  background: var(--brand-primary) !important;
-  color: var(--brand-primary-fg) !important;
-  border-color: var(--brand-primary) !important;
+  background: #17365d !important;
+  color: #ffffff !important;
+  border-color: #17365d !important;
 }
 html.a11y-dark .btime-marketing :is(.bm-button, .bm-login) span {
   color: var(--brand-primary-fg) !important;
@@ -4161,5 +4161,5 @@ html.a11y-dark.a11y-contrast body [class*="bg-amber-"] {
 }
 
 /* Text-primary utilities can inherit a pale dark-mode accent on light cards. */
-html.a11y-contrast body [class*="text-primary"] { color: #003b73 !important; }
-html.a11y-dark.a11y-contrast body [class*="text-primary"] { color: #ffffff !important; }
+html.a11y-contrast body [class~="text-primary"] { color: #003b73 !important; }
+html.a11y-dark.a11y-contrast body [class~="text-primary"] { color: #ffffff !important; }
