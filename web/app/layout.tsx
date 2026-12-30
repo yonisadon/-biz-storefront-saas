@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import "./globals.css";
 import GlobalAccessibilityToolbar from "@/components/GlobalAccessibilityToolbar";
 import PlatformLanguageProvider from "@/components/PlatformLanguageProvider";
@@ -16,11 +15,9 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const requestHeaders = await headers();
-  const isStorefrontHost = Boolean(requestHeaders.get('x-original-host'));
   return (
     <html lang="he" dir="rtl">
-      <body><PlatformLanguageProvider>{children}<GlobalAccessibilityToolbar isStorefrontHost={isStorefrontHost} /></PlatformLanguageProvider></body>
+      <body><PlatformLanguageProvider>{children}<GlobalAccessibilityToolbar /></PlatformLanguageProvider></body>
     </html>
   );
 }
