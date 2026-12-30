@@ -1107,7 +1107,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 #### מצב PR #173 לאחר עדכוני התיעוד
 
 - PR #173 נשאר פתוח ובמצב **Draft**; לא מוזג.
-- ה-PR כולל תיקון קריאות dark mode לכרטיסי storefront, וכן מיפוי נגישות גלובלי והשוואת מסמכי Registry. עדכוני המיפוי האחרונים הם תיעוד; הם אינם מוכיחים שמימוש הנגישות הגלובלית הושלם.
+- **סטטוס היסטורי — עודכן בהמשך:** באותו שלב ה-PR כלל בעיקר תיקון dark לכרטיסי storefront ותיעוד. מאז נוספו שכבת semantic tokens גלובלית, תיקוני ניגודיות לרכיבים, בדיקות axe למספר מצבי תצוגה ובדיקות reflow. נגישות מלאה עדיין אינה מוכרזת עד שכל בדיקות ה-CI והסקירה החזותית יושלמו.
 - ה-head שאומת בעת הבדיקה: `ae998544420ff260f42e142ecfb6d595a8162236` (לפני עדכון יומן היסטוריית Git זה).
 - לא בוצעו merge, deploy, Registry write או שינוי נתוני Production.
 - אין לראות במיפוי הנוכחי אישור למיזוג PR #173. תחילה יש להשלים את המיפוי, לתקן את שורשי ה-CSS, להרחיב בדיקות dark/contrast, ולאמת Preview.
@@ -1175,9 +1175,9 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
    - חריגים ייעודיים ל-seller cards ול-header.
    - מקטע נוסף של dark-mode contrast pass שמשנה את צבע business title והמחיר לזהב קבוע.
    - מקטע נוסף בסוף שמרחיב כיסוי לצבעי טקסט/רקע נוספים ול-disabled controls.
-4. **שורש הבעיה מאומת:** כמה שכבות dark-mode כלליות נוספו ברצף באותו merge patch, עם selectors חופפים ו-`!important`, במקום להתכנס למערכת semantic tokens אחת. בנוסף, dark mode חוצה את גבול platform/storefront ומשנה חלק מערכי המותג.
+4. **ממצא היסטורי:** כמה שכבות dark-mode כלליות נוספו ברצף עם selectors חופפים ו-`!important`. ההשפעה הגלובלית של dark mode על platform ו-storefront היא החלטת מוצר מאושרת, לא תקלה; הבעיה הייתה חוסר אחידות במיפוי הצבעים ובחריגים. השכבות החופפות אוחדו בהמשך ל-semantic tokens משותפים.
 5. **PR #173:** הוסיף עוד override ממוקד למשך שירות במצב בהיר/כהה; commit `7b86cc5d375a486f952161880877ce2ca77e16a5` הוסיף את הבלוק הראשוני, ו-`15ae54e6ab2b08116247f8dd9a730b20a81ccfca` צמצם selector כדי לא לדרוס את accent של המחיר. זו דוגמה נוספת לתיקון נקודתי שנעשה לפני איחוד cascade כולל.
-6. **החלטה לסעיף 2:** dark mode יטפל במשטחים/טקסט/גבולות/focus של כל אזור לפי תחום האחריות שלו. צבעי הפלטפורמה נשארים פלטפורמה; צבעי הפלטה העסקית נשארים בדף העסק הציבורי. אין להחיל tenant palette על dashboard ואין להחליף אותה בזהב קבוע.
+6. **החלטה מעודכנת:** במצב רגיל, צבעי הפלטפורמה נשארים בפלטפורמה ובממשק הניהול, וצבעי העסק נשארים באתר הלקוח. כאשר dark mode או high contrast פעילים, אותה פלטת BTime סמנטית חלה על כל האזורים, כולל storefront; כאשר המצבים כבויים, המיתוג הרגיל של העסק חוזר. אין להחיל tenant palette על dashboard ואין להשתמש בזהב קבוע כתחליף ל-token.
 
 #### סטטוס סעיף 1 — היסטוריית מקור לכל מוקדי ה-CSS שסומנו
 
@@ -1278,7 +1278,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 #### ד. עקרונות טכניים מחייבים לאיחוד
 
 1. להפריד שלוש שכבות: **BTime platform**, **tenant customer brand**, ו-**accessibility appearance override**. שכבת נגישות יכולה להחליף תפקידי צבע בתצוגה, אך אינה משנה את הגדרות המיתוג השמורות.
-2. Dark mode יהיה אחיד מבחינת רמת הכהות והקריאות, אך לא יחליף את כל צבעי הממשק בערכי hard-coded מפוזרים. יש להשתמש ב-semantic tokens, עם מיפוי נפרד ל-platform ול-tenant customer UI.
+2. Dark mode יהיה אחיד בכל דפי BTime מבחינת פלטת BTime, רמת הכהות והקריאות. יש להשתמש באותם semantic roles וערכי BTime בכל המערכת; המיפוי יכול להתאים למבנה של רכיב platform או storefront, אך אינו יוצר פלטה נפרדת ל-tenant. צבעי tenant חוזרים רק כאשר מצבי הנגישות כבויים.
 3. כל הטקסט חייב להישאר קריא על המשטח בפועל. אין להסתמך על selectors לפי substring של Tailwind כפתרון עיקרי; יש לעבור ל-tokens/classes סמנטיים. חריגים לרכיבים עם צבע/רקע קבוע יתועדו במפורש.
 4. צבעי תמונות, לוגו ויצירות מותג אינם עוברים היפוך צבע אוטומטי.
 5. אין לשנות layout, DOM order, התנהגות תורים, קישורים, נתונים או זרימות עסקיות במסגרת איחוד CSS.
@@ -1808,3 +1808,9 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - Commit a7083992138974c0b2f1ee00ce3caf05e5219637 maps those platform/seller/storefront surfaces and controls to the shared semantic palettes.
 - Commit 93e2fd5f4bf8cb7149bdcb9f32e8cdd674ae955b adds final overrides in `marketing.css` so page-level styles do not override global contrast preferences.
 - Fresh axe validation is pending; the previous failure is not waived.
+
+
+### Clarification — normal-mode brand separation vs global accessibility palette
+
+- Tenant branding remains limited to customer-facing business pages in normal mode. Seller dashboard and platform-admin pages use BTime platform branding.
+- This does not limit global accessibility modes: dark appearance and high contrast temporarily apply the same BTime semantic palette across every route, including customer storefronts. Disabling those modes restores the correct normal-mode branding for each area.
