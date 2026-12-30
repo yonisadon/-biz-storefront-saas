@@ -167,11 +167,7 @@ html.a11y-contrast .brand-root :is(a, button)[class*="bg-[#117443]"] {
 html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   color: var(--brand-primary) !important;
 }
-html.a11y-contrast .brand-root :focus-visible {
-  outline: 3px solid #000 !important;
-  outline-offset: 3px !important;
-  box-shadow: 0 0 0 2px #fff !important;
-}
+
 
 
 /* Four selectable storefront systems. They alter presentation only; tenant data and actions stay shared. */
@@ -3491,8 +3487,6 @@ html.a11y-readable-font body * {
 html.a11y-spacing body,
 html.a11y-spacing body :is(p, li, label, input, select, textarea, button, a, summary, td, th) {
   line-height: 1.85 !important;
-}
-html.a11y-spacing body :is(p, li, label, input, select, textarea, button, a, summary, td, th) {
   letter-spacing: 0.015em !important;
   word-spacing: 0.12em !important;
 }
