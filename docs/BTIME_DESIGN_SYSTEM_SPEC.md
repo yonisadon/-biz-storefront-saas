@@ -1734,3 +1734,9 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - Deleted web/components/StorefrontAccessibilityToolbar.tsx in commit 9c5b36a92d27c2dfeff3e08f13aff62aaf4e4333 after repository code search found no import/use sites; the customer storefront and legal route already receive the one root-mounted GlobalAccessibilityToolbar.
 - This removes an unused duplicate wrapper rather than deleting the shared AccessibilityToolbar implementation. The single toolbar remains global across all routes.
 - Corrected the localization/legal and current-behavior documents so they no longer describe separate platform/storefront toolbar instances.
+
+### 2026-12-30 — global accessibility preference integration assertions
+
+- Commit 68f8ca98645ec011474d2546c0481ea792923936 extends the existing route-by-route Playwright accessibility test.
+- For every route at mobile and desktop sizes, the test now checks computed global dark, high-contrast, combined dark+high-contrast colors, readable font, line spacing, and reversible text scaling, in addition to toolbar presence and existing axe checks.
+- CI execution remains pending; the new assertions are not considered passed until the workflow completes.
