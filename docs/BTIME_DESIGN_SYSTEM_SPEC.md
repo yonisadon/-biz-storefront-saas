@@ -1794,3 +1794,10 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 
 - Commit 67075753ea9ac5c80563012533248ffc72cda85a adjusts the storefront language pill at widths up to 360px so its full control stays within the physical left half of the viewport. The change reduces only internal spacing and font size; labels, native select, keyboard focus treatment, and language behavior remain unchanged.
 - This correction was triggered by the new 320px reflow check. CI revalidation is pending.
+
+### Contrast-mode axe findings and semantic corrections
+
+- Axe scans of dark, combined, and light high-contrast modes revealed real contrast failures in auth/account, platform-admin, marketing, seller dashboard, and storefront routes.
+- Commit 59b1472d119644e9d4bc15d86d1ff8886609fa44 adds accessible mappings for muted neutral 500/600 text, blue links/utility text, green/emerald status text, active accessibility toolbar buttons, and marketing actions/links.
+- Commit 1db1857662883264cb688363f01f85445879a1f1 preserves the shared combined dark+high-contrast palette for marketing links and filled actions.
+- The failing axe report remains documented as a genuine issue; these fixes are pending fresh CI scans.
