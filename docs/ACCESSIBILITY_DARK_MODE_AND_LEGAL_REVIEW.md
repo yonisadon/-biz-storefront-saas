@@ -325,3 +325,10 @@ Validation is pending on the latest branch commit. The previous axe run is still
 - The resulting `web/app/globals.css` contains 4,244 lines and 923 parsed rule blocks. The same context-aware scan now reports **zero exact duplicate selector + declaration-body pairs within the same at-rule context**.
 - This is a precise duplicate-body result, not proof that every selector is unused. A complete dead-selector audit still requires reference tracing through dynamic Tailwind classes and runtime-generated markup; selectors without provable static ownership are not to be deleted speculatively.
 - The current axe run must validate the final code state before these targeted contrast changes are considered complete.
+
+
+### Third axe pass — remaining cascade owners corrected
+
+- The scan for commit `3e29eb8c88389b228e42bc8a58a043b1228e5059` still failed. The report showed that later, more-specific legacy accessibility rules were overriding some of the earlier component-scoped fixes. In particular, the canonical marketing dark action rule still assigned a pale-blue fill; seller navigation, appointment-card surfaces, and the storefront legal footer also needed selectors that match their actual final DOM/cascade owners.
+- Corrected the existing canonical marketing dark action declaration itself to a dark navy/white pair, rather than relying only on a later lower-specificity override. Added more specific rules for the marketing header/hero actions and legal links, storefront legal footer links, seller navigation buttons and selected states, and the appointment-management card and cancel notice.
+- The next validation run is triggered for commit `b62c30e08aba15f091ad6d5f6d805967ef162461`. No axe pass is claimed until that run completes and its report is reviewed.
