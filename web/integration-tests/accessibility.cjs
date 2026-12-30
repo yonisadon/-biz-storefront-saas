@@ -331,7 +331,7 @@ const routes = [
             return duration.endsWith('ms') ? value : value * 1000;
           });
           if (handDurationMs > 0.01) failures.push({ route, viewport, error: 'Loading animation should respect reduced-motion preferences.' });
-          await page.locator('.btime-feedback-toast[role="alert"]').waitFor({ state: 'visible', timeout: 5000 });
+          await page.locator('form p[role="alert"]').waitFor({ state: 'visible', timeout: 5000 });
           await page.emulateMedia({ reducedMotion: 'no-preference' });
           loginAsUnverified = true;
           await page.locator('#account-email').fill('a11y@example.invalid');
