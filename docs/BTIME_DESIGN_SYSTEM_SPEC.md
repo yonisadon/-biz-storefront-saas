@@ -1722,3 +1722,9 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - Preserved global text-size, keyboard focus, reduced motion, normal-mode tenant branding, light-mode secondary text, language-selector focus, status/feedback colors, social icons, photos, and unrelated storefront layout/theme selectors.
 - GitHub compare against parent b0f45bc2154587ec428de43d302c23b487d456bc confirms 1 changed file, 161 additions and 315 deletions. This proves actual code removal, not only a new override layer.
 - CI for the cleanup commit was queued when this entry was written. Browser visual checks and general component-level accessibility validation are still required before considering the cleanup fully verified.
+
+### 2026-12-30 — exact duplicate storefront rule removal
+
+- Follow-up commit d8196a1175d72d3a97e7d8c1339a2cda852150fa removed three exact duplicate rules: the jewelry product-card border rule and repeated display:contents declarations for jewelry/treatment-professional and beauty-institute intro layouts.
+- Static scan now finds zero exact duplicate selector groups with identical declaration bodies in globals.css. Repeated selectors with differing declarations remain because they may represent responsive/profile/theme/layout variants and are not automatically redundant.
+- The stylesheet is 3,763 lines after the cleanup. No claims of visual parity are made until route-by-route browser validation is complete.
