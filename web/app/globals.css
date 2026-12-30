@@ -3818,35 +3818,10 @@ html.a11y-dark.a11y-contrast .brand-root [data-appointment-card] :is(p, span, li
 html.a11y-dark.a11y-contrast body :is(button, a)[class*="bg-primary"] {
   color: #050d1c !important;
 }
-html.a11y-dark.a11y-contrast body .btime-marketing :is(a.bm-login, a.bm-button) {
-  color: #050d1c !important;
-  background-color: #bfdbfe !important;
-  border-color: #bfdbfe !important;
-}
-html.a11y-dark.a11y-contrast body .btime-marketing :is(.bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
-  color: #bfdbfe !important;
-}
-html.a11y-dark body .btime-marketing :is(a.bm-login, a.bm-button) {
-  color: #ffffff !important;
-  background-color: #17365d !important;
-  border-color: #17365d !important;
-}
-html.a11y-dark body .btime-marketing :is(.bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
-  color: #93c5fd !important;
-}
-html.a11y-contrast body .btime-marketing :is(a.bm-login, a.bm-button) {
-  color: #ffffff !important;
-  background-color: #17365d !important;
-  border-color: #17365d !important;
-}
-html.a11y-contrast body .btime-marketing :is(.bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
-  color: #003b73 !important;
-}
+/* Marketing accessibility colors are owned by web/app/marketing.css. */
 
 
 /* Pale amber notice surfaces need dark-mode surfaces, not amber text on cream. */
-html.a11y-dark.a11y-contrast body [class*="bg-amber-50"],
-
 /* Keep tenant legal/footer links readable when tenant palette tokens are dark. */
 html.a11y-dark body .brand-root a,
 html.a11y-dark body .brand-root a :is(span, strong, small) {
