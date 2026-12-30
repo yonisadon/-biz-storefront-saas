@@ -27,6 +27,7 @@ The accessibility toolbar is mandatory on every page, including legal-document p
 - Added `backend/scripts/sync-legal-documents.ts` and the `npm run sync:legal-documents` command. It reads the version-controlled Markdown documents and updates only the central Registry `legal_documents` record. It does not run migrations or touch tenant databases.
 - The sync command publishes the Hebrew baseline and leaves English and Russian as drafts. Translations must be reviewed before they are published. The existing Super Admin editor is retained for publication/review; wording changed there must also be committed back to the Markdown source before the next sync.
 - Added the existing storefront accessibility toolbar to the storefront legal page, retaining the same toolbar implementation and settings.
+- Prevented duplicate toolbars on custom business domains by using the middleware-provided host marker to suppress the platform toolbar when a storefront toolbar is rendered.
 - Expanded the platform accessibility smoke test to assert that the toolbar is present on all tested platform routes, including direct legal-document links, at mobile and desktop widths.
 - Updated `docs/LOCALIZATION_AND_LEGAL_CONTENT.md` with the Git source-of-truth and synchronization workflow.
 
