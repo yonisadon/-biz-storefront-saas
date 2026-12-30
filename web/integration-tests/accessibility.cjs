@@ -359,9 +359,9 @@ const routes = [
           await page.locator('main').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
         }
         if (route.startsWith('/biz/a11y-demo?manage=')) {
-          await page.locator('[data-customer-appointment-manager="true"]').waitFor({ state: 'visible', timeout: 10000 });
-          await page.getByRole('heading', { name: 'פרטי התור שלך' }).waitFor({ state: 'visible', timeout: 10000 });
-          await page.locator('[data-appointment-summary="true"]').waitFor({ state: 'visible', timeout: 10000 });
+          await page.locator('[data-customer-appointment-manager="true"]').first().waitFor({ state: 'visible', timeout: 10000 });
+          await page.getByRole('heading', { name: 'פרטי התור שלך' }).first().waitFor({ state: 'visible', timeout: 10000 });
+          await page.locator('[data-appointment-summary="true"]').first().waitFor({ state: 'visible', timeout: 10000 });
         }
         if (route === '/platform-admin/content') {
           await page.getByRole('heading', { name: 'תוכן ותקשורת' }).waitFor({ state: 'visible', timeout: 10000 });
