@@ -209,3 +209,11 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - The corrected integration test completed successfully on commit `c0861456acd1f7222dd7277d7ee84cffce153b83`.
 - The GitHub Actions log explicitly reports: `axe accessibility scan passed for 21 BTime frontend routes at mobile and desktop widths.`
 - The run exercised the newly added tenant-root color-token assertions, along with the existing route-level keyboard/focus and axe checks. The later responsive CSS deduplication is separately being revalidated on the latest code commit.
+
+### General accessibility — operating-system reduced-motion support made global
+
+- Review found that the OS-level `prefers-reduced-motion` baseline was mostly scoped to `.brand-root`, with a separate html-only scroll rule. That left platform/auth/admin routes without the same baseline.
+- Commit 27fd5a888308e3c127c4c4f88a597b56eedf000e applies the OS preference to `html` and every `body` descendant across all BTime routes, reducing animation and transition durations and disabling smooth scrolling. The toolbar's own reduce-motion preference now also sets `scroll-behavior:auto` on the `html` element itself.
+- Removed the previous generic `.brand-root` reduced-motion block, duplicate html scroll rule, and storefront-gallery-specific transition override because the global rule now covers those elements. Kept specialized reduced-motion rules that remove particular transforms/hover movement; those have distinct behavior beyond duration reduction.
+- Added route-by-route Playwright assertions in commit 75005e8b9f4a6910a6d4bf9e2a37565a283b7769. Every route at both mobile and desktop viewports now checks root scroll behavior and a representative interactive element's computed transition duration while emulating the OS reduced-motion preference.
+- This is an accessibility behavior change, not only a cleanup. Its CI result is pending.
