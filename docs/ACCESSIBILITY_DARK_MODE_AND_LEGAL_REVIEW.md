@@ -26,8 +26,7 @@
 ## Changes made on this branch
 
 - Added an explicit, bordered service-duration treatment for light appearance.
-- Added a neutral charcoal treatment for storefront surfaces and explicit contrast for service-duration badges and secondary card copy. This is an existing PR code change, not a complete platform-wide dark-mode token system.
-- The current dark rules still contain hard-coded tenant-root primary/accent overrides (including a gold-toned primary). These must be replaced with consistent BTime semantic roles during the implementation phase; normal-mode tenant branding must remain unchanged.
+- The initial storefront-specific charcoal treatment and gold-toned tenant dark override were subsequently removed in commit bc2a0cb. The current implementation uses the shared BTime navy/blue semantic roles; normal-mode tenant branding remains unchanged.
 - Preserved the existing price accent color and all accessibility toolbar preferences.
 
 ## Validation status
@@ -103,7 +102,7 @@ The active product decision is explicit: the accessibility toolbar is present on
 - High contrast now has platform-wide semantic color values and shared treatment for common text/surface/control classes.
 - Dark mode now has a final platform-wide BTime blue/navy semantic token layer, including .brand-root, replacing the previous gold-toned primary override while active.
 - When dark and high contrast are both enabled, a combined dark high-contrast palette is explicitly defined. Stored tenant branding is not changed; the original tenant palette returns when the mode classes are removed.
-- This is a first additive implementation layer. Legacy dark rules remain underneath for now to avoid deleting selectors before visual regression review. Their consolidation/removal is still open.
+- At this stage the implementation was additive. The later cleanup commit bc2a0cb removed the overlapping legacy dark rules and replaced them with a consolidated semantic layer.
 - Automated CI for this commit was queued at the time of this note; no pass/fail result is claimed yet. Browser review and the general accessibility audit remain open.
 
 ### 2026-12-30 — semantic token binding follow-up
@@ -151,3 +150,8 @@ The active product decision is explicit: the accessibility toolbar is present on
 - CSS now contains zero exact duplicate selector groups with identical declaration bodies according to a static selector scan. It still contains many repeated selectors with different declarations; these are retained pending variant-by-variant mapping because many implement responsive, profile, theme, and layout behavior.
 - The stylesheet is now 3,763 lines. The previous cleanup reduced it from 3,927 to 3,773 lines; this follow-up removed another 10 net lines.
 - CI was triggered again for the latest code commit; all three workflows were queued at the last check.
+
+
+### Documentation reconciliation note
+
+Earlier sections above preserve the historical sequence of findings and intermediate code states. Where an earlier finding says that global preferences were limited to .brand-root or that duplicate dark groups remained, the later cleanup entries supersede that finding. The active implementation is the canonical global layer in commit bc2a0cb, with exact duplicate storefront rules removed in commit d8196a1.
