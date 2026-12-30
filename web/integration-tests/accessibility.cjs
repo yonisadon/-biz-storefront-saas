@@ -230,6 +230,23 @@ const routes = [
           failures.push({ route, viewport, error: `page returned HTTP ${response?.status() ?? 'no response'}` });
           continue;
         }
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        const systemReducedMotion = await page.evaluate(() => {
+          const target = document.querySelector('button, a, input, select, textarea') || document.body;
+          const toMilliseconds = (value) => {
+            const trimmed = value.trim();
+            const amount = Number.parseFloat(trimmed) || 0;
+            return trimmed.endsWith('ms') ? amount : amount * 1000;
+          };
+          const durations = getComputedStyle(target).transitionDuration.split(',').map(toMilliseconds);
+          return {
+            rootScrollBehavior: getComputedStyle(document.documentElement).scrollBehavior,
+            maxTransitionMs: Math.max(0, ...durations),
+          };
+        });
+        if (systemReducedMotion.rootScrollBehavior !== 'auto') failures.push({ route, viewport, error: 'The operating-system reduced-motion preference must disable smooth scrolling globally.' });
+        if (systemReducedMotion.maxTransitionMs > 0.01) failures.push({ route, viewport, error: `The operating-system reduced-motion preference must shorten transitions globally; computed duration was ${systemReducedMotion.maxTransitionMs}ms.` });
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
         if (route === '/biz/a11y-demo') {
           const introLayout = page.locator('.storefront-universal-intro-layout').first();
           const introDisplay = await introLayout.evaluate((element) => getComputedStyle(element).display);
