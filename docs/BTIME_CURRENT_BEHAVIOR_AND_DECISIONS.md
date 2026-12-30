@@ -1,7 +1,7 @@
 # BTime — מקור אמת להתנהגות הנוכחית, החלטות ושינויים
 
-**עודכן:** 23.12.2026  
-**בסיס הקוד:** `main` ב-commit `c256898b5af2870bd8154d330811ee14cf4262c5`  
+**עודכן:** 29.12.2026  
+**בסיס הקוד:** `main` ב-commit `919ef62a7c26c22c24df68d18a38aca32404ad3f`  
 **מטרת המסמך:** לרכז במקום אחד את החלטות המוצר, ההתנהגות שנכנסה לקוד, היסטוריית השינויים והבדיקות שעדיין נדרשות. המסמך נועד למנוע שינוי חוזר של התנהגות שכבר אושרה.
 
 > **כלל מחייב למפתחים ולסוכני AI:** לפני כל שינוי בזרימת לקוח, CRM, יומן, גלריה, ביקורות, הרשמה או הצפנת מידע אישי — קוראים מסמך זה ואת הסעיף הרלוונטי ב-`SYSTEM_SPEC.md`. אין להסיק דרישת מוצר מתוך מימוש קיים בלבד. אם יש סתירה בין מסמכים, קוד ושיחה עם בעל המוצר, עוצרים ומציגים את הסתירה; לא "מתקנים" לפי ניחוש. החלטה מפורשת ועדכנית של בעל המוצר גוברת על תיעוד ישן. אין לשנות התנהגות קיימת כחלק מתיקון צדדי.
@@ -367,3 +367,325 @@
 - תרחישי האינטגרציה רצים בתוך סביבת PostgreSQL זמנית של GitHub Actions דרך test:platform-integration; אין בהם גישה למסד הייצור.
 - ממשק הלקוח מתרגם slot_taken להודעת שעה לא זמינה. לא נטען לרענון אוטומטי של לוח הזמינות לאחר ההתנגשות.
 - CI עבר בהצלחה על commit הקוד `2cad8f3d395d837900ed37c8e825b5065f4e2fa5` ב-23.12.2026: Backend build/tests, Web lint/build, Validate, Provisioning/Deletion integration (כולל כל תרחישי הזמינות וההתנגשות שנוספו), Tenant appointment-buffer migration smoke ו-Platform registry migration smoke. בדיקת האינטגרציה רצה מול PostgreSQL זמני; אין מיגרציה חדשה או שינוי DB ב-PR הזה.
+
+
+## 15. חיווי טעינה, משוב ונגישות — מצב עבודה 29.12.2026
+
+**ענף:** `fix/ui-display-waitlist-validation`  
+**HEAD קוד שנבדק:** `ab7eb1898fa7eac3180d9808f71f241108cca74b`  
+**HEAD תיעוד קודם:** `5aa788c52e957348be5f6fd61b6058dd9dcabb06`  
+**סטטוס:** עבודה חלקית; לא מוכן למיזוג. אין Merge, Deploy או שינוי Production.
+
+### מה מומש בענף
+- נוסף `BTimeLoading` עם אייקון BTime, מחוג מסתובב, סף הצגה של 220ms ותמיכה ב-`prefers-reduced-motion`.
+- החיווי שולב בזרימת התחברות, בטעינת אזור החשבון, בהתנתקות, בטעינת סביבת ניהול העסק ובבדיקת הגישה למנהל הפלטפורמה; נוסף גם route loading למסך ניהול העסק.
+- מהירות המחוג הותאמה ב-29.12.2026 מ-2.6 ל-3.4 שניות לסיבוב כדי להאט מעט את התנועה.
+- נוסף רכיב `BTimeFeedbackToast` להודעות הצלחה/שגיאה, עם live region, סגירה וניסיון להחזיר focus לפעולה הקודמת.
+- הרכיב הוטמע בחלק ממסכי מנהל הפלטפורמה ובכמה הודעות של ממשק הניהול; הודעת שגיאת טעינת קטלוג הועברה למיקום ברור יותר.
+- תיקון רשימת ההמתנה ממפה קודי שגיאה מפורשים במקום להתייחס לכל HTTP 409 כאילו מדובר במשבצת תפוסה.
+- בדף הבית הוחלף סדר הרכיבים: התחברות מופיעה לפני בורר השפה ובולטת ממנו. בכותרת התחתונה הוחלף סימן B טקסטואלי באייקון BTime הרשמי.
+- בורר השפה: focus של מקלדת נשאר גלוי; focus שנוצר ממגע ואינו `:focus-visible` אינו משאיר מסגרת/הדגשה לאחר סגירת התפריט במובייל.
+- חיצי Hero כבר הוסתרו ב-CSS במובייל; מונה התמונות והנקודות נשארים. בדיקת האוטומציה שופרה כך שהיא בודקת את כפתורי החצים הישירים עצמם ולא רק את אזור הבקרה.
+- נוספו/עודכנו בדיקות Playwright/axe לזרימות ומסכים נבחרים, לרבות מובייל/דסקטופ, טעינת התחברות, התנתקות, הפחתת תנועה, סגירת הודעה ומיקוד מקלדת, ובדיקת חלקים בעמוד העסק ובממשק הניהול.
+- בדיקת הנגישות משתמשת בנתוני fixture מבודדים; אין להשתמש בנתוני Production ואין בכך בדיקה של ספק הודעות אמיתי.
+
+### פערים שעדיין פתוחים
+- טרם הושלמה סקירה והטמעה של חיווי הודעות אחיד בכל מסכי הפרונט. קיימים עדיין מסכים/פעולות עם הודעות inline או הודעות מקומיות שטרם נבדקו מבחינת מיקום, נגישות וגלילה.
+- טרם הושלמה בדיקה חזותית של האנימציה, ה-toast, הכותרת ובורר השפה ב-Preview אמיתי במובייל ובדסקטופ.
+- טרם הושלמה סקירה של כל סמלי B בממשק כולו; הוחלף הסימן הטקסטואלי שנמצא בכותרת התחתונה של דף הבית בלבד.
+- נדרשת בדיקה שהודעות toast אינן מסתירות פקדים או תוכן חשוב, ושהחזרת focus לאחר סגירה נכונה בכל זרימה.
+- נדרשת בדיקת מקלדת וקורא מסך מלאה, ניגודיות, RTL/LTR, הגדלה, הודעות דינמיות וטפסים. axe אינו תחליף לבדיקה ידנית.
+- יש להשלים Build/Lint ובדיקות אינטגרציה/נגישות על HEAD עדכני. אין להסתמך על ריצות queued ישנות או על בדיקות שנוצרו לפני עדכון קוד הבדיקות.
+
+### בדיקות וגבולות שינוי
+- ריצות GitHub Actions העדכניות על קוד הבדיקות `ab7eb1898fa7eac3180d9808f71f241108cca74b` עדיין `queued`: Web build and lint — run `52522815381`; BTime frontend accessibility smoke test — run `52522815183`. לשתיהן אין Runner משויך (`runner_id: 0`); אין תוצאת Pass מאומתת. אין להסיק מכך מה הסיבה לתור.
+- במהלך הבדיקה זוהה חוסר import של `useEffect` ו-`useRef` ב-`BTimeFeedbackToast.tsx`; תוקן ב-commit `b04a4e30ea32c88569a03884a1f4405e0289fb11`. Build ה-Preview העדכני עבר compilation ובדיקת טיפוסים; GitHub lint ובדיקות האוטומציה עדיין ממתינים לריצה.
+- שינויי הטעינה/משוב אינם אמורים לשנות API עסקי, כללי תורים, מסד נתונים או מנגנון הודעות.
+- נוצר Preview ייעודי ב-Vercel לענף, ללא קידום ל-Production: https://biz-storefront-saas-eje39xklf-yonis-projects-5cd49eab.vercel.app (Deployment `dpl_byN5MQcntd9zeb3D7Scas9WcZox6`, commit `5aa788c52e957348be5f6fd61b6058dd9dcabb06`, מצב `READY`, 29.12.2026). Build של Next.js הסתיים בהצלחה: compilation, בדיקת טיפוסים, יצירת 18/18 דפים ואיסוף קובצי פריסה. שלב lint דולג ב-Vercel; בדיקת lint/CI של GitHub עדיין queued. בקשות GET לדף הבית ולדף ההתחברות החזירו HTTP 200. בדיקת HTML מאשרת סדר התחברות לפני בורר שפה ואת האייקון הרשמי גם בכותרת התחתונה. בדיקת HTML אינה תחליף לבדיקה חזותית/אינטראקטיבית אמיתית במכשיר.
+- לפני Merge יש להשלים את כל הפערים לעיל, לקבל CI ירוק על HEAD עדכני, לבצע בדיקת Preview חזותית ולאשר בנפרד את המיזוג.
+- PR #168 והענף `implementation/shared-storage-mvp` נשארים נפרדים; אין כאן שינוי או קידום שלהם.
+
+
+### עדכון המשך — כותרת דף הבית ובדיקת Reduced Motion (29.12.2026)
+- הובהר שהחלפת מיקום בורר השפה וכפתור ההתחברות מוגבלת לדף הבית הציבורי בלבד; אין להחיל שינוי סדר על אזור החשבון, ניהול העסק או מנהל הפלטפורמה.
+- הושלם חיזוק חזותי של כפתור ההתחברות בכותרת דף הבית בלבד: כפתור כחול כהה, טקסט לבן, מסגרת מעוגלת וגובה לחיץ נוח.
+- בורר השפה נשאר נושא UX בעדיפות נמוכה יותר לפי המשתמש. אין לעכב בגללו את יתר הסגירה; יש לשמר חיווי מקלדת תקין ולבדוק בנפרד את ההדגשה שנשארת אחרי סגירת תפריט במגע.
+- תוקנה בדיקת Reduced Motion: במקום לצפות ששם האנימציה יהיה none (שאינו נדרש כאשר CSS מקטין את משך האנימציה), הבדיקה בודקת שמשך האנימציה בפועל אינו עולה על 0.01ms.
+- השינויים נשארו בענף fix/ui-display-waitlist-validation; אין Merge, Deploy ל-Production או שינוי ב-PR #168.
+- נדרשת ריצת CI חדשה על HEAD הכולל את תיקוני CSS ובדיקת Playwright. ריצות קודמות במצב queued אינן מאמתות את השינויים החדשים.
+
+
+### סטטוס אימות עדכני לאחר תיקוני 29.12.2026
+- HEAD התיעוד הנוכחי: 2c2ba1005b4a669e3067d378867eb036f193c807. השינויים בקוד שבוצעו מיד לפניו: 3539a0fce0029d969ff47661fe7475205fc01fa2 (CSS כפתור התחברות) ו-55efca2fbdf95f38197cff7fbb01027f20d40ef3 (תיקון בדיקת Reduced Motion).
+- נוצר Preview חדש שמכוון במפורש לקוד ב-commit 2c2ba1005b4a669e3067d378867eb036f193c807: Deployment dpl_F6TG9BFmY981tGevpv7tWJx9xYPj, כתובת https://biz-storefront-saas-zcdml6qt7-yonis-projects-5cd49eab.vercel.app. מצב Vercel עודכן ל-READY. לוג הבנייה מאשר קומפילציית Next.js מוצלחת; בדיקת TypeScript לא אומתה בנפרד בתיעוד הריצה הזמין. Lint אינו רץ כחלק מ-Vercel build.
+- GitHub Actions יצר שתי ריצות חדשות עבור commit הקוד 55efca2fbdf95f38197cff7fbb01027f20d40ef3: Web build and lint — run 5022 (52524377159), Accessibility smoke test — run 2427 (52524377258). שתיהן queued, ללא תוצאה; אין לטעון שעברו.
+- ה-Preview הקודם שמופיע בסעיף ההיסטורי מבוסס על commit 5aa788c52e957348be5f6fd61b6058dd9dcabb06 ואינו כולל את תיקוני ה-CSS/בדיקה החדשים. יש להשתמש בכתובת ה-Preview החדשה רק לאחר שה-Deployment יגיע ל-READY.
+
+- בדיקה חוזרת לאחר מכן: ה-Deployment הגיע ל-READY. ריצות GitHub Actions 52524377159 ו-52524377258 נשארו queued, ללא Runner וללא conclusion; לכן אין עדיין תוצאת lint או accessibility smoke test, והענף אינו מאושר למיזוג.
+
+### השלמת סריקת הודעות ממוקדת ואימות ענף — 29.12.2026
+- נבדקו בפועל מסכי ההתחברות/הרשמה, החשבון, דף לקוח והזמנת שירות, לוח ניהול העסק, לוח שנה, רשימת המתנה, לידים, מוצרים, ומסכי מנהל הפלטפורמה (ערוצים, מלאי תקשורת, תור הודעות, שמירת תוכן ושימור נתונים).
+- במסכי התחברות/הרשמה, דף לקוח, לוח ניהול העסק ומסך מנהל הפלטפורמה קיימות הודעות inline עם `role="alert"` או `role="status"`. אלו נשארות צמודות לשדה/פעולה שיצרו אותן; אין להחליף אותן אוטומטית ב-toast גלובלי שעלול להסתיר את ההקשר או ליצור הודעה כפולה.
+- רכיב `BTimeFeedbackToast` כבר משולב בחשבון, לוח שנה, לידים, מוצרים, רשימת המתנה ובמסכי מנהל הפלטפורמה: ערוצים, תוכן, מלאי, תור הודעות ושימור. הודעות שיתוף/העתקה מקומיות נשארות inline ליד הפעולה.
+- בבדיקה זו לא נמצאה הצדקה להוסיף toast נוסף למסכים שנבדקו רק כדי לאחד את צורת ההצגה; עדיין נדרשת בדיקה חזותית של מיקום ההודעות והתנגשות עם תוכן/פקדים בכל מסך, ובדיקה ידנית של focus וקורא מסך. זו אינה הצהרה שכל הפרונט נסרק או שכל הנגישות הושלמה.
+- אומת כי `web/app/loading.tsx` משתמש ב-`BTimeLoading`, ובנוסף קיים fallback ייעודי לנתיב ניהול העסק. רכיב הטעינה משתמש בסף 220ms ומכבד `prefers-reduced-motion`; מסכי התחברות, חשבון, ניהול העסק ומנהל הפלטפורמה כוללים את מצבי הטעינה/התנתקות שנבדקו בקוד.
+- אומת כי כותרת דף הבית הציבורי בלבד מציגה את קישור ההתחברות לפני בורר השפה ב-DOM, וכי הכפתור מודגש. אין שינוי סדר בכותרות החשבון או ניהול העסק. חיצי Hero מוסתרים ב-CSS במובייל.
+- HEAD הענף בעת התיעוד: `3405c097426da87b81384a507f2b07035fa7ac98` (עדכון תיעוד בלבד מעל קוד ה-Preview). קוד ה-Preview נשאר ב-`2c2ba1005b4a669e3067d378867eb036f193c807`, וה-Deployment `dpl_F6TG9BFmY981tGevpv7tWJx9xYPj` אומת שוב כ-`READY`.
+- שתי ריצות GitHub Actions על קוד `55efca2fbdf95f38197cff7fbb01027f20d40ef3` נשארו `queued`: run `52524377159` (build/lint) ו-run `52524377258` (accessibility). ה-workflows עצמם במצב `active`; ה-jobs בתור וללא Runner משויך. אין ראיה שה-workflows כבויים, ואין להסיק מהתור לבדו מה הסיבה. אין תוצאת Pass.
+- לכן הענף עדיין **אינו מוכן למיזוג**: נדרשות בדיקות CI ירוקות על קוד הענף, השלמת סריקה רחבה יותר של יתר מסכי הפרונט, בדיקה חזותית/אינטראקטיבית של ה-Preview במובייל ובדסקטופ ואימות נגישות ידני. אין לבצע Merge או Production deploy ללא אישור מפורש.
+
+### הרחבת סריקת מסכי הלקוח והניהול — 29.12.2026
+- הורחבה הבדיקה גם לרכיבי storefront: קטלוג, קישורי יצירת קשר, גלריה, הרכב דף, ניהול Push, ביקורות, בורר עיצוב ושפה; וכן לניהול תור לקוח, אימות דוא״ל וטופסי שכחתי/איפוס סיסמה.
+- ברכיבים שנבדקו נמצאו הודעות מצב ושגיאה inline עם סמנטיקה מתאימה, לצד שימוש ב-`BTimeFeedbackToast` בהודעות של ביקורות ופעולות ניהול תור. לא נמצא צורך להמיר הודעות הקשריות ל-toast באופן גורף.
+- במסכי ניהול העסק שנבדקו נמצאו הודעות inline עם `role="alert"`/`role="status"` במקומות שבהם ההודעה קשורה ישירות לאזור או לפקד (למשל הגדרות תקשורת, Google Calendar, Push, הערות ליד ופעולות שיתוף). יש להשלים בדיקה חזותית שהן נמצאות באזור גלוי ושאינן נחתכות.
+- HEAD הענף לאחר עדכון התיעוד: `fe0172761359f90afd958dd48f7fe6adf72c09a9`. ה-Preview נשאר READY ומכוון לקוד `2c2ba1005b4a669e3067d378867eb036f193c807`; העדכון האחרון לענף הוא תיעוד בלבד.
+- בדיקה חוזרת של שתי ריצות GitHub Actions לא שינתה את הסטטוס: run `52524377159` ו-run `52524377258` עדיין `queued`, ללא conclusion וללא Runner זמין. לכן אין עדיין תוצאת Build/Lint או Accessibility smoke test.
+
+
+### סיכום סגירת סבב UI/UX וחיווי — נקודת המשך מחייבת (29.12.2026)
+
+**ענף עבודה:** `fix/ui-display-waitlist-validation`  
+**HEAD הענף בעת הסגירה:** `11ab88204bdc4fbe70efa1794402b48e1bbf91ee` (תיעוד)  
+**HEAD קוד אחרון:** `55efca2fbdf95f38197cff7fbb01027f20d40ef3`  
+**מצב:** מימושי הקוד והסריקה הממוקדת תועדו; אימות CI ונגישות ידני עדיין לא הושלמו. אין Merge ואין Deploy ל-Production.
+
+#### מה הושלם בקוד
+- רכיב `BTimeLoading` ממותג עם אייקון BTime, מחוג מסתובב, סף הצגה של 220ms וללא השהיה מלאכותית. הוא מכבד `prefers-reduced-motion`.
+- חיווי הטעינה שולב בכניסה/טעינה של אזור החשבון, בהתחברות, בהתנתקות, בטעינת סביבת ניהול העסק ובבדיקת הגישה למנהל הפלטפורמה; קיימים גם fallbacks לטעינת נתיבים ב-Next.js.
+- נוסף `BTimeFeedbackToast` עם סמנטיקת `role=alert/status`, live region, כפתור סגירה והחזרת focus. הוא משולב בחלק ממסכי החשבון, הניהול ומנהל הפלטפורמה. הודעות inline שנמצאות בהקשר של שדה/פעולה נשארו במקומן כדי למנוע כפילות ואובדן הקשר.
+- תוקן מיפוי שגיאות שיבוץ רשימת המתנה לפי קודי שגיאה מפורשים; אין שינוי ב-API, במסד הנתונים או בכללי התורים.
+- בדף הבית הציבורי בלבד כפתור ההתחברות קודם לבורר השפה ומודגש כפעולה הראשית. לא שונה סדר הכותרות באזורים האחרים.
+- בורר השפה שומר על חיווי מקלדת `:focus-visible`; נוספה התייחסות ל-focus שנשאר אחרי שימוש במגע במובייל.
+- חיצי קרוסלת Hero מוסתרים במובייל; נקודות/מונה והחלקה נשארים. בדיקת האוטומציה בודקת את החצים עצמם.
+- סימן המותג בכותרת ובתחתית דף הבית משתמש באייקון BTime הרשמי.
+- הורחבו בדיקות Playwright/axe לנתיבים נבחרים במובייל ובדסקטופ, לרבות התחברות, התנתקות, reduced motion, הודעות, focus, דיאלוגים, כותרת דף הבית, קרוסלת Hero ומסכי ניהול.
+
+#### תוצאות אימות — מה ידוע ומה לא
+- ריצת Build/TypeScript ב-Vercel על קוד קודם בענף הסתיימה במצב READY. היא אינה תחליף ל-Lint או לבדיקות Playwright, ואינה מכסה את תיקון בדיקת Reduced Motion המאוחר יותר.
+- GitHub Actions: run `52524377159` (Web build and lint) ו-run `52524377258` (BTime frontend accessibility smoke test) עדיין במצב `queued`. בדיקת ה-jobs החזירה `build` ו-`accessibility` בתור, ללא Runner וללא conclusion. ה-workflows עצמם פעילים. אין תוצאת Pass ואין בסיס לקבוע מה הסיבה לתור.
+- בדיקות axe/Playwright לא אומתו כעוברות. עצם הוספתן לקובץ או ל-workflow אינה תוצאת בדיקה.
+- לא בוצעה בדיקה חזותית/אינטראקטיבית מלאה במכשיר ולא בדיקת קורא מסך ידנית.
+- המשתמש ביקש במפורש שלא ליצור Preview נוסף כרגע. לכן לא ייווצר Deployment נוסף ולא נבקש בדיקת Preview בסבב זה. Preview קודם שנוצר במהלך העבודה אינו משמש כהוכחה לאימות מלא של HEAD הנוכחי.
+
+#### גבולות עבודה שנשמרו
+- לא בוצע Merge ל-`main`.
+- לא בוצע Deploy ל-Production ולא נעשה שינוי בנתוני Production.
+- לא נגעתי ב-PR #168 או בענף תשתית Shared Storage.
+- לא בוצעו שינויי DB, API עסקי או לוגיקת תורים כחלק מסבב ה-UI.
+- לא נוצר מסמך חדש; שני המסמכים הקנוניים עודכנו בלבד.
+
+#### נקודת המשך בפעם הבאה
+1. לבדוק מחדש את סטטוס runs `52524377159` ו-`52524377258`. אם עדיין queued, לא להמתין בלי סוף ולא לשכפל ריצות queued; לברר זמינות Runner/מגבלת Actions או לבחור מסלול הרצה חלופי.
+2. להריץ על HEAD הקוד `55efca2fbdf95f38197cff7fbb01027f20d40ef3` לפחות `npm ci`, `npm run lint`, `npm run build` ואת `node integration-tests/accessibility.cjs` מתוך `web`, עם Chrome ועם fixture API מבודד כפי שמוגדר ב-workflow.
+3. לתקן כל כשל בדיקה ולתעד תוצאות אמיתיות בלבד.
+4. בדיקה חזותית וקורא מסך נשארות מושהות עד שיתבקש Preview או תתאפשר סביבת בדיקה מוסכמת.
+5. לאחר אימותים ירוקים, להציג למשתמש סיכום ולבקש אישור נפרד לפני Merge. אין לבצע Merge או Production deploy באופן אוטומטי.
+
+
+## 16. ביקורת UI/UX והשלמות בענף PR #169 — 29.12.2026
+
+**ענף:** `fix/ui-display-waitlist-validation`  
+**PR:** #169 — BTime: complete focused UI feedback and accessibility improvements  
+**Commit אחרון הכולל שינויי קוד ובדיקות:** `9f05b15a2d2d766c5b26ae16691b1dfa428f1251` (עדכוני התיעוד המאוחרים יותר אינם משנים את הקוד).  
+**מצב:** אין Merge ואין Deploy. הענף ממתין לאימות בדיקות; אין להתייחס למימוש כמאומת עד לקבלת תוצאות.
+
+### מימושים ותיקונים שהושלמו בענף
+- טעינה ממותגת עם סף הצגה של 220ms, ללא השהיה מלאכותית, ותמיכה ב-`prefers-reduced-motion`.
+- תווית הנגישות של fallback הטעינה הכללי מתורגמת לפי שפת הפלטפורמה הפעילה; תווית מפורשת של מסך יכולה לדרוס אותה.
+- חיווי טעינה בכניסה לאזור החשבון, בהתחברות ובהתנתקות, בטעינת סביבת ניהול העסק, בבדיקת הרשאות מנהל הפלטפורמה וב-fallback של נתיבי Next.js.
+- הופרד מצב טעינת התחברות ממצב שליחה מחדש של קישור אימות. שליחת קישור אימות היא פעולה בתוך המסך ואינה מפעילה מסך טעינה מלא.
+- הודעות הצלחה ושגיאה צפות במסכים שנבחרו, עם `role=alert/status`, live region, כפתור סגירה וניסיון להחזיר focus. כאשר קיימים גם error וגם success, מוצגת הודעת השגיאה בלבד כדי למנוע חפיפה; סגירת השגיאה מנקה גם הודעת הצלחה ישנה.
+- הודעות inline הקשריות נשארו במסכים שבהם הן נחוצות ליד השדה או הפעולה. אין להמיר אותן באופן גורף ל-Toast.
+- מיפוי שגיאות שיבוץ רשימת המתנה מתבסס על קוד השגיאה ולא על HTTP 409 בלבד. `invalid_appointment_time` מוצג כשעת/תאריך לא תקינים ולא כטענה גורפת שהתור בעבר. מחרוזות השגיאה הרלוונטיות קיימות בעברית, באנגלית וברוסית.
+- בדף הבית הציבורי בלבד כפתור ההתחברות קודם לבורר השפה ומודגש. סדר הכותרות באזור החשבון, ניהול העסק ומנהל הפלטפורמה לא שונה.
+- במובייל (עד 760px) כותרת דף הבית שומרת על גובה מינימלי 58px, שוליים אופקיים של 15px, רווח 12px וסימן מותג 27×27px; הכללים מופיעים אחרי כללי desktop כדי למנוע דריסה וגלישה אופקית.
+- חיצי Hero מוסתרים במובייל; החלקה, מונה ונקודות נשארים. בדיקת הקרוסלה עודכנה לבדוק את כפתורי החצים האמיתיים ולא רכיבים מלאכותיים.
+- סימן המותג בכותרת ובתחתית דף הבית משתמש בקובץ האייקון הרשמי `/btime-icon.svg`.
+
+### בדיקות אוטומטיות — היקף ומגבלות
+- בדיקת Playwright/axe הורחבה ל-17 נתיבים נבחרים במובייל ובדסקטופ, לרבות דף הבית, התחברות/הרשמה/חשבון, אתר עסק, מסך ניהול תור ללקוח, מסכי מנהל פלטפורמה ומסך ניהול עסק.
+- במסך ניהול העסק נבדקות 11 לשוניות בדסקטופ, כולל יומן התורים עצמו, פניות, רשימת המתנה, ביקורות, מוצרים, גלריה והגדרות.
+- נוספו בדיקות פונקציונליות לחיווי Reduced Motion, התחברות, שליחה מחדש של קישור אימות, התנתקות, הודעות משוב, focus, בורר שפה, קרוסלת Hero ודיאלוג תמונה.
+- בדיקות אלה הן כיסוי נבחר וממוקד, לא הוכחה שכל מסך וכל זרימה בפרונט נבדקו. אין לראות בהן תחליף לבדיקה ידנית של כל מסכי המוצר.
+- ה-workflow של נגישות מוגדר עם timeout של 15 דקות כדי לאפשר התקנה, build וסריקה.
+
+### מצב CI נכון לעדכון זה
+ריצות Push על commit הקוד `9f05b15a2d2d766c5b26ae16691b1dfa428f1251`:
+- `52532545483` — Web build and lint.
+- `52532545397` — BTime frontend accessibility smoke test.
+
+ריצות PR על אותו commit:
+- `52532554383` — Validate.
+- `52532554394` — Web build and lint.
+- `52532554476` — CRM PostgreSQL integration checks.
+- `52532554424` — BTime frontend accessibility smoke test.
+
+כל ה-jobs בכל הריצות עדיין `queued`, ללא conclusion. אין תוצאת Pass או Fail על ה-HEAD העדכני. אין להסיק שהבדיקות עברו, ואין לשכפל ריצות queued ללא אבחון נוסף.
+
+### מה עדיין לא אומת
+- לא התקבלה תוצאת CI ירוקה על הקוד המעודכן.
+- לא הורצו כאן `npm ci`, `npm run lint`, `npm run build` או Playwright/axe בסביבה מקומית.
+- לא הושלמה בדיקה חזותית מלאה במובייל ובדסקטופ, ולא בדיקת קורא מסך ידנית. המשתמש ביקש שלא ליצור Preview נוסף בשלב זה, ולכן אין ליצור Preview חדש ללא בקשה.
+- עדיין נדרשת בדיקה חזותית של יישור וקצב המחוג, שכבות טעינה, מיקום Toast, חפיפות, פריסת מובייל/דסקטופ והתנהגות בורר השפות במגע.
+- בדיקות axe אינן מוכיחות לבדן נגישות מלאה; יש להשלים מקלדת, קורא מסך, ניגודיות, הגדלה וזרימות בזמן אמת.
+
+### גבולות והמשך
+- לא בוצעו שינויי DB או API עסקי במסגרת הסבב.
+- לא בוצע Merge ל-`main`, לא בוצע Deploy ל-Production ולא נגעו ב-PR #168 או בעבודת Shared Storage.
+- אין ליצור Preview נוסף ללא אישור.
+- אין למזג כל עוד בדיקות ה-CI ממתינות, אלא אם תתקבל החלטה מפורשת אחרת. יש לבדוק את מצב הריצות, לאבחן את תקיעת התור, ולהשלים בדיקות חלופיות אם נדרש. Merge יבוצע רק לאחר הצגת תוצאות ואישור מפורש.
+
+
+## 17. Preview לבדיקת UI מול Production API — 29.12.2026
+
+**Preview:** https://biz-storefront-saas-bzjje3yz1-yonis-projects-5cd49eab.vercel.app  
+**Branch:** `fix/ui-display-waitlist-validation`  
+**Deployment:** `dpl_3qJCoBwzsgRLBQD2Bj3QkdCa3UBf`  
+**Commit:** `aa26545392e6469d602893a71901d0111a51dfa4`  
+**מצב בעת התיעוד:** `READY` ב-Vercel.
+
+### חיבור Backend
+- הוגדרו `API_URL` ו-`NEXT_PUBLIC_API_URL` כמשתני Preview ייעודיים לענף `fix/ui-display-waitlist-validation` בלבד.
+- שני המשתנים מצביעים לכתובת ה-Production API הקיימת ב-Railway.
+- לא שונו משתני Production או משתנים של ענפים אחרים.
+- ה-Preview כפוף להגנת SSO של Vercel.
+
+### כללי שימוש מחייבים בבדיקת Preview
+ה-Preview מחובר ל-Production API לצורך בדיקה חזותית ובדיקת תהליכי קריאה בלבד. אין לבצע בו:
+- יצירה, עדכון או ביטול של תורים.
+- שליחת בקשות לרשימת המתנה.
+- שליחת SMS, WhatsApp או הודעות אחרות.
+- שינוי הגדרות עסק, הגדרות מערכת או מלאי.
+- יצירת חשבונות או עסקים.
+- מחיקה או כל פעולה בלתי הפיכה.
+
+יש להשתמש בנתוני תצוגה קיימים בלבד, ורק בעסקים שהוגדרו מראש לצורך הדגמה. חיבור ל-Production API אינו הופך את סביבת Preview לסביבת בדיקות מבודדת; פעולות כתיבה עלולות להשפיע על נתוני אמת.
+
+### מגבלות חיבור ואבטחה
+
+- **הגבלת קריאה בלבד היא נוהל בדיקה ולא חסימה טכנית:** ה-Preview פונה ישירות ל-Production API, ולכן פעולות כתיבה עדיין עשויות להתבצע אם ילחצו עליהן. אין להסתמך על ההערה במשתני הסביבה כמנגנון הרשאות.
+- בקוד ה-Backend רשימת CORS נקבעת מתוך `CORS_ORIGINS` כערכים מפורשים. טרם אומת שה-hostname הייחודי של ה-Preview נכלל ברשימת Production. אם הדפדפן חוסם בקשות בגלל CORS, אין להרחיב את רשימת Production אוטומטית; יש להציג את המצב ולקבל אישור לפני שינוי Backend/Production.
+
+### מצב שחרור
+- Preview נוצר ונבנה בהצלחה; אין בכך אישור שהבדיקות האוטומטיות או הבדיקות הידניות עברו.
+- אין Merge ל-`main` ואין Deploy ל-Production.
+- יש להשלים בדיקת UI/UX מול המשתמש, בדיקת תהליכים קריטיים ללא כתיבה, ולאחר מכן להחליט על תיקונים והמשך.
+
+
+### 2026-12-29 — Preview UI follow-up
+- Storefront language selector: touch focus should not leave a square outline; keyboard focus remains visible within the rounded control.
+- Homepage: swap login and language switcher positions in the header.
+- Business, design and opening-hours save feedback now uses the shared success/error toast instead of inline messages. Verify in preview; other save flows still require manual verification.
+- No production merge; CI remains unverified. Preview testing against production must be read-only unless explicitly approved.
+
+### 2026-12-29 — Customer language focus follow-up
+- Previous fix was insufficient: global brand focus rule uses !important. Added a scoped override on the native select and a rounded focus indicator on its enclosing label, retaining keyboard and accessibility focus indication.
+- Accessibility review: toolbar has labelled trigger, expanded state, non-modal dialog, Escape/close focus return, text size, contrast, links, spacing, readable font, focus and reduced motion preferences stored locally. Browser and assistive-technology verification remains pending; not a compliance certification.
+- CI push runs for 54eed1a6: frontend accessibility smoke and web build/lint queued; no passing result yet.
+- Header mobile review means compact header sizing and visibility of brand, login and language selector; not a separate new page. Verify ordering visually in RTL and LTR.
+- Save feedback: business/design/hours migrated to toast; remaining save flows need end-to-end review. No merge to production.
+
+### 2026-12-29 — Accessibility follow-up (PR 169)
+- Customer screenshot showed a square language-select focus ring on the production URL. The earlier fix was not visually verified there. Updated branch styling to keep keyboard focus on the rounded wrapper and suppress native select appearance; verify on Android and with keyboard on preview before merge.
+- Added an opt-in dark appearance preference to the storefront accessibility toolbar, persisted with other preferences and reset by reset-all. High contrast remains a separate setting. Verify actual contrast, all customer dialogs and controls, and interaction with existing tenant palettes on preview; not yet certified.
+- Pending: full page-by-page accessibility and notification end-to-end verification, mobile visual review and CI. No production merge approved by this entry.
+
+### 2026-12-29 — Customer language picker: Android focus correction
+- User confirmed the prior preview still showed a square native focus frame around the customer-facing language selector. The previous CSS-only approach was insufficient on Android/Chrome.
+- Reworked the customer language control so the native select remains the accessible, full-pill interaction target but is visually transparent; the visible language label/chevron is rendered in a rounded pill. Keyboard focus is drawn on the rounded wrapper via focus-within/has, not on the native select.
+- Must verify Android Chrome touch and keyboard focus, desktop keyboard navigation, language changes in Hebrew/English/Russian, and ensure the invisible native select still opens reliably. CI and preview verification pending; do not merge until verified.
+
+### 2026-12-29 — Cross-site language focus and dark appearance
+- Follow-up to user report: square language focus was still present on business/platform and legal screens. Root cause: separate platform language switcher markup and styles had not been updated; earlier work only addressed the customer storefront selector. PlatformLanguageSwitcher now uses a full-pill transparent native select with a visible rounded wrapper and keyboard focus ring.
+- Global accessibility toolbar lacked the localized a11yDark label in its translation map. Added Hebrew, English and Russian labels; the dark preference now has a real label in the global toolbar.
+- Expanded dark appearance CSS beyond .brand-root to shared site surfaces, legal pages, platform marketing and common form controls. Customer storefront keeps its tenant-aware palette treatment.
+- Pending visual verification on customer storefront, business management, platform home and all legal documents at desktop/mobile; keyboard focus and language change tests; check contrast on marketing colors and admin screens; CI. Do not merge until verified.
+
+### 2026-12-29 — Cross-route accessibility and customer header alignment follow-up
+- User reported that dark appearance was still absent on business workspace/legal document pages and the accessibility toolbar was missing on legal pages. Root layout mounts GlobalAccessibilityToolbar for platform routes and intentionally omits it only under /biz/ (customer storefronts mount their tenant-themed toolbar locally). Reinforced this ownership rule and expanded global dark CSS to platform/legal/workspace surfaces, shared Tailwind backgrounds/text/borders and form controls. Verify the visible toolbar and actual toggle on /platform-legal and business workspace routes in preview.
+- Customer storefront business name and optional description were centered because the identity header explicitly used text-center/mx-auto. Changed both to text-start and removed centering margins; also removed mobile theme overrides that forced flat/creative headers back to center. In RTL this aligns to the right reading edge; in LTR it aligns to the left.
+- No merge. Pending preview visual verification, accessibility and notification checks, and CI.
+
+
+### תיקון סדר העבודה — בורר שפות ונגישות (29.12.2026)
+- תיקון תיעוד: סרגל הנגישות ואפשרות התצוגה הכהה הם יכולות קיימות שהמשתמש ביקש לשמר בכל הדפים. אין להתייחס אליהן כתכונות חדשות ואין להוסיף/להסיר מופעים שלהן במסגרת תיקון בורר השפה.
+- בבדיקת PR #169 נמצא כי נוספו מספר מקטעי CSS חופפים לאותו בורר שפות, לרבות כללים חוזרים ל-focus ולמראה ה-select. אוחדו כללי בורר השפה למקטע אחד משותף ללקוח ולפלטפורמה; הוסרו כללי focus-within כפולים מה-markup כדי למנוע שתי שכבות focus מתחרות.
+- ה-select המקורי נשאר אלמנט נגיש ואינטראקטיבי מלא; המסגרת המיועדת למקלדת מוצגת על המעטפת המעוגלת בלבד. יש לאמת בפועל במובייל Android/Chrome, במחשב, במקלדת ובמעבר RTL/LTR לפני קביעה שהתיקון הושלם.
+- לא שונו רכיבי סרגל הנגישות, מצב התצוגה הכהה, API, DB או לוגיקה עסקית. אין Merge ל-main. יש לאמת build, CI ו-Preview עדכני לפני אישור.
+
+### תיקון Dark Mode בכרטיסי ניהול העסק ובורר השפות — 29.12.2026
+- בעקבות בדיקת הקוד בענף PR #169 נמצא שכרטיס הקישור הציבורי (.seller-public-link-card) וכרטיס ההדרכה (.seller-onboarding-card) משתמשים ברקע linear-gradient בהיר. כללי Dark Mode הגנריים שינו רק background-color ולא ביטלו את תמונת הרקע של הגרדיאנט, ובמקביל שינו את text-ink לטקסט בהיר. השילוב יצר אפשרות ממשית לטקסט בהיר על רקע בהיר.
+- נוסף טיפול ממוקד לשני הכרטיסים במצב a11y-dark: גרדיאנט כהה, טקסט בהיר וגבול מותאם. כותרת אזור ניהול העסק קיבלה גם היא רקע וגבול כהים עקביים.
+- מסגרת המיקוד של בורר השפה הועברה מ-outline לצללי box-shadow מעוגלים על המעטפת, תוך השארת טבעת צהובה במצב הדגשת מיקוד נגישות. ה-select נשאר נגיש ומכסה את אזור הלחיצה; לא שונתה לוגיקת בחירת השפה.
+- סרגל הנגישות, מצב התצוגה הכהה, היקף הופעתם, API, DB ולוגיקה עסקית לא שונו.
+- Commit תיקון CSS: 188a83bada043e94153df57f35fdefdae9165e9d.
+- נדרש Preview חדש ובדיקת משתמש בפועל: כרטיס הקישור הציבורי וההדרכה במצב כהה, מצב רגיל, RTL/LTR; בורר שפה במחשב ובמובייל עם מגע ומקלדת. Build READY אינו תחליף לאימות חזותי. אין Merge עד לאישור מפורש.
+
+
+### 2026-12-29 — תיקון סרגל נגישות בדף מסמכי העסק
+- בבדיקת כל מסלולי הדפים נמצא חריג ממשי: ה-layout הראשי מציג את סרגל הנגישות בכל מסלולי הפלטפורמה, ובכוונה מסתיר אותו תחת `/biz/` כי דף העסק הציבורי מציג סרגל מותאם לעסק. עם זאת, דף המסמכים של העסק (`/biz/[slug]/legal`) לא הציג סרגל מקומי כלל.
+- נוסף `StorefrontAccessibilityToolbar` לדף המסמכים של העסק, בתוך `StorefrontLanguageProvider`, כך שהסרגל משתמש בשפה הפעילה של דף העסק ובאותן העדפות נגישות שמורות, לרבות תצוגה כהה.
+- קישור הצהרת הנגישות מתוך הסרגל מפנה למקטע הצהרת הנגישות במסמכי אותו עסק.
+- דף המסמכים של הפלטפורמה (`/platform-legal`) כבר נמצא תחת ה-layout הראשי ולכן מקבל את `GlobalAccessibilityToolbar`; לא נוסף לו מופע כפול.
+- מסלולי תור מקוצרים (`/t/...` ו-`/biz/.../appointment/...`) מבצעים redirect לדף העסק, שבו הסרגל המקומי כבר מוצג. אזור ניהול העסק ושאר מסלולי הפלטפורמה נשארים תחת הסרגל הגלובלי.
+- שינוי זה אינו משנה את רכיב הסרגל, את מנגנון שמירת ההעדפות, את היקף אפשרות התצוגה הכהה, או API/DB/לוגיקה עסקית.
+- Commit: `a0f36fe03c248db22f37d9557d3243dd2535ea7a`.
+- לא נוצר Preview נוסף ולא בוצע Merge או Deploy ל-Production. נדרש build ובדיקת מסך בדף מסמכי העסק ובדף המסמכים של הפלטפורמה, במובייל ובדסקטופ, כולל פתיחת הסרגל והפעלת תצוגה כהה.
+
+
+### הרחבת בדיקת כיסוי סרגל הנגישות — 29.12.2026
+- בדיקת Playwright/axe הורחבה כך שתכלול גם את מסלול מסמכי העסק `/biz/a11y-demo/legal`.
+- לכל נתיב שנבדק, ובשני גדלי המסך הקיימים (מובייל ודסקטופ), הבדיקה דורשת שמפעיל סרגל הנגישות יהיה גלוי, שאפשרות התצוגה הכהה תהיה זמינה, שהפעלתה תוסיף את `a11y-dark` ל-`html`, ושאפשר יהיה לכבות אותה בחזרה.
+- זו בדיקה אוטומטית שנוספה לקוד; היא עדיין לא נחשבת תוצאה שעברה עד ש-GitHub Actions יריץ אותה בהצלחה על HEAD הנוכחי.
+- Commits: תיקון דף המסמכים `a0f36fe03c248db22f37d9557d3243dd2535ea7a`; הרחבת בדיקות `2a982941fe0224f7600afa82ea6fc51715c5c27f`.
+- עדכון תיעוד זה אינו יוצר Preview. אין Merge ואין Deploy ל-Production.
+
+
+### תיקון יישור זהות העסק ובדיקת מסגרת בורר השפה — 29.12.2026
+- נמצא כלל CSS גלובלי ישן `.brand-root .storefront-hero { text-align: center !important; }` שכפה מרכוז של שם העסק והתיאור וגבר על מחלקת `text-start` שהוגדרה ב-JSX.
+- הכלל הוחלף בכלל ממוקד למבנה הנוכחי של דף הלקוח: `.storefront-universal-hero-copy .storefront-hero`, שם העסק והתיאור מקבלים `text-align: start !important`. התוצאה היא יישור לימין בעברית ולשמאל באנגלית/רוסית בהתאם לכיוון השפה.
+- גם קו ההדגשה הדקורטיבי של כותרת העסק הוצמד לתחילת הכותרת במקום למרכזה.
+- לא שונה סדר התוכן: שם העסק והתיאור נשארים באזור הזהות העליון, לפני הגלריה; לא הועברו לצד הגלריה ולא שונתה פריסת הגלריה.
+- מסגרת בורר השפה נשארת מעוגלת (`rounded-full`) עם טבעת focus מעוגלת שמוצגת בעת ניווט מקלדת; מסגרת ה-select המקורית מוסתרת כדי למנוע מסגרת מרובעת של הדפדפן. לא שונתה התנהגות בורר השפה.
+- בדיקת Playwright הורחבה: בדף העסק היא בודקת רדיוס מעוגל של בורר השפה, ובדסקטופ בודקת ששם העסק והתיאור מיושרים ל-`start`.
+- Commits: CSS `3e8619019dcf46f1645c2ecfd3c8e3ffa10f5a37`; בדיקות `dd5d3aeb103c52e168ea00d2e9676ceed5d64ae9`.
+- עדיין נדרשת תוצאת CI מוצלחת ובדיקה חזותית של Preview לאחר השלמת כלל התיקונים. לא נוצר Preview נוסף, לא בוצע Merge ולא בוצע Deploy ל-Production.
+
+### התאמת פריסת פתיחת דף העסק למחשב ולמובייל — 29.12.2026
+- לבקשת המשתמש, אזור פתיחת דף העסק הותאם לפריסה רספונסיבית נפרדת לפי רוחב המסך, בלי לשנות את תוכן העסק או את הגלריה עצמה.
+- **הערת היסטוריה — כלל זה הוחלף בתיקון המאוחר יותר להלן.** בגרסה הראשונית הזהות הוצבה לפי תחילת שורת ה-Grid; לאחר בדיקת המשתמש הוחלט במפורש על מיקום פיזי הפוך בין עברית לבין אנגלית/רוסית. אין להשתמש בתיאור הישן הזה כדרישת המימוש הנוכחית.
+- במובייל (עד 767px): נשמרת פריסה אנכית — זהות העסק תחילה והגלריה אחריה.
+- כאשר אין גלריה, אזור הזהות מנצל את רוחב השורה ואינו משאיר עמודה ריקה.
+- בורר השפות לא שונה במסגרת שינוי הפריסה: המעטפת המעוגלת נשמרת, ה-select המקורי נשאר נגיש ואינטראקטיבי, והטיפול במסגרת focus נשאר על המעטפת בלבד. נדרשת בדיקה חזותית בפועל במחשב ובמובייל, כולל מגע ומקלדת.
+- בדיקת Playwright הורחבה לוודא grid בדסקטופ ו-flex במובייל, בנוסף לבדיקת הרדיוס של בורר השפות ויישור שם העסק והתיאור לפי כיוון השפה.
+- קבצים: `web/components/StorefrontPageComposition.tsx`, `web/app/globals.css`, `web/integration-tests/accessibility.cjs`.
+- Commits: markup `4853f3cac7a9b7a91f3c8974835bbc378a046a82`; CSS `5b115b3e0b2a437955b1e08d902b533c3bc6b79e`; tests `5730ef3ef4166effbe275a9cdb8d39f29419c9f9`.
+- אין Merge ל-`main`, אין Deploy ל-Production, ואין לבצע כתיבות ל-Production API במהלך בדיקת Preview.
+- הבהרת מימוש לאחר בדיקת סדר CSS: הוגדר במפורש `order: initial` לשני הפריטים הישירים של אזור הפתיחה, כדי שכללי order ישנים לא יהפכו את הסדר. כך זהות העסק נשארת ראשונה במובייל, ובדסקטופ היא ממוקמת בצד תחילת השורה לפי כיוון השפה.
+- בדיקות Playwright בודקות גם את המיקום היחסי של שני האזורים כאשר הגלריה קיימת: זהות העסק מימין לגלריה ב-RTL, משמאל ב-LTR, ומעליה במובייל.
+- Commits משלימים: CSS סדר DOM `c12b1a63f791bfdbb4b211fd252ea55a1aac7756`; בדיקת מיקום `a17fe6d1e7bae8da4bb4c4382b63d54ab841678c`.
+- בדיקת בורר השפות בדף העסק הורחבה גם למיקוד מקלדת על המעטפת המעוגלת ולמעבר שפה בפועל: English חייב להעביר ל-LTR, וחזרה לעברית חייבת להחזיר RTL. הבדיקה מחזירה את השפה לעברית כדי לא להשאיר מצב שמור שונה להמשך הריצה.
+- Commit בדיקת בורר השפות: `8965459add4094483f9e609cab1eaac7d0b33d51`.
+
+
+### תיקון כיוון עמודות פתיחת דף העסק — 29.12.2026
+- המשתמש הבהיר שהפריסה הרצויה הפוכה מהיישום הקודם: בעברית שם העסק והתיאור משמאל והגלריה מימין; באנגלית וברוסית שם העסק והתיאור מימין והגלריה משמאל.
+- תיקון CSS ממוקד: זהות העסק מוצבת בעמודת Grid מספר 2 והגלריה בעמודה מספר 1. מאחר שכיוון הכתיבה של ה-grid נשאר לפי השפה, עמודה 2 היא הצד הפיזי השמאלי ב-RTL והצד הפיזי הימני ב-LTR. במובייל נשמרת הפריסה האנכית הקיימת (זהות לפני גלריה); מצב ללא גלריה ממשיך להשתמש בכל רוחב השורה.
+- בדיקות Playwright עודכנו: בדסקטופ נבדק מיקום פיזי הפוך בין עברית לאנגלית, בנוסף למעבר RTL/LTR; במובייל נבדק שהזהות נשארת מעל הגלריה. רוסית משתמשת ב-LTR ולכן חולקת את מיקום האנגלית.
+- לא שונו שם העסק, התיאור, תוכן/התנהגות הגלריה, בורר השפות, סרגל הנגישות, תצוגה כהה, API, DB או תהליכים עסקיים. לא נוצר Preview, לא בוצע Merge ולא בוצע Deploy ל-Production.
+
+### אבחון CI — 29.12.2026
+- אבחון ראשוני בוצע ב-HEAD d32511a373d9db654ba8f884e27abfdd7fe29785; לאחר מכן נוספו תיקון הפריסה, בדיקות ותיעוד. ה-HEAD האחרון שתועד בענף הוא `ec43a50604fd1a0c985402bd49b440aa73854cf2`.
+- ארבע ריצות PR (Validate, Web build and lint, BTime frontend accessibility smoke test, CRM PostgreSQL integration checks) נוצרו, אך כל ה-jobs נשארו queued. בנתוני GitHub לכל job: runner_id=0, runner_name ריק ו-steps=[]; כלומר אף Runner לא הקצה את ה-job ולא התחיל לבצע שלב כלשהו.
+- לכן אין כרגע כשל בדיקה, שגיאת build או שגיאת Playwright שאפשר לייחס להן את אי-ההתחלה. ה-workflows זוהו ונוצרו עבור ה-PR. התמונה תואמת בעיית תזמון/הקצאת GitHub-hosted Runner או מגבלת זמינות/מכסה בחשבון, אך אין בנתוני ה-run עצמם הוכחה מה הסיבה המדויקת.
+- בדיקת הפריסה עודכנה כדי לבדוק במפורש את שני צדי השפה. עדיין לא הורצו בפועל בגלל שה-Runner לא התחיל. יש לבדוק שוב את מצב Actions לאחר commit התיקון; אם יישארו queued, לבדוק את מכסת Actions/חיוב/Concurrency/הגדרות ריצה בחשבון GitHub לפני שינוי קוד workflow.
+
+### השלמת תיעוד תיקוני הענף — 29.12.2026
+
+- **פריסת פתיחת דף העסק (הכלל הסופי):** בדסקטופ, בעברית שם העסק והתיאור משמאל והגלריה מימין; באנגלית וברוסית שם העסק והתיאור מימין והגלריה משמאל. במובייל זהות העסק נשארת מעל הגלריה. ללא גלריה, אזור הזהות מנצל את כל רוחב השורה. ההחלטה הסופית מתועדת גם ב-`BTIME_DESIGN_SYSTEM_SPEC.md`; הערכים ההיסטוריים שסותרים אותה אינם תקפים.
+- **סרגל הנגישות והתצוגה הכהה:** אלה יכולות קיימות וחובה לשמרן בכל דפי האתר. דף מסמכי העסק קיבל סרגל מקומי, דף מסמכי הפלטפורמה מקבל את הסרגל הגלובלי, ונוספה בדיקת כיסוי למסלול מסמכי העסק. אין להסיק מכך שכל המסלולים כבר אומתו בפועל; CI עדיין לא רץ.
+- **בורר שפות:** נשמר select נגיש ואינטראקטיבי; המסגרת המעוגלת מוצגת על המעטפת, וחיווי מקלדת נשמר. הפריסה והיישור של שם העסק/תיאור תלויים בשפת הדף: עברית RTL, אנגלית ורוסית LTR.
+- **בדיקות:** Playwright/axe הורחבו לכיסוי סרגל הנגישות והתצוגה הכהה, בורר השפות, RTL/LTR ומיקום זהות העסק מול הגלריה. הוספת בדיקות אינה תוצאת בדיקה; אין לסמן אותן כעברו עד לקבלת תוצאה בפועל.
+- **CI:** ב-29.12.2026 נוצרו ריצות PR אך ה-jobs נותרו queued ללא Runner וללא steps. לכן לא התקבל כשל build/test; הבדיקות לא התחילו. הסיבה המדויקת לא הוכחה. יש לבדוק הקצאת Runner, מגבלות חשבון/מכסה, concurrency והגדרות Actions לפני שינוי workflow.
+- **היקף השינוי:** לא בוצע שינוי API, DB, נתוני עסקים או תהליכים עסקיים במסגרת תיקוני הפריסה/נגישות המתוארים כאן. לא נוצר Preview נוסף, לא בוצע Merge ל-`main` ולא בוצע Deploy ל-Production.
+- **מקור אמת עיצובי:** פרטי כללי הפריסה, הכיווניות, הסרגל והתצוגה הכהה נמצאים במסמך העיצוב המרכזי `BTIME_DESIGN_SYSTEM_SPEC.md`. מסמך זה שומר את היסטוריית ההחלטות והמצב התפעולי בלבד.

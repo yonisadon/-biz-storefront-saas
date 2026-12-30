@@ -78,11 +78,11 @@
 .bm-header { position: relative; z-index: 2; border-bottom-color: #e9edf4; }
 .bm-header-inner { width: min(1180px, calc(100% - 48px)); min-height: 76px; gap: 28px; }
 .bm-brand { gap: 10px; font-size: 23px; letter-spacing: -.045em; }
-.bm-brand-mark { width: 32px; height: 32px; border-radius: 10px 10px 10px 3px; font-size: 18px; }
+.bm-brand-mark { width: 34px; height: 34px; display:block; object-fit:contain; border-radius: 9px; }
 .bm-nav { gap: clamp(18px, 2.5vw, 32px); }
 .bm-nav a, .bm-login, .bm-contact-legal { font-size: 14px; transition: color 180ms ease; }
-.bm-login { padding: 10px 15px; border: 1px solid #e5eaf2; border-radius: 10px; }
-.bm-login:hover { border-color: #cbd5e1; }
+.bm-login { min-height: 44px; display:inline-flex; align-items:center; justify-content:center; padding: 10px 20px; border: 1px solid #17365d; border-radius: 10px; background:#17365d; color:#fff; font-weight:800; box-shadow:0 5px 14px rgb(23 54 93 / 16%); }
+.bm-login:hover { border-color: #102947; background:#102947; color:#fff; }
 .bm-button {
   min-height: 52px; padding-inline: 25px; border-radius: 11px;
   box-shadow: 0 8px 18px rgb(52 86 209 / 18%);
@@ -660,4 +660,48 @@
     width: 34px;
     height: 34px;
   }
+}
+
+/* A touch-opened native language menu must not leave a persistent focus ring after dismissal.
+   Keyboard focus remains visible through :focus-visible. */
+.btime-marketing .bm-language-switcher select:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Final homepage header hierarchy and touch-friendly carousel controls. */
+.btime-marketing .bm-login { color:#fff !important; background:#17365d !important; border-color:#17365d !important; font-weight:800; box-shadow:0 5px 14px rgb(23 54 93 / 16%); }
+.btime-marketing .bm-login:hover { color:#fff !important; background:#102947 !important; border-color:#102947 !important; }
+@media (max-width:760px) { .btime-marketing .bm-hero-carousel-controls > button:not(.bm-hero-dot) { display:none; } }
+
+
+/* The homepage login action is the primary account entry point. Keep this scoped to the public marketing header. */
+.btime-marketing .bm-header .bm-login {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  border: 1px solid #17365d;
+  border-radius: 999px;
+  color: #fff !important;
+  background: #17365d;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.btime-marketing .bm-header .bm-login:hover {
+  color: #fff !important;
+  background: #102947;
+  border-color: #102947;
+}
+
+/* Restore compact header dimensions after the desktop-first marketing refresh. */
+@media (max-width: 760px) {
+  .btime-marketing .bm-header-inner {
+    width: calc(100% - 30px);
+    min-height: 58px;
+    gap: 12px;
+  }
+  .btime-marketing .bm-brand { font-size: 20px; }
+  .btime-marketing .bm-brand-mark { width: 27px; height: 27px; }
 }

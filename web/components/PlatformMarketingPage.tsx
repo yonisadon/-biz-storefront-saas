@@ -30,6 +30,8 @@ export default function PlatformMarketingPage() {
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [activeHeroImageIndex, setActiveHeroImageIndex] = useState(0);
   const heroCarouselRef = useRef<HTMLDivElement>(null);
+  const lightboxCloseRef = useRef<HTMLButtonElement>(null);
+  const lightboxTriggerRef = useRef<HTMLElement | null>(null);
 
   function scrollHeroTo(index: number) {
     const track = heroCarouselRef.current;
@@ -41,11 +43,22 @@ export default function PlatformMarketingPage() {
 
   useEffect(() => {
     if (!lightboxImage) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setLightboxImage(null);
+    const previousFocus = lightboxTriggerRef.current;
+    lightboxCloseRef.current?.focus();
+    const handleDialogKeys = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setLightboxImage(null);
+      } else if (event.key === 'Tab') {
+        event.preventDefault();
+        lightboxCloseRef.current?.focus();
+      }
     };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
+    window.addEventListener('keydown', handleDialogKeys);
+    return () => {
+      window.removeEventListener('keydown', handleDialogKeys);
+      previousFocus?.focus();
+    };
   }, [lightboxImage]);
   const { announcements, localizedContent } = resolvePlatformMarketingContent(content, language);
   // If the public content API is unavailable, use the localized built-in copy
@@ -92,13 +105,13 @@ export default function PlatformMarketingPage() {
       <header className="bm-header">
         <div className="bm-header-inner">
           <Link href="/" className="bm-brand" aria-label={t('homeLabel')}>
-            <span className="bm-brand-mark" aria-hidden="true">B</span><span>BTime</span>
+            <Image className="bm-brand-mark" src="/btime-icon.svg" alt="" width={34} height={34} priority /><span>BTime</span>
           </Link>
           <nav className="bm-nav" aria-label={t('navBenefits')}>
             <a href="#hero">{t('homeLabel')}</a><a href="#quick-points">{t('navBenefits')}</a><a href="#contact">{t('navContact')}</a>
           </nav>
-          <Link href="/login" className="bm-login">{t('login')}</Link>
           <PlatformLanguageSwitcher className="bm-language-switcher" />
+          <Link href="/login" className="bm-login">{t('login')}</Link>
         </div>
       </header>
 
@@ -153,7 +166,7 @@ export default function PlatformMarketingPage() {
                       key={image}
                       type="button"
                       className="bm-hero-carousel-slide"
-                      onClick={() => setLightboxImage(image)}
+                      onClick={(event) => { lightboxTriggerRef.current = event.currentTarget; setLightboxImage(image); }}
                       aria-label={language === 'he' ? 'הגדלת תמונה ' + (index + 1) : String(index + 1) + ' / ' + heroImages.length}
                     >
                       <Image src={image} alt={t('heroAlt')} width={900} height={650} priority={index === 0} sizes="(max-width: 700px) 88vw, 48vw" unoptimized />
@@ -188,14 +201,14 @@ export default function PlatformMarketingPage() {
           <article><span className="bm-feature-number">04</span><h3>{t('featureMobileTitle')}</h3><p>{t('featureMobileDescription')}</p></article>
         </div>
       </section>{lightboxImage && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4" role="dialog" aria-modal="true" aria-label={t('galleryLabel')} onClick={() => setLightboxImage(null)}>
-        <button type="button" className="absolute end-4 top-4 z-10 rounded-full bg-white px-4 py-2 text-lg font-bold text-black shadow" onClick={() => setLightboxImage(null)} aria-label="Close">×</button>
+        <button ref={lightboxCloseRef} type="button" className="absolute end-4 top-4 z-10 rounded-full bg-white px-4 py-2 text-lg font-bold text-black shadow" onClick={() => setLightboxImage(null)} aria-label={language === 'he' ? 'סגירה' : language === 'ru' ? 'Закрыть' : 'Close'}>×</button>
         <div className="flex max-h-[90vh] max-w-[95vw] items-center justify-center" onClick={event => event.stopPropagation()}>
           <Image src={lightboxImage} alt={t('galleryLabel')} width={1800} height={1400} className="max-h-[88vh] w-auto max-w-[95vw] object-contain" unoptimized />
         </div>
       </div>}
 
       <footer className="bm-footer" id="contact">
-        <div className="bm-footer-brand"><Link href="/" className="bm-brand"><span className="bm-brand-mark" aria-hidden="true">B</span><span>BTime</span></Link>
+        <div className="bm-footer-brand"><Link href="/" className="bm-brand"><Image className="bm-brand-mark" src="/btime-icon.svg" alt="" width={29} height={29} /><span>BTime</span></Link>
           <p>{t('footerText')}</p></div>
         <div className="bm-contact-links">
           {whatsappHref && <a href={whatsappHref} target="_blank" rel="noreferrer" className="bm-contact-link">WhatsApp</a>}

@@ -6,6 +6,7 @@ import { translateStorefront, type StorefrontMessageKey } from '@/lib/storefront
 type Prefs = {
   fontScale: 0 | 1 | 2 | 3;
   contrast: boolean;
+  dark: boolean;
   links: boolean;
   spacing: boolean;
   readableFont: boolean;
@@ -16,6 +17,7 @@ const KEY = 'a11y-prefs';
 const OFF: Prefs = {
   fontScale: 0,
   contrast: false,
+  dark: false,
   links: false,
   spacing: false,
   readableFont: false,
@@ -31,6 +33,7 @@ function normalizePrefs(value: unknown): Prefs {
     // Keep the previous one-step "large" preference when upgrading stored settings.
     fontScale: ([0, 1, 2, 3].includes(scale) ? scale : candidate.large === true ? 1 : 0) as Prefs['fontScale'],
     contrast: candidate.contrast === true,
+    dark: candidate.dark === true,
     links: candidate.links === true,
     spacing: candidate.spacing === true,
     readableFont: candidate.readableFont === true,
@@ -45,6 +48,7 @@ function apply(p: Prefs) {
   c.toggle('a11y-font-2', p.fontScale === 2);
   c.toggle('a11y-font-3', p.fontScale === 3);
   c.toggle('a11y-contrast', p.contrast);
+  c.toggle('a11y-dark', p.dark);
   c.toggle('a11y-links', p.links);
   c.toggle('a11y-spacing', p.spacing);
   c.toggle('a11y-readable-font', p.readableFont);
@@ -147,6 +151,7 @@ export default function AccessibilityToolbar({ statementHref, translate }: { sta
               </div>
             </div>
             <div className="space-y-2">
+              {toggle('dark', t('a11yDark'))}
               {toggle('contrast', t('a11yContrast'))}
               {toggle('links', t('a11yLinks'))}
               {toggle('spacing', t('a11ySpacing'))}

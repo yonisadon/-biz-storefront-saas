@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, mcallWithTimeout } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type Status = 'waiting' | 'rejected' | 'closed' | 'scheduled_without_booking';
 type Entry = {
@@ -126,12 +127,18 @@ export default function WaitlistPanel({ token }: { token: string }) {
       setError(err instanceof Error && err.name === 'AbortError'
         ? t('waitlistScheduleDelayed')
         : errorCode === 'invalid_appointment_time'
-          ? t('appointmentPast')
-          : errorCode === 'slot_taken' || (err instanceof ApiError && err.status === 409)
+          ? t('invalidAppointmentTime')
+          : errorCode === 'slot_taken'
             ? t('slotTaken')
-            : err instanceof ApiError && err.status === 400
-              ? t('invalidAppointmentTime')
-              : t('waitlistScheduleFailed'));
+            : errorCode === 'waitlist_already_scheduled'
+              ? t('waitlistAlreadyScheduled')
+              : errorCode === 'waitlist_not_active'
+                ? t('waitlistNotActive')
+                : errorCode === 'waitlist_services_unavailable'
+                  ? t('waitlistServicesUnavailable')
+                  : err instanceof ApiError && err.status === 400
+                    ? t('invalidAppointmentTime')
+                    : t('waitlistScheduleFailed'));
       setBusy(false);
     }
   }
@@ -196,8 +203,7 @@ export default function WaitlistPanel({ token }: { token: string }) {
           <button type="button" onClick={() => void load()} disabled={busy} className="min-h-10 rounded-full border border-gray-300 px-4 text-sm">{t('refresh')}</button>
         </div>
       </div>
-      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-      {message && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">{message}</p>}
+      {error ? <BTimeFeedbackToast message={error} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => { setError(null); setMessage(null); }} /> : message ? <BTimeFeedbackToast message={message} variant="success" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setMessage(null)} /> : null}
       {busy && !entries.length && <p className="text-sm text-gray-500">{t('loading')}</p>}
       {!busy && !entries.length && <p className="rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500">{t('noWaitlist')}</p>}
       {total > 0 && <p className="text-xs text-gray-500">{t('shown')} {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} {t('of')} {total} {t('requests')}</p>}

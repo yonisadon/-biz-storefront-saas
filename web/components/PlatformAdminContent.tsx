@@ -3,6 +3,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type MarketingTranslation = {
   heroEyebrow: string;
@@ -495,8 +496,7 @@ export default function PlatformAdminContent() {
         <div><Link href="/platform-admin" className="bac-back">← חזרה לניהול הפלטפורמה</Link><p className="bac-eyebrow">BTime / SUPER ADMIN</p><h1>תוכן ותקשורת</h1><p>ניהול התוכן שמופיע בפלטפורמה והודעות לבעלי העסקים.</p></div>
         <button type="button" onClick={()=>void loadData()} disabled={saving} className="bac-secondary">רענון נתונים</button>
       </header>
-      {error&&<p role="alert" className="bac-alert bac-error">{error}</p>}
-      {message&&<p role="status" className="bac-alert bac-success">{message}</p>}
+      {error ? <BTimeFeedbackToast message={error} variant="error" dismissLabel="סגירת הודעה" onDismiss={() => { setError(''); setMessage(''); }} /> : message ? <BTimeFeedbackToast message={message} variant="success" dismissLabel="סגירת הודעה" onDismiss={() => setMessage('')} /> : null}
 
       <section className="bac-section">
         <div className="bac-section-heading"><div><span>01 / MARKETING</span><h2>העמוד השיווקי</h2><p>התוכן מתפרסם בדומיין הפלטפורמה בלבד. תמונות שמעלים נשמרות באחסון הפלטפורמה, לא במסד של עסק.</p></div><a href="/" target="_blank" rel="noreferrer">צפייה בעמוד השיווקי ↗</a></div>

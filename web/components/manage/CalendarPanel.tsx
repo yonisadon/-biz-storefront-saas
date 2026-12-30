@@ -5,6 +5,7 @@ import { ApiError, mcallWithTimeout } from '@/lib/manageApi';
 import CalendarTimeline from '@/components/manage/CalendarTimeline';
 import type { ManageBusiness, MProduct, MProductsResponse } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type Appointment = {
   id: string; service_id: string | null; service_name: string;
@@ -454,7 +455,7 @@ export default function CalendarPanel({ token, biz, attention }: { token: string
         </div>
       </div>
     </div>
-    {error && <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-800"><span aria-hidden="true">⚠</span>{error}</p>}
+    {error && <BTimeFeedbackToast message={error} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setError(null)} />}
     <section className="space-y-2 rounded-xl border border-primary/15 bg-primary/[0.045] px-3 py-3" aria-label={t('dailyScheduleSummary')}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">

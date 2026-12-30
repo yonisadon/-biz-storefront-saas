@@ -320,7 +320,7 @@ html.a11y-contrast .brand-root :focus-visible {
     grid-column: 1; grid-row: auto; transform: none;
   }
   .brand-root[data-storefront-theme="flat"] .storefront-hero,
-  .brand-root[data-storefront-theme="creative"] .storefront-hero { text-align: center; }
+  .brand-root[data-storefront-theme="creative"] .storefront-hero { text-align: start; }
 }
 
 .brand-root .storefront-intro[data-has-gallery="false"] .storefront-hero { grid-column: 1 / -1; }
@@ -2043,12 +2043,18 @@ html.a11y-reduce-motion .brand-root .storefront-gallery-wrap * {
   overflow-wrap: anywhere;
 }
 
-/* Business identity and its contact link stay centered in every theme. */
-.brand-root .storefront-hero {
-  text-align: center !important;
+/* Business identity follows the active language direction on the customer storefront.
+   Keep the title and description start-aligned (RTL right / LTR left) on desktop and mobile. */
+.brand-root .storefront-universal-hero-copy .storefront-hero {
+  text-align: start !important;
 }
-.brand-root .storefront-hero > div[aria-hidden="true"] {
-  margin-inline: auto !important;
+.brand-root .storefront-universal-hero-copy .storefront-hero h1,
+.brand-root .storefront-universal-hero-copy .storefront-description {
+  text-align: start !important;
+}
+.brand-root .storefront-universal-hero-copy .storefront-hero > div[aria-hidden="true"] {
+  margin-inline-start: 0 !important;
+  margin-inline-end: auto !important;
 }
 .brand-root .storefront-hero-actions {
   display: flex;
@@ -3285,3 +3291,249 @@ html[dir="rtl"] { direction: rtl; }
     border-radius: 9999px;
   }
 }
+
+/* Branded loading state: shown only after a short delay, never as an artificial wait. */
+.btime-loading-overlay{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(248,250,252,.96);color:#17324d}
+.btime-loading-mark{position:relative;width:clamp(104px, 24vw, 144px);height:clamp(104px, 24vw, 144px);animation:btime-loading-breathe 1.8s ease-in-out infinite}
+.btime-loading-mark svg{display:block;width:100%;height:100%}
+.btime-loading-clock-hand{transform-origin:256px 256px;animation:btime-loading-clock 3.4s linear infinite}
+.btime-loading-wordmark{font-size:18px;font-weight:750;letter-spacing:.02em}
+@keyframes btime-loading-clock{to{transform:rotate(360deg)}}
+@keyframes btime-loading-breathe{0%,100%{transform:scale(.96)}50%{transform:scale(1.03)}}
+@media(prefers-reduced-motion:reduce){.btime-loading-mark,.btime-loading-clock-hand{animation:none}}
+
+
+/* Accessible feedback stays in the viewport, is announced, and can be dismissed. */
+.btime-feedback-toast {
+  position: fixed;
+  top: max(1rem, env(safe-area-inset-top));
+  inset-inline: 1rem;
+  z-index: 11000;
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  width: min(42rem, calc(100% - 2rem));
+  margin-inline: auto;
+  padding: .9rem 1rem;
+  border: 1px solid;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 12px 36px rgb(15 23 42 / 18%);
+  color: #172033;
+  font-size: .95rem;
+  line-height: 1.55;
+}
+.btime-feedback-toast p { margin: 0; }
+.btime-feedback-error { border-color: #b91c1c; background: #fff7f7; }
+.btime-feedback-success { border-color: #15803d; background: #f0fdf4; }
+.btime-feedback-symbol { flex: 0 0 1.5rem; font-size: 1.1rem; font-weight: 900; text-align: center; }
+.btime-feedback-error .btime-feedback-symbol { color: #b91c1c; }
+.btime-feedback-success .btime-feedback-symbol { color: #15803d; }
+.btime-feedback-close {
+  flex: 0 0 2.75rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  margin: -.35rem -.4rem -.35rem 0;
+  border-radius: .65rem;
+  color: inherit;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+.btime-feedback-close:hover { background: rgb(15 23 42 / 7%); }
+.btime-feedback-close:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+html.a11y-contrast .btime-feedback-toast { border: 2px solid #000; background: #fff; color: #000; }
+
+/* Language selectors share one focus treatment across storefront, platform and legal routes.
+   The native select remains the full-size accessible target; its own platform-drawn
+   focus frame is suppressed. Keyboard focus is shown on the rounded visible wrapper. */
+.brand-root .storefront-language-switcher,
+.platform-language-switcher {
+  position: relative;
+  overflow: visible;
+  border-radius: 9999px !important;
+}
+.brand-root .storefront-language-switcher .storefront-language-select,
+.platform-language-switcher .platform-language-select,
+.brand-root .storefront-language-switcher .storefront-language-select:focus,
+.platform-language-switcher .platform-language-select:focus,
+.brand-root .storefront-language-switcher .storefront-language-select:focus-visible,
+.platform-language-switcher .platform-language-select:focus-visible {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  opacity: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  background: transparent !important;
+}
+.brand-root .storefront-language-switcher:has(.storefront-language-select:focus-visible),
+.platform-language-switcher:has(.platform-language-select:focus-visible) {
+  outline: none !important;
+  box-shadow: 0 0 0 3px #111, 0 0 0 5px #fff !important;
+}
+html.a11y-focus .brand-root .storefront-language-switcher:has(.storefront-language-select:focus-visible),
+html.a11y-focus .platform-language-switcher:has(.platform-language-select:focus-visible) {
+  outline: none !important;
+  box-shadow: 0 0 0 4px #ffbf00, 0 0 0 6px #111 !important;
+}
+.brand-root .storefront-language-switcher .storefront-language-select,
+.platform-language-switcher .platform-language-select {
+  -webkit-tap-highlight-color: transparent;
+}
+.btime-marketing .bm-language-switcher { border-radius: 9999px !important; }
+.btime-marketing .bm-language-switcher .platform-language-select { max-width: none !important; }
+
+/* Dark appearance is a site-wide preference, not a storefront-only option.
+   Cover shared platform/legal/account surfaces and common Tailwind surfaces. */
+html.a11y-dark body { color: #f3f4f6 !important; background: #111827 !important; color-scheme: dark; }
+html.a11y-dark body :is(main, header, footer, nav, aside, article, section, form, dialog) {
+  border-color: #4b5563;
+}
+html.a11y-dark body [class*="bg-white"],
+html.a11y-dark body [class*="bg-slate-50"],
+html.a11y-dark body [class*="bg-slate-100"],
+html.a11y-dark body [class*="bg-gray-50"],
+html.a11y-dark body [class*="bg-gray-100"] {
+  background-color: #1f2937 !important; color: #f3f4f6 !important;
+}
+html.a11y-dark body [class*="text-slate-900"],
+html.a11y-dark body [class*="text-slate-800"],
+html.a11y-dark body [class*="text-slate-700"],
+html.a11y-dark body [class*="text-gray-900"],
+html.a11y-dark body [class*="text-gray-800"],
+html.a11y-dark body [class*="text-gray-700"] { color: #f3f4f6 !important; }
+html.a11y-dark body [class*="border-slate-"],
+html.a11y-dark body [class*="border-gray-"] { border-color: #4b5563 !important; }
+html.a11y-dark body input,
+html.a11y-dark body select,
+html.a11y-dark body textarea {
+  color: #f3f4f6; background-color: #1f2937; border-color: #6b7280;
+}
+html.a11y-dark body input::placeholder,
+html.a11y-dark body textarea::placeholder { color: #cbd5e1; }
+html.a11y-dark .btime-marketing { background: #111827 !important; color: #f3f4f6 !important; }
+html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer, .bm-features, .bm-quick-points) {
+  background: #1f2937 !important; color: #f3f4f6 !important; border-color: #4b5563 !important;
+}
+html.a11y-dark .platform-language-switcher { background: #1f2937 !important; color: #f3f4f6 !important; border-color: #6b7280 !important; }
+html.a11y-dark .platform-language-switcher svg { color: #f3f4f6 !important; }
+
+/* Dark appearance shared by storefront, business workspace, marketing and legal pages. */
+html.a11y-dark { color-scheme: dark; background: #111827 !important; }
+html.a11y-dark body { color: #f3f4f6 !important; background: #111827 !important; }
+html.a11y-dark body > div,
+html.a11y-dark body main,
+html.a11y-dark body [class*="min-h-screen"] {
+  background-color: #111827 !important;
+  color: #f3f4f6 !important;
+}
+html.a11y-dark body :is(header, footer, nav, aside, article, section, form, dialog, [role="dialog"]) {
+  border-color: #4b5563;
+}
+html.a11y-dark body :is([class*="bg-white"], [class*="bg-slate-50"], [class*="bg-slate-100"], [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-surface"]) {
+  background-color: #1f2937 !important;
+  color: #f3f4f6 !important;
+}
+html.a11y-dark body :is([class*="text-slate-900"], [class*="text-slate-800"], [class*="text-slate-700"], [class*="text-gray-900"], [class*="text-gray-800"], [class*="text-gray-700"], [class*="text-ink"]) {
+  color: #f3f4f6 !important;
+}
+html.a11y-dark body :is([class*="border-slate-"], [class*="border-gray-"], [class*="border-ink"]) {
+  border-color: #4b5563 !important;
+}
+html.a11y-dark body :is(input, select, textarea) {
+  color: #f9fafb !important; background-color: #1f2937 !important; border-color: #6b7280 !important;
+}
+html.a11y-dark body :is(input, textarea)::placeholder { color: #cbd5e1 !important; }
+html.a11y-dark .storefront-accessibility-toolbar { z-index: 9999 !important; }
+html.a11y-dark .storefront-accessibility-toolbar :is(button, section, h2, p, a) {
+  color: #f3f4f6;
+}
+html.a11y-dark .brand-root {
+  --brand-background: #111827 !important;
+  --brand-text: #f3f4f6 !important;
+  --brand-surface: #1f2937 !important;
+  background: #111827 !important;
+  color: #f3f4f6 !important;
+}
+html.a11y-dark .brand-root :is(.storefront-card, .storefront-language-switcher, .storefront-accessibility-toolbar section) {
+  background-color: #1f2937 !important;
+  color: #f3f4f6 !important;
+  border-color: #6b7280 !important;
+}
+html.a11y-dark .btime-marketing,
+html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer, .bm-features, .bm-quick-points) {
+  background: #111827 !important; color: #f3f4f6 !important; border-color: #4b5563 !important;
+}
+
+
+/* Dark-mode exception for seller cards with light gradients.
+   The generic dark-mode background-color rules cannot replace a background image,
+   so these cards otherwise remain white while their text is recolored light. */
+html.a11y-dark .brand-root .seller-public-link-card,
+html.a11y-dark .brand-root .seller-onboarding-card {
+  background: linear-gradient(135deg, #1f2937, #263449) !important;
+  color: #f3f4f6 !important;
+  border-color: #64748b !important;
+}
+html.a11y-dark .brand-root .seller-public-link-card :is(summary, p, label, button, svg),
+html.a11y-dark .brand-root .seller-onboarding-card :is(h2, p, button, span) {
+  color: #f3f4f6 !important;
+}
+html.a11y-dark .brand-root .seller-dashboard-header {
+  background: #1f2937 !important;
+  color: #f3f4f6 !important;
+  border-color: #64748b !important;
+}
+
+/* Responsive customer storefront intro: identity and gallery share the desktop row,
+   while mobile keeps the familiar identity-then-gallery vertical flow. */
+.brand-root .storefront-universal-intro-layout {
+  display: grid !important;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: clamp(1.25rem, 3vw, 2.75rem);
+  min-width: 0;
+}
+.brand-root .storefront-universal-intro-layout[data-has-gallery="false"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.brand-root .storefront-universal-intro-layout[data-has-gallery="false"] > .storefront-universal-hero {
+  grid-column: 1 / -1;
+}
+.brand-root .storefront-universal-intro-layout > .storefront-universal-hero,
+.brand-root .storefront-universal-intro-layout > .storefront-universal-hero-media {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  margin-block: 0;
+}
+.brand-root .storefront-universal-intro-layout > .storefront-universal-hero {
+  align-self: center;
+  /* Grid line 2 is the physical left column in RTL and the physical right column in LTR. */
+  grid-column: 2;
+}
+.brand-root .storefront-universal-intro-layout > .storefront-universal-hero-media {
+  align-self: center;
+  grid-column: 1;
+}
+@media (max-width: 767px) {
+  .brand-root .storefront-universal-intro-layout,
+  .brand-root .storefront-universal-intro-layout[data-has-gallery="false"] {
+    display: flex !important;
+    flex-direction: column;
+    align-items: stretch;
+    gap: .75rem;
+  }
+  .brand-root .storefront-universal-intro-layout > .storefront-universal-hero,
+  .brand-root .storefront-universal-intro-layout > .storefront-universal-hero-media {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+/* Preserve DOM order (identity first, gallery second) in both grid and mobile flex layouts. */
+.brand-root .storefront-universal-intro-layout > .storefront-universal-hero,
+.brand-root .storefront-universal-intro-layout > .storefront-universal-hero-media {
+  order: initial !important;
+}
+

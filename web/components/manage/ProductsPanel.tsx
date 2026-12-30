@@ -5,6 +5,7 @@ import { mcallWithTimeout, mupload, uploadErrorText } from '@/lib/manageApi';
 import { ACCEPT, prepareImage } from '@/lib/prepareImage';
 import type { MProduct, MProductsResponse } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 const PAGE = 25;
 const btn = 'min-h-10 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-gray-300 transition-colors hover:bg-gray-50 disabled:opacity-40 sm:min-h-9 sm:rounded-full sm:py-1.5';
 export default function ProductsPanel({ token, calendarBookingEnabled, onOpenHours }: { token: string; calendarBookingEnabled: boolean; onOpenHours: () => void }) {
@@ -23,7 +24,7 @@ export default function ProductsPanel({ token, calendarBookingEnabled, onOpenHou
    <label className="text-sm">{t('displayFilter')}<select value={status} onChange={e=>setStatus(e.target.value as 'all'|'active'|'inactive')} className="mt-1 min-h-10 rounded-lg border border-gray-300 bg-white px-3 py-2"><option value="all">{t('all')}</option><option value="active">{t('visibleOnSite')}</option><option value="inactive">{t('hidden')}</option></select></label>
    <button type="button" onClick={()=>setSearch(searchInput.trim())} className="min-h-10 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white">{t('search')}</button>
   </div>
-  {error&&<p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-800">{error}</p>}
+  {error && <BTimeFeedbackToast message={error} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setError(null)} />}
   {loading&&!data&&<p className="mt-4 text-sm text-gray-500">{t('loading')}</p>}
   {data?.items.length===0&&<p className="mt-4 rounded-xl border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-500">{search||status!=='all'?t('noResults'):t('noProducts')}</p>}
   <ul className="mt-3 space-y-2">{data?.items.map((p,i)=><li key={p.id} className={`flex flex-col items-stretch gap-3 rounded-2xl border border-gray-200 bg-white p-3 shadow-sm sm:flex-row sm:items-center ${p.is_active?'':'opacity-60'}`}>

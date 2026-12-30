@@ -82,12 +82,18 @@ export function StorefrontLanguageSwitcher() {
 
   return (
     <div className="mx-auto flex max-w-6xl justify-end px-4 pt-3">
-      <label className="inline-flex min-h-10 items-center gap-2 rounded-full border border-ink/15 bg-white px-3 text-sm font-semibold text-ink shadow-sm">
-        <span>{translateStorefront(language, "language")}</span>
+      <label className="storefront-language-switcher relative mx-auto inline-flex min-h-10 items-center gap-2 rounded-full border border-ink/15 bg-white px-3 text-sm font-semibold text-ink shadow-sm transition-shadow">
+        <span aria-hidden="true">{translateStorefront(language, "language")}</span>
+        <span aria-hidden="true" className="inline-flex items-center gap-2">
+          <span>{language === "he" ? "עברית" : language === "en" ? "English" : "Русский"}</span>
+          <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true">
+            <path d="m2 4 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
         <select
           value={language}
           onChange={(event) => setLanguage(event.target.value as StorefrontLanguage)}
-          className="min-h-8 bg-transparent text-sm font-semibold outline-none"
+          className="storefront-language-select absolute inset-0 h-full w-full cursor-pointer opacity-0"
           aria-label={translateStorefront(language, "language")}
         >
           <option value="he">עברית</option>
