@@ -171,3 +171,10 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - For every existing route and both existing viewport sizes, the accessibility smoke test now checks computed body background for global dark mode, combined dark+high-contrast, and light high-contrast; it also verifies global readable font, line spacing, and reversible root text scaling.
 - The test still verifies exactly one visible toolbar trigger per route and toggles dark mode off before continuing. Existing axe scans and route-specific checks remain in place.
 - These are test assertions only; they do not constitute a passed run. CI for the latest code commit is still required.
+
+### Follow-up review — combined high-contrast tenant token inheritance
+
+- After the first green CI run, a deeper selector/token review found that `.brand-root` declares its own dark-mode variables. The combined `a11y-dark + a11y-contrast` rule previously updated the html variables and root background/color, but did not replace all tenant-local custom properties. This could leave the storefront using the ordinary dark palette while the page body used the combined high-contrast palette.
+- Fixed in commit 47034dbcc21d2847cd8c41edb06b8bfc70d01ebf by explicitly assigning the combined BTime semantic tokens on `.brand-root` as well as on `html`.
+- Extended `web/integration-tests/accessibility.cjs` in commit 6f8f010f1d331bb39e414ce97203d22521c5d8fb to assert body and `.brand-root` computed background, tenant-local background token, and primary token in both combined dark+high-contrast and light high-contrast modes.
+- The previous CI success applies to the earlier commit, not these follow-up changes. Fresh CI must complete before these changes are considered validated.
