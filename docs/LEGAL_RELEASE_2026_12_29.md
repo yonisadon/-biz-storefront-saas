@@ -33,8 +33,9 @@ The accessibility toolbar is mandatory on every page, including legal-document p
 
 ## Validation and remaining release gates
 
-- Backend build, audit, TypeScript build and test workflow: **passed** (run #6306).
-- Platform accessibility browser workflow: **passed** (run #2529); axe scan and mandatory toolbar-presence assertion passed on all 13 platform routes at mobile and desktop viewport sizes.
+- Backend build, audit, TypeScript build and unit tests: **passed** on the latest PR head (run #52723034162).
+- Platform accessibility browser workflow: **passed** on the latest PR head (run #52723034165); axe scan and mandatory toolbar-presence assertion passed on all 13 platform routes at mobile and desktop viewport sizes.
+- Web lint/build, full validation, CRM PostgreSQL integration, platform Registry migration smoke test, and tenant Push migration smoke test: **all passed** on the latest PR head (runs #52723034172, #52723034164, #52723034184, #52723034170 and #52723034225).
 - The storefront legal-page toolbar still requires a runtime check against a reachable business API/business slug; the platform-only smoke test does not cover that route.
 - Run `cd backend && npm run sync:legal-documents` only against the intended Registry after reviewing the exact diff and confirming the target environment. This has **not** been run against production.
 - Review the English and Russian legal translations against the Hebrew source and applicable law before enabling their publication flags.
