@@ -3544,7 +3544,7 @@ html.a11y-dark .btime-marketing :is(
   border-color: var(--brand-border) !important;
 }
 html.a11y-dark .btime-marketing :is(
-  .bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link
+  .bm-nav a, .bm-contact-legal, .bm-contact-link
 ) {
   color: var(--brand-primary) !important;
 }
@@ -3626,7 +3626,7 @@ html.a11y-dark .btime-marketing .bm-hero-actions .bm-button {
   background: var(--brand-primary) !important;
   border-color: var(--brand-primary) !important;
 }
-html.a11y-dark .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
+html.a11y-dark .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link) {
   color: var(--brand-primary) !important;
 }
 html.a11y-contrast .btime-marketing .bm-header .bm-login,
@@ -3635,7 +3635,7 @@ html.a11y-contrast .btime-marketing .bm-hero-actions .bm-button {
   background: #17365d !important;
   border-color: #17365d !important;
 }
-html.a11y-contrast .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
+html.a11y-contrast .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link) {
   color: #003b73 !important;
 }
 
@@ -3646,7 +3646,7 @@ html.a11y-dark.a11y-contrast .btime-marketing .bm-hero-actions .bm-button {
   background: #bfdbfe !important;
   border-color: #bfdbfe !important;
 }
-html.a11y-dark.a11y-contrast .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
+html.a11y-dark.a11y-contrast .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link) {
   color: #bfdbfe !important;
 }
 
