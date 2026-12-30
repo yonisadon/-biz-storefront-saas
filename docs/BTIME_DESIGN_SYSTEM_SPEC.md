@@ -1469,8 +1469,8 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 | `data-storefront-theme`, `data-font-style`, `data-layout` | להשאיר | לאחד selectors כפולים רק אחרי הוכחת כיסוי לכל ארבעת themes וכל הפריסות |
 | `product_layout`, `service_layout`, `hero_gallery_layout` | להשאיר ולשמר נפרדות | אין למזג שדות או לשנות ערכים קיימים; legacy normalization נבדק בנפרד |
 | CSS dark הכללי על `html.a11y-dark body` | לא להסיר את התחולה הגלובלית; לאחד ל-semantic tokens אחידים | לשמר השפעה בכל routes, כולל מסכי BTime פנימיים; לצמצם כפילויות רק לאחר בדיקות רכיב/route |
-| קבוצות dark החוזרות (כ-3387–3479, 3578–3683, 3712–3738) | לאחד למערכת semantic tokens אחת | מיפוי כל selectors/חריגים, השוואת before/after ובדיקות contrast; אין למחוק לפי טווחי שורות בלבד |
-| צבעי gold קשיחים ב-dark עבור `.business-title` ו-`.storefront-card-price` | להחליף ב-role סמנטי אחיד של BTime בזמן dark mode | לאחר בדיקת ניגודיות בכל פלטה; במצב רגיל לשמר את צבעי העסק השמורים |
+| קבוצות dark החוזרות (כ-3387–3479, 3578–3683, 3712–3738) | **נוקו ב-commit bc2a0cb** | הוסרו 232 שורות מהקבוצות החופפות והוחלפו בשכבת semantic tokens קנונית; נדרשת עדיין בדיקת visual regression |
+| צבעי gold קשיחים ב-dark עבור `.business-title` ו-`.storefront-card-price` | **הוסרו ב-commit bc2a0cb** | הוחלפו ב-`--brand-primary` האחיד בזמן dark mode; צבעי העסק נשמרים במצב רגיל |
 | CSS dark ל-`.seller-dashboard-header`, `.seller-public-link-card`, `.seller-onboarding-card` | לשמר את תחולת dark הגלובלית ולבדוק/לאחד עם tokens סמנטיים | לא להסיר dark מה-Dashboard; אין להחיל עליו tenant branding |
 | `account.css`, `admin.css`, `content.css` | להשאיר כעיצובי BTime נפרדים; לבדוק selectors | אין להסיר עד שהוחלפה כל התנהגות ייחודית ונבדקו responsive, טפסים וסטטוסים |
 | צבעי סטטוס (success/error/warning), דירוגים, צבעי רשתות חברתיות | להשאיר סמנטיים/מותגיים | ניתן לשנות רק לאחר בדיקת ניגודיות והסכמה מפורשת; לא להחליף בצבע tenant או dark כללי ללא הבחנה |
@@ -1584,8 +1584,8 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 | `/reset-password` | `ResetPasswordClient` | BTime; סרגל נגישות גלובלי |
 | `/verify-email` | `VerifyEmailClient` | BTime; סרגל נגישות גלובלי |
 | `/platform-legal` | `PlatformLegalContent` | מסמכי BTime; סרגל נגישות גלובלי |
-| `/biz/[slug]/legal` | מסמכי העסק | אתר לקוח; פלטת העסק ונגישות לקוח |
-| `/biz/[slug]/appointment` ו-`/biz/[slug]?manage=...` | ניהול תור מצד הלקוח | אתר לקוח; פלטת העסק ונגישות לקוח |
+| `/biz/[slug]/legal` | מסמכי העסק | אתר לקוח; פלטת העסק; סרגל והעדפות נגישות גלובליים |
+| `/biz/[slug]/appointment` ו-`/biz/[slug]?manage=...` | ניהול תור מצד הלקוח | אתר לקוח; פלטת העסק; סרגל והעדפות נגישות גלובליים |
 | `/manage/[token]` | Dashboard בעל העסק | BTime; סרגל נגישות גלובלי |
 
 `auth.css` מעצב את מסכי Login/Register ברקע gradient בהיר, כרטיס לבן, Navy ושדות עם focus כחול. הוא משתמש ב-selectors מבוססי `:has()`; יש לבדוק scope ותמיכה לפני שינוי, אך לא להסירו אוטומטית. `ForgotPasswordForm`, `ResetPasswordClient` ו-`VerifyEmailClient` דורשים בדיקת רכיבים נפרדת אם משנים עיצוב auth; עצם היעדר import של auth.css בדפים אלה אינו הוכחה שהעיצוב חסר או מיותר.
@@ -1677,14 +1677,14 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 
 #### ממצאי קוד מאומתים — web/app/globals.css
 - גודל טקסט (a11y-font-*) מוגדר על html ולכן גלובלי.
-- dark mode כולל כללי html.a11y-dark body גלובליים, אך קיימות כמה קבוצות חופפות ו-overrides נפרדים ל-.brand-root, marketing, language switcher ו-seller dashboard. יש לאחד בהדרגה ל-semantic tokens גלובליים; אין לצמצם את התחולה ל-storefront.
-- contrast, line spacing, readable font והדגשת קישורים מוגדרים כיום ברובם תחת .brand-root. זו אי-התאמה מאומתת מול ההחלטה הגלובלית: יש להרחיב אותם לכל דפי BTime, תוך שמירת selectors ממוקדים רק כאשר נדרשת התאמה רכיבית.
-- dark mode משנה כיום ערכי .brand-root (כולל primary בגוון זהוב) לצד כללי platform כלליים. יש להחליף את ה-overrides הקשיחים ב-role סמנטי אחיד, בלי לשנות את צבעי המיתוג השמורים במצב רגיל ובלי לשטח צבעי סטטוס.
+- dark mode אוחד ב-commit bc2a0cb לשכבת semantic tokens גלובלית אחת; כללי platform, tenant storefront, seller dashboard ו-marketing משתמשים באותם roles.
+- contrast, line spacing, readable font והדגשת קישורים מוגדרים בשכבה גלובלית החלה על כל body, ובכך נסגרה אי-ההתאמה הקודמת של scope .brand-root בלבד.
+- dark mode מגדיר אותם semantic roles ב-root וב-.brand-root; אין עוד primary זהוב ייעודי ל-tenant בזמן dark. צבעי מיתוג רגילים וסטטוסים נשמרים.
 - .brand-root :focus-visible כבר מקבל טבעת focus דו-גונית, וקיימים כללי prefers-reduced-motion. יש לאמת שהם חלים על כל הפקדים, כולל רכיבים שאינם תחת .brand-root, portals ודיאלוגים.
 - קיימים selectors חוזרים של storefront (למשל contact-zone, hero-actions, storefront-card, items-list). החזרות אינן הוכחה ל-dead code: חלקן מייצגות וריאציות layout/theme/mobile. אין למחוק אותן ללא מיפוי שימוש ובדיקות.
 
 #### גבולות ניקוי והסרה
-1. אין להסיר כללי dark גלובליים או כללים ל-seller dashboard; יש לאחד אותם כך שישתמשו באותה מערכת semantic roles.
+1. כללי ה-dark הגלובליים אוחדו; אין להחזיר קבוצות override מקבילות. כל הרחבה עתידית תשתמש ב-semantic roles הקיימים.
 2. ניתן להסיר רק declaration/selector שהוכח כלא בשימוש או כזה שהוחלף במלואו, לאחר חיפוש שימושים בקוד ובדיקת כל routes והמצבים הרלוונטיים.
 3. אין למחוק צבעי status, social-brand icons, תמונות, או הבדלים סמנטיים בין פעולות (למשל בחירת שירות לעומת WhatsApp).
 4. לכל הסרה עתידית יש לתעד קובץ, selector/declaration, סיבת הסרה, replacement, routes ומבחנים שעברו.
@@ -1693,7 +1693,7 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - ב-commit 731298dc17f19371a34767511396d50661f67ff9 של PR #173, שלוש בדיקות GitHub Actions — Web build and lint, Validate, BTime frontend accessibility smoke test — הסתיימו בהצלחה.
 - הצלחת CI אינה מוכיחה ניגודיות בפועל או נגישות מלאה. עדיין נדרשים visual review בדפדפן במובייל/desktop, keyboard/screen reader, zoom/reflow, RTL/LTR, portals/dialogs, ובדיקת routes עסקיים דרך host rewrite.
 - השוואת תשעת title/body של מסמכי ה-Registry מול Git טרם הושלמה; אין לכתוב ל-Registry או לפרסם מסמכים במסגרת PR זה ללא אישור מפורש.
-- לא בוצעה עדיין הסרת CSS או refactor במסגרת סגירת המיפוי. זהו baseline מדויק לביצוע refactor מדורג ובדיקות.
+- בוצעה הסרת CSS בפועל ב-commit bc2a0cb; פירוט המחיקות והתחליפים נמצא ב-ACCESSIBILITY_DARK_MODE_AND_LEGAL_REVIEW.md. בדיקות visual regression עדיין פתוחות.
 
 **סטטוס מיפוי:** הושלם ברמת החלטות תחולה, routes עיקריים, root toolbar, משפחות CSS עיקריות והפרדת tenant/platform. מיפוי פרטני של כל רכיב בכל מסך ובדיקות נגישות בפועל נשארים תנאי לפני הכרזה על השלמת המימוש.
 
@@ -1712,3 +1712,13 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - Commit 42b35835740cfffa0f90283723ff0d84ed7b1ac4 maps legacy dark surface/text/border/form selectors, storefront/seller surfaces, and marketing surfaces to the shared BTime semantic roles.
 - This is an additive compatibility layer. Existing overlapping declarations remain until visual review proves which ones can safely be removed.
 - CI for the latest code commit is queued; Vercel has not yet produced a preview for that exact commit. No visual/browser validation is claimed.
+
+
+### 2026-12-30 — actual CSS deletion and consolidation
+
+- Commit bc2a0cb55e4b83de5b4900b7e524c6d2a995819f removed 315 lines and added 161 lines in web/app/globals.css (net -154 lines; file size 3,927 → 3,773 lines).
+- Deleted duplicate global dark-mode blocks, repeated marketing/storefront dark overrides, duplicate fixed-color readability/disabled-control rules, the obsolete charcoal/gold tenant dark palette, and old .brand-root-only preference declarations.
+- Replaced those blocks with one canonical platform-wide semantic layer for light high contrast, dark, and combined dark+high-contrast, plus explicit mappings for seller cards/dashboard, storefront cards/service duration, marketing, platform language selector, and form controls.
+- Preserved global text-size, keyboard focus, reduced motion, normal-mode tenant branding, light-mode secondary text, language-selector focus, status/feedback colors, social icons, photos, and unrelated storefront layout/theme selectors.
+- GitHub compare against parent b0f45bc2154587ec428de43d302c23b487d456bc confirms 1 changed file, 161 additions and 315 deletions. This proves actual code removal, not only a new override layer.
+- CI for the cleanup commit was queued when this entry was written. Browser visual checks and general component-level accessibility validation are still required before considering the cleanup fully verified.
