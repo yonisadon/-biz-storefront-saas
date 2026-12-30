@@ -356,7 +356,7 @@ const routes = [
             });
             if (contrastOnlyColors.body !== 'rgb(255, 255, 255)') failures.push({ route, viewport, error: `High contrast without dark mode must use the shared light body palette; computed background was ${contrastOnlyColors.body}.` });
             if (contrastOnlyColors.tenantBackground !== null && contrastOnlyColors.tenantBackground !== 'rgb(255, 255, 255)') failures.push({ route, viewport, error: `Light high contrast must apply the same white background inside .brand-root; computed background was ${contrastOnlyColors.tenantBackground}.` });
-            if (contrastOnlyColors.tenantToken !== null && contrastOnlyColors.tenantToken.toLowerCase() !== '#ffffff') failures.push({ route, viewport, error: `Light high contrast must override tenant-local background tokens; computed token was ${contrastOnlyColors.tenantToken}.` });
+            if (contrastOnlyColors.tenantToken !== null && !['#fff', '#ffffff'].includes(contrastOnlyColors.tenantToken.toLowerCase())) failures.push({ route, viewport, error: `Light high contrast must override tenant-local background tokens; computed token was ${contrastOnlyColors.tenantToken}.` });
             if (contrastOnlyColors.tenantPrimary !== null && contrastOnlyColors.tenantPrimary.toLowerCase() !== '#17365d') failures.push({ route, viewport, error: `Light high contrast must use the shared BTime primary token inside .brand-root; computed token was ${contrastOnlyColors.tenantPrimary}.` });
             await contrastToggle.click();
             const darkDisabled = await page.evaluate(() => !document.documentElement.classList.contains('a11y-dark') && !document.documentElement.classList.contains('a11y-contrast'));
