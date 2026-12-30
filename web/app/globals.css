@@ -3738,3 +3738,144 @@ html.a11y-dark .brand-root .storefront-card :is(p, li, small, label, dt, dd, th,
 html.a11y-dark .brand-root .storefront-card .storefront-card-service-duration {
   color: #fafafa !important;
 }
+
+
+/* Global accessibility preference layer — applies to every BTime route.
+   Tenant branding is restored automatically when the preference class is removed. */
+html.a11y-readable-font body,
+html.a11y-readable-font body * {
+  font-family: Arial, Helvetica, sans-serif !important;
+}
+html.a11y-spacing body {
+  line-height: 1.85 !important;
+}
+html.a11y-spacing body :is(p, li, label, input, select, textarea, button, a, summary, td, th) {
+  letter-spacing: 0.015em !important;
+  word-spacing: 0.12em !important;
+  line-height: 1.85 !important;
+}
+html.a11y-links body a {
+  text-decoration: underline !important;
+  text-decoration-thickness: 2px !important;
+  text-underline-offset: 3px !important;
+}
+html.a11y-contrast {
+  --brand-background: #ffffff !important;
+  --brand-text: #000000 !important;
+  --brand-primary: #17365d !important;
+  --brand-primary-fg: #ffffff !important;
+  --brand-secondary: #eeeeee !important;
+  --brand-accent: #684000 !important;
+  --brand-muted: #333333 !important;
+  --brand-border: #333333 !important;
+  --brand-surface: #ffffff !important;
+  --background: #ffffff !important;
+  --foreground: #000000 !important;
+  color-scheme: light;
+}
+html.a11y-contrast body {
+  background: #ffffff !important;
+  color: #000000 !important;
+}
+html.a11y-contrast .brand-root {
+  --brand-background: #ffffff !important;
+  --brand-text: #000000 !important;
+  --brand-primary: #17365d !important;
+  --brand-primary-fg: #ffffff !important;
+  --brand-secondary: #eeeeee !important;
+  --brand-accent: #684000 !important;
+  --brand-muted: #333333 !important;
+  --brand-border: #333333 !important;
+  --brand-surface: #ffffff !important;
+  background: #ffffff !important;
+  color: #000000 !important;
+}
+html.a11y-contrast body :is(input, select, textarea, button) {
+  border-color: #000000 !important;
+}
+html.a11y-contrast body a {
+  color: #003b73 !important;
+  text-decoration: underline !important;
+  text-decoration-thickness: 2px !important;
+  text-underline-offset: 3px !important;
+}
+html.a11y-contrast body :is([class*="text-slate-"], [class*="text-gray-"], [class*="text-zinc-"], [class*="text-neutral-"], [class*="text-stone-"], [class*="text-ink"], [class*="text-black"]) {
+  color: #000000 !important;
+}
+html.a11y-contrast body :is([class*="bg-white"], [class*="bg-slate-50"], [class*="bg-slate-100"], [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-surface"]) {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}
+html.a11y-contrast :focus-visible {
+  outline: 4px solid #000000 !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 2px #ffffff !important;
+}
+html.a11y-dark {
+  --brand-background: #0b1730 !important;
+  --brand-text: #f8fafc !important;
+  --brand-primary: #93c5fd !important;
+  --brand-primary-fg: #0b1730 !important;
+  --brand-secondary: #1e3353 !important;
+  --brand-accent: #bfdbfe !important;
+  --brand-muted: #dbeafe !important;
+  --brand-border: #526987 !important;
+  --brand-surface: #152844 !important;
+  --background: #0b1730 !important;
+  --foreground: #f8fafc !important;
+}
+html.a11y-dark .brand-root {
+  --brand-background: #0b1730 !important;
+  --brand-text: #f8fafc !important;
+  --brand-primary: #93c5fd !important;
+  --brand-primary-fg: #0b1730 !important;
+  --brand-secondary: #1e3353 !important;
+  --brand-accent: #bfdbfe !important;
+  --brand-muted: #dbeafe !important;
+  --brand-border: #526987 !important;
+  --brand-surface: #152844 !important;
+  background: #0b1730 !important;
+  color: #f8fafc !important;
+}
+html.a11y-dark .brand-root .business-title,
+html.a11y-dark .brand-root .storefront-card-price {
+  color: #bfdbfe !important;
+}
+html.a11y-dark.a11y-contrast {
+  --brand-background: #050d1c !important;
+  --brand-text: #ffffff !important;
+  --brand-primary: #bfdbfe !important;
+  --brand-primary-fg: #050d1c !important;
+  --brand-secondary: #172b49 !important;
+  --brand-accent: #ffffff !important;
+  --brand-muted: #ffffff !important;
+  --brand-border: #ffffff !important;
+  --brand-surface: #0b1730 !important;
+  --background: #050d1c !important;
+  --foreground: #ffffff !important;
+  color-scheme: dark;
+}
+html.a11y-dark.a11y-contrast body,
+html.a11y-dark.a11y-contrast .brand-root {
+  background: #050d1c !important;
+  color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast .brand-root {
+  --brand-background: #050d1c !important;
+  --brand-text: #ffffff !important;
+  --brand-primary: #bfdbfe !important;
+  --brand-primary-fg: #050d1c !important;
+  --brand-secondary: #172b49 !important;
+  --brand-accent: #ffffff !important;
+  --brand-muted: #ffffff !important;
+  --brand-border: #ffffff !important;
+  --brand-surface: #0b1730 !important;
+}
+html.a11y-dark.a11y-contrast body :is(input, select, textarea, button) {
+  border-color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast :focus-visible {
+  outline: 4px solid #ffffff !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 2px #050d1c !important;
+}
