@@ -3879,3 +3879,48 @@ html.a11y-dark.a11y-contrast :focus-visible {
   outline-offset: 3px !important;
   box-shadow: 0 0 0 2px #050d1c !important;
 }
+
+
+/* Bind the legacy dark selectors to the same semantic roles instead of keeping
+   independent hard-coded palettes for storefront, seller, marketing, and platform UI. */
+html.a11y-dark body :is([class*="bg-white"], [class*="bg-slate-50"], [class*="bg-slate-100"], [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-surface"], [class*="bg-neutral-50"], [class*="bg-neutral-100"], [class*="bg-zinc-50"], [class*="bg-zinc-100"], [class*="bg-stone-50"], [class*="bg-stone-100"]) {
+  background-color: var(--brand-surface) !important;
+  color: var(--brand-text) !important;
+}
+html.a11y-dark body :is([class*="text-slate-900"], [class*="text-slate-800"], [class*="text-slate-700"], [class*="text-gray-900"], [class*="text-gray-800"], [class*="text-gray-700"], [class*="text-neutral-900"], [class*="text-neutral-800"], [class*="text-neutral-700"], [class*="text-zinc-900"], [class*="text-zinc-800"], [class*="text-zinc-700"], [class*="text-stone-900"], [class*="text-stone-800"], [class*="text-stone-700"], [class*="text-ink"]) {
+  color: var(--brand-text) !important;
+}
+html.a11y-dark body :is([class*="border-slate-"], [class*="border-gray-"], [class*="border-neutral-"], [class*="border-zinc-"], [class*="border-stone-"], [class*="border-ink"]) {
+  border-color: var(--brand-border) !important;
+}
+html.a11y-dark body :is(input, select, textarea) {
+  color: var(--brand-text) !important;
+  background-color: var(--brand-surface) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-dark .brand-root :is(.storefront-card, .storefront-language-switcher, .seller-dashboard-header, .seller-public-link-card, .seller-onboarding-card) {
+  background: var(--brand-surface) !important;
+  color: var(--brand-text) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-dark .btime-marketing {
+  background: var(--brand-background) !important;
+  color: var(--brand-text) !important;
+}
+html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer, .bm-features, .bm-quick-points, .bm-hero, .bm-features-grid article, .bm-hero-placeholder, .bm-announcement) {
+  background: var(--brand-surface) !important;
+  color: var(--brand-text) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-dark .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
+  color: var(--brand-primary) !important;
+}
+html.a11y-dark .btime-marketing :is(.bm-button, .bm-login) {
+  background: var(--brand-primary) !important;
+  color: var(--brand-primary-fg) !important;
+  border-color: var(--brand-primary) !important;
+}
+html.a11y-dark.a11y-contrast body :is([class*="bg-white"], [class*="bg-slate-50"], [class*="bg-slate-100"], [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-surface"]) {
+  background-color: var(--brand-surface) !important;
+  color: var(--brand-text) !important;
+}
