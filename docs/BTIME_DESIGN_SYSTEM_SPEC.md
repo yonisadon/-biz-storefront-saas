@@ -1696,3 +1696,13 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - לא בוצעה עדיין הסרת CSS או refactor במסגרת סגירת המיפוי. זהו baseline מדויק לביצוע refactor מדורג ובדיקות.
 
 **סטטוס מיפוי:** הושלם ברמת החלטות תחולה, routes עיקריים, root toolbar, משפחות CSS עיקריות והפרדת tenant/platform. מיפוי פרטני של כל רכיב בכל מסך ובדיקות נגישות בפועל נשארים תנאי לפני הכרזה על השלמת המימוש.
+
+### 2026-12-30 — first global accessibility CSS implementation
+
+- Commit: 6c9959b6aecfc79374318f98708c445c8cfa7fb5 (includes the CSS implementation commit cc2be349ea2b2ba5f9d9532ff5c147b82a1a7113 and its documentation).
+- Added a final global preference layer in web/app/globals.css: readable font, line/word spacing, link emphasis, high contrast, dark semantic colors, and explicit combined dark+high-contrast behavior now apply beyond .brand-root.
+- Dark and high-contrast modes temporarily override tenant-root semantic variables with common BTime tokens. When preferences are disabled, tenant styling is restored because no stored tenant configuration is changed.
+- Legacy overlapping dark rules have not yet been deleted. This is intentional: first validate the final layer in all routes and modes, then consolidate/remove only selectors proven redundant.
+- General accessibility (keyboard/screen-reader semantics, focus handling, form errors, dialogs/portals, zoom/reflow, RTL/LTR, target sizes) is not certified by this CSS layer and still requires component-level audit.
+- CI for the latest commit was queued at the time of this note; do not mark it passed until the workflow results are completed.
+- The Production Registry legal content comparison is still outstanding and remains read-only until explicit approval.
