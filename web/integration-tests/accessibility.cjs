@@ -366,6 +366,28 @@ const routes = [
                   filter: style.filter,
                   parentOpacity: parent.opacity,
                   parentFilter: parent.filter,
+                  finalSelectorMatches: element.matches('html.a11y-dark body .btime-marketing .bm-header a.bm-login'),
+                  matchingLoginRules: (() => {
+                    const matches = [];
+                    const visit = rules => {
+                      for (const rule of Array.from(rules || [])) {
+                        if (rule.cssRules) visit(rule.cssRules);
+                        else if (rule.selectorText && rule.selectorText.includes('bm-login')) {
+                          try {
+                            if (element.matches(rule.selectorText)) matches.push({
+                              selector: rule.selectorText,
+                              color: rule.style.getPropertyValue('color'),
+                              colorPriority: rule.style.getPropertyPriority('color'),
+                              background: rule.style.getPropertyValue('background-color') || rule.style.getPropertyValue('background'),
+                              backgroundPriority: rule.style.getPropertyPriority('background-color') || rule.style.getPropertyPriority('background'),
+                            });
+                          } catch {}
+                        }
+                      }
+                    };
+                    for (const sheet of Array.from(document.styleSheets)) { try { visit(sheet.cssRules); } catch {} }
+                    return matches.slice(-20);
+                  })(),
                 };
               });
               if (marketingAction.color !== 'rgb(11, 23, 48)' || marketingAction.background !== 'rgb(147, 197, 253)') {
