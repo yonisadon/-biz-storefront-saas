@@ -761,3 +761,11 @@
 - Added dark-mode rules for fixed dark text utility classes, pale neutral surfaces, storefront and marketing body copy, form controls, and disabled controls. Images/brand artwork remain unchanged. This is a targeted coverage improvement; visual verification of every route/component remains part of Preview review.
 - Commits: language row positioning a90861d947f786b4c1260a3c38c2e5609d2b7800; RTL/LTR test update b1f77b06a950b6162086f0dc4ab026e3e497324c; dark readability CSS 0baa84b7743e2a27675893cb06636160311d07da.
 - No merge to main, production deployment, or production data changes were performed.
+
+
+### 2026-12-30 — Correction after user review: language selector and business title
+
+- The prior implementation did not meet the requested layout: the storefront language pill's inner content inherited LTR direction, which reversed the Hebrew label/order, and its auto-centered wrapper did not anchor it to the intended physical edge.
+- The wrapper now anchors the pill to the physical left independently of page direction; the pill's own content direction follows the selected language.
+- The business title is explicitly centered on desktop and mobile. No change is intended to the business identity/gallery order or the seller-selected carousel.
+- These corrections are committed on `integration/169-170`; Preview must be rebuilt and visually verified before requesting user review. No merge or Production deployment.
