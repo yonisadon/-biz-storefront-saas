@@ -203,3 +203,9 @@ Earlier sections above preserve the historical sequence of findings and intermed
   2. The `luxury_catalog` two-column rule repeated inside `@media (min-width: 1024px)` even though the `min-width: 640px` rule already applied the same two-column layout at that and larger widths.
   3. The creative-theme grid's `transform: none` rule repeated inside `@media (max-width: 639px)` even though an identical later global rule already applied at all widths.
 - CSS reduced from 3,771 to 3,768 lines. Re-running the stricter selector/body scan now finds zero repeated declaration bodies for an identical selector. It still finds repeated selectors with differing bodies; these remain under review because they encode distinct profiles, responsive behavior, or component variants.
+
+### Corrected global accessibility smoke test — passed
+
+- The corrected integration test completed successfully on commit `c0861456acd1f7222dd7277d7ee84cffce153b83`.
+- The GitHub Actions log explicitly reports: `axe accessibility scan passed for 21 BTime frontend routes at mobile and desktop widths.`
+- The run exercised the newly added tenant-root color-token assertions, along with the existing route-level keyboard/focus and axe checks. The later responsive CSS deduplication is separately being revalidated on the latest code commit.
