@@ -501,12 +501,12 @@ export default function PlatformAdminContent() {
       <section className="bac-section">
         <div className="bac-section-heading"><div><span>01 / MARKETING</span><h2>העמוד השיווקי</h2><p>התוכן מתפרסם בדומיין הפלטפורמה בלבד. תמונות שמעלים נשמרות באחסון הפלטפורמה, לא במסד של עסק.</p></div><a href="/" target="_blank" rel="noreferrer">צפייה בעמוד השיווקי ↗</a></div>
         <form onSubmit={saveMarketing} className="bac-form">
-          <label>שפת ברירת המחדל לתוכן השיווקי
+          <label>שפת ברירת המחדל של הפלטפורמה והתוכן השיווקי
             <select value={marketing.defaultLanguage} onChange={e=>updateMarketing('defaultLanguage',e.target.value as ContentLanguage)}>
               <option value="he">עברית</option><option value="en">English</option><option value="ru">Русский</option>
             </select>
           </label>
-          <p className="bac-note">המבקר יראה תרגום בשפה שבחר, אם הוזן. כשאין תרגום לשדה מסוים, יוצג הנוסח בשפת ברירת המחדל. כדי לבחור אנגלית או רוסית כברירת מחדל, יש להשלים בשפה הזו את כל התוכן הפעיל שמוצג באתר: כותרת ותיאור, עדכונים ופרטי עסק לדוגמה אם הם מופעלים.</p>
+          <p className="bac-note">מבקר חדש ללא בחירת שפה שמורה יראה את שפת ברירת המחדל שנבחרה כאן. מבקר שבחר שפה במפורש יראה אותה; כשחסר תרגום לשדה מסוים, יוצג הנוסח בשפת ברירת המחדל. כדי לבחור אנגלית או רוסית כברירת מחדל, יש להשלים בשפה הזו את כל התוכן הפעיל: כותרת ותיאור, עדכונים ופרטי עסק לדוגמה אם הם מופעלים.</p>
           <label>כותרת קטנה מעל הכותרת הראשית<input value={marketing.heroEyebrow} maxLength={100} onChange={e=>updateMarketing('heroEyebrow',e.target.value)} /></label>
           <label>כותרת ראשית<textarea required rows={2} maxLength={180} value={marketing.heroTitle} onChange={e=>updateMarketing('heroTitle',e.target.value)} /></label>
           <label>תיאור ראשי<textarea required rows={3} maxLength={700} value={marketing.heroDescription} onChange={e=>updateMarketing('heroDescription',e.target.value)} /></label>
@@ -568,7 +568,7 @@ export default function PlatformAdminContent() {
               <input required maxLength={64} value={legalContent.version.he} onChange={e=>setLegalContent(current=>({...current,version:{he:e.target.value,en:e.target.value,ru:e.target.value},published:{he:current.published.he,en:false,ru:false}}))} />
             </label>
             <p className="bac-note">כל שינוי בתוכן של אחת השפות מחייב מספר גרסה חדש. אותו מספר גרסה יישמר בעברית, באנגלית וברוסית. אין תרגום אוטומטי — יש להזין ולבדוק את הנוסח בכל שפה.</p>
-            <p className="bac-note">אפשר לפרסם כל שפה בנפרד לאחר השלמת שלושת המסמכים שלה. עריכת מסמך בשפה מסוימת מחזירה רק את אותה שפה לטיוטה; שפות אחרות שכבר פורסמו ממשיכות להיות זמינות. עברית נשארת שפת ברירת המחדל.</p>
+            <p className="bac-note">אפשר לפרסם כל שפה בנפרד לאחר השלמת שלושת המסמכים שלה. עריכת מסמך בשפה מסוימת מחזירה רק את אותה שפה לטיוטה; שפות אחרות שכבר פורסמו ממשיכות להיות זמינות. המסמכים יוצגו תחילה בשפת ברירת המחדל של הפלטפורמה, אלא אם המבקר בחר שפה אחרת. אם אין פרסום מלא בשפה המבוקשת, יוצג מסמך זמין לפי מנגנון הגיבוי.</p>
             {(['he','en','ru'] as ContentLanguage[]).map(language => (
               <details className="bac-legal-language" key={language} open={language==='he'}>
                 <summary>
