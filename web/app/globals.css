@@ -82,21 +82,7 @@ a {
 html.a11y-font-1 { font-size: 112.5%; }
 html.a11y-font-2 { font-size: 125%; }
 html.a11y-font-3 { font-size: 137.5%; }
-html.a11y-spacing .brand-root { line-height: 1.85; }
-html.a11y-spacing .brand-root :is(p, li, label, input, textarea, button, a) { letter-spacing: 0.015em; word-spacing: 0.12em; }
-html.a11y-readable-font .brand-root { font-family: Arial, Helvetica, sans-serif !important; }
-html.a11y-readable-font .brand-root :is(button, input, select, textarea) { font-family: Arial, Helvetica, sans-serif !important; }
-html.a11y-links .brand-root a { text-decoration: underline !important; text-decoration-thickness: 2px !important; text-underline-offset: 3px !important; }
 html.a11y-focus :focus-visible { outline: 4px solid #ffbf00 !important; outline-offset: 3px !important; box-shadow: 0 0 0 2px #111 !important; }
-html.a11y-contrast .brand-root {
-  --brand-background: #fff !important;
-  --brand-text: #000 !important;
-  --brand-primary: #003f3a !important;
-  --brand-primary-fg: #fff !important;
-  --brand-secondary: #ededed !important;
-  --brand-accent: #ffbf00 !important;
-}
-html.a11y-contrast .brand-root :is(button, input, select, textarea, a) { border-color: #111; }
 html.a11y-reduce-motion *, html.a11y-reduce-motion *::before, html.a11y-reduce-motion *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
@@ -3384,108 +3370,6 @@ html.a11y-focus .platform-language-switcher:has(.platform-language-select:focus-
 .btime-marketing .bm-language-switcher { border-radius: 9999px !important; }
 .btime-marketing .bm-language-switcher .platform-language-select { max-width: none !important; }
 
-/* Dark appearance is a site-wide preference, not a storefront-only option.
-   Cover shared platform/legal/account surfaces and common Tailwind surfaces. */
-html.a11y-dark body { color: #f3f4f6 !important; background: #111827 !important; color-scheme: dark; }
-html.a11y-dark body :is(main, header, footer, nav, aside, article, section, form, dialog) {
-  border-color: #4b5563;
-}
-html.a11y-dark body [class*="bg-white"],
-html.a11y-dark body [class*="bg-slate-50"],
-html.a11y-dark body [class*="bg-slate-100"],
-html.a11y-dark body [class*="bg-gray-50"],
-html.a11y-dark body [class*="bg-gray-100"] {
-  background-color: #1f2937 !important; color: #f3f4f6 !important;
-}
-html.a11y-dark body [class*="text-slate-900"],
-html.a11y-dark body [class*="text-slate-800"],
-html.a11y-dark body [class*="text-slate-700"],
-html.a11y-dark body [class*="text-gray-900"],
-html.a11y-dark body [class*="text-gray-800"],
-html.a11y-dark body [class*="text-gray-700"] { color: #f3f4f6 !important; }
-html.a11y-dark body [class*="border-slate-"],
-html.a11y-dark body [class*="border-gray-"] { border-color: #4b5563 !important; }
-html.a11y-dark body input,
-html.a11y-dark body select,
-html.a11y-dark body textarea {
-  color: #f3f4f6; background-color: #1f2937; border-color: #6b7280;
-}
-html.a11y-dark body input::placeholder,
-html.a11y-dark body textarea::placeholder { color: #cbd5e1; }
-html.a11y-dark .btime-marketing { background: #111827 !important; color: #f3f4f6 !important; }
-html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer, .bm-features, .bm-quick-points) {
-  background: #1f2937 !important; color: #f3f4f6 !important; border-color: #4b5563 !important;
-}
-html.a11y-dark .platform-language-switcher { background: #1f2937 !important; color: #f3f4f6 !important; border-color: #6b7280 !important; }
-html.a11y-dark .platform-language-switcher svg { color: #f3f4f6 !important; }
-
-/* Dark appearance shared by storefront, business workspace, marketing and legal pages. */
-html.a11y-dark { color-scheme: dark; background: #111827 !important; }
-html.a11y-dark body { color: #f3f4f6 !important; background: #111827 !important; }
-html.a11y-dark body > div,
-html.a11y-dark body main,
-html.a11y-dark body [class*="min-h-screen"] {
-  background-color: #111827 !important;
-  color: #f3f4f6 !important;
-}
-html.a11y-dark body :is(header, footer, nav, aside, article, section, form, dialog, [role="dialog"]) {
-  border-color: #4b5563;
-}
-html.a11y-dark body :is([class*="bg-white"], [class*="bg-slate-50"], [class*="bg-slate-100"], [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-surface"]) {
-  background-color: #1f2937 !important;
-  color: #f3f4f6 !important;
-}
-html.a11y-dark body :is([class*="text-slate-900"], [class*="text-slate-800"], [class*="text-slate-700"], [class*="text-gray-900"], [class*="text-gray-800"], [class*="text-gray-700"], [class*="text-ink"]) {
-  color: #f3f4f6 !important;
-}
-html.a11y-dark body :is([class*="border-slate-"], [class*="border-gray-"], [class*="border-ink"]) {
-  border-color: #4b5563 !important;
-}
-html.a11y-dark body :is(input, select, textarea) {
-  color: #f9fafb !important; background-color: #1f2937 !important; border-color: #6b7280 !important;
-}
-html.a11y-dark body :is(input, textarea)::placeholder { color: #cbd5e1 !important; }
-html.a11y-dark .storefront-accessibility-toolbar { z-index: 9999 !important; }
-html.a11y-dark .storefront-accessibility-toolbar :is(button, section, h2, p, a) {
-  color: #f3f4f6;
-}
-html.a11y-dark .brand-root {
-  --brand-background: #111827 !important;
-  --brand-text: #f3f4f6 !important;
-  --brand-surface: #1f2937 !important;
-  background: #111827 !important;
-  color: #f3f4f6 !important;
-}
-html.a11y-dark .brand-root :is(.storefront-card, .storefront-language-switcher, .storefront-accessibility-toolbar section) {
-  background-color: #1f2937 !important;
-  color: #f3f4f6 !important;
-  border-color: #6b7280 !important;
-}
-html.a11y-dark .btime-marketing,
-html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer, .bm-features, .bm-quick-points) {
-  background: #111827 !important; color: #f3f4f6 !important; border-color: #4b5563 !important;
-}
-
-
-/* Dark-mode exception for seller cards with light gradients.
-   The generic dark-mode background-color rules cannot replace a background image,
-   so these cards otherwise remain white while their text is recolored light. */
-html.a11y-dark .brand-root .seller-public-link-card,
-html.a11y-dark .brand-root .seller-onboarding-card {
-  background: linear-gradient(135deg, #1f2937, #263449) !important;
-  color: #f3f4f6 !important;
-  border-color: #64748b !important;
-}
-html.a11y-dark .brand-root .seller-public-link-card :is(summary, p, label, button, svg),
-html.a11y-dark .brand-root .seller-onboarding-card :is(h2, p, button, span) {
-  color: #f3f4f6 !important;
-}
-html.a11y-dark .brand-root .seller-dashboard-header {
-  background: #1f2937 !important;
-  color: #f3f4f6 !important;
-  border-color: #64748b !important;
-}
-
 /* Responsive customer storefront intro: identity and gallery share the desktop row,
    while mobile keeps the familiar identity-then-gallery vertical flow. */
 .brand-root .storefront-universal-intro-layout {
@@ -3575,113 +3459,11 @@ html.a11y-focus .platform-language-switcher:has(.platform-language-select:focus-
   outline: none !important;
   box-shadow: 0 1px 3px rgb(15 23 42 / 8%) !important;
 }
-html.a11y-dark .platform-language-switcher {
-  background: #1f2937 !important;
-  color: #f3f4f6 !important;
-  border-color: #6b7280 !important;
-}
-
-
-/* Dark appearance contrast pass for fixed-color marketing surfaces and storefront accents.
-   Photos and brand artwork are intentionally left unchanged. */
-html.a11y-dark .btime-marketing {
-  background: #111827 !important;
-  color: #f3f4f6 !important;
-}
-html.a11y-dark .btime-marketing :is(h1, h2, h3, h4, p, li, small, strong, span, label) {
-  color: #f3f4f6 !important;
-}
-html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer, .bm-features, .bm-quick-points, .bm-hero) {
-  background: #111827 !important;
-  color: #f3f4f6 !important;
-  border-color: #4b5563 !important;
-}
-html.a11y-dark .btime-marketing .bm-features-grid article,
-html.a11y-dark .btime-marketing .bm-hero-placeholder,
-html.a11y-dark .btime-marketing .bm-announcement {
-  background: #1f2937 !important;
-  color: #f3f4f6 !important;
-  border-color: #64748b !important;
-}
-html.a11y-dark .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
-  color: #e5c18b !important;
-}
-html.a11y-dark .btime-marketing :is(.bm-button, .bm-login) {
-  background: #17365d !important;
-  border-color: #8ba8ca !important;
-  color: #fff !important;
-}
-html.a11y-dark .btime-marketing :is(.bm-button, .bm-login) span {
-  color: #fff !important;
-}
-html.a11y-dark .brand-root .business-title,
-html.a11y-dark .brand-root .storefront-card-price {
-  color: #e5c18b !important;
-}
-html.a11y-dark .brand-root :is(.storefront-hero, .storefront-card, .storefront-language-switcher) {
-  border-color: #64748b !important;
-}
-html.a11y-dark .brand-root .storefront-hero {
-  color: #f3f4f6 !important;
-}
-html.a11y-dark .brand-root .storefront-card {
-  background-color: #1f2937 !important;
-  color: #f3f4f6 !important;
-}
-html.a11y-dark .brand-root .storefront-card :is(h1, h2, h3, h4, p, span, label, small) {
-  color: #f3f4f6;
-}
-html.a11y-dark .brand-root .storefront-card .storefront-card-price {
-  color: #e5c18b !important;
-}
 
 
 /* Light-mode secondary text must remain legible at WCAG AA contrast levels. */
 html:not(.a11y-dark) .brand-root :is(.text-ink\/80, .text-ink\/75, .text-ink\/70, .text-ink\/65, .text-ink\/60, .text-ink\/55, .text-ink\/50, .text-ink\/45) {
   color: #566158 !important;
-}
-
-
-/* 2026-12-30: final dark-mode readability coverage for fixed Tailwind text colors
-   and storefront/marketing copy. Keep brand artwork and photographic assets unchanged. */
-html.a11y-dark body :is(
-  [class*="text-black"], [class*="text-neutral-900"], [class*="text-neutral-800"],
-  [class*="text-neutral-700"], [class*="text-zinc-900"], [class*="text-zinc-800"],
-  [class*="text-zinc-700"], [class*="text-stone-900"], [class*="text-stone-800"],
-  [class*="text-stone-700"], [class*="text-[#111"], [class*="text-[#222"],
-  [class*="text-[#333"]
-) {
-  color: #f3f4f6 !important;
-}
-html.a11y-dark body :is(
-  [class*="bg-neutral-50"], [class*="bg-neutral-100"], [class*="bg-zinc-50"],
-  [class*="bg-zinc-100"], [class*="bg-stone-50"], [class*="bg-stone-100"]
-) {
-  background-color: #1f2937 !important;
-  color: #f3f4f6 !important;
-}
-html.a11y-dark .brand-root :is(p, li, small, label, dt, dd, th, td, summary, figcaption) {
-  color: #e5e7eb;
-}
-html.a11y-dark .brand-root :is(button, a, input, select, textarea) {
-  border-color: #64748b;
-}
-html.a11y-dark .brand-root :is(button:disabled, input:disabled, select:disabled, textarea:disabled) {
-  color: #cbd5e1 !important;
-  background-color: #374151 !important;
-  border-color: #6b7280 !important;
-  opacity: 1;
-}
-html.a11y-dark .btime-marketing :is(p, li, small, label, summary, figcaption) {
-  color: #e5e7eb !important;
-}
-html.a11y-dark .btime-marketing :is(input, select, textarea) {
-  color: #f9fafb !important;
-  background-color: #1f2937 !important;
-  border-color: #64748b !important;
-}
-html.a11y-dark .btime-marketing :is(a:hover, button:hover) {
-  filter: brightness(1.12);
 }
 
 
@@ -3707,58 +3489,30 @@ html.a11y-dark .btime-marketing :is(a:hover, button:hover) {
   line-height: 1.45;
 }
 
-/* Dark accessibility mode uses neutral charcoal surfaces rather than blue-slate.
-   Keep the dark preference enabled while preserving clear text and booking metadata. */
-html.a11y-dark body [class*="min-h-screen"].brand-root {
-  --brand-background: #18181b !important;
-  --brand-text: #fafafa !important;
-  --brand-surface: #27272a !important;
-  --brand-secondary: #3f3f46 !important;
-  --brand-primary: #e5c18b !important;
-  --brand-primary-fg: #18181b !important;
-  --brand-muted: #d4d4d8 !important;
-  --brand-border: #52525b !important;
-  background: #18181b !important;
-  color: #fafafa !important;
-}
-html.a11y-dark .brand-root .storefront-card {
-  background: #27272a !important;
-  color: #fafafa !important;
-  border-color: #71717a !important;
-}
-html.a11y-dark .brand-root .storefront-card-service-duration {
-  background: #3f3f46 !important;
-  color: #fafafa !important;
-  border-color: #a1a1aa !important;
-  font-weight: 700 !important;
-}
-html.a11y-dark .brand-root .storefront-card :is(p, li, small, label, dt, dd, th, td, summary, figcaption) {
-  color: #e4e4e7 !important;
-}
-html.a11y-dark .brand-root .storefront-card .storefront-card-service-duration {
-  color: #fafafa !important;
-}
+/* Global accessibility preferences — canonical platform-wide layer.
+   Toolbar preferences apply to every BTime route. Tenant branding is not mutated:
+   removing the html preference class restores each page's normal design tokens. */
 
-
-/* Global accessibility preference layer — applies to every BTime route.
-   Tenant branding is restored automatically when the preference class is removed. */
+/* Typography, spacing, and link affordances. */
 html.a11y-readable-font body,
 html.a11y-readable-font body * {
   font-family: Arial, Helvetica, sans-serif !important;
 }
-html.a11y-spacing body {
+html.a11y-spacing body,
+html.a11y-spacing body :is(p, li, label, input, select, textarea, button, a, summary, td, th) {
   line-height: 1.85 !important;
 }
 html.a11y-spacing body :is(p, li, label, input, select, textarea, button, a, summary, td, th) {
   letter-spacing: 0.015em !important;
   word-spacing: 0.12em !important;
-  line-height: 1.85 !important;
 }
 html.a11y-links body a {
   text-decoration: underline !important;
   text-decoration-thickness: 2px !important;
   text-underline-offset: 3px !important;
 }
+
+/* Light high-contrast mode. Keep status colors and brand artwork distinct. */
 html.a11y-contrast {
   --brand-background: #ffffff !important;
   --brand-text: #000000 !important;
@@ -3766,8 +3520,8 @@ html.a11y-contrast {
   --brand-primary-fg: #ffffff !important;
   --brand-secondary: #eeeeee !important;
   --brand-accent: #684000 !important;
-  --brand-muted: #333333 !important;
-  --brand-border: #333333 !important;
+  --brand-muted: #222222 !important;
+  --brand-border: #222222 !important;
   --brand-surface: #ffffff !important;
   --background: #ffffff !important;
   --foreground: #000000 !important;
@@ -3784,8 +3538,8 @@ html.a11y-contrast .brand-root {
   --brand-primary-fg: #ffffff !important;
   --brand-secondary: #eeeeee !important;
   --brand-accent: #684000 !important;
-  --brand-muted: #333333 !important;
-  --brand-border: #333333 !important;
+  --brand-muted: #222222 !important;
+  --brand-border: #222222 !important;
   --brand-surface: #ffffff !important;
   background: #ffffff !important;
   color: #000000 !important;
@@ -3799,10 +3553,23 @@ html.a11y-contrast body a {
   text-decoration-thickness: 2px !important;
   text-underline-offset: 3px !important;
 }
-html.a11y-contrast body :is([class*="text-slate-"], [class*="text-gray-"], [class*="text-zinc-"], [class*="text-neutral-"], [class*="text-stone-"], [class*="text-ink"], [class*="text-black"]) {
+html.a11y-contrast body :is(
+  [class*="text-slate-900"], [class*="text-slate-800"], [class*="text-slate-700"],
+  [class*="text-gray-900"], [class*="text-gray-800"], [class*="text-gray-700"],
+  [class*="text-zinc-900"], [class*="text-zinc-800"], [class*="text-zinc-700"],
+  [class*="text-neutral-900"], [class*="text-neutral-800"], [class*="text-neutral-700"],
+  [class*="text-stone-900"], [class*="text-stone-800"], [class*="text-stone-700"],
+  [class*="text-ink"], [class*="text-black"], [class*="text-[#111"],
+  [class*="text-[#222"], [class*="text-[#333"]
+) {
   color: #000000 !important;
 }
-html.a11y-contrast body :is([class*="bg-white"], [class*="bg-slate-50"], [class*="bg-slate-100"], [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-surface"]) {
+html.a11y-contrast body :is(
+  [class*="bg-white"], [class*="bg-slate-50"], [class*="bg-slate-100"],
+  [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-neutral-50"],
+  [class*="bg-neutral-100"], [class*="bg-zinc-50"], [class*="bg-zinc-100"],
+  [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-surface"]
+) {
   background-color: #ffffff !important;
   color: #000000 !important;
 }
@@ -3811,6 +3578,8 @@ html.a11y-contrast :focus-visible {
   outline-offset: 3px !important;
   box-shadow: 0 0 0 2px #ffffff !important;
 }
+
+/* Dark mode: one BTime navy/blue semantic palette on platform and tenant roots. */
 html.a11y-dark {
   --brand-background: #0b1730 !important;
   --brand-text: #f8fafc !important;
@@ -3823,6 +3592,18 @@ html.a11y-dark {
   --brand-surface: #152844 !important;
   --background: #0b1730 !important;
   --foreground: #f8fafc !important;
+  color-scheme: dark;
+  background: var(--brand-background) !important;
+}
+html.a11y-dark body {
+  background: var(--brand-background) !important;
+  color: var(--brand-text) !important;
+}
+html.a11y-dark body > div,
+html.a11y-dark body main,
+html.a11y-dark body [class*="min-h-screen"] {
+  background-color: var(--brand-background) !important;
+  color: var(--brand-text) !important;
 }
 html.a11y-dark .brand-root {
   --brand-background: #0b1730 !important;
@@ -3834,13 +3615,133 @@ html.a11y-dark .brand-root {
   --brand-muted: #dbeafe !important;
   --brand-border: #526987 !important;
   --brand-surface: #152844 !important;
-  background: #0b1730 !important;
-  color: #f8fafc !important;
+  background: var(--brand-background) !important;
+  color: var(--brand-text) !important;
 }
-html.a11y-dark .brand-root .business-title,
-html.a11y-dark .brand-root .storefront-card-price {
-  color: #bfdbfe !important;
+html.a11y-dark body :is(header, footer, nav, aside, article, section, form, dialog, [role="dialog"]) {
+  border-color: var(--brand-border);
 }
+html.a11y-dark body :is(
+  [class*="bg-white"], [class*="bg-slate-50"], [class*="bg-slate-100"],
+  [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-neutral-50"],
+  [class*="bg-neutral-100"], [class*="bg-zinc-50"], [class*="bg-zinc-100"],
+  [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-surface"]
+) {
+  background-color: var(--brand-surface) !important;
+  color: var(--brand-text) !important;
+}
+html.a11y-dark body :is(
+  [class*="text-slate-900"], [class*="text-slate-800"], [class*="text-slate-700"],
+  [class*="text-gray-900"], [class*="text-gray-800"], [class*="text-gray-700"],
+  [class*="text-neutral-900"], [class*="text-neutral-800"], [class*="text-neutral-700"],
+  [class*="text-zinc-900"], [class*="text-zinc-800"], [class*="text-zinc-700"],
+  [class*="text-stone-900"], [class*="text-stone-800"], [class*="text-stone-700"],
+  [class*="text-ink"], [class*="text-[#111"], [class*="text-[#222"], [class*="text-[#333"]
+) {
+  color: var(--brand-text) !important;
+}
+html.a11y-dark body :is(
+  [class*="border-slate-"], [class*="border-gray-"], [class*="border-neutral-"],
+  [class*="border-zinc-"], [class*="border-stone-"], [class*="border-ink"]
+) {
+  border-color: var(--brand-border) !important;
+}
+html.a11y-dark body :is(input, select, textarea) {
+  color: var(--brand-text) !important;
+  background-color: var(--brand-surface) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-dark body :is(input, textarea)::placeholder {
+  color: #dbeafe !important;
+}
+html.a11y-dark body :is(button:disabled, input:disabled, select:disabled, textarea:disabled) {
+  color: #dbeafe !important;
+  background-color: #263b59 !important;
+  border-color: var(--brand-border) !important;
+  opacity: 1;
+}
+
+/* Explicit shared components whose base colors are not utility classes. */
+html.a11y-dark .storefront-accessibility-toolbar :is(button, section, h2, p, a) {
+  color: var(--brand-text);
+}
+html.a11y-dark .platform-language-switcher {
+  background: var(--brand-surface) !important;
+  color: var(--brand-text) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-dark .platform-language-switcher svg {
+  color: var(--brand-text) !important;
+}
+html.a11y-dark .brand-root :is(
+  .storefront-card, .storefront-language-switcher, .seller-dashboard-header,
+  .seller-public-link-card, .seller-onboarding-card
+) {
+  background: var(--brand-surface) !important;
+  color: var(--brand-text) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-dark .brand-root :is(
+  .seller-public-link-card, .seller-onboarding-card
+) :is(summary, h2, p, label, button, span, svg) {
+  color: var(--brand-text) !important;
+}
+html.a11y-dark .brand-root .storefront-card :is(p, li, small, label, dt, dd, th, td, summary, figcaption) {
+  color: var(--brand-muted) !important;
+}
+html.a11y-dark .brand-root .storefront-card .storefront-card-price,
+html.a11y-dark .brand-root .business-title {
+  color: var(--brand-primary) !important;
+}
+html.a11y-dark .brand-root .storefront-card-service-duration {
+  background: var(--brand-secondary) !important;
+  color: var(--brand-text) !important;
+  border-color: var(--brand-border) !important;
+  font-weight: 700 !important;
+}
+
+/* Marketing page uses the same semantic roles; artwork and photos remain untouched. */
+html.a11y-dark .btime-marketing {
+  background: var(--brand-background) !important;
+  color: var(--brand-text) !important;
+}
+html.a11y-dark .btime-marketing :is(
+  h1, h2, h3, h4, p, li, small, strong, span, label, summary, figcaption,
+  .bm-header, .bm-footer, .bm-features, .bm-quick-points, .bm-hero,
+  .bm-features-grid article, .bm-hero-placeholder, .bm-announcement
+) {
+  color: var(--brand-text) !important;
+}
+html.a11y-dark .btime-marketing :is(
+  .bm-header, .bm-footer, .bm-features, .bm-quick-points, .bm-hero,
+  .bm-features-grid article, .bm-hero-placeholder, .bm-announcement
+) {
+  background: var(--brand-surface) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-dark .btime-marketing :is(
+  .bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link
+) {
+  color: var(--brand-primary) !important;
+}
+html.a11y-dark .btime-marketing :is(.bm-button, .bm-login) {
+  background: var(--brand-primary) !important;
+  color: var(--brand-primary-fg) !important;
+  border-color: var(--brand-primary) !important;
+}
+html.a11y-dark .btime-marketing :is(.bm-button, .bm-login) span {
+  color: var(--brand-primary-fg) !important;
+}
+html.a11y-dark .btime-marketing :is(input, select, textarea) {
+  color: var(--brand-text) !important;
+  background: var(--brand-surface) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-dark .btime-marketing :is(a:hover, button:hover) {
+  filter: brightness(1.12);
+}
+
+/* Combined dark + high-contrast state must override both independent modes. */
 html.a11y-dark.a11y-contrast {
   --brand-background: #050d1c !important;
   --brand-text: #ffffff !important;
@@ -3857,19 +3758,8 @@ html.a11y-dark.a11y-contrast {
 }
 html.a11y-dark.a11y-contrast body,
 html.a11y-dark.a11y-contrast .brand-root {
-  background: #050d1c !important;
-  color: #ffffff !important;
-}
-html.a11y-dark.a11y-contrast .brand-root {
-  --brand-background: #050d1c !important;
-  --brand-text: #ffffff !important;
-  --brand-primary: #bfdbfe !important;
-  --brand-primary-fg: #050d1c !important;
-  --brand-secondary: #172b49 !important;
-  --brand-accent: #ffffff !important;
-  --brand-muted: #ffffff !important;
-  --brand-border: #ffffff !important;
-  --brand-surface: #0b1730 !important;
+  background: var(--brand-background) !important;
+  color: var(--brand-text) !important;
 }
 html.a11y-dark.a11y-contrast body :is(input, select, textarea, button) {
   border-color: #ffffff !important;
@@ -3880,47 +3770,3 @@ html.a11y-dark.a11y-contrast :focus-visible {
   box-shadow: 0 0 0 2px #050d1c !important;
 }
 
-
-/* Bind the legacy dark selectors to the same semantic roles instead of keeping
-   independent hard-coded palettes for storefront, seller, marketing, and platform UI. */
-html.a11y-dark body :is([class*="bg-white"], [class*="bg-slate-50"], [class*="bg-slate-100"], [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-surface"], [class*="bg-neutral-50"], [class*="bg-neutral-100"], [class*="bg-zinc-50"], [class*="bg-zinc-100"], [class*="bg-stone-50"], [class*="bg-stone-100"]) {
-  background-color: var(--brand-surface) !important;
-  color: var(--brand-text) !important;
-}
-html.a11y-dark body :is([class*="text-slate-900"], [class*="text-slate-800"], [class*="text-slate-700"], [class*="text-gray-900"], [class*="text-gray-800"], [class*="text-gray-700"], [class*="text-neutral-900"], [class*="text-neutral-800"], [class*="text-neutral-700"], [class*="text-zinc-900"], [class*="text-zinc-800"], [class*="text-zinc-700"], [class*="text-stone-900"], [class*="text-stone-800"], [class*="text-stone-700"], [class*="text-ink"]) {
-  color: var(--brand-text) !important;
-}
-html.a11y-dark body :is([class*="border-slate-"], [class*="border-gray-"], [class*="border-neutral-"], [class*="border-zinc-"], [class*="border-stone-"], [class*="border-ink"]) {
-  border-color: var(--brand-border) !important;
-}
-html.a11y-dark body :is(input, select, textarea) {
-  color: var(--brand-text) !important;
-  background-color: var(--brand-surface) !important;
-  border-color: var(--brand-border) !important;
-}
-html.a11y-dark .brand-root :is(.storefront-card, .storefront-language-switcher, .seller-dashboard-header, .seller-public-link-card, .seller-onboarding-card) {
-  background: var(--brand-surface) !important;
-  color: var(--brand-text) !important;
-  border-color: var(--brand-border) !important;
-}
-html.a11y-dark .btime-marketing {
-  background: var(--brand-background) !important;
-  color: var(--brand-text) !important;
-}
-html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer, .bm-features, .bm-quick-points, .bm-hero, .bm-features-grid article, .bm-hero-placeholder, .bm-announcement) {
-  background: var(--brand-surface) !important;
-  color: var(--brand-text) !important;
-  border-color: var(--brand-border) !important;
-}
-html.a11y-dark .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
-  color: var(--brand-primary) !important;
-}
-html.a11y-dark .btime-marketing :is(.bm-button, .bm-login) {
-  background: var(--brand-primary) !important;
-  color: var(--brand-primary-fg) !important;
-  border-color: var(--brand-primary) !important;
-}
-html.a11y-dark.a11y-contrast body :is([class*="bg-white"], [class*="bg-slate-50"], [class*="bg-slate-100"], [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-surface"]) {
-  background-color: var(--brand-surface) !important;
-  color: var(--brand-text) !important;
-}
