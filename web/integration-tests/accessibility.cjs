@@ -343,8 +343,18 @@ const routes = [
             if (await darkToggle.getAttribute('aria-pressed') !== 'true') await darkToggle.click();
             const darkEnabled = await page.evaluate(() => document.documentElement.classList.contains('a11y-dark'));
             if (!darkEnabled) failures.push({ route, viewport, error: 'The dark appearance option must activate on every route.' });
-            const darkBackground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-            if (darkBackground !== 'rgb(11, 23, 48)') failures.push({ route, viewport, error: `Global dark mode must apply the shared BTime background on every route; computed body background was ${darkBackground}.` });
+            const darkState = await page.evaluate(() => {
+              const activeToggle = document.querySelector('.storefront-accessibility-toolbar button[aria-pressed="true"]');
+              const style = activeToggle ? getComputedStyle(activeToggle) : null;
+              return {
+                background: getComputedStyle(document.body).backgroundColor,
+                toggleForeground: style?.color ?? null,
+                toggleBackground: style?.backgroundColor ?? null,
+              };
+            });
+            if (darkState.background !== 'rgb(11, 23, 48)') failures.push({ route, viewport, error: `Global dark mode must apply the shared BTime background on every route; computed body background was ${darkState.background}.` });
+            if (darkState.toggleForeground !== null && darkState.toggleForeground !== 'rgb(11, 23, 48)') failures.push({ route, viewport, error: `Active accessibility controls must use the dark-mode primary foreground; computed color was ${darkState.toggleForeground}.` });
+            if (darkState.toggleBackground !== null && darkState.toggleBackground !== 'rgb(147, 197, 253)') failures.push({ route, viewport, error: `Active accessibility controls must use the dark-mode primary background; computed color was ${darkState.toggleBackground}.` });
             if (viewport.width === 390) {
               const darkAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
               if (darkAxe.violations.length) failures.push({ route: route + ' [dark appearance]', viewport, violations: darkAxe.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
@@ -363,6 +373,19 @@ const routes = [
               };
             });
             if (combinedColors.body !== 'rgb(5, 13, 28)') failures.push({ route, viewport, error: `Combined dark and high-contrast mode must use the shared high-contrast body palette; computed background was ${combinedColors.body}.` });
+            const combinedToolbarColors = await page.evaluate(() => {
+              const activeToggle = document.querySelector('.storefront-accessibility-toolbar button[aria-pressed="true"]');
+              const title = document.querySelector('#a11y-title');
+              const toggleStyle = activeToggle ? getComputedStyle(activeToggle) : null;
+              return {
+                toggleForeground: toggleStyle?.color ?? null,
+                toggleBackground: toggleStyle?.backgroundColor ?? null,
+                panelTitle: title ? getComputedStyle(title).color : null,
+              };
+            });
+            if (combinedToolbarColors.toggleForeground !== null && combinedToolbarColors.toggleForeground !== 'rgb(5, 13, 28)') failures.push({ route, viewport, error: `Combined mode active accessibility controls must use the combined primary foreground; computed color was ${combinedToolbarColors.toggleForeground}.` });
+            if (combinedToolbarColors.toggleBackground !== null && combinedToolbarColors.toggleBackground !== 'rgb(191, 219, 254)') failures.push({ route, viewport, error: `Combined mode active accessibility controls must use the combined primary background; computed color was ${combinedToolbarColors.toggleBackground}.` });
+            if (combinedToolbarColors.panelTitle !== null && combinedToolbarColors.panelTitle !== 'rgb(255, 255, 255)') failures.push({ route, viewport, error: `Combined mode accessibility panel title must remain white on the dark surface; computed color was ${combinedToolbarColors.panelTitle}.` });
             if (combinedColors.tenantBackground !== null && combinedColors.tenantBackground !== 'rgb(5, 13, 28)') failures.push({ route, viewport, error: `Combined mode must apply the same high-contrast background inside .brand-root; computed background was ${combinedColors.tenantBackground}.` });
             if (combinedColors.tenantToken !== null && combinedColors.tenantToken.toLowerCase() !== '#050d1c') failures.push({ route, viewport, error: `Combined mode must override tenant-local background tokens; computed token was ${combinedColors.tenantToken}.` });
             if (combinedColors.tenantPrimary !== null && combinedColors.tenantPrimary.toLowerCase() !== '#bfdbfe') failures.push({ route, viewport, error: `Combined mode must use the shared BTime primary token inside .brand-root; computed token was ${combinedColors.tenantPrimary}.` });
