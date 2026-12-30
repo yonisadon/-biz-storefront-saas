@@ -9,6 +9,9 @@ const routes = [
   '/reset-password?token=integration-test-token',
   '/verify-email?token=integration-test-token',
   '/platform-legal',
+  '/platform-legal?returnTo=%2Fregister#terms_of_use',
+  '/platform-legal?returnTo=%2Faccount#privacy_policy',
+  '/platform-legal#accessibility_statement',
   '/biz/a11y-demo',
   '/biz/a11y-demo/legal',
   `/biz/a11y-demo?manage=${customerToken}`,
@@ -27,6 +30,58 @@ const routes = [
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   const failures = [];
   try {
+    // Verify that a first-time platform visitor receives the admin-selected
+    // default, while an explicit visitor choice (including legacy non-Hebrew
+    // choices) takes precedence. The old provider auto-saved Hebrew, so that
+    // legacy value must not mask a newly configured platform default.
+    const languageCases = [
+      {
+        name: 'platform default for a new visitor',
+        expected: 'en',
+        init: null,
+      },
+      {
+        name: 'explicit browser choice overrides platform default',
+        expected: 'ru',
+        init: () => {
+          localStorage.setItem('btime-platform-language', 'ru');
+          localStorage.setItem('btime-platform-language-explicit', 'true');
+        },
+      },
+      {
+        name: 'legacy auto-saved Hebrew does not mask platform default',
+        expected: 'en',
+        init: () => localStorage.setItem('btime-platform-language', 'he'),
+      },
+      {
+        name: 'legacy explicit Russian choice is preserved',
+        expected: 'ru',
+        init: () => localStorage.setItem('btime-platform-language', 'ru'),
+      },
+    ];
+    for (const scenario of languageCases) {
+      const languageContext = await browser.newContext();
+      const languagePage = await languageContext.newPage();
+      if (scenario.init) await languagePage.addInitScript(scenario.init);
+      await languagePage.route('**/api/platform-content/marketing', route => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ content: { defaultLanguage: 'en' } }),
+      }));
+      try {
+        await languagePage.goto('http://localhost:3000/', { waitUntil: 'domcontentloaded' });
+        await languagePage.waitForFunction(
+          expected => document.documentElement.lang === expected,
+          scenario.expected,
+          { timeout: 10000 },
+        );
+      } catch (error) {
+        failures.push({ route: '/', scenario: scenario.name, error: String(error) });
+      } finally {
+        await languageContext.close();
+      }
+    }
+
     const context = await browser.newContext();
     const page = await context.newPage();
     let activePath = '';
