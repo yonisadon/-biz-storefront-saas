@@ -189,3 +189,8 @@ Earlier sections above preserve the historical sequence of findings and intermed
 
 - The first run of the new tenant-root assertions failed only because the test compared the equivalent CSS hex notations `#fff` and `#ffffff` as unequal strings. The computed tenant background token was `#fff`; the body and tenant-root computed background checks passed.
 - Commit c0861456acd1f7222dd7277d7ee84cffce153b83 updates the assertion to accept both valid equivalent white notations. This is a test-only correction; it does not change runtime CSS.
+
+### Unused accessibility translation removed
+
+- Commit 936972090d667aef044c4fdaebec28b7bba906c7 removes the unused `a11yCloseLabel` translation entry from the Hebrew, English, and Russian dictionaries in `GlobalAccessibilityToolbar.tsx`.
+- Cross-check against every `t('...')` key consumed by `AccessibilityToolbar.tsx` showed that this key had no call site. The visible close button uses `a11yClose`, so its accessible name and behavior are unchanged.
