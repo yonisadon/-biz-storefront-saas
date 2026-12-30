@@ -1768,3 +1768,8 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - A stricter second-pass scan found three repeated selector/declaration bodies that the first scan missed because it only flagged groups where all occurrences were identical.
 - Commit 2247232f4d4af38e11f2b6d1845e8164889b3a3b removes redundant repeated rules for the two-column grid at 640px, the two-column luxury catalog at 1024px, and the creative-theme mobile `transform: none` reset already covered by a later global rule.
 - CSS is now 3,768 lines. The stricter scan finds zero repeated declaration bodies for an identical selector; the remaining repeated selectors have differing bodies and require context-aware review.
+
+### Corrected global accessibility smoke test — passed
+
+- The corrected smoke test passed on commit `c0861456acd1f7222dd7277d7ee84cffce153b83`. GitHub Actions logs confirm the axe scan passed for all 21 BTime frontend routes at mobile and desktop widths.
+- This successful run includes the body and `.brand-root` semantic-token checks for light high contrast and combined dark+high-contrast. Latest follow-up CSS deduplication is being revalidated separately.
