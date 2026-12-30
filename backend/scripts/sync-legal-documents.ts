@@ -112,7 +112,7 @@ async function main() {
         documents,
       };
       validateContent(next);
-      if (documentContentChanged(previous, next) && languages.every((language) => previous.version?.[language] === version)) {
+      if (documentContentChanged(previous, next) && languages.some((language) => previous.version?.[language] === version)) {
         throw new Error('Legal content changed but the release version did not; choose a new BTIME_LEGAL_VERSION');
       }
 
