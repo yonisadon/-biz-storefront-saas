@@ -28,4 +28,5 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm audit --audit-level=moderate
       - run: npm run build
+      - run: npm run sync:legal-documents:check
       - run: npm test
