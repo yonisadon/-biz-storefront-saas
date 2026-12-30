@@ -4037,59 +4037,13 @@ html.a11y-contrast body .btime-marketing :is(.bm-contact-legal, .bm-contact-link
 }
 
 
-/* Axe follow-up: fix remaining measured contrast failures at their shared semantic source. */
-html.a11y-dark body .btime-marketing .bm-header .bm-login,
-html.a11y-dark body .btime-marketing .bm-hero-actions .bm-button {
-  color: #0b1730 !important;
-  background-color: #bfdbfe !important;
-  border-color: #bfdbfe !important;
-  opacity: 1 !important;
-  filter: none !important;
-}
-html.a11y-contrast body .btime-marketing .bm-header .bm-login,
-html.a11y-contrast body .btime-marketing .bm-hero-actions .bm-button {
-  color: #ffffff !important;
-  background-color: #17365d !important;
-  border-color: #17365d !important;
-  opacity: 1 !important;
-  filter: none !important;
-}
-html.a11y-dark.a11y-contrast body .btime-marketing .bm-header .bm-login,
-html.a11y-dark.a11y-contrast body .btime-marketing .bm-hero-actions .bm-button {
-  color: #050d1c !important;
-  background-color: #bfdbfe !important;
-  border-color: #bfdbfe !important;
-  opacity: 1 !important;
-  filter: none !important;
-}
-
 /* Pale amber notice surfaces need dark-mode surfaces, not amber text on cream. */
 html.a11y-dark.a11y-contrast body [class*="bg-amber-50"],
-html.a11y-dark.a11y-contrast body .bac-note {
-  color: #ffffff !important;
-  background-color: #152844 !important;
-  border-color: #526987 !important;
-}
-html.a11y-dark.a11y-contrast body [class*="bg-amber-50"] :is(p, span, small, strong, b, a),
-html.a11y-dark.a11y-contrast body .bac-note :is(p, span, small, strong, b, a) {
-  color: #ffffff !important;
-}
-html.a11y-contrast body .bac-note {
-  color: #000000 !important;
-  background-color: #ffffff !important;
-  border-color: #000000 !important;
-}
-html.a11y-contrast body .bac-note :is(p, span, small, strong, b, a) {
-  color: #000000 !important;
-}
 
 /* Keep tenant legal/footer links readable when tenant palette tokens are dark. */
 html.a11y-dark body .brand-root a,
 html.a11y-dark body .brand-root a :is(span, strong, small) {
   color: #bfdbfe !important;
-}
-html.a11y-dark body .brand-root footer :is(p, span, small) {
-  color: #46535a !important;
 }
 
 
