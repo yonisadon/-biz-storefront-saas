@@ -4091,3 +4091,86 @@ html.a11y-dark body .brand-root a :is(span, strong, small) {
 html.a11y-dark body .brand-root footer :is(p, span, small) {
   color: #46535a !important;
 }
+
+
+/* Component-rooted accessibility corrections from the 2026-12-30 axe report.
+   These selectors replace fixed tenant/admin colors at the component boundary. */
+html.a11y-dark .brand-root .transition {
+  color: #ffffff !important;
+}
+html.a11y-dark .brand-root a.transition,
+html.a11y-dark .brand-root a.transition :is(span, strong, small) {
+  color: #bfdbfe !important;
+}
+html.a11y-contrast .brand-root a,
+html.a11y-contrast .brand-root a :is(span, strong, small) {
+  color: #003b73 !important;
+}
+html.a11y-contrast .brand-root [class*="text-red-"] {
+  color: #8b0000 !important;
+}
+html.a11y-dark .brand-root [class*="bg-red-50"] {
+  color: #ffffff !important;
+  background-color: #7f1d1d !important;
+  border-color: #fca5a5 !important;
+}
+html.a11y-dark .brand-root [class*="bg-red-50"] :is(p, span, strong, small) {
+  color: #ffffff !important;
+}
+html.a11y-contrast .brand-root [class*="bg-red-50"] {
+  color: #8b0000 !important;
+  background-color: #ffffff !important;
+  border-color: #000000 !important;
+}
+
+/* Seller navigation uses semantic surface classes in its source markup.
+   Keep selected and unselected controls readable in all preference combinations. */
+html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is(button, section, h2) {
+  color: #ffffff !important;
+}
+html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is(button, section) {
+  background-color: #152844 !important;
+  border-color: #526987 !important;
+}
+html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is([aria-current="page"], [aria-pressed="true"]) {
+  color: #bfdbfe !important;
+  background-color: #172b49 !important;
+  border-color: #bfdbfe !important;
+}
+html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"] :is(span, strong, small) {
+  color: #bfdbfe !important;
+}
+html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is(button, section, h2) {
+  color: #000000 !important;
+  background-color: #ffffff !important;
+  border-color: #000000 !important;
+}
+html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is([aria-current="page"], [aria-pressed="true"]) {
+  color: #003b73 !important;
+  background-color: #ffffff !important;
+  border: 2px solid #000000 !important;
+}
+html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"],
+html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"] :is(span, strong, small) {
+  color: #003b73 !important;
+}
+html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is(button, section, h2) {
+  color: #ffffff !important;
+  background-color: #152844 !important;
+  border-color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is([aria-current="page"], [aria-pressed="true"]) {
+  color: #bfdbfe !important;
+  background-color: #172b49 !important;
+  border: 2px solid #ffffff !important;
+}
+
+/* Filled dark platform-admin navigation links must not inherit the light-link color. */
+html.a11y-contrast body a[class*="bg-slate-900"],
+html.a11y-contrast body a[class*="bg-slate-900"] :is(span, strong, small) {
+  color: #ffffff !important;
+}
+html.a11y-dark body a[class*="bg-slate-900"],
+html.a11y-dark body a[class*="bg-slate-900"] :is(span, strong, small) {
+  color: #ffffff !important;
+}
