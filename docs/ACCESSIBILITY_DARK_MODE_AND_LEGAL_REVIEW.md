@@ -164,3 +164,10 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - This file was a wrapper around the same AccessibilityToolbar component with storefront translations, but no route used it. Its deletion removes an unused implementation path and prevents future confusion about separate storefront toolbar instances.
 - Updated docs/LOCALIZATION_AND_LEGAL_CONTENT.md and docs/BTIME_CURRENT_BEHAVIOR_AND_DECISIONS.md to supersede the older description of separate platform/storefront toolbars.
 - This deletion is separate from the 315-line CSS cleanup and the three exact duplicate CSS rules removed earlier.
+
+### 2026-12-30 — automated global preference assertions added
+
+- Updated web/integration-tests/accessibility.cjs in commit 68f8ca98645ec011474d2546c0481ea792923936.
+- For every existing route and both existing viewport sizes, the accessibility smoke test now checks computed body background for global dark mode, combined dark+high-contrast, and light high-contrast; it also verifies global readable font, line spacing, and reversible root text scaling.
+- The test still verifies exactly one visible toolbar trigger per route and toggles dark mode off before continuing. Existing axe scans and route-specific checks remain in place.
+- These are test assertions only; they do not constitute a passed run. CI for the latest code commit is still required.
