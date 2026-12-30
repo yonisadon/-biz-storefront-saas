@@ -54,8 +54,9 @@
 ## Completion gates
 
 - [x] Confirm CI for branch commit `731298dc17f19371a34767511396d50661f67ff9`: Web build and lint, Validate, and BTime frontend accessibility smoke test all passed.
-- [ ] Implement global behavior for contrast, line spacing, readable font, and link highlighting (currently mostly `.brand-root` scoped).
-- [ ] Consolidate overlapping dark rules into one semantic token system without removing global dark-mode scope.
+- [x] Add global behavior for contrast, line spacing, readable font, and link highlighting.
+- [x] Add a final shared semantic token layer for dark mode, high contrast, and the combined dark+contrast state without removing global dark-mode scope.
+- [ ] Consolidate/remove legacy overlapping dark rule groups after browser validation confirms the new layer covers every route and component.
 - [ ] Complete mobile/desktop visual review in light, dark, and high-contrast modes.
 - [ ] Check all shared platform, auth, account, marketing, seller-management, and platform-admin screens for regressions.
 - [ ] Read the current Registry legal record without writing to it.
@@ -93,3 +94,14 @@ The active product decision is explicit: the accessibility toolbar is present on
 - No claim is made that visual accessibility or WCAG 2.2 AA has been verified. Browser review, keyboard/screen-reader testing, contrast measurement, zoom/reflow, RTL/LTR, and portal/dialog checks remain outstanding.
 - The fresh read-only Production Registry comparison of all nine legal title/body pairs remains outstanding. No Registry write or publication is authorized by this review.
 - PR #173 remains Draft and unmerged. No Production deployment is part of this work.
+
+
+### 2026-12-30 — first global preference implementation
+
+- Updated web/app/globals.css in commit cc2be349ea2b2ba5f9d9532ff5c147b82a1a7113.
+- Global readable-font, spacing, and link-highlighting now target the entire page, not only .brand-root.
+- High contrast now has platform-wide semantic color values and shared treatment for common text/surface/control classes.
+- Dark mode now has a final platform-wide BTime blue/navy semantic token layer, including .brand-root, replacing the previous gold-toned primary override while active.
+- When dark and high contrast are both enabled, a combined dark high-contrast palette is explicitly defined. Stored tenant branding is not changed; the original tenant palette returns when the mode classes are removed.
+- This is a first additive implementation layer. Legacy dark rules remain underneath for now to avoid deleting selectors before visual regression review. Their consolidation/removal is still open.
+- Automated CI for this commit was queued at the time of this note; no pass/fail result is claimed yet. Browser review and the general accessibility audit remain open.
