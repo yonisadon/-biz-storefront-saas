@@ -3692,3 +3692,49 @@ html.a11y-dark .btime-marketing :is(a:hover, button:hover) {
   margin-inline: auto !important;
   text-align: center !important;
 }
+
+
+/* Customer storefront readability: service duration is important booking information,
+   so it must remain distinct from the tenant's secondary/brand tint in every mode. */
+.brand-root .storefront-card-service-duration {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid color-mix(in srgb, var(--brand-text) 28%, transparent);
+  background: #f1f5f9;
+  color: #1f2937;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+/* Dark accessibility mode uses neutral charcoal surfaces rather than blue-slate.
+   Keep the dark preference enabled while preserving clear text and booking metadata. */
+html.a11y-dark body [class*="min-h-screen"].brand-root {
+  --brand-background: #18181b !important;
+  --brand-text: #fafafa !important;
+  --brand-surface: #27272a !important;
+  --brand-secondary: #3f3f46 !important;
+  --brand-primary: #e5c18b !important;
+  --brand-primary-fg: #18181b !important;
+  --brand-muted: #d4d4d8 !important;
+  --brand-border: #52525b !important;
+  background: #18181b !important;
+  color: #fafafa !important;
+}
+html.a11y-dark .brand-root .storefront-card {
+  background: #27272a !important;
+  color: #fafafa !important;
+  border-color: #71717a !important;
+}
+html.a11y-dark .brand-root .storefront-card-service-duration {
+  background: #3f3f46 !important;
+  color: #fafafa !important;
+  border-color: #a1a1aa !important;
+  font-weight: 700 !important;
+}
+html.a11y-dark .brand-root .storefront-card :is(p, li, small, label, dt, dd, th, td, summary, figcaption) {
+  color: #e4e4e7 !important;
+}
+html.a11y-dark .brand-root .storefront-card :is(.storefront-card-price, .storefront-card-service-duration) {
+  color: #fafafa !important;
+}
