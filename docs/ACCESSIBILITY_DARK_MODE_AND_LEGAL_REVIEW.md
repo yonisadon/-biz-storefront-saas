@@ -217,3 +217,9 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - Removed the previous generic `.brand-root` reduced-motion block, duplicate html scroll rule, and storefront-gallery-specific transition override because the global rule now covers those elements. Kept specialized reduced-motion rules that remove particular transforms/hover movement; those have distinct behavior beyond duration reduction.
 - Added route-by-route Playwright assertions in commit 75005e8b9f4a6910a6d4bf9e2a37565a283b7769. Every route at both mobile and desktop viewports now checks root scroll behavior and a representative interactive element's computed transition duration while emulating the OS reduced-motion preference.
 - This is an accessibility behavior change, not only a cleanup. Its CI result is pending.
+
+### General accessibility — 320px reflow coverage added
+
+- Commit 80b184e998ae5a32730830b7e025e143f01a1590 adds a 320px-wide viewport to the route-by-route Playwright matrix, alongside the existing 390px mobile and 1280px desktop widths.
+- At every tested route and viewport, the test now checks that the document itself does not overflow horizontally. Intentional horizontal scrolling inside contained widgets (such as carousels) remains allowed.
+- This provides a direct 320 CSS-pixel reflow check relevant to WCAG reflow expectations. It is not a substitute for a full 200%/400% browser zoom review. CI is pending.
