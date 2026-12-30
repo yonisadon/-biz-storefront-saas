@@ -4,7 +4,6 @@ import { getCtx, getLegal, getStorefront } from '@/lib/api';
 import { LEGAL_DOCS } from '@/lib/legalDefaults';
 import { themeVars } from '@/lib/theme';
 import StorefrontLanguageProvider, { StorefrontLanguageSwitcher, StorefrontText } from '@/components/StorefrontLanguageProvider';
-import StorefrontAccessibilityToolbar from '@/components/StorefrontAccessibilityToolbar';
 import StorefrontLegalDefaultText, { StorefrontLegalDocumentTitle, StorefrontLegalLanguageNotice, StorefrontLegalVersion } from '@/components/StorefrontLegalDefaultText';
 import { normalizeStorefrontLanguage } from '@/lib/storefrontI18n';
 
@@ -76,7 +75,6 @@ export default async function LegalPage({ params }: Props) {
           </section>)}
         </div>
       </main>
-      <StorefrontAccessibilityToolbar statementHref={ctx.base ? `${ctx.base}/legal#accessibility_statement` : `/biz/${slug}/legal#accessibility_statement`} />
     </div>
     </StorefrontLanguageProvider>
   );
