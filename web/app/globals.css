@@ -3683,3 +3683,12 @@ html.a11y-dark .btime-marketing :is(input, select, textarea) {
 html.a11y-dark .btime-marketing :is(a:hover, button:hover) {
   filter: brightness(1.12);
 }
+
+
+/* 2026-12-30 correction from user review:
+   keep the business name centered; position only the language selector at the physical left.
+   Center the title without changing the identity/gallery composition or description flow. */
+.brand-root .storefront-universal-hero-copy .business-title {
+  margin-inline: auto !important;
+  text-align: center !important;
+}
