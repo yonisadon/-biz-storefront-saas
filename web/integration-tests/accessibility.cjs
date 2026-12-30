@@ -458,7 +458,7 @@ const routes = [
         if (route === '/account') {
           await page.getByRole('button', { name: 'התנתקות' }).click();
           await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
-          await page.waitForURL('**/login', { waitUntil: 'domcontentloaded', timeout: 15000 });
+          await page.waitForFunction(() => window.location.pathname === '/login', null, { timeout: 15000 });
         }
         if (route === '/biz/a11y-demo') {
           await page.keyboard.press('Escape');
@@ -472,7 +472,7 @@ const routes = [
           await page.getByRole('button', { name: 'התנתקות' }).waitFor({ state: 'visible', timeout: 10000 });
           await page.getByRole('button', { name: 'התנתקות' }).click();
           await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
-          await page.waitForURL('**/login', { waitUntil: 'domcontentloaded', timeout: 15000 });
+          await page.waitForFunction(() => window.location.pathname === '/login', null, { timeout: 15000 });
         }
       }
     }
