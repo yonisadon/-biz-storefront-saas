@@ -3836,3 +3836,115 @@ html.a11y-dark.a11y-contrast .btime-marketing .bm-hero-actions .bm-button {
 html.a11y-dark.a11y-contrast .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
   color: #bfdbfe !important;
 }
+
+
+/* Route/component-specific contrast corrections found by axe in platform admin and seller views. */
+html.a11y-dark body :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--brand-text) !important;
+}
+html.a11y-contrast body :is(h1, h2, h3, h4, h5, h6) {
+  color: #000000 !important;
+}
+html.a11y-dark body [class*="bg-blue-50"] {
+  background-color: var(--brand-surface) !important;
+  color: var(--brand-text) !important;
+}
+html.a11y-contrast body [class*="bg-blue-50"] {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}
+html.a11y-dark body [class*="border-blue-200"] {
+  border-color: var(--brand-border) !important;
+}
+html.a11y-contrast body [class*="border-blue-200"] {
+  border-color: #000000 !important;
+}
+html.a11y-dark .storefront-accessibility-toolbar button[aria-pressed="true"] {
+  color: #0b1730 !important;
+}
+html.a11y-dark.a11y-contrast .storefront-accessibility-toolbar button[aria-pressed="true"] {
+  color: #050d1c !important;
+}
+html.a11y-dark .brand-root :is(a, [class~="text-primary"]):not([class*="text-green"]):not([class*="text-emerald"]) {
+  color: var(--brand-primary) !important;
+}
+html.a11y-contrast .brand-root :is(a, [class~="text-primary"]):not([class*="text-green"]):not([class*="text-emerald"]) {
+  color: #003b73 !important;
+}
+html.a11y-dark .brand-root [class*="text-ink"] {
+  color: var(--brand-text) !important;
+  opacity: 1 !important;
+}
+html.a11y-contrast .brand-root [class*="text-ink"] {
+  color: #000000 !important;
+  opacity: 1 !important;
+}
+html.a11y-dark .brand-root [role="group"] button {
+  color: var(--brand-text) !important;
+  background-color: var(--brand-surface) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-contrast .brand-root [role="group"] button {
+  color: #000000 !important;
+  background-color: #ffffff !important;
+  border-color: #000000 !important;
+}
+html.a11y-dark .brand-root [aria-current="page"] {
+  color: var(--brand-primary) !important;
+  background-color: var(--brand-secondary) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-contrast .brand-root [aria-current="page"] {
+  color: #17365d !important;
+  background-color: #ffffff !important;
+  border-color: #000000 !important;
+}
+html.a11y-dark .brand-root [class*="ring-primary"] {
+  color: var(--brand-text) !important;
+  background-color: var(--brand-surface) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-contrast .brand-root [class*="ring-primary"] {
+  color: #000000 !important;
+  background-color: #ffffff !important;
+  border-color: #000000 !important;
+}
+html.a11y-dark .brand-root [data-customer-appointment-manager],
+html.a11y-dark .brand-root [data-appointment-card] {
+  background-color: var(--brand-surface) !important;
+  color: var(--brand-text) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-contrast .brand-root [data-customer-appointment-manager],
+html.a11y-contrast .brand-root [data-appointment-card] {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  border-color: #000000 !important;
+}
+html.a11y-dark .brand-root [data-appointment-card] :is(p, span, li, dt, dd, label, h1, h2, h3, summary) {
+  color: var(--brand-text) !important;
+}
+html.a11y-contrast .brand-root [data-appointment-card] :is(p, span, li, dt, dd, label, h1, h2, h3, summary) {
+  color: #000000 !important;
+}
+html.a11y-dark body :is(.bac-section-heading, .bac-media-field, .bac-announcement-help, .bac-add-announcement, .bac-section-summary) {
+  background-color: var(--brand-surface) !important;
+  color: var(--brand-text) !important;
+  border-color: var(--brand-border) !important;
+}
+html.a11y-dark body :is(.bac-section-heading, .bac-media-field, .bac-section-summary) :is(h2, h3, p, span, b, label, strong, small) {
+  color: var(--brand-text) !important;
+}
+html.a11y-contrast body :is(.bac-section-heading, .bac-media-field, .bac-announcement-help, .bac-add-announcement, .bac-section-summary) {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  border-color: #000000 !important;
+}
+html.a11y-contrast body :is(.bac-section-heading, .bac-media-field, .bac-section-summary) :is(h2, h3, p, span, b, label, strong, small) {
+  color: #000000 !important;
+}
+html.a11y-dark body :is(select, input, textarea, button)[class*="border-slate-300"] {
+  color: var(--brand-text) !important;
+  background-color: var(--brand-surface) !important;
+  border-color: var(--brand-border) !important;
+}
