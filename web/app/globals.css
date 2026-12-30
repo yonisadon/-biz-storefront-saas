@@ -3350,6 +3350,17 @@ html.a11y-focus .platform-language-switcher:has(.platform-language-select:focus-
 .platform-language-switcher .platform-language-select {
   -webkit-tap-highlight-color: transparent;
 }
+@media (max-width: 360px) {
+  /* Keep the full language control inside the physical left half on narrow phones. */
+  .brand-root .storefront-language-switcher {
+    gap: .35rem !important;
+    padding-inline: .5rem !important;
+    font-size: .75rem !important;
+  }
+  .brand-root .storefront-language-switcher > span:nth-of-type(2) {
+    gap: .25rem !important;
+  }
+}
 .btime-marketing .bm-language-switcher { border-radius: 9999px !important; }
 .btime-marketing .bm-language-switcher .platform-language-select { max-width: none !important; }
 
