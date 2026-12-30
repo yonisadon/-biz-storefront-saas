@@ -3948,3 +3948,90 @@ html.a11y-dark body :is(select, input, textarea, button)[class*="border-slate-30
   background-color: var(--brand-surface) !important;
   border-color: var(--brand-border) !important;
 }
+
+
+/* Combined mode must win over light-only high-contrast rules above it. */
+html.a11y-dark.a11y-contrast body :is(h1, h2, h3, h4, h5, h6, p, span, li, dt, dd, label, small, strong, summary, figcaption) {
+  color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast body a,
+html.a11y-dark.a11y-contrast body a :is(span, strong, small) {
+  color: #bfdbfe !important;
+}
+html.a11y-dark.a11y-contrast body :is([class*="text-green-"], [class*="text-emerald-"]) {
+  color: #86efac !important;
+}
+html.a11y-dark.a11y-contrast body :is([class*="text-red-"], [class*="text-rose-"]) {
+  color: #fca5a5 !important;
+}
+html.a11y-dark.a11y-contrast body :is([class*="text-amber-"], [class*="text-yellow-"], [class*="text-orange-"]) {
+  color: #fcd34d !important;
+}
+html.a11y-dark.a11y-contrast body [class*="bg-blue-50"] {
+  background-color: #152844 !important;
+  color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast body [class*="border-blue-200"] {
+  border-color: #526987 !important;
+}
+html.a11y-dark.a11y-contrast .brand-root :is(a, [class~="text-primary"]):not([class*="text-green"]):not([class*="text-emerald"]) {
+  color: #bfdbfe !important;
+}
+html.a11y-dark.a11y-contrast .brand-root [class*="text-ink"] {
+  color: #ffffff !important;
+  opacity: 1 !important;
+}
+html.a11y-dark.a11y-contrast .brand-root [role="group"] button,
+html.a11y-dark.a11y-contrast .brand-root [class*="ring-primary"] {
+  color: #ffffff !important;
+  background-color: #152844 !important;
+  border-color: #526987 !important;
+}
+html.a11y-dark.a11y-contrast .brand-root [aria-current="page"] {
+  color: #bfdbfe !important;
+  background-color: #172b49 !important;
+  border-color: #526987 !important;
+}
+html.a11y-dark.a11y-contrast .brand-root [data-customer-appointment-manager],
+html.a11y-dark.a11y-contrast .brand-root [data-appointment-card],
+html.a11y-dark.a11y-contrast body :is(.bac-section-heading, .bac-media-field, .bac-announcement-help, .bac-add-announcement, .bac-section-summary) {
+  background-color: #152844 !important;
+  color: #ffffff !important;
+  border-color: #526987 !important;
+}
+html.a11y-dark.a11y-contrast body :is(.bac-section-heading, .bac-media-field, .bac-section-summary) :is(h2, h3, p, span, b, label, strong, small) {
+  color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast .brand-root [data-appointment-card] :is(p, span, li, dt, dd, label, h1, h2, h3, summary) {
+  color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast body :is(button, a)[class*="bg-primary"] {
+  color: #050d1c !important;
+}
+html.a11y-dark.a11y-contrast .storefront-accessibility-toolbar button[aria-pressed="true"] {
+  color: #050d1c !important;
+}
+html.a11y-dark.a11y-contrast body .btime-marketing :is(a.bm-login, a.bm-button) {
+  color: #050d1c !important;
+  background-color: #bfdbfe !important;
+  border-color: #bfdbfe !important;
+}
+html.a11y-dark.a11y-contrast body .btime-marketing :is(.bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
+  color: #bfdbfe !important;
+}
+html.a11y-dark body .btime-marketing :is(a.bm-login, a.bm-button) {
+  color: #0b1730 !important;
+  background-color: #93c5fd !important;
+  border-color: #93c5fd !important;
+}
+html.a11y-dark body .btime-marketing :is(.bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
+  color: #93c5fd !important;
+}
+html.a11y-contrast body .btime-marketing :is(a.bm-login, a.bm-button) {
+  color: #ffffff !important;
+  background-color: #17365d !important;
+  border-color: #17365d !important;
+}
+html.a11y-contrast body .btime-marketing :is(.bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
+  color: #003b73 !important;
+}
