@@ -222,7 +222,7 @@
 }
 .btime-marketing .bm-button:hover {
   color: #102947;
-  border-color: #102947;
+  
   background: rgb(23 54 93 / 5%);
   transform: none;
   box-shadow: none;
@@ -303,7 +303,7 @@
 
 
 /* Public marketing page refinements: clear primary action and benefit-led content. */
-.btime-marketing .bm-hero-actions { display:flex; align-items:center; flex-wrap:wrap; gap:14px; }
+.btime-marketing .bm-hero-actions {    gap:14px; }
 .btime-marketing .bm-button {
   color:#fff;
   background:#17365d;
@@ -423,11 +423,11 @@
 
 
 /* Main marketing hero image carousel controls. */
-.btime-marketing .bm-hero-carousel { position: relative; width: 100%; }
+.btime-marketing .bm-hero-carousel { position: relative;  }
 .btime-marketing .bm-hero-carousel > button { padding: 0; border: 0; background: transparent; }
 .btime-marketing .bm-hero-carousel-controls {
-  display: flex; align-items: center; justify-content: center; gap: 14px;
-  margin-top: 10px; color: var(--muted); font-size: 12px;
+     gap: 14px;
+   color: var(--muted); font-size: 12px;
 }
 .btime-marketing .bm-hero-carousel-controls button {
   display: inline-flex; width: 34px; height: 34px; align-items: center; justify-content: center;
@@ -439,9 +439,9 @@
   outline: 3px solid var(--blue); outline-offset: 3px;
 }
 
-.btime-marketing .bm-hero-dots { display:flex; align-items:center; gap:3px; }
-.btime-marketing .bm-hero-carousel-controls .bm-hero-dot { width:24px; height:32px; border:0; background:transparent; position:relative; }
-.btime-marketing .bm-hero-dot::after { content:""; width:9px; height:9px; border-radius:50%; background:#a7b3c4; }
+.btime-marketing .bm-hero-dots {   gap:3px; }
+
+.btime-marketing .bm-hero-dot::after {  width:9px; height:9px;  background:#a7b3c4; }
 .btime-marketing .bm-hero-dot.active::after { background:#1769c2; }
 
 
@@ -452,23 +452,23 @@
   font-size:14px; font-weight:700; text-decoration:underline; text-underline-offset:4px;
 }
 .btime-marketing .bm-hero-carousel-track {
-  display:flex; gap:14px; width:100%; overflow-x:auto; overflow-y:hidden;
-  scroll-snap-type:x mandatory; scroll-behavior:smooth; overscroll-behavior-inline:contain;
+  display:flex; gap:14px;   
+    overscroll-behavior-inline:contain;
   -webkit-overflow-scrolling:touch; scrollbar-width:thin; scrollbar-color:#9aabc0 #edf1f6;
   padding:0 0 10px;
 }
 .btime-marketing .bm-hero-carousel-slide {
-  flex:0 0 88%; min-width:0; scroll-snap-align:start; cursor:zoom-in;
-  padding:0; border:0; background:transparent;
+  flex:0 0 88%; min-width:0;  
+   border:0; background:transparent;
 }
 .btime-marketing .bm-hero-carousel-slide img {
-  display:block; width:100%; height:auto; max-height:460px; aspect-ratio:16 / 11;
-  object-fit:contain; border-radius:12px; background:#f8fafc;
+    height:auto; max-height:460px; aspect-ratio:16 / 11;
+   border-radius:12px; background:#f8fafc;
 }
 .btime-marketing .bm-hero-gallery-hint {
-  margin:2px 0 0; color:#667386; font-size:12px; text-align:center;
+  margin:2px 0 0; color:#667386;  
 }
-.btime-marketing .bm-hero-counter { min-width:42px; text-align:center; font-size:12px; font-weight:700; color:#667386; }
+.btime-marketing .bm-hero-counter {     color:#667386; }
 @media(min-width:761px) {
   .btime-marketing .bm-hero-carousel-slide { flex-basis:94%; }
 }
@@ -488,7 +488,7 @@
 }
 .btime-marketing .bm-hero-carousel-track {
   overflow-x: scroll;
-  overflow-y: hidden;
+  
   scrollbar-width: auto;
   scrollbar-color: #8297b2 #e8edf3;
   scroll-snap-type: x mandatory;
@@ -497,16 +497,16 @@
   overscroll-behavior-x: contain;
 }
 .btime-marketing .bm-hero-carousel-slide {
-  flex: 0 0 100%;
+  
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
 .btime-marketing .bm-hero-carousel-slide img {
-  width: 100%;
+  
   height: auto;
-  max-height: none;
-  aspect-ratio: auto;
-  object-fit: contain;
+  
+  
+  
 }
 .btime-marketing .bm-hero-gallery-hint {
   display: block;
