@@ -242,3 +242,10 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - Commit 59b1472d119644e9d4bc15d86d1ff8886609fa44 extends neutral text mappings to gray/slate/zinc/neutral/stone 500 and 600 classes, maps blue and green/emerald utility text to palette-appropriate accessible colors while preserving semantic hue, fixes active accessibility-toolbar button foregrounds, and explicitly styles marketing actions/links for light contrast and dark modes.
 - Commit 1db1857662883264cb688363f01f85445879a1f1 adds the final combined dark+high-contrast marketing overrides so the combined state remains on the shared navy/light-blue palette rather than falling back to the light-only contrast palette.
 - The axe run that found these issues is intentionally recorded as failed; it revealed genuine contrast problems rather than being waived. The latest fixes must pass the same route-by-route scans before closure. Further component-specific failures may remain.
+
+### Follow-up axe pass — targeted platform, seller and storefront corrections
+
+- The next axe run confirmed that some remaining failures were not neutral text utilities: marketing page component styles, platform-admin content editor fields, customer appointment cards, seller calendar controls, and tenant legal/footer links had their own colors/backgrounds.
+- Commit a7083992138974c0b2f1ee00ce3caf05e5219637 adds explicit semantic mapping for admin content-editor surfaces, headings, blue info surfaces, form controls, seller calendar groups/active tabs, appointment manager cards, tenant links, and text-ink opacity utilities.
+- Commit 93e2fd5f4bf8cb7149bdcb9f32e8cdd674ae955b adds matching marketing.css overrides at the component stylesheet level so page-specific styles cannot defeat the global accessibility palette. Filled actions and links now have explicit foreground/background combinations for light contrast, dark, and combined dark+high-contrast.
+- The previous run on commit 1db1857 still failed, and these new fixes have not yet been validated by a fresh completed smoke test. Do not mark contrast closure until axe is green in all three modes.
