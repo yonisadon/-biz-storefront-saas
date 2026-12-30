@@ -379,7 +379,7 @@ const routes = [
           await storefrontLanguageSelect.selectOption('en');
           const englishPillBox = await languagePill.boundingBox();
           if (!englishPillBox || englishPillBox.x + englishPillBox.width > viewport.width / 2) {
-            failures.push({ route, viewport, error: 'The storefront language pill must stay at the inline-start edge in English (left in LTR).' });
+            failures.push({ route, viewport, error: 'The storefront language pill must stay on the physical left side in English.' });
           }
           await page.locator('[data-accessibility-toolbar-trigger="true"]').click();
           let toolbarDialog = page.getByRole('dialog');
@@ -390,8 +390,8 @@ const routes = [
           await page.locator('[data-accessibility-toolbar-trigger="true"]').click();
           await storefrontLanguageSelect.selectOption('he');
           const hebrewPillBox = await languagePill.boundingBox();
-          if (!hebrewPillBox || hebrewPillBox.x < viewport.width / 2) {
-            failures.push({ route, viewport, error: 'The storefront language pill must stay at the inline-start edge in Hebrew (right in RTL).' });
+          if (!hebrewPillBox || hebrewPillBox.x + hebrewPillBox.width > viewport.width / 2) {
+            failures.push({ route, viewport, error: 'The storefront language pill must stay on the physical left side in Hebrew too.' });
           }
           const accessibilityTrigger = page.locator('[data-accessibility-toolbar-trigger="true"]').first();
           await accessibilityTrigger.click();
