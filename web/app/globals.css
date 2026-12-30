@@ -3746,8 +3746,22 @@ html.a11y-dark.a11y-contrast {
   --foreground: #ffffff !important;
   color-scheme: dark;
 }
-html.a11y-dark.a11y-contrast body,
+html.a11y-dark.a11y-contrast body {
+  background: var(--brand-background) !important;
+  color: var(--brand-text) !important;
+}
+/* Tenant roots declare their own tokens, so override them explicitly in the
+   combined state instead of relying on inheritance from the html element. */
 html.a11y-dark.a11y-contrast .brand-root {
+  --brand-background: #050d1c !important;
+  --brand-text: #ffffff !important;
+  --brand-primary: #bfdbfe !important;
+  --brand-primary-fg: #050d1c !important;
+  --brand-secondary: #172b49 !important;
+  --brand-accent: #ffffff !important;
+  --brand-muted: #ffffff !important;
+  --brand-border: #ffffff !important;
+  --brand-surface: #0b1730 !important;
   background: var(--brand-background) !important;
   color: var(--brand-text) !important;
 }
