@@ -20,8 +20,6 @@ const routes = [
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   const failures = [];
   try {
-    const context = await browser.newContext();
-
     // Verify that a first-time platform visitor receives the admin-selected
     // default, while an explicit visitor choice (including legacy non-Hebrew
     // choices) takes precedence. The old provider auto-saved Hebrew, so that
@@ -52,7 +50,8 @@ const routes = [
       },
     ];
     for (const scenario of languageCases) {
-      const languagePage = await context.newPage();
+      const languageContext = await browser.newContext();
+      const languagePage = await languageContext.newPage();
       if (scenario.init) await languagePage.addInitScript(scenario.init);
       await languagePage.route('**/api/platform-content/marketing', route => route.fulfill({
         status: 200,
@@ -69,10 +68,11 @@ const routes = [
       } catch (error) {
         failures.push({ route: '/', scenario: scenario.name, error: String(error) });
       } finally {
-        await languagePage.close();
+        await languageContext.close();
       }
     }
 
+    const context = await browser.newContext();
     const page = await context.newPage();
     for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
       await page.setViewportSize(viewport);
