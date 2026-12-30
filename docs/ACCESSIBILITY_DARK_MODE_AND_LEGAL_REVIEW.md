@@ -261,3 +261,11 @@ Earlier sections above preserve the historical sequence of findings and intermed
 
 - Added a targeted computed-style assertion for the marketing login action at 390px. It reports the actual foreground, background, opacity, filter, and parent opacity/filter when the action does not receive the expected dark semantic colors.
 - Commit 4e2396d09887c5512a45b129575ce2e0350cff4c adds this diagnostic alongside the axe scan so the remaining marketing action issue can be traced to selector/cascade versus opacity/filter rather than patched blindly.
+
+
+### Follow-up: remove competing marketing palette and correct remaining axe findings
+
+- A fresh inspection of the failed axe report identified specific remaining contrast failures in the marketing login action (dark and high-contrast modes), pale amber notice surfaces in combined mode, and tenant legal/footer links.
+- Added targeted corrections to the global semantic accessibility layer in `web/app/globals.css`: marketing filled actions now use explicit high-contrast foreground/background pairs with opacity/filter reset; pale amber notice surfaces switch to the combined dark surface with white text; tenant legal links use the shared accessible link color; muted tenant footer text is darkened to clear the measured contrast threshold.
+- Removed the 37-line legacy accessibility palette block from `web/app/marketing.css`. Those route-local dark/high-contrast/combined overrides duplicated and competed with the global semantic palette. The global stylesheet is now the single owner of accessibility mode colors for the marketing page as well.
+- This is a verified source deletion (not merely an override): the local block was removed from the file. The new corrections are not considered validated until the latest branch commit completes the full mobile/desktop CI matrix and axe scans. Do not mark the remaining contrast work closed based on the earlier failed run.
