@@ -83,11 +83,25 @@ html.a11y-font-1 { font-size: 112.5%; }
 html.a11y-font-2 { font-size: 125%; }
 html.a11y-font-3 { font-size: 137.5%; }
 html.a11y-focus :focus-visible { outline: 4px solid #ffbf00 !important; outline-offset: 3px !important; box-shadow: 0 0 0 2px #111 !important; }
+html.a11y-reduce-motion {
+  scroll-behavior: auto !important;
+}
 html.a11y-reduce-motion *, html.a11y-reduce-motion *::before, html.a11y-reduce-motion *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   scroll-behavior: auto !important;
   transition-duration: 0.01ms !important;
+}
+/* The operating-system preference is a general accessibility baseline, not
+   a storefront-only enhancement or a toolbar-only preference. */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  body *, body *::before, body *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 
@@ -118,14 +132,7 @@ html.a11y-reduce-motion *, html.a11y-reduce-motion *::before, html.a11y-reduce-m
   --brand-focus: var(--brand-primary);
 }
 .brand-root a, .brand-root button { transition-duration: 180ms; }
-@media (prefers-reduced-motion: reduce) {
-  .brand-root *, .brand-root *::before, .brand-root *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
-  }
-}
+
 
 
 /* Customer-facing typography: safe defaults plus four curated Hebrew font systems. */
@@ -153,9 +160,7 @@ html.a11y-reduce-motion *, html.a11y-reduce-motion *::before, html.a11y-reduce-m
 .brand-root .storefront-card-price { color: var(--brand-primary); }
 .brand-root .storefront-card-action { min-height: 44px; }
 html { scroll-behavior: smooth; }
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-}
+
 
 /* High-contrast mode also covers controls that intentionally use fixed social/brand colors. */
 html.a11y-contrast .brand-root :is(a, button)[class*="bg-[#25D366]"],
@@ -708,12 +713,7 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   .brand-root .storefront-hero-actions { gap: .4rem; }
   .brand-root .storefront-hero-action { padding-inline: .35rem; font-size: .8rem; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .brand-root .storefront-gallery-wrap * { transition-duration: 0.01ms !important; }
-}
-html.a11y-reduce-motion .brand-root .storefront-gallery-wrap * {
-  transition-duration: 0.01ms !important;
-}
+
 
 /* Quiet customer-facing controls across the storefront, including the booking flow. */
 .brand-root button {
