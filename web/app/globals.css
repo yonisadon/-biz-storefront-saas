@@ -3634,3 +3634,9 @@ html.a11y-dark .brand-root .storefront-card :is(h1, h2, h3, h4, p, span, label, 
 html.a11y-dark .brand-root .storefront-card .storefront-card-price {
   color: #e5c18b !important;
 }
+
+
+/* Light-mode secondary text must remain legible at WCAG AA contrast levels. */
+html:not(.a11y-dark) .brand-root :is(.text-ink\\/70, .text-ink\\/60, .text-ink\\/55, .text-ink\\/50, .text-ink\\/45) {
+  color: #566158 !important;
+}
