@@ -37,7 +37,20 @@ The accessibility toolbar is mandatory on every page, including legal-document p
 - Platform accessibility browser workflow: **passed** on the latest PR head (run #52723034165); axe scan and mandatory toolbar-presence assertion passed on all 13 platform routes at mobile and desktop viewport sizes.
 - Web lint/build, full validation, CRM PostgreSQL integration, platform Registry migration smoke test, and tenant Push migration smoke test: **all passed** on the latest PR head (runs #52723034172, #52723034164, #52723034184, #52723034170 and #52723034225).
 - The storefront legal-page toolbar still requires a runtime check against a reachable business API/business slug; the platform-only smoke test does not cover that route.
-- Run `cd backend && npm run sync:legal-documents` only against the intended Registry after reviewing the exact diff and confirming the target environment. This has **not** been run against production.
+- Run `cd backend && npm run sync:legal-documents:check` to validate all nine source files without connecting to a database. The backend build workflow now runs this check.
+- The write command `cd backend && npm run sync:legal-documents` preserves the existing `defaultLanguage`, updates all document fields, the shared version, publication flags and `updated_at` in one Registry transaction. It refuses to create a missing legal record or reuse an unchanged release version when document text changed. This write command has **not** been run against production.
 - Review the English and Russian legal translations against the Hebrew source and applicable law before enabling their publication flags.
 - Confirm the deployed Registry document set and actual consent version/language returned by the API before release.
 - No merge, production deployment, Registry write, or tenant-data change has been performed in this work.
+
+
+## Registry sync behavior reviewed — 2026-12-30
+
+- The Git source remains Markdown in `docs/legal/2026-12-29/{he,en,ru}/`; it is intentionally not stored as a prebuilt JSON copy of the Registry record.
+- The sync parser converts the nine files into the existing `documents[documentKey][language] = { title, body }` structure.
+- The sync preserves the Registry's current `defaultLanguage`; it does not force Hebrew and does not change platform/business/customer language selection logic.
+- The sync writes the shared `version` for he/en/ru, all three `published` flags, all nine title/body pairs, and Registry `updated_at`. It does not alter business-specific legal additions.
+- The approved English/Russian translations are published in the same release as Hebrew. All three languages must have all three document titles and bodies.
+- The sync is transactional and locks the existing Registry row. It refuses to create a missing row. A content change requires a new shared release version.
+- `npm run sync:legal-documents:check` is a database-free dry run and is part of Backend build CI. It validates that all nine source files exist and contain a title and body.
+- No production Registry write has been performed. The Super Admin screen can still be used for a manual save if the user prefers not to run the script; the shared release version should be `2026-12-30` for this content set, unless a later legal edit requires a new release.
