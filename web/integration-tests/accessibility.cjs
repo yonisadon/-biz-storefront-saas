@@ -345,6 +345,10 @@ const routes = [
             if (!darkEnabled) failures.push({ route, viewport, error: 'The dark appearance option must activate on every route.' });
             const darkBackground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
             if (darkBackground !== 'rgb(11, 23, 48)') failures.push({ route, viewport, error: `Global dark mode must apply the shared BTime background on every route; computed body background was ${darkBackground}.` });
+            if (viewport.width === 390) {
+              const darkAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+              if (darkAxe.violations.length) failures.push({ route: route + ' [dark appearance]', viewport, violations: darkAxe.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
+            }
 
             const contrastToggle = accessibilityPanel.getByRole('button').filter({ hasText: /ניגודיות גבוהה|High contrast|Высокая контрастность/ }).first();
             await contrastToggle.click();
@@ -362,6 +366,10 @@ const routes = [
             if (combinedColors.tenantBackground !== null && combinedColors.tenantBackground !== 'rgb(5, 13, 28)') failures.push({ route, viewport, error: `Combined mode must apply the same high-contrast background inside .brand-root; computed background was ${combinedColors.tenantBackground}.` });
             if (combinedColors.tenantToken !== null && combinedColors.tenantToken.toLowerCase() !== '#050d1c') failures.push({ route, viewport, error: `Combined mode must override tenant-local background tokens; computed token was ${combinedColors.tenantToken}.` });
             if (combinedColors.tenantPrimary !== null && combinedColors.tenantPrimary.toLowerCase() !== '#bfdbfe') failures.push({ route, viewport, error: `Combined mode must use the shared BTime primary token inside .brand-root; computed token was ${combinedColors.tenantPrimary}.` });
+            if (viewport.width === 390) {
+              const combinedAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+              if (combinedAxe.violations.length) failures.push({ route: route + ' [dark + high contrast]', viewport, violations: combinedAxe.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
+            }
             await darkToggle.click();
             const contrastOnlyColors = await page.evaluate(() => {
               const root = document.querySelector('.brand-root');
@@ -377,6 +385,10 @@ const routes = [
             if (contrastOnlyColors.tenantBackground !== null && contrastOnlyColors.tenantBackground !== 'rgb(255, 255, 255)') failures.push({ route, viewport, error: `Light high contrast must apply the same white background inside .brand-root; computed background was ${contrastOnlyColors.tenantBackground}.` });
             if (contrastOnlyColors.tenantToken !== null && !['#fff', '#ffffff'].includes(contrastOnlyColors.tenantToken.toLowerCase())) failures.push({ route, viewport, error: `Light high contrast must override tenant-local background tokens; computed token was ${contrastOnlyColors.tenantToken}.` });
             if (contrastOnlyColors.tenantPrimary !== null && contrastOnlyColors.tenantPrimary.toLowerCase() !== '#17365d') failures.push({ route, viewport, error: `Light high contrast must use the shared BTime primary token inside .brand-root; computed token was ${contrastOnlyColors.tenantPrimary}.` });
+            if (viewport.width === 390) {
+              const contrastAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+              if (contrastAxe.violations.length) failures.push({ route: route + ' [high contrast]', viewport, violations: contrastAxe.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
+            }
             await contrastToggle.click();
             const darkDisabled = await page.evaluate(() => !document.documentElement.classList.contains('a11y-dark') && !document.documentElement.classList.contains('a11y-contrast'));
             if (!darkDisabled) failures.push({ route, viewport, error: 'Dark and high-contrast preferences must both be reversible on every route.' });
