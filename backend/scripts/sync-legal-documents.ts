@@ -23,18 +23,18 @@ const version = process.env.BTIME_LEGAL_VERSION ?? new Date().toISOString().slic
 const root = path.resolve(process.cwd(), '..', 'docs', 'legal', '2026-12-29');
 
 function parseMarkdown(markdown: string): LegalText {
-  const lines = markdown.replace(/^\\uFEFF/, '').trim().split(/\\r?\\n/);
-  const heading = lines.findIndex((line) => /^#\\s+/.test(line));
+  const lines = markdown.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+  const heading = lines.findIndex((line) => /^#\s+/.test(line));
   if (heading < 0) throw new Error('Legal markdown is missing its title heading');
-  const title = lines[heading].replace(/^#\\s+/, '').trim();
+  const title = lines[heading].replace(/^#\s+/, '').trim();
   const body = lines.slice(heading + 1)
-    .filter((line) => !/^\\*\\*(Last updated|Дата обновления|תאריך עדכון):/.test(line.trim()))
-    .join('\\n')
+    .filter((line) => !/^\*\*(Last updated|Дата обновления|תאריך עדכון):/.test(line.trim()))
+    .join('\n')
     .trim()
-    .replace(/^###?\\s+/gm, '')
-    .replace(/^[-*]\\s+/gm, '• ')
-    .replace(/\\*\\*(.*?)\\*\\*/g, '$1')
-    .replace(/\\[([^\\]]+)\\]\\(mailto:[^)]+\\)/g, '$1');
+    .replace(/^###?\s+/gm, '')
+    .replace(/^[-*]\s+/gm, '• ')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/\[([^\]]+)\]\(mailto:[^)]+\)/g, '$1');
   if (!title || !body) throw new Error('Legal markdown has an empty title or body');
   return { title, body };
 }
@@ -83,7 +83,7 @@ async function main() {
         }
       }
     }
-    process.stdout.write(`Validated all 9 legal source documents; release version ${version}. No database was changed.\\n`);
+    process.stdout.write(`Validated all 9 legal source documents; release version ${version}. No database was changed.\n`);
     return;
   }
   if (!process.env.SUPERADMIN_DATABASE_URL) {
@@ -123,7 +123,7 @@ async function main() {
         [JSON.stringify(next)],
       );
       await client.query('COMMIT');
-      process.stdout.write(`Synced all 9 legal documents at version ${version}; preserved default language ${next.defaultLanguage}; all three languages published.\\n`);
+      process.stdout.write(`Synced all 9 legal documents at version ${version}; preserved default language ${next.defaultLanguage}; all three languages published.\n`);
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       throw error;
@@ -136,6 +136,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  process.stderr.write((error instanceof Error ? error.message : String(error)) + '\\n');
+  process.stderr.write((error instanceof Error ? error.message : String(error)) + '\n');
   process.exitCode = 1;
 });
