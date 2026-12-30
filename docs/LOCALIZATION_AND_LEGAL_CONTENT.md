@@ -173,7 +173,7 @@ The automated checks cannot verify the actual translations currently saved in th
 
 - Platform legal documents are linked from the public platform footer, registration acceptance, and account navigation. Direct document anchors remain supported.
 - Business storefront legal documents are available at `/biz/[slug]/legal`; legacy per-document URLs redirect to the corresponding section.
-- The existing global accessibility toolbar remains mounted through the platform root layout on platform pages, including `/platform-legal`. Storefront routes intentionally suppress the platform toolbar and use the existing storefront toolbar. This also covers custom-domain rewrites: the root layout uses the middleware-provided `x-original-host` request header to avoid rendering a duplicate platform toolbar when the browser URL remains at the custom domain root. The storefront legal page now includes that same toolbar as well; no separate toolbar implementation is introduced.
+- The root layout mounts exactly one `GlobalAccessibilityToolbar` on every route, including customer storefront, customer legal/appointment pages, seller dashboard, account, auth, marketing, platform admin, and platform legal pages. There is no separate storefront toolbar instance. The host/path is used only to choose the correct accessibility-statement URL; the toolbar language follows the active document language. The middleware-provided `x-original-host` remains relevant for identifying custom-domain storefronts, not for hiding the toolbar.
 - The platform accessibility smoke test checks toolbar presence on every platform route at mobile and desktop viewport sizes, including direct legal-document anchors.
 - Storefront legal-page toolbar presence must also be checked in an environment with the business API available; the platform-only smoke test does not establish that runtime behavior.
 
@@ -241,3 +241,8 @@ The automated checks cannot verify the actual translations currently saved in th
 - Web lint/build, Validate ו-CRM עברו בהרצה 52749718699 ואחיותיה. בדיקת הנגישות נכשלה עקב התאמה כפולה של role=alert עם Next route announcer. צומצמו שלוש בדיקות ההודעה לרכיב feedback בפועל. הרצה חדשה נדרשת לאישור סופי.
 - מיקום סרגל הנגישות המשפטי יושר עם PR 170; נדרש שילוב יתר הקבצים ובדיקת Preview משולבת. אין מיזוג או פריסה מאושרים.
 - נפתחה השוואת תוכן קריאה בלבד חדשה מול ה-API לכל שפה, כולל איתור תחילת וסוף ההבדלים; יש להשלים תוצאות לפני קביעה לגבי היקף השינויים. אין לדרוס תוכן בייצור.
+
+
+### Global accessibility toolbar correction — 2026-12-30
+
+The previous note describing separate platform/storefront toolbar behavior is superseded. The active architecture is one root-mounted toolbar for every route. The component wrapper StorefrontAccessibilityToolbar.tsx was found to have no code references and was deleted in PR #173; all pages use the same AccessibilityToolbar through GlobalAccessibilityToolbar. Do not reintroduce route-specific toolbar instances.
