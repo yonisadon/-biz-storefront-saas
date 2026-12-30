@@ -1758,3 +1758,7 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 
 - The first tenant-root assertion run reported a false failure because CSS `#fff` and `#ffffff` were compared as different strings. Computed background colors matched the expected light palette.
 - Commit c0861456acd1f7222dd7277d7ee84cffce153b83 accepts both equivalent CSS white hex forms. Runtime CSS was not changed by this test-only correction.
+
+### Unused accessibility translation removed
+
+- Commit 936972090d667aef044c4fdaebec28b7bba906c7 removed the unused `a11yCloseLabel` key from the Hebrew, English, and Russian global toolbar dictionaries after verifying that the toolbar consumes `a11yClose` for its visible close button and never references the extra key.
