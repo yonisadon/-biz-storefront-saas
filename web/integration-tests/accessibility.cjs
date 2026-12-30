@@ -238,7 +238,7 @@ const routes = [
             }
           }
           if (viewport.width > 760) {
-            const identity = page.locator('.storefront-universal-hero-copy .storefront-hero');
+            const identity = page.locator('.storefront-universal-hero-copy .storefront-hero:visible').first();
             const title = identity.locator('.business-title');
             const description = identity.locator('.storefront-description');
             for (const [label, element] of [['business title', title], ['business description', description]]) {
