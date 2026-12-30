@@ -1706,3 +1706,9 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - General accessibility (keyboard/screen-reader semantics, focus handling, form errors, dialogs/portals, zoom/reflow, RTL/LTR, target sizes) is not certified by this CSS layer and still requires component-level audit.
 - CI for the latest commit was queued at the time of this note; do not mark it passed until the workflow results are completed.
 - The Production Registry legal content comparison is still outstanding and remains read-only until explicit approval.
+
+### 2026-12-30 — semantic dark token binding follow-up
+
+- Commit 42b35835740cfffa0f90283723ff0d84ed7b1ac4 maps legacy dark surface/text/border/form selectors, storefront/seller surfaces, and marketing surfaces to the shared BTime semantic roles.
+- This is an additive compatibility layer. Existing overlapping declarations remain until visual review proves which ones can safely be removed.
+- CI for the latest code commit is queued; Vercel has not yet produced a preview for that exact commit. No visual/browser validation is claimed.
