@@ -155,3 +155,12 @@ The active product decision is explicit: the accessibility toolbar is present on
 ### Documentation reconciliation note
 
 Earlier sections above preserve the historical sequence of findings and intermediate code states. Where an earlier finding says that global preferences were limited to .brand-root or that duplicate dark groups remained, the later cleanup entries supersede that finding. The active implementation is the canonical global layer in commit bc2a0cb, with exact duplicate storefront rules removed in commit d8196a1.
+
+
+### 2026-12-30 — unused storefront toolbar wrapper deleted
+
+- Deleted web/components/StorefrontAccessibilityToolbar.tsx (commit 9c5b36a92d27c2dfeff3e08f13aff62aaf4e4333).
+- Before deletion, repository code search for StorefrontAccessibilityToolbar found only the component's own source file and historical documentation; searches for its import path returned no results. The customer storefront and business legal page do not import it. Both receive the root-mounted GlobalAccessibilityToolbar through web/app/layout.tsx.
+- This file was a wrapper around the same AccessibilityToolbar component with storefront translations, but no route used it. Its deletion removes an unused implementation path and prevents future confusion about separate storefront toolbar instances.
+- Updated docs/LOCALIZATION_AND_LEGAL_CONTENT.md and docs/BTIME_CURRENT_BEHAVIOR_AND_DECISIONS.md to supersede the older description of separate platform/storefront toolbars.
+- This deletion is separate from the 315-line CSS cleanup and the three exact duplicate CSS rules removed earlier.
