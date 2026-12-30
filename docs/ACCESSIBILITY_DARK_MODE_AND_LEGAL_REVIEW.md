@@ -269,3 +269,16 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - Added targeted corrections to the global semantic accessibility layer in `web/app/globals.css`: marketing filled actions now use explicit high-contrast foreground/background pairs with opacity/filter reset; pale amber notice surfaces switch to the combined dark surface with white text; tenant legal links use the shared accessible link color; muted tenant footer text is darkened to clear the measured contrast threshold.
 - Removed the 37-line legacy accessibility palette block from `web/app/marketing.css`. Those route-local dark/high-contrast/combined overrides duplicated and competed with the global semantic palette. The global stylesheet is now the single owner of accessibility mode colors for the marketing page as well.
 - This is a verified source deletion (not merely an override): the local block was removed from the file. The new corrections are not considered validated until the latest branch commit completes the full mobile/desktop CI matrix and axe scans. Do not mark the remaining contrast work closed based on the earlier failed run.
+
+
+### Follow-up 2 — source-level fixes from the latest failing axe matrix
+
+- Replaced the appointment-management card's fixed `bg-white` with the existing semantic `bg-surface` token and changed its fixed navy hex text class to `text-primary`. This removes hard-coded presentation colors from the customer appointment component while preserving its normal light appearance.
+- Updated seller-dashboard navigation markup to use `bg-surface` instead of fixed white surfaces (15 occurrences) and removed reduced-opacity text classes from inactive navigation labels. The change is limited to presentation classes; navigation state and actions are unchanged.
+- Removed three redundant marketing-login CSS declarations from `web/app/marketing.css` and removed `!important` from the remaining light-state login color declarations. The global accessibility palette now has a clear opportunity to control that component in preference modes.
+- Added component-scoped dark, high-contrast, and combined-mode palettes to `web/app/platform-admin/content/content.css` for editor notes, empty states, language accordions, forms, buttons, and related surfaces. The ordinary light palette remains unchanged when accessibility modes are off.
+- Added seller-navigation-specific contrast rules, storefront transition/link text handling, red status contrast handling, and a high-contrast exception for dark-filled platform-admin links to the global stylesheet.
+- Removed 46 lines of obsolete global route-specific overrides that had become redundant or incorrect: the earlier marketing-login follow-up block, duplicate global `.bac-note` styling now owned by the content-editor stylesheet, and a dark footer rule that used a low-contrast muted color.
+- No appointment, navigation, business, permission, or tenant-data behavior was changed.
+
+Validation is pending on the latest branch commit. The previous axe run is still considered failed; these source changes are not marked complete until the new workflow run and its logs are reviewed.
