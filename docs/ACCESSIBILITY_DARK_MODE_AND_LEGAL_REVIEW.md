@@ -341,3 +341,16 @@ Validation is pending on the latest branch commit. The previous axe run is still
 - The same base-layer correction covers storefront legal footer links, legal links, customer appointment cards and cancel notices, seller navigation states, and platform content labels. This replaces the prior lower-specificity attempts as the final cascade owner.
 - A new validation cycle was triggered for commit `c8c1892ea4d477150559a44e50874d0afe6e423d`. Build, lint, backend tests, and CRM PostgreSQL integration checks have passed; the axe scan is currently running. The Vercel Preview for this commit is READY: `https://biz-storefront-saas-gdosodo7j-yonis-projects-5cd49eab.vercel.app`.
 - The compiled Preview stylesheet was fetched and verified to contain the base-layer marketing, appointment-manager, and seller-navigation rules. This verifies the stylesheet was built and deployed, but not the final computed contrast; the axe result remains the deciding check.
+
+
+### Cascade consolidation and proven obsolete declaration removal
+
+- The previous accessibility attempts had accumulated several overlapping, lower-specificity override blocks. Consolidated the final component-owned contrast rules into one unlayered final block at the end of `web/app/globals.css`; removed the superseded duplicate attempts from `globals.css`, `marketing.css`, and `platform-admin/content/content.css`. The final marketing dark-mode login pair is the intended palette: foreground `#0b1730` on `#93c5fd`.
+- Ran a context-aware cascade audit on `globals.css`, grouping by the exact selector and its full enclosing at-rule/nesting context, and accounting for `!important` priority. Removed:
+  - 31 fully shadowed rule blocks containing 50 declarations;
+  - 89 additional shadowed single-declaration lines in partially active rules;
+  - 12 shadowed declarations in multi-declaration rules.
+- Total removed in this pass: **31 obsolete rule blocks and 151 declarations** that could never win the cascade for their matching selector/context. The 12 inline/multi-declaration cases were edited to preserve their still-active declarations.
+- Final static scan of `web/app/globals.css` at commit `593e7ea342273d1804d939e741ccf5e506201ee9`: 4,074 lines, 897 parsed rule blocks, **zero exact duplicate selector/body pairs**, **zero remaining same-selector/same-context shadowed declarations**, and zero fully shadowed rule blocks.
+- This proves declaration-level cleanup within the analyzed stylesheet; it does not prove every remaining selector has a static markup reference. No additional selector was deleted solely because a simple text search failed to find it. Dynamic Tailwind and runtime-generated markup still require reference-aware review.
+- Revalidation is running for commit `593e7ea342273d1804d939e741ccf5e506201ee9`; no test result is assumed from earlier commits.
