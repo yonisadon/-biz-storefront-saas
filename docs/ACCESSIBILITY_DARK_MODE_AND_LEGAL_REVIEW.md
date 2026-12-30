@@ -105,3 +105,10 @@ The active product decision is explicit: the accessibility toolbar is present on
 - When dark and high contrast are both enabled, a combined dark high-contrast palette is explicitly defined. Stored tenant branding is not changed; the original tenant palette returns when the mode classes are removed.
 - This is a first additive implementation layer. Legacy dark rules remain underneath for now to avoid deleting selectors before visual regression review. Their consolidation/removal is still open.
 - Automated CI for this commit was queued at the time of this note; no pass/fail result is claimed yet. Browser review and the general accessibility audit remain open.
+
+### 2026-12-30 — semantic token binding follow-up
+
+- Commit 42b35835740cfffa0f90283723ff0d84ed7b1ac4 binds legacy dark-mode surfaces, common text classes, borders, form controls, storefront/seller surfaces, and marketing surfaces to the shared BTime semantic roles.
+- This keeps the required global dark-mode scope while reducing palette drift between platform, seller, marketing, and tenant-root components. It is an additive override layer; legacy rule deletion remains deferred until visual review.
+- CI for this latest code commit is queued (Web build and lint, Validate, and BTime frontend accessibility smoke test). No pass result is claimed.
+- Vercel has not yet created a preview deployment for this exact commit, so no browser visual review has been completed.
