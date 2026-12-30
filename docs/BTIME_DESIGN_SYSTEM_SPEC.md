@@ -852,3 +852,11 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - Accessibility toolbar close and text-size controls must have accessible names that include their visible labels. The shared toolbar remains the only toolbar instance on every route.
 - Feedback notifications must restore focus to the control that triggered the latest notification, including when a success toast is replaced by an error toast.
 - Secondary text in light mode must meet WCAG AA contrast; dark appearance must also preserve readable text and visible surfaces. Preserve brand images and the user's selected carousel layout.
+
+
+## 2026-12-30 — Physical-left language selector and expanded dark-mode coverage
+
+- The storefront language selector is positioned at the physical left edge of the centered content container in Hebrew, English, and Russian, on mobile and desktop. Its row uses an explicit LTR layout so RTL page direction does not move it to the business-name side.
+- The business name, description, hero, gallery, and selected carousel layout retain their existing placement and direction. Only the language selector row is repositioned.
+- Dark appearance must also handle fixed dark text utility classes (black/neutral/zinc/stone), pale neutral surfaces, storefront body copy, marketing copy, form controls, and disabled controls. Preserve brand imagery and photographs; do not invert assets.
+- These CSS rules improve common cases but do not replace visual review of each page and component in the Preview.
