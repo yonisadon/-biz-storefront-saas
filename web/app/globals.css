@@ -125,7 +125,7 @@ html.a11y-reduce-motion *, html.a11y-reduce-motion *::before, html.a11y-reduce-m
 .brand-root {
   accent-color: var(--brand-primary);
   /* Derived tenant-aware semantic roles; resolve against each storefront's own palette. */
-  --brand-muted: color-mix(in srgb, var(--brand-text) 64%, var(--brand-background));
+  --brand-muted: color-mix(in srgb, var(--brand-text) 72%, var(--brand-background));
   --brand-border: color-mix(in srgb, var(--brand-text) 14%, transparent);
   --brand-surface: color-mix(in srgb, #fff 92%, var(--brand-background));
   --brand-primary-soft: color-mix(in srgb, var(--brand-primary) 6%, transparent);
