@@ -30,6 +30,7 @@
 
 - GitHub Actions **Web build and lint** passed for the initial CSS change at commit `7b86cc5d375a486f952161880877ce2ca77e16a5`.
 - A subsequent small CSS-only adjustment preserved the existing price accent at commit `15ae54e6ab2b08116247f8dd9a730b20a81ccfca`; its CI result still needs confirmation.
+- Draft PR [#173](https://github.com/yonisadon/-biz-storefront-saas/pull/173) is open as the review workspace. It is not ready for merge. No Vercel preview deployment or PR-triggered workflow run was visible at the time of this note.
 - Manual browser review is still required at mobile and desktop widths, in both light and dark appearance. In particular, verify service cards, selected-service/cart summaries, appointment summaries, storefront legal pages, toolbar panel, disabled controls, and custom-domain storefront rendering.
 - Do not merge or deploy to Production until the visual review and applicable CI checks pass.
 
@@ -56,4 +57,4 @@
 - [ ] Resolve all body-content differences; document any accepted title-only differences.
 - [ ] Run `npm run sync:legal-documents:check`.
 - [ ] Obtain explicit approval before any Registry write or Production publication.
-- [ ] Open a review PR only after the code and comparison findings are complete.
+- [ ] Keep PR #173 in draft until the visual, CI, and legal comparison gates are complete; only then mark it ready for review.
