@@ -291,3 +291,12 @@ Validation is pending on the latest branch commit. The previous axe run is still
 - No GitHub Actions workflow run is associated with this latest commit SHA. Therefore the prior failing axe matrix has **not** been re-run against these fixes and remains unverified. Do not infer that the accessibility job passed from the Vercel build.
 - Browser-level review of the new preview and the full axe route/mode matrix remain open. This is not ready for user acceptance testing yet.
 - The preview is isolated from Production. No merge, promotion, production deployment, Registry write, or database operation was performed.
+
+
+## 2026-12-30 — axe failure triage and targeted correction
+
+- Reviewed the failed axe run `52830090007` (job `163537308181`) from PR head `9f7d13118ebe2e837b1e38f8c7602becbdb76ef5`. The build and app startup passed; the scan failed on real contrast findings and one homepage login palette assertion.
+- Applied a targeted follow-up in `web/app/globals.css`: marketing primary actions now retain a dark navy/white contrast pair in dark mode; marketing links use a readable dark blue in light high-contrast and white in combined dark/high-contrast; amber utility surfaces are mapped in all accessibility modes; and text-primary utilities receive an explicit high-contrast foreground.
+- Applied a targeted follow-up in `web/app/platform-admin/content/content.css` to keep the secondary content-editor action on a dark surface with white text in dark and combined modes.
+- These are fixes to specific observed failure classes, not proof that all axe findings are resolved. Fresh CI for commit `10cd6f7e7fee583ce6c18941b9c57d9ff3e43994` was triggered and remains in progress at the time of this note.
+- Remaining gates: inspect the new axe report and iterate until clean; run the final CSS duplicate/dead-selector audit against the final branch; finish the read-only current Production Registry comparison of all nine legal title/body pairs. No Registry write, publish, merge, or Production deploy was performed.
