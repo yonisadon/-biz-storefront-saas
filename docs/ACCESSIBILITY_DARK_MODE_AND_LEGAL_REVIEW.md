@@ -456,3 +456,22 @@ The automated gate is now green and the PR can proceed to manual acceptance on a
 - This is only a route/SSR smoke check, not a visual/browser acceptance test. Interactive toolbar states, actual colors, focus, keyboard and assistive-technology behavior still require manual testing.
 - The Preview legal API returned HTTP 503 `upstream_unavailable` for each language (`he`, `en`, `ru`). The live Registry comparison remains blocked; no Registry write or Production environment change was made.
 - The preview was built from the PR branch and is isolated from Production. Do not use it to create real customer appointments or change business data during acceptance.
+
+
+### Manual acceptance checklist for the Preview
+
+Use the Preview URL above. Test only presentation and navigation; do not create real appointments, send messages, publish legal content, or modify real business data.
+
+- [ ] Open the global accessibility toolbar on every route group and confirm it is present once, opens/closes, and has a clear accessible name.
+- [ ] Test each preference independently: text size up/down, readable font, line spacing, link highlighting, high contrast, dark appearance, focus highlighting, and reduced motion.
+- [ ] Test dark + high contrast together; then turn modes off and verify the original BTime platform palette or tenant palette returns as appropriate.
+- [ ] Check marketing/home, login/register/password flows, account, platform legal, platform-admin home/content, seller dashboard/calendar, and customer storefront/legal pages.
+- [ ] At mobile width, check horizontal overflow, clipped controls, sticky save bars, toolbar placement, touch target size, cards, dialogs, and language selector.
+- [ ] At desktop width, check spacing, alignment, contrast, focus indicators, hover states, menus, and dialogs.
+- [ ] Navigate without a mouse using Tab, Shift+Tab, Enter, Space, and Escape. Confirm focus order, visible focus, no keyboard trap, and focus returns after dialogs close.
+- [ ] With a screen reader, verify headings/landmarks, button and input names, validation errors, status announcements, and toolbar state announcements.
+- [ ] Change language between Hebrew, English, and Russian; verify RTL/LTR direction and that layout and focus remain usable.
+- [ ] Increase browser zoom to 200% and 400%; verify content reflows without losing actions or requiring two-dimensional scrolling, except where inherently required.
+- [ ] Record each failure with route, viewport, selected accessibility modes, steps, and screenshot. Do not fix unrelated business logic during this acceptance pass.
+
+**Known environment limitation:** Preview pages render, but the platform-legal API currently returns 503 for all three languages. Visual layout can be reviewed, but do not sign off legal data parity until the Preview API is configured and the live Registry comparison is completed.
