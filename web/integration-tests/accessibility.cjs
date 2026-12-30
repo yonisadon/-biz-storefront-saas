@@ -302,7 +302,7 @@ const routes = [
             }
           }
         }
-        const accessibilityTriggers = page.locator('button[aria-haspopup="dialog"]');
+        const accessibilityTriggers = page.locator('[data-accessibility-toolbar-trigger="true"]');
         const triggerCount = await accessibilityTriggers.count();
         if (triggerCount !== 1) {
           failures.push({ route, viewport, error: `Every route must render exactly one shared accessibility toolbar; found ${triggerCount}.` });
@@ -373,15 +373,15 @@ const routes = [
         if (route === '/biz/a11y-demo') {
           const storefrontLanguageSelect = page.locator('.storefront-language-switcher select');
           await storefrontLanguageSelect.selectOption('en');
-          await page.locator('button[aria-haspopup="dialog"]').click();
+          await page.locator('[data-accessibility-toolbar-trigger="true"]').click();
           let toolbarDialog = page.getByRole('dialog');
           await toolbarDialog.waitFor({ state: 'visible', timeout: 5000 });
           if (!(await toolbarDialog.getByRole('button', { name: /Dark appearance/ }).isVisible().catch(() => false))) {
             failures.push({ route, viewport, error: 'The single shared toolbar must translate its controls with the active storefront language.' });
           }
-          await page.locator('button[aria-haspopup="dialog"]').click();
+          await page.locator('[data-accessibility-toolbar-trigger="true"]').click();
           await storefrontLanguageSelect.selectOption('he');
-          const accessibilityTrigger = page.locator('button[aria-haspopup="dialog"]').first();
+          const accessibilityTrigger = page.locator('[data-accessibility-toolbar-trigger="true"]').first();
           await accessibilityTrigger.click();
           const accessibilityPanel = page.getByRole('dialog');
           await accessibilityPanel.waitFor({ state: 'visible', timeout: 5000 });
@@ -533,7 +533,7 @@ const routes = [
         if (route === '/biz/a11y-demo') {
           await page.keyboard.press('Escape');
           await page.getByRole('dialog').waitFor({ state: 'hidden', timeout: 3000 });
-          if (!(await page.locator('button[aria-haspopup="dialog"]').first().evaluate((element) => element === document.activeElement))) {
+          if (!(await page.locator('[data-accessibility-toolbar-trigger="true"]').first().evaluate((element) => element === document.activeElement))) {
             failures.push({ route, viewport, error: 'Closing the accessibility panel should restore focus to its trigger.' });
           }
         }
