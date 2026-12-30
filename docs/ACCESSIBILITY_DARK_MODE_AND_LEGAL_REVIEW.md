@@ -235,3 +235,10 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - The new 320px viewport check exposed that the English storefront language pill could extend beyond the physical left half of the viewport. The existing test expected the complete pill to remain on the left side.
 - Commit 67075753ea9ac5c80563012533248ffc72cda85a adds a narrow-phone rule at widths up to 360px: slightly reduces the control's internal horizontal padding, gap, and font size while retaining the same labels, native select target, focus treatment, and behavior.
 - This is a targeted responsive correction; no change was made to the selector's language behavior or to wider viewport styling. The 320px route matrix must pass before this is considered closed.
+
+### Contrast-mode axe findings and targeted semantic fixes
+
+- The new axe scans exposed repeated contrast failures across auth, account, platform-admin, marketing, seller dashboard, and storefront routes. The main repeated causes were muted Tailwind gray/slate text classes not included in the global dark/high-contrast mapping, blue utility text retaining a dark blue on dark backgrounds, green status text retaining a dark green, and filled marketing/toolbar actions using an unsuitable foreground.
+- Commit 59b1472d119644e9d4bc15d86d1ff8886609fa44 extends neutral text mappings to gray/slate/zinc/neutral/stone 500 and 600 classes, maps blue and green/emerald utility text to palette-appropriate accessible colors while preserving semantic hue, fixes active accessibility-toolbar button foregrounds, and explicitly styles marketing actions/links for light contrast and dark modes.
+- Commit 1db1857662883264cb688363f01f85445879a1f1 adds the final combined dark+high-contrast marketing overrides so the combined state remains on the shared navy/light-blue palette rather than falling back to the light-only contrast palette.
+- The axe run that found these issues is intentionally recorded as failed; it revealed genuine contrast problems rather than being waived. The latest fixes must pass the same route-by-route scans before closure. Further component-specific failures may remain.
