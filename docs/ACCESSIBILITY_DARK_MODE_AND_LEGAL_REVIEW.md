@@ -18,7 +18,7 @@
 - `GlobalAccessibilityToolbar` is mounted once from `web/app/layout.tsx`; `isStorefrontHost` is used to choose the accessibility-statement link, not to gate toolbar visibility.
 - Preferences are persisted under `a11y-prefs` and applied to the root `html` element. Persistence is intentional and must remain; do not reset preferences on navigation or reload.
 - Text-size classes are global. Current contrast, line-spacing, readable-font, and link-highlighting selectors are mostly scoped to `.brand-root`, so those options do not yet consistently affect all BTime pages. This is an implementation gap.
-- Dark mode has global `html.a11y-dark body` rules, but multiple overlapping rule groups and separate `.brand-root`, marketing, language-selector, and seller-dashboard overrides remain. The global scope is required; consolidation must not narrow it.
+- Dark mode is implemented through one canonical global semantic-token layer in `web/app/globals.css`. The previous duplicate global dark groups, old charcoal tenant override, and redundant marketing/storefront dark blocks were removed in the cleanup commit recorded below.
 - `web/app/globals.css` contains multiple overlapping dark-mode rule groups. Earlier global rules apply dark slate/navy colors (notably `#111827` and `#1f2937`) across shared surfaces, followed by more specific storefront and text-contrast rules.
 - Service duration is rendered in `web/components/StorefrontCatalogItem.tsx` as `.storefront-card-service-duration`. It previously relied on the tenant's `bg-secondary/30` tint and inherited text color, without a dedicated dark-mode contrast treatment.
 - The booking flow also displays duration in cart/appointment summaries in `web/components/OrderSection.tsx`; those locations remain part of the manual visual review.
@@ -56,7 +56,7 @@
 - [x] Confirm CI for branch commit `731298dc17f19371a34767511396d50661f67ff9`: Web build and lint, Validate, and BTime frontend accessibility smoke test all passed.
 - [x] Add global behavior for contrast, line spacing, readable font, and link highlighting.
 - [x] Add a final shared semantic token layer for dark mode, high contrast, and the combined dark+contrast state without removing global dark-mode scope.
-- [ ] Consolidate/remove legacy overlapping dark rule groups after browser validation confirms the new layer covers every route and component.
+- [x] Remove the identified duplicate legacy dark-mode groups and replace them with one canonical global semantic-token layer. Browser validation remains a separate open gate.
 - [ ] Complete mobile/desktop visual review in light, dark, and high-contrast modes.
 - [ ] Check all shared platform, auth, account, marketing, seller-management, and platform-admin screens for regressions.
 - [ ] Read the current Registry legal record without writing to it.
@@ -112,3 +112,33 @@ The active product decision is explicit: the accessibility toolbar is present on
 - This keeps the required global dark-mode scope while reducing palette drift between platform, seller, marketing, and tenant-root components. It is an additive override layer; legacy rule deletion remains deferred until visual review.
 - CI for this latest code commit is queued (Web build and lint, Validate, and BTime frontend accessibility smoke test). No pass result is claimed.
 - Vercel has not yet created a preview deployment for this exact commit, so no browser visual review has been completed.
+
+
+## 2026-12-30 — verified CSS cleanup and deletion ledger
+
+**Commit:** bc2a0cb55e4b83de5b4900b7e524c6d2a995819f  
+**File:** web/app/globals.css  
+**Measured before/after:** 3,927 lines → 3,773 lines (net reduction of 154 lines). GitHub's commit comparison reports 315 deleted lines and 161 added lines; this is a replacement/refactor, not just appended CSS.
+
+### What was actually deleted
+
+1. **102 lines — duplicate global dark-mode blocks** around the previous 3,390–3,485 region. Removed repeated html.a11y-dark body, common surface/text/border/control rules, duplicated marketing rules, and the old seller-card/dashboard hard-coded palette. Replaced by one shared global body/root/surface/text/border/form-control layer and explicit shared-component rules using --brand-* semantic tokens.
+2. **54 lines — duplicate marketing/storefront dark contrast pass** around the previous 3,587–3,640 region. Removed repeated marketing headings/surfaces/buttons and hard-coded gold business-title/card-price overrides. Replaced by one marketing mapping and tenant storefront mapping using the same global BTime semantic roles.
+3. **43 lines — duplicate dark readability pass** around the previous 3,644–3,686 region. Removed duplicate fixed Tailwind text/surface rules, duplicate disabled-control rules, and duplicate marketing hover/form rules. Replaced by the consolidated global selector groups and shared control rules.
+4. **33 lines — obsolete charcoal tenant dark override** around the previous 3,712–3,739 region. Removed the #18181b / gold-primary .brand-root palette and repeated storefront-card/service-duration dark rules. Replaced by the single BTime navy/blue dark palette and service-duration mapping through --brand-secondary, --brand-text, and --brand-border.
+5. **17 lines — old tenant-only accessibility preference rules** near the top of the stylesheet: .brand-root-scoped spacing, readable-font, link highlighting, and contrast variables/borders. Replaced by global rules in the canonical layer. Preserved global text-size, focus-highlight, and reduced-motion behavior.
+6. **5 lines — duplicate platform-language dark override**, now handled by the explicit shared .platform-language-switcher semantic-token rule.
+
+### What was preserved
+
+- The global toolbar, root preference classes, text-size controls, keyboard-focus preference, reduced-motion preference, and normal-mode tenant styling.
+- The light-mode secondary-text rule and the custom-domain language-switcher focus treatment.
+- Status/feedback colors, social-brand icon rules, photography, and unrelated storefront theme/layout CSS.
+- The distinct customer service-duration styling in normal mode; dark mode now maps it to the same shared semantic roles.
+
+### Verification status and limitations
+
+- GitHub compare from parent b0f45bc2154587ec428de43d302c23b487d456bc to cleanup commit bc2a0cb55e4b83de5b4900b7e524c6d2a995819f confirms one modified file: web/app/globals.css, 161 additions and 315 deletions.
+- CI was queued for the cleanup commit at the time of this note (Web build and lint, Validate, and BTime frontend accessibility smoke test); no pass result is claimed yet.
+- No browser visual validation has been completed. Therefore this deletion ledger proves the CSS was removed from the branch, but does not yet certify visual parity or WCAG conformance.
+- PR #173 remains Draft and unmerged. No production deploy or Registry write was performed.
