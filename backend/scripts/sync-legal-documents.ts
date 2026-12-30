@@ -65,13 +65,13 @@ async function main() {
        ON CONFLICT (content_key) DO UPDATE SET content = EXCLUDED.content, updated_at = now()`,
       [JSON.stringify(content)],
     );
-    process.stdout.write(`Synced BTime legal documents version ${version}; Hebrew published, English and Russian saved as drafts.\\n`);
+    process.stdout.write(`Synced BTime legal documents version ${version}; Hebrew published, English and Russian saved as drafts.\n`);
   } finally {
     await pool.end();
   }
 }
 
 main().catch((error) => {
-  process.stderr.write((error instanceof Error ? error.message : String(error)) + '\\n');
+  process.stderr.write((error instanceof Error ? error.message : String(error)) + '\n');
   process.exitCode = 1;
 });
