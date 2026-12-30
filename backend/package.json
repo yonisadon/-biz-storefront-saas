@@ -25,7 +25,8 @@
     "bootstrap-superadmin": "tsx scripts/bootstrap-superadmin.ts",
     "test:crm-integration": "tsx --test integration-tests/crmLeadsQuery.integration.ts",
     "test:business-activity-integration": "tsx --test integration-tests/businessActivity.integration.ts",
-    "sync:legal-documents": "tsx --env-file=.env scripts/sync-legal-documents.ts"
+    "sync:legal-documents": "tsx --env-file=.env scripts/sync-legal-documents.ts",
+    "sync:legal-documents:check": "tsx scripts/sync-legal-documents.ts --dry-run"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.0",
