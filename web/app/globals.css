@@ -4084,3 +4084,36 @@ html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] [dat
   background-color: #bfdbfe !important;
   border-color: #ffffff !important;
 }
+
+
+/* The customer appointment calendar has its own fixed white surface inside the appointment card. */
+html.a11y-dark body .brand-root [data-appointment-calendar="true"] {
+  color: #ffffff !important;
+  background: #152844 !important;
+  border-color: #526987 !important;
+}
+html.a11y-dark body .brand-root [data-appointment-calendar="true"] button[aria-pressed="true"] {
+  color: #050d1c !important;
+  background: #bfdbfe !important;
+  border-color: #bfdbfe !important;
+}
+html.a11y-contrast body .brand-root [data-appointment-calendar="true"] {
+  color: #000000 !important;
+  background: #ffffff !important;
+  border-color: #000000 !important;
+}
+html.a11y-contrast body .brand-root [data-appointment-calendar="true"] button[aria-pressed="true"] {
+  color: #ffffff !important;
+  background: #003b73 !important;
+  border-color: #000000 !important;
+}
+html.a11y-dark.a11y-contrast body .brand-root [data-appointment-calendar="true"] {
+  color: #ffffff !important;
+  background: #050d1c !important;
+  border-color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast body .brand-root [data-appointment-calendar="true"] button[aria-pressed="true"] {
+  color: #050d1c !important;
+  background: #bfdbfe !important;
+  border-color: #ffffff !important;
+}
