@@ -3825,3 +3825,14 @@ html.a11y-contrast .btime-marketing .bm-hero-actions .bm-button {
 html.a11y-contrast .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
   color: #003b73 !important;
 }
+
+
+html.a11y-dark.a11y-contrast .btime-marketing .bm-header .bm-login,
+html.a11y-dark.a11y-contrast .btime-marketing .bm-hero-actions .bm-button {
+  color: #050d1c !important;
+  background: #bfdbfe !important;
+  border-color: #bfdbfe !important;
+}
+html.a11y-dark.a11y-contrast .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
+  color: #bfdbfe !important;
+}
