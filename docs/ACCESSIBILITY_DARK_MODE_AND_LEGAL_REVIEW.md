@@ -354,3 +354,10 @@ Validation is pending on the latest branch commit. The previous axe run is still
 - Final static scan of `web/app/globals.css` at commit `593e7ea342273d1804d939e741ccf5e506201ee9`: 4,074 lines, 897 parsed rule blocks, **zero exact duplicate selector/body pairs**, **zero remaining same-selector/same-context shadowed declarations**, and zero fully shadowed rule blocks.
 - This proves declaration-level cleanup within the analyzed stylesheet; it does not prove every remaining selector has a static markup reference. No additional selector was deleted solely because a simple text search failed to find it. Dynamic Tailwind and runtime-generated markup still require reference-aware review.
 - Revalidation is running for commit `593e7ea342273d1804d939e741ccf5e506201ee9`; no test result is assumed from earlier commits.
+
+
+### Final stylesheet ownership and refreshed audit count
+
+- Moved the final marketing login/button/legal-link contrast rules into `web/app/marketing.css`, after its component defaults. This keeps marketing-specific styling owned by the marketing stylesheet instead of the global platform stylesheet. The matching marketing rules were removed from the global tail block.
+- Re-ran the context-aware static cascade audit on code commit `52a4103cae8a2beed047792d0472a5e62526b644`: `web/app/globals.css` now has 4,045 lines and 889 parsed rule blocks, with zero exact duplicate selector/body pairs and zero same-selector/same-context shadowed declarations. The prior 151 declaration removals remain in place.
+- A diagnostic version of the accessibility smoke test is temporarily recording selector-match information for the homepage login action; remove that diagnostic once the next scan identifies the remaining cascade owner. No diagnostic code is intended to remain in the final PR.
