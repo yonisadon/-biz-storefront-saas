@@ -113,6 +113,7 @@ export default function AccessibilityToolbar({ statementHref, translate }: { sta
       <button
         ref={triggerRef}
         type="button"
+        data-accessibility-toolbar-trigger="true"
         aria-label={t('a11yOpen')}
         aria-expanded={open}
         aria-haspopup="dialog"
