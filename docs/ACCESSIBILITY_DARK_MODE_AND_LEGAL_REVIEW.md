@@ -300,3 +300,12 @@ Validation is pending on the latest branch commit. The previous axe run is still
 - Applied a targeted follow-up in `web/app/platform-admin/content/content.css` to keep the secondary content-editor action on a dark surface with white text in dark and combined modes.
 - These are fixes to specific observed failure classes, not proof that all axe findings are resolved. Fresh CI for commit `10cd6f7e7fee583ce6c18941b9c57d9ff3e43994` was triggered and remains in progress at the time of this note.
 - Remaining gates: inspect the new axe report and iterate until clean; run the final CSS duplicate/dead-selector audit against the final branch; finish the read-only current Production Registry comparison of all nine legal title/body pairs. No Registry write, publish, merge, or Production deploy was performed.
+
+
+### Additional exact duplicate CSS declarations removed
+
+- A context-aware static scan of `web/app/globals.css` (907 rule blocks; preserving enclosing at-rule context) found two exact duplicate selector/body pairs outside different responsive contexts:
+  1. `html.a11y-dark.a11y-contrast body :is([class*="text-green-"], [class*="text-emerald-"])` — duplicate at the later combined-mode block removed; the earlier identical rule remains.
+  2. `html.a11y-dark.a11y-contrast .storefront-accessibility-toolbar button[aria-pressed="true"]` — duplicate at the later combined-mode block removed; the earlier identical rule remains.
+- The apparent duplicate for `.brand-root .storefront-universal-content` was retained: its second occurrence is inside a mobile media query, so it has a different responsive context and is not a safe duplicate deletion.
+- The two verified duplicate blocks were removed in commit `9ae4abb049a716616c5334d1525b626b266c7a1e`. A fresh scan and CI run on the resulting head are still required before calling this audit complete.
