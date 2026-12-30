@@ -76,7 +76,7 @@ export default async function LegalPage({ params }: Props) {
           </section>)}
         </div>
       </main>
-      <StorefrontAccessibilityToolbar statementHref={`${ctx.base}/legal#accessibility_statement`} />
+      <StorefrontAccessibilityToolbar statementHref={ctx.base ? `${ctx.base}/legal#accessibility_statement` : `/biz/${slug}/legal#accessibility_statement`} />
     </div>
     </StorefrontLanguageProvider>
   );
