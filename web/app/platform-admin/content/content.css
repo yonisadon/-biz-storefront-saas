@@ -50,11 +50,11 @@
 .bac-history article { padding: 16px; border: 1px solid #e8edf4; border-radius: 10px; }
 .bac-history-top { display: flex; align-items: start; justify-content: space-between; gap: 15px; }
 .bac-history-top b { font-size: 14px; }
-.bac-history-top p { margin: 5px 0 0; color: #8a95a5; font-size: 11px; }
+.bac-history-top p { margin: 5px 0 0; color: #536176; font-size: 11px; }
 .bac-history-top > span { flex: none; padding: 5px 9px; border-radius: 20px; color: #17365d; background: #edf3fa; font-size: 10px; font-weight: 700; }
 .bac-history-body { margin: 12px 0; color: #657187; font-size: 13px; line-height: 1.7; white-space: pre-line; }
 .bac-history-stats { display: flex; flex-wrap: wrap; gap: 8px 15px; padding-top: 11px; border-top: 1px solid #eef0f4; color: #7a879a; font-size: 10px; }
-.bac-empty { padding: 25px; color: #8a95a5; background: #f8f9fc; text-align: center; font-size: 13px; }
+.bac-empty { padding: 25px; color: #536176; background: #f8f9fc; text-align: center; font-size: 13px; }
 @media(max-width:650px) {
   .btime-admin-content { padding: 25px 13px 45px; }
   .bac-header { align-items: start; flex-direction: column; gap: 14px; }
@@ -86,7 +86,7 @@
 .bac-section-summary::-webkit-details-marker,.bac-language-details summary::-webkit-details-marker,.bac-legal-language summary::-webkit-details-marker { display: none; }
 .bac-section-summary::marker,.bac-language-details summary::marker,.bac-legal-language summary::marker { content: ""; }
 .bac-section-summary h2 { margin: 7px 0 0; font-size: 21px; font-weight: 800; }
-.bac-section-summary p { max-width: 650px; margin: 8px 0 0; color: #718097; font-size: 13px; line-height: 1.8; }
+.bac-section-summary p { max-width: 650px; margin: 8px 0 0; color: #536176; font-size: 13px; line-height: 1.8; }
 .bac-summary-hint { flex: none; color: #17365d; font-size: 12px; font-weight: 700; }
 .bac-section-content { padding: 0 27px 27px; }
 .bac-language-details,.bac-legal-language { border: 1px solid #e8edf4; border-radius: 10px; background: #fbfcfe; }
@@ -94,7 +94,7 @@
 .bac-language-details[open] > summary,.bac-legal-language[open] > summary { border-bottom: 1px solid #e8edf4; }
 .bac-legal-language { padding: 0 14px 14px; }
 .bac-legal-language > summary { margin: 0 -14px 14px; }
-.bac-legal-language > summary small { color: #718097; font-size: 11px; font-weight: 500; }
+.bac-legal-language > summary small { color: #536176; font-size: 11px; font-weight: 500; }
 .bac-legal-document { display: grid; gap: 10px; padding: 14px 0; border-bottom: 1px solid #edf0f5; }
 .bac-legal-document:last-child { border-bottom: 0; }
 .bac-legal-document h3 { margin: 0; color: #34425b; font-size: 14px; font-weight: 800; }
