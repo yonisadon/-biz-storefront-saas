@@ -20,7 +20,7 @@ function parseMarkdown(markdown: string): { title: string; body: string } {
   if (heading < 0) throw new Error('Legal markdown is missing its title heading');
   const title = lines[heading].replace(/^#\s+/, '').trim();
   const body = lines.slice(heading + 1)
-    .filter((line, index, all) => !(index === 0 && /^\*\*(Last updated|Дата обновления|תאריך עדכון):/.test(line.trim())))
+    .filter((line) => !/^\\*\\*(Last updated|Дата обновления|תאריך עדכון):/.test(line.trim()))
     .join('\n')
     .trim()
     .replace(/^###?\s+/gm, '')
