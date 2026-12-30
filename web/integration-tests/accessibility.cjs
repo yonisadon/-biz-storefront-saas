@@ -451,7 +451,61 @@ const routes = [
             if (combinedColors.tenantPrimary !== null && combinedColors.tenantPrimary.toLowerCase() !== '#bfdbfe') failures.push({ route, viewport, error: `Combined mode must use the shared BTime primary token inside .brand-root; computed token was ${combinedColors.tenantPrimary}.` });
             if (viewport.width === 390) {
               const combinedAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
-              if (combinedAxe.violations.length) failures.push({ route: route + ' [dark + high contrast]', viewport, violations: combinedAxe.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
+              if (combinedAxe.violations.length) {
+                const contrastDiagnostics = await page.evaluate(() => {
+                  const selectors = [
+                    '.bm-login', '.bm-button', '.bm-contact-legal',
+                    '[data-customer-appointment-manager="true"] .text-primary',
+                    '[data-customer-appointment-manager="true"] .mb-3 > p',
+                    '[data-customer-appointment-manager="true"] .py-1',
+                    '[data-customer-appointment-manager="true"] .hover\\:bg-blue-50',
+                    '[data-customer-appointment-manager="true"] .space-y-3.mt-4 > .text-ink\\/60',
+                    '[data-customer-appointment-manager="true"] .border-red-200',
+                    '.brand-root footer a.transition',
+                    '[data-seller-dashboard="true"] .seller-dashboard-tabs button',
+                  ];
+                  const matches = [];
+                  const readRules = (element) => {
+                    const found = [];
+                    const visit = (rules) => {
+                      if (!rules) return;
+                      for (const rule of Array.from(rules)) {
+                        if (rule.selectorText) {
+                          try {
+                            if (element.matches(rule.selectorText)) found.push({
+                              selector: rule.selectorText,
+                              color: rule.style.getPropertyValue('color'),
+                              colorPriority: rule.style.getPropertyPriority('color'),
+                              background: rule.style.getPropertyValue('background-color') || rule.style.getPropertyValue('background'),
+                              backgroundPriority: rule.style.getPropertyPriority('background-color') || rule.style.getPropertyPriority('background'),
+                            });
+                          } catch {}
+                        }
+                        if (rule.cssRules) visit(rule.cssRules);
+                      }
+                    };
+                    for (const sheet of Array.from(document.styleSheets)) { try { visit(sheet.cssRules); } catch {} }
+                    return found.slice(-18);
+                  };
+                  for (const selector of selectors) {
+                    for (const element of Array.from(document.querySelectorAll(selector)).slice(0, 3)) {
+                      const style = getComputedStyle(element);
+                      const parent = element.parentElement ? getComputedStyle(element.parentElement) : null;
+                      matches.push({
+                        selector, classes: element.className?.toString?.() ?? '',
+                        text: element.textContent?.trim?.().slice(0, 90) ?? '',
+                        color: style.color, background: style.backgroundColor,
+                        opacity: style.opacity, filter: style.filter,
+                        parentColor: parent?.color ?? null, parentBackground: parent?.backgroundColor ?? null,
+                        rules: readRules(element),
+                      });
+                    }
+                  }
+                  return matches;
+                });
+                failures.push({ route: route + ' [dark + high contrast] diagnostic', viewport, elements: contrastDiagnostics });
+                failures.push({ route: route + ' [dark + high contrast]', viewport, violations: combinedAxe.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
+              }
             }
             await darkToggle.click();
             const contrastOnlyColors = await page.evaluate(() => {
@@ -470,7 +524,27 @@ const routes = [
             if (contrastOnlyColors.tenantPrimary !== null && contrastOnlyColors.tenantPrimary.toLowerCase() !== '#17365d') failures.push({ route, viewport, error: `Light high contrast must use the shared BTime primary token inside .brand-root; computed token was ${contrastOnlyColors.tenantPrimary}.` });
             if (viewport.width === 390) {
               const contrastAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
-              if (contrastAxe.violations.length) failures.push({ route: route + ' [high contrast]', viewport, violations: contrastAxe.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
+              if (contrastAxe.violations.length) {
+                const contrastDiagnostics = await page.evaluate(() => {
+                  const selectors = ['.bm-login', '.bm-button', '.bm-contact-legal', '.brand-root footer a.transition', '[data-customer-appointment-manager="true"] .text-primary', '[data-customer-appointment-manager="true"] .border-red-200', '[data-seller-dashboard="true"] .seller-dashboard-tabs button'];
+                  const output = [];
+                  const visitRules = (rules, element, found) => {
+                    if (!rules) return;
+                    for (const rule of Array.from(rules)) {
+                      if (rule.selectorText) { try { if (element.matches(rule.selectorText)) found.push({ selector: rule.selectorText, color: rule.style.getPropertyValue('color'), colorPriority: rule.style.getPropertyPriority('color'), background: rule.style.getPropertyValue('background-color') || rule.style.getPropertyValue('background'), backgroundPriority: rule.style.getPropertyPriority('background-color') || rule.style.getPropertyPriority('background') }); } catch {} }
+                      if (rule.cssRules) visitRules(rule.cssRules, element, found);
+                    }
+                  };
+                  for (const selector of selectors) for (const element of Array.from(document.querySelectorAll(selector)).slice(0, 3)) {
+                    const style = getComputedStyle(element), found = [];
+                    for (const sheet of Array.from(document.styleSheets)) { try { visitRules(sheet.cssRules, element, found); } catch {} }
+                    output.push({ selector, classes: element.className?.toString?.() ?? '', text: element.textContent?.trim?.().slice(0, 90) ?? '', color: style.color, background: style.backgroundColor, opacity: style.opacity, rules: found.slice(-18) });
+                  }
+                  return output;
+                });
+                failures.push({ route: route + ' [high contrast] diagnostic', viewport, elements: contrastDiagnostics });
+                failures.push({ route: route + ' [high contrast]', viewport, violations: contrastAxe.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
+              }
             }
             await contrastToggle.click();
             const darkDisabled = await page.evaluate(() => !document.documentElement.classList.contains('a11y-dark') && !document.documentElement.classList.contains('a11y-contrast'));
