@@ -146,7 +146,7 @@ const routes = [
     await page.route('**/api/manage/' + managementToken + '/communication/settings', (route) => route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ channels: { sms: { entitled: false, available: false, remaining_units: 0 } } }),
+      body: JSON.stringify({ channels: { sms: { entitled: false, available: false, subscription_accessible: false, monthly_quota: 0, provider_accepted_count: 0, provider_quota_units_used: 0, remaining_units: 0, period_start: '2026-12-01', period_end: '2026-12-31' } }, reminder_lead_minutes: 120, preferences: { appointment_confirmation: null, appointment_reminder: null, appointment_updated: null, appointment_cancelled: null, waitlist_rejected: null }, usage_available: false, provider_delivery_available: false }),
     }));
     await page.route('**/api/manage/' + managementToken + '/leads*', (route) => route.fulfill({
       status: 200,
