@@ -148,10 +148,8 @@ html.a11y-reduce-motion *, html.a11y-reduce-motion *::before, html.a11y-reduce-m
 .brand-root[data-font-style="warm"] h2,
 .brand-root[data-font-style="warm"] h3 { font-family: "Rubik", "Assistant", sans-serif; letter-spacing: -0.02em; }
 .brand-root .storefront-card {
-  border-color: color-mix(in srgb, var(--brand-text) 12%, transparent);
   background: #fff;
   box-shadow: 0 2px 10px rgb(15 23 42 / 4%);
-  transition: box-shadow 180ms ease, transform 180ms ease;
 }
 @media (hover: hover) and (pointer: fine) {
   .brand-root .storefront-card:hover { box-shadow: 0 10px 28px rgb(15 23 42 / 9%); transform: translateY(-2px); }
@@ -318,8 +316,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   align-self: start;
   align-items: stretch;
   height: auto;
-  min-width: 0;
-  max-width: 100%;
   overflow: hidden;
 }
 .brand-root .storefront-items-list > li.storefront-card > div { min-width: 0; }
@@ -364,7 +360,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 }
 .brand-root .storefront-items-list[data-layout="carousel"] > li[data-has-image="false"] {
   flex-basis: min(82%, 22rem);
-  max-width: 22rem;
 }
 .brand-root .storefront-items-list[data-layout="luxury_catalog"] > li {
   align-self: start;
@@ -652,9 +647,7 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 
 /* Quiet storefront actions: retain clear affordance without loud filled buttons. */
 .brand-root .storefront-hero-actions {
-  width: 100%;
   max-width: 28rem;
-  margin-inline: auto;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .brand-root .storefront-hero-action {
@@ -662,9 +655,7 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   min-width: 0;
   border: 0 !important;
   background: transparent !important;
-  color: color-mix(in srgb, var(--brand-text) 90%, transparent);
   box-shadow: none !important;
-  text-decoration: none;
   white-space: normal;
   overflow-wrap: anywhere;
   padding-inline: .5rem;
@@ -679,7 +670,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   background: transparent !important;
   color: var(--brand-primary) !important;
   box-shadow: none !important;
-  font-weight: 700;
   text-decoration: none;
   text-underline-offset: 3px;
 }
@@ -754,7 +744,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 .brand-root .storefront-items-list[data-layout="list"] > li[data-has-image="false"] {
   display: block;
   width: 100%;
-  max-width: none;
   justify-self: stretch;
 }
 .brand-root .storefront-items-list[data-layout="list"] > li[data-has-image="false"] > :first-child {
@@ -774,7 +763,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 }
 .brand-root .storefront-items-list[data-layout="carousel"] > li[data-has-image="false"] {
   flex: 0 0 min(82%, 22rem);
-  max-width: 22rem;
 }
 .brand-root .storefront-items-list > li[data-has-image="false"] > :first-child {
   aspect-ratio: auto;
@@ -851,13 +839,9 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 }
 
 .brand-root[data-storefront-profile="proposal_planning"] .storefront-hero {
-  max-width: 56rem;
-  padding: clamp(1.5rem, 5vw, 3.5rem);
-  border-radius: 1.5rem;
   text-align: center;
 }
 .brand-root[data-storefront-profile="proposal_planning"] .storefront-gallery-wrap {
-  width: 100%;
   margin-inline: auto;
 }
 .brand-root[data-storefront-profile="proposal_planning"] #services-section,
@@ -929,10 +913,7 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 
 /* First focused profile compositions: nails studio and hair salon. */
 .brand-root .storefront-hero {
-  max-width: 42rem;
   margin-bottom: 1rem;
-  padding: 1.25rem 1rem .75rem;
-  text-align: center;
 }
 .brand-root .storefront-gallery-wrap {
   max-width: 56rem;
@@ -1066,7 +1047,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 .brand-root[data-storefront-profile="jewelry"] #contact-section,
 .brand-root[data-storefront-profile="treatment_professional"] #contact-section {
   grid-column: 1 / -1;
-  grid-row: 3;
   margin-top: 0;
 }
 .brand-root[data-storefront-profile="jewelry"] #catalog-section,
@@ -1354,9 +1334,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   line-height: 1.9;
 }
 .brand-root .storefront-hero-actions {
-  display: flex;
-  justify-content: flex-start;
-  align-items: center;
   flex-wrap: wrap;
   gap: 1rem 1.35rem;
   margin-top: 2.2rem;
@@ -1586,14 +1563,9 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 
 /* Nails profile composition: portfolio-led editorial hero, independent from Default. */
 .brand-root .storefront-universal-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: stretch;
-  gap: clamp(1rem, 2.5vw, 1.75rem);
   margin: 0 0 clamp(2rem, 4vw, 3.5rem);
 }
 .brand-root .storefront-universal-hero[data-has-gallery="false"] {
-  grid-template-columns: minmax(0, 1fr);
   max-width: 58rem;
   margin-inline: auto;
 }
@@ -1603,22 +1575,16 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 .brand-root .storefront-universal-hero-media {
   min-width: 0;
   grid-column: 1;
-  order: 0;
 }
 .brand-root .storefront-universal-hero-copy {
   min-width: 0;
   grid-column: 1;
-  order: 1;
 }
 .brand-root .storefront-universal-hero-copy .storefront-hero {
-  max-width: none;
-  margin: 0;
-  padding: clamp(1rem, 2.5vw, 2.5rem) 0;
   border: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
-  text-align: start;
 }
 .brand-root .storefront-universal-hero-copy .storefront-hero h1 {
   max-width: 9ch;
@@ -1629,23 +1595,15 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   text-wrap: balance;
 }
 .brand-root .storefront-universal-hero-copy .storefront-description {
-  max-width: 29rem;
   margin: 1.6rem 0 0;
   color: color-mix(in srgb, var(--brand-text) 76%, transparent);
   font-size: clamp(1rem, 1.25vw, 1.12rem);
   font-weight: 400;
-  line-height: 1.9;
 }
 .brand-root .storefront-universal-hero-copy .storefront-hero-action:hover {
-  border: 0 !important;
-  background: transparent !important;
-  color: #000 !important;
   text-decoration: underline;
-  box-shadow: none !important;
 }
 .brand-root .storefront-universal-hero-copy .storefront-hero-actions {
-  display: flex;
-  justify-content: flex-start;
   align-items: center;
   flex-wrap: wrap;
   gap: 1rem 1.35rem;
@@ -1655,13 +1613,10 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   width: 100%;
   max-width: none;
   min-width: 0;
-  margin: 0;
   padding: 0;
 }
 @media (max-width: 767px) {
   .brand-root .storefront-universal-hero {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1.25rem;
     margin-bottom: .5rem;
   }
   .brand-root .storefront-universal-hero-media,
@@ -1678,7 +1633,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   .brand-root .storefront-universal-hero-copy .storefront-description {
     max-width: 34rem;
     margin-top: 1rem;
-    font-size: 1rem;
   }
   .brand-root .storefront-universal-hero-copy .storefront-hero-actions {
     margin-top: 1.5rem;
@@ -1690,9 +1644,7 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 /* Nails storefront — visual system for the seller-selected service/product layouts.
    This styles the actual item experience without changing the selected layout or actions. */
 .brand-root .storefront-universal-content {
-  display: flex;
   flex-direction: column;
-  gap: clamp(3.5rem, 7vw, 6rem);
 }
 .brand-root .storefront-universal-content > #catalog-section,
 .brand-root .storefront-universal-content > #services-section {
@@ -1745,12 +1697,10 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   border-radius: .8rem;
   background: var(--atelier-surface);
   box-shadow: 0 5px 20px rgb(31 25 20 / 4%);
-  transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
 }
 .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card:hover {
   border-color: color-mix(in srgb, var(--brand-primary) 30%, transparent);
   box-shadow: 0 10px 28px rgb(31 25 20 / 8%);
-  transform: translateY(-2px);
 }
 .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card > :first-child {
   width: 100%;
@@ -1805,12 +1755,8 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   font-weight: 600;
 }
 .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card .storefront-card-action {
-  min-height: 2.8rem;
   padding: .7rem 1.1rem;
-  border: 1px solid var(--brand-primary);
   border-radius: .35rem;
-  background: var(--brand-primary);
-  color: var(--brand-primary-fg);
   font-size: .88rem;
   font-weight: 650;
   transition: filter .2s ease, transform .2s ease;
@@ -1917,14 +1863,12 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   display: flex;
   grid-template-columns: none;
   width: 100%;
-  max-width: 42rem;
 }
 
 
 /* Final storefront QA refinements — keep single actions centered and desktop gallery balanced. */
 .brand-root .storefront-universal-hero-copy .storefront-hero-actions {
   width: 100%;
-  justify-content: center;
 }
 .brand-root .storefront-universal-hero-copy .storefront-hero-actions:has(> .storefront-hero-action:nth-child(2)) {
   justify-content: space-between;
@@ -1939,7 +1883,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 .brand-root #catalog-section .storefront-items-list[data-kind="product"][data-layout="list"] > li.storefront-card[data-has-image="false"] {
   display: block;
   width: 100%;
-  max-width: none;
 }
 .brand-root #catalog-section .storefront-items-list[data-kind="product"][data-layout="list"] > li.storefront-card[data-has-image="true"] {
   display: grid;
@@ -2024,7 +1967,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 }
 .brand-root .storefront-universal-content #catalog-section > div:first-child p,
 .brand-root .storefront-universal-content #services-section > div:first-child p {
-  margin-top: .25rem;
   line-height: 1.55;
 }
 .brand-root .storefront-universal-content [data-profile-section] > h3 {
@@ -2074,10 +2016,7 @@ html[dir="rtl"] { direction: rtl; }
 
 /* BTime storefront refinement: preserve tenant theme, content and booking controls. */
 .brand-root .storefront-universal-hero {
-  display: grid;
   grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
-  align-items: center;
-  gap: clamp(1.25rem, 3.5vw, 3.25rem);
   margin-block: .5rem 1.75rem;
   padding: clamp(1rem, 2.8vw, 2.25rem);
   border: 1px solid color-mix(in srgb, var(--brand-text) 9%, transparent);
@@ -2295,17 +2234,13 @@ html[dir="rtl"] { direction: rtl; }
 }
 .brand-root .storefront-card {
   border-color: color-mix(in srgb, var(--brand-text) 12%, transparent);
-  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
 }
 .brand-root .storefront-card[data-selected="true"] {
-  border-color: color-mix(in srgb, var(--brand-primary) 55%, var(--brand-text) 8%);
   background: color-mix(in srgb, var(--brand-primary) 2.5%, var(--brand-background));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 16%, transparent);
   transform: none !important;
   scale: 1 !important;
 }
 .brand-root .storefront-card[data-selected="true"]:hover {
-  transform: none !important;
   scale: 1 !important;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 18%, transparent);
 }
@@ -2393,16 +2328,11 @@ html[dir="rtl"] { direction: rtl; }
 
 /* Explicit button treatment: quiet, transparent actions are the default in the customer storefront. */
 .brand-root .storefront-universal-hero-copy .storefront-hero-action {
-  border: 1px solid color-mix(in srgb, var(--brand-primary) 38%, transparent) !important;
-  background: transparent !important;
   color: var(--brand-primary) !important;
-  box-shadow: none !important;
   transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease;
 }
 .brand-root .storefront-universal-hero-copy .storefront-hero-action:hover {
-  background: color-mix(in srgb, var(--brand-primary) 6%, transparent) !important;
   color: var(--brand-primary) !important;
-  box-shadow: none !important;
   transform: none;
 }
 .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card .storefront-card-action {
@@ -2483,16 +2413,13 @@ html[dir="rtl"] { direction: rtl; }
 /* Stable storefront cards: selection is a visual state only, never a size/position change. */
 .brand-root .storefront-card {
   transform: none;
-  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
 }
 .brand-root .storefront-card:hover,
 .brand-root[data-storefront-theme="creative"] .storefront-card:hover {
   transform: none;
 }
 .brand-root .storefront-card[data-selected="true"] {
-  border-color: color-mix(in srgb, var(--brand-primary) 58%, var(--brand-text) 12%);
   background-color: color-mix(in srgb, var(--brand-primary) 3%, #fff);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-primary) 12%, transparent);
   transform: none;
 }
 .brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="false"],
@@ -2533,17 +2460,12 @@ html[dir="rtl"] { direction: rtl; }
 }
 .brand-root .storefront-contact-zone {
   border-color: color-mix(in srgb, var(--brand-primary) 14%, transparent);
-  border-radius: 1.25rem;
-  background: var(--storefront-contact-surface);
-  box-shadow: none;
 }
 .brand-root .storefront-contact-zone h2 {
-  font-size: clamp(1.25rem, 2.2vw, 1.5rem);
   letter-spacing: -.025em;
 }
 .brand-root .storefront-contact-zone h3 {
   color: color-mix(in srgb, var(--brand-text) 82%, var(--brand-primary));
-  font-size: .92rem;
   letter-spacing: -.01em;
 }
 .brand-root .storefront-contact-zone a {
@@ -2555,7 +2477,6 @@ html[dir="rtl"] { direction: rtl; }
 @media (max-width: 639px) {
   .brand-root .storefront-contact-zone {
     border-radius: 1rem;
-    padding: 1rem;
   }
   .brand-root .storefront-contact-zone > div:first-child {
     margin-bottom: .8rem;
@@ -2591,7 +2512,6 @@ html[dir="rtl"] { direction: rtl; }
 }
 .brand-root .storefront-contact-zone > div:first-child {
   border-bottom: 0 !important;
-  padding-bottom: 0 !important;
 }
 @media (max-width: 767px) {
   .brand-root .storefront-universal-hero {
@@ -2708,17 +2628,9 @@ html[dir="rtl"] { direction: rtl; }
 
 /* Business details are a distinct full-bleed section, without a boxed card frame. */
 .brand-root .storefront-contact-zone {
-  position: relative;
-  isolation: isolate;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
-  margin-inline: calc(50% - 50vw);
   padding-inline: max(calc((100vw - 72rem) / 2 + 1.5rem), 1rem);
 }
 .brand-root .storefront-contact-zone::before {
-  content: "";
   position: absolute;
   z-index: -1;
   inset: 0;
@@ -2984,7 +2896,6 @@ html[dir="rtl"] { direction: rtl; }
   word-break: normal;
 }
 .brand-root .storefront-card-service-duration {
-  display: inline-block;
   max-width: none !important;
   margin-inline-start: .35rem;
   white-space: nowrap !important;
