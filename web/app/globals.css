@@ -4124,26 +4124,6 @@ html.a11y-dark body a[class*="bg-slate-900"] :is(span, strong, small) {
 }
 
 
-/* 2026-12-30 axe follow-up: correct observed mode-specific contrast failures at their component boundaries. */
-html.a11y-dark .btime-marketing .bm-login,
-html.a11y-dark .btime-marketing .bm-button {
-  color: #ffffff !important;
-  background: #17365d !important;
-  border-color: #17365d !important;
-}
-html.a11y-dark .btime-marketing .bm-login span,
-html.a11y-dark .btime-marketing .bm-button span { color: #ffffff !important; }
-html.a11y-contrast .btime-marketing .bm-login,
-html.a11y-contrast .btime-marketing .bm-button {
-  color: #ffffff !important;
-  background: #17365d !important;
-  border-color: #000000 !important;
-}
-html.a11y-contrast .btime-marketing .bm-contact-legal,
-html.a11y-contrast .btime-marketing .bm-nav a { color: #003b73 !important; }
-html.a11y-dark.a11y-contrast .btime-marketing .bm-contact-legal,
-html.a11y-dark.a11y-contrast .btime-marketing .bm-nav a { color: #ffffff !important; }
-
 /* Amber utility surfaces are used for notices on auth and legal pages; map them too. */
 html.a11y-dark body [class*="bg-amber-"] {
   color: var(--brand-text) !important;
@@ -4165,118 +4145,79 @@ html.a11y-contrast body [class~="text-primary"] { color: #003b73 !important; }
 html.a11y-dark.a11y-contrast body [class~="text-primary"] { color: #ffffff !important; }
 
 
-/* 2026-12-30 axe follow-up: keep tenant appointment controls and seller navigation readable. */
-html.a11y-dark .brand-root footer a {
-  color: #ffffff !important;
-  background-color: #152844 !important;
-  border-color: #526987 !important;
-}
-html.a11y-contrast .brand-root footer a {
-  color: #003b73 !important;
-  background-color: #ffffff !important;
-  border-color: #000000 !important;
-}
-html.a11y-dark.a11y-contrast .brand-root footer a {
-  color: #ffffff !important;
-  background-color: #050d1c !important;
-  border-color: #ffffff !important;
-}
-html.a11y-dark .brand-root [data-customer-appointment-manager] [data-appointment-card],
-html.a11y-dark .brand-root [data-customer-appointment-manager] [data-appointment-summary] {
-  color: #ffffff !important;
-  background-color: #152844 !important;
-  border-color: #526987 !important;
-}
-html.a11y-dark .brand-root [data-customer-appointment-manager] :is(.text-ink\/60, .text-ink\/70, .text-ink\/80, .text-primary, .py-1) {
-  color: #ffffff !important;
-}
-html.a11y-dark .brand-root [data-customer-appointment-manager] [class*="bg-white"],
-html.a11y-dark .brand-root [data-customer-appointment-manager] [class*="hover:bg-blue-50"] {
-  color: #ffffff !important;
-  background-color: #152844 !important;
-}
-html.a11y-contrast .brand-root [data-customer-appointment-manager] [class~="text-primary"] { color: #003b73 !important; }
-html.a11y-contrast .brand-root [data-customer-appointment-manager] [class*="border-red-200"] { color: #8b0000 !important; border-color: #000000 !important; }
-html.a11y-dark.a11y-contrast .brand-root [data-customer-appointment-manager] [data-appointment-card],
-html.a11y-dark.a11y-contrast .brand-root [data-customer-appointment-manager] [data-appointment-summary] {
-  color: #ffffff !important;
-  background-color: #050d1c !important;
-  border-color: #ffffff !important;
-}
-html.a11y-dark.a11y-contrast .brand-root [data-customer-appointment-manager] :is(.text-ink\/60, .text-ink\/70, .text-ink\/80, .text-primary, .py-1) { color: #ffffff !important; }
-html.a11y-dark.a11y-contrast .brand-root [data-customer-appointment-manager] [class*="border-red-200"] { color: #fca5a5 !important; border-color: #ffffff !important; }
-
-html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-tabs button {
-  color: #ffffff !important;
-  background-color: #152844 !important;
-  border-color: #526987 !important;
-}
-html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-tabs button[aria-current="page"],
-html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-tabs button[aria-pressed="true"] {
-  color: #ffffff !important;
-  background-color: #172b49 !important;
-  border-color: #ffffff !important;
-}
-html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs button {
-  color: #000000 !important;
-  background-color: #ffffff !important;
-  border-color: #000000 !important;
-}
-html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs button[aria-current="page"],
-html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs button[aria-pressed="true"] {
-  color: #003b73 !important;
-  background-color: #ffffff !important;
-  border: 2px solid #000000 !important;
-}
-html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs button {
-  color: #ffffff !important;
-  background-color: #050d1c !important;
-  border-color: #ffffff !important;
-}
-html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs button[aria-current="page"],
-html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs button[aria-pressed="true"] {
-  color: #ffffff !important;
-  background-color: #172b49 !important;
-  border: 2px solid #ffffff !important;
-}
-html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"],
-html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"] span { color: #ffffff !important; }
-
-
-/* High-specificity corrections for the final cascade owners identified by the latest axe run. */
+/* Final component-owned accessibility colors. Keep these unlayered and last so they
+   override the Tailwind utility classes used by the affected controls. */
 html.a11y-dark body .btime-marketing .bm-header a.bm-login,
 html.a11y-dark body .btime-marketing .bm-hero-actions a.bm-button {
-  color: #ffffff !important;
-  background-color: #17365d !important;
-  border-color: #17365d !important;
+  color: #0b1730 !important;
+  background-color: #93c5fd !important;
+  border-color: #93c5fd !important;
 }
 html.a11y-dark body .btime-marketing .bm-header a.bm-login span,
-html.a11y-dark body .btime-marketing .bm-hero-actions a.bm-button span { color: #ffffff !important; }
+html.a11y-dark body .btime-marketing .bm-hero-actions a.bm-button span { color: #0b1730 !important; }
 html.a11y-contrast body .btime-marketing .bm-header a.bm-login,
 html.a11y-contrast body .btime-marketing .bm-hero-actions a.bm-button {
   color: #ffffff !important;
   background-color: #17365d !important;
   border-color: #000000 !important;
 }
-html.a11y-contrast body .btime-marketing a.bm-contact-legal,
+html.a11y-contrast body .btime-marketing .bm-header a.bm-login span,
+html.a11y-contrast body .btime-marketing .bm-hero-actions a.bm-button span { color: #ffffff !important; }
+html.a11y-contrast body .btime-marketing .bm-contact-legal,
 html.a11y-contrast body .btime-marketing .bm-nav a { color: #003b73 !important; }
+html.a11y-dark.a11y-contrast body .btime-marketing .bm-header a.bm-login,
+html.a11y-dark.a11y-contrast body .btime-marketing .bm-hero-actions a.bm-button {
+  color: #050d1c !important;
+  background-color: #bfdbfe !important;
+  border-color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast body .btime-marketing .bm-header a.bm-login span,
+html.a11y-dark.a11y-contrast body .btime-marketing .bm-hero-actions a.bm-button span { color: #050d1c !important; }
+html.a11y-dark.a11y-contrast body .btime-marketing .bm-contact-legal,
+html.a11y-dark.a11y-contrast body .btime-marketing .bm-nav a { color: #ffffff !important; }
 
-html.a11y-dark body .brand-root footer a.transition {
+html.a11y-dark body .brand-root footer a.transition[class*="hover:text-primary"] {
   color: #ffffff !important;
   background-color: #152844 !important;
   border-color: #526987 !important;
 }
-html.a11y-contrast body .brand-root footer a.transition {
+html.a11y-contrast body .brand-root footer a.transition[class*="hover:text-primary"] {
   color: #003b73 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
-html.a11y-dark.a11y-contrast body .brand-root footer a.transition {
+html.a11y-dark.a11y-contrast body .brand-root footer a.transition[class*="hover:text-primary"] {
   color: #ffffff !important;
   background-color: #050d1c !important;
   border-color: #ffffff !important;
 }
 html.a11y-contrast body .brand-root a[class*="hover:underline"] { color: #003b73 !important; }
+
+html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"],
+html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] [data-appointment-summary="true"] {
+  color: #ffffff !important;
+  background-color: #152844 !important;
+  border-color: #526987 !important;
+}
+html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"] .text-primary { color: #bfdbfe !important; }
+html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"],
+html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [data-appointment-summary="true"] {
+  color: #ffffff !important;
+  background-color: #050d1c !important;
+  border-color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"] .text-primary { color: #ffffff !important; }
+html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"],
+html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"] {
+  color: #ffffff !important;
+  background-color: #450a0a !important;
+  border-color: #fca5a5 !important;
+}
+html.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"] {
+  color: #8b0000 !important;
+  background-color: #ffffff !important;
+  border-color: #000000 !important;
+}
 
 html.a11y-dark body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button {
   color: #ffffff !important;
@@ -4311,148 +4252,9 @@ html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.
   background-color: #172b49 !important;
   border: 2px solid #ffffff !important;
 }
+html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-dashboard-shell a[target="_blank"],
+html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-dashboard-shell a[target="_blank"] span { color: #ffffff !important; }
 
-html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"] {
-  color: #ffffff !important;
-  background-color: #152844 !important;
-  border-color: #526987 !important;
-}
-html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"] :is(p, span, label, small, strong, h1, h2, h3) { color: #ffffff !important; }
-html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"] {
-  color: #ffffff !important;
-  background-color: #050d1c !important;
-  border-color: #ffffff !important;
-}
-html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"] :is(p, span, label, small, strong, h1, h2, h3) { color: #ffffff !important; }
-html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"] {
-  color: #ffffff !important;
-  background-color: #450a0a !important;
-  border-color: #fca5a5 !important;
-}
-html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"] {
-  color: #ffffff !important;
-  background-color: #450a0a !important;
-  border-color: #ffffff !important;
-}
-html.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"] {
-  color: #8b0000 !important;
-  background-color: #ffffff !important;
-  border-color: #000000 !important;
-}
-
-
-/* Final accessibility overrides live in Tailwind's base layer. Important declarations in
-   this layer intentionally outrank utility-layer colors on the same components. */
-@layer base {
-  html.a11y-dark body .btime-marketing .bm-header a.bm-login,
-  html.a11y-dark body .btime-marketing .bm-hero-actions a.bm-button {
-    color: #0b1730 !important;
-    background-color: #93c5fd !important;
-    border-color: #93c5fd !important;
-  }
-  html.a11y-dark body .btime-marketing .bm-header a.bm-login span,
-  html.a11y-dark body .btime-marketing .bm-hero-actions a.bm-button span { color: #0b1730 !important; }
-  html.a11y-contrast body .btime-marketing .bm-header a.bm-login,
-  html.a11y-contrast body .btime-marketing .bm-hero-actions a.bm-button {
-    color: #ffffff !important;
-    background-color: #17365d !important;
-    border-color: #000000 !important;
-  }
-  html.a11y-contrast body .btime-marketing .bm-header a.bm-login span,
-  html.a11y-contrast body .btime-marketing .bm-hero-actions a.bm-button span { color: #ffffff !important; }
-  html.a11y-contrast body .btime-marketing .bm-contact-legal,
-  html.a11y-contrast body .btime-marketing .bm-nav a { color: #003b73 !important; }
-  html.a11y-dark.a11y-contrast body .btime-marketing .bm-header a.bm-login,
-  html.a11y-dark.a11y-contrast body .btime-marketing .bm-hero-actions a.bm-button {
-    color: #050d1c !important;
-    background-color: #bfdbfe !important;
-    border-color: #ffffff !important;
-  }
-  html.a11y-dark.a11y-contrast body .btime-marketing .bm-header a.bm-login span,
-  html.a11y-dark.a11y-contrast body .btime-marketing .bm-hero-actions a.bm-button span { color: #050d1c !important; }
-  html.a11y-dark.a11y-contrast body .btime-marketing .bm-contact-legal,
-  html.a11y-dark.a11y-contrast body .btime-marketing .bm-nav a { color: #ffffff !important; }
-
-  html.a11y-dark body .brand-root footer a.transition[class*="hover:text-primary"] {
-    color: #ffffff !important;
-    background-color: #152844 !important;
-    border-color: #526987 !important;
-  }
-  html.a11y-contrast body .brand-root footer a.transition[class*="hover:text-primary"] {
-    color: #003b73 !important;
-    background-color: #ffffff !important;
-    border-color: #000000 !important;
-  }
-  html.a11y-dark.a11y-contrast body .brand-root footer a.transition[class*="hover:text-primary"] {
-    color: #ffffff !important;
-    background-color: #050d1c !important;
-    border-color: #ffffff !important;
-  }
-  html.a11y-contrast body .brand-root a[class*="hover:underline"] { color: #003b73 !important; }
-
-  html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"],
-  html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] [data-appointment-summary="true"] {
-    color: #ffffff !important;
-    background-color: #152844 !important;
-    border-color: #526987 !important;
-  }
-  html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"] .text-primary { color: #bfdbfe !important; }
-  html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"],
-  html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [data-appointment-summary="true"] {
-    color: #ffffff !important;
-    background-color: #050d1c !important;
-    border-color: #ffffff !important;
-  }
-  html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"] .text-primary { color: #ffffff !important; }
-  html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"],
-  html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"] {
-    color: #ffffff !important;
-    background-color: #450a0a !important;
-    border-color: #fca5a5 !important;
-  }
-  html.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"] {
-    color: #8b0000 !important;
-    background-color: #ffffff !important;
-    border-color: #000000 !important;
-  }
-
-  html.a11y-dark body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button {
-    color: #ffffff !important;
-    background-color: #152844 !important;
-    border-color: #526987 !important;
-  }
-  html.a11y-dark body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-current="page"],
-  html.a11y-dark body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-pressed="true"] {
-    color: #ffffff !important;
-    background-color: #172b49 !important;
-    border-color: #ffffff !important;
-  }
-  html.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button {
-    color: #000000 !important;
-    background-color: #ffffff !important;
-    border-color: #000000 !important;
-  }
-  html.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-current="page"],
-  html.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-pressed="true"] {
-    color: #003b73 !important;
-    background-color: #ffffff !important;
-    border: 2px solid #000000 !important;
-  }
-  html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button {
-    color: #ffffff !important;
-    background-color: #050d1c !important;
-    border-color: #ffffff !important;
-  }
-  html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-current="page"],
-  html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-pressed="true"] {
-    color: #ffffff !important;
-    background-color: #172b49 !important;
-    border: 2px solid #ffffff !important;
-  }
-  html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-dashboard-shell a[target="_blank"],
-  html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-dashboard-shell a[target="_blank"] span { color: #ffffff !important; }
-
-  html.a11y-dark .btime-admin-content label { color: #f8fafc !important; }
-  html.a11y-contrast .btime-admin-content label { color: #000000 !important; }
-  html.a11y-dark.a11y-contrast .btime-admin-content label { color: #ffffff !important; }
-}
+html.a11y-dark .btime-admin-content label { color: #f8fafc !important; }
+html.a11y-contrast .btime-admin-content label { color: #000000 !important; }
+html.a11y-dark.a11y-contrast .btime-admin-content label { color: #ffffff !important; }
