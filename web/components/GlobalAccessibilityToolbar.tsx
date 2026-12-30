@@ -37,7 +37,7 @@ const ACCESSIBILITY_LABELS = {
   },
 } as const;
 
-export default function GlobalAccessibilityToolbar() {
+export default function GlobalAccessibilityToolbar({ isStorefrontHost = false }: { isStorefrontHost?: boolean }) {
   const pathname = usePathname();
   const [language, setLanguage] = useState<'he' | 'en' | 'ru'>('he');
 
@@ -55,12 +55,12 @@ export default function GlobalAccessibilityToolbar() {
     return () => observer.disconnect();
   }, []);
 
-  const isStorefrontRoute = pathname.startsWith('/biz/');
+  const isStorefrontRoute = isStorefrontHost || pathname.startsWith('/biz/');
   const storefrontSlug = pathname.split('/')[2];
   const statementHref = isStorefrontRoute
-    ? storefrontSlug && storefrontSlug !== '_site'
-      ? `/biz/${storefrontSlug}/legal#accessibility_statement`
-      : '/legal#accessibility_statement'
+    ? isStorefrontHost || !storefrontSlug || storefrontSlug === '_site'
+      ? '/legal#accessibility_statement'
+      : `/biz/${storefrontSlug}/legal#accessibility_statement`
     : `/platform-legal${pathname && !pathname.startsWith('/platform-legal') ? `?returnTo=${encodeURIComponent(pathname)}` : ''}#accessibility_statement`;
 
   return (
