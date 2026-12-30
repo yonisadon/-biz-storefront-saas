@@ -1814,3 +1814,8 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 
 - Tenant branding remains limited to customer-facing business pages in normal mode. Seller dashboard and platform-admin pages use BTime platform branding.
 - This does not limit global accessibility modes: dark appearance and high contrast temporarily apply the same BTime semantic palette across every route, including customer storefronts. Disabling those modes restores the correct normal-mode branding for each area.
+
+### Combined contrast cascade precedence
+
+- Light-only high-contrast selectors were overriding some text and controls when dark mode was simultaneously active. Commit 11a87b3d0da8e849e6408140a6f661cd827efad0 adds explicit combined-state rules so dark BTime surfaces retain white text, blue links remain light blue, and semantic status hues stay distinguishable.
+- Commit 4c181c7bdd624e0edf7c0000d26739ffb05187ff adds computed-color assertions for active accessibility toolbar controls and the panel title in dark and combined modes. CI is pending.
