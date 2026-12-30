@@ -708,3 +708,11 @@
 - The toolbar retains the existing complete option set and `a11y-prefs` preference key, including dark appearance.
 - Updated the platform language selector's wrapper to use the rounded homepage pill treatment and suppressed the native select's separate square focus frame; keyboard focus remains visible on the rounded wrapper.
 - Verification still required: run the frontend build/lint and accessibility Playwright smoke on the integration branch; confirm toolbar visibility and dark appearance on platform, storefront, and both legal routes at mobile and desktop widths. Do not mark this work complete until CI confirms.
+
+
+### תוצאות אימות — 30.12.2026
+- Web build and lint עברו בהצלחה על קוד היישום `19ac8b67e7ae0bd5d27527b766f1a6d72644790b`.
+- Build של בדיקת הנגישות עבר בהצלחה, כולל קומפילציה ובדיקת טיפוסים. ריצת Playwright/axe נעצרה בשלב בדיקת תפריט הניווט של ניהול העסק: timeout על `button[aria-controls="seller-navigation-menu"]`. לכן הריצה אינה Pass מלאה, ואין לסמן את כל בדיקות הנגישות כעברו.
+- במהלך הריצה לא התקבלה שגיאת קומפילציה או שגיאה מפורשת של רכיב סרגל הנגישות; עם זאת, מאחר שהריצה נקטעה לפני סיכום ה-failures, נדרש להשלים בדיקה ידנית ב-Preview.
+- נוצר Preview חדש ומוכן: https://biz-storefront-saas-kxi5iv5ui-yonis-projects-5cd49eab.vercel.app — deployment `dpl_63z7WVBF3so35QWcrAnez6sckyy1`, קוד `19ac8b67e7ae0bd5d27527b766f1a6d72644790b`. סביבת Preview מוגדרת להשתמש ב-Production Backend של Railway; אין לבצע בדיקות שיוצרות/מעדכנות נתונים, תורים או הזמנות. הבדיקה המומלצת כרגע היא חזותית בלבד.
+- PR172 נשאר פתוח כ-Draft מול `main`. לא בוצע merge ולא בוצע deploy ל-Production.
