@@ -63,10 +63,16 @@ The following checks were performed against the currently deployed production ba
 
 ## Validation and release gates
 
-- Backend build, audit, TypeScript build, legal-source dry run and unit tests must pass on the latest PR head.
-- Web lint/build and platform accessibility checks must pass on the latest PR head.
-- Confirm the storefront legal-page toolbar in a reachable Preview/business environment.
-- Reconcile the 9 live Registry documents with the Git source and confirm the shared release version before calling the legal content synchronized.
+All CI jobs passed on the latest code commit `a92d42be34d7ab1cf8b952148d27aa15bae4e24f`; subsequent commits updated documentation only.
+
+- Backend build, audit, legal-source dry run and unit tests: **passed** (run `52746928809`; Backend job in Validate run `52746928852`).
+- Web lint/build: **passed** (run `52746928892`; Web job in Validate run `52746928852`).
+- Platform account accessibility axe scan and mandatory toolbar checks: **passed** (run `52746928804`).
+- Platform Registry migration smoke test: **passed** (run `52746928816`).
+- Tenant Web Push migration smoke test: **passed** (run `52746928864`).
+- CRM PostgreSQL integration: **passed** (run `52746928945`).
+- Confirm the storefront legal-page toolbar in a reachable Preview/business environment; the platform-only smoke test does not prove that route.
+- Reconcile the nine live Registry documents with the Git source and confirm release version `2026-12-30` before calling the legal release complete.
 - Review the combined state of PR #169 and PR #170 before any merge decision.
 
 **Release safety:** PR #170 remains open and draft. No merge, production deployment, automated Registry write, or tenant-data change has been performed.
