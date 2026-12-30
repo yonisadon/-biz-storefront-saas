@@ -309,3 +309,11 @@ Validation is pending on the latest branch commit. The previous axe run is still
   2. `html.a11y-dark.a11y-contrast .storefront-accessibility-toolbar button[aria-pressed="true"]` — duplicate at the later combined-mode block removed; the earlier identical rule remains.
 - The apparent duplicate for `.brand-root .storefront-universal-content` was retained: its second occurrence is inside a mobile media query, so it has a different responsive context and is not a safe duplicate deletion.
 - The two verified duplicate blocks were removed in commit `9ae4abb049a716616c5334d1525b626b266c7a1e`. A fresh scan and CI run on the resulting head are still required before calling this audit complete.
+
+
+### Second axe pass — findings and correction
+
+- The follow-up scan for commit `10cd6f7e7fee583ce6c18941b9c57d9ff3e43994` completed with failure. It confirmed that the first targeted patch did not fully resolve the homepage marketing action styles and exposed a selector-scope mistake: matching `[class*="text-primary"]` also matched `text-primary-fg`, incorrectly overriding the intended foreground color on filled primary controls.
+- Corrected the selector to the exact class token `[class~="text-primary"]`, preserving `text-primary-fg`; updated the existing dark marketing action rule to use a dark navy/white pair; and added higher-specificity final rules in `web/app/marketing.css` for the homepage login/button and legal links.
+- The second scan also showed additional high-contrast failures in shared `.border-primary` controls, customer appointment summaries, seller navigation, and a small number of content-editor labels. These remain open until the next report is reviewed and fixed at their actual component/source boundaries.
+- Fresh CI was triggered for commit `5d6ba00297ff99f65ba880534b2ecc9ea3f2e660`; all four PR workflows were running when this note was written. No pass is claimed.
