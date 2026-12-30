@@ -3582,13 +3582,6 @@ html.a11y-dark .platform-language-switcher {
 }
 
 
-/* 2026-12-30: keep the storefront language pill at the inline start (right in Hebrew),
-   rather than centering it inside the full-width language row. */
-.brand-root > .storefront-language-row,
-.brand-root > div:has(> .storefront-language-switcher) {
-  justify-content: flex-start;
-}
-
 /* Dark appearance contrast pass for fixed-color marketing surfaces and storefront accents.
    Photos and brand artwork are intentionally left unchanged. */
 html.a11y-dark .btime-marketing {
