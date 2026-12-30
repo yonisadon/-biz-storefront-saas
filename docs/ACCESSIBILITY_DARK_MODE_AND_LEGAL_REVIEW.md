@@ -369,3 +369,12 @@ Validation is pending on the latest branch commit. The previous axe run is still
 - The same section contained a dangling comma after the dark/high-contrast amber selector, unintentionally grouping it with a broad tenant-link rule. Removed the superseded global marketing declarations (marketing accessibility colors are now owned only by `marketing.css`) and repaired the selector grouping so the amber selector no longer shares the legal-link declaration.
 - These changes are in commit `72bb4c82fd0123e6ddf056bd16ae71ff614500e8`. Fresh CI is queued for that commit, including the accessibility scan. No pass is claimed until all jobs complete and the axe report is reviewed.
 - The remaining axe findings on the previous commit include appointment-management text/card contrast and seller-dashboard navigation contrast in dark/high-contrast modes. Those are being traced to their actual computed styles before further changes; no blanket global color override is being added without that evidence.
+
+
+### CSS audit across all six application stylesheets
+
+- Expanded the exact-duplicate scan beyond `globals.css` to every stylesheet in `web/app`: `account/account.css`, `auth.css`, `globals.css`, `marketing.css`, `platform-admin/admin.css`, and `platform-admin/content/content.css`.
+- The scan retains each rule's enclosing at-rule context and compares normalized selector + declaration bodies. It found one duplicate dark-mode `.bac-secondary` rule in `platform-admin/content/content.css`; removed only that redundant copy, preserving the separate combined dark+high-contrast rule.
+- Re-scanned all six stylesheets at commit `f8f7bf1d5feace36b7b51e7d87856c8491d36d0c`: **zero exact duplicate selector/body pairs in all six files**. Current line/rule counts: account 53/18, auth 75/18, globals 4,020/883, marketing 737/240, platform-admin 17/17, content editor 256/121.
+- This verifies duplicate-rule cleanup only. Dead-selector removal remains a separate reference-tracing task; no CSS selector is being deleted based only on a failed plain-text search.
+- Fresh validation is running against the current branch head after the stylesheet cleanup; results will be reported separately from earlier commits.
