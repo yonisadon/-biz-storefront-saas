@@ -843,3 +843,12 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - The selected catalog presentation remains unchanged. When the business chooses the carousel layout, horizontal scrolling of service/product cards is intentional and must be preserved; verify that each card can be reached without causing page-level horizontal overflow.
 - Dark appearance must preserve content visibility and readable contrast on the public marketing homepage and storefront pages, including headings, body copy, navigation links, service names/prices, cards, borders, and controls. Preserve photographs and brand artwork without automatic color inversion.
 - Dark appearance is a user preference only: it must not alter business data, page structure, selected storefront layout, or normal/light appearance.
+
+
+## 2026-12-30 — Final polish from mobile Preview review
+
+- Keep the storefront language pill aligned to the side, not centered: inline-start means right in Hebrew/RTL and left in English/Russian/LTR. The rounded homepage pill treatment remains unchanged.
+- The platform homepage header keeps the login action before the language selector. The language select must not retain a visible focus state after touch/native-menu dismissal; keyboard focus must remain visible.
+- Accessibility toolbar close and text-size controls must have accessible names that include their visible labels. The shared toolbar remains the only toolbar instance on every route.
+- Feedback notifications must restore focus to the control that triggered the latest notification, including when a success toast is replaced by an error toast.
+- Secondary text in light mode must meet WCAG AA contrast; dark appearance must also preserve readable text and visible surfaces. Preserve brand images and the user's selected carousel layout.
