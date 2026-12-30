@@ -437,7 +437,7 @@ export default function CalendarPanel({ token, biz, attention }: { token: string
       {actionFeedback.kind === 'error' ? '⚠ ' : '✓ '}{actionFeedback.text}
     </p>
   ) : null;
-  return <section dir={language === "he" ? "rtl" : "ltr"} aria-label={t("tabCalendar")} className="space-y-4">
+  return <section dir={language === "he" ? "rtl" : "ltr"} aria-label={t("tabCalendar")} data-seller-calendar-panel="true" className="space-y-4">
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0"><h2 className="text-lg font-bold">{t('calendarTitle')}</h2><p className="mt-1 hidden text-sm text-gray-600 sm:block">{t('calendarSubtitle')}</p></div>
       <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:w-auto sm:min-w-[420px]">
