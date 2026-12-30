@@ -355,6 +355,23 @@ const routes = [
             if (darkState.background !== 'rgb(11, 23, 48)') failures.push({ route, viewport, error: `Global dark mode must apply the shared BTime background on every route; computed body background was ${darkState.background}.` });
             if (darkState.toggleForeground !== null && darkState.toggleForeground !== 'rgb(11, 23, 48)') failures.push({ route, viewport, error: `Active accessibility controls must use the dark-mode primary foreground; computed color was ${darkState.toggleForeground}.` });
             if (darkState.toggleBackground !== null && darkState.toggleBackground !== 'rgb(147, 197, 253)') failures.push({ route, viewport, error: `Active accessibility controls must use the dark-mode primary background; computed color was ${darkState.toggleBackground}.` });
+            if (route === '/' && viewport.width === 390) {
+              const marketingAction = await page.locator('.bm-login').first().evaluate(element => {
+                const style = getComputedStyle(element);
+                const parent = getComputedStyle(element.parentElement);
+                return {
+                  color: style.color,
+                  background: style.backgroundColor,
+                  opacity: style.opacity,
+                  filter: style.filter,
+                  parentOpacity: parent.opacity,
+                  parentFilter: parent.filter,
+                };
+              });
+              if (marketingAction.color !== 'rgb(11, 23, 48)' || marketingAction.background !== 'rgb(147, 197, 253)') {
+                failures.push({ route, viewport, error: `Marketing login action must use the accessible dark palette; computed styles: ${JSON.stringify(marketingAction)}.` });
+              }
+            }
             if (viewport.width === 390) {
               const darkAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
               if (darkAxe.violations.length) failures.push({ route: route + ' [dark appearance]', viewport, violations: darkAxe.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
