@@ -4241,3 +4241,31 @@ html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboar
 }
 html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"],
 html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"] span { color: #ffffff !important; }
+
+
+/* 2026-12-30 axe follow-up: keep tenant appointment controls and seller navigation readable. */
+html.a11y-dark .brand-root footer a { color: #ffffff !important; background-color: #152844 !important; border-color: #526987 !important; }
+html.a11y-contrast .brand-root footer a { color: #003b73 !important; background-color: #ffffff !important; border-color: #000000 !important; }
+html.a11y-dark.a11y-contrast .brand-root footer a { color: #ffffff !important; background-color: #050d1c !important; border-color: #ffffff !important; }
+html.a11y-dark .brand-root [data-customer-appointment-manager] [data-appointment-card],
+html.a11y-dark .brand-root [data-customer-appointment-manager] [data-appointment-summary] { color: #ffffff !important; background-color: #152844 !important; border-color: #526987 !important; }
+html.a11y-dark .brand-root [data-customer-appointment-manager] :is(.text-ink\\/60, .text-ink\\/70, .text-ink\\/80, .text-primary, .py-1) { color: #ffffff !important; }
+html.a11y-dark .brand-root [data-customer-appointment-manager] [class*="bg-white"],
+html.a11y-dark .brand-root [data-customer-appointment-manager] [class*="hover:bg-blue-50"] { color: #ffffff !important; background-color: #152844 !important; }
+html.a11y-contrast .brand-root [data-customer-appointment-manager] [class~="text-primary"] { color: #003b73 !important; }
+html.a11y-contrast .brand-root [data-customer-appointment-manager] [class*="border-red-200"] { color: #8b0000 !important; border-color: #000000 !important; }
+html.a11y-dark.a11y-contrast .brand-root [data-customer-appointment-manager] [data-appointment-card],
+html.a11y-dark.a11y-contrast .brand-root [data-customer-appointment-manager] [data-appointment-summary] { color: #ffffff !important; background-color: #050d1c !important; border-color: #ffffff !important; }
+html.a11y-dark.a11y-contrast .brand-root [data-customer-appointment-manager] :is(.text-ink\\/60, .text-ink\\/70, .text-ink\\/80, .text-primary, .py-1) { color: #ffffff !important; }
+html.a11y-dark.a11y-contrast .brand-root [data-customer-appointment-manager] [class*="border-red-200"] { color: #fca5a5 !important; border-color: #ffffff !important; }
+html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-tabs button { color: #ffffff !important; background-color: #152844 !important; border-color: #526987 !important; }
+html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-tabs button[aria-current="page"],
+html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-tabs button[aria-pressed="true"] { color: #ffffff !important; background-color: #172b49 !important; border-color: #ffffff !important; }
+html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs button { color: #000000 !important; background-color: #ffffff !important; border-color: #000000 !important; }
+html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs button[aria-current="page"],
+html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs button[aria-pressed="true"] { color: #003b73 !important; background-color: #ffffff !important; border: 2px solid #000000 !important; }
+html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs button { color: #ffffff !important; background-color: #050d1c !important; border-color: #ffffff !important; }
+html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs button[aria-current="page"],
+html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs button[aria-pressed="true"] { color: #ffffff !important; background-color: #172b49 !important; border: 2px solid #ffffff !important; }
+html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"],
+html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"] span { color: #ffffff !important; }
