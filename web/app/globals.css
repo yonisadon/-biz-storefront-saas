@@ -2991,7 +2991,7 @@ html[dir="rtl"] { direction: rtl; }
 }
 
 /* Accessibility launcher stays icon-only to avoid covering the storefront. */
-.brand-root .storefront-accessibility-toolbar > button:first-child {
+.storefront-accessibility-toolbar > button:first-child {
   width: 2.75rem;
   min-width: 2.75rem;
   height: 2.75rem;
@@ -3265,7 +3265,7 @@ html[dir="rtl"] { direction: rtl; }
 
 
 /* Compact edge-mounted accessibility handle: expand only on interaction. */
-.brand-root .storefront-accessibility-toolbar > button:first-child {
+.storefront-accessibility-toolbar > button:first-child {
   width: 1.75rem;
   min-width: 1.75rem;
   height: 3rem;
@@ -3276,14 +3276,14 @@ html[dir="rtl"] { direction: rtl; }
   border-start-end-radius: 0;
   border-end-end-radius: 0;
 }
-.brand-root .storefront-accessibility-toolbar > button:first-child:hover,
-.brand-root .storefront-accessibility-toolbar > button:first-child:focus-visible,
+.storefront-accessibility-toolbar > button:first-child:hover,
+.storefront-accessibility-toolbar > button:first-child:focus-visible,
 .brand-root .storefront-accessibility-toolbar[data-open="true"] > button:first-child {
   width: 2.75rem;
   min-width: 2.75rem;
 }
 @media (min-width: 640px) {
-  .brand-root .storefront-accessibility-toolbar > button:first-child {
+  .storefront-accessibility-toolbar > button:first-child {
     width: 2.75rem;
     min-width: 2.75rem;
     height: 2.75rem;
