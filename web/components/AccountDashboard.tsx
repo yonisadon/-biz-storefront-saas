@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type React from 'react';
 import { sameOriginManagementPath } from '@/lib/managementUrl';
 import Link from 'next/link';
@@ -66,6 +66,7 @@ export default function AccountDashboard() {
   const [marketingEmail,setMarketingEmail]=useState(false);
   const [marketingSms,setMarketingSms]=useState(false);
   const [consentsLoaded,setConsentsLoaded]=useState(false);
+  const consentReturnFocusRef = useRef<HTMLButtonElement | null>(null);
   const [managementUrl,setManagementUrl]=useState('');
   const [legacyManagementUrl,setLegacyManagementUrl]=useState('');
   const [managementLinkNeedsAssociation,setManagementLinkNeedsAssociation]=useState(false);
@@ -276,6 +277,7 @@ export default function AccountDashboard() {
   }
 
   async function saveConsents(){
+    if (document.activeElement instanceof HTMLButtonElement) consentReturnFocusRef.current = document.activeElement;
     setSaving(true);setError('');setMessage('');
     try{
       const response=await fetch('/api/auth/consents',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({marketingEmail,marketingSms}),cache:'no-store'});
@@ -310,7 +312,7 @@ export default function AccountDashboard() {
         <div><p className="text-sm font-semibold text-[#17365d]">BTime</p><h1 className="mt-1 text-2xl font-bold">{t('accountTitle')}</h1></div>
         <PlatformLanguageSwitcher /><button type="button" onClick={logout} disabled={saving} className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50">{t('logout')}</button>
       </header>
-      {error ? <BTimeFeedbackToast message={error} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => { setError(''); setMessage(''); }} /> : message ? <BTimeFeedbackToast message={message} variant="success" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setMessage('')} /> : null}
+      {error ? <BTimeFeedbackToast message={error} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => { setError(''); setMessage(''); consentReturnFocusRef.current?.focus(); }} /> : message ? <BTimeFeedbackToast message={message} variant="success" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => { setMessage(''); consentReturnFocusRef.current?.focus(); }} /> : null}
       {notifications.length>0&&<section aria-labelledby="platform-notifications-title" className="mb-5 rounded-2xl border border-indigo-100 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="platform-notifications-title" className="font-bold">{t('updatesFromBtime')}</h2>
@@ -358,7 +360,7 @@ export default function AccountDashboard() {
           <label className="flex items-start gap-2"><input type="checkbox" checked={marketingEmail} onChange={e=>setMarketingEmail(e.target.checked)} className="mt-1 h-4 w-4" /><span>{t('receiveMarketingEmail')}</span></label>
           <label className="flex items-start gap-2"><input type="checkbox" checked={marketingSms} onChange={e=>setMarketingSms(e.target.checked)} className="mt-1 h-4 w-4" /><span>{t('receiveMarketingSms')}</span></label>
         </div>
-        <button type="button" onClick={saveConsents} disabled={saving} className="mt-4 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{saving?t('saving'):t('savePreferences')}</button>
+        <button ref={consentReturnFocusRef} type="button" onClick={saveConsents} disabled={saving} className="mt-4 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{saving?t('saving'):t('savePreferences')}</button>
       </section>}
 
       <section className="mt-5 rounded-2xl border border-blue-100 bg-white p-5 shadow-sm sm:p-6">
