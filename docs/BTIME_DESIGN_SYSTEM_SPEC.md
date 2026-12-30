@@ -1493,3 +1493,77 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 **סדר עבודה לפני מימוש:** (1) להשלים את מפת כל המסכים/נתיבים וה-CSS, (2) להשלים טבלת מצבים ומטריצת בדיקות, (3) להציג לבעל המוצר את רשימת הפערים והסרות המוצעות, (4) לקבל אישור, (5) לבצע שינוי קטן ומבוקר, (6) להריץ בדיקות, (7) לעדכן מסמך זה ואת PR. אין merge/deploy ללא אישור נפרד.
 
 **סטטוס הסבב:** הושלם מיפוי סטטי של רכיבי storefront שכבר פורטו בסעיפים הקודמים, Dashboard של בעל העסק, אזור החשבון, מסכי auth, ודפי Platform Admin הראשיים ותתי-המסלולים שזוהו. נותר להשלים מעבר שיטתי על כללי CSS רוחביים/כפילויות והוכחת route scope, וכן להכין מטריצת בדיקות מלאה. לא בוצעו שינויי קוד מוצר, לא הוסרו selectors ולא בוצעו בדיקות דפדפן/ניגודיות בפועל.
+
+
+### 2026-12-30 — השלמת מעבר CSS רוחבי ומטריצת אימות
+
+#### א. ממצאי CSS רוחביים מדידים
+
+בוצעה ספירה סטטית של `web/app/globals.css` בענף הנוכחי (3,741 שורות):
+
+- 835 כללי selector שזוהו בסריקה טקסטואלית.
+- 388 הופעות של `!important`.
+- selectors שחוזרים במספר בלוקים: `.brand-root .storefront-universal-content` (11), `.brand-root .storefront-hero-actions` (8), `.brand-root .storefront-contact-zone` (8), `.brand-root .storefront-card` (7), `.brand-root .storefront-universal-hero` (6), `.brand-root .storefront-universal-hero-media` (6), `.brand-root #contact-section` (5), `.brand-root .storefront-items-list` (4), `.brand-root .storefront-items-list[data-layout="carousel"]` (4), `.brand-root .storefront-card-action` (3) ומספר selectors נוספים.
+- אזור `.storefront-contact-zone` מוגדר שוב ושוב בטווחים 2635–2672, 2698–2722, 2821–2838, 2943–3012. קיימות גרסאות boxed/reset/full-bleed/pseudo-element/editorial. אין להסיר אף אחת עד שמזהים את הגרסה המנצחת בפועל לכל theme ו-breakpoint.
+- פעולות `.storefront-card-action` מקבלות כללים חוזרים בטווחים 168, 581, 670–744, 1567, 1875–1886, 2505–2511, 2728–2734, 2814, 3044, 3251–3260. יש להפריד במפורש בין select, WhatsApp, כמות ופעולות אחרות.
+- יש קבוצות `a11y-dark` שונות בטווחים 3387–3479, 3578–3683, 3712–3738. הן כוללות selectors כלליים ל-body ולרכיבים, overrides ל-brand-root, חריגי seller dashboard, שכבת contrast/readability, צבעי זהב, וכללים נוספים לרכיבים.
+- המספרים הם כלי איתור בלבד: selector שחוזר אינו בהכרח dead code. לעיתים הבלוקים הם media query, theme variant או תיקון מכוון. אין למחוק לפי ספירה בלבד.
+
+#### ב. ממצא ניתוב וסרגל נגישות
+
+`web/app/layout.tsx` מרנדר את `GlobalAccessibilityToolbar` תמיד לצד `children`, בכל route של האפליקציה. הוא מעביר `isStorefrontHost` על סמך קיום `x-original-host`; בתוך הרכיב נעשה שימוש בנתיב בעיקר לבחירת קישור הצהרת נגישות. אין תנאי שמונע את רינדור הסרגל ב-`/manage`, `/account`, `/login`, `/register` או `/platform-admin`.
+
+מסקנה: המצב הנוכחי אינו מממש את החלטת המוצר. נדרש בעתיד לתקן את תנאי ההצגה כך שהסרגל יופיע רק בחוויית לקוח עסקית מזוהה (כולל דומיין עסק ונתיב `/biz/[slug]`, דף legal וניהול תור לקוח). יש להבחין בין `/manage/[token]` של בעל העסק לבין `/biz/[slug]?manage=...` של לקוח. אין להסתפק ב-`x-original-host` בלבד, משום שהוא מסמן host עסקי ולא בהכרח כל מסלול לקוח; יש לבחון גם path/host routing לפני קביעה.
+
+בנוסף, `AccessibilityToolbar` מוסיף class ל-`html`, בעוד חלק ניכר מה-CSS משתמש ב-`html.a11y-dark body`. גם אם הסרגל יוסתר ממסכי הניהול, classes שנשארו ב-localStorage יכולים להמשיך להשפיע על אותו origin. לכן התיקון חייב לכלול scope של ההעדפות ל-root של אתר לקוח, ולא רק תנאי הצגה של הכפתור. יש לשמר את ההתמדה המקומית שכבר אושרה, אך למנוע השפעה על מסכי BTime פנימיים.
+
+#### ג. חלוקת CSS לשכבות — מצב יעד
+
+| שכבה | root/scope נדרש | מה מותר לה לשנות |
+|---|---|---|
+| BTime platform | מסכי שיווק, auth, account, seller dashboard, platform admin | צבעי BTime, משטחים, טקסט, controls וסטטוסים פנימיים |
+| Tenant brand | root ייעודי של חוויית לקוח עסקית | צבעים, גופן, theme, פריסות, גלריה ורכיבי storefront לפי הגדרות העסק |
+| Customer accessibility | בתוך אותו root של חוויית לקוח בלבד | override אחיד של dark/contrast/text-size/spacing/links/focus/reduced-motion; אינו כותב חזרה ל-branding |
+| Semantic status | רכיבים בכל מסך לפי משמעותם | success/error/warning/info ודירוגים; חייבים להישאר קריאים בכל שכבה |
+
+כלל חשוב: אם dark mode מגדיר צבעים אחידים לכל לקוח, אין פירושו שכל רכיב חייב להיות אותו צבע. הוא חייב להשתמש ב-role סמנטי אחיד (רקע עמוד, surface, טקסט ראשי/משני, גבול, פעולה, focus), והצבעים בפועל יהיו עקביים בין עסקים. צבעי status יישארו מובחנים.
+
+#### ד. מטריצת בדיקות מחייבת לפני הסרת קוד
+
+| ממד | ערכים שיש לכסות |
+|---|---|
+| סוג מסלול | דומיין עסק; `/biz/[slug]`; legal עסק; appointment/customer management; seller `/manage/[token]`; account; login/register/forgot/reset/verify; platform admin; marketing; platform legal |
+| זהות עסק | כל שש הפלטות: lavender, rose, natural, luxury, blue, minimal |
+| theme | soft, flat, editorial, creative |
+| פריסת מוצרים | cards, list, carousel, luxury_catalog |
+| פריסת שירותים | cards, list, carousel, luxury_catalog (בנפרד ממוצרים) |
+| גלריה | slider, thumbnails; 0 תמונות, תמונה אחת, מספר תמונות, Hero שנבחר, מחיקת Hero |
+| שפה וכיוון | עברית RTL, אנגלית LTR, רוסית LTR |
+| מסך | מובייל קטן 320px, מובייל 360–430px, טאבלט, דסקטופ |
+| נגישות | רגיל, dark, contrast, dark+contrast, כל אחד עם שינוי טקסט/ריווח/קישורים/focus/reduced motion |
+| מצב רכיב | default, hover, focus-visible, selected, disabled, loading, empty, error, success, long content |
+| אינטראקציה | מקלדת בלבד, מגע, פתיחה/סגירה dialog, חזרת focus, scroll, קישור חיצוני, טופס ושמירה |
+
+#### ה. תנאי קבלה (Definition of Done) למסמך ולתיקון עתידי
+
+1. כל route סווג כ-platform, seller, או customer storefront; אין route לא מסווג.
+2. סרגל הנגישות מוצג רק ב-customer storefront routes, ונבדק גם ב-domain rewrite וגם ב-`/biz`.
+3. מצב כהה/ניגודיות אינם משנים שום מסך BTime פנימי.
+4. כל עסק רואה את הפלטה/פריסות/גופן/theme/גלריה שהוא שמר בכל מסכי הלקוח הרלוונטיים.
+5. dark/contrast אחידים בין עסקים, והכיבוי מחזיר את הגדרות העסק ללא שינוי.
+6. אין צבעי זהב קשיחים או overrides נקודתיים שאינם חלק ממערכת ה-semantic tokens המאושרת.
+7. צבעי status, social brand icons, תמונות ופעולות עסקיות נשמרים במשמעותם.
+8. כל selector שמוסר מופיע ברשומת הסרה לפי סעיף ח לעיל, עם הוכחת שימוש/אי-שימוש, חלופה, routes/tests ואישור נדרש.
+9. בדיקות ניגודיות מבוצעות בפועל על computed colors, לא רק על ערכי CSS מקוריים.
+10. אין שינוי API/DB/תוכן/פעולה עסקית, ואין merge/deploy בלי אישור.
+
+#### ו. מה הושלם ומה עדיין לא הוכח
+
+- הושלם מעבר סטטי על: מסכי storefront והלקוח, רכיבי קטלוג/גלריה/שעות/משפטי/תור, כל לשוניות Dashboard שזוהו, Account, Auth, דף Platform Admin הראשי ותתי-נתיבי התוכן/ערוצים/שמירה/מלאי/תור תקשורת, root layout, ו-CSS מרכזי.
+- הושלמה מפת כללי מוצר והפרדת שכבות, כולל פערים בין ההחלטות לבין המימוש הקיים.
+- נמצאו פערים ממשיים: סרגל גלובלי בכל route; CSS dark כללי על body; מספר קבוצות dark חופפות; צבעי זהב ב-dark; ריבוי selectors ל-contact/actions.
+- לא הוכח עדיין שכל תתי-מסכי Platform Admin עברו בדיקה פרטנית של כל מצב ופקד; הם זוהו וסווגו לפי ייעודם, ונדרש סבב פרטני על ה-CSS והאינטראקציות לפני שינוי.
+- לא בוצעה בדיקת דפדפן, צילום מסך, contrast measurement, או בדיקה אוטומטית. אין לטעון שהמימוש הנוכחי תקין חזותית או נגישותית.
+- לא הוסר קוד ולא שונה קוד מוצר. המסמך בלבד עודכן.
+
+**סטטוס:** המיפוי הסטטי העיקרי הושלם. לפני סגירת PR #173 כמסמך מוכן לאישור נותר לבצע אימות אחרון של רשימת routes/קובצי CSS תת-מסכים, לוודא שכל ההחלטות ההיסטוריות במסמך אינן סותרות את חוקי התחולה החדשים, ולעדכן את סטטוס PR/commit. כל refactor והסרת קוד נשארים מחוץ להיקף עד אישור מפורש.
