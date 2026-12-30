@@ -146,7 +146,7 @@ export function PlatformLanguageSwitcher({ className = '' }: { className?: strin
       <span>{language === 'he' ? 'עברית' : language === 'en' ? 'English' : 'Русский'}</span>
       <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true"><path d="m2 4 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
     </span>
-    <select value={language} onChange={event => setLanguage(event.target.value as PlatformLanguage)} onKeyDown={event => { if (event.key === 'Escape') event.currentTarget.blur(); }} className="platform-language-select absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={t('language')}>
+    <select value={language} onChange={event => setLanguage(event.target.value as PlatformLanguage)} onKeyDown={event => { if (event.key === 'Escape') event.currentTarget.blur(); }} onKeyUp={event => { if (event.key === 'Escape') event.currentTarget.blur(); }} className="platform-language-select absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={t('language')}>
       <option value="he">עברית</option><option value="en">English</option><option value="ru">Русский</option>
     </select>
   </label>;
