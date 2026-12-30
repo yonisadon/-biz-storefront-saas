@@ -142,3 +142,12 @@ The active product decision is explicit: the accessibility toolbar is present on
 - CI was queued for the cleanup commit at the time of this note (Web build and lint, Validate, and BTime frontend accessibility smoke test); no pass result is claimed yet.
 - No browser visual validation has been completed. Therefore this deletion ledger proves the CSS was removed from the branch, but does not yet certify visual parity or WCAG conformance.
 - PR #173 remains Draft and unmerged. No production deploy or Registry write was performed.
+
+
+### 2026-12-30 — exact duplicate storefront rules removed
+
+- Follow-up commit d8196a1175d72d3a97e7d8c1339a2cda852150fa removed three exact duplicate CSS rules: the duplicate jewelry product-card border rule, and redundant repeated display:contents declarations for the jewelry/treatment-professional and beauty-institute intro layouts.
+- The rules were identical in selector and declarations; the retained declarations remain in the base profile rules. The removed copies did not represent a distinct breakpoint or theme variation.
+- CSS now contains zero exact duplicate selector groups with identical declaration bodies according to a static selector scan. It still contains many repeated selectors with different declarations; these are retained pending variant-by-variant mapping because many implement responsive, profile, theme, and layout behavior.
+- The stylesheet is now 3,763 lines. The previous cleanup reduced it from 3,927 to 3,773 lines; this follow-up removed another 10 net lines.
+- CI was triggered again for the latest code commit; all three workflows were queued at the last check.
