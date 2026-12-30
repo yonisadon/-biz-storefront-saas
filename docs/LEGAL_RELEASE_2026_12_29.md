@@ -2,7 +2,7 @@
 
 Source: user-approved Hebrew text dated 29.12.2026. Preserve exact wording; English and Russian translations must be reviewed against this source before publication.
 
-Status: implementation in progress; no production deployment or merge authorized.
+Status: implementation changes committed to the feature branch; automated validation is running. No production deployment or merge authorized.
 
 ## Scope
 - Platform-owned terms of use, privacy policy and accessibility statement.
@@ -19,3 +19,22 @@ The accessibility toolbar is mandatory on every page, including legal-document p
 - Platform legal documents must be available from all existing legal links; preserve business-specific additions separately.
 - Verify the toolbar is present and usable on every page, including legal pages, on mobile and desktop; check keyboard navigation, language switching and direct links.
 - Do not merge or deploy to production before review. Record test results and any outstanding gaps here.
+
+## Completed implementation work — 2026-12-30
+
+- Added the English and Russian translations for the Terms of Use and Privacy Policy. The Accessibility Statement already exists in Hebrew, English and Russian.
+- Added `backend/scripts/sync-legal-documents.ts` and the `npm run sync:legal-documents` command. It reads the version-controlled Markdown documents and updates only the central Registry `legal_documents` record. It does not run migrations or touch tenant databases.
+- The sync command publishes the Hebrew baseline and leaves English and Russian as drafts. Translations must be reviewed before they are published. The existing Super Admin editor is retained for publication/review; wording changed there must also be committed back to the Markdown source before the next sync.
+- Added the existing storefront accessibility toolbar to the storefront legal page, retaining the same toolbar implementation and settings.
+- Expanded the platform accessibility smoke test to assert that the toolbar is present on all tested platform routes, including direct legal-document links, at mobile and desktop widths.
+- Updated `docs/LOCALIZATION_AND_LEGAL_CONTENT.md` with the Git source-of-truth and synchronization workflow.
+
+## Validation and remaining release gates
+
+- Backend build workflow was triggered by the latest branch commit; result must be checked before merge.
+- The platform accessibility workflow has not yet been run on this branch. It must pass at mobile and desktop sizes.
+- The storefront legal-page toolbar still requires a runtime check against a reachable business API/business slug; the platform-only smoke test does not cover that route.
+- Run `cd backend && npm run sync:legal-documents` only against the intended Registry after reviewing the exact diff and confirming the target environment. This has **not** been run against production.
+- Review the English and Russian legal translations against the Hebrew source and applicable law before enabling their publication flags.
+- Confirm the deployed Registry document set and actual consent version/language returned by the API before release.
+- No merge, production deployment, Registry write, or tenant-data change has been performed in this work.
