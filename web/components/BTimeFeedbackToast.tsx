@@ -13,7 +13,7 @@ export default function BTimeFeedbackToast({ message, variant, dismissLabel, onD
   const previousFocusRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  }, []);
+  }, [message, variant]);
   if (!message) return null;
   const isError = variant === 'error';
   return (
