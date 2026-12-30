@@ -3537,3 +3537,46 @@ html.a11y-dark .brand-root .seller-dashboard-header {
   order: initial !important;
 }
 
+
+
+/* Keep the platform language selector identical to the rounded control used
+   in the main BTime marketing header. Native select focus must never draw a
+   separate square frame around the visible pill, especially after touch. */
+.platform-language-switcher {
+  box-sizing: border-box;
+  min-height: 2.5rem;
+  border: 1px solid #dce3ec !important;
+  border-radius: 9999px !important;
+  background: #fff !important;
+  color: #17365d !important;
+  padding-inline: .75rem;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 8%);
+}
+.platform-language-switcher .platform-language-select,
+.platform-language-switcher .platform-language-select:focus,
+.platform-language-switcher .platform-language-select:focus-visible {
+  outline: none !important;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+.platform-language-switcher:has(.platform-language-select:focus-visible) {
+  outline: 3px solid #17365d !important;
+  outline-offset: 3px !important;
+  border-radius: 9999px !important;
+}
+html.a11y-focus .platform-language-switcher:has(.platform-language-select:focus-visible) {
+  outline: 3px solid #ffbf00 !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 5px #111 !important;
+}
+.platform-language-switcher:has(.platform-language-select:focus:not(:focus-visible)) {
+  outline: none !important;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 8%) !important;
+}
+html.a11y-dark .platform-language-switcher {
+  background: #1f2937 !important;
+  color: #f3f4f6 !important;
+  border-color: #6b7280 !important;
+}
