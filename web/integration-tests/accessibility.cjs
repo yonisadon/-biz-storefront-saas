@@ -472,8 +472,9 @@ const routes = [
           await navigationToggle.waitFor({ state: 'visible', timeout: 10000 });
           await navigationToggle.click();
           await page.locator('#seller-navigation-menu').waitFor({ state: 'visible', timeout: 5000 });
-          await page.getByRole('button', { name: 'התנתקות' }).waitFor({ state: 'visible', timeout: 10000 });
-          await page.getByRole('button', { name: 'התנתקות' }).click();
+          const logoutButton = page.locator('#seller-navigation-menu > button').last();
+          await logoutButton.waitFor({ state: 'visible', timeout: 10000 });
+          await logoutButton.click();
           await page.locator('.btime-loading-overlay').waitFor({ state: 'visible', timeout: 3000 });
           await page.waitForFunction(() => window.location.pathname === '/login', null, { timeout: 15000 });
         }
