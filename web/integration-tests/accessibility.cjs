@@ -324,9 +324,44 @@ const routes = [
             if (await darkToggle.getAttribute('aria-pressed') !== 'true') await darkToggle.click();
             const darkEnabled = await page.evaluate(() => document.documentElement.classList.contains('a11y-dark'));
             if (!darkEnabled) failures.push({ route, viewport, error: 'The dark appearance option must activate on every route.' });
+            const darkBackground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+            if (darkBackground !== 'rgb(11, 23, 48)') failures.push({ route, viewport, error: `Global dark mode must apply the shared BTime background on every route; computed body background was ${darkBackground}.` });
+
+            const contrastToggle = accessibilityPanel.getByRole('button').filter({ hasText: /ניגודיות גבוהה|High contrast|Высокая контрастность/ }).first();
+            await contrastToggle.click();
+            const combinedBackground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+            if (combinedBackground !== 'rgb(5, 13, 28)') failures.push({ route, viewport, error: `Combined dark and high-contrast mode must use the shared high-contrast palette; computed body background was ${combinedBackground}.` });
             await darkToggle.click();
-            const darkDisabled = await page.evaluate(() => !document.documentElement.classList.contains('a11y-dark'));
-            if (!darkDisabled) failures.push({ route, viewport, error: 'The dark appearance option must be reversible on every route.' });
+            const contrastOnlyBackground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+            if (contrastOnlyBackground !== 'rgb(255, 255, 255)') failures.push({ route, viewport, error: `High contrast without dark mode must use the shared light palette; computed body background was ${contrastOnlyBackground}.` });
+            await contrastToggle.click();
+            const darkDisabled = await page.evaluate(() => !document.documentElement.classList.contains('a11y-dark') && !document.documentElement.classList.contains('a11y-contrast'));
+            if (!darkDisabled) failures.push({ route, viewport, error: 'Dark and high-contrast preferences must both be reversible on every route.' });
+
+            const readableFontToggle = accessibilityPanel.getByRole('button').filter({ hasText: /גופן קריא|Readable font|Удобный для чтения шрифт/ }).first();
+            await readableFontToggle.click();
+            const readableFont = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
+            if (!/^Arial/i.test(readableFont)) failures.push({ route, viewport, error: `Readable-font preference must apply globally; computed font was ${readableFont}.` });
+            await readableFontToggle.click();
+
+            const spacingToggle = accessibilityPanel.getByRole('button').filter({ hasText: /הגדלת רווח בין שורות|Increase line spacing|Увеличить межстрочный интервал/ }).first();
+            await spacingToggle.click();
+            const lineHeightRatio = await page.evaluate(() => {
+              const style = getComputedStyle(document.body);
+              return Number.parseFloat(style.lineHeight) / Number.parseFloat(style.fontSize);
+            });
+            if (lineHeightRatio < 1.8) failures.push({ route, viewport, error: `Line-spacing preference must apply globally; computed line-height ratio was ${lineHeightRatio}.` });
+            await spacingToggle.click();
+
+            const increaseText = accessibilityPanel.getByRole('button', { name: /הגדלת טקסט|Increase text size|Увеличить текст/ }).first();
+            const decreaseText = accessibilityPanel.getByRole('button', { name: /הקטנת טקסט|Decrease text size|Уменьшить текст/ }).first();
+            const fontSizeBefore = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
+            await increaseText.click();
+            const fontSizeAfter = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
+            if (fontSizeAfter <= fontSizeBefore) failures.push({ route, viewport, error: 'Text-size preference must increase the root font size on every route.' });
+            await decreaseText.click();
+            const fontSizeRestored = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
+            if (fontSizeRestored !== fontSizeBefore) failures.push({ route, viewport, error: 'Text-size preference must return to its previous size after reversing the change.' });
           }
           await accessibilityTrigger.click();
           await accessibilityPanel.waitFor({ state: 'hidden', timeout: 5000 });
