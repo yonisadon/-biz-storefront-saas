@@ -1740,3 +1740,10 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - Commit 68f8ca98645ec011474d2546c0481ea792923936 extends the existing route-by-route Playwright accessibility test.
 - For every route at mobile and desktop sizes, the test now checks computed global dark, high-contrast, combined dark+high-contrast colors, readable font, line spacing, and reversible text scaling, in addition to toolbar presence and existing axe checks.
 - CI execution remains pending; the new assertions are not considered passed until the workflow completes.
+
+### Follow-up review — combined high-contrast tenant tokens
+
+- A deeper review found that `.brand-root` has tenant-local custom properties. The combined dark+high-contrast mode previously updated the global root but could leave tenant-local variables at ordinary dark values.
+- Commit 47034dbcc21d2847cd8c41edb06b8bfc70d01ebf explicitly applies the combined semantic palette to `.brand-root` as well as `html`.
+- Commit 6f8f010f1d331bb39e414ce97203d22521c5d8fb extends integration assertions to verify body and tenant-root computed background and semantic tokens in both light high-contrast and combined modes.
+- The new code has not yet passed its own CI run; the prior green run predates these commits.
