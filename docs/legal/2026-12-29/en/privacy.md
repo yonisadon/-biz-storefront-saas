@@ -52,6 +52,8 @@ BTime will not use information for an incompatible purpose unless an appropriate
 ## 6. SMS, Push and communications
 The system may use SMS for operational appointment-related communications, including updates and reminders, according to business settings and the relevant flow. Push notifications may be sent when the user has enabled or approved the relevant option and it is available. Operational emails may be sent to business owners, including for account verification and password resets. Operational messages are not consent to receive marketing content. Advertising messages are subject to applicable law and any required consent. External communications providers may process contact details and message content to the extent needed to deliver messages.
 
+Operational SMS: The phone number you provide when booking an appointment may also be used by BTime and/or the business for operational appointment SMS, such as confirmations, reminders, changes or cancellations. Once an SMS service is enabled, the phone number and message data needed for delivery may be processed by a communications provider. These are not marketing messages; marketing communications are handled separately and subject to applicable consent requirements and law.
+
 ## 7. To whom information may be disclosed
 Information may be disclosed or made accessible only to the extent necessary:
 1. **Relevant business:** customer and appointment details are accessible to the business contacted or booked with, to manage the appointment and provide the service.
