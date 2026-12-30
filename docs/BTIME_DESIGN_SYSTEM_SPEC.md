@@ -834,3 +834,12 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - Accessibility preferences continue to use the existing `a11y-prefs` storage key and must remain applied during route navigation.
 - The platform language selector must retain the same rounded pill appearance as the selector in the main BTime marketing header. The native select must not display an independent square focus frame; keyboard focus is shown on the rounded wrapper, while touch dismissal must not leave a focus frame.
 - These requirements add to the existing global dark-appearance rules; dark mode must remain available on every route and must not alter normal-mode layout or branding.
+
+
+## 2026-12-30 — Language selector alignment and dark appearance contrast
+
+- On business storefront pages, the language selector is aligned to the inline-start side of the content row instead of being centered. This means the right side in Hebrew (RTL) and the left side in English/Russian (LTR), on both mobile and desktop.
+- Keep the existing rounded pill, accessible full-size native select target, and keyboard-only visible focus ring on the rounded wrapper. Do not introduce a square native focus frame.
+- The selected catalog presentation remains unchanged. When the business chooses the carousel layout, horizontal scrolling of service/product cards is intentional and must be preserved; verify that each card can be reached without causing page-level horizontal overflow.
+- Dark appearance must preserve content visibility and readable contrast on the public marketing homepage and storefront pages, including headings, body copy, navigation links, service names/prices, cards, borders, and controls. Preserve photographs and brand artwork without automatic color inversion.
+- Dark appearance is a user preference only: it must not alter business data, page structure, selected storefront layout, or normal/light appearance.
