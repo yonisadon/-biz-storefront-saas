@@ -1753,3 +1753,8 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - Commit 00dce3081d5726b1c6649bcaf4d13f44713540e2 merged the repeated `html.a11y-spacing` selector blocks into one rule.
 - It also removed the lower-specificity `.brand-root` high-contrast focus override because the global high-contrast `:focus-visible` rule already has greater specificity and applies the same focus ring. The user-controlled keyboard-focus preference was left intact.
 - CSS is now 3,771 lines; this is a two-line net reduction from the previous 3,773-line version.
+
+### Smoke-test assertion correction
+
+- The first tenant-root assertion run reported a false failure because CSS `#fff` and `#ffffff` were compared as different strings. Computed background colors matched the expected light palette.
+- Commit c0861456acd1f7222dd7277d7ee84cffce153b83 accepts both equivalent CSS white hex forms. Runtime CSS was not changed by this test-only correction.
