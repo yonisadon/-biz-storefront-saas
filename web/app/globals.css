@@ -3735,6 +3735,6 @@ html.a11y-dark .brand-root .storefront-card-service-duration {
 html.a11y-dark .brand-root .storefront-card :is(p, li, small, label, dt, dd, th, td, summary, figcaption) {
   color: #e4e4e7 !important;
 }
-html.a11y-dark .brand-root .storefront-card :is(.storefront-card-price, .storefront-card-service-duration) {
+html.a11y-dark .brand-root .storefront-card .storefront-card-service-duration {
   color: #fafafa !important;
 }
