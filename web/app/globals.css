@@ -1110,12 +1110,7 @@ html.a11y-reduce-motion .brand-root .storefront-gallery-wrap * {
   border-radius: 0;
   box-shadow: none;
 }
-.brand-root[data-storefront-profile="jewelry"] .storefront-items-list[data-kind="product"] > li.storefront-card {
-  border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--brand-text) 16%, transparent);
-  border-radius: 0;
-  box-shadow: none;
-}
+
 .brand-root[data-storefront-profile="treatment_professional"] #catalog-section,
 .brand-root[data-storefront-profile="treatment_professional"] #services-section {
   border-inline-start: 3px solid var(--brand-primary);
@@ -1169,10 +1164,7 @@ html.a11y-reduce-motion .brand-root .storefront-gallery-wrap * {
     flex-direction: column;
     gap: 1rem;
   }
-  .brand-root[data-storefront-profile="jewelry"] .storefront-intro,
-  .brand-root[data-storefront-profile="treatment_professional"] .storefront-intro {
-    display: contents;
-  }
+
   .brand-root[data-storefront-profile="jewelry"] .storefront-hero,
   .brand-root[data-storefront-profile="treatment_professional"] .storefront-hero {
     order: 1;
@@ -1309,9 +1301,7 @@ html.a11y-reduce-motion .brand-root .storefront-gallery-wrap * {
     flex-direction: column;
     gap: 1rem;
   }
-  .brand-root[data-storefront-profile="beauty_institute"] .storefront-intro {
-    display: contents;
-  }
+
   .brand-root[data-storefront-profile="beauty_institute"] .storefront-hero {
     order: 1;
     width: 100%;
