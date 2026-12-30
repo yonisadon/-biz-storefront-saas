@@ -282,3 +282,12 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - No appointment, navigation, business, permission, or tenant-data behavior was changed.
 
 Validation is pending on the latest branch commit. The previous axe run is still considered failed; these source changes are not marked complete until the new workflow run and its logs are reviewed.
+
+
+### Latest validation — commit `baa084b4b6556efb100c68dc9de24d374d79873e`
+
+- A Vercel Preview deployment was explicitly created for this exact branch commit (not Production): [Preview](https://biz-storefront-saas-4kw5tousu-yonis-projects-5cd49eab.vercel.app).
+- Vercel reports the deployment as `READY`. Build logs confirm Next.js compilation succeeded, TypeScript validation completed, page data was collected, and the optimized build completed successfully.
+- No GitHub Actions workflow run is associated with this latest commit SHA. Therefore the prior failing axe matrix has **not** been re-run against these fixes and remains unverified. Do not infer that the accessibility job passed from the Vercel build.
+- Browser-level review of the new preview and the full axe route/mode matrix remain open. This is not ready for user acceptance testing yet.
+- The preview is isolated from Production. No merge, promotion, production deployment, Registry write, or database operation was performed.
