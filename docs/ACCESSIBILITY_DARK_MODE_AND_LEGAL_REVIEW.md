@@ -178,3 +178,9 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - Fixed in commit 47034dbcc21d2847cd8c41edb06b8bfc70d01ebf by explicitly assigning the combined BTime semantic tokens on `.brand-root` as well as on `html`.
 - Extended `web/integration-tests/accessibility.cjs` in commit 6f8f010f1d331bb39e414ce97203d22521c5d8fb to assert body and `.brand-root` computed background, tenant-local background token, and primary token in both combined dark+high-contrast and light high-contrast modes.
 - The previous CI success applies to the earlier commit, not these follow-up changes. Fresh CI must complete before these changes are considered validated.
+
+### Additional verified redundancy removed — accessibility CSS
+
+- Commit 00dce3081d5726b1c6649bcaf4d13f44713540e2 merged two consecutive `html.a11y-spacing` rules with the exact same selector list into one rule containing line-height, letter-spacing, and word-spacing declarations.
+- The same commit removed the lower-specificity `html.a11y-contrast .brand-root :focus-visible` block. The global `html.a11y-contrast :focus-visible` rule has greater selector specificity than the base `.brand-root :focus-visible` rule and already applies the same high-contrast focus ring; the removed block did not add a distinct behavior.
+- Net CSS reduction: two additional lines (3,773 → 3,771). No other focus styles or the user-selectable `a11y-focus` preference were changed.
