@@ -256,3 +256,8 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - Commit 11a87b3d0da8e849e6408140a6f661cd827efad0 adds the combined-mode precedence layer and explicit marketing action/link foregrounds in the global stylesheet.
 - Commit 4c181c7bdd624e0edf7c0000d26739ffb05187ff extends the route smoke test to assert computed foreground/background colors for active toolbar controls in dark and combined modes, plus a white accessibility-panel title in combined mode.
 - The prior failed run is still a valid failure for the earlier commit. A fresh CI run is required to validate these corrections.
+
+### Marketing action cascade diagnostic
+
+- Added a targeted computed-style assertion for the marketing login action at 390px. It reports the actual foreground, background, opacity, filter, and parent opacity/filter when the action does not receive the expected dark semantic colors.
+- Commit 4e2396d09887c5512a45b129575ce2e0350cff4c adds this diagnostic alongside the axe scan so the remaining marketing action issue can be traced to selector/cascade versus opacity/filter rather than patched blindly.
