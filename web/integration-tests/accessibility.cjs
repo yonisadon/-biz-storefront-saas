@@ -302,7 +302,12 @@ const routes = [
             }
           }
         }
-        const accessibilityTrigger = page.locator('button[aria-haspopup="dialog"]').first();
+        const accessibilityTriggers = page.locator('button[aria-haspopup="dialog"]');
+        const triggerCount = await accessibilityTriggers.count();
+        if (triggerCount !== 1) {
+          failures.push({ route, viewport, error: `Every route must render exactly one shared accessibility toolbar; found ${triggerCount}.` });
+        }
+        const accessibilityTrigger = accessibilityTriggers.first();
         if (!(await accessibilityTrigger.isVisible().catch(() => false))) {
           failures.push({ route, viewport, error: 'Every rendered application route must show an accessibility toolbar trigger.' });
         } else {
@@ -366,6 +371,16 @@ const routes = [
           await page.locator('.btime-feedback-toast[role="alert"]').waitFor({ state: 'visible', timeout: 5000 });
         }
         if (route === '/biz/a11y-demo') {
+          const storefrontLanguageSelect = page.locator('.storefront-language-switcher select');
+          await storefrontLanguageSelect.selectOption('en');
+          await page.locator('button[aria-haspopup="dialog"]').click();
+          let toolbarDialog = page.getByRole('dialog');
+          await toolbarDialog.waitFor({ state: 'visible', timeout: 5000 });
+          if (!(await toolbarDialog.getByRole('button', { name: /Dark appearance/ }).isVisible().catch(() => false))) {
+            failures.push({ route, viewport, error: 'The single shared toolbar must translate its controls with the active storefront language.' });
+          }
+          await page.locator('button[aria-haspopup="dialog"]').click();
+          await storefrontLanguageSelect.selectOption('he');
           const accessibilityTrigger = page.locator('button[aria-haspopup="dialog"]').first();
           await accessibilityTrigger.click();
           const accessibilityPanel = page.getByRole('dialog');
