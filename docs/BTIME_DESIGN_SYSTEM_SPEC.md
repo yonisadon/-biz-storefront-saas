@@ -841,7 +841,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - On business storefront pages, the language selector is aligned to the inline-start side of the content row instead of being centered. This means the right side in Hebrew (RTL) and the left side in English/Russian (LTR), on both mobile and desktop.
 - Keep the existing rounded pill, accessible full-size native select target, and keyboard-only visible focus ring on the rounded wrapper. Do not introduce a square native focus frame.
 - The selected catalog presentation remains unchanged. When the business chooses the carousel layout, horizontal scrolling of service/product cards is intentional and must be preserved; verify that each card can be reached without causing page-level horizontal overflow.
-- Dark appearance must preserve content visibility and readable contrast on the public marketing homepage and storefront pages, including headings, body copy, navigation links, service names/prices, cards, borders, and controls. Preserve photographs and brand artwork without automatic color inversion.
+- **היסטורי — תחולת dark על דף השיווק בוטלה ב-2026-12-30:** דרישות הקריאות של dark נשארות עבור storefront בלבד. דף השיווק וממשקי BTime נשארים במראה BTime רגיל ואינם נשלטים מסרגל הנגישות העסקי. יש לשמר תמונות ויצירות מותג ללא היפוך.
 - Dark appearance is a user preference only: it must not alter business data, page structure, selected storefront layout, or normal/light appearance.
 
 
@@ -849,7 +849,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 - Keep the storefront language pill aligned to the side, not centered: inline-start means right in Hebrew/RTL and left in English/Russian/LTR. The rounded homepage pill treatment remains unchanged.
 - The platform homepage header keeps the login action before the language selector. The language select must not retain a visible focus state after touch/native-menu dismissal; keyboard focus must remain visible.
-- Accessibility toolbar close and text-size controls must have accessible names that include their visible labels. The shared toolbar remains the only toolbar instance on every route.
+- Accessibility toolbar close and text-size controls must have accessible names that include their visible labels. The shared toolbar remains a single instance only within customer storefront routes; it is not mounted on platform/seller/account/auth routes.
 - Feedback notifications must restore focus to the control that triggered the latest notification, including when a success toast is replaced by an error toast.
 - Secondary text in light mode must meet WCAG AA contrast; dark appearance must also preserve readable text and visible surfaces. Preserve brand images and the user's selected carousel layout.
 
@@ -858,7 +858,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 - The storefront language selector is positioned at the physical left edge of the centered content container in Hebrew, English, and Russian, on mobile and desktop. Its row uses an explicit LTR layout so RTL page direction does not move it to the business-name side.
 - The business name, description, hero, gallery, and selected carousel layout retain their existing placement and direction. Only the language selector row is repositioned.
-- Dark appearance must also handle fixed dark text utility classes (black/neutral/zinc/stone), pale neutral surfaces, storefront body copy, marketing copy, form controls, and disabled controls. Preserve brand imagery and photographs; do not invert assets.
+- **היסטורי — תחולת dark על marketing בוטלה ב-2026-12-30:** dark appearance must handle fixed dark text utility classes, pale neutral surfaces, storefront body copy, form controls, and disabled controls within the customer storefront root only. Marketing copy and BTime internal forms are out of scope. Preserve brand imagery and photographs; do not invert assets.
 - These CSS rules improve common cases but do not replace visual review of each page and component in the Preview.
 
 
@@ -1613,3 +1613,6 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_REVIEW.md`, `docs/BTIME_DESIGN_SYSTEM_SPEC.md`, ו-`web/app/globals.css`. כלומר, ה-PR הקיים **אינו documentation-only**: הוא כבר כולל שינוי CSS יישומי קודם בנושא dark mode ותג משך שירות. בסבב הנוכחי בוצעו commits למסמך בלבד; לא נוספו שינויים חדשים ל-`web/app/globals.css` או לקוד אפליקטיבי. יש להביא בחשבון את קובץ ה-CSS הקיים בעת סקירת ה-PR ואישורו.
 
 **הבהרה:** מסמך זה הוא מקור האמת לגבי החלטות העיצוב הפעילות. החלטות היסטוריות שמופיעות בסעיפים קודמים נשמרות לצורכי traceability בלבד כאשר הן סומנו כ"מבוטלות/הוחלפו". במקרה של סתירה, הכלל המאוחר מ-2026-12-30 גובר.
+
+
+**הערת ניקוי החלטות היסטוריות:** דרישות קודמות שהרחיבו dark appearance לדף השיווק, ל-auth, לחשבון או למסכי הניהול מסומנות כהיסטוריות בלבד. אין לפרש אותן כתחולה פעילה. מצב כהה/סרגל נגישות פעילים רק ב-Customer routes.
