@@ -74,19 +74,19 @@ async function main() {
     }
   }
 
-  if (!process.env.SUPERADMIN_DATABASE_URL) {
-    if (process.argv.includes('--dry-run')) {
-      // Dry-run validates all nine source documents without requiring Registry credentials.
-      for (const language of languages) {
-        for (const doc of docs) {
-          if (!documents[doc][language].title || !documents[doc][language].body) {
-            throw new Error(`Incomplete legal document: ${doc}/${language}`);
-          }
+  if (process.argv.includes('--dry-run')) {
+    // Dry-run validates all nine source documents and never connects to Registry.
+    for (const language of languages) {
+      for (const doc of docs) {
+        if (!documents[doc][language].title || !documents[doc][language].body) {
+          throw new Error(`Incomplete legal document: ${doc}/${language}`);
         }
       }
-      process.stdout.write(`Validated all 9 legal source documents; release version ${version}. No database was changed.\\n`);
-      return;
     }
+    process.stdout.write(`Validated all 9 legal source documents; release version ${version}. No database was changed.\\n`);
+    return;
+  }
+  if (!process.env.SUPERADMIN_DATABASE_URL) {
     throw new Error('SUPERADMIN_DATABASE_URL is required (or use --dry-run to validate source files only)');
   }
 
