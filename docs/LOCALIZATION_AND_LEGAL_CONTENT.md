@@ -59,7 +59,11 @@ Before enabling customer reviews in production, update the Privacy Policy and Te
 
 ## BTime legal documents
 
-The three platform-owned documents are stored in the existing central `platform_content` JSON record with content key `legal_documents`.
+The canonical, reviewable source for the three platform-owned documents is now the version-controlled Markdown set under `docs/legal/2026-12-29/{he,en,ru}/`. The runtime API still reads the existing central Registry `platform_content` JSON record with content key `legal_documents`; the checked-in documents are synchronized to that record using `cd backend && npm run sync:legal-documents`. This keeps the current runtime and consent flow intact while making Git the source of truth for legal wording. The sync command requires `SUPERADMIN_DATABASE_URL` and updates only the `legal_documents` content key; it does not run a schema migration or touch tenant databases. It publishes Hebrew and leaves English and Russian as drafts until their translations are reviewed and explicitly published through the existing Super Admin flow. Use `BTIME_LEGAL_VERSION` to set the shared release version (default: `2026-12-29-v2`).
+
+The existing Super Admin legal editor is retained for review and publication controls. Any wording changed in that editor must also be committed to the canonical Markdown files; otherwise the next Git-to-Registry sync will overwrite the Registry edit. Do not treat Registry-only edits as the source of truth.
+
+The three platform-owned documents are stored in the existing central `platform_content` JSON record with content key `legal_documents` after synchronization.
 
 Document keys:
 - `terms_of_use`
@@ -163,3 +167,12 @@ Before merging PR #121, verify:
 - [ ] Root BTime icon changes do not alter business or seller-management icons/manifests.
 
 The automated checks cannot verify the actual translations currently saved in the production Registry database or replace a final browser review of the deployed Preview. Confirm the saved English/Russian document publication flags and central marketing translations in the Super Admin content screen before promoting the PR.
+
+
+## Site-wide legal entry points and accessibility — 2026-12-30
+
+- Platform legal documents are linked from the public platform footer, registration acceptance, and account navigation. Direct document anchors remain supported.
+- Business storefront legal documents are available at `/biz/[slug]/legal`; legacy per-document URLs redirect to the corresponding section.
+- The existing global accessibility toolbar remains mounted through the platform root layout on platform pages, including `/platform-legal`. Storefront routes intentionally suppress the platform toolbar and use the existing storefront toolbar. The storefront legal page now includes that same toolbar as well; no separate toolbar implementation is introduced.
+- The platform accessibility smoke test checks toolbar presence on every platform route at mobile and desktop viewport sizes, including direct legal-document anchors.
+- Storefront legal-page toolbar presence must also be checked in an environment with the business API available; the platform-only smoke test does not establish that runtime behavior.
