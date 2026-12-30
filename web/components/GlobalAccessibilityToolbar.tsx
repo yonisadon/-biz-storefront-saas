@@ -7,7 +7,7 @@ import AccessibilityToolbar from '@/components/AccessibilityToolbar';
 const ACCESSIBILITY_LABELS = {
   he: {
     a11yActive: 'פעיל', a11yInactive: 'לא פעיל', a11yOpen: 'פתיחת תפריט נגישות',
-    a11yTitle: 'כלי נגישות', a11yCloseLabel: 'סגירת תפריט נגישות', a11yClose: 'סגירה',
+    a11yTitle: 'כלי נגישות', a11yClose: 'סגירה',
     a11yTextSize: 'גודל טקסט', a11yDecrease: 'הקטנת טקסט', a11yFontMinus: 'א−',
     a11yNormal: 'רגיל', a11yLarge: 'גדול', a11yLarger: 'גדול יותר', a11yLargest: 'הגדול ביותר',
     a11yIncrease: 'הגדלת טקסט', a11yFontPlus: 'א+', a11yDark: 'תצוגה כהה', a11yContrast: 'ניגודיות גבוהה',
@@ -17,7 +17,7 @@ const ACCESSIBILITY_LABELS = {
   },
   en: {
     a11yActive: 'On', a11yInactive: 'Off', a11yOpen: 'Open accessibility menu',
-    a11yTitle: 'Accessibility tools', a11yCloseLabel: 'Close accessibility menu', a11yClose: 'Close',
+    a11yTitle: 'Accessibility tools', a11yClose: 'Close',
     a11yTextSize: 'Text size', a11yDecrease: 'Decrease text size', a11yFontMinus: 'A−',
     a11yNormal: 'Normal', a11yLarge: 'Large', a11yLarger: 'Larger', a11yLargest: 'Largest',
     a11yIncrease: 'Increase text size', a11yFontPlus: 'A+', a11yDark: 'Dark appearance', a11yContrast: 'High contrast',
@@ -27,7 +27,7 @@ const ACCESSIBILITY_LABELS = {
   },
   ru: {
     a11yActive: 'Включено', a11yInactive: 'Выключено', a11yOpen: 'Открыть меню специальных возможностей',
-    a11yTitle: 'Настройки доступности', a11yCloseLabel: 'Закрыть меню специальных возможностей', a11yClose: 'Закрыть',
+    a11yTitle: 'Настройки доступности', a11yClose: 'Закрыть',
     a11yTextSize: 'Размер текста', a11yDecrease: 'Уменьшить текст', a11yFontMinus: 'А−',
     a11yNormal: 'Обычный', a11yLarge: 'Крупный', a11yLarger: 'Ещё крупнее', a11yLargest: 'Максимальный',
     a11yIncrease: 'Увеличить текст', a11yFontPlus: 'А+', a11yDark: 'Тёмный режим', a11yContrast: 'Высокая контрастность',
