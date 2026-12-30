@@ -3544,13 +3544,13 @@ html.a11y-dark .brand-root .seller-dashboard-header {
    separate square frame around the visible pill, especially after touch. */
 .platform-language-switcher {
   box-sizing: border-box;
-  min-height: 2.5rem;
-  border: 1px solid #dce3ec !important;
+  min-height: 2.25rem;
+  border: 1px solid #cbd5e1 !important;
   border-radius: 9999px !important;
   background: #fff !important;
-  color: #17365d !important;
+  color: #1e293b !important;
   padding-inline: .75rem;
-  box-shadow: 0 1px 3px rgb(15 23 42 / 8%);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 8%);
 }
 .platform-language-switcher .platform-language-select,
 .platform-language-switcher .platform-language-select:focus,
@@ -3562,7 +3562,7 @@ html.a11y-dark .brand-root .seller-dashboard-header {
   background: transparent !important;
 }
 .platform-language-switcher:has(.platform-language-select:focus-visible) {
-  outline: 3px solid #17365d !important;
+  outline: 3px solid #1e293b !important;
   outline-offset: 3px !important;
   border-radius: 9999px !important;
 }
