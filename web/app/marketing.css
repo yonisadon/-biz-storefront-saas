@@ -705,3 +705,39 @@
   .btime-marketing .bm-brand { font-size: 20px; }
   .btime-marketing .bm-brand-mark { width: 27px; height: 27px; }
 }
+
+
+/* Global accessibility palettes must override marketing-page component defaults. */
+html.a11y-dark .btime-marketing .bm-login,
+html.a11y-dark .btime-marketing .bm-button {
+  color: #0b1730 !important;
+  background: #93c5fd !important;
+  border-color: #93c5fd !important;
+}
+html.a11y-dark .btime-marketing .bm-contact-legal,
+html.a11y-dark .btime-marketing .bm-contact-link,
+html.a11y-dark .btime-marketing .bm-hero-secondary-link {
+  color: #93c5fd !important;
+}
+html.a11y-contrast .btime-marketing .bm-login,
+html.a11y-contrast .btime-marketing .bm-button {
+  color: #ffffff !important;
+  background: #17365d !important;
+  border-color: #17365d !important;
+}
+html.a11y-contrast .btime-marketing .bm-contact-legal,
+html.a11y-contrast .btime-marketing .bm-contact-link,
+html.a11y-contrast .btime-marketing .bm-hero-secondary-link {
+  color: #003b73 !important;
+}
+html.a11y-dark.a11y-contrast .btime-marketing .bm-login,
+html.a11y-dark.a11y-contrast .btime-marketing .bm-button {
+  color: #050d1c !important;
+  background: #bfdbfe !important;
+  border-color: #bfdbfe !important;
+}
+html.a11y-dark.a11y-contrast .btime-marketing .bm-contact-legal,
+html.a11y-dark.a11y-contrast .btime-marketing .bm-contact-link,
+html.a11y-dark.a11y-contrast .btime-marketing .bm-hero-secondary-link {
+  color: #bfdbfe !important;
+}
