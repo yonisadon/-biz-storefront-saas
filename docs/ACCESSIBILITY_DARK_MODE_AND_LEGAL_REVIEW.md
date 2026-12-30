@@ -445,3 +445,14 @@ The automated gate is now green and the PR can proceed to manual acceptance on a
 - PR #173 remains Draft and unmerged.
 - No Production deployment, Registry mutation, legal publication, or production data change was performed.
 - A green axe scan is an automated baseline, not a claim of full WCAG 2.2 AA certification or a substitute for manual assistive-technology testing.
+
+
+### Preview deployment and smoke check — 2026-12-31
+
+- Created an isolated Vercel Preview deployment for the exact latest code commit `c3925c54aaa1d8165f02ae5dee993f3bd4059b3e` (the branch's newer head commit only changes this documentation).
+- Deployment: `dpl_4Gc5qC8jUfTMxXQLF4fZCRK63Spo`, state **READY**.
+- Preview URL: https://biz-storefront-saas-huyqtq126-yonis-projects-5cd49eab.vercel.app
+- Read-only HTTP smoke check returned 200 for `/`, `/login`, `/register`, `/account`, `/platform-legal`, `/platform-admin/content`, and `/biz/a11y-demo`. Each server-rendered page contained exactly one global accessibility-toolbar trigger and Hebrew RTL document direction.
+- This is only a route/SSR smoke check, not a visual/browser acceptance test. Interactive toolbar states, actual colors, focus, keyboard and assistive-technology behavior still require manual testing.
+- The Preview legal API returned HTTP 503 `upstream_unavailable` for each language (`he`, `en`, `ru`). The live Registry comparison remains blocked; no Registry write or Production environment change was made.
+- The preview was built from the PR branch and is isolated from Production. Do not use it to create real customer appointments or change business data during acceptance.
