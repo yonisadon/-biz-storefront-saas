@@ -23,6 +23,7 @@ The accessibility toolbar is mandatory on every page, including legal-document p
 ## Completed implementation work — 2026-12-30
 
 - Added the English and Russian translations for the Terms of Use and Privacy Policy. The Accessibility Statement already exists in Hebrew, English and Russian.
+- Preserved the explicit operational appointment-SMS disclosures previously added by migration 015 in the version-controlled Privacy Policy and Terms of Use for all three languages, so the Git-to-Registry sync does not drop those notices.
 - Added `backend/scripts/sync-legal-documents.ts` and the `npm run sync:legal-documents` command. It reads the version-controlled Markdown documents and updates only the central Registry `legal_documents` record. It does not run migrations or touch tenant databases.
 - The sync command publishes the Hebrew baseline and leaves English and Russian as drafts. Translations must be reviewed before they are published. The existing Super Admin editor is retained for publication/review; wording changed there must also be committed back to the Markdown source before the next sync.
 - Added the existing storefront accessibility toolbar to the storefront legal page, retaining the same toolbar implementation and settings.
