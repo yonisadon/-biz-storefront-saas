@@ -555,8 +555,8 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - אין להסתמך על hover בלבד.
 - אזורי מגע נוחים.
 - תמיכה ב-`prefers-reduced-motion`.
-- **חובה לשמר סרגל נגישות בכל דפי האתר**: בכל מסלול ציבורי, דף לקוח, דף עסק, אזור ניהול, מסכי חשבון, מסכים משפטיים ומסכי מנהל הפלטפורמה חייב להיות סרגל נגישות פעיל ונגיש. אין להסתיר אותו בגלל layout, route group או חריג CSS. כאשר קיימים layouts נפרדים (פלטפורמה/אתר עסק), כל אחד חייב לטעון את מופע הסרגל המתאים — ללא כפילות וללא מסלול שנשאר ללא סרגל.
-- אפשרות התצוגה הכהה היא יכולת קיימת של סרגל הנגישות וחייבת להישאר זמינה בכל אותם אזורים, בשפה המתאימה ובתאימות למבנה/צבעי המסך. אין להתייחס אליה כתכונה חדשה או לצמצם את היקף הופעתה.
+- **היסטורי — הוחלף בהחלטת מוצר מ-2026-12-30:** הנוסח הקודם דרש סרגל נגישות בכל דפי BTime. הכלל המחייב כיום הוא שהסרגל מוצג ומשפיע רק בחוויית הלקוח של עסק. אין להציגו בממשקי ניהול, חשבון, auth או Platform Admin.
+- **היסטורי — הוחלף בהחלטת מוצר מ-2026-12-30:** מצב כהה נגיש דרך סרגל הלקוח רק באתרי לקוחות. הוא אחיד בין עסקים ואינו חל על ממשקי BTime הפנימיים.
 - בדיקת קבלה מחייבת: מעבר על כלל קבוצות המסלולים, כולל דפי מסמכים משפטיים של הפלטפורמה ושל העסק, במובייל ובדסקטופ; לוודא שהסרגל מוצג, נפתח, שכל אפשרויותיו זמינות, שהתצוגה הכהה נדלקת ונכבית, ושהעדפות נשמרות. בדיקות אוטומטיות הן בסיס בלבד ויש להשלים בדיקה ידנית.
 
 ---
@@ -807,10 +807,10 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - אין ליצור Preview נוסף עד בקשה מפורשת. אין לבצע Merge או פריסה לפני השלמת אימותים ואישור המשתמש.
 
 
-### 2026-12-29 — כלל מחייב: סרגל נגישות ותצוגה כהה בכל דפי BTime
+### 2026-12-29 — כלל היסטורי (הוחלף ב-2026-12-30): סרגל נגישות ותצוגה כהה בכל דפי BTime
 
-- סרגל הנגישות הוא רכיב קיים וחובה בכל דפי האתר והמסלולים, ללא חריגים מכוונים לפי סוג דף או layout. כאשר דף משתמש ב-layout פלטפורמה, הוא מקבל את הסרגל הגלובלי; כאשר דף משתמש ב-layout storefront נפרד, הוא מקבל את הסרגל המקומי המתאים. אסור שמסלול כלשהו יישאר ללא סרגל, ואסור להוסיף מופע כפול.
-- אפשרות התצוגה הכהה היא חלק מסרגל הנגישות הקיים וחייבת להיות זמינה בכל המסלולים שבהם הסרגל מוצג. יש לוודא שהפעלתה מכסה גם אזורי תוכן ייעודיים (כרטיסים, טפסים, מסמכים משפטיים, אזור ניהול) ולא משאירה ניגודיות פגומה.
+- **החלטה זו בוטלה ב-2026-12-30.** בעבר נדרש סרגל בכל דפי BTime. היא נשמרת כאן לצורכי היסטוריה בלבד; אין ליישם אותה.
+- **החלטה זו בוטלה ב-2026-12-30.** מצב כהה חל כיום רק בחוויית הלקוח העסקית, לא באזורי ניהול BTime.
 - הדרישה חלה על עברית, אנגלית ורוסית, ועל מובייל ודסקטופ. שינוי CSS, layout או routing חייב לכלול בדיקת regression של נוכחות הסרגל והתצוגה הכהה בכל קבוצות המסלולים.
 - אין להסיר, להסתיר, לצמצם או להחליף את הסרגל/התצוגה הכהה במסגרת תיקון עיצוב אחר ללא אישור מפורש של בעל המוצר.
 - בענף `fix/ui-display-waitlist-validation` בוצע תיקון כיסוי לדף מסמכי העסק והורחבה בדיקת Playwright/axe למסלול זה. בדיקות ה-CI עדיין לא הושלמו, ולכן התיעוד מתאר מימוש ובדיקות שנוספו — לא אישור שהדרישה עברה אימות מלא.
@@ -821,19 +821,19 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - בדסקטופ: זהות העסק והגלריה מוצגות זו לצד זו. בעברית (RTL) זהות העסק משמאל והגלריה מימין; באנגלית וברוסית (LTR) זהות העסק מימין והגלריה משמאל.
 - במובייל: זהות העסק מופיעה מעל הגלריה.
 - בורר השפה נשאר בתוך מעטפת מעוגלת; מסגרת המקלדת מוצגת על המעטפת בלבד, ולא על select מרובע. סגירת תפריט במגע לא משאירה מסגרת focus.
-- סרגל הנגישות ותצוגה כהה הם רכיבים מחייבים בכל דף, כולל דפי המסמכים. מצב כהה חייב לשנות את התצוגה בלי לשנות תוכן, מבנה, פעולות או מיתוג עסקי במצב רגיל.
+- **היסטורי — הוחלף ב-2026-12-30:** סרגל הנגישות ומצב כהה חלים רק בדפי לקוח של עסק. בדפי מסמכי עסק הם חלים; בדפי מסמכי BTime הם אינם מוצגים.
 - ההבהרה הזו גוברת על ניסוחים סותרים בסעיפי יומן ההחלטות ההיסטוריים.
 
-## 2026-12-30 — Unified accessibility toolbar and language selector
+## 2026-12-30 — החלטה היסטורית שהוחלפה: Unified accessibility toolbar and language selector
 
-- A single root-mounted accessibility toolbar is mandatory across every application route and host: platform pages, business storefronts, business legal pages, and platform legal pages.
-- Do not conditionally suppress the toolbar based on host headers or route prefixes, and do not mount separate page-level toolbar instances. All routes use the same `AccessibilityToolbar` component and the same complete option set.
+- **Superseded on 2026-12-30:** the toolbar is no longer mandatory across every application route. The current rule limits it to customer-facing business storefront routes.
+- **Superseded on 2026-12-30:** route/host classification must limit the toolbar to customer-facing business routes. Do not show it in seller/admin/account/auth/platform routes.
 - Preserve every current accessibility option, including font scaling, dark appearance, contrast, link highlighting, line spacing, readable font, keyboard-focus highlighting, reduced motion, reset, and the accessibility statement link.
 - The active toolbar language follows the active platform/storefront language (Hebrew, English, Russian). Storefront language changes must publish the active document language so the root-mounted toolbar updates immediately.
 - The accessibility statement link resolves to the current site's legal/accessibility document, including custom storefront domains.
 - Accessibility preferences continue to use the existing `a11y-prefs` storage key and must remain applied during route navigation.
 - The platform language selector must retain the same rounded pill appearance as the selector in the main BTime marketing header. The native select must not display an independent square focus frame; keyboard focus is shown on the rounded wrapper, while touch dismissal must not leave a focus frame.
-- These requirements add to the existing global dark-appearance rules; dark mode must remain available on every route and must not alter normal-mode layout or branding.
+- **Superseded on 2026-12-30:** dark appearance is limited to customer storefront roots and must not affect BTime internal interfaces.
 
 
 ## 2026-12-30 — Language selector alignment and dark appearance contrast
@@ -1567,3 +1567,6 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - לא הוסר קוד ולא שונה קוד מוצר. המסמך בלבד עודכן.
 
 **סטטוס:** המיפוי הסטטי העיקרי הושלם. לפני סגירת PR #173 כמסמך מוכן לאישור נותר לבצע אימות אחרון של רשימת routes/קובצי CSS תת-מסכים, לוודא שכל ההחלטות ההיסטוריות במסמך אינן סותרות את חוקי התחולה החדשים, ולעדכן את סטטוס PR/commit. כל refactor והסרת קוד נשארים מחוץ להיקף עד אישור מפורש.
+
+
+**הבהרת קדימות למסמך:** כללי התחולה החדשים בסעיף "חוק מקור אמת — מי שולט בכל שכבת עיצוב" מ-2026-12-30 גוברים על כל החלטה היסטורית מוקדמת יותר, ובפרט על החלטת 2026-12-29 להציג סרגל נגישות ומצב כהה בכל מסלולי BTime. הנוסח ההיסטורי נשמר רק כדי להסביר מדוע הקוד הקיים גלובלי; הוא אינו דרישה פעילה.
