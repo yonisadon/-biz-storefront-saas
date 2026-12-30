@@ -24,6 +24,11 @@ export default function PlatformLanguageProvider({ children }: { children: React
 
   useEffect(() => {
     let cancelled = false;
+    if (isPlatformAdmin) {
+      setHydrated(true);
+      return () => { cancelled = true; };
+    }
+
     let stored: string | null = null;
     let explicitlySelected = false;
     try {
@@ -42,10 +47,7 @@ export default function PlatformLanguageProvider({ children }: { children: React
 
     // A pre-marker English/Russian value could only have been written after a
     // visitor changed the language in the old Hebrew-default experience.
-    const hasStoredChoice = explicitlySelected
-      || stored === 'en'
-      || stored === 'ru';
-
+    const hasStoredChoice = explicitlySelected || stored === 'en' || stored === 'ru';
     if (hasStoredChoice) {
       applyInitialLanguage('he');
       setHydrated(true);
@@ -55,15 +57,22 @@ export default function PlatformLanguageProvider({ children }: { children: React
     // The admin-selected platform default applies only when the visitor has
     // not made an explicit browser choice. Do not persist this fallback as a
     // visitor choice; otherwise a later admin default change could never apply.
-    fetch('/api/platform-content/marketing', { cache: 'no-store' })
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 8_000);
+    fetch('/api/platform-content/marketing', { cache: 'no-store', signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
       .then(data => applyInitialLanguage(data?.content?.defaultLanguage))
       .catch(() => applyInitialLanguage('he'))
       .finally(() => {
+        window.clearTimeout(timeout);
         if (!cancelled) setHydrated(true);
       });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearTimeout(timeout);
+    };
   }, []);
 
   useEffect(() => {
@@ -111,7 +120,7 @@ export default function PlatformLanguageProvider({ children }: { children: React
       method: 'PUT', credentials: 'same-origin', cache: 'no-store',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ language }),
-    }).catch(() => { /* Browser preference remains available if account sync fails. */ });
+    }).catch(() => { /* Account preference remains available in this session if sync fails. */ });
   }, [language, hydrated, isAccountArea, accountLanguageLoaded, shouldPersistAccountLanguage]);
 
   const setLanguage = useCallback((next: PlatformLanguage) => {
