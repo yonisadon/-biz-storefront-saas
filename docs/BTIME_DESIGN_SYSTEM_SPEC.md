@@ -1728,3 +1728,9 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - Follow-up commit d8196a1175d72d3a97e7d8c1339a2cda852150fa removed three exact duplicate rules: the jewelry product-card border rule and repeated display:contents declarations for jewelry/treatment-professional and beauty-institute intro layouts.
 - Static scan now finds zero exact duplicate selector groups with identical declaration bodies in globals.css. Repeated selectors with differing declarations remain because they may represent responsive/profile/theme/layout variants and are not automatically redundant.
 - The stylesheet is 3,763 lines after the cleanup. No claims of visual parity are made until route-by-route browser validation is complete.
+
+### 2026-12-30 — unused storefront toolbar wrapper removed
+
+- Deleted web/components/StorefrontAccessibilityToolbar.tsx in commit 9c5b36a92d27c2dfeff3e08f13aff62aaf4e4333 after repository code search found no import/use sites; the customer storefront and legal route already receive the one root-mounted GlobalAccessibilityToolbar.
+- This removes an unused duplicate wrapper rather than deleting the shared AccessibilityToolbar implementation. The single toolbar remains global across all routes.
+- Corrected the localization/legal and current-behavior documents so they no longer describe separate platform/storefront toolbar instances.
