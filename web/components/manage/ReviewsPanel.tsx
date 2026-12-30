@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { mcallWithTimeout } from '@/lib/manageApi';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type ReviewResponse = { available?: boolean; reviews: Review[] };
 type Review = {
@@ -64,7 +65,7 @@ export default function ReviewsPanel({ token }: { token: string }) {
         <button type="button" onClick={() => void load()} disabled={loading} className="rounded-full border border-ink/20 px-3 py-2 text-sm">{he ? 'רענון' : ru ? 'Обновить' : 'Refresh'}</button>
       </div>
     </div>
-    {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+    {error && <BTimeFeedbackToast message={error} variant="error" dismissLabel={he ? 'סגירת הודעה' : ru ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setError('')} />}
     {!loading && !available ? <p className="mt-4 text-sm text-ink/60">{he ? 'תכונת הביקורות תופעל לאחר עדכון מסד הנתונים.' : ru ? 'Отзывы станут доступны после обновления базы данных.' : 'Reviews will be available after the tenant database migration.'}</p>
       : loading ? <p className="mt-4 text-sm text-ink/60">{he ? 'טוען…' : ru ? 'Загрузка…' : 'Loading…'}</p>
       : !reviews.length ? <p className="mt-4 text-sm text-ink/60">{he ? 'עדיין לא התקבלו חוות דעת.' : ru ? 'Отзывов пока нет.' : 'No reviews yet.'}</p>

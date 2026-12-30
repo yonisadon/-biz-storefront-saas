@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { sameOriginManagementPath } from '@/lib/managementUrl';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import BTimeLoading from '@/components/BTimeLoading';
 
 type Mode = 'register' | 'login';
 
@@ -47,6 +48,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
   const [legalDocumentsVersion, setLegalDocumentsVersion] = useState<string | null>(null);
   const [legalDocumentsLanguage, setLegalDocumentsLanguage] = useState<'he' | 'en' | 'ru' | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showLoginLoading, setShowLoginLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -99,6 +101,7 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
       return;
     }
     setLoading(true);
+    setShowLoginLoading(!isRegister);
     let navigating = false;
     try {
       const response = await fetch(`/api/auth/${isRegister ? 'register' : 'login'}`, {
@@ -170,7 +173,10 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
     } catch (err) {
       setError(err instanceof Error ? err.message : t('genericError'));
     } finally {
-      if (!navigating) setLoading(false);
+      if (!navigating) {
+        setLoading(false);
+        setShowLoginLoading(false);
+      }
     }
   }
 
@@ -195,6 +201,8 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
   }
 
   return (
+    <>
+    {showLoginLoading && !isRegister && <BTimeLoading active={showLoginLoading} label={t('loading')} />}
     <main dir={language === 'he' ? 'rtl' : 'ltr'} className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10 text-slate-900">
       <section className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <div className="flex items-center justify-between gap-3"><Link href="/" className="text-sm font-semibold text-[#17365d]">BTime</Link><PlatformLanguageSwitcher /></div>
@@ -271,5 +279,6 @@ export default function AccountAuthForm({ mode, returnTo }: { mode: Mode; return
         </div>
       </section>
     </main>
+    </>
   );
 }

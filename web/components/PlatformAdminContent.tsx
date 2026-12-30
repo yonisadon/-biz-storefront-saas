@@ -3,6 +3,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type MarketingTranslation = {
   heroEyebrow: string;
@@ -495,13 +496,12 @@ export default function PlatformAdminContent() {
         <div><Link href="/platform-admin" className="bac-back">← חזרה לניהול הפלטפורמה</Link><p className="bac-eyebrow">BTime / SUPER ADMIN</p><h1>תוכן ותקשורת</h1><p>ניהול התוכן שמופיע בפלטפורמה והודעות לבעלי העסקים.</p></div>
         <button type="button" onClick={()=>void loadData()} disabled={saving} className="bac-secondary">רענון נתונים</button>
       </header>
-      {error&&<p role="alert" className="bac-alert bac-error">{error}</p>}
-      {message&&<p role="status" className="bac-alert bac-success">{message}</p>}
+      {error ? <BTimeFeedbackToast message={error} variant="error" dismissLabel="סגירת הודעה" onDismiss={() => { setError(''); setMessage(''); }} /> : message ? <BTimeFeedbackToast message={message} variant="success" dismissLabel="סגירת הודעה" onDismiss={() => setMessage('')} /> : null}
 
       <section className="bac-section">
         <div className="bac-section-heading"><div><span>01 / MARKETING</span><h2>העמוד השיווקי</h2><p>התוכן מתפרסם בדומיין הפלטפורמה בלבד. תמונות שמעלים נשמרות באחסון הפלטפורמה, לא במסד של עסק.</p></div><a href="/" target="_blank" rel="noreferrer">צפייה בעמוד השיווקי ↗</a></div>
         <form onSubmit={saveMarketing} className="bac-form">
-          <label>שפת ברירת המחדל לתוכן השיווקי
+          <label>שפת ברירת המחדל של הפלטפורמה והתוכן השיווקי
             <select value={marketing.defaultLanguage} onChange={e=>updateMarketing('defaultLanguage',e.target.value as ContentLanguage)}>
               <option value="he">עברית</option><option value="en">English</option><option value="ru">Русский</option>
             </select>
@@ -568,7 +568,7 @@ export default function PlatformAdminContent() {
               <input required maxLength={64} value={legalContent.version.he} onChange={e=>setLegalContent(current=>({...current,version:{he:e.target.value,en:e.target.value,ru:e.target.value},published:{he:current.published.he,en:false,ru:false}}))} />
             </label>
             <p className="bac-note">כל שינוי בתוכן של אחת השפות מחייב מספר גרסה חדש. אותו מספר גרסה יישמר בעברית, באנגלית וברוסית. אין תרגום אוטומטי — יש להזין ולבדוק את הנוסח בכל שפה.</p>
-            <p className="bac-note">אפשר לפרסם כל שפה בנפרד לאחר השלמת שלושת המסמכים שלה. עריכת מסמך בשפה מסוימת מחזירה רק את אותה שפה לטיוטה; שפות אחרות שכבר פורסמו ממשיכות להיות זמינות. עברית נשארת שפת ברירת המחדל.</p>
+            <p className="bac-note">אפשר לפרסם כל שפה בנפרד לאחר השלמת שלושת המסמכים שלה. עריכת מסמך בשפה מסוימת מחזירה רק את אותה שפה לטיוטה; שפות אחרות שכבר פורסמו ממשיכות להיות זמינות. המסמכים יוצגו תחילה בשפת ברירת המחדל של הפלטפורמה, אלא אם המבקר בחר שפה אחרת. אם אין פרסום מלא בשפה המבוקשת, יוצג מסמך זמין לפי מנגנון הגיבוי.</p>
             {(['he','en','ru'] as ContentLanguage[]).map(language => (
               <details className="bac-legal-language" key={language} open={language==='he'}>
                 <summary>

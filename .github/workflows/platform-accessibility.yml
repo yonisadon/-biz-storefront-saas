@@ -1,28 +1,21 @@
-name: Platform account accessibility smoke test
+name: BTime frontend accessibility smoke test
 
 on:
+  push:
+    branches: ['fix/ui-display-waitlist-validation']
+    paths:
+      - 'web/**'
+      - '.github/workflows/platform-accessibility.yml'
   pull_request:
     branches: [main]
     paths:
-      - 'web/app/layout.tsx'
-      - 'web/app/globals.css'
-      - 'web/app/register/**'
-      - 'web/app/login/**'
-      - 'web/app/account/**'
-      - 'web/app/forgot-password/**'
-      - 'web/app/reset-password/**'
-      - 'web/app/verify-email/**'
-      - 'web/app/platform-admin/**'
-      - 'web/app/platform-legal/**'
-      - 'web/components/Account*.tsx'
-      - 'web/components/GlobalAccessibilityToolbar.tsx'
-      - 'web/integration-tests/**'
+      - 'web/**'
       - '.github/workflows/platform-accessibility.yml'
 
 jobs:
   accessibility:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,16 +33,26 @@ jobs:
       - name: Build web application
         working-directory: web
         run: npm run build
+      - name: Start isolated storefront fixture API
+        working-directory: web
+        run: |
+          node integration-tests/mock-storefront-api.cjs > /tmp/btime-mock-api.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4001/api/biz/a11y-demo > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/btime-mock-api.log
+          exit 1
       - name: Start web application
         working-directory: web
         run: |
-          npm start > /tmp/btime-web.log 2>&1 &
+          API_URL=http://127.0.0.1:4001 npm start > /tmp/btime-web.log 2>&1 &
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://localhost:3000/login > /dev/null; then exit 0; fi
             sleep 2
           done
           cat /tmp/btime-web.log
           exit 1
-      - name: Scan account and platform pages with axe
+      - name: Scan public, customer, seller and platform pages with axe
         working-directory: web
         run: node integration-tests/accessibility.cjs

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type Channel = 'push' | 'sms' | 'whatsapp';
 type PlanCode = 'standard' | 'plus';
@@ -399,8 +400,7 @@ export default function ChannelEntitlementsPage() {
           <strong>הכנה פנימית בלבד.</strong> אין עדיין שליחה לספק. ההודעות שעברו הכנה ממתינות לספק, והמכסה נשארת משוריינת עד לתשובת ספק או לכשל סופי.
         </section>
 
-        {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-        {message && <p role="status" className="mb-3 rounded-xl bg-green-50 p-3 text-sm text-green-900">{message}</p>}
+        {error ? <BTimeFeedbackToast message={error} variant="error" dismissLabel="סגירת הודעה" onDismiss={() => { setError(''); setMessage(''); }} /> : message ? <BTimeFeedbackToast message={message} variant="success" dismissLabel="סגירת הודעה" onDismiss={() => setMessage('')} /> : null}
         {loading ? <p role="status" className="rounded-xl bg-white p-5 text-sm text-slate-600">טוען עסקים…</p> : (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-3">

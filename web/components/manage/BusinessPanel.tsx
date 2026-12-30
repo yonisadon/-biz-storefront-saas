@@ -1,5 +1,7 @@
 'use client';
 
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
+
 import { useState } from 'react';
 import { toLocalPhone } from '@/lib/format';
 import { ApiError, mcallWithTimeout } from '@/lib/manageApi';
@@ -46,7 +48,7 @@ function saveError(err: unknown, t: (key: import('@/lib/platformI18n').PlatformM
 export default function BusinessPanel({ token, biz, onSaved }: {
   token: string; biz: ManageBusiness; onSaved: (b: ManageBusiness) => void;
 }) {
-  const { t } = usePlatformLanguage();
+  const { t, language } = usePlatformLanguage();
   const flow = biz.config.order_flow ?? {};
   const businessStorefrontLanguage: StorefrontLanguage = biz.config.storefront_language === 'en' || biz.config.storefront_language === 'ru' ? biz.config.storefront_language : 'he';
   const customWhatsAppIntro = hasCustomWhatsAppIntro(flow);
@@ -269,10 +271,7 @@ export default function BusinessPanel({ token, biz, onSaved }: {
           <p className="text-xs text-gray-500">{t('serviceContactHint')}</p>
         </fieldset>
 
-        {msg && (
-          <p role={msg.ok ? 'status' : 'alert'}
-            className={`rounded-lg p-2 text-sm ${msg.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>{msg.text}</p>
-        )}
+        {msg && <BTimeFeedbackToast message={msg.text} variant={msg.ok ? 'success' : 'error'} dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setMsg(null)} />}
         <button type="submit" disabled={saving}
           className="seller-sticky-save rounded-full bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
           {saving ? t('saving') : t('save')}

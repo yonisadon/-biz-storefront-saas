@@ -18,6 +18,7 @@ import GoogleCalendarPanel from './GoogleCalendarPanel';
 import PushSettingsPanel from './PushSettingsPanel';
 import CommunicationSettingsPanel from './CommunicationSettingsPanel';
 import { PlatformLanguageSwitcher, usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import BTimeLoading from '@/components/BTimeLoading';
 import type { PlatformMessageKey } from '@/lib/platformI18n';
 
 type Tab = 'leads' | 'calendar' | 'waitlist' | 'reviews' | 'products' | 'gallery' | 'hours' | 'business' | 'design' | 'legal' | 'push';
@@ -291,6 +292,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
       className="brand-root min-h-screen bg-surface text-ink"
       data-seller-dashboard="true"
     >
+      {loggingOut && <BTimeLoading active={loggingOut} label={t('loading')} />}
       <div className="seller-dashboard-shell mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-7">
         <header className="seller-dashboard-header relative z-40 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ink/10 bg-white px-3 py-2.5 shadow-sm sm:gap-3 sm:rounded-2xl sm:px-4 sm:py-3">
           <div>
@@ -325,7 +327,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
                 </button>}
               </div>}
             </div>
-            {biz && <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer" aria-label={t('viewCustomerSite')} title={t('viewCustomerSite')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
+            {biz && <a href={`${publicBaseUrl.replace(/\/+$/, '')}/biz/${encodeURIComponent(biz.slug)}`} target="_blank" rel="noopener noreferrer" title={t('viewCustomerSite')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-primary transition hover:bg-primary/10">
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3h7v7" /><path d="M10 14 21 3" /><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" /></svg>
               <span>{t('openCustomerSite')}</span>
             </a>}
@@ -481,7 +483,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           );
         })()}
 
-        {businessLoading && <p role="status" className="mt-5 text-sm text-ink/65">{t('loading')}</p>}
+        {businessLoading && <BTimeLoading active={businessLoading} label={t('loading')} />}
         {businessLoadError && <p role="alert" className="mt-5 text-sm text-red-700">{businessLoadError}</p>}
         {businessLoadError && <button type="button" onClick={() => { businessRequestStarted.current = false; setBusinessLoadAttempt((attempt) => attempt + 1); }} className="mt-2 rounded-full border border-ink/20 px-3 py-2 text-sm font-semibold">{t('retry')}</button>}
         <div className="seller-dashboard-panel mt-5">

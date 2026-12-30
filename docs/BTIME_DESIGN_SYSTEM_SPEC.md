@@ -6,7 +6,7 @@
 
 **סטטוס:** מסמך מרכזי מאוחד — בסיס מחייב להמשך רענון העיצוב.  
 **תחולה:** כלל מוצר BTime, כל סוגי העסקים, כל המשתמשים, כל השפות וכל גדלי המסך.  
-**ענף עבודה נוכחי:** `feature/btime-full-site-redesign` (PR #139).  
+**ענף עבודה מתועד:** `fix/ui-display-waitlist-validation` (PR #169; ממתין לאימות בדיקות ואינו ממוזג).  
 **גבול שינוי:** עיצוב ותצוגה בלבד, אלא אם אושרה בנפרד דרישה פונקציונלית.
 
 ---
@@ -212,7 +212,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 6. פרטי העסק ודרכי התקשרות.
 7. אזורים משפטיים/תחתית בהתאם למימוש הקיים.
 
-**שם העסק והתיאור מופיעים לפני הגלריה.** אין להציג גלריה לצד הטקסט ואין לאחד אותם לכרטיס hero מפוצל. הגלריה מופיעה מתחת לאזור הזהות, בשורה עצמאית.
+**פריסת דסקטופ:** אזור זהות העסק והגלריה מוצגים זה לצד זה. בעברית (RTL) שם העסק והתיאור משמאל והגלריה מימין; באנגלית וברוסית (LTR) שם העסק והתיאור מימין והגלריה משמאל. **במובייל:** זהות העסק מופיעה מעל הגלריה. אין לשנות את התוכן או להסתיר פרטים בעת שינוי רוחב המסך.
 
 ### 5.3 גלריה ותמונות
 
@@ -226,7 +226,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 ### 5.4 זהות העסק
 
-- שם ותיאור מוצגים באזור עצמאי וברור מתחת לגלריה.
+- שם ותיאור מוצגים באזור זהות עצמאי וברור. בדסקטופ הם מוצגים לצד הגלריה בהתאם לכיוון השפה; במובייל הם מופיעים מעל הגלריה.
 - שומרים על יישור, צבע כותרת וגופן לפי בחירות העסק.
 - תיאור ארוך נשבר לשורות טבעיות.
 - אין להסתיר מידע עסקי כדי לצמצם גובה.
@@ -555,7 +555,9 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - אין להסתמך על hover בלבד.
 - אזורי מגע נוחים.
 - תמיכה ב-`prefers-reduced-motion`.
-- סרגל הנגישות הקיים נשמר; האייקון יכול להיות קומפקטי ולהישאר קרוב לקצה המסך בלי להסתיר תוכן.
+- **חובה לשמר סרגל נגישות בכל דפי האתר**: בכל מסלול ציבורי, דף לקוח, דף עסק, אזור ניהול, מסכי חשבון, מסכים משפטיים ומסכי מנהל הפלטפורמה חייב להיות סרגל נגישות פעיל ונגיש. אין להסתיר אותו בגלל layout, route group או חריג CSS. כאשר קיימים layouts נפרדים (פלטפורמה/אתר עסק), כל אחד חייב לטעון את מופע הסרגל המתאים — ללא כפילות וללא מסלול שנשאר ללא סרגל.
+- אפשרות התצוגה הכהה היא יכולת קיימת של סרגל הנגישות וחייבת להישאר זמינה בכל אותם אזורים, בשפה המתאימה ובתאימות למבנה/צבעי המסך. אין להתייחס אליה כתכונה חדשה או לצמצם את היקף הופעתה.
+- בדיקת קבלה מחייבת: מעבר על כלל קבוצות המסלולים, כולל דפי מסמכים משפטיים של הפלטפורמה ושל העסק, במובייל ובדסקטופ; לוודא שהסרגל מוצג, נפתח, שכל אפשרויותיו זמינות, שהתצוגה הכהה נדלקת ונכבית, ושהעדפות נשמרות. בדיקות אוטומטיות הן בסיס בלבד ויש להשלים בדיקה ידנית.
 
 ---
 
@@ -590,7 +592,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 ### 13.2 בדיקות storefront
 
-- [ ] דף העסק ללקוח: הגלריה מופיעה ראשונה; שם העסק והתיאור מופיעים מתחתיה באזור נפרד.
+- [ ] דף העסק ללקוח: בדסקטופ זהות העסק והגלריה מוצגות זו לצד זו (זהות משמאל וגלריה מימין בעברית; זהות מימין וגלריה משמאל באנגלית/רוסית); במובייל זהות העסק מופיעה מעל הגלריה.
 - [ ] תמונת hero, סדר התמונות ומצב הגלריה נשמרו.
 - [ ] כל ששת הפלטות וארבעת ה-themes נבדקו כאשר CSS משותף מושפע.
 - [ ] אתר עם מוצרים בלבד, שירותים בלבד ומוצרים+שירותים.
@@ -669,7 +671,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 - דף הבית הראשי של פלטפורמת BTime: כותרת, מלל ותיאור תחילה; מתחתיהם תמונה שהועלתה על ידי מנהל המערכת. אין להפוך את הסדר ואין להציב את התמונה לצד הטקסט.
 - דף ניהול העסק: ממשק פנימי של BTime, בשפת העיצוב של הפלטפורמה ובצבע Navy; הוא נפרד מדף הלקוח.
-- דף העסק ללקוח: הגלריה מופיעה ראשונה; מתחתיה מופיעים שם העסק והתיאור. אין להפוך את הסדר ואין להשתמש בפריסת שתי עמודות שמציבה את זהות העסק לצד הגלריה.
+- דף העסק ללקוח: בדסקטופ זהות העסק והגלריה מוצגות בשתי עמודות בכיווניות הפוכה בין RTL ל-LTR; בעברית זהות העסק משמאל והגלריה מימין, ובאנגלית/רוסית זהות העסק מימין והגלריה משמאל. במובייל זהות העסק מופיעה מעל הגלריה.
 - עיצוב דף הלקוח נשאר מבוסס מיתוג העסק והגדרות העיצוב שבחר בעל העסק; אין להחליף אותו בעיצוב הממשק הפנימי של BTime.
 
 
@@ -748,3 +750,121 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - WhatsApp with CRM requires a valid customer phone before creating the inquiry; name remains optional. The phone is saved in the CRM lead and included in the prepared WhatsApp message. The server enforces the requirement as well.
 - WhatsApp ללא CRM אינו אוסף פרטי לקוח ואינו יוצר ליד CRM. לאחר שהשרת מאשר את שמירת פרטי הבחירה, הלקוח מועבר ישירות ל־WhatsApp עם ההודעה המוכנה; אין מסך ביניים או הודעת אישור.
 - Customer gallery images remain fully contained without cropping. Unused space uses a neutral light/dark slate background.
+
+
+## 12. חיווי המתנה, משוב ונגישות — החלטות 29.12.2026
+
+### טעינה ומעבר בין מסכים
+- אנימציית הטעינה הממותגת של BTime מיועדת להמתנה אמיתית בלבד: כניסה לאפליקציה בזמן טעינת נתונים/התעוררות שרת, מעבר בין דפים כאשר הניווט מתעכב, התחברות והתנתקות.
+- אין להציג מסך טעינה עבור שמירה, מחיקה, שליחת טופס או פעולה רגילה בתוך אותו מסך. פעולות כאלה מקבלות חיווי הצלחה/שגיאה נקודתי ונגיש.
+- אין להוסיף השהיה מלאכותית. האנימציה תופיע רק אם ההמתנה נמשכת מעבר לסף קצר, ותיעלם מיד כשהפעולה מסתיימת.
+- סיבוב המחוג צריך להיות ברור אך רגוע; יש להעדיף מחוג קיים אחד שמסתובב ולא להוסיף מחוג דקורטיבי נוסף ללא משמעות.
+- יש לכבד `prefers-reduced-motion`; במקרה של הפחתת תנועה לא תופעל אנימציה.
+
+### הודעות הצלחה ושגיאה
+- הודעות קריטיות על הצלחה/שגיאה יוצגו באזור ה-viewport, בסמוך לחלק העליון ובשכבה שאינה מחייבת גלילה כדי לגלות את התוצאה.
+- הודעת שגיאה תשתמש ב-`role="alert"` וב-`aria-live="assertive"`; הודעת הצלחה תשתמש ב-`role="status"` וב-`aria-live="polite"`.
+- ההודעה תהיה קריאה, בעלת ניגודיות מספקת, תומכת RTL/LTR, מותאמת לרוחב מסך וניתנת לסגירה במקלדת ובמגע.
+- סגירת הודעה לא תגרום לאובדן מיקום המקלדת; יש להחזיר focus לפעולה שיצרה אותה כאשר הדבר אפשרי.
+- אין להציג toast גלובלי במקום שבו הוא מסתיר שדה, כפתור או תוכן חיוני; יש לבדוק מיקום והתנגשות בכל סוג מסך.
+
+### שפה, ניווט ותמונות
+- אינדיקציית focus בבורר השפה תופיע כאשר הוא מקבל focus מקלדת, ותישאר כל עוד focus המקלדת עליו. לאחר פתיחת/סגירת תפריט הבחירה באמצעות מגע במובייל, לא תישאר מסגרת או הדגשה כאילו הבורר עדיין נבחר; חיווי מגע הוא זמני בלבד. אין להסיר focus מקלדת כדי להעלים מסגרת.
+- בדף הבית השיווקי פעולת ההתחברות בולטת יותר מבורר השפה ומופיעה לפניו בסדר הרכיבים; בורר השפה מופיע אחריה. יש לשמור על הסדר וההיררכיה גם ב-RTL/LTR ובמובייל/דסקטופ.
+- חיצי גלריית Hero מיועדים לדסקטופ; במובייל המעבר נעשה באמצעות החלקה/גלילה ונקודות מיקום, ללא חיצים גלויים. במובייל יש להסתיר רק את כפתורי החצים, לא את מונה התמונות או נקודות המיקום.
+- במקומות שבהם מוצג סימן B כללי של המוצר, יש להעדיף את אייקון BTime הרשמי עם השעון, כאשר הוא מתאים לגודל ולתפקיד; אין להשאיר אות B טקסטואלית במקום שבו נדרש לוגו המוצר.
+
+### בדיקות נגישות
+- נגישות נדרשת לכל הפרונט: עמוד ציבורי, לקוח, בעל עסק, מנהל פלטפורמה, התחברות/הרשמה/חשבון, מסכים משפטיים, דיאלוגים, הודעות קופצות, שגיאות וטפסים.
+- בדיקות אוטומטיות הן שכבת בסיס בלבד; יש להשלים בדיקות מקלדת, focus, קורא מסך, ניגודיות, הגדלה, RTL/LTR, מובייל ודסקטופ, וכן בדיקה ידנית של הודעות בזמן אמת.
+- אין להכריז על מוכנות נגישות או מוכנות עיצובית לפני בדיקת Preview חזותית במכשירים/גדלי מסך מייצגים ובדיקת זרימות בפועל.
+- הסעיף מתעד את החלטות המוצר. מימוש חלקי בענף `fix/ui-display-waitlist-validation` אינו מעיד שכל הדרישות הושלמו.
+
+
+### הבהרה והשלמת היררכיית כותרת דף הבית — 29.12.2026
+- החלפת המיקום בין בורר השפה לכפתור ההתחברות חלה על הכותרת של דף הבית הציבורי בלבד (PlatformMarketingPage); אין לשנות את סדרם בכותרות של אזור החשבון, ניהול העסק או מנהל הפלטפורמה.
+- כפתור ההתחברות בדף הבית מקבל טיפול חזותי של פעולה ראשית: רקע כחול כהה, טקסט לבן, מסגרת מעוגלת וגובה לחיץ נוח. הכללים מוגבלים ל-.btime-marketing .bm-header.
+- במובייל (עד 760px) כותרת דף הבית שומרת על גובה מינימלי 58px, שוליים אופקיים של 15px, רווח 12px וסימן מותג 27×27px. יש להגדיר את התאמות המובייל אחרי כללי desktop כדי שלא יידרסו על ידי cascade.
+- אם בורר השפה נשאר עם הדגשה אחרי סגירת תפריט native במגע, זו אינה חסימת שחרור. יש להמשיך לבדוק ולתקן בנפרד אם ניתן לשחזר, תוך שמירה על חיווי :focus-visible לניווט מקלדת. אין להסיר חיווי Focus באופן גורף.
+
+
+### הבהרת מצב ביצוע והמשך — 29.12.2026
+- המשתמש ביקש שלא להקים Preview נוסף בשלב זה. אין ליצור Deployment נוסף לצורך בדיקה חזותית עד לבקשה מפורשת.
+- החלטות הממשק נשארות כפי שהוגדרו בסעיף זה: סדר כפתור ההתחברות ובורר השפה משתנה בדף הבית הציבורי בלבד; חיווי מקלדת `:focus-visible` נשמר; חיצי Hero מוסתרים במובייל; אייקון BTime הרשמי משמש כסימן המותג.
+- המימושים הקיימים בענף כוללים חיווי טעינה ממותג עם סף 220ms, הפחתת תנועה, הודעות Toast נגישות בחלק מהמסכים, והודעות inline הקשריות במסכים אחרים. אין להמיר הודעות inline ל-Toast באופן גורף.
+- אין לראות בסיום המימוש בקוד אישור מלא של נראות/נגישות. בדיקה חזותית במכשירים, בדיקת קורא מסך ובדיקות CI ירוקות עדיין לא אומתו. יש להשלים אותן לפני מיזוג, כאשר יתאפשר ובהתאם לאישור המשתמש.
+- אין לשנות את סדר הכותרות באזור החשבון, בניהול העסק או במנהל הפלטפורמה כחלק מהחלטת דף הבית.
+
+
+### מצב מימוש ואימות — 29.12.2026
+- חיווי התחברות מציג תחילה את הטקסט המקומי `רק רגע…`; שכבת הטעינה הממותגת מופיעה רק אם בקשת ההתחברות נמשכת מעבר לסף ההצגה. פעולת שליחה מחדש של קישור אימות אינה מפעילה שכבת טעינה מלאה.
+- תווית הנגישות של fallback הטעינה הכללי נגזרת משפת הפלטפורמה הפעילה (עברית/אנגלית/רוסית); מסכים המעבירים תווית מפורשת ממשיכים להשתמש בה.
+- שכבת הטעינה מיועדת לניווט/טעינת נתונים, התחברות והתנתקות בלבד. שמירה, מחיקה ושליחת טופס בתוך אותו מסך מקבלות חיווי פעולה נקודתי.
+- הודעת שגיאה קודמת להודעת הצלחה כאשר שתיהן קיימות, כדי למנוע שתי הודעות קבועות החופפות באותו אזור. הודעות inline הקשריות נשארות ליד הפעולה/השדה.
+- מחרוזות שגיאת רשימת המתנה הרלוונטיות תורגמו לעברית, אנגלית ורוסית. אין לתרגם קוד שגיאה טכני ישירות ללקוח; יש להשתמש במחרוזת המתאימה לשפה.
+- בדיקות Playwright/axe כוללות כעת נתיבים נבחרים במובייל ובדסקטופ, את מסך ניהול התור ללקוח, את מסך תוכן ותקשורת של מנהל הפלטפורמה, את לשונית יומן התורים ואת כפתורי Hero האמיתיים.
+- תוספת בדיקות אינה מעידה שהן עברו. נכון לעדכון זה, ריצות ה-CI של PR #169 עדיין queued; בדיקה חזותית מלאה וקורא מסך ידני לא בוצעו.
+- אין ליצור Preview נוסף עד בקשה מפורשת. אין לבצע Merge או פריסה לפני השלמת אימותים ואישור המשתמש.
+
+
+### 2026-12-29 — כלל מחייב: סרגל נגישות ותצוגה כהה בכל דפי BTime
+
+- סרגל הנגישות הוא רכיב קיים וחובה בכל דפי האתר והמסלולים, ללא חריגים מכוונים לפי סוג דף או layout. כאשר דף משתמש ב-layout פלטפורמה, הוא מקבל את הסרגל הגלובלי; כאשר דף משתמש ב-layout storefront נפרד, הוא מקבל את הסרגל המקומי המתאים. אסור שמסלול כלשהו יישאר ללא סרגל, ואסור להוסיף מופע כפול.
+- אפשרות התצוגה הכהה היא חלק מסרגל הנגישות הקיים וחייבת להיות זמינה בכל המסלולים שבהם הסרגל מוצג. יש לוודא שהפעלתה מכסה גם אזורי תוכן ייעודיים (כרטיסים, טפסים, מסמכים משפטיים, אזור ניהול) ולא משאירה ניגודיות פגומה.
+- הדרישה חלה על עברית, אנגלית ורוסית, ועל מובייל ודסקטופ. שינוי CSS, layout או routing חייב לכלול בדיקת regression של נוכחות הסרגל והתצוגה הכהה בכל קבוצות המסלולים.
+- אין להסיר, להסתיר, לצמצם או להחליף את הסרגל/התצוגה הכהה במסגרת תיקון עיצוב אחר ללא אישור מפורש של בעל המוצר.
+- בענף `fix/ui-display-waitlist-validation` בוצע תיקון כיסוי לדף מסמכי העסק והורחבה בדיקת Playwright/axe למסלול זה. בדיקות ה-CI עדיין לא הושלמו, ולכן התיעוד מתאר מימוש ובדיקות שנוספו — לא אישור שהדרישה עברה אימות מלא.
+
+### 2026-12-30 — הבהרת כלל פריסת זהות העסק והגלריה
+
+- ההחלטות ההיסטוריות מ-2026-12-10 שקבעו שהגלריה תמיד ראשונה או תמיד מתחת לזהות אינן הכלל הנוכחי.
+- בדסקטופ: זהות העסק והגלריה מוצגות זו לצד זו. בעברית (RTL) זהות העסק משמאל והגלריה מימין; באנגלית וברוסית (LTR) זהות העסק מימין והגלריה משמאל.
+- במובייל: זהות העסק מופיעה מעל הגלריה.
+- בורר השפה נשאר בתוך מעטפת מעוגלת; מסגרת המקלדת מוצגת על המעטפת בלבד, ולא על select מרובע. סגירת תפריט במגע לא משאירה מסגרת focus.
+- סרגל הנגישות ותצוגה כהה הם רכיבים מחייבים בכל דף, כולל דפי המסמכים. מצב כהה חייב לשנות את התצוגה בלי לשנות תוכן, מבנה, פעולות או מיתוג עסקי במצב רגיל.
+- ההבהרה הזו גוברת על ניסוחים סותרים בסעיפי יומן ההחלטות ההיסטוריים.
+
+## 2026-12-30 — Unified accessibility toolbar and language selector
+
+- A single root-mounted accessibility toolbar is mandatory across every application route and host: platform pages, business storefronts, business legal pages, and platform legal pages.
+- Do not conditionally suppress the toolbar based on host headers or route prefixes, and do not mount separate page-level toolbar instances. All routes use the same `AccessibilityToolbar` component and the same complete option set.
+- Preserve every current accessibility option, including font scaling, dark appearance, contrast, link highlighting, line spacing, readable font, keyboard-focus highlighting, reduced motion, reset, and the accessibility statement link.
+- The active toolbar language follows the active platform/storefront language (Hebrew, English, Russian). Storefront language changes must publish the active document language so the root-mounted toolbar updates immediately.
+- The accessibility statement link resolves to the current site's legal/accessibility document, including custom storefront domains.
+- Accessibility preferences continue to use the existing `a11y-prefs` storage key and must remain applied during route navigation.
+- The platform language selector must retain the same rounded pill appearance as the selector in the main BTime marketing header. The native select must not display an independent square focus frame; keyboard focus is shown on the rounded wrapper, while touch dismissal must not leave a focus frame.
+- These requirements add to the existing global dark-appearance rules; dark mode must remain available on every route and must not alter normal-mode layout or branding.
+
+
+## 2026-12-30 — Language selector alignment and dark appearance contrast
+
+- On business storefront pages, the language selector is aligned to the inline-start side of the content row instead of being centered. This means the right side in Hebrew (RTL) and the left side in English/Russian (LTR), on both mobile and desktop.
+- Keep the existing rounded pill, accessible full-size native select target, and keyboard-only visible focus ring on the rounded wrapper. Do not introduce a square native focus frame.
+- The selected catalog presentation remains unchanged. When the business chooses the carousel layout, horizontal scrolling of service/product cards is intentional and must be preserved; verify that each card can be reached without causing page-level horizontal overflow.
+- Dark appearance must preserve content visibility and readable contrast on the public marketing homepage and storefront pages, including headings, body copy, navigation links, service names/prices, cards, borders, and controls. Preserve photographs and brand artwork without automatic color inversion.
+- Dark appearance is a user preference only: it must not alter business data, page structure, selected storefront layout, or normal/light appearance.
+
+
+## 2026-12-30 — Final polish from mobile Preview review
+
+- Keep the storefront language pill aligned to the side, not centered: inline-start means right in Hebrew/RTL and left in English/Russian/LTR. The rounded homepage pill treatment remains unchanged.
+- The platform homepage header keeps the login action before the language selector. The language select must not retain a visible focus state after touch/native-menu dismissal; keyboard focus must remain visible.
+- Accessibility toolbar close and text-size controls must have accessible names that include their visible labels. The shared toolbar remains the only toolbar instance on every route.
+- Feedback notifications must restore focus to the control that triggered the latest notification, including when a success toast is replaced by an error toast.
+- Secondary text in light mode must meet WCAG AA contrast; dark appearance must also preserve readable text and visible surfaces. Preserve brand images and the user's selected carousel layout.
+
+
+## 2026-12-30 — Physical-left language selector and expanded dark-mode coverage
+
+- The storefront language selector is positioned at the physical left edge of the centered content container in Hebrew, English, and Russian, on mobile and desktop. Its row uses an explicit LTR layout so RTL page direction does not move it to the business-name side.
+- The business name, description, hero, gallery, and selected carousel layout retain their existing placement and direction. Only the language selector row is repositioned.
+- Dark appearance must also handle fixed dark text utility classes (black/neutral/zinc/stone), pale neutral surfaces, storefront body copy, marketing copy, form controls, and disabled controls. Preserve brand imagery and photographs; do not invert assets.
+- These CSS rules improve common cases but do not replace visual review of each page and component in the Preview.
+
+
+### 2026-12-30 — User-review correction: centered business name and language selector direction
+
+- The business name must remain centered on desktop and mobile. Do not move the business identity/title to either side as part of language-selector positioning.
+- The storefront language selector alone is anchored to the physical left edge on desktop and mobile.
+- The selector's outer positioning wrapper uses LTR only for physical-left anchoring; the pill content itself follows the active language direction (Hebrew RTL, English/Russian LTR), so its visible label and selected language are not reversed.
+- Preserve the existing hero/gallery composition, selected carousel layout, and all business content placement.

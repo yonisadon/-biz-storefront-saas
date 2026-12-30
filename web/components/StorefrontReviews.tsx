@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useStorefrontLanguage } from '@/components/StorefrontLanguageProvider';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type Review = { id: string; rating: number; display_name: string | null; body: string; created_at: string };
 type ReviewSummary = { count: number; average_rating: number; items: Review[] };
@@ -95,7 +96,7 @@ export default function StorefrontReviews({ apiBase, initial }: { apiBase: strin
           <button type="button" onClick={() => setFormOpen(false)} disabled={busy} className="min-h-10 rounded-full border border-ink/20 px-4 py-2 text-sm">{copy.cancel}</button>
         </div>
       </form>}
-      {message && <p role="status" className="mt-3 text-sm text-ink/70">{message}</p>}
+      {message && <BTimeFeedbackToast message={message} variant={message === copy.failed ? 'error' : 'success'} dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setMessage('')} />}
     </section>
   );
 }

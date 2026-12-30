@@ -6,6 +6,7 @@ import { EDITABLE_LEAD_STATUSES, LEAD_STATUSES } from '@/lib/labels';
 import { mcallWithTimeout } from '@/lib/manageApi';
 import type { Lead, LeadStatus, LeadsResponse } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 import LeadNotes from './LeadNotes';
 
 const PAGE = 25;
@@ -190,7 +191,7 @@ export default function LeadsPanel({ token, initial }: { token: string; initial?
         {loading && <span className="text-sm text-gray-500">{t('loading')}</span>}
       </div>
 
-      {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-800">{error}</p>}
+      {error && <BTimeFeedbackToast message={error} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setError(null)} />}
 
       <ul className="mt-3 grid gap-3 md:hidden" aria-label={t('leadsList')}>
         {!loading && data.leads.length === 0 && <li className="rounded-2xl border border-dashed border-gray-300 bg-white px-4 py-10 text-center text-sm text-gray-500">{t('noLeads')}</li>}

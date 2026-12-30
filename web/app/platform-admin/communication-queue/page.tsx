@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 type QueueRow = {
   id: string;
@@ -249,8 +250,7 @@ export default function CommunicationQueuePage() {
           </div>
         </header>
 
-        {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-        {notice && <p role="status" className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
+        {error ? <BTimeFeedbackToast message={error} variant="error" dismissLabel="סגירת הודעה" onDismiss={() => { setError(''); setNotice(''); }} /> : notice ? <BTimeFeedbackToast message={notice} variant="success" dismissLabel="סגירת הודעה" onDismiss={() => setNotice('')} /> : null}
 
         <form onSubmit={(event) => void runSearch(event, 1)} className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

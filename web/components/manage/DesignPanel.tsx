@@ -1,5 +1,7 @@
 'use client';
 
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
+
 import { useState } from 'react';
 import PalettePicker from '@/components/PalettePicker';
 import StorefrontDesignPicker from '@/components/StorefrontDesignPicker';
@@ -21,7 +23,7 @@ function saveError(err: unknown, t: (key: import('@/lib/platformI18n').PlatformM
 export default function DesignPanel({ token, biz, onSaved }: {
   token: string; biz: ManageBusiness; onSaved: (b: ManageBusiness) => void;
 }) {
-  const { t } = usePlatformLanguage();
+  const { t, language } = usePlatformLanguage();
   const validThemes: StorefrontTheme[] = ['soft', 'flat', 'editorial', 'creative'];
   const validLayouts: ItemLayout[] = ['cards', 'list', 'carousel', 'luxury_catalog'];
   const validFonts: FontStyle[] = ['modern', 'rounded', 'elegant', 'warm'];
