@@ -716,3 +716,15 @@
 - במהלך הריצה לא התקבלה שגיאת קומפילציה או שגיאה מפורשת של רכיב סרגל הנגישות; עם זאת, מאחר שהריצה נקטעה לפני סיכום ה-failures, נדרש להשלים בדיקה ידנית ב-Preview.
 - נוצר Preview חדש ומוכן: https://biz-storefront-saas-kxi5iv5ui-yonis-projects-5cd49eab.vercel.app — deployment `dpl_63z7WVBF3so35QWcrAnez6sckyy1`, קוד `19ac8b67e7ae0bd5d27527b766f1a6d72644790b`. סביבת Preview מוגדרת להשתמש ב-Production Backend של Railway; אין לבצע בדיקות שיוצרות/מעדכנות נתונים, תורים או הזמנות. הבדיקה המומלצת כרגע היא חזותית בלבד.
 - PR172 נשאר פתוח כ-Draft מול `main`. לא בוצע merge ולא בוצע deploy ל-Production.
+
+
+### 2026-12-30 — Language selector alignment, dark contrast, and accessibility CI correction
+
+- Storefront language selector: removed the auto-centering margin from the pill and changed its full-width row alignment to inline-start. Expected physical placement is right in Hebrew/RTL and left in English/Russian/LTR, on mobile and desktop. Rounded pill and keyboard focus behavior are retained.
+- Carousel: user confirmed the horizontal card movement is intentional because the selected storefront catalog layout is a carousel. No carousel behavior or card sizing was changed as part of this pass.
+- Dark appearance: added targeted contrast rules for the public marketing page (including headings, copy, links, feature cards, announcement, and primary actions) and storefront identity/service cards/prices. Photographs and brand artwork are not inverted. This is a targeted CSS pass, not a claim that every possible page/component has already been visually verified.
+- Accessibility smoke diagnosis: the latest PR run 52766728586 (HEAD 362a262e554cd63f2a5199e4347fac924d94d4ba) built the web app successfully, then failed in Playwright at accessibility.cjs line 375 because the storefront language select locator matched two elements and selectOption ran in strict mode. The test stopped at that point; the later seller navigation menu assertion was not reached in this run. The test now selects the first matching language control and adds assertions for its RTL/LTR side alignment. The management navigation selector is scoped under the seller dashboard and waits for the dashboard before checking the button; this still needs a fresh green CI run.
+- Current CI snapshot before these changes: Validate, web build/lint, backend build, CRM PostgreSQL checks, platform registry migration smoke test, and tenant push migration smoke test passed on 362a262e554cd63f2a5199e4347fac924d94d4ba; accessibility smoke failed as described above.
+- Files changed in this pass: web/components/StorefrontLanguageProvider.tsx, web/app/globals.css, web/integration-tests/accessibility.cjs, docs/BTIME_DESIGN_SYSTEM_SPEC.md, and this decision log.
+- Commits in this pass: CSS dark contrast bf6113fe56d9ae5115ee17b31231513b7922208b; storefront selector alignment 25089388d58ac88222b20ffe362ccdc4267e6fd3; test selector/alignment assertions 61b2e4098efc32aeb5a7b9449fabc63312529739; CSS cleanup 22c32c51af04e77ea5ed6d6fedef1bac96caab36.
+- No production backend writes, merge to main, or production deployment were performed. Preview and fresh CI verification are pending.
