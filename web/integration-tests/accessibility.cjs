@@ -85,6 +85,9 @@ const routes = [
     const context = await browser.newContext();
     const page = await context.newPage();
     let activePath = '';
+    page.on('pageerror', (error) => {
+      failures.push({ route: activePath, error: 'Browser page error: ' + (error.stack || error.message) });
+    });
     let failConsentSave = false;
     let loginAsUnverified = false;
     await page.route('**/api/auth/me', async (route) => {
