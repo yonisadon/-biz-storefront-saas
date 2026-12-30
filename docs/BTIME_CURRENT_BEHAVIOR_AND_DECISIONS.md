@@ -699,3 +699,12 @@
 - בוצעה סקירה של כלל הפריסה: בדסקטופ זהות העסק והגלריה נמצאות בשתי עמודות, כאשר זהות העסק משמאל בעברית ומימין באנגלית/רוסית; במובייל זהות העסק מעל הגלריה. תיעוד `BTIME_DESIGN_SYSTEM_SPEC.md` הכיל ניסוחים היסטוריים סותרים, והובהר בו שהכלל הנוכחי גובר עליהם. עדכון המסמך ב-commit `498af128d78233c95b8f26d0372acf52909694c8`.
 - המשתמש דיווח שהסרגל חסר בדף המסמכים, שמסגרת בורר השפות חזרה להיראות מרובעת, ושחלק מהעיצוב נראה חסר. אלה נשארים ממצאי בדיקה חזותית פתוחים עד תיקון ואימות ב-Preview; אין לסמן אותם כפתורים רק מפני שהרכיבים קיימים בקוד.
 - לא בוצע שינוי ב-Production, לא בוצע Merge ל-`main`, ולא בוצעו פעולות כתיבה ל-Production API.
+
+## 2026-12-30 — Single accessibility toolbar implementation
+
+- Replaced route/host-dependent toolbar visibility with one root-mounted `GlobalAccessibilityToolbar` instance in `web/app/layout.tsx`.
+- Removed the duplicate storefront-home and storefront-legal toolbar mounts. The same shared `AccessibilityToolbar` core is now responsible for all routes, rather than relying on separate global and page-level mounts.
+- The shared toolbar observes the active document language. The storefront language provider now updates the document root language and direction, allowing the toolbar labels to switch with the storefront's Hebrew/English/Russian selection.
+- The toolbar retains the existing complete option set and `a11y-prefs` preference key, including dark appearance.
+- Updated the platform language selector's wrapper to use the rounded homepage pill treatment and suppressed the native select's separate square focus frame; keyboard focus remains visible on the rounded wrapper.
+- Verification still required: run the frontend build/lint and accessibility Playwright smoke on the integration branch; confirm toolbar visibility and dark appearance on platform, storefront, and both legal routes at mobile and desktop widths. Do not mark this work complete until CI confirms.
