@@ -184,3 +184,10 @@ The automated checks cannot verify the actual translations currently saved in th
 - The sync is transactional, requires the existing `legal_documents` row, and refuses to reuse the previous version when document text changed.
 - `npm run sync:legal-documents:check` validates all nine Git files without connecting to Registry. It is included in Backend build CI.
 - Current release version: `2026-12-30`. No production Registry write or merge has been performed.
+
+### Production read-only verification — 2026-12-30
+
+- The production `marketing_page` record currently reports `defaultLanguage: "en"`. The platform language provider previously initialized new visitors to Hebrew and persisted that fallback as if it were a visitor choice; PR #170 now applies the configured platform default only when no explicit browser/account preference exists.
+- The production legal API currently serves complete Hebrew, English and Russian document sets, all at live version `2026-12-29-sms-v1`.
+- A read-only comparison against the reviewed Git release at commit `ee594c5c04b14c773b72785f65b5e0e9316978cb` found title/body differences in all nine Registry document/language combinations. The live content is therefore published but not yet synchronized with the canonical Git source; the intended release version is `2026-12-30`.
+- No production Registry write or automated sync was performed. Reconcile the nine records before considering the legal release complete.
