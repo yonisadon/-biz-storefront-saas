@@ -378,3 +378,11 @@ Validation is pending on the latest branch commit. The previous axe run is still
 - Re-scanned all six stylesheets at commit `f8f7bf1d5feace36b7b51e7d87856c8491d36d0c`: **zero exact duplicate selector/body pairs in all six files**. Current line/rule counts: account 53/18, auth 75/18, globals 4,020/883, marketing 737/240, platform-admin 17/17, content editor 256/121.
 - This verifies duplicate-rule cleanup only. Dead-selector removal remains a separate reference-tracing task; no CSS selector is being deleted based only on a failed plain-text search.
 - Fresh validation is running against the current branch head after the stylesheet cleanup; results will be reported separately from earlier commits.
+
+
+### Marketing stylesheet: duplicate declaration cleanup
+
+- A property-level scan of `marketing.css` found 144 same-selector/same-at-rule-context properties that were redeclared later in the same cascade. Of these, 41 earlier declarations had exactly the same property value and priority as the later declaration; one rule contained only those repeated declarations.
+- Removed those **41 exact-value duplicate declarations** and the now-empty `.bm-hero-carousel-controls .bm-hero-dot` rule. This is a no-visual-change cleanup: every removed declaration was identical to a later declaration for the same selector and at-rule context. The other 103 changed-value overrides were retained because they may encode deliberate redesign choices or progressive fallbacks; they are not being treated as dead code automatically.
+- Post-cleanup parse of `marketing.css` at commit `fc6813b343c92c16a716fbdece3545c5c85bd0b0`: 737 lines, 239 parsed rule blocks, balanced braces, zero exact duplicate selector/body pairs. The full six-stylesheet exact-duplicate scan remains clean from the preceding scan; this marketing-specific cleanup removes the only new duplicates discovered in this file.
+- Build, lint, Validate, CRM PostgreSQL, and accessibility workflows have been triggered for this commit. No result is claimed until those runs complete.
