@@ -367,47 +367,6 @@ const routes = [
                   filter: style.filter,
                   parentOpacity: parent.opacity,
                   parentFilter: parent.filter,
-                  finalSelectorMatches: element.matches('html.a11y-dark body .btime-marketing .bm-header a.bm-login'),
-                  styleSheetInfo: Array.from(document.styleSheets).map(sheet => {
-                    try { return { href: sheet.href, disabled: sheet.disabled, ruleCount: sheet.cssRules.length }; }
-                    catch (error) { return { href: sheet.href, error: String(error) }; }
-                  }),
-                  matchingLoginRules: (() => {
-                    const matches = [];
-                    const visited = new Set();
-                    const visit = (rules, layer = '') => {
-                      if (!rules || visited.has(rules)) return;
-                      visited.add(rules);
-                      for (const rule of Array.from(rules)) {
-                        if (rule.selectorText && rule.selectorText.includes('bm-login')) {
-                          try {
-                            if (element.matches(rule.selectorText)) matches.push({
-                              selector: rule.selectorText,
-                              layer,
-                              color: rule.style.getPropertyValue('color'),
-                              colorPriority: rule.style.getPropertyPriority('color'),
-                              background: rule.style.getPropertyValue('background-color') || rule.style.getPropertyValue('background'),
-                              backgroundPriority: rule.style.getPropertyPriority('background-color') || rule.style.getPropertyPriority('background'),
-                            });
-                          } catch {}
-                        }
-                        if (rule.cssRules && rule.cssRules.length) {
-                          const nextLayer = rule.cssText.startsWith('@layer') ? rule.cssText.slice(0, 100) : layer;
-                          visit(rule.cssRules, nextLayer);
-                        }
-                      }
-                    };
-                    for (const sheet of Array.from(document.styleSheets)) { try { visit(sheet.cssRules); } catch {} }
-                    return matches.slice(-30);
-                  })(),
-                  injectedThemeColor: (() => {
-                    const style = document.createElement('style');
-                    style.textContent = '@layer theme { html.a11y-dark body .btime-marketing .bm-header a.bm-login { color: #0b1730 !important; } }';
-                    document.head.appendChild(style);
-                    const color = getComputedStyle(element).color;
-                    style.remove();
-                    return color;
-                  })(),
 
 
                 };
