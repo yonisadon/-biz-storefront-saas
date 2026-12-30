@@ -194,3 +194,12 @@ Earlier sections above preserve the historical sequence of findings and intermed
 
 - Commit 936972090d667aef044c4fdaebec28b7bba906c7 removes the unused `a11yCloseLabel` translation entry from the Hebrew, English, and Russian dictionaries in `GlobalAccessibilityToolbar.tsx`.
 - Cross-check against every `t('...')` key consumed by `AccessibilityToolbar.tsx` showed that this key had no call site. The visible close button uses `a11yClose`, so its accessible name and behavior are unchanged.
+
+### Follow-up selector audit — responsive storefront duplicates
+
+- A stricter second-pass scan corrected a limitation in the earlier duplicate report: the first scan only counted a selector group as an exact duplicate when every occurrence had the same body, and therefore missed duplicate bodies inside groups that also had other legitimate variants.
+- The second pass found three redundant copies and removed them in commit 2247232f4d4af38e11f2b6d1845e8164889b3a3b:
+  1. The `grid` catalog's two-column rule repeated inside `@media (min-width: 640px)` even though the base rule already applied the same two-column layout at every width.
+  2. The `luxury_catalog` two-column rule repeated inside `@media (min-width: 1024px)` even though the `min-width: 640px` rule already applied the same two-column layout at that and larger widths.
+  3. The creative-theme grid's `transform: none` rule repeated inside `@media (max-width: 639px)` even though an identical later global rule already applied at all widths.
+- CSS reduced from 3,771 to 3,768 lines. Re-running the stricter selector/body scan now finds zero repeated declaration bodies for an identical selector. It still finds repeated selectors with differing bodies; these remain under review because they encode distinct profiles, responsive behavior, or component variants.
