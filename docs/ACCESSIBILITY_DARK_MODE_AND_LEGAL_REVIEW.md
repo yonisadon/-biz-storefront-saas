@@ -229,3 +229,9 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - Commit 7040018c1fe7cb9ac2b2433fd70a1e58b6379f40 adds axe-core scans for dark appearance, dark+high-contrast, and light high-contrast on every route at the 390px mobile viewport.
 - The existing normal-mode axe scan remains on every route at all tested viewports (320px, 390px, 1280px). The additional mode scans are limited to 390px to keep CI duration reasonable while covering each route and each semantic palette.
 - These scans will surface contrast/accessibility issues that a computed background-token assertion alone cannot detect. CI is pending.
+
+### 320px reflow defect found and corrected — storefront language selector
+
+- The new 320px viewport check exposed that the English storefront language pill could extend beyond the physical left half of the viewport. The existing test expected the complete pill to remain on the left side.
+- Commit 67075753ea9ac5c80563012533248ffc72cda85a adds a narrow-phone rule at widths up to 360px: slightly reduces the control's internal horizontal padding, gap, and font size while retaining the same labels, native select target, focus treatment, and behavior.
+- This is a targeted responsive correction; no change was made to the selector's language behavior or to wider viewport styling. The 320px route matrix must pass before this is considered closed.
