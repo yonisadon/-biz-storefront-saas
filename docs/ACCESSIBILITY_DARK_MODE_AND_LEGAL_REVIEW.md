@@ -184,3 +184,8 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - Commit 00dce3081d5726b1c6649bcaf4d13f44713540e2 merged two consecutive `html.a11y-spacing` rules with the exact same selector list into one rule containing line-height, letter-spacing, and word-spacing declarations.
 - The same commit removed the lower-specificity `html.a11y-contrast .brand-root :focus-visible` block. The global `html.a11y-contrast :focus-visible` rule has greater selector specificity than the base `.brand-root :focus-visible` rule and already applies the same high-contrast focus ring; the removed block did not add a distinct behavior.
 - Net CSS reduction: two additional lines (3,773 → 3,771). No other focus styles or the user-selectable `a11y-focus` preference were changed.
+
+### Smoke-test assertion correction
+
+- The first run of the new tenant-root assertions failed only because the test compared the equivalent CSS hex notations `#fff` and `#ffffff` as unequal strings. The computed tenant background token was `#fff`; the body and tenant-root computed background checks passed.
+- Commit c0861456acd1f7222dd7277d7ee84cffce153b83 updates the assertion to accept both valid equivalent white notations. This is a test-only correction; it does not change runtime CSS.
