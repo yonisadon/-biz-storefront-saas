@@ -1801,3 +1801,10 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 - Commit 59b1472d119644e9d4bc15d86d1ff8886609fa44 adds accessible mappings for muted neutral 500/600 text, blue links/utility text, green/emerald status text, active accessibility toolbar buttons, and marketing actions/links.
 - Commit 1db1857662883264cb688363f01f85445879a1f1 preserves the shared combined dark+high-contrast palette for marketing links and filled actions.
 - The failing axe report remains documented as a genuine issue; these fixes are pending fresh CI scans.
+
+### Follow-up axe findings — component-specific contrast overrides
+
+- Axe continued to flag page-specific marketing CSS, platform-admin content-editor fields, seller calendar controls, customer appointment cards, and tenant legal/footer links.
+- Commit a7083992138974c0b2f1ee00ce3caf05e5219637 maps those platform/seller/storefront surfaces and controls to the shared semantic palettes.
+- Commit 93e2fd5f4bf8cb7149bdcb9f32e8cdd674ae955b adds final overrides in `marketing.css` so page-level styles do not override global contrast preferences.
+- Fresh axe validation is pending; the previous failure is not waived.
