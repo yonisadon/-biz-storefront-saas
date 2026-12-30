@@ -823,3 +823,14 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - בורר השפה נשאר בתוך מעטפת מעוגלת; מסגרת המקלדת מוצגת על המעטפת בלבד, ולא על select מרובע. סגירת תפריט במגע לא משאירה מסגרת focus.
 - סרגל הנגישות ותצוגה כהה הם רכיבים מחייבים בכל דף, כולל דפי המסמכים. מצב כהה חייב לשנות את התצוגה בלי לשנות תוכן, מבנה, פעולות או מיתוג עסקי במצב רגיל.
 - ההבהרה הזו גוברת על ניסוחים סותרים בסעיפי יומן ההחלטות ההיסטוריים.
+
+## 2026-12-30 — Unified accessibility toolbar and language selector
+
+- A single root-mounted accessibility toolbar is mandatory across every application route and host: platform pages, business storefronts, business legal pages, and platform legal pages.
+- Do not conditionally suppress the toolbar based on host headers or route prefixes, and do not mount separate page-level toolbar instances. All routes use the same `AccessibilityToolbar` component and the same complete option set.
+- Preserve every current accessibility option, including font scaling, dark appearance, contrast, link highlighting, line spacing, readable font, keyboard-focus highlighting, reduced motion, reset, and the accessibility statement link.
+- The active toolbar language follows the active platform/storefront language (Hebrew, English, Russian). Storefront language changes must publish the active document language so the root-mounted toolbar updates immediately.
+- The accessibility statement link resolves to the current site's legal/accessibility document, including custom storefront domains.
+- Accessibility preferences continue to use the existing `a11y-prefs` storage key and must remain applied during route navigation.
+- The platform language selector must retain the same rounded pill appearance as the selector in the main BTime marketing header. The native select must not display an independent square focus frame; keyboard focus is shown on the rounded wrapper, while touch dismissal must not leave a focus frame.
+- These requirements add to the existing global dark-appearance rules; dark mode must remain available on every route and must not alter normal-mode layout or branding.
