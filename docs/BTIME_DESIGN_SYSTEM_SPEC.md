@@ -860,3 +860,11 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - The business name, description, hero, gallery, and selected carousel layout retain their existing placement and direction. Only the language selector row is repositioned.
 - Dark appearance must also handle fixed dark text utility classes (black/neutral/zinc/stone), pale neutral surfaces, storefront body copy, marketing copy, form controls, and disabled controls. Preserve brand imagery and photographs; do not invert assets.
 - These CSS rules improve common cases but do not replace visual review of each page and component in the Preview.
+
+
+### 2026-12-30 — User-review correction: centered business name and language selector direction
+
+- The business name must remain centered on desktop and mobile. Do not move the business identity/title to either side as part of language-selector positioning.
+- The storefront language selector alone is anchored to the physical left edge on desktop and mobile.
+- The selector's outer positioning wrapper uses LTR only for physical-left anchoring; the pill content itself follows the active language direction (Hebrew RTL, English/Russian LTR), so its visible label and selected language are not reversed.
+- Preserve the existing hero/gallery composition, selected carousel layout, and all business content placement.
