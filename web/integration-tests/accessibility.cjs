@@ -308,7 +308,7 @@ const routes = [
         }
         if (route === '/platform-admin/communication-queue') {
           await page.getByRole('button', { name: 'חיפוש בתור' }).click();
-          await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
+          await page.locator('.btime-feedback-toast[role="alert"]').waitFor({ state: 'visible', timeout: 5000 });
         }
         if (route === '/biz/a11y-demo') {
           const accessibilityTrigger = page.locator('button[aria-haspopup="dialog"]').first();
@@ -331,7 +331,7 @@ const routes = [
             return duration.endsWith('ms') ? value : value * 1000;
           });
           if (handDurationMs > 0.01) failures.push({ route, viewport, error: 'Loading animation should respect reduced-motion preferences.' });
-          await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
+          await page.locator('.btime-feedback-toast[role="alert"]').waitFor({ state: 'visible', timeout: 5000 });
           await page.emulateMedia({ reducedMotion: 'no-preference' });
           loginAsUnverified = true;
           await page.locator('#account-email').fill('a11y@example.invalid');
@@ -355,7 +355,7 @@ const routes = [
           await page.getByRole('status').last().waitFor({ state: 'visible', timeout: 5000 });
           failConsentSave = true;
           await savePreferences.click();
-          await page.getByRole('alert').waitFor({ state: 'visible', timeout: 5000 });
+          await page.locator('.btime-feedback-toast[role="alert"]').waitFor({ state: 'visible', timeout: 5000 });
           failConsentSave = false;
         }
         if (route === '/') {
