@@ -396,3 +396,13 @@ Validation is pending on the latest branch commit. The previous axe run is still
 - The audit does not prove that every remaining selector is used. A complete dead-selector audit is **not yet complete**; dynamic Tailwind class construction and runtime-generated markup still need reference-aware tracing. Do not describe the entire CSS codebase as fully cleaned until that separate audit is completed.
 - The latest passing axe run is automated coverage, not a substitute for manual visual and assistive-technology acceptance. Browser review, keyboard/screen-reader review, measured contrast, zoom/reflow, RTL/LTR, and portal/dialog focus review remain open.
 - The branch remains a Draft PR and is not merged. No production deployment, Registry write, legal-document publication, or production data change was performed.
+
+
+### 2026-12-30 — remove temporary cascade instrumentation
+
+- In `web/integration-tests/accessibility.cjs`, removed the temporary marketing-login cascade inspection from the test's browser-evaluation payload: stylesheet enumeration, recursive CSSOM rule collection, selector-match dump, and injected temporary `@layer theme` style.
+- Kept the real regression assertions: the marketing login action's computed foreground and background must match the dark-mode palette. Kept concise computed opacity/filter context for failure reporting.
+- This removes diagnostic-only test code and avoids mutating the page's stylesheet even momentarily during the test. No application component, route behavior, business logic, or data flow was changed by this cleanup.
+- The six application stylesheets were re-parsed with enclosing at-rule context. No exact duplicate selector + declaration-body pairs were found in the same CSS context. Repeated selectors across different media/layer contexts or distinct state combinations are not treated as duplicates.
+- **Still not claimed complete:** a repository-wide unused-selector audit requires searching every source/template and dynamic class producer on the PR branch. The available GitHub file access in this review can fetch known paths but does not provide a complete branch file-tree/code-search view. Therefore, no further selector was deleted based on guesswork. The full dead-selector audit remains an explicit open gate until that complete source-wide trace can be run.
+- The latest code commit for this cleanup is `c3925c54aaa1d8165f02ae5dee993f3bd4059b3e`; its CI must pass before this cleanup is considered verified.
