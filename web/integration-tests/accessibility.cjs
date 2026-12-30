@@ -371,8 +371,13 @@ const routes = [
           await page.locator('.btime-feedback-toast[role="alert"]').waitFor({ state: 'visible', timeout: 5000 });
         }
         if (route === '/biz/a11y-demo') {
-          const storefrontLanguageSelect = page.locator('.storefront-language-switcher select');
+          const storefrontLanguageSelect = page.locator('.storefront-language-switcher select').first();
+          const languagePill = page.locator('.storefront-language-switcher').first();
           await storefrontLanguageSelect.selectOption('en');
+          const englishPillBox = await languagePill.boundingBox();
+          if (!englishPillBox || englishPillBox.x + englishPillBox.width > viewport.width / 2) {
+            failures.push({ route, viewport, error: 'The storefront language pill must stay at the inline-start edge in English (left in LTR).' });
+          }
           await page.locator('[data-accessibility-toolbar-trigger="true"]').click();
           let toolbarDialog = page.getByRole('dialog');
           await toolbarDialog.waitFor({ state: 'visible', timeout: 5000 });
@@ -381,6 +386,10 @@ const routes = [
           }
           await page.locator('[data-accessibility-toolbar-trigger="true"]').click();
           await storefrontLanguageSelect.selectOption('he');
+          const hebrewPillBox = await languagePill.boundingBox();
+          if (!hebrewPillBox || hebrewPillBox.x < viewport.width / 2) {
+            failures.push({ route, viewport, error: 'The storefront language pill must stay at the inline-start edge in Hebrew (right in RTL).' });
+          }
           const accessibilityTrigger = page.locator('[data-accessibility-toolbar-trigger="true"]').first();
           await accessibilityTrigger.click();
           const accessibilityPanel = page.getByRole('dialog');
@@ -538,7 +547,8 @@ const routes = [
           }
         }
         if (route === '/manage/' + managementToken && viewport.width > 760) {
-          const navigationToggle = page.locator('button[aria-controls="seller-navigation-menu"]');
+          await page.locator('[data-seller-dashboard="true"]').waitFor({ state: 'visible', timeout: 15000 });
+          const navigationToggle = page.locator('[data-seller-dashboard="true"] button[aria-controls="seller-navigation-menu"]');
           await navigationToggle.waitFor({ state: 'visible', timeout: 10000 });
           await navigationToggle.click();
           await page.locator('#seller-navigation-menu').waitFor({ state: 'visible', timeout: 5000 });
