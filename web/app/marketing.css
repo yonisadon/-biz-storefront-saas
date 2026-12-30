@@ -703,3 +703,24 @@
   .btime-marketing .bm-brand { font-size: 20px; }
   .btime-marketing .bm-brand-mark { width: 27px; height: 27px; }
 }
+
+
+/* Keep marketing header actions and legal links readable after all marketing component rules. */
+html.a11y-dark body .btime-marketing a.bm-login,
+html.a11y-dark body .btime-marketing .bm-button,
+html.a11y-dark body .btime-marketing .bm-button :is(span, strong) {
+  color: #ffffff !important;
+  background-color: #17365d !important;
+  border-color: #17365d !important;
+}
+html.a11y-contrast body .btime-marketing a.bm-login,
+html.a11y-contrast body .btime-marketing .bm-button,
+html.a11y-contrast body .btime-marketing .bm-button :is(span, strong) {
+  color: #ffffff !important;
+  background-color: #17365d !important;
+  border-color: #000000 !important;
+}
+html.a11y-contrast body .btime-marketing a.bm-contact-legal,
+html.a11y-contrast body .btime-marketing .bm-nav a { color: #003b73 !important; }
+html.a11y-dark.a11y-contrast body .btime-marketing a.bm-contact-legal,
+html.a11y-dark.a11y-contrast body .btime-marketing .bm-nav a { color: #ffffff !important; }
