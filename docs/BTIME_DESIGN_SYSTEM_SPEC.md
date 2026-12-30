@@ -964,3 +964,43 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - **לא בוצע:** שינוי CSS, שינוי פלטות, שינוי שמירת הגדרות, שינוי התנהגות נגישות, או ניקוי כללים.
 - **בדיקות:** קריאת קוד ומעקב אחר מסלול הנתונים בלבד; לא בוצעו build, lint או בדיקות חזותיות במעבר זה.
 - **השלב הבא:** מיפוי מלא של רכיבי בחירת עיצוב העסק והשפעת theme/font/layout/gallery בפועל על JSX/CSS, כולל איתור שימושים בפועל למשתני המותג. לאחר מכן מיפוי dark/contrast לפי סוגי מסכים ומעבר לכפתורים/כרטיסים.
+
+
+### 2026-12-30 — מיפוי מימוש בפועל של גופנים, themes, פריסות ופרופילי עסק
+
+**תחום שנבדק:** מעבר מבחירות מסך העיצוב אל attributes ב-DOM, רכיבי React וכללי CSS בפועל.  
+**קבצים:** `web/components/manage/DesignPanel.tsx`, `web/components/StorefrontDesignPicker.tsx`, `web/components/PalettePicker.tsx`, `web/app/biz/[slug]/page.tsx`, `web/components/OrderSection.tsx`, `web/components/StorefrontCatalogItem.tsx`, `web/app/globals.css`, `web/lib/types.ts`, `backend/src/routes/admin.ts`, `backend/tests/storefrontThemeConfig.test.ts`.
+
+#### בחירות עסקיות ומיפוי ל-DOM/CSS
+
+1. **גופנים:** ארבע אפשרויות נשמרות ב-`font_style`: `modern`, `rounded`, `elegant`, `warm`. ה-root של אתר הלקוח מקבל `data-font-style`; CSS סביב שורות 145–157 ב-`globals.css` מחיל Heebo / Rubik / Assistant לפי הבחירה, ומגדיר וריאציות לכותרות. מצב נגישות `a11y-readable-font` מחליף במכוון את הגופן ל-Arial; זהו override של העדפת נגישות, לא שינוי של הגדרת העסק השמורה.
+2. **ארבעה themes:** `soft`, `flat`, `editorial`, `creative` נשמרים ב-`storefront_theme` ומועברים ל-`data-storefront-theme`. CSS סביב שורות 191–228 מגדיר הבדלים ברדיוסים, גבולות, רקעים, צללים וטיפוגרפיית כותרות/מחיר. מדובר בשינויי הצגה בלבד, ללא שינוי בנתוני השירותים/המוצרים או בפעולות שלהם.
+3. **פריסות שירותים ומוצרים:** `OrderSection` בוחר בנפרד `productLayout` או `serviceLayout`, ומעביר אותם ל-`data-layout` על `.storefront-items-list` (סביב שורות 769–790). CSS סביב שורות 230–250 מממש list/grid/carousel/luxury_catalog. מצב carousel משתמש ב-flex, overflow-x ו-scroll-snap; יש לשמר גלילה אופקית מכוונת זו ולוודא שאינה יוצרת overflow ברמת העמוד.
+4. **ערכי legacy:** ה-types והשרת עדיין מקבלים גם `gallery` ו-`grid` עבור פריסת פריטים, אבל מסך העיצוב מציע רק cards/list/carousel/luxury_catalog. ב-`page.tsx` ערכי legacy `grid` ו-`gallery` מנורמלים ל-`cards` לפני הצגה. אין להסיר תמיכה/נרמול בלי בדיקת נתונים קיימים ומדיניות תאימות.
+5. **פריסת גלריה:** נשמרת בנפרד כ-`hero_gallery_layout` עם `slider` או `thumbnails`, ומועברת ל-`StorefrontGallery`. יש להבחין בין בחירת אופן הצגת הגלריה לבין פריסת רשימת השירותים והמוצרים.
+6. **תצוגות מקדימות:** `StorefrontDesignPicker` מציג preview סטטי ל-four themes. ה-preview אינו הוכחה לכך שכל שילובי פלטה/גופן/פריסה נראים תקינים בפועל; בדיקות חזותיות צריכות להשתמש באתר לקוח אמיתי ובנתונים מייצגים.
+7. **בדיקות שרת:** `backend/tests/storefrontThemeConfig.test.ts` בודק קבלה של themes, layouts ו-gallery layouts. בדיקה זו מאמתת schema/config validation בלבד ואינה מאמתת שה-frontend מציג את כל המצבים נכון.
+
+#### ממצא משמעותי — פרופיל העסק אינו מוזרם ל-root
+
+- `web/lib/types.ts` כולל `storefront_profile` עם ערכים כגון `nails`, `hair_salon`, `beauty_institute`, `treatment_professional`, `proposal_planning`, `jewelry`, `gifts_cosmetics` ו-`other`.
+- ב-`web/app/biz/[slug]/page.tsx` ה-root מוגדר כרגע עם `data-storefront-profile="default"` קבוע (סביב שורה 154), ולא עם ערך הפרופיל שהתקבל מנתוני העסק.
+- ב-`globals.css` קיימים למעלה ממאה מופעים של selectors התלויים ב-`data-storefront-profile`, עבור hair_salon, jewelry, beauty_institute, treatment_professional, proposal_planning ו-gifts_cosmetics (מתחילים סביב שורה 833 ונמשכים בהמשך הקובץ).
+- **מסקנה מאומתת ברמת הקוד:** במסלול storefront זה, selectors אלה לא יופעלו כל עוד ה-attribute נשאר קבוע על `default`. לא קבענו עדיין אם זו תקלה, החלטת מוצר זמנית או אם מסלול אחר מיישם את הפרופיל. יש לבדוק את מקור הערך העסקי ואת התנהגות העסקים הקיימים לפני תיקון.
+- **החלטה:** לא לשנות כרגע את ה-attribute ולא למחוק את CSS הפרופילים. יש לשמר את המימוש הקיים עד שנאמת אילו פרופילים נדרשים ומה התוצאה המאושרת לכל אחד.
+
+#### החלטות והשלכות לניקוי העתידי
+
+- לשמר את ארבעת הגופנים, ארבעת ה-themes, שתי אפשרויות הגלריה וארבע פריסות הפריטים הזמינות במסך העיצוב.
+- לאחד CSS רק לאחר הפרדה בין כללים כלליים של כרטיסים לבין וריאנטים מכוונים של theme/layout/profile.
+- להוסיף למטריצת בדיקות את כל שילובי theme × font × product/service layout × gallery layout, לפחות בדגימות מייצגות של desktop/mobile, RTL/LTR ומצב בהיר/כהה.
+- לבדוק בנפרד את ה-legacy values ואת מיפוי פרופיל העסק לפני כל שינוי בנתונים או ב-selectors.
+- לא לשנות את מסך העיצוב, ה-API או התצורה השמורה כחלק מניקוי CSS בלבד.
+
+#### סטטוס המעבר
+
+- **בוצע:** מיפוי מסלול שמירת העדפות העיצוב, העברתן ל-root/רכיבי storefront, כללי CSS המרכזיים, תמיכת legacy ברמת התצורה, ובדיקות schema.
+- **ממצא פתוח:** פרופיל העסק קיים ב-types אך ה-root מציג `default` קבוע; נדרש בירור מוצרי/נתונים לפני תיקון.
+- **לא בוצע:** שינוי קוד, שינוי נתונים, מחיקת selectors או בדיקות חזותיות.
+- **בדיקות:** סקירת קוד בלבד; לא הורצו build/lint/בדיקות דפדפן.
+- **השלב הבא:** מיפוי מצבי נגישות ומצב כהה לפי סוגי עמודים ורכיבים, כולל בדיקת CSS רחב מול כפתורים, כרטיסים, disabled/focus/hover, והפרדה בין צבע מותג לצבעי משטח/טקסט.
