@@ -6,6 +6,9 @@ const routes = [
   '/reset-password?token=integration-test-token',
   '/verify-email?token=integration-test-token',
   '/platform-legal',
+  '/platform-legal?returnTo=%2Fregister#terms_of_use',
+  '/platform-legal?returnTo=%2Faccount#privacy_policy',
+  '/platform-legal#accessibility_statement',
   '/platform-admin',
   '/platform-admin/retention',
   '/platform-admin/communication-inventory',
@@ -28,6 +31,10 @@ const routes = [
           continue;
         }
         await page.locator('main').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+        const toolbar = page.locator('.storefront-accessibility-toolbar');
+        if (!(await toolbar.count()) || !(await toolbar.first().isVisible())) {
+          failures.push({ route, viewport, error: 'mandatory accessibility toolbar is missing or not visible' });
+        }
         const results = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
           .analyze();
@@ -56,6 +63,6 @@ const routes = [
     process.stderr.write(JSON.stringify(failures, null, 2) + '\n');
     process.exitCode = 1;
   } else {
-    process.stdout.write(`axe accessibility scan passed for ${routes.length} platform routes at mobile and desktop widths.\n`);
+    process.stdout.write(`axe accessibility scan and mandatory toolbar presence passed for ${routes.length} platform routes at mobile and desktop widths.\n`);
   }
 })();
