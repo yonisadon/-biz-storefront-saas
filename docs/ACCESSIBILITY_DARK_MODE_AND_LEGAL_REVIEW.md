@@ -406,3 +406,42 @@ Validation is pending on the latest branch commit. The previous axe run is still
 - The six application stylesheets were re-parsed with enclosing at-rule context. No exact duplicate selector + declaration-body pairs were found in the same CSS context. Repeated selectors across different media/layer contexts or distinct state combinations are not treated as duplicates.
 - **Still not claimed complete:** a repository-wide unused-selector audit requires searching every source/template and dynamic class producer on the PR branch. The available GitHub file access in this review can fetch known paths but does not provide a complete branch file-tree/code-search view. Therefore, no further selector was deleted based on guesswork. The full dead-selector audit remains an explicit open gate until that complete source-wide trace can be run.
 - The latest code commit for this cleanup is `c3925c54aaa1d8165f02ae5dee993f3bd4059b3e`; its CI must pass before this cleanup is considered verified.
+
+
+## 2026-12-31 — pre-manual-acceptance checkpoint
+
+**Latest application/test commit:** `c3925c54aaa1d8165f02ae5dee993f3bd4059b3e`  
+**Latest documentation commit:** `6f031ff3cd4f95f2d1602d24500069a035dcc8b2`
+
+### Automated checks — all green on the latest code commit
+
+- Validate — passed.
+- Web build and lint — passed (including production dependency audit, unit tests, lint, and Next.js build).
+- Backend build and tests — passed.
+- CRM PostgreSQL integration checks — passed.
+- BTime frontend accessibility smoke test — passed. The run log confirms: `axe accessibility scan passed for 21 BTime frontend routes at mobile and desktop widths.`
+- The accessibility test's temporary marketing-login CSSOM dump and injected test-only style were removed in `c3925c5`. The real computed foreground/background regression assertions remain. The cleanup commit's complete CI run passed, including the 21-route axe scan.
+
+### CSS and dead-code audit — precise boundary
+
+- Rechecked all six application stylesheets at the current code state; the context-aware exact duplicate selector + declaration-body scan found no exact duplicate pairs.
+- The earlier documented cleanup removals remain recorded in this file, including obsolete wrapper component and unused translation entries.
+- **A complete repository-wide unused-selector audit is not certified.** This requires enumerating every source file on this exact PR branch and tracing static selectors, CSS modules, generated markup, conditional rendering, and dynamic Tailwind class construction. The available GitHub file interface here can fetch known paths but does not expose a complete branch tree/code-search result, so further deletion cannot be responsibly justified from the partial view. Do not represent the dead-selector gate as closed.
+- No speculative CSS deletion was made in this checkpoint. The only latest code deletion was test-only diagnostic instrumentation, documented above.
+
+### Ready for manual acceptance — but not ready to merge
+
+The automated gate is now green and the PR can proceed to manual acceptance on a Preview deployment. The following still require human or live-environment verification:
+
+1. Visual comparison of every major route at mobile and desktop in light, dark, high-contrast, and combined modes.
+2. Keyboard-only navigation, focus visibility/order, screen-reader labels/announcements, and dialog/portal focus return.
+3. Text zoom/reflow and RTL/LTR behavior, including overflow and sticky controls.
+4. Tenant branding restoration when accessibility modes are disabled.
+5. Legal Registry live read: compare the current nine title/body pairs (three documents × three languages) against canonical Git Markdown. The previous Preview API read returned 503 because the branch Preview did not have a branch-scoped API URL. No Registry write, sync, or publication is authorized by this review.
+6. Confirm the Preview deployment is built from the latest branch head and that its required API configuration is available before using it for live legal comparison.
+
+### Safety / deployment boundary
+
+- PR #173 remains Draft and unmerged.
+- No Production deployment, Registry mutation, legal publication, or production data change was performed.
+- A green axe scan is an automated baseline, not a claim of full WCAG 2.2 AA certification or a substitute for manual assistive-technology testing.
