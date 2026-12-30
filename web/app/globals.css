@@ -3580,3 +3580,64 @@ html.a11y-dark .platform-language-switcher {
   color: #f3f4f6 !important;
   border-color: #6b7280 !important;
 }
+
+
+/* 2026-12-30: keep the storefront language pill at the inline start (right in Hebrew),
+   rather than centering it inside the full-width language row. */
+.brand-root > .storefront-language-row,
+.brand-root > div:has(> .storefront-language-switcher) {
+  justify-content: flex-start;
+}
+
+/* Dark appearance contrast pass for fixed-color marketing surfaces and storefront accents.
+   Photos and brand artwork are intentionally left unchanged. */
+html.a11y-dark .btime-marketing {
+  background: #111827 !important;
+  color: #f3f4f6 !important;
+}
+html.a11y-dark .btime-marketing :is(h1, h2, h3, h4, p, li, small, strong, span, label) {
+  color: #f3f4f6 !important;
+}
+html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer, .bm-features, .bm-quick-points, .bm-hero) {
+  background-color: #111827 !important;
+  color: #f3f4f6 !important;
+  border-color: #4b5563 !important;
+}
+html.a11y-dark .btime-marketing .bm-features-grid article,
+html.a11y-dark .btime-marketing .bm-hero-placeholder,
+html.a11y-dark .btime-marketing .bm-announcement {
+  background: #1f2937 !important;
+  color: #f3f4f6 !important;
+  border-color: #64748b !important;
+}
+html.a11y-dark .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-hero-secondary-link) {
+  color: #e5c18b !important;
+}
+html.a11y-dark .btime-marketing :is(.bm-button, .bm-login) {
+  background: #17365d !important;
+  border-color: #8ba8ca !important;
+  color: #fff !important;
+}
+html.a11y-dark .btime-marketing :is(.bm-button, .bm-login) span {
+  color: #fff !important;
+}
+html.a11y-dark .brand-root .business-title,
+html.a11y-dark .brand-root .storefront-card-price {
+  color: #e5c18b !important;
+}
+html.a11y-dark .brand-root :is(.storefront-hero, .storefront-card, .storefront-language-switcher) {
+  border-color: #64748b !important;
+}
+html.a11y-dark .brand-root .storefront-hero {
+  color: #f3f4f6 !important;
+}
+html.a11y-dark .brand-root .storefront-card {
+  background-color: #1f2937 !important;
+  color: #f3f4f6 !important;
+}
+html.a11y-dark .brand-root .storefront-card :is(h1, h2, h3, h4, p, span, label, small) {
+  color: #f3f4f6;
+}
+html.a11y-dark .brand-root .storefront-card .storefront-card-price {
+  color: #e5c18b !important;
+}
