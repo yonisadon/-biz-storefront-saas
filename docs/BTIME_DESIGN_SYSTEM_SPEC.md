@@ -1570,3 +1570,46 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 
 **הבהרת קדימות למסמך:** כללי התחולה החדשים בסעיף "חוק מקור אמת — מי שולט בכל שכבת עיצוב" מ-2026-12-30 גוברים על כל החלטה היסטורית מוקדמת יותר, ובפרט על החלטת 2026-12-29 להציג סרגל נגישות ומצב כהה בכל מסלולי BTime. הנוסח ההיסטורי נשמר רק כדי להסביר מדוע הקוד הקיים גלובלי; הוא אינו דרישה פעילה.
+
+
+### 2026-12-30 — השלמת מיפוי routes פנימיים ותתי-מסכי Platform Admin
+
+#### א. מסלולי auth ו-legal
+
+| Route | רכיב/עיצוב | תחולה |
+|---|---|---|
+| `/login` | `AccountAuthForm`, `auth.css` | BTime; ללא סרגל לקוח וללא פלטת tenant |
+| `/register` | `AccountAuthForm`, `auth.css`; קבלת תנאים/פרטיות וגרסת מסמכים | BTime; ללא סרגל לקוח |
+| `/forgot-password` | `ForgotPasswordForm` | BTime; ללא סרגל לקוח |
+| `/reset-password` | `ResetPasswordClient` | BTime; ללא סרגל לקוח |
+| `/verify-email` | `VerifyEmailClient` | BTime; ללא סרגל לקוח |
+| `/platform-legal` | `PlatformLegalContent` | מסמכי BTime; ללא סרגל נגישות עסקי |
+| `/biz/[slug]/legal` | מסמכי העסק | אתר לקוח; פלטת העסק ונגישות לקוח |
+| `/biz/[slug]/appointment` ו-`/biz/[slug]?manage=...` | ניהול תור מצד הלקוח | אתר לקוח; פלטת העסק ונגישות לקוח |
+| `/manage/[token]` | Dashboard בעל העסק | BTime; ללא סרגל לקוח |
+
+`auth.css` מעצב את מסכי Login/Register ברקע gradient בהיר, כרטיס לבן, Navy ושדות עם focus כחול. הוא משתמש ב-selectors מבוססי `:has()`; יש לבדוק scope ותמיכה לפני שינוי, אך לא להסירו אוטומטית. `ForgotPasswordForm`, `ResetPasswordClient` ו-`VerifyEmailClient` דורשים בדיקת רכיבים נפרדת אם משנים עיצוב auth; עצם היעדר import של auth.css בדפים אלה אינו הוכחה שהעיצוב חסר או מיותר.
+
+#### ב. תתי-מסכי Platform Admin — פירוט נוסף
+
+- `/platform-admin/channels`: הגדרת ערוצים והרשאות לפי חבילה/עסק, מכסות חודשיות, זמינות, יתרות, סטטוסי Outbox/queue/provider, שגיאות וניסיונות retry. צבעי amber/rose/green הם חיוויי אזהרה/כשל/הצלחה; לשמור את המשמעות. מסך זה BTime בלבד.
+- `/platform-admin/retention`: מדיניות שמירת נתונים לפי חבילה וסוג רשומה/סטטוס, כולל ימים/הפעלה. משטחי white/slate, כפתורי Navy/blue, disabled states. אין לשנות מדיניות או ערכים במסגרת עיצוב.
+- `/platform-admin/content`: `content.css` ו-`bac-*`; תוכן ותקשורת, קהלים, תמונות/מדיה, היסטוריה, מסמכים/שפות ונמענים. צבעי error/success/warning נשארים סמנטיים.
+- `/platform-admin/communication-inventory`: ניהול מלאי תקשורת/יחידות ספק, יתרה, שימוש, פעולות add/consume ובקרה. נדרש לשמר הפרדה בין מלאי, quota, reserved/consumed/billed/refunded.
+- `/platform-admin/communication-queue`: תור מרכזי, סטטוסי עיבוד, שגיאות, חסימות, ביטולים ו-retry. אין לשנות state machine או פעולות worker בתיקון חזותי.
+- כל מסכי Platform Admin משתמשים בצבעי BTime (slate/navy/blue) ואינם מקבלים branding של tenant או סרגל נגישות לקוח.
+
+#### ג. סיווג route מלא ברמת היישום
+
+החלוקה המחייבת היא:
+- **Customer:** דפי `/biz/[slug]`, דפי legal של עסק, appointment/customer management, וכן host עסקי שמנותב ל-`/biz/_site` דרך middleware.
+- **Seller:** `/manage/[token]` וכל Dashboard/לשוניותיו.
+- **Platform:** `/`, auth, account, platform legal, platform admin וכלי ניהול, API/מסכי מערכת שאינם storefront.
+
+יש להיזהר: host עסקי אינו אומר שכל נתיב באותו host הוא בהכרח מסך לקוח. יש לאמת את שילוב host+path לפני הצגת סרגל. מסלול ניהול בעל עסק וקישור ניהול תור לקוח הם שני מסלולים נפרדים גם אם שניהם קשורים לאותו עסק.
+
+#### ד. סטטוס מסמך מול מצב PR
+
+PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_REVIEW.md`, `docs/BTIME_DESIGN_SYSTEM_SPEC.md`, ו-`web/app/globals.css`. כלומר, ה-PR הקיים **אינו documentation-only**: הוא כבר כולל שינוי CSS יישומי קודם בנושא dark mode ותג משך שירות. בסבב הנוכחי בוצעו commits למסמך בלבד; לא נוספו שינויים חדשים ל-`web/app/globals.css` או לקוד אפליקטיבי. יש להביא בחשבון את קובץ ה-CSS הקיים בעת סקירת ה-PR ואישורו.
+
+**הבהרה:** מסמך זה הוא מקור האמת לגבי החלטות העיצוב הפעילות. החלטות היסטוריות שמופיעות בסעיפים קודמים נשמרות לצורכי traceability בלבד כאשר הן סומנו כ"מבוטלות/הוחלפו". במקרה של סתירה, הכלל המאוחר מ-2026-12-30 גובר.
