@@ -317,3 +317,11 @@ Validation is pending on the latest branch commit. The previous axe run is still
 - Corrected the selector to the exact class token `[class~="text-primary"]`, preserving `text-primary-fg`; updated the existing dark marketing action rule to use a dark navy/white pair; and added higher-specificity final rules in `web/app/marketing.css` for the homepage login/button and legal links.
 - The second scan also showed additional high-contrast failures in shared `.border-primary` controls, customer appointment summaries, seller navigation, and a small number of content-editor labels. These remain open until the next report is reviewed and fixed at their actual component/source boundaries.
 - Fresh CI was triggered for commit `5d6ba00297ff99f65ba880534b2ecc9ea3f2e660`; all four PR workflows were running when this note was written. No pass is claimed.
+
+
+### Context-aware CSS duplicate scan after final follow-up
+
+- Re-ran the brace/at-rule-aware declaration-body scan against the branch after the additional customer/seller contrast rules were introduced. It identified a duplicated copy of the new scoped follow-up block; the redundant second copy was removed in commit `a2d982c51b269457d034e8112fb0627df82cb1d9`.
+- The resulting `web/app/globals.css` contains 4,244 lines and 923 parsed rule blocks. The same context-aware scan now reports **zero exact duplicate selector + declaration-body pairs within the same at-rule context**.
+- This is a precise duplicate-body result, not proof that every selector is unused. A complete dead-selector audit still requires reference tracing through dynamic Tailwind classes and runtime-generated markup; selectors without provable static ownership are not to be deleted speculatively.
+- The current axe run must validate the final code state before these targeted contrast changes are considered complete.
