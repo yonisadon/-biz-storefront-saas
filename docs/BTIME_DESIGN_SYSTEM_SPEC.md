@@ -841,7 +841,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - On business storefront pages, the language selector is aligned to the inline-start side of the content row instead of being centered. This means the right side in Hebrew (RTL) and the left side in English/Russian (LTR), on both mobile and desktop.
 - Keep the existing rounded pill, accessible full-size native select target, and keyboard-only visible focus ring on the rounded wrapper. Do not introduce a square native focus frame.
 - The selected catalog presentation remains unchanged. When the business chooses the carousel layout, horizontal scrolling of service/product cards is intentional and must be preserved; verify that each card can be reached without causing page-level horizontal overflow.
-- **היסטורי — תחולת dark על דף השיווק בוטלה ב-2026-12-30:** דרישות הקריאות של dark נשארות עבור storefront בלבד. דף השיווק וממשקי BTime נשארים במראה BTime רגיל ואינם נשלטים מסרגל הנגישות העסקי. יש לשמר תמונות ויצירות מותג ללא היפוך.
+- **היסטורי — מבוטל ב-2026-12-30:** dark mode הוגבל בעבר ל-storefront. ההחלטה הפעילה מחילה dark mode גלובלי על כל דפי BTime, כולל marketing וממשקי BTime. יש לשמר תמונות ויצירות מותג ללא היפוך.
 - Dark appearance is a user preference only: it must not alter business data, page structure, selected storefront layout, or normal/light appearance.
 
 
@@ -858,7 +858,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 - The storefront language selector is positioned at the physical left edge of the centered content container in Hebrew, English, and Russian, on mobile and desktop. Its row uses an explicit LTR layout so RTL page direction does not move it to the business-name side.
 - The business name, description, hero, gallery, and selected carousel layout retain their existing placement and direction. Only the language selector row is repositioned.
-- **היסטורי — תחולת dark על marketing בוטלה ב-2026-12-30:** dark appearance must handle fixed dark text utility classes, pale neutral surfaces, storefront body copy, form controls, and disabled controls within the customer storefront root only. Marketing copy and BTime internal forms are out of scope. Preserve brand imagery and photographs; do not invert assets.
+- **היסטורי — מבוטל ב-2026-12-30:** dark appearance הוגבל בעבר ל-root של אתר הלקוח. כעת הוא חל בכל דפי BTime, לרבות marketing, auth, account, seller dashboard ו-Platform Admin. יש לשמר תמונות ויצירות מותג ללא היפוך.
 - These CSS rules improve common cases but do not replace visual review of each page and component in the Preview.
 
 
@@ -883,7 +883,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - לאחר השלמת מיפוי של תחום מוגדר, מתקנים את שורש הבעיה ומאחדים הגדרות קיימות במקום להוסיף שכבת CSS נוספת בסוף הקובץ.
 - אין להסיר כלל לפני שמזהים את מקורו, את הרכיבים שהוא משפיע עליהם, את העיצוב התקין שאמור להישאר ואת התנהגות המצבים (רגיל, hover, focus, active, disabled, loading).
 - שומרים על עיצובים תקינים והגדרות עסק קיימות. אין לבצע redesign או לשנות פונקציונליות כחלק מניקוי CSS.
-- מצב כהה ונגישות נשארים פעילים. מצב כהה אינו רשאי להחליף שרירותית את צבע המותג של העסק או לדרוס בחירות עיצוב storefront.
+- מצב כהה ונגישות נשארים פעילים. מצב כהה הוא שכבת נגישות זמנית ואחידה בכל הפלטפורמה; הוא אינו משנה את הגדרות המיתוג השמורות, אך בזמן הפעלתו משתמש ב-semantic tokens אחידים של BTime גם בתוך storefront. בכיבוי חוזרים לצבעי העסק.
 - כללי עיצוב של הפלטפורמה, ממשק ניהול העסק ועמוד הלקוח חייבים להיות מופרדים ומוגדרים לפי תחום אחריות ברור.
 
 ### ממצאים ראשוניים — `web/app/globals.css`
@@ -1208,13 +1208,13 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - פלטת העסק אינה חלה על ממשק בעל העסק/ה-dashboard, על הסופר־אדמין או על ממשק הפלטפורמה BTime.
 - יש למפות את כל נתיבי הלקוח וה-layouts המשותפים כדי לוודא שהמיתוג מועבר אליהם באופן עקבי. אין להניח שעטיפת `.brand-root` בעמוד הראשי מכסה אוטומטית דפים עצמאיים, מסמכים או קישורי תור.
 
-#### 2. מצב כהה — ערכת נגישות אחידה וזמנית לכל מסכי הלקוח
+#### 2. מצב כהה — ערכת נגישות אחידה וזמנית לכל דפי BTime
 
-- הפעלת מצב כהה על ידי הלקוח מחליפה באופן זמני את צבעי המשטחים והטקסט של פלטת העסק בערכת dark-mode סמנטית ואחידה, המותאמת לקריאות ולניגודיות.
+- הפעלת מצב כהה מחליפה באופן זמני את צבעי המשטחים והטקסט בכל דפי BTime בערכת dark-mode סמנטית ואחידה, המותאמת לקריאות ולניגודיות. אין palette נפרדת לפי tenant.
 - הערכה אינה תלויה בפלטת העסק שנבחרה: בכל אחת משש הפלטות העסקיות, מצב כהה מספק רקעים כהים, טקסט בהיר, גבולות ומצבי focus/disabled קריאים, וצבעי הדגשה שנבדקו לניגודיות.
 - הערכה חלה על כל מסכי הלקוח של אותו עסק — לרבות עמוד העסק, מסמכים וקישורי ניהול תור — ולא על מסך יחיד בלבד.
 - כאשר מצב כהה כבוי, חוזרים לפלטת העסק השמורה ללא שינוי או כתיבה מחדש של הגדרות המיתוג.
-- מצב כהה הוא העדפת נגישות של הלקוח, לא שינוי בהגדרת העסק. יש לשמר את מנגנון ההעדפות הקיים ואת אופן האיפוס/ההתמדה שלו כפי שמוגדר במימוש, ולא לשנותם כחלק מהגדרת הצבעים.
+- מצב כהה הוא העדפת נגישות של המשתמש, לא שינוי בהגדרת העסק או הפלטפורמה. יש לשמר את מנגנון ההעדפות הקיים ואת אופן האיפוס/ההתמדה שלו כפי שמוגדר במימוש, ולא לשנותם כחלק מהגדרת הצבעים.
 - אין להשתמש בצבע קבוע יחיד (למשל זהב) במקום צבעי הדגשה בכל העסקים. יש להגדיר tokens סמנטיים ל-dark mode ולבדוק אותם מול כל רכיבי הממשק ומצבי האינטראקציה.
 
 #### 3. ממשק הפלטפורמה והניהול — שפה אחידה של BTime
@@ -1411,7 +1411,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 פרטי רכיבים:
 
-- `CalendarPanel.tsx`: לוח יום/חודש, סיכום יום, תורים, יצירת תור ידנית, חסימות, בחירת שירות/שעה ופעולות. קיימים משטחי white/gray לצד tokens primary/ink; יש לשמר סטטוסי תור, משך שירות, buffer, זמינות והפעולות ללא שינוי. אין להחיל עליו פלטת אתר לקוח או סרגל נגישות לקוח.
+- `CalendarPanel.tsx`: לוח יום/חודש, סיכום יום, תורים, יצירת תור ידנית, חסימות, בחירת שירות/שעה ופעולות. קיימים משטחי white/gray לצד tokens primary/ink; יש לשמר סטטוסי תור, משך שירות, buffer, זמינות והפעולות ללא שינוי. אין להחיל עליו פלטת tenant; סרגל הנגישות ומצביו הגלובליים כן חלים עליו.
 - `LeadsPanel.tsx`: חיפוש, סינון סטטוס, בחירה מרובה, ייצוא, כרטיסי פנייה, אישור/דחייה, טלפון/WhatsApp, פרטי תור/המתנה והערות. צבעי סטטוס/ערוץ הם סמנטיים; לבדוק ניגודיות אך לא למחוק משמעות.
 - `WaitlistPanel.tsx`: סינון, pagination, כרטיסי בקשה, סטטוס, יצירת תור מתוך בקשה, קישור ניהול ומחיקה. ירוק/אדום/primary מייצגים הצלחה/שגיאה/פעולה; יש לשמר.
 - `ReviewsPanel.tsx`: הצגה/הסתרה/מחיקה של ביקורות, דירוג כוכבים ומצב פרסום. Amber לכוכבים/הדגשת סטטוס הוא סמנטי; אין להחזיר כפתור דיווח שהוסר בהחלטה קודמת.
@@ -1443,7 +1443,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - `AccountDashboard.tsx` מציג פרטי משתמש, התראות BTime, יצירת עסק לבעל חשבון ללא עסק, העדפות דיוור, פרטי עסק/מנוי, קישור קבוע לניהול, שחזור/שיוך קישור, בקשת ביטול/מחיקה, תמיכה וקישורים משפטיים. זהו מסך BTime ולא storefront. יש לשמור הודעות סטטוס ופעולות קיימות.
 - `account.css` מעצב את אזור החשבון לפי `main:has(nav[aria-label="מסמכי BTime"])`, עם רקע gradient בהיר, צבעי Navy, משטחים לבנים וכפתורים מותאמים. selector מבוסס `:has` וצריך להיבדק בתמיכת דפדפנים/היקף, אך אין להסירו בלי חלופה.
 - `AccountAuthForm.tsx` משמש Login/Register; כולל שדות email/password, הצגת סיסמה, אימות משפטי ב-registration, טקסטי שגיאה/טעינה וניווט לפי role. עיצובו Tailwind slate/blue. יש לשמר הפרדה בין הרשמת בעל עסק לבין יצירת עסק בסופר אדמין.
-- `ForgotPasswordForm.tsx` ומסכי login/register/forgot-password הם ממשקי BTime. לא להציג בהם סרגל נגישות לקוח ולא להחיל branding של tenant.
+- `ForgotPasswordForm.tsx` ומסכי login/register/forgot-password הם ממשקי BTime. סרגל הנגישות הגלובלי ומצביו חלים בהם; אין להחיל עליהם branding של tenant.
 - קישור/הצהרת נגישות של BTime במסכי החשבון נשארים קישורים למסמכי BTime, לא למסמכי עסק.
 
 #### ו. מצב נגישות בפועל — פערים מול ההחלטה
@@ -1468,10 +1468,10 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 | `--brand-*` ו-`.brand-root` | להשאיר כבסיס מיתוג tenant | לשמור את הזרקת המשתנים ואת הפרדת platform/customer; לא לשנות את הערכים השמורים |
 | `data-storefront-theme`, `data-font-style`, `data-layout` | להשאיר | לאחד selectors כפולים רק אחרי הוכחת כיסוי לכל ארבעת themes וכל הפריסות |
 | `product_layout`, `service_layout`, `hero_gallery_layout` | להשאיר ולשמר נפרדות | אין למזג שדות או לשנות ערכים קיימים; legacy normalization נבדק בנפרד |
-| CSS dark הכללי על `html.a11y-dark body` | להחליף ב-scope לקוח | רק אחרי שכל routes לקוח מכוסים, והוכח שמסכי BTime הפנימיים אינם מושפעים |
+| CSS dark הכללי על `html.a11y-dark body` | לא להסיר את התחולה הגלובלית; לאחד ל-semantic tokens אחידים | לשמר השפעה בכל routes, כולל מסכי BTime פנימיים; לצמצם כפילויות רק לאחר בדיקות רכיב/route |
 | קבוצות dark החוזרות (כ-3387–3479, 3578–3683, 3712–3738) | לאחד למערכת semantic tokens אחת | מיפוי כל selectors/חריגים, השוואת before/after ובדיקות contrast; אין למחוק לפי טווחי שורות בלבד |
-| צבעי gold ב-dark עבור `.business-title` ו-`.storefront-card-price` | להסיר/להחליף ב-token כהה אחיד | רק לאחר בדיקת ניגודיות בכל פלטה, כולל כותרת שחורה שנבחרה ידנית |
-| CSS dark ל-`.seller-dashboard-header`, `.seller-public-link-card`, `.seller-onboarding-card` | להסיר מתחולת נגישות לקוח | אחרי שהוכח שסרגל נגישות אינו מופיע בניהול ושכבת dark אינה נוגעת ב-Dashboard; לא להסיר עיצוב BTime הרגיל |
+| צבעי gold קשיחים ב-dark עבור `.business-title` ו-`.storefront-card-price` | להחליף ב-role סמנטי אחיד של BTime בזמן dark mode | לאחר בדיקת ניגודיות בכל פלטה; במצב רגיל לשמר את צבעי העסק השמורים |
+| CSS dark ל-`.seller-dashboard-header`, `.seller-public-link-card`, `.seller-onboarding-card` | לשמר את תחולת dark הגלובלית ולבדוק/לאחד עם tokens סמנטיים | לא להסיר dark מה-Dashboard; אין להחיל עליו tenant branding |
 | `account.css`, `admin.css`, `content.css` | להשאיר כעיצובי BTime נפרדים; לבדוק selectors | אין להסיר עד שהוחלפה כל התנהגות ייחודית ונבדקו responsive, טפסים וסטטוסים |
 | צבעי סטטוס (success/error/warning), דירוגים, צבעי רשתות חברתיות | להשאיר סמנטיים/מותגיים | ניתן לשנות רק לאחר בדיקת ניגודיות והסכמה מפורשת; לא להחליף בצבע tenant או dark כללי ללא הבחנה |
 | hard-coded white/gray/blue בתוך מסכי seller/admin | לסווג לפי תפקיד, לא למחוק אוטומטית | להחליף רק כאשר הם פוגעים בעקביות BTime או בנגישות; לוודא שלא מדובר בסטטוס/פעולה/תוכן |
@@ -1523,7 +1523,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 |---|---|---|
 | BTime platform | מסכי שיווק, auth, account, seller dashboard, platform admin | צבעי BTime, משטחים, טקסט, controls וסטטוסים פנימיים |
 | Tenant brand | root ייעודי של חוויית לקוח עסקית | צבעים, גופן, theme, פריסות, גלריה ורכיבי storefront לפי הגדרות העסק |
-| Customer accessibility | בתוך אותו root של חוויית לקוח בלבד | override אחיד של dark/contrast/text-size/spacing/links/focus/reduced-motion; אינו כותב חזרה ל-branding |
+| Global accessibility preferences | בכל דפי BTime | dark/contrast/text-size/spacing/links/focus/reduced-motion חלים בכל routes; tenant branding נשאר מוגבל ל-customer pages וחוזר כשההעדפה כבויה |
 | Semantic status | רכיבים בכל מסך לפי משמעותם | success/error/warning/info ודירוגים; חייבים להישאר קריאים בכל שכבה |
 
 כלל חשוב: אם dark mode מגדיר צבעים אחידים לכל לקוח, אין פירושו שכל רכיב חייב להיות אותו צבע. הוא חייב להשתמש ב-role סמנטי אחיד (רקע עמוד, surface, טקסט ראשי/משני, גבול, פעולה, focus), והצבעים בפועל יהיו עקביים בין עסקים. צבעי status יישארו מובחנים.
@@ -1667,3 +1667,32 @@ PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_
 6. להריץ בדיקות route × מצב נגישות × RTL/LTR × breakpoint × keyboard/screen reader, ולתעד תוצאות לפני הסרה/איחוד של קוד.
 
 **הערת תחולה:** כל סעיף מוקדם במסמך שאומר שהסרגל או מצב כהה אינם חלים על Seller/Account/Auth/Platform Admin מבוטל. אין לפרש אותו כדרישה פעילה.
+
+### 2026-12-30 — סגירת מיפוי סתירות והיקף מימוש
+
+#### החלטת תחולה קנונית
+- GlobalAccessibilityToolbar מותקן פעם אחת ב-web/app/layout.tsx ולכן נגיש בכל route. הפרופ isStorefrontHost משמש לבחירת קישור הצהרת הנגישות בלבד; הוא אינו אמור לשמש להסתרת הסרגל או להגבלת העדפות.
+- כל העדפות הסרגל — גודל טקסט, ניגודיות, dark, הדגשת קישורים, ריווח, גופן קריא, focus והפחתת תנועה — חלות בכל דפי BTime. ההעדפות נשמרות ב-localStorage תחת a11y-prefs ואינן מתאפסות בעת ניווט.
+- פלטת/גופן/theme/layout/גלריית tenant חלים רק בדפי הלקוח של אותו עסק. במצב נגישות פעיל, שכבת הצבע הסמנטית האחידה של BTime גוברת זמנית; בכיבוי חוזרת תצוגת הבסיס המקורית.
+
+#### ממצאי קוד מאומתים — web/app/globals.css
+- גודל טקסט (a11y-font-*) מוגדר על html ולכן גלובלי.
+- dark mode כולל כללי html.a11y-dark body גלובליים, אך קיימות כמה קבוצות חופפות ו-overrides נפרדים ל-.brand-root, marketing, language switcher ו-seller dashboard. יש לאחד בהדרגה ל-semantic tokens גלובליים; אין לצמצם את התחולה ל-storefront.
+- contrast, line spacing, readable font והדגשת קישורים מוגדרים כיום ברובם תחת .brand-root. זו אי-התאמה מאומתת מול ההחלטה הגלובלית: יש להרחיב אותם לכל דפי BTime, תוך שמירת selectors ממוקדים רק כאשר נדרשת התאמה רכיבית.
+- dark mode משנה כיום ערכי .brand-root (כולל primary בגוון זהוב) לצד כללי platform כלליים. יש להחליף את ה-overrides הקשיחים ב-role סמנטי אחיד, בלי לשנות את צבעי המיתוג השמורים במצב רגיל ובלי לשטח צבעי סטטוס.
+- .brand-root :focus-visible כבר מקבל טבעת focus דו-גונית, וקיימים כללי prefers-reduced-motion. יש לאמת שהם חלים על כל הפקדים, כולל רכיבים שאינם תחת .brand-root, portals ודיאלוגים.
+- קיימים selectors חוזרים של storefront (למשל contact-zone, hero-actions, storefront-card, items-list). החזרות אינן הוכחה ל-dead code: חלקן מייצגות וריאציות layout/theme/mobile. אין למחוק אותן ללא מיפוי שימוש ובדיקות.
+
+#### גבולות ניקוי והסרה
+1. אין להסיר כללי dark גלובליים או כללים ל-seller dashboard; יש לאחד אותם כך שישתמשו באותה מערכת semantic roles.
+2. ניתן להסיר רק declaration/selector שהוכח כלא בשימוש או כזה שהוחלף במלואו, לאחר חיפוש שימושים בקוד ובדיקת כל routes והמצבים הרלוונטיים.
+3. אין למחוק צבעי status, social-brand icons, תמונות, או הבדלים סמנטיים בין פעולות (למשל בחירת שירות לעומת WhatsApp).
+4. לכל הסרה עתידית יש לתעד קובץ, selector/declaration, סיבת הסרה, replacement, routes ומבחנים שעברו.
+
+#### סטטוס אימות
+- ב-commit 731298dc17f19371a34767511396d50661f67ff9 של PR #173, שלוש בדיקות GitHub Actions — Web build and lint, Validate, BTime frontend accessibility smoke test — הסתיימו בהצלחה.
+- הצלחת CI אינה מוכיחה ניגודיות בפועל או נגישות מלאה. עדיין נדרשים visual review בדפדפן במובייל/desktop, keyboard/screen reader, zoom/reflow, RTL/LTR, portals/dialogs, ובדיקת routes עסקיים דרך host rewrite.
+- השוואת תשעת title/body של מסמכי ה-Registry מול Git טרם הושלמה; אין לכתוב ל-Registry או לפרסם מסמכים במסגרת PR זה ללא אישור מפורש.
+- לא בוצעה עדיין הסרת CSS או refactor במסגרת סגירת המיפוי. זהו baseline מדויק לביצוע refactor מדורג ובדיקות.
+
+**סטטוס מיפוי:** הושלם ברמת החלטות תחולה, routes עיקריים, root toolbar, משפחות CSS עיקריות והפרדת tenant/platform. מיפוי פרטני של כל רכיב בכל מסך ובדיקות נגישות בפועל נשארים תנאי לפני הכרזה על השלמת המימוש.
