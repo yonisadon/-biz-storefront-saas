@@ -223,3 +223,9 @@ Earlier sections above preserve the historical sequence of findings and intermed
 - Commit 80b184e998ae5a32730830b7e025e143f01a1590 adds a 320px-wide viewport to the route-by-route Playwright matrix, alongside the existing 390px mobile and 1280px desktop widths.
 - At every tested route and viewport, the test now checks that the document itself does not overflow horizontally. Intentional horizontal scrolling inside contained widgets (such as carousels) remains allowed.
 - This provides a direct 320 CSS-pixel reflow check relevant to WCAG reflow expectations. It is not a substitute for a full 200%/400% browser zoom review. CI is pending.
+
+### Accessibility validation — axe scans added for each contrast mode
+
+- Commit 7040018c1fe7cb9ac2b2433fd70a1e58b6379f40 adds axe-core scans for dark appearance, dark+high-contrast, and light high-contrast on every route at the 390px mobile viewport.
+- The existing normal-mode axe scan remains on every route at all tested viewports (320px, 390px, 1280px). The additional mode scans are limited to 390px to keep CI duration reasonable while covering each route and each semantic palette.
+- These scans will surface contrast/accessibility issues that a computed background-token assertion alone cannot detect. CI is pending.
