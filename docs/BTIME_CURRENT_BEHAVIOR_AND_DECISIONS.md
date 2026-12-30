@@ -752,3 +752,12 @@
 - Preview deployment READY for the same SHA: `https://biz-storefront-saas-cyy05kgnp-yonis-projects-5cd49eab.vercel.app`; route for review: `/biz/test1`. It uses the existing Preview environment configuration connected to the Production Backend. Use read-only review; do not create real bookings or change business data during visual QA.
 - CI verification includes builds, lint, validation, PostgreSQL integration and migration smoke tests. No separate dedicated security-scanner/audit job was run in this pass; this must not be described as a completed security audit.
 - User review is pending. No merge to `main`, no Production deployment, and no Production data writes have occurred. Merge only after the user confirms the Preview looks correct.
+
+
+### 2026-12-30 — Follow-up: language selector side and dark-mode readability
+
+- Corrected the earlier alignment interpretation: the storefront language selector now stays at the physical left side of its content container in RTL and LTR, while the business name and the rest of the hero layout are left untouched. The row explicitly uses LTR direction to prevent Hebrew page direction from flipping the selector to the right.
+- Updated accessibility smoke assertions to require the language pill on the physical left in both English and Hebrew, at the existing mobile and desktop viewports.
+- Added dark-mode rules for fixed dark text utility classes, pale neutral surfaces, storefront and marketing body copy, form controls, and disabled controls. Images/brand artwork remain unchanged. This is a targeted coverage improvement; visual verification of every route/component remains part of Preview review.
+- Commits: language row positioning a90861d947f786b4c1260a3c38c2e5609d2b7800; RTL/LTR test update b1f77b06a950b6162086f0dc4ab026e3e497324c; dark readability CSS 0baa84b7743e2a27675893cb06636160311d07da.
+- No merge to main, production deployment, or production data changes were performed.
