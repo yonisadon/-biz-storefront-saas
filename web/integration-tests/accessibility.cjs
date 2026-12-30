@@ -21,6 +21,58 @@ const routes = [
   const failures = [];
   try {
     const context = await browser.newContext();
+
+    // Verify that a first-time platform visitor receives the admin-selected
+    // default, while an explicit visitor choice (including legacy non-Hebrew
+    // choices) takes precedence. The old provider auto-saved Hebrew, so that
+    // legacy value must not mask a newly configured platform default.
+    const languageCases = [
+      {
+        name: 'platform default for a new visitor',
+        expected: 'en',
+        init: null,
+      },
+      {
+        name: 'explicit browser choice overrides platform default',
+        expected: 'ru',
+        init: () => {
+          localStorage.setItem('btime-platform-language', 'ru');
+          localStorage.setItem('btime-platform-language-explicit', 'true');
+        },
+      },
+      {
+        name: 'legacy auto-saved Hebrew does not mask platform default',
+        expected: 'en',
+        init: () => localStorage.setItem('btime-platform-language', 'he'),
+      },
+      {
+        name: 'legacy explicit Russian choice is preserved',
+        expected: 'ru',
+        init: () => localStorage.setItem('btime-platform-language', 'ru'),
+      },
+    ];
+    for (const scenario of languageCases) {
+      const languagePage = await context.newPage();
+      if (scenario.init) await languagePage.addInitScript(scenario.init);
+      await languagePage.route('**/api/platform-content/marketing', route => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ content: { defaultLanguage: 'en' } }),
+      }));
+      try {
+        await languagePage.goto('http://localhost:3000/', { waitUntil: 'domcontentloaded' });
+        await languagePage.waitForFunction(
+          expected => document.documentElement.lang === expected,
+          scenario.expected,
+          { timeout: 10000 },
+        );
+      } catch (error) {
+        failures.push({ route: '/', scenario: scenario.name, error: String(error) });
+      } finally {
+        await languagePage.close();
+      }
+    }
+
     const page = await context.newPage();
     for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
       await page.setViewportSize(viewport);
