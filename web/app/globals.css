@@ -4128,3 +4128,44 @@ html.a11y-dark body a[class*="bg-slate-900"],
 html.a11y-dark body a[class*="bg-slate-900"] :is(span, strong, small) {
   color: #ffffff !important;
 }
+
+
+/* 2026-12-30 axe follow-up: correct observed mode-specific contrast failures at their component boundaries. */
+html.a11y-dark .btime-marketing .bm-login,
+html.a11y-dark .btime-marketing .bm-button {
+  color: #ffffff !important;
+  background: #17365d !important;
+  border-color: #17365d !important;
+}
+html.a11y-dark .btime-marketing .bm-login span,
+html.a11y-dark .btime-marketing .bm-button span { color: #ffffff !important; }
+html.a11y-contrast .btime-marketing .bm-login,
+html.a11y-contrast .btime-marketing .bm-button {
+  color: #ffffff !important;
+  background: #17365d !important;
+  border-color: #000000 !important;
+}
+html.a11y-contrast .btime-marketing .bm-contact-legal,
+html.a11y-contrast .btime-marketing .bm-nav a { color: #003b73 !important; }
+html.a11y-dark.a11y-contrast .btime-marketing .bm-contact-legal,
+html.a11y-dark.a11y-contrast .btime-marketing .bm-nav a { color: #ffffff !important; }
+
+/* Amber utility surfaces are used for notices on auth and legal pages; map them too. */
+html.a11y-dark body [class*="bg-amber-"] {
+  color: var(--brand-text) !important;
+  background-color: var(--brand-surface) !important;
+}
+html.a11y-contrast body [class*="bg-amber-"] {
+  color: #000000 !important;
+  background-color: #ffffff !important;
+  border-color: #000000 !important;
+}
+html.a11y-dark.a11y-contrast body [class*="bg-amber-"] {
+  color: #ffffff !important;
+  background-color: #050d1c !important;
+  border-color: #ffffff !important;
+}
+
+/* Text-primary utilities can inherit a pale dark-mode accent on light cards. */
+html.a11y-contrast body [class*="text-primary"] { color: #003b73 !important; }
+html.a11y-dark.a11y-contrast body [class*="text-primary"] { color: #ffffff !important; }
