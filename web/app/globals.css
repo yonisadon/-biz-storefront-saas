@@ -3592,7 +3592,7 @@ html.a11y-dark .btime-marketing :is(h1, h2, h3, h4, p, li, small, strong, span, 
   color: #f3f4f6 !important;
 }
 html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer, .bm-features, .bm-quick-points, .bm-hero) {
-  background-color: #111827 !important;
+  background: #111827 !important;
   color: #f3f4f6 !important;
   border-color: #4b5563 !important;
 }
