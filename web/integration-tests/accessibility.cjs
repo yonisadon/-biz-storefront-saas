@@ -524,6 +524,7 @@ const routes = [
               description: violation.description,
               nodes: violation.nodes.map((node) => ({
                 target: node.target,
+                html: node.html,
                 summary: node.failureSummary,
               })),
             })),
