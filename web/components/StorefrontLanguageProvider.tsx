@@ -37,6 +37,11 @@ export default function StorefrontLanguageProvider({
     setLanguageState(stored ?? normalizeStorefrontLanguage(businessDefaultLanguage));
   }, [slug, businessDefaultLanguage]);
 
+  useEffect(() => {
+    document.documentElement.lang = getStorefrontLocale(language);
+    document.documentElement.dir = getDirection(language);
+  }, [language]);
+
   const setLanguage = (next: StorefrontLanguage) => {
     setLanguageState(next);
     storeStorefrontLanguage(slug, next);
