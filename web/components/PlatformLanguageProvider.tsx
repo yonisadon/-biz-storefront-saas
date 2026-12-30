@@ -24,11 +24,6 @@ export default function PlatformLanguageProvider({ children }: { children: React
 
   useEffect(() => {
     let cancelled = false;
-    if (isPlatformAdmin) {
-      setHydrated(true);
-      return () => { cancelled = true; };
-    }
-
     let stored: string | null = null;
     let explicitlySelected = false;
     try {
