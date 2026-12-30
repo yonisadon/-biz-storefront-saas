@@ -450,7 +450,7 @@ const routes = [
         if (route === '/account') {
           const closeFeedback = page.getByRole('button', { name: 'סגירת הודעה' }).first();
           await closeFeedback.click();
-          await page.getByRole('alert').waitFor({ state: 'hidden', timeout: 3000 });
+          await page.locator('.btime-feedback-toast').waitFor({ state: 'hidden', timeout: 3000 });
           if (!(await page.getByRole('button', { name: 'שמירת העדפות' }).evaluate((element) => element === document.activeElement))) {
             failures.push({ route, viewport, error: 'Dismissing feedback should restore focus to the triggering action.' });
           }
