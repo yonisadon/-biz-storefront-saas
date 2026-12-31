@@ -262,3 +262,11 @@ The previous note describing separate platform/storefront toolbar behavior is su
 - Updated the H1 headings in all nine canonical Hebrew, English, and Russian legal Markdown files to the exact corresponding Registry titles confirmed by the user.
 - Only the first heading line changed in each file; legal body text and update-date lines remain unchanged.
 - This updates Git only. The Registry was not written to, synchronized, republished, or versioned. Earlier notes in this document describing the title mismatch are historical and refer to the state before this alignment.
+
+### 2026-12-31 — Read-only Git/Registry legal document comparison
+
+- Added `npm run sync:legal-documents:compare`, which reads the existing `public.platform_content` row for `legal_documents` and compares all nine Git title/body pairs against the Registry.
+- The comparison is strictly read-only: it issues a SELECT only, does not lock or update the row, does not publish content, and does not change the legal version.
+- Formatting-only differences are normalized (line endings, whitespace, Markdown heading/emphasis/list markers, mailto display text, and the three known update-date labels). Actual title or body wording differences fail the check and identify the document, language, and field.
+- Validate CI now runs the focused comparison unit tests and the live Registry comparison. It requires the GitHub Actions secret `LEGAL_REGISTRY_READONLY_DATABASE_URL`, configured with a least-privilege database account that can SELECT the legal Registry row only. Do not use a write-capable production credential for this check.
+- `npm run sync:legal-documents:check` remains the offline source-file validation and does not replace the live comparison.
