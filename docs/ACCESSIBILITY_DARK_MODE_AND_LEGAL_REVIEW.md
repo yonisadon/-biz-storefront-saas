@@ -603,3 +603,14 @@ The user's Preview review showed the dark appearance was visually inconsistent: 
 - Inspect computed foreground/background pairs on marketing, auth, account, platform-admin home/content, storefront, and seller-management routes in dark-only, high-contrast-only, and combined modes.
 - Verify transparent/icon controls remain transparent and solid primary actions remain legible.
 - The source correction is not visual acceptance. Do not merge or deploy Production until the user confirms the Preview looks correct.
+
+
+### 2026-12-31 — shared language selector and accessibility toolbar
+
+Follow-up visual review confirmed two remaining shared-control issues in dark appearance:
+
+- Both platform and storefront language selectors used a hard-coded white wrapper with dark foreground classes. Added one shared dark rule for both wrapper variants, their visible labels, native select, and option list. The light appearance is unchanged.
+- The global accessibility toolbar trigger used an inline brand-primary icon color, which resolved to dark blue in dark mode. The trigger now receives a dark surface and white icon/text. Its dialog, heading row, inactive controls, active controls, and legal link receive explicit paired foreground/background colors.
+- In dark + high contrast, these controls retain dark surfaces and white text; borders are strengthened to white.
+
+This is deliberately scoped to the two shared controls, so it applies across storefront, platform, account, and admin shells without broad recoloring of unrelated controls. Verify all route shells in Preview, including opening the native language menu and the accessibility dialog. No Production change or merge is authorized by this change.
