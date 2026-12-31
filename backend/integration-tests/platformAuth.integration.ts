@@ -1309,6 +1309,21 @@ test('platform account lifecycle and independent marketing consents', async () =
             true,
             'reminder appointment must pass the exact Outbox future-date eligibility query',
           );
+          const { queryRegistryWithRetry: queryReminderRegistry } = await import('../src/db');
+          const registryEntitlementDiagnostic = await queryReminderRegistry(
+            `SELECT
+               COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
+                          WHERE e.tenant_id = b.id AND e.channel = $2), false) AS entitled,
+               app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
+             FROM public.businesses b
+            WHERE b.id = $1 AND b.status = 'active'`,
+            [provisioned!.id, 'sms'],
+          );
+          assert.deepEqual(
+            registryEntitlementDiagnostic.rows[0],
+            { entitled: true, subscription_accessible: true },
+            'runtime Registry role must be able to execute the exact Outbox entitlement lookup',
+          );
           assert.equal(
             await hasCommunicationEntitlement(provisioned!.id, 'sms'),
             true,
