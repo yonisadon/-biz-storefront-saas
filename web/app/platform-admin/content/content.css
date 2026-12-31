@@ -27,7 +27,7 @@
 .bac-media-field p { margin: 5px 0 0; color: #566579; font-size: 12px; line-height: 1.6; }
 .bac-upload { width: fit-content; min-height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border: 1px solid #d6def0; border-radius: 8px; color: #17365d; background: transparent; font-size: 12px; font-weight: 700; cursor: pointer; }
 .bac-upload input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; clip-path: inset(50%); }
-image preview wrapperimage preview image.bac-screenshot-previews button { color: #9b4246; background: transparent; border: 0; text-decoration: underline; font-size: 12px; cursor: pointer; }
+.bac-screenshot-previews button { color: #9b4246; background: transparent; border: 0; text-decoration: underline; font-size: 12px; cursor: pointer; }
 .bac-screenshot-previews { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 .bac-screenshot-previews figure { margin: 0; padding: 8px; border: 1px solid #e6eaf1; border-radius: 8px; background: #fff; }
 .bac-screenshot-previews img { display: block; width: 100%; max-height: 170px; object-fit: contain; }
@@ -58,7 +58,7 @@ image preview wrapperimage preview image.bac-screenshot-previews button { color:
   .bac-section-heading > a { display: inline-block; margin-top: 12px; }
   .bac-two-col { grid-template-columns: 1fr; }
   .bac-screenshot-previews { grid-template-columns: 1fr; }
-mobile image preview wrapper}
+}
 
 .bac-recipient-details { margin-top: 14px; padding-top: 11px; border-top: 1px solid #eef0f4; }
 .bac-recipient-details summary { color: #17365d; font-size: 12px; font-weight: 700; cursor: pointer; }
