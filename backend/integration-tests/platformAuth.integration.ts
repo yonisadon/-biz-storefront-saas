@@ -483,6 +483,9 @@ test('platform account lifecycle and independent marketing consents', async () =
   const runtimeUrl = new URL(databaseUrl);
   runtimeUrl.username = 'app_runtime';
   runtimeUrl.password = 'integration-runtime-password';
+  // Keep the Registry admin URL and tenant runtime credentials separate for
+  // child-process maintenance scripts, which resolve tenant DBs via this key.
+  process.env.STORAGE_SERVER_PRIMARY_DATABASE_URL = runtimeUrl.toString();
   process.env.APP_DATABASE_URL = runtimeUrl.toString();
   process.env.SUPERADMIN_DATABASE_URL = databaseUrl;
   process.env.DATABASE_ADMIN_URL = databaseUrl;
