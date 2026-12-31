@@ -337,7 +337,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     try {
       await rollbackDb.query(`
         CREATE OR REPLACE FUNCTION public.fail_test_shared_owner_push_settings()
-        RETURNS trigger LANGUAGE plpgsql AS $
+        RETURNS trigger LANGUAGE plpgsql AS $function$
         BEGIN
           IF EXISTS (
             SELECT 1 FROM public.businesses
@@ -347,7 +347,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
           END IF;
           RETURN NEW;
         END;
-        $`);
+        $function$`);
       await rollbackDb.query('DROP TRIGGER IF EXISTS fail_test_shared_owner_push_settings ON public.push_settings');
       await rollbackDb.query(`
         CREATE TRIGGER fail_test_shared_owner_push_settings
