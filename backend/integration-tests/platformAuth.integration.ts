@@ -10,12 +10,13 @@ async function runBusinessSyncRecoveryIntegration(args: {
   pool: any;
   pgModule: any;
   adminHeaders: Record<string, string>;
+  ownerSessionCookie: string;
   userId: string;
   email: string;
   manualBusinessId: string;
   databaseUrl: string;
 }): Promise<void> {
-  const { app, pool, pgModule, adminHeaders, userId, email, manualBusinessId, databaseUrl } = args;
+  const { app, pool, pgModule, adminHeaders, ownerSessionCookie, userId, email, manualBusinessId, databaseUrl } = args;
   // Exercise the durable Registry/Tenant business sync lifecycle using a real
   // disposable Dedicated tenant: owner profile, Super Admin status, domains and retry.
   const { provisionBusinessForOwner: provisionSyncBusiness } = await import('../src/provisioning');
@@ -4665,6 +4666,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         pool,
         pgModule,
         adminHeaders,
+        ownerSessionCookie,
         userId,
         email,
         manualBusinessId,
