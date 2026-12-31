@@ -240,7 +240,7 @@ export default function CustomerAppointmentManager({ apiBase, token, businessSlu
                 className="min-h-12 rounded-xl border border-ink/15 bg-surface px-4 py-3 text-sm font-semibold">
                 {showReschedule ? t.hideReschedule : t.change}
               </button>
-              {!confirmingCancel && <button type="button" data-appointment-cancel="true" disabled={busy} onClick={() => setConfirmingCancel(true)}
+              {!confirmingCancel && <button type="button" data-appointment-cancel="true" disabled={busy} onClick={() => { setShowReschedule(false); setSelectedDate(''); setSelectedTime(''); setSlots([]); setConfirmingCancel(true); }}
                 className="min-h-12 rounded-xl border border-ink/15 bg-surface px-4 py-3 text-sm font-semibold disabled:opacity-50">{t.cancel}</button>}
             </div>
             {showReschedule && <div id="customer-appointment-reschedule" data-appointment-reschedule="true" className="mt-4">
