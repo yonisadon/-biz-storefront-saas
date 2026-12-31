@@ -159,13 +159,13 @@ html { scroll-behavior: smooth; }
 
 
 /* High-contrast mode also covers controls that intentionally use fixed social/brand colors. */
-html.a11y-contrast .brand-root :is(a, button)[class*="bg-[#25D366]"],
-html.a11y-contrast .brand-root :is(a, button)[class*="bg-[#168A52]"],
-html.a11y-contrast .brand-root :is(a, button)[class*="bg-[#117443]"] {
+html.a11y-contrast:not(.a11y-dark) .brand-root :is(a, button)[class*="bg-[#25D366]"],
+html.a11y-contrast:not(.a11y-dark) .brand-root :is(a, button)[class*="bg-[#168A52]"],
+html.a11y-contrast:not(.a11y-dark) .brand-root :is(a, button)[class*="bg-[#117443]"] {
   background-color: var(--brand-primary) !important;
   color: var(--brand-primary-fg) !important;
 }
-html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
+html.a11y-contrast:not(.a11y-dark) .brand-root [class*="text-[#1877F2]"] {
   color: var(--brand-primary) !important;
 }
 
@@ -3040,7 +3040,7 @@ html[dir="rtl"] { direction: rtl; }
 }
 .btime-feedback-close:hover { background: rgb(15 23 42 / 7%); }
 .btime-feedback-close:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
-html.a11y-contrast .btime-feedback-toast { border: 2px solid #000; background: #fff; color: #000; }
+html.a11y-contrast:not(.a11y-dark) .btime-feedback-toast { border: 2px solid #000; background: #fff; color: #000; }
 
 /* Language selectors share one focus treatment across storefront, platform and legal routes.
    The native select remains the full-size accessible target; its own platform-drawn
@@ -3235,7 +3235,7 @@ html.a11y-links body a {
 }
 
 /* Light high-contrast mode. Keep status colors and brand artwork distinct. */
-html.a11y-contrast {
+html.a11y-contrast:not(.a11y-dark) {
   --brand-background: #ffffff !important;
   --brand-text: #000000 !important;
   --brand-primary: #17365d !important;
@@ -3249,11 +3249,11 @@ html.a11y-contrast {
   --foreground: #000000 !important;
   color-scheme: light;
 }
-html.a11y-contrast body {
+html.a11y-contrast:not(.a11y-dark) body {
   background: #ffffff !important;
   color: #000000 !important;
 }
-html.a11y-contrast .brand-root {
+html.a11y-contrast:not(.a11y-dark) .brand-root {
   --brand-background: #ffffff !important;
   --brand-text: #000000 !important;
   --brand-primary: #17365d !important;
@@ -3266,24 +3266,24 @@ html.a11y-contrast .brand-root {
   background: #ffffff !important;
   color: #000000 !important;
 }
-html.a11y-contrast body :is(input, select, textarea, button) {
+html.a11y-contrast:not(.a11y-dark) body :is(input, select, textarea, button) {
   border-color: #000000 !important;
 }
-html.a11y-contrast body :is(
+html.a11y-contrast:not(.a11y-dark) body :is(
   [class*="text-blue-"], [class*="text-[#17365d]"]
 ) {
   color: #003b73 !important;
 }
-html.a11y-contrast body :is([class*="text-green-"], [class*="text-emerald-"]) {
+html.a11y-contrast:not(.a11y-dark) body :is([class*="text-green-"], [class*="text-emerald-"]) {
   color: #166534 !important;
 }
-html.a11y-contrast body a {
+html.a11y-contrast:not(.a11y-dark) body a {
   color: #003b73 !important;
   text-decoration: underline !important;
   text-decoration-thickness: 2px !important;
   text-underline-offset: 3px !important;
 }
-html.a11y-contrast body :is(
+html.a11y-contrast:not(.a11y-dark) body :is(
   [class*="text-slate-900"], [class*="text-slate-800"], [class*="text-slate-700"], [class*="text-slate-600"], [class*="text-slate-500"],
   [class*="text-gray-900"], [class*="text-gray-800"], [class*="text-gray-700"], [class*="text-gray-600"], [class*="text-gray-500"],
   [class*="text-zinc-900"], [class*="text-zinc-800"], [class*="text-zinc-700"], [class*="text-zinc-600"], [class*="text-zinc-500"],
@@ -3294,7 +3294,7 @@ html.a11y-contrast body :is(
 ) {
   color: #000000 !important;
 }
-html.a11y-contrast body :is(
+html.a11y-contrast:not(.a11y-dark) body :is(
   [class*="bg-white"], [class*="bg-slate-50"], [class*="bg-slate-100"],
   [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-neutral-50"],
   [class*="bg-neutral-100"], [class*="bg-zinc-50"], [class*="bg-zinc-100"],
@@ -3303,7 +3303,7 @@ html.a11y-contrast body :is(
   background-color: #ffffff !important;
   color: #000000 !important;
 }
-html.a11y-contrast :focus-visible {
+html.a11y-contrast:not(.a11y-dark) :focus-visible {
   outline: 4px solid #000000 !important;
   outline-offset: 3px !important;
   box-shadow: 0 0 0 2px #ffffff !important;
@@ -3435,14 +3435,14 @@ html.a11y-dark.a11y-contrast body :is([class*="text-green-"], [class*="text-emer
   color: #86efac !important;
 }
 
-html.a11y-contrast .btime-marketing .bm-header .bm-login,
-html.a11y-contrast .btime-marketing .bm-hero-actions .bm-button {
+html.a11y-contrast:not(.a11y-dark) .btime-marketing .bm-header .bm-login,
+html.a11y-contrast:not(.a11y-dark) .btime-marketing .bm-hero-actions .bm-button {
   color: #ffffff !important;
   background: #17365d !important;
   border-color: #17365d !important;
 }
 
-html.a11y-contrast .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link) {
+html.a11y-contrast:not(.a11y-dark) .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link) {
   color: #003b73 !important;
 }
 
@@ -3457,16 +3457,16 @@ html.a11y-dark.a11y-contrast .btime-marketing :is(.bm-nav a, .bm-contact-legal, 
   color: #bfdbfe !important;
 }
 
-html.a11y-contrast body :is(h1, h2, h3, h4, h5, h6) {
+html.a11y-contrast:not(.a11y-dark) body :is(h1, h2, h3, h4, h5, h6) {
   color: #000000 !important;
 }
 
-html.a11y-contrast body [class*="bg-blue-50"] {
+html.a11y-contrast:not(.a11y-dark) body [class*="bg-blue-50"] {
   background-color: #ffffff !important;
   color: #000000 !important;
 }
 
-html.a11y-contrast body [class*="border-blue-200"] {
+html.a11y-contrast:not(.a11y-dark) body [class*="border-blue-200"] {
   border-color: #000000 !important;
 }
 
@@ -3474,51 +3474,51 @@ html.a11y-dark.a11y-contrast .storefront-accessibility-toolbar button[aria-press
   color: #050d1c !important;
 }
 
-html.a11y-contrast .brand-root :is(a, [class~="text-primary"]):not([class*="text-green"]):not([class*="text-emerald"]) {
+html.a11y-contrast:not(.a11y-dark) .brand-root :is(a, [class~="text-primary"]):not([class*="text-green"]):not([class*="text-emerald"]) {
   color: #003b73 !important;
 }
 
-html.a11y-contrast .brand-root [class*="text-ink"] {
+html.a11y-contrast:not(.a11y-dark) .brand-root [class*="text-ink"] {
   color: #000000 !important;
   opacity: 1 !important;
 }
 
-html.a11y-contrast .brand-root [role="group"] button {
+html.a11y-contrast:not(.a11y-dark) .brand-root [role="group"] button {
   color: #000000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
 
-html.a11y-contrast .brand-root [aria-current="page"] {
+html.a11y-contrast:not(.a11y-dark) .brand-root [aria-current="page"] {
   color: #17365d !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
 
-html.a11y-contrast .brand-root [class*="ring-primary"] {
+html.a11y-contrast:not(.a11y-dark) .brand-root [class*="ring-primary"] {
   color: #000000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
 
-html.a11y-contrast .brand-root [data-customer-appointment-manager],
-html.a11y-contrast .brand-root [data-appointment-card] {
+html.a11y-contrast:not(.a11y-dark) .brand-root [data-customer-appointment-manager],
+html.a11y-contrast:not(.a11y-dark) .brand-root [data-appointment-card] {
   background-color: #ffffff !important;
   color: #000000 !important;
   border-color: #000000 !important;
 }
 
-html.a11y-contrast .brand-root [data-appointment-card] :is(p, span, li, dt, dd, label, h1, h2, h3, summary) {
+html.a11y-contrast:not(.a11y-dark) .brand-root [data-appointment-card] :is(p, span, li, dt, dd, label, h1, h2, h3, summary) {
   color: #000000 !important;
 }
 
-html.a11y-contrast body :is(.bac-section-heading, .bac-media-field, .bac-announcement-help, .bac-add-announcement, .bac-section-summary) {
+html.a11y-contrast:not(.a11y-dark) body :is(.bac-section-heading, .bac-media-field, .bac-announcement-help, .bac-add-announcement, .bac-section-summary) {
   background-color: #ffffff !important;
   color: #000000 !important;
   border-color: #000000 !important;
 }
 
-html.a11y-contrast body :is(.bac-section-heading, .bac-media-field, .bac-section-summary) :is(h2, h3, p, span, b, label, strong, small) {
+html.a11y-contrast:not(.a11y-dark) body :is(.bac-section-heading, .bac-media-field, .bac-section-summary) :is(h2, h3, p, span, b, label, strong, small) {
   color: #000000 !important;
 }
 
@@ -3530,6 +3530,13 @@ html.a11y-dark.a11y-contrast body :is(h1, h2, h3, h4, h5, h6, p, span, li, dt, d
 html.a11y-dark.a11y-contrast body a,
 html.a11y-dark.a11y-contrast body a :is(span, strong, small) {
   color: #bfdbfe !important;
+}
+
+/* Combined mode keeps high-contrast link affordances on its dark palette. */
+html.a11y-dark.a11y-contrast body a {
+  text-decoration: underline !important;
+  text-decoration-thickness: 2px !important;
+  text-underline-offset: 3px !important;
 }
 
 html.a11y-dark.a11y-contrast body :is([class*="text-red-"], [class*="text-rose-"]) {
@@ -3591,35 +3598,35 @@ html.a11y-dark.a11y-contrast body :is(button, a)[class*="bg-primary"] {
   color: #050d1c !important;
 }
 
-html.a11y-contrast .brand-root a,
-html.a11y-contrast .brand-root a :is(span, strong, small) {
+html.a11y-contrast:not(.a11y-dark) .brand-root a,
+html.a11y-contrast:not(.a11y-dark) .brand-root a :is(span, strong, small) {
   color: #003b73 !important;
 }
 
-html.a11y-contrast .brand-root [class*="text-red-"] {
+html.a11y-contrast:not(.a11y-dark) .brand-root [class*="text-red-"] {
   color: #8b0000 !important;
 }
 
-html.a11y-contrast .brand-root [class*="bg-red-50"] {
+html.a11y-contrast:not(.a11y-dark) .brand-root [class*="bg-red-50"] {
   color: #8b0000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
 
-html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is(button, section, h2) {
+html.a11y-contrast:not(.a11y-dark) .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is(button, section, h2) {
   color: #000000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
 
-html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is([aria-current="page"], [aria-pressed="true"]) {
+html.a11y-contrast:not(.a11y-dark) .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is([aria-current="page"], [aria-pressed="true"]) {
   color: #003b73 !important;
   background-color: #ffffff !important;
   border: 2px solid #000000 !important;
 }
 
-html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"],
-html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"] :is(span, strong, small) {
+html.a11y-contrast:not(.a11y-dark) .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"],
+html.a11y-contrast:not(.a11y-dark) .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"] :is(span, strong, small) {
   color: #003b73 !important;
 }
 
@@ -3636,12 +3643,12 @@ html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboar
 }
 
 /* Filled dark platform-admin navigation links must not inherit the light-link color. */
-html.a11y-contrast body a[class*="bg-slate-900"],
-html.a11y-contrast body a[class*="bg-slate-900"] :is(span, strong, small) {
+html.a11y-contrast:not(.a11y-dark) body a[class*="bg-slate-900"],
+html.a11y-contrast:not(.a11y-dark) body a[class*="bg-slate-900"] :is(span, strong, small) {
   color: #ffffff !important;
 }
 
-html.a11y-contrast body [class*="bg-amber-"] {
+html.a11y-contrast:not(.a11y-dark) body [class*="bg-amber-"] {
   color: #000000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
@@ -3654,11 +3661,11 @@ html.a11y-dark.a11y-contrast body [class*="bg-amber-"] {
 }
 
 /* Text-primary utilities can inherit a pale dark-mode accent on light cards. */
-html.a11y-contrast body [class~="text-primary"] { color: #003b73 !important; }
+html.a11y-contrast:not(.a11y-dark) body [class~="text-primary"] { color: #003b73 !important; }
 
 html.a11y-dark.a11y-contrast body [class~="text-primary"] { color: #ffffff !important; }
 
-html.a11y-contrast body .brand-root footer a.transition[class*="hover:text-primary"] {
+html.a11y-contrast:not(.a11y-dark) body .brand-root footer a.transition[class*="hover:text-primary"] {
   color: #003b73 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
@@ -3670,7 +3677,7 @@ html.a11y-dark.a11y-contrast body .brand-root footer a.transition[class*="hover:
   border-color: #ffffff !important;
 }
 
-html.a11y-contrast body .brand-root a[class*="hover:underline"] { color: #003b73 !important; }
+html.a11y-contrast:not(.a11y-dark) body .brand-root a[class*="hover:underline"] { color: #003b73 !important; }
 
 html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"],
 html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [data-appointment-summary="true"] {
@@ -3688,20 +3695,20 @@ html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager
   border-color: #fca5a5 !important;
 }
 
-html.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"] {
+html.a11y-contrast:not(.a11y-dark) body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"] {
   color: #8b0000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
 
-html.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button {
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button {
   color: #000000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
 
-html.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-current="page"],
-html.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-pressed="true"] {
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-current="page"],
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-pressed="true"] {
   color: #003b73 !important;
   background-color: #ffffff !important;
   border: 2px solid #000000 !important;
@@ -3723,13 +3730,13 @@ html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.
 html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-dashboard-shell a[target="_blank"],
 html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-dashboard-shell a[target="_blank"] span { color: #ffffff !important; }
 
-html.a11y-contrast .btime-admin-content label { color: #000000 !important; }
+html.a11y-contrast:not(.a11y-dark) .btime-admin-content label { color: #000000 !important; }
 
 html.a11y-dark.a11y-contrast .btime-admin-content label { color: #ffffff !important; }
 
 /* Accessibility mode changes must not animate text/background colors through low-contrast intermediate states. */
 html.a11y-dark body *, html.a11y-dark body *::before, html.a11y-dark body *::after,
-html.a11y-contrast body *, html.a11y-contrast body *::before, html.a11y-contrast body *::after {
+html.a11y-contrast:not(.a11y-dark) body *, html.a11y-contrast:not(.a11y-dark) body *::before, html.a11y-contrast:not(.a11y-dark) body *::after {
   transition-property: transform, box-shadow, opacity !important;
 }
 
@@ -3758,21 +3765,21 @@ html.a11y-dark body .brand-root[data-seller-dashboard="true"] [data-seller-calen
   border-color: #bfdbfe !important;
 }
 
-html.a11y-contrast body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] :is([class*="bg-white"], [class*="bg-gray-50"], [class*="bg-gray-100"]) {
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] :is([class*="bg-white"], [class*="bg-gray-50"], [class*="bg-gray-100"]) {
   color: #000000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
 
-html.a11y-contrast body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] [class*="text-gray-"] {
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] [class*="text-gray-"] {
   color: #000000 !important;
 }
 
-html.a11y-contrast body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] :is([class*="border-gray-"], [class~="border-s"]) {
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] :is([class*="border-gray-"], [class~="border-s"]) {
   border-color: #000000 !important;
 }
 
-html.a11y-contrast body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] button[aria-pressed="true"] {
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] button[aria-pressed="true"] {
   color: #ffffff !important;
   background-color: #003b73 !important;
   border-color: #000000 !important;
@@ -3811,13 +3818,13 @@ html.a11y-dark body .brand-root [data-appointment-calendar="true"] button[aria-p
   border-color: #bfdbfe !important;
 }
 
-html.a11y-contrast body .brand-root [data-appointment-calendar="true"] {
+html.a11y-contrast:not(.a11y-dark) body .brand-root [data-appointment-calendar="true"] {
   color: #000000 !important;
   background: #ffffff !important;
   border-color: #000000 !important;
 }
 
-html.a11y-contrast body .brand-root [data-appointment-calendar="true"] button[aria-pressed="true"] {
+html.a11y-contrast:not(.a11y-dark) body .brand-root [data-appointment-calendar="true"] button[aria-pressed="true"] {
   color: #ffffff !important;
   background: #003b73 !important;
   border-color: #000000 !important;
@@ -3841,6 +3848,6 @@ html.a11y-dark.a11y-contrast .brand-root .storefront-order-bar > button:last-chi
   color: #0b1730 !important;
 }
 
-html.a11y-contrast .brand-root :is(button, a)[class~="bg-primary"] {
+html.a11y-contrast:not(.a11y-dark) .brand-root :is(button, a)[class~="bg-primary"] {
   color: #ffffff !important;
 }
