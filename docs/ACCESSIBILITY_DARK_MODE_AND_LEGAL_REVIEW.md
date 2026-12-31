@@ -614,3 +614,8 @@ Follow-up visual review confirmed two remaining shared-control issues in dark ap
 - In dark + high contrast, these controls retain dark surfaces and white text; borders are strengthened to white.
 
 This is deliberately scoped to the two shared controls, so it applies across storefront, platform, account, and admin shells without broad recoloring of unrelated controls. Verify all route shells in Preview, including opening the native language menu and the accessibility dialog. No Production change or merge is authorized by this change.
+
+
+### 2026-12-31 — enforce dark language-selector wrapper colors
+
+User retest showed the language selector still rendered a white wrapper with white text. The earlier dark declarations did not reliably override the selector's hard-coded Tailwind utility classes (`bg-white` / `text-ink`). Updated only the shared storefront/platform selector wrapper and its visible nested labels to use explicit dark-mode foreground, background, and border declarations with priority over those utility classes. The native select remains transparent and keeps the existing accessible interaction/focus behavior. Accessibility toolbar styles were not changed. Re-test dark-only and dark + high-contrast on customer and platform shells; light mode remains untouched. No merge or Production deployment authorized.
