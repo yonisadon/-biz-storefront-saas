@@ -3309,44 +3309,32 @@ html.a11y-contrast :focus-visible {
   box-shadow: 0 0 0 2px #ffffff !important;
 }
 
-/* Dark mode: one BTime navy/blue semantic palette on platform and tenant roots. */
+/* Simplified dark appearance: one global palette; the normal appearance is unchanged. */
 html.a11y-dark {
-  --brand-background: #0b1730 !important;
-  --brand-text: #f8fafc !important;
-  --brand-primary: #93c5fd !important;
-  --brand-primary-fg: #0b1730 !important;
-  --brand-secondary: #1e3353 !important;
-  --brand-accent: #bfdbfe !important;
-  --brand-muted: #dbeafe !important;
-  --brand-border: #526987 !important;
-  --brand-surface: #152844 !important;
-  --background: #0b1730 !important;
-  --foreground: #f8fafc !important;
+  --brand-background: #0b1730;
+  --brand-text: #f8fafc;
+  --brand-primary: #93c5fd;
+  --brand-primary-fg: #0b1730;
+  --brand-secondary: #1e3353;
+  --brand-accent: #bfdbfe;
+  --brand-muted: #dbeafe;
+  --brand-border: #526987;
+  --brand-surface: #152844;
+  --background: #0b1730;
+  --foreground: #f8fafc;
   color-scheme: dark;
-  background: var(--brand-background) !important;
+  background: var(--brand-background);
 }
-html.a11y-dark body {
-  background: var(--brand-background) !important;
-  color: var(--brand-text) !important;
-}
+html.a11y-dark body,
 html.a11y-dark body > div,
 html.a11y-dark body main,
 html.a11y-dark body [class*="min-h-screen"] {
-  background-color: var(--brand-background) !important;
-  color: var(--brand-text) !important;
+  background: var(--brand-background);
+  color: var(--brand-text);
 }
 html.a11y-dark .brand-root {
-  --brand-background: #0b1730 !important;
-  --brand-text: #f8fafc !important;
-  --brand-primary: #93c5fd !important;
-  --brand-primary-fg: #0b1730 !important;
-  --brand-secondary: #1e3353 !important;
-  --brand-accent: #bfdbfe !important;
-  --brand-muted: #dbeafe !important;
-  --brand-border: #526987 !important;
-  --brand-surface: #152844 !important;
-  background: var(--brand-background) !important;
-  color: var(--brand-text) !important;
+  background: var(--brand-background);
+  color: var(--brand-text);
 }
 html.a11y-dark body :is(header, footer, nav, aside, article, section, form, dialog, [role="dialog"]) {
   border-color: var(--brand-border);
@@ -3357,8 +3345,8 @@ html.a11y-dark body :is(
   [class*="bg-neutral-100"], [class*="bg-zinc-50"], [class*="bg-zinc-100"],
   [class*="bg-stone-50"], [class*="bg-stone-100"], [class*="bg-surface"]
 ) {
-  background-color: var(--brand-surface) !important;
-  color: var(--brand-text) !important;
+  background-color: var(--brand-surface);
+  color: var(--brand-text);
 }
 html.a11y-dark body :is(
   [class*="text-slate-900"], [class*="text-slate-800"], [class*="text-slate-700"], [class*="text-slate-600"], [class*="text-slate-500"],
@@ -3368,115 +3356,24 @@ html.a11y-dark body :is(
   [class*="text-stone-900"], [class*="text-stone-800"], [class*="text-stone-700"], [class*="text-stone-600"], [class*="text-stone-500"],
   [class*="text-ink"], [class*="text-[#111"], [class*="text-[#222"], [class*="text-[#333"]
 ) {
-  color: var(--brand-text) !important;
-}
-html.a11y-dark body :is(
-  [class*="text-blue-"], [class*="text-[#17365d]"]
-) {
-  color: var(--brand-primary) !important;
-}
-html.a11y-dark body :is([class*="text-green-"], [class*="text-emerald-"]) {
-  color: #86efac !important;
-}
-html.a11y-dark body :is(
-  [class*="border-slate-"], [class*="border-gray-"], [class*="border-neutral-"],
-  [class*="border-zinc-"], [class*="border-stone-"], [class*="border-ink"]
-) {
-  border-color: var(--brand-border) !important;
-}
-html.a11y-dark body :is(input, select, textarea) {
-  color: var(--brand-text) !important;
-  background-color: var(--brand-surface) !important;
-  border-color: var(--brand-border) !important;
-}
-html.a11y-dark body :is(input, textarea)::placeholder {
-  color: #dbeafe !important;
-}
-html.a11y-dark body :is(button:disabled, input:disabled, select:disabled, textarea:disabled) {
-  color: #dbeafe !important;
-  background-color: #263b59 !important;
-  border-color: var(--brand-border) !important;
-  opacity: 1;
-}
-
-/* Explicit shared components whose base colors are not utility classes. */
-html.a11y-dark .storefront-accessibility-toolbar :is(button, section, h2, p, a) {
   color: var(--brand-text);
 }
-html.a11y-dark .platform-language-switcher {
-  background: var(--brand-surface) !important;
-  color: var(--brand-text) !important;
-  border-color: var(--brand-border) !important;
+html.a11y-dark body :is(input, select, textarea) {
+  color: var(--brand-text);
+  background-color: var(--brand-surface);
+  border-color: var(--brand-border);
 }
-html.a11y-dark .platform-language-switcher svg {
-  color: var(--brand-text) !important;
+html.a11y-dark body :is(input, textarea)::placeholder {
+  color: #dbeafe;
 }
-html.a11y-dark .brand-root :is(
-  .storefront-card, .storefront-language-switcher, .seller-dashboard-header,
-  .seller-public-link-card, .seller-onboarding-card
-) {
-  background: var(--brand-surface) !important;
-  color: var(--brand-text) !important;
-  border-color: var(--brand-border) !important;
+html.a11y-dark body button:not(:disabled):not([data-appointment-calendar="true"] button):not([data-seller-calendar-panel="true"] button),
+html.a11y-dark body button:disabled:not([data-appointment-calendar="true"] button):not([data-seller-calendar-panel="true"] button) {
+  color: #0b1730;
+  background-color: #ffffff;
+  border-color: #ffffff;
 }
-html.a11y-dark .brand-root :is(
-  .seller-public-link-card, .seller-onboarding-card
-) :is(summary, h2, p, label, button, span, svg) {
-  color: var(--brand-text) !important;
-}
-html.a11y-dark .brand-root .storefront-card :is(p, li, small, label, dt, dd, th, td, summary, figcaption) {
-  color: var(--brand-muted) !important;
-}
-html.a11y-dark .brand-root .storefront-card .storefront-card-price,
-html.a11y-dark .brand-root .business-title {
-  color: var(--brand-primary) !important;
-}
-html.a11y-dark .brand-root .storefront-card-service-duration {
-  background: var(--brand-secondary) !important;
-  color: var(--brand-text) !important;
-  border-color: var(--brand-border) !important;
-  font-weight: 700 !important;
-}
-
-/* Marketing page uses the same semantic roles; artwork and photos remain untouched. */
-html.a11y-dark .btime-marketing {
-  background: var(--brand-background) !important;
-  color: var(--brand-text) !important;
-}
-html.a11y-dark .btime-marketing :is(
-  h1, h2, h3, h4, p, li, small, strong, span, label, summary, figcaption,
-  .bm-header, .bm-footer, .bm-features, .bm-quick-points, .bm-hero,
-  .bm-features-grid article, .bm-hero-placeholder, .bm-announcement
-) {
-  color: var(--brand-text) !important;
-}
-html.a11y-dark .btime-marketing :is(
-  .bm-header, .bm-footer, .bm-features, .bm-quick-points, .bm-hero,
-  .bm-features-grid article, .bm-hero-placeholder, .bm-announcement
-) {
-  background: var(--brand-surface) !important;
-  border-color: var(--brand-border) !important;
-}
-html.a11y-dark .btime-marketing :is(
-  .bm-nav a, .bm-contact-legal, .bm-contact-link
-) {
-  color: var(--brand-primary) !important;
-}
-html.a11y-dark .btime-marketing :is(.bm-button, .bm-login) {
-  background: #17365d !important;
-  color: #ffffff !important;
-  border-color: #17365d !important;
-}
-html.a11y-dark .btime-marketing :is(.bm-button, .bm-login) span {
-  color: var(--brand-primary-fg) !important;
-}
-html.a11y-dark .btime-marketing :is(input, select, textarea) {
-  color: var(--brand-text) !important;
-  background: var(--brand-surface) !important;
-  border-color: var(--brand-border) !important;
-}
-html.a11y-dark .btime-marketing :is(a:hover, button:hover) {
-  filter: brightness(1.12);
+html.a11y-dark .storefront-accessibility-toolbar :is(button, section, h2, p, a) {
+  border-color: var(--brand-border);
 }
 
 /* Combined dark + high-contrast state must override both independent modes. */
@@ -3494,10 +3391,12 @@ html.a11y-dark.a11y-contrast {
   --foreground: #ffffff !important;
   color-scheme: dark;
 }
+
 html.a11y-dark.a11y-contrast body {
   background: var(--brand-background) !important;
   color: var(--brand-text) !important;
 }
+
 /* Tenant roots declare their own tokens, so override them explicitly in the
    combined state instead of relying on inheritance from the html element. */
 html.a11y-dark.a11y-contrast .brand-root {
@@ -3513,46 +3412,39 @@ html.a11y-dark.a11y-contrast .brand-root {
   background: var(--brand-background) !important;
   color: var(--brand-text) !important;
 }
+
 html.a11y-dark.a11y-contrast body :is(input, select, textarea, button) {
   border-color: #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast :focus-visible {
   outline: 4px solid #ffffff !important;
   outline-offset: 3px !important;
   box-shadow: 0 0 0 2px #050d1c !important;
 }
+
 html.a11y-dark.a11y-contrast body a {
   color: var(--brand-primary) !important;
 }
+
 html.a11y-dark.a11y-contrast body :is([class*="text-blue-"], [class*="text-[#17365d]"]) {
   color: var(--brand-primary) !important;
 }
+
 html.a11y-dark.a11y-contrast body :is([class*="text-green-"], [class*="text-emerald-"]) {
   color: #86efac !important;
 }
 
-
-
-/* Keep marketing links and filled actions readable against the shared palettes. */
-html.a11y-dark .btime-marketing .bm-header .bm-login,
-html.a11y-dark .btime-marketing .bm-hero-actions .bm-button {
-  color: var(--brand-primary-fg) !important;
-  background: var(--brand-primary) !important;
-  border-color: var(--brand-primary) !important;
-}
-html.a11y-dark .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link) {
-  color: var(--brand-primary) !important;
-}
 html.a11y-contrast .btime-marketing .bm-header .bm-login,
 html.a11y-contrast .btime-marketing .bm-hero-actions .bm-button {
   color: #ffffff !important;
   background: #17365d !important;
   border-color: #17365d !important;
 }
+
 html.a11y-contrast .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link) {
   color: #003b73 !important;
 }
-
 
 html.a11y-dark.a11y-contrast .btime-marketing .bm-header .bm-login,
 html.a11y-dark.a11y-contrast .btime-marketing .bm-hero-actions .bm-button {
@@ -3560,162 +3452,125 @@ html.a11y-dark.a11y-contrast .btime-marketing .bm-hero-actions .bm-button {
   background: #bfdbfe !important;
   border-color: #bfdbfe !important;
 }
+
 html.a11y-dark.a11y-contrast .btime-marketing :is(.bm-nav a, .bm-contact-legal, .bm-contact-link) {
   color: #bfdbfe !important;
 }
 
-
-/* Route/component-specific contrast corrections found by axe in platform admin and seller views. */
-html.a11y-dark body :is(h1, h2, h3, h4, h5, h6) {
-  color: var(--brand-text) !important;
-}
 html.a11y-contrast body :is(h1, h2, h3, h4, h5, h6) {
   color: #000000 !important;
 }
-html.a11y-dark body [class*="bg-blue-50"] {
-  background-color: var(--brand-surface) !important;
-  color: var(--brand-text) !important;
-}
+
 html.a11y-contrast body [class*="bg-blue-50"] {
   background-color: #ffffff !important;
   color: #000000 !important;
 }
-html.a11y-dark body [class*="border-blue-200"] {
-  border-color: var(--brand-border) !important;
-}
+
 html.a11y-contrast body [class*="border-blue-200"] {
   border-color: #000000 !important;
 }
-html.a11y-dark .storefront-accessibility-toolbar button[aria-pressed="true"] {
-  color: #0b1730 !important;
-}
+
 html.a11y-dark.a11y-contrast .storefront-accessibility-toolbar button[aria-pressed="true"] {
   color: #050d1c !important;
 }
-html.a11y-dark .brand-root :is(a, [class~="text-primary"]):not([class*="text-green"]):not([class*="text-emerald"]) {
-  color: var(--brand-primary) !important;
-}
+
 html.a11y-contrast .brand-root :is(a, [class~="text-primary"]):not([class*="text-green"]):not([class*="text-emerald"]) {
   color: #003b73 !important;
 }
-html.a11y-dark .brand-root [class*="text-ink"] {
-  color: var(--brand-text) !important;
-  opacity: 1 !important;
-}
+
 html.a11y-contrast .brand-root [class*="text-ink"] {
   color: #000000 !important;
   opacity: 1 !important;
 }
-html.a11y-dark .brand-root [role="group"] button {
-  color: var(--brand-text) !important;
-  background-color: var(--brand-surface) !important;
-  border-color: var(--brand-border) !important;
-}
+
 html.a11y-contrast .brand-root [role="group"] button {
   color: #000000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
-html.a11y-dark .brand-root [aria-current="page"] {
-  color: var(--brand-primary) !important;
-  background-color: var(--brand-secondary) !important;
-  border-color: var(--brand-border) !important;
-}
+
 html.a11y-contrast .brand-root [aria-current="page"] {
   color: #17365d !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
-html.a11y-dark .brand-root [class*="ring-primary"] {
-  color: var(--brand-text) !important;
-  background-color: var(--brand-surface) !important;
-  border-color: var(--brand-border) !important;
-}
+
 html.a11y-contrast .brand-root [class*="ring-primary"] {
   color: #000000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
-html.a11y-dark .brand-root [data-customer-appointment-manager],
-html.a11y-dark .brand-root [data-appointment-card] {
-  background-color: var(--brand-surface) !important;
-  color: var(--brand-text) !important;
-  border-color: var(--brand-border) !important;
-}
+
 html.a11y-contrast .brand-root [data-customer-appointment-manager],
 html.a11y-contrast .brand-root [data-appointment-card] {
   background-color: #ffffff !important;
   color: #000000 !important;
   border-color: #000000 !important;
 }
-html.a11y-dark .brand-root [data-appointment-card] :is(p, span, li, dt, dd, label, h1, h2, h3, summary) {
-  color: var(--brand-text) !important;
-}
+
 html.a11y-contrast .brand-root [data-appointment-card] :is(p, span, li, dt, dd, label, h1, h2, h3, summary) {
   color: #000000 !important;
 }
-html.a11y-dark body :is(.bac-section-heading, .bac-media-field, .bac-announcement-help, .bac-add-announcement, .bac-section-summary) {
-  background-color: var(--brand-surface) !important;
-  color: var(--brand-text) !important;
-  border-color: var(--brand-border) !important;
-}
-html.a11y-dark body :is(.bac-section-heading, .bac-media-field, .bac-section-summary) :is(h2, h3, p, span, b, label, strong, small) {
-  color: var(--brand-text) !important;
-}
+
 html.a11y-contrast body :is(.bac-section-heading, .bac-media-field, .bac-announcement-help, .bac-add-announcement, .bac-section-summary) {
   background-color: #ffffff !important;
   color: #000000 !important;
   border-color: #000000 !important;
 }
+
 html.a11y-contrast body :is(.bac-section-heading, .bac-media-field, .bac-section-summary) :is(h2, h3, p, span, b, label, strong, small) {
   color: #000000 !important;
 }
-html.a11y-dark body :is(select, input, textarea, button)[class*="border-slate-300"] {
-  color: var(--brand-text) !important;
-  background-color: var(--brand-surface) !important;
-  border-color: var(--brand-border) !important;
-}
-
 
 /* Combined mode must win over light-only high-contrast rules above it. */
 html.a11y-dark.a11y-contrast body :is(h1, h2, h3, h4, h5, h6, p, span, li, dt, dd, label, small, strong, summary, figcaption) {
   color: #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast body a,
 html.a11y-dark.a11y-contrast body a :is(span, strong, small) {
   color: #bfdbfe !important;
 }
+
 html.a11y-dark.a11y-contrast body :is([class*="text-red-"], [class*="text-rose-"]) {
   color: #fca5a5 !important;
 }
+
 html.a11y-dark.a11y-contrast body :is([class*="text-amber-"], [class*="text-yellow-"], [class*="text-orange-"]) {
   color: #fcd34d !important;
 }
+
 html.a11y-dark.a11y-contrast body [class*="bg-blue-50"] {
   background-color: #152844 !important;
   color: #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast body [class*="border-blue-200"] {
   border-color: #526987 !important;
 }
+
 html.a11y-dark.a11y-contrast .brand-root :is(a, [class~="text-primary"]):not([class*="text-green"]):not([class*="text-emerald"]) {
   color: #bfdbfe !important;
 }
+
 html.a11y-dark.a11y-contrast .brand-root [class*="text-ink"] {
   color: #ffffff !important;
   opacity: 1 !important;
 }
+
 html.a11y-dark.a11y-contrast .brand-root [role="group"] button,
 html.a11y-dark.a11y-contrast .brand-root [class*="ring-primary"] {
   color: #ffffff !important;
   background-color: #152844 !important;
   border-color: #526987 !important;
 }
+
 html.a11y-dark.a11y-contrast .brand-root [aria-current="page"] {
   color: #bfdbfe !important;
   background-color: #172b49 !important;
   border-color: #526987 !important;
 }
+
 html.a11y-dark.a11y-contrast .brand-root [data-customer-appointment-manager],
 html.a11y-dark.a11y-contrast .brand-root [data-appointment-card],
 html.a11y-dark.a11y-contrast body :is(.bac-section-heading, .bac-media-field, .bac-announcement-help, .bac-add-announcement, .bac-section-summary) {
@@ -3723,92 +3578,57 @@ html.a11y-dark.a11y-contrast body :is(.bac-section-heading, .bac-media-field, .b
   color: #ffffff !important;
   border-color: #526987 !important;
 }
+
 html.a11y-dark.a11y-contrast body :is(.bac-section-heading, .bac-media-field, .bac-section-summary) :is(h2, h3, p, span, b, label, strong, small) {
   color: #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast .brand-root [data-appointment-card] :is(p, span, li, dt, dd, label, h1, h2, h3, summary) {
   color: #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast body :is(button, a)[class*="bg-primary"] {
   color: #050d1c !important;
 }
-/* Marketing accessibility colors are owned by web/app/marketing.css. */
 
-
-/* Pale amber notice surfaces need dark-mode surfaces, not amber text on cream. */
-/* Keep tenant legal/footer links readable when tenant palette tokens are dark. */
-html.a11y-dark body .brand-root a,
-html.a11y-dark body .brand-root a :is(span, strong, small) {
-  color: #bfdbfe !important;
-}
-
-
-/* Component-rooted accessibility corrections from the 2026-12-30 axe report.
-   These selectors replace fixed tenant/admin colors at the component boundary. */
-html.a11y-dark .brand-root .transition {
-  color: #ffffff !important;
-}
-html.a11y-dark .brand-root a.transition,
-html.a11y-dark .brand-root a.transition :is(span, strong, small) {
-  color: #bfdbfe !important;
-}
 html.a11y-contrast .brand-root a,
 html.a11y-contrast .brand-root a :is(span, strong, small) {
   color: #003b73 !important;
 }
+
 html.a11y-contrast .brand-root [class*="text-red-"] {
   color: #8b0000 !important;
 }
-html.a11y-dark .brand-root [class*="bg-red-50"] {
-  color: #ffffff !important;
-  background-color: #7f1d1d !important;
-  border-color: #fca5a5 !important;
-}
-html.a11y-dark .brand-root [class*="bg-red-50"] :is(p, span, strong, small) {
-  color: #ffffff !important;
-}
+
 html.a11y-contrast .brand-root [class*="bg-red-50"] {
   color: #8b0000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
 
-/* Seller navigation uses semantic surface classes in its source markup.
-   Keep selected and unselected controls readable in all preference combinations. */
-html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is(button, section, h2) {
-  color: #ffffff !important;
-}
-html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is(button, section) {
-  background-color: #152844 !important;
-  border-color: #526987 !important;
-}
-html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is([aria-current="page"], [aria-pressed="true"]) {
-  color: #bfdbfe !important;
-  background-color: #172b49 !important;
-  border-color: #bfdbfe !important;
-}
-html.a11y-dark .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"] :is(span, strong, small) {
-  color: #bfdbfe !important;
-}
 html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is(button, section, h2) {
   color: #000000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
+
 html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is([aria-current="page"], [aria-pressed="true"]) {
   color: #003b73 !important;
   background-color: #ffffff !important;
   border: 2px solid #000000 !important;
 }
+
 html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"],
 html.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-shell a[target="_blank"] :is(span, strong, small) {
   color: #003b73 !important;
 }
+
 html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is(button, section, h2) {
   color: #ffffff !important;
   background-color: #152844 !important;
   border-color: #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast .brand-root[data-seller-dashboard] .seller-dashboard-tabs :is([aria-current="page"], [aria-pressed="true"]) {
   color: #bfdbfe !important;
   background-color: #172b49 !important;
@@ -3820,22 +3640,13 @@ html.a11y-contrast body a[class*="bg-slate-900"],
 html.a11y-contrast body a[class*="bg-slate-900"] :is(span, strong, small) {
   color: #ffffff !important;
 }
-html.a11y-dark body a[class*="bg-slate-900"],
-html.a11y-dark body a[class*="bg-slate-900"] :is(span, strong, small) {
-  color: #ffffff !important;
-}
 
-
-/* Amber utility surfaces are used for notices on auth and legal pages; map them too. */
-html.a11y-dark body [class*="bg-amber-"] {
-  color: var(--brand-text) !important;
-  background-color: var(--brand-surface) !important;
-}
 html.a11y-contrast body [class*="bg-amber-"] {
   color: #000000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
+
 html.a11y-dark.a11y-contrast body [class*="bg-amber-"] {
   color: #ffffff !important;
   background-color: #050d1c !important;
@@ -3844,94 +3655,77 @@ html.a11y-dark.a11y-contrast body [class*="bg-amber-"] {
 
 /* Text-primary utilities can inherit a pale dark-mode accent on light cards. */
 html.a11y-contrast body [class~="text-primary"] { color: #003b73 !important; }
+
 html.a11y-dark.a11y-contrast body [class~="text-primary"] { color: #ffffff !important; }
 
-
-/* Final component-owned accessibility colors. Keep these unlayered and last so they
-   override the Tailwind utility classes used by the affected controls. */
-html.a11y-dark body .brand-root footer a.transition[class*="hover:text-primary"] {
-  color: #ffffff !important;
-  background-color: #152844 !important;
-  border-color: #526987 !important;
-}
 html.a11y-contrast body .brand-root footer a.transition[class*="hover:text-primary"] {
   color: #003b73 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
+
 html.a11y-dark.a11y-contrast body .brand-root footer a.transition[class*="hover:text-primary"] {
   color: #ffffff !important;
   background-color: #050d1c !important;
   border-color: #ffffff !important;
 }
+
 html.a11y-contrast body .brand-root a[class*="hover:underline"] { color: #003b73 !important; }
 
-html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"],
-html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] [data-appointment-summary="true"] {
-  color: #ffffff !important;
-  background-color: #152844 !important;
-  border-color: #526987 !important;
-}
-html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"] .text-primary { color: #bfdbfe !important; }
 html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"],
 html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [data-appointment-summary="true"] {
   color: #ffffff !important;
   background-color: #050d1c !important;
   border-color: #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] section[data-appointment-card="true"] .text-primary { color: #ffffff !important; }
+
 html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"],
 html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"] {
   color: #ffffff !important;
   background-color: #450a0a !important;
   border-color: #fca5a5 !important;
 }
+
 html.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [class*="border-red-200"] {
   color: #8b0000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
 
-html.a11y-dark body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button {
-  color: #ffffff !important;
-  background-color: #152844 !important;
-  border-color: #526987 !important;
-}
-html.a11y-dark body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-current="page"],
-html.a11y-dark body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-pressed="true"] {
-  color: #ffffff !important;
-  background-color: #172b49 !important;
-  border-color: #ffffff !important;
-}
 html.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button {
   color: #000000 !important;
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
+
 html.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-current="page"],
 html.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-pressed="true"] {
   color: #003b73 !important;
   background-color: #ffffff !important;
   border: 2px solid #000000 !important;
 }
+
 html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button {
   color: #ffffff !important;
   background-color: #050d1c !important;
   border-color: #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-current="page"],
 html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] nav.seller-dashboard-tabs button[aria-pressed="true"] {
   color: #ffffff !important;
   background-color: #172b49 !important;
   border: 2px solid #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-dashboard-shell a[target="_blank"],
 html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-dashboard-shell a[target="_blank"] span { color: #ffffff !important; }
 
-html.a11y-dark .btime-admin-content label { color: #f8fafc !important; }
 html.a11y-contrast .btime-admin-content label { color: #000000 !important; }
-html.a11y-dark.a11y-contrast .btime-admin-content label { color: #ffffff !important; }
 
+html.a11y-dark.a11y-contrast .btime-admin-content label { color: #ffffff !important; }
 
 /* Accessibility mode changes must not animate text/background colors through low-contrast intermediate states. */
 html.a11y-dark body *, html.a11y-dark body *::before, html.a11y-dark body *::after,
@@ -3939,10 +3733,6 @@ html.a11y-contrast body *, html.a11y-contrast body *::before, html.a11y-contrast
   transition-property: transform, box-shadow, opacity !important;
 }
 
-/* The appointment card's BTime eyebrow intentionally sits on a pale brand-tint pill. */
-html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] [data-appointment-card="true"] > p[class~="text-primary"] {
-  color: #0b1730 !important;
-}
 html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [data-appointment-card="true"] > p[class~="text-primary"] {
   color: #050d1c !important;
 }
@@ -3953,12 +3743,15 @@ html.a11y-dark body .brand-root[data-seller-dashboard="true"] [data-seller-calen
   background-color: #152844 !important;
   border-color: #526987 !important;
 }
+
 html.a11y-dark body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] [class*="text-gray-"] {
   color: #ffffff !important;
 }
+
 html.a11y-dark body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] :is([class*="border-gray-"], [class~="border-s"]) {
   border-color: #526987 !important;
 }
+
 html.a11y-dark body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] button[aria-pressed="true"] {
   color: #050d1c !important;
   background-color: #bfdbfe !important;
@@ -3970,12 +3763,15 @@ html.a11y-contrast body .brand-root[data-seller-dashboard="true"] [data-seller-c
   background-color: #ffffff !important;
   border-color: #000000 !important;
 }
+
 html.a11y-contrast body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] [class*="text-gray-"] {
   color: #000000 !important;
 }
+
 html.a11y-contrast body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] :is([class*="border-gray-"], [class~="border-s"]) {
   border-color: #000000 !important;
 }
+
 html.a11y-contrast body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] button[aria-pressed="true"] {
   color: #ffffff !important;
   background-color: #003b73 !important;
@@ -3987,18 +3783,20 @@ html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] [dat
   background-color: #050d1c !important;
   border-color: #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] [class*="text-gray-"] {
   color: #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] :is([class*="border-gray-"], [class~="border-s"]) {
   border-color: #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] [data-seller-calendar-panel="true"] button[aria-pressed="true"] {
   color: #050d1c !important;
   background-color: #bfdbfe !important;
   border-color: #ffffff !important;
 }
-
 
 /* The customer appointment calendar has its own fixed white surface inside the appointment card. */
 html.a11y-dark body .brand-root [data-appointment-calendar="true"] {
@@ -4006,63 +3804,43 @@ html.a11y-dark body .brand-root [data-appointment-calendar="true"] {
   background: #152844 !important;
   border-color: #526987 !important;
 }
+
 html.a11y-dark body .brand-root [data-appointment-calendar="true"] button[aria-pressed="true"] {
   color: #050d1c !important;
   background: #bfdbfe !important;
   border-color: #bfdbfe !important;
 }
+
 html.a11y-contrast body .brand-root [data-appointment-calendar="true"] {
   color: #000000 !important;
   background: #ffffff !important;
   border-color: #000000 !important;
 }
+
 html.a11y-contrast body .brand-root [data-appointment-calendar="true"] button[aria-pressed="true"] {
   color: #ffffff !important;
   background: #003b73 !important;
   border-color: #000000 !important;
 }
+
 html.a11y-dark.a11y-contrast body .brand-root [data-appointment-calendar="true"] {
   color: #ffffff !important;
   background: #050d1c !important;
   border-color: #ffffff !important;
 }
+
 html.a11y-dark.a11y-contrast body .brand-root [data-appointment-calendar="true"] button[aria-pressed="true"] {
   color: #050d1c !important;
   background: #bfdbfe !important;
   border-color: #ffffff !important;
 }
 
-/* Primary filled actions must keep a readable foreground after the generic
-   dark-mode transition rule. Tenant roots can otherwise retain white text
-   from their normal palette on the shared pale-blue dark-mode primary. */
-html.a11y-dark .brand-root :is(button, a)[class~="bg-primary"] {
-  color: #0b1730 !important;
-}
 html.a11y-dark .brand-root .storefront-order-bar > button:last-child,
 html.a11y-dark.a11y-contrast .brand-root .storefront-order-bar > button:last-child {
   background: #93c5fd !important;
   color: #0b1730 !important;
 }
+
 html.a11y-contrast .brand-root :is(button, a)[class~="bg-primary"] {
   color: #ffffff !important;
-}
-
-/* Dedicated sticky order action: keep its label readable independently of
-   the generic .transition and text-primary utilities used elsewhere. */
-.brand-root .storefront-order-bar .storefront-order-bar-action {
-  background-color: color-mix(in srgb, var(--brand-primary) 10%, transparent) !important;
-  color: var(--brand-primary) !important;
-  -webkit-text-fill-color: var(--brand-primary) !important;
-}
-html.a11y-dark .brand-root .storefront-order-bar .storefront-order-bar-action,
-html.a11y-dark.a11y-contrast .brand-root .storefront-order-bar .storefront-order-bar-action {
-  background-color: #93c5fd !important;
-  color: #0b1730 !important;
-  -webkit-text-fill-color: #0b1730 !important;
-  opacity: 1 !important;
-}
-html.a11y-contrast .brand-root .storefront-order-bar .storefront-order-bar-action {
-  background-color: #17365d !important;
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
 }
