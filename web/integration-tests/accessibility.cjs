@@ -467,6 +467,26 @@ const routes = [
             if (combinedColors.tenantBackground !== null && combinedColors.tenantBackground !== 'rgb(5, 13, 28)') failures.push({ route, viewport, error: `Combined mode must apply the same high-contrast background inside .brand-root; computed background was ${combinedColors.tenantBackground}.` });
             if (combinedColors.tenantToken !== null && combinedColors.tenantToken.toLowerCase() !== '#050d1c') failures.push({ route, viewport, error: `Combined mode must override tenant-local background tokens; computed token was ${combinedColors.tenantToken}.` });
             if (combinedColors.tenantPrimary !== null && combinedColors.tenantPrimary.toLowerCase() !== '#bfdbfe') failures.push({ route, viewport, error: `Combined mode must use the shared BTime primary token inside .brand-root; computed token was ${combinedColors.tenantPrimary}.` });
+
+            if (route === '/biz/a11y-demo') {
+              const combinedStorefrontColors = await page.evaluate(() => {
+                const title = document.querySelector('.brand-root[data-storefront-profile="default"] .business-title');
+                const duration = document.querySelector('.brand-root[data-storefront-profile="default"] .storefront-card-service-duration');
+                return {
+                  title: title ? getComputedStyle(title).color : null,
+                  duration: duration ? {
+                    color: getComputedStyle(duration).color,
+                    background: getComputedStyle(duration).backgroundColor,
+                  } : null,
+                };
+              });
+              if (combinedStorefrontColors.title && combinedStorefrontColors.title !== 'rgb(255, 255, 255)') {
+                failures.push({ route, viewport, error: `Business title must remain white in dark + high contrast; computed color was ${combinedStorefrontColors.title}.` });
+              }
+              if (combinedStorefrontColors.duration && (combinedStorefrontColors.duration.color !== 'rgb(255, 255, 255)' || combinedStorefrontColors.duration.background !== 'rgb(5, 13, 28)')) {
+                failures.push({ route, viewport, error: `Service-duration chip must retain a dark surface and white text in dark + high contrast; computed styles: ${JSON.stringify(combinedStorefrontColors.duration)}.` });
+              }
+            }
             if (viewport.width === 390) {
               const combinedAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
               if (combinedAxe.violations.length) {
