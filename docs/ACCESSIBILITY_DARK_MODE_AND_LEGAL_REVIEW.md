@@ -578,3 +578,28 @@ Use the Preview URL above. Test only presentation and navigation; do not create 
 - The normal/light appearance and light-only high-contrast selectors were not intentionally modified. Calendar-specific sections remain outside the palette rewrite and were preserved.
 - This is a source-level change only until a fresh Preview build and manual visual retest confirm the result. Retest dark only, high contrast only, and dark + high contrast on customer, seller-admin, platform-admin, and marketing pages. Do not merge or deploy to Production without approval.
 - Follow-up source review also found tenant storefront roots declare their own brand tokens. Those roots now receive the same dark palette explicitly in dark-only mode, as well as in combined mode, so tenant-defined primary colors cannot leak back into dark buttons or surfaces.
+
+
+### 2026-12-31 — root-cause correction after failed dark-mode visual review
+
+The user's Preview review showed the dark appearance was visually inconsistent: white text was applied over surfaces that remained light. This is a real implementation failure; earlier static checks and axe checks did not validate the pairing of computed foreground and background colors on every custom component.
+
+**Confirmed causes from the branch source:**
+
+- globals.css applied the dark action background and foreground to nearly every button on body, except two calendar areas. That unintentionally recolored transparent icon buttons, carousel controls, disclosure controls, and other buttons whose component styles were not designed as filled actions.
+- The same global dark text rule forced white text across text-bearing elements, including arbitrary [class*="text-"] utility matches. This exposed a second problem: several route-specific stylesheets still hard-code light gradients, white cards, pale form fields, and dark foreground colors.
+- Concrete examples found in source: the marketing hero gradient and placeholder in marketing.css; the auth shell's !important light gradient and white card in auth.css; the account-home gradient and cards in account/account.css; and the platform-admin home gradient/cards in platform-admin/admin.css. These declarations were not covered by the generic bg-white utility remapping. The platform-admin content editor already had its own scoped dark surface rules.
+
+**Corrections made:**
+
+- Narrowed the global dark action palette to semantic filled controls (bg-primary) and the active accessibility-toolbar toggle. Component controls such as transparent icon buttons, tabs, carousel arrows, and disclosures keep their own presentation.
+- Added a component-owned dark palette to the marketing stylesheet. The page, hero, announcement, feature cards, placeholder, carousel controls, and footer now receive dark surfaces paired with white text; uploaded hero/gallery images remain images and are not recolored.
+- Added route-owned dark surfaces for auth, account home, and platform-admin home, including their custom cards and fields. High-contrast while dark is enabled strengthens borders without switching these surfaces to light.
+- Left normal/light styles and the light-only high-contrast selectors unchanged. Calendar-specific styling remains outside this correction.
+
+**Validation still required:**
+
+- Run the branch CI workflows and build a fresh Preview from the latest branch head.
+- Inspect computed foreground/background pairs on marketing, auth, account, platform-admin home/content, storefront, and seller-management routes in dark-only, high-contrast-only, and combined modes.
+- Verify transparent/icon controls remain transparent and solid primary actions remain legible.
+- The source correction is not visual acceptance. Do not merge or deploy Production until the user confirms the Preview looks correct.
