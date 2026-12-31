@@ -3315,8 +3315,8 @@ html.a11y-dark {
   --brand-text: #ffffff;
   --brand-primary: #1e3353;
   --brand-primary-fg: #ffffff;
-  --a11y-action-background: #1e3353;
-  --a11y-action-foreground: #ffffff;
+  --a11y-action-background: #93c5fd;
+  --a11y-action-foreground: #0b1730;
   --a11y-action-border: #93c5fd;
   --brand-secondary: #1e3353;
   --brand-accent: #bfdbfe;
@@ -3434,8 +3434,8 @@ html.a11y-dark.a11y-contrast {
   --brand-surface: #0b1730;
   --background: #050d1c;
   --foreground: #ffffff;
-  --a11y-action-background: #172b49;
-  --a11y-action-foreground: #ffffff;
+  --a11y-action-background: #bfdbfe;
+  --a11y-action-foreground: #050d1c;
   --a11y-action-border: #ffffff;
   color-scheme: dark;
 }
