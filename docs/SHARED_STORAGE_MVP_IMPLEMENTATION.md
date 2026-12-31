@@ -4000,3 +4000,25 @@ These paths are source-inspected and target-aware, but the current CI additions 
 - Implement and review existing-business Move only as a separate copy/verify/cutover/rollback workflow; never by changing an assignment directly.
 - Build isolated Staging with independent secrets, Registry, Shared and Dedicated PostgreSQL targets, media bucket and disabled external integrations; run the documented acceptance matrix before any Production plan.
 - Production gates remain separately authorized: DB-role audit, read-only preflight on each existing tenant DB, backup/recovery plan and explicit approval for a controlled pilot. No such action is authorized by this checkpoint.
+
+## 2026-12-31 — Deletion lifecycle CI follow-up
+
+### Latest executable CI evidence
+- On code checkpoint `d00c01e571bc59046243c640ad122f4bcc26b69a`, **Backend Build passed** (`npm run build` and `npm test`).
+- The same checkpoint's Business provisioning/deletion lifecycle workflow did **not** complete. Migration serialization/failure-lock test, disposable Registry preparation, and central communication queue lease/recovery test completed successfully. The end-to-end `npm run test:platform-integration` step started at 12:25:46 UTC and was cancelled at 12:55:34 UTC; the workflow has `timeout-minutes: 30`. Treat this as a runtime/timeout blocker, not as a passing or failing deletion assertion. The following Shared provisioning/storage integration step was skipped, so it has no execution result for this checkpoint.
+- The immediately preceding lifecycle run (`a9f4f01b7d81cc55829984a3d52564b66dd3234a`) failed before executing the integration suite because `platformAuth.integration.ts` had a parse error (`Expected "finally" but found ")"` at line 5579). The duplicate/truncated source and try/finally boundaries were corrected by `d00c01e`; Backend Build then passed, but the lifecycle test still needs a complete rerun.
+- Current PR head is a later documentation-only commit (`ee7d68b2e3251c48cf2444a1744088ab6ffe929d`). It has no check runs attached to that exact SHA. Do not infer a green PR matrix from the Backend Build result on the earlier code checkpoint.
+
+### Deletion review — source and test coverage
+- Source trace confirms the deletion route locks the request, validates the current placement against the request's recorded database, refuses ambiguous missing Dedicated databases without an immutable snapshot, checks central and tenant Outbox/provider reservations, persists the frozen target/media manifest before Google token revocation or object deletion, and reuses that manifest on retry.
+- The S3 adapter checks the per-object `Errors` returned by `DeleteObjectsCommand` and throws on partial failure. The current integration test replaces `storage.remove` with a mock that simulates one object being removed before a batch failure, then asserts that retry resends the exact frozen manifest and accepts an already-revoked Google token. This validates Saga orchestration/idempotent retry, but it does **not** exercise the real AWS SDK/S3 adapter response or reconcile actual object existence after a partial S3 result.
+- Shared deletion integration source covers the happy path: delete one tenant's rows, preserve a neighboring business in the same Shared database, and leave the Shared target ready. The lifecycle workflow did not reach the Shared integration step on the latest checkpoint.
+- Still unverified: failure after Shared tenant-row cleanup but before Registry finalization, retry/reconciliation at that boundary, real S3 partial-delete behavior and object-state reconciliation, and concurrent tenant writes/owner changes during the deletion Saga. Do not mark the deletion Saga complete until these cases and the full lifecycle workflow pass.
+
+### Next actions (read-only review; no Production or database access)
+1. Investigate and reduce the `platformAuth.integration.ts` runtime or split the long lifecycle suite into independently bounded tests; alternatively adjust the workflow timeout only after understanding the runtime. Do not rerun repeatedly without addressing the 30-minute timeout.
+2. Re-run the corrected lifecycle workflow and confirm the Shared storage integration step executes rather than being skipped.
+3. Add/verify failure injection for Shared cleanup followed by Registry-finalization failure, plus the actual S3 adapter's per-object error response and object-state reconciliation.
+4. Continue the already-listed secondary-target maintenance acceptance, Move workflow, and isolated Staging gates.
+
+No application code, SQL, database, Production environment, tenant assignment, migration, schedule, or Safety Sweep setting was changed during this review. Only this implementation-status document is being updated to record the observed CI outcome.
