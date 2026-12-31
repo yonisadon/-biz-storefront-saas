@@ -3928,3 +3928,122 @@ html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager
   background: #071426 !important;
   border: 2px solid #ffffff !important;
 }
+
+
+/* Seller management panels: make fixed Tailwind surfaces readable in all accessibility modes. */
+html.a11y-dark body .brand-root[data-seller-dashboard="true"] {
+  background: var(--brand-background) !important;
+  background-image: none !important;
+}
+html.a11y-dark body .brand-root[data-seller-dashboard="true"] :is(
+  .seller-dashboard-header, .seller-public-link-card, .seller-onboarding-card, .seller-dashboard-tabs
+) {
+  color: #ffffff !important;
+  background: #152844 !important;
+  background-image: none !important;
+  border-color: #526987 !important;
+}
+html.a11y-dark body .brand-root[data-seller-dashboard="true"] .seller-public-link-card input {
+  color: #ffffff !important;
+  background: #0b1730 !important;
+  border-color: #526987 !important;
+}
+html.a11y-dark body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel :is(
+  [class*="bg-white"], [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-gray-200"]
+) {
+  color: #ffffff !important;
+  background-color: #152844 !important;
+  border-color: #526987 !important;
+}
+html.a11y-dark body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel [class*="text-gray-"] {
+  color: #ffffff !important;
+}
+html.a11y-dark body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel :is(
+  [class~="bg-blue-50"], [class~="bg-blue-100"], [class~="bg-blue-200"]
+) {
+  color: #dbeafe !important;
+  background-color: #17365d !important;
+  border-color: #60a5fa !important;
+}
+html.a11y-dark body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel :is(
+  [class~="bg-emerald-50"], [class~="bg-emerald-100"], [class~="bg-green-50"]
+) {
+  color: #ffffff !important;
+  background-color: #123524 !important;
+  border-color: #34d399 !important;
+}
+html.a11y-dark body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel [class~="bg-violet-200"] {
+  color: #ffffff !important;
+  background-color: #3b2f5b !important;
+  border-color: #a78bfa !important;
+}
+html.a11y-dark body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel :is(input, select, textarea, button):disabled {
+  opacity: .78;
+}
+html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] :is(
+  .seller-dashboard-header, .seller-public-link-card, .seller-onboarding-card, .seller-dashboard-tabs
+) {
+  color: #ffffff !important;
+  background: #050d1c !important;
+  background-image: none !important;
+  border-color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-public-link-card input {
+  color: #ffffff !important;
+  background: #050d1c !important;
+  border-color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel :is(
+  [class*="bg-white"], [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-gray-200"]
+) {
+  color: #ffffff !important;
+  background-color: #050d1c !important;
+  border-color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel [class*="text-gray-"] {
+  color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel :is(
+  [class*="bg-blue-"], [class*="bg-emerald-"], [class*="bg-green-"], [class*="bg-violet-"]
+) {
+  color: #ffffff !important;
+  background-color: #050d1c !important;
+  border-color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel :is(input, select, textarea, button):disabled {
+  opacity: .9;
+}
+
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] {
+  background: #ffffff !important;
+  background-image: none !important;
+  color: #000000 !important;
+}
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] :is(
+  .seller-dashboard-header, .seller-public-link-card, .seller-onboarding-card, .seller-dashboard-tabs
+) {
+  color: #000000 !important;
+  background: #ffffff !important;
+  background-image: none !important;
+  border-color: #000000 !important;
+}
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel :is(
+  [class*="bg-white"], [class*="bg-gray-50"], [class*="bg-gray-100"], [class*="bg-gray-200"],
+  [class*="bg-blue-"], [class*="bg-emerald-"], [class*="bg-green-"], [class*="bg-violet-"]
+) {
+  color: #000000 !important;
+  background-color: #ffffff !important;
+  border-color: #000000 !important;
+}
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel [class*="text-gray-"] {
+  color: #000000 !important;
+}
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] :is(
+  .seller-dashboard-header, .seller-public-link-card, .seller-onboarding-card, .seller-dashboard-tabs,
+  .seller-dashboard-panel :is(section, article, li, fieldset, dialog)
+) {
+  border-color: #000000 !important;
+}
+html.a11y-contrast:not(.a11y-dark) body .brand-root[data-seller-dashboard="true"] .seller-dashboard-panel :is(input, select, textarea, button):disabled {
+  opacity: .85;
+}
