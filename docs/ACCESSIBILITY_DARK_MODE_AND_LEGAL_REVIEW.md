@@ -636,3 +636,14 @@ Implemented a customer-route-only correction in `globals.css`, scoped to `.brand
 - Light mode is untouched. The platform homepage, platform/admin shells, and seller-management page are not targeted because they do not carry the customer storefront profile marker. No calendar-specific selectors or booking behavior were changed.
 
 This is a source-level correction only. A successful build and Preview visual verification are still required before claiming the customer page is fixed. Verify the exact customer route in all three states (normal, dark, dark + high contrast), including service selection and booking flow. Do not merge PR #173 or deploy Production without explicit approval.
+
+
+### 2026-12-31 — root cause: inline tenant tokens outranked accessibility palette
+
+- Confirmed the customer storefront root calls `themeVars(data.branding?.colors)` from `web/lib/theme.ts`. That helper writes tenant palette values as inline CSS custom properties on `.brand-root`.
+- Normal stylesheet declarations in the earlier `html.a11y-dark .brand-root` and combined dark/high-contrast rules could not override those inline custom properties. This allowed tenant primary/secondary/accent/background/text colors to leak into accessibility mode and made the page appear to mix two palettes.
+- Corrected the source of the conflict in `web/app/globals.css`: the dark and dark+high-contrast accessibility token declarations now use narrowly scoped `!important` only on the semantic custom properties at the `.brand-root` boundary. This is intentional: it overrides inline tenant token values without applying blanket `!important` to component backgrounds or text.
+- Dark mode now uses a light blue semantic primary accent on dark surfaces; dark+high-contrast uses a brighter accent and white border/focus tokens. Both modes retain their own dark surface, text, and action roles.
+- This applies to `.brand-root` customer and seller surfaces where tenant tokens are injected, consistent with the platform-wide accessibility requirement. It does not alter the marketing/platform homepage if it is not rendered inside `.brand-root`, and does not change tenant colors when accessibility mode is off.
+- The previous customer-only surface overrides remain temporarily as a compatibility layer for theme presets with literal white gradients/surfaces; they are not the fix for inline token precedence. Reassess and remove them only after computed-style/browser tests prove they are redundant.
+- Validation still required: CI/build, automated computed-style assertions for tenant inline token precedence in dark and dark+high-contrast, and manual Preview review. No visual pass is claimed yet. PR #173 remains Draft/unmerged; no Production deploy or homepage change was made.
