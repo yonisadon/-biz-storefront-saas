@@ -689,3 +689,12 @@ Added computed-style regression assertions to the customer storefront accessibil
 - Tightened the rule at the actual component boundary: `.brand-root .storefront-card-service-duration`, without the extra profile-attribute dependency. In dark-only and dark + high-contrast modes, the chip now receives an explicit dark `background` and `background-color`, white text, and the mode-appropriate border, with narrowly scoped priority on this one chip only.
 - The component markup confirms the chip itself carries `storefront-card-service-duration` and the conflicting utility is `bg-secondary/30`. No JSX, text, dimensions, layout, service data, booking behavior, calendar, light mode, or platform homepage changes are included.
 - Do not rerun accessibility tests, per the user's explicit instruction. Build the Preview and request a visual retest of this exact chip; build success alone is not visual acceptance.
+
+
+### 2026-12-31 — customer appointment management dark-mode fixes (reported issues 1–3)
+
+- Scope: only elements inside `[data-customer-appointment-manager="true"]` on the customer appointment-management page; no seller dashboard/calendar, storefront homepage, booking flow, or light-mode changes.
+- BTime wordmark: increase contrast using a light-blue label surface and bright text in dark mode; white text/outlined label in dark + high contrast.
+- Rescheduling calendar: replace the fixed white canvas with a dark navy surface; explicitly distinguish month navigation, available dates, disabled dates, hover and selected date. Selected date uses a bright surface with dark text for legibility.
+- Cancellation confirmation: use a dark red warning panel with white explanatory text; give the destructive confirm action a clear red surface and the “keep appointment” action a distinct dark-blue surface with a light border and white text. High-contrast mode strengthens panel and button borders.
+- No JSX, copy, appointment state transitions, API calls, or cancellation/rescheduling behavior changed. No accessibility tests were run, as requested.
