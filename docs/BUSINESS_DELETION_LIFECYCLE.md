@@ -153,34 +153,40 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 
 ## 7. בדיקות אוטומטיות ומצב אימות
 
-### כיסוי קיים/נוסף בקוד הבדיקות
+### כיסוי שנבדק בקוד וב־CI
 
-- Dedicated: כשל בביטול Google Calendar עוצר לפני מחיקת מדיה/DB; לאחר תיקון הספק ניסיון חוזר ממשיך. כשל חלקי במדיה וניסיון חוזר עם אותו Manifest; Google token שכבר בוטל מתקבל כמצב idempotent.
-- Dedicated: כעת נבדק כשל מכוון ב־Registry finalization לאחר שה־DB כבר הוסר, ולאחר הסרת ה־trigger ניסיון חוזר משלים את המחיקה.
-- Dedicated: DB חסר ללא Snapshot קודם נשאר חסום.
-- Shared: מחיקה מוצלחת משאירה עסק שכן באותו Shared DB.
-- Shared: כעת נבדק כשל בתוך טרנזקציית ניקוי tenant; שורות קודמות מתגלגלות לאחור.
-- Shared: לאחר כשל הניקוי, הבדיקה משביתה את רשומת השרת ואת היעד, ואז מוודאת שניסיון חוזר עם Snapshot מדויק מצליח.
-- Shared: כעת נבדק כשל ב־Registry finalization לאחר ששורות tenant כבר נמחקו, ולאחר הסרת ה־trigger ניסיון חוזר משלים את המחיקה.
-- S3 adapter: נוספה בדיקת יחידה שמוודאת שתשובת `DeleteObjects` הכוללת `Errors` גורמת לכשל, ושקבוצה ריקה אינה שולחת בקשה.
+- **Dedicated ראשי:** בקשת מחיקה מאושרת, ביטול Google Calendar, מחיקת מדיה, הסרת מסד ה־Dedicated וסגירת Registry.
+- **Dedicated והתאוששות:** כשל בביטול Calendar עוצר לפני מחיקת מדיה/DB; כשל חלקי במדיה וניסיון חוזר עם אותו Manifest; token שכבר בוטל מטופל באופן idempotent.
+- **Dedicated ללא DB:** DB חסר ללא Snapshot קודם נשאר חסום; DB שהוסר לאחר Snapshot תקין מאפשר ניסיון חוזר שמסיים Registry.
+- **Dedicated – כשל Registry:** נבדק כשל מכוון ב־Registry finalization לאחר הסרת ה־DB, ולאחר הסרת ה־trigger ניסיון חוזר משלים את המחיקה.
+- **Dedicated בשרת משני:** נבדקה הקצאה לשרת משני, יצירת DB ב־cluster המשני, ומחיקה דרך היעד שהוקצה.
+- **Shared – מחיקה מוצלחת:** נבדקה מחיקת עסק אחד מתוך Shared DB תוך אימות שעסק שכן באותו מסד נשאר קיים.
+- **Shared – rollback:** הוזרק כשל בתוך טרנזקציית ניקוי tenant; הטרנזקציה מתגלגלת לאחור ושורות העסק נשארות. לאחר מכן נבדק ניסיון חוזר לפי Snapshot המקורי, גם כאשר השרת והיעד הושבתו.
+- **Shared – אי־התאמת יעד:** שינוי schema/target לאחר שמירת Snapshot נדחה ב־409; אין ניתוב אוטומטי ליעד החדש.
+- **Shared – כשל Registry:** נבדק כשל ב־Registry finalization לאחר ששורות tenant כבר נמחקו; ניסיון חוזר משלים את השחרור והמחיקה באופן idempotent.
+- **Shared ומסרים:** נבדקו provisioning של Shared, ברירות מחדל ו־overrides, Outbox/Relay/Worker, targeted Wakeup, failure/backoff, generation fencing וניקוי reservations לפני מחיקה. לא נשלחה הודעת ספק אמיתית.
+- **S3 adapter:** בדיקת יחידה מוודאת שתשובת `DeleteObjects` הכוללת `Errors` גורמת לכשל, ושקבוצה ריקה אינה שולחת בקשה.
+
+### ראיות CI מאומתות — 31.12.2026
+
+- SHA שנבדק: `6b89203e13d0adcd9dc4d78c4e5b8f1efc07563f`.
+- **Backend Build** — run `53038188350`: הצלחה. הושלמו `npm ci`, `npm audit --audit-level=moderate`, `npm run build` ו־`npm test`.
+- **Business provisioning and deletion integration test** — run `53038188354`: הצלחה. כל שלבי ה־workflow הושלמו, כולל migration serialization, Registry fixture, communication queue, end-to-end provisioning/deletion ו־Shared target provisioning/overrides.
+- תרחישי המחיקה של Dedicated ו־Shared הגיעו להרצה בפועל באותו SHA; בדיקת Shared הסתיימה בהצלחה לאחר תיקון fixtures והגדרת ברירת המחדל לשרת משני לפני השבתת השרת הראשי.
+- תוצאות אלה מאמתות את קוד המחיקה ואת תרחישי האינטגרציה בסביבת CI מבודדת. הן אינן אישור למחיקת עסק אמיתי.
 
 ### מה בדיקות אלה אינן מוכיחות
 
 - בדיקת S3 משתמשת בתשובת SDK מדומה; היא אינה מחיקה מול Bucket אמיתי ואינה מאמתת מצב אובייקטים בפועל לאחר partial failure.
 - אין עדיין בדיקת Staging עם ספק S3 אמיתי, גיבוי אמיתי ו־Restore מאומת.
-- בדיקות ה־failure injection בקובצי האינטגרציה נחשבות **נוספו למקור בלבד** עד שה־GitHub Actions של ה־SHA העדכני מסתיימים בהצלחה.
-- נכון ל־31.12.2026, Backend Build ו־unit tests עברו ב־SHA `942f68db2428dbdd796e8b794544f0beacd95c6b`. בדיקת ה־lifecycle נכשלה לפני שהגיעה לבדיקות המחיקה, בתוך בדיקת תזכורות קיימת (`scheduleAppointmentReminder`, סביב שורה 1307). לכן בדיקות המחיקה החדשות עדיין לא נחשבות מאומתות. מקור הכשל בתזכורת טרם הוכרע; לא שינינו את לוגיקת המוצר כדי לעקוף אותו.
-- תיקון SQL ה־role setup וה־client cleanup אכן אפשר לבדיקת ה־lifecycle לעבור את שלב הכנת PostgreSQL. הכשל הנוכחי מאוחר יותר, בבדיקת התזכורת.
-- בדיקות אלו אינן אישור למחיקה ב־Production.
+- בדיקות ה־backup attestation מאמתות את שער ה־API ואת שמירת האסמכתה; הן אינן מבצעות גיבוי או Restore בפועל.
+- הצלחת CI אינה מוכיחה זמינות של כל שרת Production, תקינות secrets או גישה בפועל ל־DB המקורי.
+- לא בוצעו שינויים ב־Production או ב־Staging, לא הורצו migrations מול נתוני לקוחות ולא בוצעה מחיקת עסק אמיתי.
 
 ## 8. תנאים לסגירת נושא המחיקה
 
-אפשר לסמן את נושא המחיקה כסגור בקוד רק אחרי:
+**מצב סגירת קוד:** התנאים 1–4 הושלמו ב־SHA `6b89203e13d0adcd9dc4d78c4e5b8f1efc07563f`: Backend Build ו־unit tests עברו, Lifecycle integration עבר עד הסוף, בדיקות Dedicated/Shared/multi-server עברו, ומסמך זה ומסמך העבודה הראשי מעודכנים.
 
-1. Backend build וה־unit tests עוברים ב־SHA העדכני.
-2. Lifecycle integration רץ עד הסוף, כולל בדיקות Dedicated ו־Shared החדשות, ללא timeout או שלב Shared שנדחה.
-3. בדיקות multi-server הרלוונטיות עוברות.
-4. מסמך זה ומסמך העבודה הראשי מציגים את אותו מצב אימות.
-5. נשארים מסומנים במפורש כ־Production gates: גיבוי/Restore אמיתי, בדיקת S3 אמיתית ב־Staging, וזמינות/סודות של כל שרת אחסון.
+**Production gates שנותרו פתוחים:** גיבוי ו־Restore אמיתיים, בדיקת S3 אמיתית ב־Staging, ואימות זמינות/סודות לכל שרת אחסון. אלה אינם חוסמים את סגירת בדיקות הקוד, אך הם חוסמים מחיקה אמיתית ב־Production.
 
 גם אחרי סגירת הקוד, מחיקת עסק אמיתי מחייבת אישור מפורש, גיבוי ו־Restore מאומתים, בדיקת בקשת המחיקה והיעד המדויק, ולאחר מכן ביצוע מבוקר.
