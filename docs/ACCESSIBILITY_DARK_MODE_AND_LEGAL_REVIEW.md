@@ -1,6 +1,6 @@
 # Accessibility dark-mode and legal Registry follow-up
 
-**Status:** Implementation substantially complete; current automated accessibility rerun is in progress; live legal Registry comparison is complete (read-only); manual keyboard acceptance and full dead-selector audit remain open  
+**Status:** Current CI and automated accessibility checks passed; live legal Registry comparison is complete (read-only); user visual review is complete for phone and desktop-view emulation; physical keyboard review and full dead-selector audit remain open  
 **Branch:** `fix/accessibility-dark-mode-and-legal-review`  
 **Base:** `main` at `cf6bad1d210dccaffdb286306e15529c26b1abba`  
 **Started:** 2026-12-30
@@ -8,12 +8,14 @@
 ## Current verified checkpoint — 2026-12-31
 
 - The user manually checked the Preview on a phone and also used the browser's desktop-view mode; the visual layout was reported as acceptable. A physical desktop keyboard-only review is intentionally deferred until the user is at a computer.
-- Accessibility CI was re-enabled for manual dispatch in `.github/workflows/platform-accessibility.yml`. The first fresh run on code commit `5c80185d0ab3db4a2fab7ebfa850a54f8bc452b9` failed on serious color-contrast findings in two places: the public marketing actions in dark/high-contrast modes, and the platform-admin Channels page in dark/high-contrast modes.
-- Applied narrowly scoped fixes in `web/app/marketing.css`, `web/app/globals.css`, and `web/app/platform-admin/channels/page.tsx`. No booking/calendar behavior or normal/light-mode styles were changed. The new four-workflow PR run for code commit `eb7f5026eb678c137d148e8209ddcba16269955d` is currently running; do not record it as passed until the accessibility job completes.
+- Accessibility CI is available for manual dispatch in `.github/workflows/platform-accessibility.yml`. The first fresh scan exposed serious contrast failures on the marketing homepage and platform-admin Channels page. Two focused correction passes aligned marketing actions with the shared accessibility action tokens and corrected high-contrast-only link colors. No booking/calendar behavior or normal/light-mode styles were changed.
+- Current PR head `de15477e72d2ba223110582c275b51d49a36a875`: all four workflows passed — Validate, Web build and lint, CRM PostgreSQL integration checks, and BTime frontend accessibility smoke test. The axe scan passed on 21 BTime frontend routes at mobile and desktop widths. The scan runs against an isolated fixture API, not Production customer data.
+- Added `npm run sync:legal-documents:check` to the Validate workflow. It ran successfully and validates all nine canonical Git source documents using `--dry-run`; it does not connect to or write to Registry.
 - Current read-only Production Registry comparison completed on 2026-12-31 through the public legal read endpoint. All three languages report Registry version `2026-12-29-sms-v1`. All nine Registry titles differ from the canonical Git titles; the Registry titles are more descriptive. After normalizing only the known representation differences (date line, list markers/numbering, and whitespace), all nine document bodies match the Git source wording. The Registry response includes a document-update date line that is not part of the normalized Git body. No Registry write, sync, version change, or publication was performed.
-- The branch is larger in net line count, not smaller: current PR diff is 19 files, 3,411 additions and 774 deletions (net +2,637). Code/test files alone are approximately 1,687 additions and 752 deletions (net +935); documentation contributes most of the remaining increase. The first CSS consolidation pass removed 315 legacy lines and introduced 161 replacements, but later accessibility fixes added further scoped rules.
+- The branch is larger in net line count, not smaller: current PR diff is 20 files, 3,435 additions and 774 deletions (net +2,661). Code/test files alone are 1,688 additions and 752 deletions (net +936); documentation contributes most of the remaining increase. The first CSS consolidation pass removed 315 legacy lines and introduced 161 replacements (net reduction 154 in that scoped cleanup), but later accessibility fixes and tests added further code.
 - The duplicate-rule audit found no exact duplicate selector + declaration-body pairs across the six reviewed application stylesheets. This does **not** prove that every selector is used: the repository-wide, reference-aware dead-selector audit remains open. Do not delete selectors solely because they repeat or look old; responsive/theme/runtime-generated usage must be traced first.
-- PR #173 remains Draft and unmerged. No Production deployment or data change was performed.
+- A Preview deployment for the corrected UI is READY at `https://biz-storefront-saas-gjvhkrgvy-yonis-projects-5cd49eab.vercel.app`. The latest branch commit after that deployment only adds the dry-run CI check; no UI code changed after the Preview commit.
+- PR #173 remains Draft and unmerged. No Production deployment, Registry write, or customer-data change was performed.
 
 ## Scope
 
@@ -41,11 +43,12 @@
 
 ## Validation status
 
-- GitHub Actions **Web build and lint** passed for the initial CSS change at commit `7b86cc5d375a486f952161880877ce2ca77e16a5`.
-- A subsequent small CSS-only adjustment preserved the existing price accent at commit `15ae54e6ab2b08116247f8dd9a730b20a81ccfca`; its CI result still needs confirmation.
-- Draft PR [#173](https://github.com/yonisadon/-biz-storefront-saas/pull/173) is open as the review workspace. It is not ready for merge. No Vercel preview deployment or PR-triggered workflow run was visible at the time of this note.
-- Manual browser review is still required at mobile and desktop widths, in both light and dark appearance. In particular, verify service cards, selected-service/cart summaries, appointment summaries, storefront legal pages, toolbar panel, disabled controls, and custom-domain storefront rendering.
-- Do not merge or deploy to Production until the visual review and applicable CI checks pass.
+- Current PR head `de15477e72d2ba223110582c275b51d49a36a875` passed all four PR workflows: Validate, Web build and lint, CRM PostgreSQL integration checks, and BTime frontend accessibility smoke test.
+- The axe run passed on 21 frontend routes at mobile and desktop widths. It includes the customer storefront, customer appointment manager, seller workspace, platform-admin, account/auth, marketing, and legal routes represented by the test fixtures.
+- The Validate workflow now includes `npm run sync:legal-documents:check`; the step passed and explicitly runs without Registry access.
+- The user reports that mobile and desktop-browser-emulation visual review is acceptable. Physical desktop keyboard-only review remains intentionally deferred.
+- The corrected UI Preview is READY: [Open Preview](https://biz-storefront-saas-gjvhkrgvy-yonis-projects-5cd49eab.vercel.app). Its API is connected to Production, so use it for visual/read-only review only; do not create or modify real customer data.
+- PR [#173](https://github.com/yonisadon/-biz-storefront-saas/pull/173) remains Draft and unmerged. Do not merge or deploy to Production without the user's explicit approval.
 
 ## Legal source and Registry comparison
 
@@ -58,25 +61,25 @@
 - The sync script is `backend/scripts/sync-legal-documents.ts`; `npm run sync:legal-documents:check` validates all nine Git source documents without connecting to the Registry. The non-dry-run sync writes all nine title/body pairs and publishes all three languages as one release, so it must not be run until the live comparison and content reconciliation are complete.
 - The earlier comparison against Git commit `ee594c5c04b14c773b72785f65b5e0e9316978cb` is historical and is superseded by the fresh 2026-12-31 read-only comparison above.
 - Current result: nine title differences; no wording differences in the nine bodies after normalizing the documented date/formatting representation. Preserve the Registry's existing `defaultLanguage`; no write or sync is authorized by this audit.
-- Do not overwrite Registry content, run the sync script without `--dry-run`, change the release version, or publish content as part of this review until all body differences have been reconciled and explicitly approved.
+- No Registry content overwrite, release-version change, non-dry-run sync, or publication is part of this review. The only differences found are titles and the date/formatting representation; any title alignment is a separate decision requiring the user's approval.
 
 ## Completion gates
 
-- [x] Confirm CI for branch commit `731298dc17f19371a34767511396d50661f67ff9`: Web build and lint, Validate, and BTime frontend accessibility smoke test all passed.
-- [x] Add global behavior for contrast, line spacing, readable font, and link highlighting.
-- [x] Add a final shared semantic token layer for dark mode, high contrast, and the combined dark+contrast state without removing global dark-mode scope.
-- [x] Remove the identified duplicate legacy dark-mode groups and replace them with one canonical global semantic-token layer. Browser validation remains a separate open gate.
-- [ ] Complete mobile/desktop visual review in light, dark, and high-contrast modes.
-- [ ] Check all shared platform, auth, account, marketing, seller-management, and platform-admin screens for regressions.
-- [ ] Read the current Registry legal record without writing to it.
-- [ ] Compare all nine title/body pairs against canonical Git Markdown.
-- [ ] Resolve all body-content differences; document any accepted title-only differences.
-- [ ] Run `npm run sync:legal-documents:check`.
-- [ ] Obtain explicit approval before any Registry write or Production publication.
-- [ ] Keep PR #173 in draft until the visual, CI, and legal comparison gates are complete; only then mark it ready for review.
+- [x] Global behavior for contrast, line spacing, readable font, and link highlighting.
+- [x] Shared semantic token layer for dark appearance, high contrast, and combined dark+contrast without removing global scope.
+- [x] Remove the identified duplicate legacy dark-mode groups and replace them with the canonical semantic-token layer.
+- [x] User visual review on phone and desktop-browser emulation reported acceptable.
+- [x] Automated axe scan passed on 21 frontend routes at mobile and desktop widths.
+- [x] All four PR workflows passed on the current PR head.
+- [x] Read the current Production legal Registry record without writing to it.
+- [x] Compare all nine title/body pairs against canonical Git Markdown; no body wording discrepancies after normalizing date and formatting representation; document all nine title differences.
+- [x] Run `npm run sync:legal-documents:check` in CI using `--dry-run`, without Registry access.
+- [ ] Physical desktop keyboard-only review (deferred until the user is at a computer).
+- [ ] Complete the reference-aware dead-selector audit; no claim is made that every unused legacy selector has been removed.
+- [ ] Obtain explicit approval before any Registry write, Production publication, or merge.
 
 
-## 2026-12-30 — global scope correction and static audit closure
+## 2026-12-30 — global scope correction and static audit closure (historical snapshot; current status is above)
 
 The active product decision is explicit: the accessibility toolbar is present on every existing BTime page, and every toolbar preference applies to the active page. Dark appearance and high contrast use one uniform BTime semantic color system across the platform. Tenant colors, fonts, themes, catalog layouts, and gallery settings apply only to that business's customer-facing pages; when accessibility modes are off, the original tenant presentation returns. Seller dashboard, account, auth, marketing, platform admin, and BTime legal pages retain BTime styling but still receive the global accessibility preferences.
 
