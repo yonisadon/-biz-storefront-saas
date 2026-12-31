@@ -967,6 +967,16 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
         [target.target_id, originalTargetSchemaVersion],
       );
 
+      // Move the platform default away from the primary server before disabling it;
+      // the Registry correctly prevents disabling a server still referenced by policy.
+      const moveDefaultToSecondary = await app.inject({
+        method: 'PUT',
+        url: '/api/admin/storage/default-policy',
+        headers,
+        payload: { default_mode: 'dedicated', default_server_id: 'secondary', default_shared_target_id: null },
+      });
+      assert.equal(moveDefaultToSecondary.statusCode, 200, moveDefaultToSecondary.body);
+
       // Simulate an operator disabling both normal routing and the target after
       // the first attempt. A retry may use only its exact persisted snapshot.
       await pool.query('UPDATE app.storage_servers SET enabled = false WHERE server_id = $1', ['primary']);
@@ -998,6 +1008,13 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
         [target.target_id],
       ).catch(() => {});
       await pool.query('UPDATE app.storage_servers SET enabled = true WHERE server_id = $1', ['primary']).catch(() => {});
+      const restoreDefaultToShared = await app.inject({
+        method: 'PUT',
+        url: '/api/admin/storage/default-policy',
+        headers,
+        payload: { default_mode: 'shared', default_server_id: 'primary', default_shared_target_id: target.target_id },
+      });
+      assert.equal(restoreDefaultToShared.statusCode, 200, restoreDefaultToShared.body);
     }
 
     const sharedBusinessAfterDelete = await pool.query(
