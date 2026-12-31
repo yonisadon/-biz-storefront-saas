@@ -5047,7 +5047,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           );
           // Google treats a repeated revoke of an already-revoked token as HTTP 400;
           // the deletion saga deliberately accepts that idempotent retry response.
-          return new Response(null, { status: googleRevocationCount === 1 ? 200 : 400 });
+          return new Response(null, { status: googleRevocationCount === 1 ? 500 : googleRevocationCount === 2 ? 200 : 400 });
         }
         return originalFetch(input, init);
       }) as typeof fetch;
@@ -5163,6 +5163,28 @@ test('platform account lifecycle and independent marketing consents', async () =
         } finally {
           await reservationFinalTenant.end();
         }
+        const failedGoogleRevocation = await app.inject({
+          remoteAddress: '127.0.0.7',
+          method: 'POST',
+          url: '/api/admin/deletion-requests/' + deletionRequestId + '/execute',
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { backupVerified: true, backupReference: 'railway-backup-google-revoke-failure' },
+        });
+        assert.equal(failedGoogleRevocation.statusCode, 502,
+          'a failed Google Calendar revoke must stop before deleting media or tenant data');
+        const googleFailureState = await pool.query(
+          `SELECT so.status, so.target_snapshot
+             FROM app.storage_operations so
+             JOIN public.business_deletion_requests dr ON dr.storage_operation_id = so.operation_id
+            WHERE dr.id = $1`,
+          [deletionRequestId],
+        );
+        assert.equal(googleFailureState.rows[0]?.status, 'failed');
+        assert.ok(Array.isArray(googleFailureState.rows[0]?.target_snapshot?.media_manifest));
+        assert.equal((await pool.query(
+          'SELECT 1 FROM pg_database WHERE datname = $1', [manualDatabase],
+        )).rowCount, 1, 'Google revoke failure must leave the Dedicated database intact');
+
         const removedStorageBatches: string[][] = [];
         const mockRemovedStorageObjects = new Set<string>();
         storage.remove = async (keys: string[]) => {
@@ -5176,7 +5198,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           for (const key of keys) mockRemovedStorageObjects.add(key);
         };
         const partialMediaDeletion = await app.inject({
-          remoteAddress: '127.0.0.7',
+          remoteAddress: '127.0.0.8',
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
@@ -5201,7 +5223,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         );
 
         executedDeletion = await app.inject({
-          remoteAddress: '127.0.0.8',
+          remoteAddress: '127.0.0.9',
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
@@ -5219,7 +5241,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(executedDeletion.statusCode, 200);
       assert.equal(revokedGoogleToken, 'integration-refresh-token',
         'business deletion must revoke its Google OAuth refresh token before dropping the tenant database');
-      assert.equal(googleRevocationCount, 2,
+      assert.equal(googleRevocationCount, 3,
         'a retry after media cleanup failure must tolerate Google reporting that the token was already revoked');
       assert.equal(manifestWasPersistedBeforeGoogleRevoke, true,
         'the immutable operation snapshot and media manifest must be persisted before Google OAuth revocation');
@@ -5231,7 +5253,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(deletionAudit.rows[0].status, 'completed');
       assert.equal(deletionAudit.rows[0].tenant_id, null);
       assert.equal(deletionAudit.rows[0].database_name, manualDatabase);
-      assert.equal(deletionAudit.rows[0].backup_reference, 'railway-backup-integration-001');
+      assert.equal(deletionAudit.rows[0].backup_reference, 'railway-backup-integration-retry-001');
       assert.ok(deletionAudit.rows[0].backup_verified_at);
       assert.ok(deletionAudit.rows[0].storage_operation_id,
         'completed deletion must retain its immutable storage operation reference');
