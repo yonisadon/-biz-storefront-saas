@@ -907,9 +907,9 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL
       )`);
       await sharedFailureDb.query(`CREATE FUNCTION public.integration_fail_shared_delete()
-        RETURNS trigger LANGUAGE plpgsql AS $
+        RETURNS trigger LANGUAGE plpgsql AS $function$
         BEGIN RAISE EXCEPTION 'integration_shared_delete_blocked' USING ERRCODE = 'P0001'; END
-        $`);
+        $function$`);
       await sharedFailureDb.query(`CREATE TRIGGER integration_fail_shared_delete
         BEFORE DELETE ON public.integration_delete_guard
         FOR EACH ROW EXECUTE FUNCTION public.integration_fail_shared_delete()`);
@@ -1015,6 +1015,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       'SELECT lifecycle_state, readiness_verified_at FROM app.storage_targets WHERE target_id = $1',
       [target.target_id],
     );
+    assert.equal(sharedTargetStillReady.rows[0]?.lifecycle_state, 'ready');
     assert.ok(sharedTargetStillReady.rows[0]?.readiness_verified_at);
 
     // Exercise the boundary after Shared tenant rows have been committed away
@@ -1052,14 +1053,14 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     await pool.query('DROP TRIGGER IF EXISTS integration_fail_registry_business_delete ON public.businesses');
     await pool.query('DROP FUNCTION IF EXISTS public.integration_fail_registry_business_delete()');
     await pool.query(`CREATE FUNCTION public.integration_fail_registry_business_delete()
-      RETURNS trigger LANGUAGE plpgsql AS $
+      RETURNS trigger LANGUAGE plpgsql AS $function$
       BEGIN
         IF OLD.id = '${finalizationBusiness.id}'::uuid THEN
           RAISE EXCEPTION 'integration_registry_finalize_blocked' USING ERRCODE = 'P0001';
         END IF;
         RETURN OLD;
       END
-      $`);
+      $function$`);
     await pool.query(`CREATE TRIGGER integration_fail_registry_business_delete
       BEFORE DELETE ON public.businesses
       FOR EACH ROW EXECUTE FUNCTION public.integration_fail_registry_business_delete()`);
