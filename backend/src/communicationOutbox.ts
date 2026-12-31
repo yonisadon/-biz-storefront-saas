@@ -21,7 +21,7 @@ export interface CommunicationInput {
   dispatchNotBefore?: Date | null;
 }
 
-async function hasCommunicationEntitlement(tenantId: string, channel: CommunicationChannel): Promise<boolean> {
+export async function hasCommunicationEntitlement(tenantId: string, channel: CommunicationChannel): Promise<boolean> {
   try {
     const { queryRegistryWithRetry } = await import('./db');
     const result = await queryRegistryWithRetry(
@@ -42,7 +42,7 @@ async function hasCommunicationEntitlement(tenantId: string, channel: Communicat
 }
 
 /** Validate appointment presence and event-specific time before platform entitlement lookup. */
-async function isAppointmentCommunicationDateEligible(
+export async function isAppointmentCommunicationDateEligible(
   db: DbClient,
   appointmentId: string | null,
   eventType: CommunicationInput['eventType'],
