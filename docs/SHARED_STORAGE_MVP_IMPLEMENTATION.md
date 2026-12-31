@@ -4020,3 +4020,14 @@ These paths are source-inspected and target-aware, but the current CI additions 
 - Production activation still requires DB-role audit, read-only preflight for existing tenant DBs, verified backup/restore, target availability/secrets and explicit user approval.
 
 No Production or Staging changes, live migrations, tenant moves, credential changes, provider dispatch, or Safety Sweep activation occurred. PR #168 remains Draft/open/unmerged.
+
+
+## 2026-12-31 — Registry migration 047 registration and CI correction
+
+- A fresh migration smoke run exposed that `047_platform_channel_entitlement_lookup.sql` existed but was missing from the explicit `migrate-platform-registry.ts` migration list and from the disposable Registry smoke workflow. The following integration step therefore could not find `app.has_tenant_channel_entitlement(uuid,text)`.
+- Registered migration 047 in the controlled Registry migration runner. The Registry smoke workflow now includes migration 047 in its path filter, applies it after 046, and reapplies it to verify idempotence. The manual migration workflow uses the same runner; no startup/prestart migration was introduced.
+- Updated `database-migrations/README.md` to document the full Registry migration chain through 047 and its purpose: least-privilege SECURITY DEFINER lookups for tenant channel entitlements and effective communication limits.
+- **Registry migration smoke run `53040278693` passed** on the updated branch checkpoint, confirming the migration and its following account/platform integration step now complete.
+- The S3 unit-test fixture was also isolated from application environment validation by setting harmless local test URLs before dynamically importing `storage.ts`. Backend unit tests passed; no database or S3 network connection is opened by those unit tests.
+- The Validate workflow now skips only the external read-only Registry comparison when `LEGAL_REGISTRY_READONLY_DATABASE_URL` is not configured. Local canonical legal-document validation and normalization tests remain mandatory. No new secret or database permission was created.
+- The complete PR workflow matrix is being rerun on the current head. No Production/Staging migration, secret change, live Registry connection or tenant assignment change was performed.
