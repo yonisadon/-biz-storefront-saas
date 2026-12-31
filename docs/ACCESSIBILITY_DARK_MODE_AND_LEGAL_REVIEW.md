@@ -647,3 +647,12 @@ This is a source-level correction only. A successful build and Preview visual ve
 - This applies to `.brand-root` customer and seller surfaces where tenant tokens are injected, consistent with the platform-wide accessibility requirement. It does not alter the marketing/platform homepage if it is not rendered inside `.brand-root`, and does not change tenant colors when accessibility mode is off.
 - The previous customer-only surface overrides remain temporarily as a compatibility layer for theme presets with literal white gradients/surfaces; they are not the fix for inline token precedence. Reassess and remove them only after computed-style/browser tests prove they are redundant.
 - Validation still required: CI/build, automated computed-style assertions for tenant inline token precedence in dark and dark+high-contrast, and manual Preview review. No visual pass is claimed yet. PR #173 remains Draft/unmerged; no Production deploy or homepage change was made.
+
+
+### 2026-12-31 — follow-up from accessibility regression scan
+
+- The first regression run correctly exposed two issues that were not visible from build success: the shared toolbar's later component-specific rules were still forcing selected accessibility options to white-on-navy, and the customer storefront root needed an explicit combined dark+high-contrast surface.
+- Updated the selected options inside the toolbar dialog to use the intended light-blue action surface with dark text in dark mode, and a stronger light-blue/white-border treatment in dark+high-contrast. The generic toolbar trigger and unselected options retain their dark surfaces.
+- Added an explicit dark+high-contrast background at the customer storefront root only; no marketing/platform homepage selector was broadened.
+- Adjusted the tenant text-token regression assertion to accept both equivalent CSS color notations `#fff` and `#ffffff`; this was a test normalization issue, not a visual color failure.
+- The failed run was not accepted as a pass. New CI is required after these follow-up changes; no Preview link is being represented as current until deployment is confirmed against the final branch head.
