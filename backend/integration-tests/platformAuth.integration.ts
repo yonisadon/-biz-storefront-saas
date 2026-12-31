@@ -92,11 +92,14 @@ test('platform account lifecycle and independent marketing consents', async () =
     // Rate-limit behavior is covered separately; this changes test traffic only.
     const originalInject = app.inject.bind(app);
     let integrationRequestIp = 1;
-    app.inject = ((options: any) => {
-      const n = integrationRequestIp++;
-      const remoteAddress = `10.${Math.floor((n - 1) / 65025) % 256}.${Math.floor(((n - 1) % 65025) / 255)}.${((n - 1) % 255) + 1}`;
-      return originalInject({ ...options, remoteAddress });
-    }) as typeof app.inject;
+    Object.defineProperty(app, 'inject', {
+      configurable: true,
+      value: (options: any) => {
+        const n = integrationRequestIp++;
+        const remoteAddress = `10.${Math.floor((n - 1) / 65025) % 256}.${Math.floor(((n - 1) % 65025) / 255)}.${((n - 1) % 255) + 1}`;
+        return originalInject({ ...options, remoteAddress });
+      },
+    });
     await app.ready();
 
     // The owner provisioning function now follows the persisted administrator
