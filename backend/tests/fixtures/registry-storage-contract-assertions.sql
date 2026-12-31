@@ -474,7 +474,8 @@ SELECT 'delete', '00000000-0000-0000-0000-000000000001',
        jsonb_build_object(
          'environment', 'ci', 'server_id', t.server_id,
          'target_id', t.target_id::text, 'database_name', t.database_name,
-         'storage_mode', 'dedicated', 'schema_version', NULL
+         'storage_mode', 'dedicated', 'schema_version', NULL,
+         'media_manifest', '[]'::jsonb
        ),
        'succeeded', now(), 'registry-contract-smoke'
   FROM app.storage_targets t
