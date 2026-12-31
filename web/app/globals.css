@@ -3632,3 +3632,55 @@ html.a11y-dark.a11y-contrast body .storefront-accessibility-toolbar > section[ro
 html.a11y-dark.a11y-contrast body .storefront-accessibility-toolbar > section[role="dialog"] {
   outline: 1px solid #ffffff;
 }
+
+/* Customer storefront dark surfaces — keep this override inside the customer
+   storefront root. The platform homepage and seller/admin shells do not carry
+   data-storefront-profile="default" and are intentionally unaffected.
+   Theme presets previously painted white gradients / fixed white cards after
+   the global palette was applied; replace those surface paints at their source. */
+html.a11y-dark .brand-root[data-storefront-profile="default"] {
+  background-color: #0b1730;
+  color: #ffffff;
+}
+html.a11y-dark .brand-root[data-storefront-profile="default"] :is(
+  .storefront-hero,
+  .storefront-universal-hero,
+  .storefront-card,
+  .storefront-contact-zone,
+  .storefront-universal-content > section,
+  section[id$="-section"]
+) {
+  background-color: #152844;
+  background-image: none;
+  color: #ffffff;
+  border-color: #526987;
+}
+html.a11y-dark .brand-root[data-storefront-profile="default"] .storefront-card-service-duration {
+  background-color: #0b1730;
+  color: #ffffff;
+  border-color: #93c5fd;
+}
+
+/* Dark + high contrast keeps the same dark surfaces and strengthens edges. */
+html.a11y-dark.a11y-contrast .brand-root[data-storefront-profile="default"] {
+  background-color: #050d1c;
+  color: #ffffff;
+}
+html.a11y-dark.a11y-contrast .brand-root[data-storefront-profile="default"] :is(
+  .storefront-hero,
+  .storefront-universal-hero,
+  .storefront-card,
+  .storefront-contact-zone,
+  .storefront-universal-content > section,
+  section[id$="-section"]
+) {
+  background-color: #0b1730;
+  background-image: none;
+  color: #ffffff;
+  border-color: #ffffff;
+}
+html.a11y-dark.a11y-contrast .brand-root[data-storefront-profile="default"] .storefront-card-service-duration {
+  background-color: #050d1c;
+  color: #ffffff;
+  border-color: #ffffff;
+}
