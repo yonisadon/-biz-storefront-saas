@@ -681,3 +681,11 @@ Added computed-style regression assertions to the customer storefront accessibil
 - Dark-only now uses a deeper navy surface (`#050d1c`) with white text and the existing blue border. Dark + high contrast uses an even deeper navy (`#020814`), white text, and a white border.
 - Scope remains limited to `html.a11y-dark` and `.brand-root[data-storefront-profile="default"]`; no seller/admin, calendar, platform homepage, light-mode branding, layout, or booking behavior is changed.
 - Per the user's instruction, do not rerun the frontend accessibility smoke test for this follow-up. No accessibility test was manually triggered. The next review is a manual visual check of the customer service card.
+
+
+### 2026-12-31 — enforce service-duration chip surface after failed visual retest
+
+- The user confirmed the previous dark shade still rendered white. The previous selector was scoped through the storefront-profile attribute and used ordinary declarations; that was not sufficient in the rendered cascade.
+- Tightened the rule at the actual component boundary: `.brand-root .storefront-card-service-duration`, without the extra profile-attribute dependency. In dark-only and dark + high-contrast modes, the chip now receives an explicit dark `background` and `background-color`, white text, and the mode-appropriate border, with narrowly scoped priority on this one chip only.
+- The component markup confirms the chip itself carries `storefront-card-service-duration` and the conflicting utility is `bg-secondary/30`. No JSX, text, dimensions, layout, service data, booking behavior, calendar, light mode, or platform homepage changes are included.
+- Do not rerun accessibility tests, per the user's explicit instruction. Build the Preview and request a visual retest of this exact chip; build success alone is not visual acceptance.
