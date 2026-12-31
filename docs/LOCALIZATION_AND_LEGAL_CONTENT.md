@@ -256,3 +256,9 @@ The automated checks cannot verify the actual translations currently saved in th
 ### Global accessibility toolbar correction — 2026-12-30
 
 The previous note describing separate platform/storefront toolbar behavior is superseded. The active architecture is one root-mounted toolbar for every route. The component wrapper StorefrontAccessibilityToolbar.tsx was found to have no code references and was deleted in PR #173; all pages use the same AccessibilityToolbar through GlobalAccessibilityToolbar. Do not reintroduce route-specific toolbar instances.
+
+### 2026-12-31 — Git legal heading alignment
+
+- Updated the H1 headings in all nine canonical Hebrew, English, and Russian legal Markdown files to the exact corresponding Registry titles confirmed by the user.
+- Only the first heading line changed in each file; legal body text and update-date lines remain unchanged.
+- This updates Git only. The Registry was not written to, synchronized, republished, or versioned. Earlier notes in this document describing the title mismatch are historical and refer to the state before this alignment.
