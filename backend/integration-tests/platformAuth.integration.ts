@@ -5435,14 +5435,14 @@ test('platform account lifecycle and independent marketing consents', async () =
       await pool.query('DROP TRIGGER IF EXISTS integration_fail_dedicated_delete_finalize ON public.businesses');
       await pool.query('DROP FUNCTION IF EXISTS public.integration_fail_dedicated_delete_finalize()');
       await pool.query(`CREATE FUNCTION public.integration_fail_dedicated_delete_finalize()
-        RETURNS trigger LANGUAGE plpgsql AS $$
+        RETURNS trigger LANGUAGE plpgsql AS $function$
         BEGIN
           IF OLD.id = '${droppedAfterSnapshotId}'::uuid THEN
             RAISE EXCEPTION 'integration_dedicated_registry_finalize_blocked' USING ERRCODE = 'P0001';
           END IF;
           RETURN OLD;
         END
-        $$`);
+        $function$`);
       await pool.query(`CREATE TRIGGER integration_fail_dedicated_delete_finalize
         BEFORE DELETE ON public.businesses
         FOR EACH ROW EXECUTE FUNCTION public.integration_fail_dedicated_delete_finalize()`);
