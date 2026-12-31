@@ -1,4 +1,4 @@
-# Privacy Policy – BTime
+# Privacy Policy of BTime and Business Websites
 
 **Last updated: 29 December 2026**
 
