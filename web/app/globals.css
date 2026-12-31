@@ -3348,6 +3348,23 @@ html.a11y-dark .brand-root {
   background: var(--brand-background);
   color: var(--brand-text);
 }
+
+/* Accessibility palette must outrank tenant colors injected by themeVars()
+   as inline custom properties on .brand-root. Keep the override at the token
+   layer so every component using semantic brand variables follows one palette. */
+html.a11y-dark .brand-root {
+  --brand-background: #0b1730 !important;
+  --brand-text: #ffffff !important;
+  --brand-primary: #93c5fd !important;
+  --brand-primary-fg: #0b1730 !important;
+  --brand-secondary: #1e3353 !important;
+  --brand-accent: #bfdbfe !important;
+  --brand-muted: #dbeafe !important;
+  --brand-border: #526987 !important;
+  --brand-surface: #152844 !important;
+  --brand-primary-soft: rgb(147 197 253 / 12%) !important;
+  --brand-focus: #bfdbfe !important;
+}
 html.a11y-dark body :is(header, footer, nav, aside, article, section, form, dialog, [role="dialog"]) {
   border-color: var(--brand-border);
 }
@@ -3446,6 +3463,21 @@ html.a11y-dark.a11y-contrast .brand-root {
   --a11y-action-border: #ffffff;
   background: var(--brand-background);
   color: var(--brand-text);
+}
+
+/* Same inline-token precedence fix for the combined dark + high-contrast mode. */
+html.a11y-dark.a11y-contrast .brand-root {
+  --brand-background: #050d1c !important;
+  --brand-text: #ffffff !important;
+  --brand-primary: #bfdbfe !important;
+  --brand-primary-fg: #050d1c !important;
+  --brand-secondary: #172b49 !important;
+  --brand-accent: #ffffff !important;
+  --brand-muted: #ffffff !important;
+  --brand-border: #ffffff !important;
+  --brand-surface: #0b1730 !important;
+  --brand-primary-soft: rgb(191 219 254 / 16%) !important;
+  --brand-focus: #ffffff !important;
 }
 
 html.a11y-dark.a11y-contrast body :is(h1, h2, h3, h4, h5, h6, p, span, li, dt, dd, label, small, strong, summary, figcaption, a, th, td, legend, blockquote, code, [class*="text-"]) {
