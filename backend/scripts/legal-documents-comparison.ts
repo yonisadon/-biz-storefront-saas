@@ -12,16 +12,16 @@ export type LegalComparisonIssue = {
 export function normalizeLegalText(value: string): string {
   return value
     .normalize("NFKC")
-    .replace(/\\r\\n?/g, "\\n")
-    .split("\\n")
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
     .map((line) => line.trim()
-      .replace(/^#{1,6}\\s+/, "")
-      .replace(/^\\s*(?:[-*•]|\\d+[.)])\\s+/, "")
-      .replace(/\\*\\*(.*?)\\*\\*/g, "$1")
-      .replace(/\\[([^\\]]+)\\]\\(mailto:[^)]+\\)/g, "$1"))
-    .filter((line) => line.length > 0 && !/^(?:\\*\\*)?(?:Last updated|Дата обновления|תאריך עדכון):/i.test(line))
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")
+      .replace(/\*\*(.*?)\*\*/g, "$1")
+      .replace(/\[([^\]]+)\]\(mailto:[^)]+\)/g, "$1"))
+    .filter((line) => line.length > 0 && !/^(?:\*\*)?(?:Last updated|Дата обновления|תאריך עדכון):/i.test(line))
     .join(" ")
-    .replace(/\\s+/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
