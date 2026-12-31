@@ -4083,8 +4083,8 @@ html.a11y-dark [data-platform-admin-channels="true"] .bg-blue-50 * {
 html.a11y-dark.a11y-contrast [data-platform-admin-channels="true"] .bg-blue-50 {
   border-color: #ffffff !important;
 }
-html.a11y-contrast [data-platform-admin-channels="true"] a {
+html.a11y-contrast:not(.a11y-dark) body [data-platform-admin-channels="true"] a {
   color: #ffffff !important;
   background-color: #17365d !important;
-  border-color: #ffffff !important;
+  border-color: #000000 !important;
 }
