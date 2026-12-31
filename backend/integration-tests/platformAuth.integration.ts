@@ -1229,7 +1229,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         // directly, without waking the background Relay in this disposable test.
         const { withTenant } = await import('../src/db');
         const { scheduleAppointmentReminder } = await import('../src/appointmentReminderScheduling');
-        const { supersedePendingAppointmentCommunicationsBestEffort } = await import('../src/communicationOutbox');
+        const { supersedePendingAppointmentCommunicationsBestEffort, hasCommunicationEntitlement, isAppointmentCommunicationDateEligible } = await import('../src/communicationOutbox');
         const {
           encryptCustomerPii: encryptReminderCustomerPii,
           decryptCustomerPii: decryptReminderCustomerPii,
@@ -1304,6 +1304,16 @@ test('platform account lifecycle and independent marketing consents', async () =
             localDate: '31/12/2026', localTime: '20:00',
           });
           assert.ok(Number.isInteger(reminderSms.length.units) && reminderSms.length.units > 0);
+          assert.equal(
+            await isAppointmentCommunicationDateEligible(db, appointmentId, 'appointment_reminder'),
+            true,
+            'reminder appointment must pass the exact Outbox future-date eligibility query',
+          );
+          assert.equal(
+            await hasCommunicationEntitlement(provisioned!.id, 'sms'),
+            true,
+            'the exact Registry entitlement lookup used by the Outbox must authorize SMS',
+          );
           assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), true);
           assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), false,
             'retries for the same appointment start must not create duplicate reminder Outbox rows');
