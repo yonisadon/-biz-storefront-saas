@@ -3351,14 +3351,7 @@ html.a11y-dark body :is(
   background-color: var(--brand-surface);
   color: var(--brand-text);
 }
-html.a11y-dark body :is(
-  [class*="text-slate-900"], [class*="text-slate-800"], [class*="text-slate-700"], [class*="text-slate-600"], [class*="text-slate-500"],
-  [class*="text-gray-900"], [class*="text-gray-800"], [class*="text-gray-700"], [class*="text-gray-600"], [class*="text-gray-500"],
-  [class*="text-neutral-900"], [class*="text-neutral-800"], [class*="text-neutral-700"], [class*="text-neutral-600"], [class*="text-neutral-500"],
-  [class*="text-zinc-900"], [class*="text-zinc-800"], [class*="text-zinc-700"], [class*="text-zinc-600"], [class*="text-zinc-500"],
-  [class*="text-stone-900"], [class*="text-stone-800"], [class*="text-stone-700"], [class*="text-stone-600"], [class*="text-stone-500"],
-  [class*="text-ink"], [class*="text-[#111"], [class*="text-[#222"], [class*="text-[#333"]
-) {
+html.a11y-dark body :is(h1, h2, h3, h4, h5, h6, p, span, li, dt, dd, label, small, strong, summary, figcaption, a, th, td, legend, blockquote, code) {
   color: var(--brand-text);
 }
 html.a11y-dark body :is(input, select, textarea) {
@@ -3367,7 +3360,10 @@ html.a11y-dark body :is(input, select, textarea) {
   border-color: var(--brand-border);
 }
 html.a11y-dark body :is(input, textarea)::placeholder {
-  color: #dbeafe;
+  color: #ffffff;
+}
+html.a11y-dark body a {
+  color: #ffffff;
 }
 html.a11y-dark body button:not(:disabled):not([data-appointment-calendar="true"] button):not([data-seller-calendar-panel="true"] button),
 html.a11y-dark body button:disabled:not([data-appointment-calendar="true"] button):not([data-seller-calendar-panel="true"] button) {
