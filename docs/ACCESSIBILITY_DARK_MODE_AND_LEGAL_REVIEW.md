@@ -475,3 +475,11 @@ Use the Preview URL above. Test only presentation and navigation; do not create 
 - [ ] Record each failure with route, viewport, selected accessibility modes, steps, and screenshot. Do not fix unrelated business logic during this acceptance pass.
 
 **Known environment limitation:** Preview pages render, but the platform-legal API currently returns 503 for all three languages. Visual layout can be reviewed, but do not sign off legal data parity until the Preview API is configured and the live Registry comparison is completed.
+
+### 2026-12-31 — storefront sticky action contrast regression
+
+- Reproduced the customer screenshot against the branch source. The sticky order action is styled by `.brand-root .storefront-order-bar > button:last-child`, but a later broad rule `html.a11y-dark .brand-root .transition { color: #ffffff !important; }` overrides the action's semantic foreground. In dark appearance the action background is the shared pale blue (`#93c5fd`), so white text becomes effectively invisible/low contrast.
+- Added a narrowly scoped dark-mode foreground correction for filled primary buttons and the sticky order-bar action: dark navy text (`#0b1730`) on the pale-blue primary surface. High-contrast mode retains white text on its dark primary surface. This changes presentation only; cart state, booking, inquiry, and business data flows are untouched.
+- Extended `web/integration-tests/accessibility.cjs` on the mobile storefront fixture to select a product and a service separately, verify each sticky bar appears, assert that its action has a non-empty label and at least 4.5:1 computed text contrast in dark mode, then clear the selection.
+- The existing automated axe pass covers the 21 platform routes at mobile and desktop widths, including seller/business-management routes. The new focused sticky-bar assertions are an additional regression guard; they still require a fresh CI run on the updated branch.
+- Manual visual verification is still required on the Preview for product-only selection, service-only selection, both selections stacked, and seller dashboard primary actions. Do not merge or deploy Production until those checks and the remaining legal/dead-selector gates are complete.
