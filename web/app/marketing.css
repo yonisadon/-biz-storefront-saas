@@ -171,11 +171,6 @@
 
 
 
-@media (max-width: 760px) {
-  
-  
-}
-
 @media (prefers-reduced-motion: reduce) {
   .bm-button{ transition: none; }
   .bm-button:hover{ transform: none; }
@@ -367,11 +362,6 @@
 
 
 /* Confirmed launch price is visible beside the primary signup action. */
-
-@media (max-width: 760px) {
-  
-}
-
 
 /* Main marketing hero image carousel controls. */
 .btime-marketing .bm-hero-carousel { position: relative;  }
