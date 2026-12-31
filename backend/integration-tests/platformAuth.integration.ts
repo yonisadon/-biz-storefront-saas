@@ -1210,6 +1210,20 @@ test('platform account lifecycle and independent marketing consents', async () =
           `UPDATE public.businesses SET status = 'active' WHERE id = $1`,
           [provisionedTenantId],
         );
+        const reminderAuthorization = await pool.query(
+          `SELECT b.status, e.enabled AS sms_entitled,
+                  app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
+             FROM public.businesses b
+             LEFT JOIN public.platform_channel_entitlements e
+               ON e.tenant_id = b.id AND e.channel = 'sms'
+            WHERE b.id = $1`,
+          [provisionedTenantId],
+        );
+        assert.deepEqual(
+          reminderAuthorization.rows[0],
+          { status: 'active', sms_entitled: true, subscription_accessible: true },
+          'reminder fixture must have an active business, SMS entitlement and accessible subscription',
+        );
 
         // Exercise reminder creation, idempotency, rescheduling and cancellation
         // directly, without waking the background Relay in this disposable test.
@@ -1227,6 +1241,12 @@ test('platform account lifecycle and independent marketing consents', async () =
              ON CONFLICT (tenant_id, event_type) DO UPDATE
                SET channel = 'sms', enabled = true, reminder_lead_minutes = NULL`,
           );
+          const reminderPreference = await db.query(
+            `SELECT channel, enabled, reminder_lead_minutes
+               FROM public.customer_communication_preferences
+              WHERE tenant_id = app.current_tenant_id() AND event_type = 'appointment_reminder'`,
+          );
+          assert.deepEqual(reminderPreference.rows[0], { channel: 'sms', enabled: true, reminder_lead_minutes: null });
           assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, noPhoneAppointment.rows[0].id), false,
             'appointments without a phone number must not receive reminders');
           const nearStart = new Date(Date.now() + 60 * 60 * 1000);
