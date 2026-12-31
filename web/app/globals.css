@@ -1332,7 +1332,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 .brand-root .storefront-hero-action {
   min-height: 3.1rem;
   padding: .8rem 1.35rem;
-  border: 1px solid transparent;
   border-radius: .35rem;
   color: var(--brand-text);
   font-size: .92rem;
@@ -2358,7 +2357,6 @@ html[dir="rtl"] { direction: rtl; }
 }
 .brand-root .storefront-card[data-selected="true"] {
   background-color: color-mix(in srgb, var(--brand-primary) 3%, #fff);
-  transform: none;
 }
 .brand-root .storefront-items-list[data-layout="grid"] > li[data-has-image="false"],
 .brand-root .storefront-items-list[data-layout="gallery"] > li[data-has-image="false"] {
