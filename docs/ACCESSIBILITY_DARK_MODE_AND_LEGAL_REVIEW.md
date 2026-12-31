@@ -533,3 +533,11 @@ Use the Preview URL above. Test only presentation and navigation; do not create 
 - The deployment's runtime-log query returned no error/warning records, but that is not proof of route rendering because no requests were recorded. The external page retrieval check could not independently access this Vercel Preview host. The user must confirm the page opens in their browser and perform the requested manual visual review.
 - Preview uses the branch-scoped Preview API configuration previously authorized by the user and therefore reaches the existing Production API. Manual acceptance should use fictional data only; do not send real customer messages or create real appointments.
 - No Production deployment, merge, Registry write, or business-data mutation was performed.
+
+### 2026-12-31 — sticky order action: dedicated color contract
+
+- The user manual Preview retest confirmed that the sticky product/service action label was still not visible in dark appearance. The previous correction targeted the button through a broad positional selector but left the button dependent on generic Tailwind color/transition utilities (`bg-primary/10`, `text-primary`, `transition`).
+- Replaced those generic color utilities on the sticky action in `OrderSection.tsx` with a dedicated `storefront-order-bar-action` class. The base storefront treatment remains a subtle tenant-primary surface with tenant-primary text.
+- Added explicit component-scoped color rules: dark appearance uses the shared pale-blue fill with dark navy text and explicit text fill/opacity; high contrast uses the dark primary fill with white text. The dark + high-contrast combination retains the dark-mode pale-blue/dark-text treatment.
+- This is limited to the customer sticky continuation action for both product and service selection. Calendar availability/date/time styling is intentionally unchanged per user request; the calendar color semantics remain a separate follow-up.
+- No business logic, booking flow, appointment availability, seller/admin button styling, CI, merge, or Production deployment was changed or initiated in this patch. A fresh Preview and manual confirmation are still required.
