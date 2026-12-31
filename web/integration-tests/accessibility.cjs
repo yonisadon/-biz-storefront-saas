@@ -364,6 +364,25 @@ const routes = [
             if (darkState.tenantBackground !== null && darkState.tenantBackground.toLowerCase() !== '#0b1730') failures.push({ route, viewport, error: `Dark mode must override inline tenant background tokens; computed token was ${darkState.tenantBackground}.` });
             if (darkState.tenantText !== null && !['#fff', '#ffffff'].includes(darkState.tenantText.toLowerCase())) failures.push({ route, viewport, error: `Dark mode must override inline tenant text tokens; computed token was ${darkState.tenantText}.` });
             if (darkState.tenantPrimary !== null && darkState.tenantPrimary.toLowerCase() !== '#93c5fd') failures.push({ route, viewport, error: `Dark mode must override inline tenant primary tokens; computed token was ${darkState.tenantPrimary}.` });
+
+            if (route === '/biz/a11y-demo') {
+              const storefrontDarkColors = await page.evaluate(() => {
+                const title = document.querySelector('.brand-root[data-storefront-profile="default"] .business-title');
+                const duration = document.querySelector('.brand-root[data-storefront-profile="default"] .storefront-card-service-duration');
+                const read = (element) => element ? {
+                  color: getComputedStyle(element).color,
+                  background: getComputedStyle(element).backgroundColor,
+                  border: getComputedStyle(element).borderColor,
+                } : null;
+                return { title: read(title), duration: read(duration) };
+              });
+              if (storefrontDarkColors.title && storefrontDarkColors.title.color !== 'rgb(255, 255, 255)') {
+                failures.push({ route, viewport, error: `Business title must be white in dark appearance even when the tenant selected black; computed color was ${storefrontDarkColors.title.color}.` });
+              }
+              if (storefrontDarkColors.duration && (storefrontDarkColors.duration.color !== 'rgb(255, 255, 255)' || storefrontDarkColors.duration.background !== 'rgb(11, 23, 48)')) {
+                failures.push({ route, viewport, error: `Service-duration chip must use a dark surface and white text in dark appearance; computed styles: ${JSON.stringify(storefrontDarkColors.duration)}.` });
+              }
+            }
             if (route === '/biz/a11y-demo' && viewport.width === 390) {
               for (const [sectionId, label] of [['catalog-section', 'product'], ['services-section', 'service']]) {
                 const section = page.locator(`#${sectionId}`);
