@@ -541,3 +541,13 @@ Use the Preview URL above. Test only presentation and navigation; do not create 
 - Added explicit component-scoped color rules: dark appearance uses the shared pale-blue fill with dark navy text and explicit text fill/opacity; high contrast uses the dark primary fill with white text. The dark + high-contrast combination retains the dark-mode pale-blue/dark-text treatment.
 - This is limited to the customer sticky continuation action for both product and service selection. Calendar availability/date/time styling is intentionally unchanged per user request; the calendar color semantics remain a separate follow-up.
 - No business logic, booking flow, appointment availability, seller/admin button styling, CI, merge, or Production deployment was changed or initiated in this patch. A fresh Preview and manual confirmation are still required.
+
+### 2026-12-31 — simplified global dark appearance
+
+- Replaced the previous large collection of dark-only component overrides with one compact global palette and shared surface, text, field, and button rules. The normal/light appearance is unchanged.
+- Dark appearance now uses a consistent navy page background, dark content surfaces, light text, and white buttons with dark text. Disabled buttons retain the same white treatment; their native disabled state remains in effect.
+- Calendar controls were deliberately excluded from the global button rule. Existing dark/high-contrast rules for the customer appointment calendar and seller calendar were retained unchanged, so their availability and selection colors are not part of this simplification.
+- Preserved the separate high-contrast rules, including the combined dark + high-contrast behavior. Updated marketing CTA links that are visually buttons to use the same white/dark treatment in dark appearance; high-contrast-specific CTA styling remains separate.
+- Removed 64 dark-only CSS rules from the previous 738-line accessibility section. The remaining rules in that section are high-contrast behavior and the explicitly retained calendar-specific rules; no calendar behavior or availability colors were changed.
+- Removed the temporary `.storefront-order-bar-action` class and its dedicated CSS color overrides. Restored the sticky action's normal tenant-primary styling; the shared dark-mode button treatment now provides its dark appearance without a component-specific patch.
+- No booking logic, appointment availability, business data, or tenant settings changed. No CI was run, no merge was performed, and Production was not deployed. A fresh Preview build and manual visual acceptance are still required.
