@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
+import { compareLegalDocuments } from './legal-documents-comparison.js';
 
 type Language = 'he' | 'en' | 'ru';
 type DocKey = 'terms_of_use' | 'privacy_policy' | 'accessibility_statement';
@@ -72,6 +73,44 @@ async function main() {
       const markdown = await readFile(path.join(root, language, fileNames[doc]), 'utf8');
       documents[doc][language] = parseMarkdown(markdown);
     }
+  }
+
+  if (process.argv.includes('--compare-registry')) {
+    const connectionString = process.env.LEGAL_REGISTRY_READONLY_DATABASE_URL;
+    if (!connectionString) {
+      throw new Error('LEGAL_REGISTRY_READONLY_DATABASE_URL is required for the read-only Registry comparison');
+    }
+    const pool = new pg.Pool({
+      connectionString,
+      ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+      max: 1,
+    });
+    try {
+      const result = await pool.query(
+        "SELECT content FROM public.platform_content WHERE content_key = 'legal_documents' LIMIT 1",
+      );
+      const registryContent = result.rows[0]?.content as LegalContent | undefined;
+      if (!registryContent?.documents) {
+        throw new Error('The existing legal_documents Registry record or its documents field was not found');
+      }
+      const issues = compareLegalDocuments(documents, registryContent.documents);
+      if (issues.length > 0) {
+        process.stderr.write(`Legal Git/Registry comparison found ${issues.length} mismatch(es):\\n`);
+        for (const issue of issues) {
+          const source = issue.source.replace(/\\s+/g, ' ').slice(0, 180);
+          const registry = issue.registry.replace(/\\s+/g, ' ').slice(0, 180);
+          process.stderr.write(`- ${issue.document}/${issue.language} ${issue.field}: Git="${source}" | Registry="${registry}"\\n`);
+        }
+        throw new Error('Legal document comparison failed; Registry was not modified');
+      }
+      const versions = registryContent.version
+        ? Object.entries(registryContent.version).map(([language, value]) => `${language}=${value}`).join(', ')
+        : 'not recorded';
+      process.stdout.write(`All 9 legal title/body pairs match Registry (formatting and update-date differences normalized). Registry versions: ${versions}. Read-only; no database changes.\\n`);
+    } finally {
+      await pool.end();
+    }
+    return;
   }
 
   if (process.argv.includes('--dry-run')) {
