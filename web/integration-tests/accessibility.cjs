@@ -356,6 +356,36 @@ const routes = [
             if (darkState.background !== 'rgb(11, 23, 48)') failures.push({ route, viewport, error: `Global dark mode must apply the shared BTime background on every route; computed body background was ${darkState.background}.` });
             if (darkState.toggleForeground !== null && darkState.toggleForeground !== 'rgb(11, 23, 48)') failures.push({ route, viewport, error: `Active accessibility controls must use the dark-mode primary foreground; computed color was ${darkState.toggleForeground}.` });
             if (darkState.toggleBackground !== null && darkState.toggleBackground !== 'rgb(147, 197, 253)') failures.push({ route, viewport, error: `Active accessibility controls must use the dark-mode primary background; computed color was ${darkState.toggleBackground}.` });
+            if (route === '/biz/a11y-demo' && viewport.width === 390) {
+              for (const [sectionId, label] of [['catalog-section', 'product'], ['services-section', 'service']]) {
+                const section = page.locator(`#${sectionId}`);
+                const selectItem = section.locator('.storefront-card-select-action').first();
+                if (await selectItem.count() && await selectItem.isVisible().catch(() => false)) {
+                  await selectItem.click();
+                  const orderBar = section.locator('.storefront-order-bar');
+                  const action = orderBar.locator('button').last();
+                  if (!(await orderBar.isVisible().catch(() => false))) {
+                    failures.push({ route, viewport, error: `The ${label} selection must display its sticky order bar in dark mode.` });
+                  } else {
+                    const actionState = await action.evaluate((element) => {
+                      const style = getComputedStyle(element);
+                      const text = (element.textContent || '').trim();
+                      const rgb = (value) => value.match(/[\\d.]+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0];
+                      const luminance = (value) => rgb(value).map((channel) => {
+                        const normalized = channel / 255;
+                        return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+                      }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+                      const foreground = luminance(style.color);
+                      const background = luminance(style.backgroundColor);
+                      return { text, color: style.color, background: style.backgroundColor, contrast: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05) };
+                    });
+                    if (!actionState.text) failures.push({ route, viewport, error: `The ${label} sticky order action must contain a visible text label.` });
+                    if (actionState.contrast < 4.5) failures.push({ route, viewport, error: `The ${label} sticky order action must meet 4.5:1 text contrast in dark mode; computed styles: ${JSON.stringify(actionState)}.` });
+                  }
+                  await orderBar.locator('button').first().click();
+                }
+              }
+            }
             if (route === '/' && viewport.width === 390) {
               const marketingAction = await page.locator('.bm-login').first().evaluate(element => {
                 const style = getComputedStyle(element);
