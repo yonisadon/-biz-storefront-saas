@@ -3806,10 +3806,13 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 dr.storage_operation_id,
                 so.status AS storage_operation_status,
                 so.last_error AS storage_operation_last_error,
-                COALESCE(so.target_snapshot->>'storage_mode', tsa.storage_mode) AS storage_mode,
-                COALESCE(so.target_snapshot->>'server_id', st.server_id) AS storage_server_id,
-                COALESCE(ss.display_name, so.target_snapshot->>'server_id', st.server_id) AS storage_server_name,
-                COALESCE(so.target_snapshot->>'database_name', dr.database_name, st.database_name) AS storage_database_name,
+                COALESCE(so.target_snapshot->>'storage_mode', tsa.storage_mode,
+                  CASE WHEN td.tenant_id IS NOT NULL THEN 'dedicated' END) AS storage_mode,
+                COALESCE(so.target_snapshot->>'server_id', st.server_id,
+                  CASE WHEN td.tenant_id IS NOT NULL THEN 'primary' END) AS storage_server_id,
+                COALESCE(ss.display_name, so.target_snapshot->>'server_id', st.server_id,
+                  CASE WHEN td.tenant_id IS NOT NULL THEN 'primary' END) AS storage_server_name,
+                COALESCE(so.target_snapshot->>'database_name', dr.database_name, st.database_name, td.database_name) AS storage_database_name,
                 COALESCE(so.target_snapshot->>'target_id', st.target_id::text) AS storage_target_id,
                 CASE
                   WHEN jsonb_typeof(so.target_snapshot->'media_manifest') = 'array'
@@ -3824,6 +3827,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
            LEFT JOIN app.storage_operations so ON so.operation_id = dr.storage_operation_id
            LEFT JOIN app.tenant_storage_assignments tsa ON tsa.tenant_id = dr.tenant_id
            LEFT JOIN app.storage_targets st ON st.target_id = tsa.target_id
+            LEFT JOIN app.tenant_databases td ON td.tenant_id = dr.tenant_id
            LEFT JOIN app.storage_servers ss ON ss.server_id = st.server_id
           ORDER BY CASE WHEN dr.status = 'pending' THEN 0 WHEN dr.status = 'approved' THEN 1 ELSE 2 END,
                    dr.requested_at DESC
