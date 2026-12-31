@@ -483,3 +483,13 @@ Use the Preview URL above. Test only presentation and navigation; do not create 
 - Extended `web/integration-tests/accessibility.cjs` on the mobile storefront fixture to select a product and a service separately, verify each sticky bar appears, assert that its action has a non-empty label and at least 4.5:1 computed text contrast in dark mode, then clear the selection.
 - The existing automated axe pass covers the 21 platform routes at mobile and desktop widths, including seller/business-management routes. The new focused sticky-bar assertions are an additional regression guard; they still require a fresh CI run on the updated branch.
 - Manual visual verification is still required on the Preview for product-only selection, service-only selection, both selections stacked, and seller dashboard primary actions. Do not merge or deploy Production until those checks and the remaining legal/dead-selector gates are complete.
+
+
+### 2026-12-31 — verified empty CSS cleanup before manual acceptance
+
+- Removed two empty `@media (max-width: 760px)` blocks from `web/app/marketing.css`. They contained only whitespace and no declarations, so removing them cannot alter layout or responsive behavior.
+- Removed one empty media block from `web/app/globals.css`. It contained no selectors or declarations.
+- Checked the other four application stylesheets (`auth.css`, `account.css`, `platform-admin/admin.css`, and `platform-admin/content/content.css`): no empty media blocks were present. No non-empty rule was removed in this pass.
+- Confirmed representative styling selectors are still used by their owning components: `.theme-picker-preview` in `StorefrontDesignPicker.tsx`, `.seller-sticky-save` in seller settings panels, `.bm-hero-carousel-controls` in `PlatformMarketingPage.tsx`, and `.bac-recipient-details` in `PlatformAdminContent.tsx`. These were deliberately retained.
+- The sticky customer order-bar foreground correction and its product/service regression assertions remain in the branch. The broad dark-mode `.transition` rule is scoped to `.brand-root`; the seller dashboard is outside that scope. Seller save buttons therefore remain a separate manual acceptance target and must be visually checked in the seller interface before sign-off.
+- This pass did not run CI, did not change application behavior, and did not touch Production. No claim is made that the repository-wide unused-selector audit is complete; further selector deletion still requires exact-branch source tracing.
