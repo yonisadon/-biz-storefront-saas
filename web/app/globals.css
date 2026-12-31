@@ -3713,10 +3713,11 @@ html.a11y-dark .brand-root[data-storefront-profile="default"] :is(
   color: #ffffff;
   border-color: #526987;
 }
-html.a11y-dark body .brand-root[data-storefront-profile="default"] .storefront-card-service-duration {
-  background-color: #050d1c;
-  color: #ffffff;
-  border-color: #93c5fd;
+html.a11y-dark body .brand-root .storefront-card-service-duration {
+  background: #050d1c !important;
+  background-color: #050d1c !important;
+  color: #ffffff !important;
+  border-color: #93c5fd !important;
 }
 
 /* Dark + high contrast keeps the same dark surfaces and strengthens edges. */
@@ -3737,10 +3738,11 @@ html.a11y-dark.a11y-contrast .brand-root[data-storefront-profile="default"] :is(
   color: #ffffff;
   border-color: #ffffff;
 }
-html.a11y-dark.a11y-contrast body .brand-root[data-storefront-profile="default"] .storefront-card-service-duration {
-  background-color: #020814;
-  color: #ffffff;
-  border-color: #ffffff;
+html.a11y-dark.a11y-contrast body .brand-root .storefront-card-service-duration {
+  background: #020814 !important;
+  background-color: #020814 !important;
+  color: #ffffff !important;
+  border-color: #ffffff !important;
 }
 
 /* Dark appearance must override the tenant's explicit black business-title choice.
