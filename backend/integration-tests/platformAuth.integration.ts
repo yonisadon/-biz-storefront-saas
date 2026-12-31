@@ -430,11 +430,18 @@ async function runBusinessSyncRecoveryIntegration(args: {
     const syncBusinessMapping = recoveryOverview.json().storage_mappings.find(
       (mapping: { tenant_id: string }) => mapping.tenant_id === syncBusiness!.id,
     );
-    assert.equal(syncBusinessMapping?.mapping_status, 'mapped');
-    assert.equal(syncBusinessMapping?.storage_mode, 'dedicated');
-    assert.equal(syncBusinessMapping?.server_id, 'primary');
-    assert.ok(syncBusinessMapping?.target_id);
-    assert.equal(syncBusinessMapping?.mapping_source, 'normalized');
+    assert.equal(syncBusinessMapping, undefined,
+      'the recovery endpoint must omit healthy mapped assignments from its exception inventory');
+    const syncBusinessMappingState = await pool.query(
+      `SELECT mapping_status, storage_mode, server_id, target_id, mapping_source
+         FROM app.v_tenant_storage_recovery WHERE tenant_id = $1`,
+      [syncBusiness.id],
+    );
+    assert.equal(syncBusinessMappingState.rows[0]?.mapping_status, 'mapped');
+    assert.equal(syncBusinessMappingState.rows[0]?.storage_mode, 'dedicated');
+    assert.equal(syncBusinessMappingState.rows[0]?.server_id, 'primary');
+    assert.ok(syncBusinessMappingState.rows[0]?.target_id);
+    assert.equal(syncBusinessMappingState.rows[0]?.mapping_source, 'normalized');
   
     const strandedOperation = await pool.query(
       `INSERT INTO app.business_sync_operations
