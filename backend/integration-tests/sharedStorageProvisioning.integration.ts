@@ -941,6 +941,29 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       assert.equal(failedSharedOperation.rows[0]?.status, 'failed');
       assert.ok(Array.isArray(failedSharedOperation.rows[0]?.target_snapshot?.media_manifest));
 
+      const savedTargetSchema = await pool.query(
+        'SELECT schema_version FROM app.storage_targets WHERE target_id = $1',
+        [target.target_id],
+      );
+      const originalTargetSchemaVersion = savedTargetSchema.rows[0]?.schema_version as string;
+      await pool.query(
+        'UPDATE app.storage_targets SET schema_version = $2 WHERE target_id = $1',
+        [target.target_id, 'integration-mismatched-schema'],
+      );
+      const rejectedTargetDriftRetry = await app.inject({
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+        headers,
+        payload: { backupVerified: true, backupReference: 'shared-target-drift-backup-001' },
+      });
+      assert.equal(rejectedTargetDriftRetry.statusCode, 409, rejectedTargetDriftRetry.body);
+      assert.equal(rejectedTargetDriftRetry.json().error, 'storage_deletion_operation_mismatch',
+        'a retry must not follow a changed target/schema mapping even when the new mapping is ready');
+      await pool.query(
+        'UPDATE app.storage_targets SET schema_version = $2 WHERE target_id = $1',
+        [target.target_id, originalTargetSchemaVersion],
+      );
+
       // Simulate an operator disabling both normal routing and the target after
       // the first attempt. A retry may use only its exact persisted snapshot.
       await pool.query('UPDATE app.storage_servers SET enabled = false WHERE server_id = $1', ['primary']);
