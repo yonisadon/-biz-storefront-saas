@@ -334,7 +334,7 @@ export default function Dashboard({ token, publicBaseUrl }: {
           </div>
         </header>
 
-        {biz && <details className="seller-public-link-card group mt-2 rounded-xl border border-ink/10 bg-surface px-3 py-2 shadow-sm">
+        {biz && <details data-seller-public-link-card="true" className="seller-public-link-card group mt-2 rounded-xl border border-ink/10 bg-surface px-3 py-2 shadow-sm">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-extrabold text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
             <span>{t('publicVsManagement')}</span>
             <span className="shrink-0 text-xs font-semibold text-primary group-open:hidden">{t('readMore')}</span>
