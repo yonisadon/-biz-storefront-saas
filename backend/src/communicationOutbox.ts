@@ -25,16 +25,10 @@ export async function hasCommunicationEntitlement(tenantId: string, channel: Com
   try {
     const { queryRegistryWithRetry } = await import('./db');
     const result = await queryRegistryWithRetry(
-      `SELECT
-         COALESCE((SELECT e.enabled FROM public.platform_channel_entitlements e
-                    WHERE e.tenant_id = b.id AND e.channel = $2), false) AS entitled,
-         app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
-       FROM public.businesses b
-      WHERE b.id = $1 AND b.status = 'active'`,
+      'SELECT app.has_tenant_channel_entitlement($1, $2) AS entitled',
       [tenantId, channel],
     );
-    const row = result.rows[0];
-    return row?.entitled === true && row.subscription_accessible === true;
+    return result.rows[0]?.entitled === true;
   } catch {
     // Communication authorization is optional; Registry failures never block bookings.
     return false;
