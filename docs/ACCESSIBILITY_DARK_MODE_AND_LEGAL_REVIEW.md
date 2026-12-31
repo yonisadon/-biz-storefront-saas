@@ -744,3 +744,10 @@ Added computed-style regression assertions to the customer storefront accessibil
 - The rules are scoped to `.brand-root[data-seller-dashboard="true"]`; they do not target the customer storefront, customer appointment manager, platform homepage, or business/admin pages outside the seller workspace. No product/service data, opening-hour values, calendar operations, share/copy behavior, or backend logic changed.
 - Static source inspection identified fixed white/gray surfaces and gray text in ProductsPanel, HoursPanel, BusinessPanel, DesignPanel, CalendarPanel, and CalendarTimeline. This is source-level coverage, not a claim of browser visual acceptance. Build/type validation and a manual Preview review at mobile/desktop sizes in light, dark, and both high-contrast combinations remain required. Per the user's instruction, do not rerun the accessibility smoke test.
 - PR #173 remains unmerged; no Production deployment was performed.
+
+### 2026-12-31 — Align canonical Git legal titles with the reviewed Registry titles
+
+- Following the user's confirmation of the exact Hebrew, English, and Russian displayed titles, updated only the H1 heading in all nine canonical Markdown documents under `docs/legal/2026-12-29/{he,en,ru}/`.
+- The nine Git headings now match the Registry titles supplied by the user. Document bodies, update-date lines, numbering, and legal wording were not changed.
+- This was a Git-branch-only change. No Registry write, sync, version change, publication, merge, or Production deployment was performed.
+- The earlier comparison entries above are historical snapshots from before this title-only alignment.
