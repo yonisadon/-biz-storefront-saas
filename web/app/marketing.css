@@ -702,17 +702,18 @@ html.a11y-dark.a11y-contrast .btime-marketing :is(.bm-header .bm-login, .bm-hero
 }
 
 
-/* Keep marketing primary actions readable above global accessibility selectors. */
+/* Marketing primary actions must use the shared accessibility action tokens,
+   while high-contrast-only mode needs a readable pair against the dark action surface. */
 html.a11y-dark body .btime-marketing :is(.bm-header .bm-login, .bm-hero-actions .bm-button) {
-  color: #ffffff !important;
-  background-color: #1e3353 !important;
-  border-color: #93c5fd !important;
+  color: var(--a11y-action-foreground) !important;
+  background-color: var(--a11y-action-background) !important;
+  border-color: var(--a11y-action-border) !important;
 }
 html.a11y-dark body .btime-marketing :is(.bm-header .bm-login, .bm-hero-actions .bm-button) span {
-  color: #ffffff !important;
+  color: var(--a11y-action-foreground) !important;
 }
-html.a11y-dark.a11y-contrast body .btime-marketing :is(.bm-header .bm-login, .bm-hero-actions .bm-button) {
+html.a11y-contrast:not(.a11y-dark) body .btime-marketing :is(.bm-header .bm-login, .bm-hero-actions .bm-button) {
   color: #ffffff !important;
-  background-color: #172b49 !important;
-  border-color: #ffffff !important;
+  background-color: #17365d !important;
+  border-color: #000000 !important;
 }
