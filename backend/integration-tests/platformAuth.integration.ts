@@ -1206,6 +1206,10 @@ test('platform account lifecycle and independent marketing consents', async () =
             WHERE tenant_id = $1`,
           [provisionedTenantId],
         );
+        await pool.query(
+          `UPDATE public.businesses SET status = 'active' WHERE id = $1`,
+          [provisionedTenantId],
+        );
 
         // Exercise reminder creation, idempotency, rescheduling and cancellation
         // directly, without waking the background Relay in this disposable test.
@@ -1217,7 +1221,11 @@ test('platform account lifecycle and independent marketing consents', async () =
         const reminderStart = new Date(Date.now() + 8 * 60 * 60 * 1000);
         const reminderAppointmentId = await withTenant(provisioned!.id, async (db) => {
           await db.query(
-            "UPDATE public.customer_communication_preferences SET enabled = true WHERE tenant_id = app.current_tenant_id() AND event_type = 'appointment_reminder'",
+            `INSERT INTO public.customer_communication_preferences
+               (tenant_id, event_type, channel, enabled, reminder_lead_minutes)
+             VALUES (app.current_tenant_id(), 'appointment_reminder', 'sms', true, NULL)
+             ON CONFLICT (tenant_id, event_type) DO UPDATE
+               SET channel = 'sms', enabled = true, reminder_lead_minutes = NULL`,
           );
           assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, noPhoneAppointment.rows[0].id), false,
             'appointments without a phone number must not receive reminders');
