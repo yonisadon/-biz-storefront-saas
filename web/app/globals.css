@@ -3637,6 +3637,45 @@ html.a11y-dark.a11y-contrast body .brand-root [data-appointment-calendar="true"]
   border-color: #ffffff !important;
 }
 
+/* Customer storefront booking calendar: distinguish available, unavailable and selected days/times in dark mode. */
+html.a11y-dark body .brand-root[data-storefront-profile="default"] .customer-order-dialog [data-storefront-booking-calendar] [role="group"] button:not(:disabled):not([aria-pressed="true"]),
+html.a11y-dark body .brand-root[data-storefront-profile="default"] .customer-order-dialog [data-storefront-booking-calendar] .flex.flex-wrap.gap-2 button:not([aria-pressed="true"]) {
+  color: #f8fafc;
+  background: #152844;
+  border-color: #647b98;
+}
+html.a11y-dark body .brand-root[data-storefront-profile="default"] .customer-order-dialog [data-storefront-booking-calendar] [role="group"] button:disabled {
+  color: #a8bad0;
+  background: transparent;
+  border-color: #405875;
+  opacity: 1;
+}
+html.a11y-dark body .brand-root[data-storefront-profile="default"] .customer-order-dialog [data-storefront-booking-calendar] [role="group"] button[aria-pressed="true"],
+html.a11y-dark body .brand-root[data-storefront-profile="default"] .customer-order-dialog [data-storefront-booking-calendar] .flex.flex-wrap.gap-2 button[aria-pressed="true"] {
+  color: #0b1730;
+  background: #93c5fd;
+  border-color: #bfdbfe;
+}
+html.a11y-dark.a11y-contrast body .brand-root[data-storefront-profile="default"] .customer-order-dialog [data-storefront-booking-calendar] [role="group"] button:not(:disabled):not([aria-pressed="true"]),
+html.a11y-dark.a11y-contrast body .brand-root[data-storefront-profile="default"] .customer-order-dialog [data-storefront-booking-calendar] .flex.flex-wrap.gap-2 button:not([aria-pressed="true"]) {
+  color: #ffffff;
+  background: #050d1c;
+  border: 2px solid #ffffff;
+}
+html.a11y-dark.a11y-contrast body .brand-root[data-storefront-profile="default"] .customer-order-dialog [data-storefront-booking-calendar] [role="group"] button:disabled {
+  color: #d1d5db;
+  background: #050d1c;
+  border: 1px solid #8293a8;
+  opacity: 1;
+}
+html.a11y-dark.a11y-contrast body .brand-root[data-storefront-profile="default"] .customer-order-dialog [data-storefront-booking-calendar] [role="group"] button[aria-pressed="true"],
+html.a11y-dark.a11y-contrast body .brand-root[data-storefront-profile="default"] .customer-order-dialog [data-storefront-booking-calendar] .flex.flex-wrap.gap-2 button[aria-pressed="true"] {
+  color: #050d1c;
+  background: #bfdbfe;
+  border: 2px solid #ffffff;
+}
+
+
 html.a11y-contrast:not(.a11y-dark) .brand-root :is(button, a)[class~="bg-primary"] {
   color: #ffffff !important;
 }
