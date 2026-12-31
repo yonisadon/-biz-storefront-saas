@@ -493,3 +493,12 @@ Use the Preview URL above. Test only presentation and navigation; do not create 
 - Confirmed representative styling selectors are still used by their owning components: `.theme-picker-preview` in `StorefrontDesignPicker.tsx`, `.seller-sticky-save` in seller settings panels, `.bm-hero-carousel-controls` in `PlatformMarketingPage.tsx`, and `.bac-recipient-details` in `PlatformAdminContent.tsx`. These were deliberately retained.
 - The sticky customer order-bar foreground correction and its product/service regression assertions remain in the branch. The broad dark-mode `.transition` rule is scoped to `.brand-root`; the seller dashboard is outside that scope. Seller save buttons therefore remain a separate manual acceptance target and must be visually checked in the seller interface before sign-off.
 - This pass did not run CI, did not change application behavior, and did not touch Production. No claim is made that the repository-wide unused-selector audit is complete; further selector deletion still requires exact-branch source tracing.
+
+
+### 2026-12-31 — narrow dark-mode primary foreground matching
+
+- Refined the global dark/high-contrast foreground correction in `web/app/globals.css` from a substring match (`[class*="bg-primary"]`) to an exact class-token match (`[class~="bg-primary"]`).
+- Reason: the substring selector also matched translucent surfaces such as `bg-primary/10` and `bg-primary/5`. Those surfaces are intentionally subtle and must not receive the dark foreground intended for solid pale-blue primary buttons.
+- The sticky order-bar action remains separately targeted with its explicit pale-blue background and dark foreground in dark appearance; light high-contrast retains its own dark-primary/white-text combination.
+- This prevents the accessibility correction from unintentionally changing text color on translucent secondary controls used in storefront and seller-management flows. No business logic or data flow changed.
+- No CI was run in this pass, as requested. The CSS change remains pending the user's later manual review of customer, business, and homepage screens.
