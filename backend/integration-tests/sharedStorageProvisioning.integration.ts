@@ -831,6 +831,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       'CREATE FUNCTION public.test_bump_shared_wakeup_generation() RETURNS trigger LANGUAGE plpgsql AS $function$ ' +
       'BEGIN UPDATE public.platform_communication_relay_wakeups SET generation = generation + 1 ' +
       "WHERE tenant_id = NEW.tenant_id; RETURN NEW; END $function$",
+    );
     try {
       await pool.query(
         "CREATE TRIGGER test_bump_shared_wakeup_generation AFTER INSERT ON public.platform_communication_dispatch_queue " +
