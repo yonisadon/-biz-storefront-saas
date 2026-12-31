@@ -1213,7 +1213,8 @@ test('platform account lifecycle and independent marketing consents', async () =
         const { scheduleAppointmentReminder } = await import('../src/appointmentReminderScheduling');
         const { supersedePendingAppointmentCommunicationsBestEffort } = await import('../src/communicationOutbox');
         const { encryptCustomerPii: encryptReminderCustomerPii } = await import('../src/customerPiiCrypto');
-        const reminderStart = new Date(Date.now() + 4 * 60 * 60 * 1000);
+        // Keep the test appointment beyond the maximum supported lead time so it is scheduled, not immediately due.
+        const reminderStart = new Date(Date.now() + 8 * 60 * 60 * 1000);
         const reminderAppointmentId = await withTenant(provisioned!.id, async (db) => {
           await db.query(
             "UPDATE public.customer_communication_preferences SET enabled = true WHERE tenant_id = app.current_tenant_id() AND event_type = 'appointment_reminder'",
