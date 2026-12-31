@@ -389,3 +389,14 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 - Several failures during this work were test-fixture defects (missing SQL trigger functions/delimiters, querying the wrong PostgreSQL cluster, wrong shared anchor column, stale backup-reference expectation, fixed overlapping appointment times). The only product-path adjustment was deletion-history projection for legacy Dedicated assignments, so older businesses show their original Dedicated/primary target. The CI run passed after these corrections.
 - `docs/BUSINESS_DELETION_LIFECYCLE.md` now records the detailed matrix and evidence. Code-level deletion verification is complete; actual Production deletion remains blocked on real backup/restore verification, real S3 Staging acceptance, and confirmation of each target server's availability and secrets.
 - PR #168 remains open/unmerged. No Production/Staging changes, live migrations, tenant moves, credential changes, or provider dispatch occurred. Do not merge or deploy without the user's explicit approval.
+
+
+## 2026-12-31 — Registry migration 047 registration and CI correction
+
+- A fresh migration smoke run exposed that `047_platform_channel_entitlement_lookup.sql` existed but was missing from the explicit `migrate-platform-registry.ts` migration list and from the disposable Registry smoke workflow. The following integration step therefore could not find `app.has_tenant_channel_entitlement(uuid,text)`.
+- Registered migration 047 in the controlled Registry migration runner. The Registry smoke workflow now includes migration 047 in its path filter, applies it after 046, and reapplies it to verify idempotence. The manual migration workflow uses the same runner; no startup/prestart migration was introduced.
+- Updated `database-migrations/README.md` to document the full Registry migration chain through 047 and its purpose: least-privilege SECURITY DEFINER lookups for tenant channel entitlements and effective communication limits.
+- **Registry migration smoke run `53040278693` passed** on the updated branch checkpoint, confirming the migration and its following account/platform integration step now complete.
+- The S3 unit-test fixture was also isolated from application environment validation by setting harmless local test URLs before dynamically importing `storage.ts`. Backend unit tests passed; no database or S3 network connection is opened by those unit tests.
+- The Validate workflow now skips only the external read-only Registry comparison when `LEGAL_REGISTRY_READONLY_DATABASE_URL` is not configured. Local canonical legal-document validation and normalization tests remain mandatory. No new secret or database permission was created.
+- The complete PR workflow matrix is being rerun on the current head. No Production/Staging migration, secret change, live Registry connection or tenant assignment change was performed.
