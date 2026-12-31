@@ -46,11 +46,7 @@ test('platform account lifecycle and independent marketing consents', async () =
   const pgModule = await import('pg');
   const roleSetup = new pgModule.default.Client({ connectionString: databaseUrl });
   await roleSetup.connect();
-  await roleSetup.query(`DO $ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_runtime') THEN
-      CREATE ROLE app_runtime LOGIN;
-    END IF;
-  END $`);
+  await roleSetup.query("DO $role_setup$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_runtime') THEN CREATE ROLE app_runtime LOGIN; END IF; END $role_setup$");
   await roleSetup.query(`ALTER ROLE app_runtime WITH LOGIN PASSWORD 'integration-runtime-password'
     NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`);
   await roleSetup.end();
