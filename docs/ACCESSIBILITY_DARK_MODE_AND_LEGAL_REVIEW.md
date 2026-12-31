@@ -502,3 +502,13 @@ Use the Preview URL above. Test only presentation and navigation; do not create 
 - The sticky order-bar action remains separately targeted with its explicit pale-blue background and dark foreground in dark appearance; light high-contrast retains its own dark-primary/white-text combination.
 - This prevents the accessibility correction from unintentionally changing text color on translucent secondary controls used in storefront and seller-management flows. No business logic or data flow changed.
 - No CI was run in this pass, as requested. The CSS change remains pending the user's later manual review of customer, business, and homepage screens.
+
+### 2026-12-31 — additional confirmed dead-style removal
+
+- Removed 11 `.nail-portfolio-*` rules from `web/app/globals.css` (view, main image, hover, thumbnails, thumbnail, controls, autoplay, and three theme variants). Exact-branch inspection of `StorefrontGallery.tsx` and `StorefrontPageComposition.tsx` found no such classes or data hooks; repository code search returned only the stylesheet. The current gallery uses the generic `StorefrontGallery` implementation, so these profile-specific rules were obsolete.
+- Removed the unused `.bac-alert`, `.bac-error`, and `.bac-success` rules from `web/app/platform-admin/content/content.css`. Exact-branch inspection of `PlatformAdminContent.tsx` found no references, and repository code search returned no component usage.
+- Removed the unused `.bac-image-preview` wrapper/image/mobile rules from `content.css`. `PlatformAdminContent.tsx` no longer renders this old image-preview structure. Preserved `.bac-screenshot-previews` and its button styling because those are still rendered.
+- Removed three `.btime-admin-nav` rules from `web/app/platform-admin/admin.css`. The current platform-admin home page contains no element with that class, and repository code search returned no component usage.
+- Combined with the prior empty-media cleanup, this pass removed 17 confirmed obsolete CSS rules and three empty media blocks. No active component markup, route behavior, tenant settings, or business logic was changed.
+- `marketing.css`, `auth.css`, `account.css`, and the remaining platform-admin/content styles were checked for empty media blocks. The active marketing/gallery, theme-picker, seller-save, and content-editor selectors inspected in this pass were retained because their current components still render them.
+- The repository-wide unused-selector audit is narrower but not yet fully closed: the confirmed deletions above are evidence-backed; remaining selectors in the large shared `globals.css` still require exact source mapping before any broader removal.
