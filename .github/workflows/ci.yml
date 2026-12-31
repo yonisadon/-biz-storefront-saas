@@ -26,6 +26,9 @@ jobs:
         working-directory: backend
       - run: npm test
         working-directory: backend
+      - name: Validate all canonical legal documents without Registry access
+        run: npm run sync:legal-documents:check
+        working-directory: backend
       - run: npm run build
         working-directory: backend
 
