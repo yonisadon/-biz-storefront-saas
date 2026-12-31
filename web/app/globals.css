@@ -1972,9 +1972,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 .brand-root .storefront-universal-content [data-profile-section] > h3 {
   margin-bottom: .55rem;
 }
-@media (max-width: 767px) {
-}
-
 /* No-photo items are intentionally compact; photo cards retain their existing proportions. */
 .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card[data-has-image="false"] {
   width: 100%;
