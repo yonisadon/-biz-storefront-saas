@@ -5432,38 +5432,65 @@ test('platform account lifecycle and independent marketing consents', async () =
         payload: { decision: 'approve', note: 'interrupted deletion recovery test' },
       });
       assert.equal(droppedApproval.statusCode, 200);
-      const frozenTargetSnapshot = {
-        environment: process.env.NODE_ENV || 'production',
-        target_id: null,
-        server_id: 'primary',
-        database_name: droppedAfterSnapshotDb,
-        storage_mode: 'dedicated',
-        schema_version: null,
-        media_manifest: [],
-      };
-      const frozenOperation = await pool.query(
-        `INSERT INTO app.storage_operations
-           (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by)
-         VALUES ('delete', $1, $2, $3::jsonb, 'failed', 'integration-test')
-         RETURNING operation_id`,
-        [droppedAfterSnapshotId, `business-delete:${droppedRequestId}`, JSON.stringify(frozenTargetSnapshot)],
-      );
-      await pool.query(
-        'UPDATE public.business_deletion_requests SET storage_operation_id = $2, storage_keys = $3::jsonb WHERE id = $1',
-        [droppedRequestId, frozenOperation.rows[0].operation_id, JSON.stringify([])],
-      );
-      await pool.query(`DROP DATABASE "${droppedAfterSnapshotDb}"`);
+      await pool.query('DROP TRIGGER IF EXISTS integration_fail_dedicated_delete_finalize ON public.businesses');
+      await pool.query('DROP FUNCTION IF EXISTS public.integration_fail_dedicated_delete_finalize()');
+      await pool.query(`CREATE FUNCTION public.integration_fail_dedicated_delete_finalize()
+        RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF OLD.id = '${droppedAfterSnapshotId}'::uuid THEN
+            RAISE EXCEPTION 'integration_dedicated_registry_finalize_blocked' USING ERRCODE = 'P0001';
+          END IF;
+          RETURN OLD;
+        END
+        $$`);
+      await pool.query(`CREATE TRIGGER integration_fail_dedicated_delete_finalize
+        BEFORE DELETE ON public.businesses
+        FOR EACH ROW EXECUTE FUNCTION public.integration_fail_dedicated_delete_finalize()`);
+      try {
+        const failedFinalization = await app.inject({
+          remoteAddress: '127.0.0.10',
+          method: 'POST',
+          url: `/api/admin/deletion-requests/${droppedRequestId}/execute`,
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { backupVerified: true, backupReference: 'railway-backup-after-snapshot-001' },
+        });
+        assert.equal(failedFinalization.statusCode, 500, failedFinalization.body);
+        const failedOperation = await pool.query(
+          `SELECT o.operation_id, o.status, o.target_snapshot, r.storage_operation_id
+             FROM app.storage_operations o
+             JOIN public.business_deletion_requests r ON r.storage_operation_id = o.operation_id
+            WHERE r.id = $1`,
+          [droppedRequestId],
+        );
+        assert.equal(failedOperation.rows[0]?.status, 'failed');
+        assert.ok(failedOperation.rows[0]?.storage_operation_id);
+        assert.deepEqual(failedOperation.rows[0]?.target_snapshot?.media_manifest, [],
+          'the immutable manifest must be persisted before Dedicated database removal');
+        assert.equal((await pool.query(
+          'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
+          [droppedAfterSnapshotDb],
+        )).rows[0]?.exists, false,
+        'Dedicated database removal must have completed before Registry finalization is attempted');
+        assert.equal((await pool.query(
+          'SELECT 1 FROM public.businesses WHERE id = $1',
+          [droppedAfterSnapshotId],
+        )).rowCount, 1, 'Registry business must remain when finalization rolls back');
+      } finally {
+        await pool.query('DROP TRIGGER IF EXISTS integration_fail_dedicated_delete_finalize ON public.businesses').catch(() => {});
+        await pool.query('DROP FUNCTION IF EXISTS public.integration_fail_dedicated_delete_finalize()').catch(() => {});
+      }
+
       const resumedDeletion = await app.inject({
         remoteAddress: '127.0.0.10',
         method: 'POST',
         url: `/api/admin/deletion-requests/${droppedRequestId}/execute`,
         headers: { ...adminHeaders, 'content-type': 'application/json' },
-        payload: { backupVerified: true, backupReference: 'railway-backup-after-snapshot-001' },
+        payload: { backupVerified: true, backupReference: 'railway-backup-after-snapshot-retry-001' },
       });
       assert.equal(resumedDeletion.statusCode, 200, resumedDeletion.body);
       const resumedOperation = await pool.query(
-        'SELECT status, target_snapshot FROM app.storage_operations WHERE operation_id = $1',
-        [frozenOperation.rows[0].operation_id],
+        'SELECT status, target_snapshot FROM app.storage_operations WHERE idempotency_key = $1',
+        [`business-delete:${droppedRequestId}`],
       );
       assert.equal(resumedOperation.rows[0].status, 'succeeded');
       assert.deepEqual(resumedOperation.rows[0].target_snapshot.media_manifest, [],
@@ -5471,8 +5498,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal((await pool.query(
         'SELECT 1 FROM public.businesses WHERE id = $1',
         [droppedAfterSnapshotId],
-      )).rowCount, 0);
-    } finally {
+      )).rowCount, 0);    } finally {
       await pool.query(`DROP DATABASE IF EXISTS "${droppedAfterSnapshotDb}" WITH (FORCE)`).catch(() => {});
       await pool.query('DELETE FROM public.business_deletion_requests WHERE business_slug = $1', [droppedAfterSnapshotSlug]).catch(() => {});
       await pool.query('DELETE FROM app.tenant_databases WHERE tenant_id = $1', [droppedAfterSnapshotId]).catch(() => {});
