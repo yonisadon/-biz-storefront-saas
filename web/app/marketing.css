@@ -700,3 +700,19 @@ html.a11y-dark.a11y-contrast .btime-marketing :is(.bm-header .bm-login, .bm-hero
   background: #172b49;
   border-color: #ffffff;
 }
+
+
+/* Keep marketing primary actions readable above global accessibility selectors. */
+html.a11y-dark body .btime-marketing :is(.bm-header .bm-login, .bm-hero-actions .bm-button) {
+  color: #ffffff !important;
+  background-color: #1e3353 !important;
+  border-color: #93c5fd !important;
+}
+html.a11y-dark body .btime-marketing :is(.bm-header .bm-login, .bm-hero-actions .bm-button) span {
+  color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast body .btime-marketing :is(.bm-header .bm-login, .bm-hero-actions .bm-button) {
+  color: #ffffff !important;
+  background-color: #172b49 !important;
+  border-color: #ffffff !important;
+}
