@@ -3042,6 +3042,35 @@ html[dir="rtl"] { direction: rtl; }
 .btime-feedback-close:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 html.a11y-contrast:not(.a11y-dark) .btime-feedback-toast { border: 2px solid #000; background: #fff; color: #000; }
 
+/* Shared feedback toasts must keep readable foreground/background pairs in dark appearance. */
+html.a11y-dark .btime-feedback-toast {
+  color: #f8fafc;
+  background: #14243a;
+  border-color: #93c5fd;
+}
+html.a11y-dark .btime-feedback-error {
+  color: #fff1f2;
+  background: #351b27;
+  border-color: #f87171;
+}
+html.a11y-dark .btime-feedback-success {
+  color: #ecfdf5;
+  background: #123326;
+  border-color: #4ade80;
+}
+html.a11y-dark .btime-feedback-error .btime-feedback-symbol { color: #fca5a5; }
+html.a11y-dark .btime-feedback-success .btime-feedback-symbol { color: #86efac; }
+html.a11y-dark .btime-feedback-close:hover { background: rgb(255 255 255 / 14%); }
+
+html.a11y-dark.a11y-contrast .btime-feedback-toast {
+  color: #ffffff;
+  background: #050d1c;
+  border: 2px solid #ffffff;
+}
+html.a11y-dark.a11y-contrast .btime-feedback-error .btime-feedback-symbol { color: #ffb4b4; }
+html.a11y-dark.a11y-contrast .btime-feedback-success .btime-feedback-symbol { color: #a7f3d0; }
+html.a11y-dark.a11y-contrast .btime-feedback-close:focus-visible { outline: 3px solid #ffffff; outline-offset: 3px; }
+
 /* Language selectors share one focus treatment across storefront, platform and legal routes.
    The native select remains the full-size accessible target; its own platform-drawn
    focus frame is suppressed. Keyboard focus is shown on the rounded visible wrapper. */
