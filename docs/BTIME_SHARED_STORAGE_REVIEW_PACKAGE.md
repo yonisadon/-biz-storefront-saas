@@ -18,6 +18,8 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 
 המסמך המפורט והעדכני הוא `docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md`. במקרה של סתירה, יש להעדיף את ההחלטות המאושרות ואת ה־Working Index בראש מסמך העבודה; חלקים היסטוריים ישנים אינם תיאור של הקוד הנוכחי.
 
+מסלול המחיקה המלא, כולל רצף הפעולות, מטריצת כשלים והתאוששות, מפורט במסמך `docs/BUSINESS_DELETION_LIFECYCLE.md`. יש להתייחס אליו יחד עם מסמך העבודה הראשי בעת סקירת מחיקת Shared ו־Dedicated.
+
 ## 2. החלטות מוצר וארכיטקטורה שאושרו
 
 1. BTime תומכת בשני מצבי אחסון: **Shared DB** וגם **Dedicated DB**.
