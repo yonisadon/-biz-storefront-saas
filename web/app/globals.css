@@ -3480,6 +3480,14 @@ html.a11y-dark.a11y-contrast .brand-root {
   --brand-focus: #ffffff !important;
 }
 
+/* All tenant roots (customer and seller) share the same dark high-contrast
+   canvas; the platform marketing homepage is outside .brand-root. */
+html.a11y-dark.a11y-contrast .brand-root {
+  background-color: #050d1c !important;
+  background-image: none !important;
+  color: #ffffff !important;
+}
+
 html.a11y-dark.a11y-contrast body :is(h1, h2, h3, h4, h5, h6, p, span, li, dt, dd, label, small, strong, summary, figcaption, a, th, td, legend, blockquote, code, [class*="text-"]) {
   color: #ffffff;
 }
