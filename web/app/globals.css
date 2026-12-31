@@ -3563,12 +3563,13 @@ html.a11y-contrast:not(.a11y-dark) .brand-root :is(button, a)[class~="bg-primary
    toolbar are mounted across multiple app shells, so style their own surfaces
    rather than relying on utility-class remapping. */
 html.a11y-dark body :is(.storefront-language-switcher, .platform-language-switcher) {
-  color: #ffffff;
-  background: #152844;
-  border-color: #93c5fd;
+  color: #ffffff !important;
+  background-color: #152844 !important;
+  border-color: #93c5fd !important;
 }
-html.a11y-dark body :is(.storefront-language-switcher, .platform-language-switcher) > span {
-  color: #ffffff;
+html.a11y-dark body :is(.storefront-language-switcher, .platform-language-switcher) > span,
+html.a11y-dark body :is(.storefront-language-switcher, .platform-language-switcher) > span > span {
+  color: #ffffff !important;
 }
 html.a11y-dark body :is(.storefront-language-switcher, .platform-language-switcher) select {
   color: #ffffff;
