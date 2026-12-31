@@ -1230,7 +1230,10 @@ test('platform account lifecycle and independent marketing consents', async () =
         const { withTenant } = await import('../src/db');
         const { scheduleAppointmentReminder } = await import('../src/appointmentReminderScheduling');
         const { supersedePendingAppointmentCommunicationsBestEffort } = await import('../src/communicationOutbox');
-        const { encryptCustomerPii: encryptReminderCustomerPii } = await import('../src/customerPiiCrypto');
+        const {
+          encryptCustomerPii: encryptReminderCustomerPii,
+          decryptCustomerPii: decryptReminderCustomerPii,
+        } = await import('../src/customerPiiCrypto');
         // Keep the test appointment beyond the maximum supported lead time so it is scheduled, not immediately due.
         const reminderStart = new Date(Date.now() + 8 * 60 * 60 * 1000);
         const reminderAppointmentId = await withTenant(provisioned!.id, async (db) => {
@@ -1272,6 +1275,26 @@ test('platform account lifecycle and independent marketing consents', async () =
              reminderStart, new Date(reminderStart.getTime() + 30 * 60 * 1000)],
           );
           const appointmentId = inserted.rows[0].id as string;
+          const reminderAppointmentState = await db.query(
+            `SELECT a.status, a.start_at > now() AS is_future,
+                    a.start_at > now() + interval '240 minutes' AS outside_max_lead,
+                    a.customer_phone_encrypted, p.enabled AS reminder_enabled,
+                    p.channel, p.reminder_lead_minutes
+               FROM public.appointments a
+               JOIN public.customer_communication_preferences p
+                 ON p.tenant_id = app.current_tenant_id() AND p.event_type = 'appointment_reminder'
+              WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
+            [appointmentId],
+          );
+          assert.equal(reminderAppointmentState.rows[0]?.status, 'reserved');
+          assert.equal(reminderAppointmentState.rows[0]?.is_future, true);
+          assert.equal(reminderAppointmentState.rows[0]?.outside_max_lead, true);
+          assert.equal(reminderAppointmentState.rows[0]?.reminder_enabled, true);
+          assert.equal(reminderAppointmentState.rows[0]?.channel, 'sms');
+          assert.equal(decryptReminderCustomerPii(
+            provisioned!.id, 'appointments', 'customer_phone',
+            reminderAppointmentState.rows[0]?.customer_phone_encrypted,
+          ), '+972501234567');
           assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), true);
           assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), false,
             'retries for the same appointment start must not create duplicate reminder Outbox rows');
