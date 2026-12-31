@@ -643,3 +643,60 @@ html.a11y-dark body .btime-marketing .bm-header a.bm-login span,
 html.a11y-dark body .btime-marketing .bm-hero-actions a.bm-button span {
   color: var(--a11y-action-foreground);
 }
+
+
+/* Dark appearance belongs to the marketing components, not to a global
+   text/button override. Keep every surface paired with its foreground. */
+html.a11y-dark .btime-marketing {
+  --ink: #ffffff;
+  --muted: #dbeafe;
+  --blue: #bfdbfe;
+  color: #ffffff;
+  background: #0b1730;
+}
+html.a11y-dark .btime-marketing :is(.bm-header, .bm-footer) {
+  color: #ffffff;
+  background: #0b1730;
+  border-color: #526987;
+}
+html.a11y-dark .btime-marketing .bm-hero {
+  color: #ffffff;
+  background: radial-gradient(ellipse at 78% 48%, rgb(30 51 83 / 70%), transparent 42%), #0b1730;
+}
+html.a11y-dark .btime-marketing :is(.bm-announcement, .bm-quick-points) {
+  color: #ffffff;
+  background: #152844;
+  border-color: #526987;
+}
+html.a11y-dark .btime-marketing :is(.bm-hero-placeholder, .bm-features-grid article) {
+  color: #ffffff;
+  background: #152844;
+  border-color: #526987;
+  box-shadow: none;
+}
+html.a11y-dark .btime-marketing :is(.bm-hero-placeholder span, .bm-features-heading h2, .bm-features-grid h3, .bm-feature-number, .bm-hero-lead, .bm-hero-counter, .bm-hero-gallery-hint, .bm-footer-brand p, .bm-nav a, .bm-contact-legal, .bm-contact-link, .bm-eyebrow, .bm-features-grid p) {
+  color: #ffffff;
+}
+html.a11y-dark .btime-marketing :is(.bm-hero-carousel-slide, .bm-hero-carousel-slide img, .bm-hero-carousel-controls > button:not(.bm-hero-dot)) {
+  color: #ffffff;
+  background: #152844;
+  border-color: #526987;
+}
+html.a11y-dark .btime-marketing .bm-hero-dot::after {
+  background: #93a4bb;
+}
+html.a11y-dark .btime-marketing .bm-hero-dot.active::after {
+  background: #ffffff;
+}
+html.a11y-dark .btime-marketing :is(.bm-header .bm-login, .bm-hero-actions .bm-button) {
+  color: #ffffff;
+  background: #1e3353;
+  border-color: #93c5fd;
+}
+html.a11y-dark.a11y-contrast .btime-marketing :is(.bm-header, .bm-footer, .bm-announcement, .bm-quick-points, .bm-hero-placeholder, .bm-features-grid article, .bm-hero-carousel-slide, .bm-hero-carousel-controls > button:not(.bm-hero-dot)) {
+  border-color: #ffffff;
+}
+html.a11y-dark.a11y-contrast .btime-marketing :is(.bm-header .bm-login, .bm-hero-actions .bm-button) {
+  background: #172b49;
+  border-color: #ffffff;
+}
