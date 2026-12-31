@@ -3992,7 +3992,7 @@ These paths are source-inspected and target-aware, but the current CI additions 
 - Earlier failing checks must be re-evaluated against the new source: the malformed integration file and its duplicated content are corrected; the Dedicated resolver fixture has a test-only runtime environment; the deletion fixture now satisfies the manifest constraint. Do not assume these are closed until the relevant workflows pass.
 
 ### Remaining verification and release gates
-- Re-run the full PR workflow matrix after the current main reconciliation and documentation/code updates. The successful deletion/lifecycle runs above are evidence for code SHA `6b89203e13d0adcd9dc4d78c4e5b8f1efc07563f`; they do not automatically verify later branch heads.
+- Full PR workflow matrix passed 12/12 on branch head `3f85e284ced43841684d8d3fbd0dd05901884e20` after main reconciliation and the follow-up fixes; see the dated verification section below.
 - Add/verify bounded-batch continuation for Relay/Wakeup; the passing generation-fencing and failure/backoff tests do not prove draining more than one batch.
 - Add physical-secondary coverage for CRM cleanup, Google Calendar sync, Push Recovery and other tenant-aware maintenance jobs. A logical server ID is not evidence of a second PostgreSQL cluster.
 - Complete Super Admin list/detail/reconcile and multi-target recovery coverage.
@@ -4014,7 +4014,7 @@ These paths are source-inspected and target-aware, but the current CI additions 
 - `docs/BUSINESS_DELETION_LIFECYCLE.md` contains the detailed deletion matrix and exact evidence. Code-level deletion verification is complete.
 
 ### Scope that remains open
-- The successful runs above verify code SHA `6b89203e13d0adcd9dc4d78c4e5b8f1efc07563f`. The current PR head and any later reconciliation commits still require a fresh full CI matrix.
+- The full post-sync matrix is now green on PR head `3f85e284ced43841684d8d3fbd0dd05901884e20`; any later code changes require another full run.
 - Bounded-batch Relay/Wakeup continuation, physical-secondary maintenance acceptance for CRM cleanup/Calendar/Push Recovery, complete Super Admin reconciliation coverage, existing-business Move, and isolated Staging acceptance remain open.
 - Real S3 partial-delete/object-state reconciliation and real backup/restore verification have not been performed. The API backup attestation records an operator declaration; it does not create or validate a backup.
 - Production activation still requires DB-role audit, read-only preflight for existing tenant DBs, verified backup/restore, target availability/secrets and explicit user approval.
@@ -4031,3 +4031,24 @@ No Production or Staging changes, live migrations, tenant moves, credential chan
 - The S3 unit-test fixture was also isolated from application environment validation by setting harmless local test URLs before dynamically importing `storage.ts`. Backend unit tests passed; no database or S3 network connection is opened by those unit tests.
 - The Validate workflow now skips only the external read-only Registry comparison when `LEGAL_REGISTRY_READONLY_DATABASE_URL` is not configured. Local canonical legal-document validation and normalization tests remain mandatory. No new secret or database permission was created.
 - The complete PR workflow matrix is being rerun on the current head. No Production/Staging migration, secret change, live Registry connection or tenant assignment change was performed.
+
+
+## 2026-12-31 — Full post-sync PR verification passed
+
+- Verified branch head: `3f85e284ced43841684d8d3fbd0dd05901884e20`; PR #168 compares against current `main` with `behind_by=0`, `mergeable=true`, and remains Draft/open/unmerged.
+- **All 12 PR workflows passed (12/12, no failures or pending runs):**
+  - Backend Build `53040545209`
+  - Validate — backend tests/build and web lint/build `53040544951`
+  - Web build and lint `53040545000`
+  - Business provisioning and deletion integration `53040545002`
+  - Platform Registry migration smoke (including migration 047 and account/platform API integration) `53040544932`
+  - Shared tenant RLS isolation `53040545057`
+  - Database role boundaries `53040545011`
+  - CRM PostgreSQL integration `53040545005`
+  - Tenant communication migration `53040545018`
+  - Tenant appointment-buffer migration `53040544962`
+  - Tenant Web Push migration `53040544972`
+  - Frontend accessibility/axe scan `53040544952`
+- The lifecycle integration completed both the end-to-end provisioning/deletion scenarios and the Shared target provisioning/Super Admin storage override scenarios. The accessibility scan completed successfully for the configured public, customer, seller and platform routes.
+- The mandatory local legal-document validation and normalization tests passed. The optional external read-only Registry comparison was skipped because its secret is not configured; no DB credential was requested or added.
+- This is CI verification only. No Production/Staging deployment, live migration, existing-tenant move, provider dispatch, or Safety Sweep activation occurred. Production backup/restore and real S3 acceptance remain separate operational gates.
