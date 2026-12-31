@@ -5,12 +5,13 @@ import { mcallWithTimeout, mupload, uploadErrorText } from '@/lib/manageApi';
 import { ACCEPT, prepareImage } from '@/lib/prepareImage';
 import type { MGalleryImage, ManageBusiness } from '@/lib/types';
 import { usePlatformLanguage } from '@/components/PlatformLanguageProvider';
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
 
 const MAX = 7;
 const btn = 'rounded-full bg-white px-3 py-1.5 text-sm ring-1 ring-gray-300 disabled:opacity-40';
 
 export default function GalleryPanel({ token }: { token: string }) {
-  const { t } = usePlatformLanguage();
+  const { t, language } = usePlatformLanguage();
   const [items, setItems] = useState<MGalleryImage[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
@@ -142,7 +143,7 @@ export default function GalleryPanel({ token }: { token: string }) {
       <p className="mt-1 text-xs text-gray-500">{MAX} {t('galleryLimit')}</p>
 
       {progress && <p role="status" className="mt-3 text-sm text-gray-600">{progress}</p>}
-      {msg && <p role="alert" className="mt-3 whitespace-pre-line rounded-lg bg-red-50 p-2 text-sm text-red-800">{msg}</p>}
+      {msg && <BTimeFeedbackToast message={msg} variant="error" dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setMsg(null)} />}
       {items === null && !msg && <p className="mt-4 text-sm text-gray-500">{t('loading')}</p>}
       {items?.length === 0 && (
         <p className="mt-4 rounded-xl border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-500">{t('noGallery')}</p>

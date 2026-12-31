@@ -761,6 +761,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
       )}
       {searching && <p role="status" className="mt-3 text-sm text-ink/65">{t('searchingItems')}</p>}
       {!searching && search.trim() && items.length === 0 && !catalogError && <p className="mt-4 text-sm text-ink/65">{t('noSearchResults')}</p>}
+      {catalogError && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{catalogError}</p>}
 
       {items.length > 0 && (
         <div className="mt-3 space-y-5">
@@ -793,7 +794,6 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
 
       {(search.trim() ? searchTotal : catalogTotal) > 0 && <div className="mt-5 flex flex-col items-center gap-2">
         <p className="text-sm text-ink/60">{t('itemsShown')} {items.length} {t('of')} {search.trim() ? searchTotal : catalogTotal} {t('items')}</p>
-        {catalogError && <p role="alert" className="text-sm text-red-700">{catalogError}</p>}
         {hasMore && <button type="button" onClick={loadMore} disabled={loadingMore} className="min-h-11 rounded-full border border-ink/25 bg-white px-5 py-2.5 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50">
           {loadingMore ? t('loadingItems') : t('showMoreItems')}
         </button>}
@@ -872,7 +872,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         )}
 
         {!done && !waitlistOpen && !waitlistDone && step === 'reserve' && needsAppointment && (
-          <fieldset className="mb-4 space-y-3 rounded-xl border border-ink/15 p-3">
+          <fieldset data-storefront-booking-calendar="true" className="mb-4 space-y-3 rounded-xl border border-ink/15 p-3">
             <legend className="px-1 text-sm font-semibold">{t('appointmentCoordination')}</legend>
             {hasAppointmentHours ? (
               <>

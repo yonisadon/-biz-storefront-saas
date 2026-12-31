@@ -72,3 +72,36 @@ main:has(> section > a[href="/"]) > section > div:last-child { border-color: #e8
   main:has(> section > a[href="/"]) { padding: 24px 14px !important; }
   main:has(> section > a[href="/"]) > section { padding: 23px 19px !important; border-radius: 15px !important; }
 }
+
+
+/* Dark appearance for the auth shell: override its intentionally fixed light
+   gradient/card colors at the component boundary, including their !important rules. */
+html.a11y-dark main:has(> section > a[href="/"]) {
+  color: #ffffff !important;
+  background: radial-gradient(ellipse at top left, #1e3353 0%, transparent 45%), #0b1730 !important;
+}
+html.a11y-dark main:has(> section > a[href="/"]) > section {
+  color: #ffffff !important;
+  background: #152844 !important;
+  border-color: #526987 !important;
+  box-shadow: none !important;
+}
+html.a11y-dark main:has(> section > a[href="/"]) > section :is(h1, p, label, a, span, small) {
+  color: #ffffff !important;
+}
+html.a11y-dark main:has(> section > a[href="/"]) > section :is(form input:not([type="checkbox"]), form select, form textarea) {
+  color: #ffffff !important;
+  background: #0b1730 !important;
+  border-color: #526987 !important;
+}
+html.a11y-dark main:has(> section > a[href="/"]) > section form button[type="submit"] {
+  color: #ffffff !important;
+  background: #1e3353 !important;
+  border-color: #93c5fd !important;
+}
+html.a11y-dark.a11y-contrast main:has(> section > a[href="/"]) > section {
+  border-color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast main:has(> section > a[href="/"]) > section :is(input, select, textarea) {
+  border-color: #ffffff !important;
+}

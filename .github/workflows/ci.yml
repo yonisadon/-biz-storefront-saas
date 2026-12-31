@@ -26,6 +26,18 @@ jobs:
         working-directory: backend
       - run: npm test
         working-directory: backend
+      - name: Validate all canonical legal documents without Registry access
+        run: npm run sync:legal-documents:check
+        working-directory: backend
+      - name: Test legal document comparison normalization
+        run: npm run test:legal-documents
+        working-directory: backend
+      - name: Compare all legal documents with Registry (read-only)
+        env:
+          LEGAL_REGISTRY_READONLY_DATABASE_URL: ${{ secrets.LEGAL_REGISTRY_READONLY_DATABASE_URL }}
+          DATABASE_SSL: 'true'
+        run: npm run sync:legal-documents:compare
+        working-directory: backend
       - run: npm run build
         working-directory: backend
 

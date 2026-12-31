@@ -1,5 +1,7 @@
 'use client';
 
+import BTimeFeedbackToast from '@/components/BTimeFeedbackToast';
+
 import { useState } from 'react';
 import { DAYS } from '@/lib/labels';
 import { mcallWithTimeout } from '@/lib/manageApi';
@@ -115,10 +117,7 @@ export default function HoursPanel({ token, biz, onSaved }: {
         })}
       </div>
 
-      {msg && (
-        <p role={msg.ok ? 'status' : 'alert'}
-          className={`mt-3 rounded-lg p-2 text-sm ${msg.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>{msg.text}</p>
-      )}
+      {msg && <BTimeFeedbackToast message={msg.text} variant={msg.ok ? 'success' : 'error'} dismissLabel={language === 'he' ? 'סגירת הודעה' : language === 'ru' ? 'Закрыть сообщение' : 'Dismiss message'} onDismiss={() => setMsg(null)} />}
       <button type="button" onClick={save} disabled={busy}
         className="seller-sticky-save mt-3 rounded-full bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
         {busy ? t('saving') : t('save')}
