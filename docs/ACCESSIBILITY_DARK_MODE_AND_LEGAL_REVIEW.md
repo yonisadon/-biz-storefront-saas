@@ -624,3 +624,15 @@ User retest showed the language selector still rendered a white wrapper with whi
 ### 2026-12-31 — customer storefront dark-mode audit
 
 Reviewed the customer storefront entry page and its shared composition, catalog/order flow, catalog cards, gallery, reviews, opening-hours panel, and contact section. The page's main white surfaces are already covered by the dark palette; the language selector is separately fixed. Found a concrete contrast gap in the customer order/waitlist flow: semantic notice and error panels use pale `bg-green-50`, `bg-red-50`, and `bg-amber-50` surfaces, while the dark-mode global text rule forces their text white. Added dark counterparts for green/emerald, red, amber/yellow notice surfaces so status text remains legible. This is scoped to dark mode and does not change light-mode styling or booking/calendar behavior. The calendar's existing dedicated accessibility rules were left untouched. No production deployment or PR merge authorized. Further customer-page visual verification still requires review in the new Preview, including both dark modes and the light-mode regression check.
+
+### 2026-12-31 — isolate customer storefront dark surfaces from theme presets
+
+Correction to the previous customer-page audit: the earlier status-panel fix did not establish that the entire customer storefront was dark. A source review of `StorefrontCatalogItem.tsx`, `app/biz/[slug]/page.tsx`, and `globals.css` found the missing layer: customer storefront cards and service/catalog sections include fixed white backgrounds, while the `soft` theme paints a white gradient on the hero. The global dark-mode remapping changed some background colors but did not reliably remove those theme-owned background images and fixed surface paints. That left major parts of the customer page light even though the accessibility toolbar and selected text colors changed.
+
+Implemented a customer-route-only correction in `globals.css`, scoped to `.brand-root[data-storefront-profile="default"]`:
+- Dark-only mode now maps the customer hero, catalog cards, contact zone, service/catalog sections, and section surfaces to the dark surface palette and removes the theme's light background image.
+- Service-duration labels receive a dark surface, white text, and a visible blue border.
+- Dark + high contrast keeps the surfaces dark and strengthens borders to white.
+- Light mode is untouched. The platform homepage, platform/admin shells, and seller-management page are not targeted because they do not carry the customer storefront profile marker. No calendar-specific selectors or booking behavior were changed.
+
+This is a source-level correction only. A successful build and Preview visual verification are still required before claiming the customer page is fixed. Verify the exact customer route in all three states (normal, dark, dark + high contrast), including service selection and booking flow. Do not merge PR #173 or deploy Production without explicit approval.
