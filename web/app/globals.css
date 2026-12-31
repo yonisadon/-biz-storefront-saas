@@ -919,10 +919,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   max-width: 56rem;
   padding-inline: .25rem;
 }
-.brand-root .storefront-portfolio-heading {
-  text-align: start;
-  letter-spacing: -.02em;
-}
 .brand-root .storefront-gallery-wrap > section > div:first-child {
   aspect-ratio: 4 / 5;
   border-radius: 1.25rem;
@@ -954,11 +950,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 }
 .brand-root[data-storefront-profile="hair_salon"] .storefront-description {
   max-width: 34rem;
-}
-.brand-root[data-storefront-profile="hair_salon"] .storefront-portfolio-heading {
-  margin-inline-start: .25rem;
-  font-size: .95rem;
-  letter-spacing: .04em;
 }
 .brand-root[data-storefront-profile="hair_salon"] .storefront-gallery-wrap > section > div:first-child {
   aspect-ratio: 4 / 3;
@@ -2327,13 +2318,6 @@ html[dir="rtl"] { direction: rtl; }
 .brand-root .storefront-universal-intro .storefront-hero-actions {
   justify-content: center;
 }
-.brand-root .storefront-universal-gallery {
-  width: min(100%, 72rem);
-  margin: 0 auto 1.5rem;
-}
-.brand-root .storefront-universal-gallery .storefront-gallery-wrap {
-  margin: 0;
-}
 
 /* Compact mobile cards before selection; selecting an item never changes its dimensions. */
 .brand-root .storefront-universal-content .storefront-items-list > li.storefront-card:hover {
@@ -2831,36 +2815,12 @@ html[dir="rtl"] { direction: rtl; }
     justify-content: flex-end;
   }
 }
-
-
-/* Image carousel cards: keep service duration attached to the title's text flow,
-   and let each card use its natural content height instead of stretching to its neighbors. */
-.brand-root .storefront-card-heading {
-  min-width: 0;
-  line-height: 1.55;
-  overflow-wrap: break-word;
-  word-break: normal;
-}
-.brand-root .storefront-card-heading > h3 {
-  display: inline !important;
-  width: auto !important;
-  max-width: none !important;
-  flex: none !important;
-  overflow-wrap: break-word;
-  word-break: normal;
-}
 .brand-root .storefront-card-service-duration {
   max-width: none !important;
   margin-inline-start: .35rem;
   white-space: nowrap !important;
   overflow-wrap: normal !important;
   word-break: keep-all !important;
-  vertical-align: baseline;
-}
-.brand-root .storefront-card-heading .storefront-card-price {
-  display: inline-block;
-  white-space: nowrap;
-  overflow-wrap: normal;
   vertical-align: baseline;
 }
 .brand-root .storefront-universal-content .storefront-items-list[data-layout="carousel"] {
