@@ -635,12 +635,12 @@
 /* Marketing component-owned accessibility colors: keep these after all marketing defaults. */
 html.a11y-dark body .btime-marketing .bm-header a.bm-login,
 html.a11y-dark body .btime-marketing .bm-hero-actions a.bm-button {
-  color: #0b1730 !important;
-  background-color: #93c5fd !important;
-  border-color: #93c5fd !important;
+  color: #0b1730;
+  background-color: #ffffff;
+  border-color: #ffffff;
 }
 html.a11y-dark body .btime-marketing .bm-header a.bm-login span,
-html.a11y-dark body .btime-marketing .bm-hero-actions a.bm-button span { color: #0b1730 !important; }
+html.a11y-dark body .btime-marketing .bm-hero-actions a.bm-button span { color: #0b1730; }
 html.a11y-contrast body .btime-marketing .bm-header a.bm-login,
 html.a11y-contrast body .btime-marketing .bm-hero-actions a.bm-button {
   color: #ffffff !important;
