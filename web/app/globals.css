@@ -3336,6 +3336,15 @@ html.a11y-dark body [class*="min-h-screen"] {
   color: var(--brand-text);
 }
 html.a11y-dark .brand-root {
+  --brand-background: #0b1730;
+  --brand-text: #ffffff;
+  --brand-primary: #1e3353;
+  --brand-primary-fg: #ffffff;
+  --brand-secondary: #1e3353;
+  --brand-accent: #ffffff;
+  --brand-muted: #ffffff;
+  --brand-border: #526987;
+  --brand-surface: #152844;
   background: var(--brand-background);
   color: var(--brand-text);
 }
@@ -3412,6 +3421,9 @@ html.a11y-dark.a11y-contrast .brand-root {
   --brand-muted: #ffffff;
   --brand-border: #ffffff;
   --brand-surface: #0b1730;
+  --a11y-action-background: #172b49;
+  --a11y-action-foreground: #ffffff;
+  --a11y-action-border: #ffffff;
   background: var(--brand-background);
   color: var(--brand-text);
 }
