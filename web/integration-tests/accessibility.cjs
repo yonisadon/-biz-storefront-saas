@@ -362,7 +362,7 @@ const routes = [
             if (darkState.toggleForeground !== null && darkState.toggleForeground !== 'rgb(11, 23, 48)') failures.push({ route, viewport, error: `Active accessibility controls must use the dark-mode primary foreground; computed color was ${darkState.toggleForeground}.` });
             if (darkState.toggleBackground !== null && darkState.toggleBackground !== 'rgb(147, 197, 253)') failures.push({ route, viewport, error: `Active accessibility controls must use the dark-mode primary background; computed color was ${darkState.toggleBackground}.` });
             if (darkState.tenantBackground !== null && darkState.tenantBackground.toLowerCase() !== '#0b1730') failures.push({ route, viewport, error: `Dark mode must override inline tenant background tokens; computed token was ${darkState.tenantBackground}.` });
-            if (darkState.tenantText !== null && darkState.tenantText.toLowerCase() !== '#ffffff') failures.push({ route, viewport, error: `Dark mode must override inline tenant text tokens; computed token was ${darkState.tenantText}.` });
+            if (darkState.tenantText !== null && !['#fff', '#ffffff'].includes(darkState.tenantText.toLowerCase())) failures.push({ route, viewport, error: `Dark mode must override inline tenant text tokens; computed token was ${darkState.tenantText}.` });
             if (darkState.tenantPrimary !== null && darkState.tenantPrimary.toLowerCase() !== '#93c5fd') failures.push({ route, viewport, error: `Dark mode must override inline tenant primary tokens; computed token was ${darkState.tenantPrimary}.` });
             if (route === '/biz/a11y-demo' && viewport.width === 390) {
               for (const [sectionId, label] of [['catalog-section', 'product'], ['services-section', 'service']]) {
