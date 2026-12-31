@@ -376,3 +376,16 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 - The provisioning/deletion lifecycle workflow for that commit is still in progress at this checkpoint; it has completed migration serialization, disposable Registry setup, and fair communication-queue lease tests, and is executing the end-to-end lifecycle scenario. Shared-target provisioning/override assertions are queued after it. No pass claim is made yet.
 - The full PR matrix is not yet refreshed against the latest branch head. Registry migration fixture, CRM/Push/Appointment migration checks, Shared RLS and all other PR-only checks remain open until fresh results are available.
 - No Production or Staging changes, live migrations, tenant moves, credential changes, or provider dispatch occurred.
+
+
+## 2026-12-31 — Shared/Dedicated deletion verification completed
+
+- The deletion lifecycle is now verified by CI on code SHA `6b89203e13d0adcd9dc4d78c4e5b8f1efc07563f`.
+- Backend Build run `53038188350` passed, including dependency install, audit, backend build and `npm test`.
+- Business provisioning and deletion integration run `53038188354` passed end-to-end. Its completed jobs include Registry/migration setup, communication queue recovery, platform account lifecycle, and Shared target provisioning/storage overrides.
+- Dedicated coverage includes primary and secondary storage placement, missing-database-without-snapshot rejection, partial media failure/retry, immutable snapshot use when the original target is disabled/unready, and Registry-finalization failure/retry.
+- Shared coverage includes tenant-scoped transactional cleanup, rollback after an injected mid-cleanup failure, rejection of target/schema drift, retry against the original immutable snapshot after moving the platform default away from the disabled server, preservation of neighboring businesses in the same Shared DB, and Registry-finalization failure/retry after tenant rows have been removed.
+- Shared communication fixture coverage also passed: per-tenant Outbox isolation, Relay/Worker, physically distinct secondary PostgreSQL cluster, targeted Wakeup recovery, failure/backoff and generation fencing. Provider dispatch was skipped; no real SMS was sent.
+- Several failures during this work were test-fixture defects (missing SQL trigger functions/delimiters, querying the wrong PostgreSQL cluster, wrong shared anchor column, stale backup-reference expectation, fixed overlapping appointment times). The only product-path adjustment was deletion-history projection for legacy Dedicated assignments, so older businesses show their original Dedicated/primary target. The CI run passed after these corrections.
+- `docs/BUSINESS_DELETION_LIFECYCLE.md` now records the detailed matrix and evidence. Code-level deletion verification is complete; actual Production deletion remains blocked on real backup/restore verification, real S3 Staging acceptance, and confirmation of each target server's availability and secrets.
+- PR #168 remains open/unmerged. No Production/Staging changes, live migrations, tenant moves, credential changes, or provider dispatch occurred. Do not merge or deploy without the user's explicit approval.
