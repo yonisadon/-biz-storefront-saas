@@ -5383,7 +5383,8 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(completedDeletionEntry?.storage_operation_id, deletionAudit.rows[0].storage_operation_id);
       assert.equal(completedDeletionEntry?.storage_operation_status, 'succeeded');
       assert.ok(completedDeletionEntry?.backup_verified_at);
-      assert.equal(completedDeletionEntry?.backup_reference, 'railway-backup-integration-001');
+      assert.equal(completedDeletionEntry?.backup_reference, 'railway-backup-integration-retry-001',
+        'deletion history must show the latest backup attestation used for the successful retry');
 
       const deletionOperation = await pool.query(
         'SELECT target_snapshot FROM app.storage_operations WHERE operation_id = $1',
