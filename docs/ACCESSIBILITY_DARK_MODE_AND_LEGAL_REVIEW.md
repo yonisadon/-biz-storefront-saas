@@ -674,3 +674,10 @@ Following the user's visual retest, two narrowly scoped customer-storefront adju
 Both selectors are scoped to `.brand-root[data-storefront-profile="default"]`; they do not target the marketing/platform homepage or seller/admin shell. No tenant branding data is modified. No booking logic, service duration values, calendar styling, or layout changed.
 
 Added computed-style regression assertions to the customer storefront accessibility integration test for dark-only and dark + high-contrast modes. The test explicitly sets the fixture's tenant title preference to black before checking that dark mode overrides it to white; it also checks the service-duration foreground/background when that chip exists in the fixture. The existing single dark-mode and combined-mode duration selectors were made more specific to win against the catalog's secondary-color utility without adding a second overlapping rule. Light-mode preservation remains covered by the existing accessibility mode reversibility checks; manual visual retest is still required before acceptance. No merge or Production deployment was performed.
+
+### 2026-12-31 — service-duration chip dark shade correction (customer card)
+
+- The first visual adjustment did not change the rendered service-duration chip. The selector depended on an intermediate `.storefront-items-list` ancestor, so the follow-up removes that unnecessary ancestor dependency and targets `.storefront-card-service-duration` directly within the customer storefront root.
+- Dark-only now uses a deeper navy surface (`#050d1c`) with white text and the existing blue border. Dark + high contrast uses an even deeper navy (`#020814`), white text, and a white border.
+- Scope remains limited to `html.a11y-dark` and `.brand-root[data-storefront-profile="default"]`; no seller/admin, calendar, platform homepage, light-mode branding, layout, or booking behavior is changed.
+- Per the user's instruction, do not rerun the frontend accessibility smoke test for this follow-up. No accessibility test was manually triggered. The next review is a manual visual check of the customer service card.
