@@ -569,3 +569,11 @@ Use the Preview URL above. Test only presentation and navigation; do not create 
 - The light-only high-contrast rules remain scoped to `html.a11y-contrast:not(.a11y-dark)`; the normal/light appearance and high-contrast-only appearance are not intentionally changed by this rewrite.
 - Static source checks confirm no `!important` declarations remain in the new combined-mode contract, marketing no longer has a separate combined-mode block, and the calendar-specific section remains present. This is not yet visual acceptance: a fresh Preview build and user retest of dark-only, high-contrast-only, and combined mode are still required.
 - No CI workflow was run, no merge or Production deployment was performed, and no business data or appointment behavior was changed.
+
+### 2026-12-31 — align dark appearance with the agreed visual rule
+
+- The user clarified the intended behavior: dark appearance means dark page and surface tones throughout, with white text everywhere; high contrast while dark is enabled must strengthen white text, borders, and focus affordances without turning buttons or surfaces light.
+- Updated the dark palette accordingly: primary actions now use a dark surface and white foreground instead of white buttons with dark text. Dark-mode buttons consume shared action color tokens; marketing CTAs use the same tokens rather than their own palette.
+- Dark-mode text treatment now consistently targets common text-bearing elements and links as white, and placeholders are white. The combined dark + high-contrast palette keeps all backgrounds and action surfaces dark, with white text and stronger white borders/focus outlines.
+- The normal/light appearance and light-only high-contrast selectors were not intentionally modified. Calendar-specific sections remain outside the palette rewrite and were preserved.
+- This is a source-level change only until a fresh Preview build and manual visual retest confirm the result. Retest dark only, high contrast only, and dark + high contrast on customer, seller-admin, platform-admin, and marketing pages. Do not merge or deploy to Production without approval.
