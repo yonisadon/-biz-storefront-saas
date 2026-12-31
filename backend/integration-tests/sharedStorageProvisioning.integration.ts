@@ -540,6 +540,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     const { encryptCustomerPii } = await import('../src/customerPiiCrypto');
     const { enqueueCommunicationRelayWakeup, expireStaleProviderReadyMessages, relayTenantCommunicationOutbox, runCommunicationRelayWakeups, runCommunicationWorker } = await import('../src/communicationQueue');
 
+    let sharedAppointmentSequence = 0;
     const queueSharedCommunication = async (tenantId: string, label: string, relayImmediately = true) => {
       const entitlement = await pool.query(
         `UPDATE public.platform_channel_entitlements
@@ -567,7 +568,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
         assert.equal(database.rows[0]?.tenant_context, tenantId);
         assert.equal(database.rows[0]?.runtime_role, 'app_runtime',
           'Shared communication tenant transactions must use the least-privilege runtime role');
-        const appointmentStart = new Date(Date.now() + 3 * 60 * 60 * 1000);
+        const appointmentStart = new Date(Date.now() + (3 + sharedAppointmentSequence++ * 60) * 60 * 60 * 1000);
         const appointment = await db.query(
           `INSERT INTO public.appointments
              (tenant_id, service_name, customer_phone, customer_phone_encrypted, customer_language,
