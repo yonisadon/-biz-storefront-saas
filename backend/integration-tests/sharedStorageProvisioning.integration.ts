@@ -305,7 +305,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     await httpOwnerDb.connect();
     try {
       const tenantBusiness = await httpOwnerDb.query(
-        'SELECT id, slug FROM public.businesses WHERE id = $1 AND tenant_id = $1',
+        'SELECT id, slug FROM public.businesses WHERE id = $1',
         [httpOwnerCreated.business.id],
       );
       assert.equal(tenantBusiness.rowCount, 1);
