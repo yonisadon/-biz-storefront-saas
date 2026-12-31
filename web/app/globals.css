@@ -4117,3 +4117,18 @@ html.a11y-dark.a11y-contrast body .brand-root [data-appointment-calendar="true"]
   background: #bfdbfe !important;
   border-color: #ffffff !important;
 }
+
+/* Primary filled actions must keep a readable foreground after the generic
+   dark-mode transition rule. Tenant roots can otherwise retain white text
+   from their normal palette on the shared pale-blue dark-mode primary. */
+html.a11y-dark .brand-root :is(button, a)[class*="bg-primary"] {
+  color: #0b1730 !important;
+}
+html.a11y-dark .brand-root .storefront-order-bar > button:last-child,
+html.a11y-dark.a11y-contrast .brand-root .storefront-order-bar > button:last-child {
+  background: #93c5fd !important;
+  color: #0b1730 !important;
+}
+html.a11y-contrast .brand-root :is(button, a)[class*="bg-primary"] {
+  color: #ffffff !important;
+}
