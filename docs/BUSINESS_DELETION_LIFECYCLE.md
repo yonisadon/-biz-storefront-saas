@@ -155,7 +155,7 @@ PR: [#168](https://github.com/yonisadon/-biz-storefront-saas/pull/168)
 
 ### כיסוי קיים/נוסף בקוד הבדיקות
 
-- Dedicated: כשל חלקי במדיה וניסיון חוזר עם אותו Manifest; Google token שכבר בוטל מתקבל כמצב idempotent.
+- Dedicated: כשל בביטול Google Calendar עוצר לפני מחיקת מדיה/DB; לאחר תיקון הספק ניסיון חוזר ממשיך. כשל חלקי במדיה וניסיון חוזר עם אותו Manifest; Google token שכבר בוטל מתקבל כמצב idempotent.
 - Dedicated: כעת נבדק כשל מכוון ב־Registry finalization לאחר שה־DB כבר הוסר, ולאחר הסרת ה־trigger ניסיון חוזר משלים את המחיקה.
 - Dedicated: DB חסר ללא Snapshot קודם נשאר חסום.
 - Shared: מחיקה מוצלחת משאירה עסק שכן באותו Shared DB.
