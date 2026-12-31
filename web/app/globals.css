@@ -3794,6 +3794,19 @@ html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] [data
   background: #254568 !important;
   border-color: #93c5fd !important;
 }
+/* The initial cancel action is intentionally neutral, not a red alert. */
+html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] [data-appointment-cancel="true"],
+html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] [data-appointment-reschedule-toggle="true"] {
+  color: #e2e8f0 !important;
+  background: #172b45 !important;
+  border-color: #647b98 !important;
+}
+html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [data-appointment-cancel="true"],
+html.a11y-dark.a11y-contrast body .brand-root [data-customer-appointment-manager="true"] [data-appointment-reschedule-toggle="true"] {
+  color: #ffffff !important;
+  background: #071426 !important;
+  border: 2px solid #ffffff !important;
+}
 html.a11y-dark body .brand-root [data-customer-appointment-manager="true"] [data-appointment-cancel-confirm="true"] {
   color: #ffffff !important;
   background: #451a1a !important;
