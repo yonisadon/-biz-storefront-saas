@@ -51,6 +51,7 @@ on:
       - 'backend/migrations/044_storage_target_registry.sql'
       - 'backend/migrations/045_storage_target_recovery_inventory.sql'
       - 'backend/migrations/046_storage_deletion_immutable_media_manifest.sql'
+      - 'backend/migrations/047_platform_channel_entitlement_lookup.sql'
       - 'backend/tests/fixtures/business-sync-recovery-assertions.sql'
       - 'backend/tests/fixtures/storage-recovery-view-assertions.sql'
       - 'docs/sql/registry_storage_contract.proposal.sql'
@@ -841,6 +842,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/046_storage_deletion_immutable_media_manifest.sql
+      - name: Apply platform channel entitlement lookup functions migration 047
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/047_platform_channel_entitlement_lookup.sql
+      - name: Re-apply platform channel entitlement lookup functions migration 047 to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/047_platform_channel_entitlement_lookup.sql
       - name: Verify normalized storage recovery inventory across Shared and multiple servers
         env:
           PGPASSWORD: postgres
