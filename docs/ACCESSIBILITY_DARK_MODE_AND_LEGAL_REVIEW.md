@@ -523,3 +523,13 @@ Use the Preview URL above. Test only presentation and navigation; do not create 
 - The repeated selector groups that remain in `globals.css` carry different declarations for profile/theme/layout variants; they were retained rather than flattened speculatively. Two declarations that were provably ineffective because earlier same-selector `!important` declarations already won the cascade were removed (`border` on `.storefront-hero-action`, and `transform` on selected `.storefront-card`).
 - The static dead-selector/duplicate-rule cleanup gate for these six application stylesheets is now closed. This does not replace Preview visual acceptance, keyboard/screen-reader testing, or the live legal Registry comparison.
 - The previously created Preview deployment predates these latest CSS changes and must not be used as the final acceptance build. Create a fresh Preview from the final branch head after the remaining documentation/legal checks are reconciled. No CI was run in this cleanup pass, per the user's requested sequence.
+
+### 2026-12-31 — Preview build correction and ready checkpoint
+
+- The first fresh Preview build failed at PostCSS parsing in `web/app/platform-admin/content/content.css` because descriptive placeholder text was accidentally left behind while removing the obsolete `.bac-image-preview` styles. The Vercel log identified the exact line (`Unknown word mobile`).
+- Removed all four accidental text fragments, verified that no placeholder text remains, and rechecked the surrounding mobile media block. The corrected CSS was committed as `d3f7e84cbac17f1d1847ac1a654c744f5b04d07a`.
+- Created a fresh Preview from that exact branch commit. Vercel deployment `dpl_CcEYksWkCSDKZkdU6Z91LkMsqLS9` reached **READY**. The Next.js build compiled successfully, type checking completed, and all 18 static pages generated. Vercel's build step skipped linting; no GitHub CI workflow was run in this cleanup pass.
+- Preview URL: `https://biz-storefront-saas-o1m6rqsmd-yonis-projects-5cd49eab.vercel.app`.
+- The deployment's runtime-log query returned no error/warning records, but that is not proof of route rendering because no requests were recorded. The external page retrieval check could not independently access this Vercel Preview host. The user must confirm the page opens in their browser and perform the requested manual visual review.
+- Preview uses the branch-scoped Preview API configuration previously authorized by the user and therefore reaches the existing Production API. Manual acceptance should use fictional data only; do not send real customer messages or create real appointments.
+- No Production deployment, merge, Registry write, or business-data mutation was performed.
