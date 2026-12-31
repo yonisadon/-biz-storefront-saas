@@ -413,6 +413,7 @@ type TenantStoragePlacement = {
 async function getTenantStoragePlacement(
   registry: pg.Client,
   tenantId: string,
+  deletionRetrySnapshot?: Record<string, unknown>,
 ): Promise<TenantStoragePlacement> {
   let assignment: any;
   try {
@@ -455,7 +456,20 @@ async function getTenantStoragePlacement(
       };
     }
     const targetId = assignment.target_id as string;
-    if (!assignment.assigned_by || !isStorageAssignmentReady(assignment)) {
+    const retrySnapshotMatches = Boolean(
+      deletionRetrySnapshot &&
+      deletionRetrySnapshot.environment === (process.env.NODE_ENV || 'production') &&
+      deletionRetrySnapshot.target_id === targetId &&
+      deletionRetrySnapshot.server_id === assignment.server_id &&
+      deletionRetrySnapshot.database_name === assignment.database_name &&
+      deletionRetrySnapshot.storage_mode === assignment.storage_mode &&
+      (deletionRetrySnapshot.schema_version ?? null) === (assignment.schema_version ?? null),
+    );
+    // A persisted deletion snapshot is the only authority allowed to bypass
+    // normal readiness/enabled checks. This is cleanup-only: runtime/admin
+    // routing continues to require an enabled server and a ready target.
+    if (!assignment.assigned_by ||
+        (!isStorageAssignmentReady(assignment) && !retrySnapshotMatches)) {
       throw new HttpError(409, 'tenant_storage_target_not_ready');
     }
     const expectedDedicated = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
@@ -3892,7 +3906,21 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           'לבקשת המחיקה אין מזהה עסק תקין; המחיקה נעצרה.');
       }
 
-      const placement = await getTenantStoragePlacement(registry, request.tenant_id);
+      const idempotencyKey = `business-delete:${requestId}`;
+      const priorOperation = await registry.query(
+        `SELECT operation_id, operation_type, tenant_id, target_snapshot, status
+           FROM app.storage_operations
+          WHERE idempotency_key = $1 OR operation_id = $2
+          LIMIT 1 FOR UPDATE`,
+        [idempotencyKey, request.storage_operation_id ?? null],
+      );
+      const priorDeletion = priorOperation.rows[0];
+      if (priorDeletion &&
+          (priorDeletion.operation_type !== 'delete' || priorDeletion.tenant_id !== request.tenant_id)) {
+        throw new HttpError(409, 'storage_deletion_operation_mismatch');
+      }
+      const retrySnapshot = priorDeletion?.target_snapshot as Record<string, unknown> | undefined;
+      const placement = await getTenantStoragePlacement(registry, request.tenant_id, retrySnapshot);
       const databaseName = placement.databaseName;
       if (request.database_name && request.database_name !== databaseName) {
         throw new HttpError(409, 'tenant_storage_mapping_changed',
@@ -3915,7 +3943,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           'מחיקת העסק נעצרה: רשימת המדיה השמורה אינה תקינה.');
       }
       let storageKeys = rawStorageKeys as string[];
-      const idempotencyKey = `business-delete:${requestId}`;
       assertTenantStorageManifest(request.tenant_id, storageKeys);
 
       // Destructive deletion is blocked unless an operator explicitly attests that
@@ -4053,7 +4080,11 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           [databaseName],
         );
         if (databaseExists.rows[0]?.exists === true) {
-          tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, request.tenant_id), options);
+          // The deletion resolver already validated the exact immutable target.
+          // Do not re-apply normal readiness checks during a controlled retry.
+          tenant = await connectClientWithRetry(
+            adminConnectionStringForTarget(placement.serverId, databaseName, process.env), options,
+          );
           try {
             const mediaAssetsTable = await tenant.query(
               "SELECT to_regclass('public.media_assets') IS NOT NULL AS exists",
@@ -4103,13 +4134,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           // before any external object or tenant data is removed.
           media_manifest: storageKeys,
         };
-        const priorOperation = await registry.query(
-          `SELECT operation_id, operation_type, tenant_id, target_snapshot, status
-             FROM app.storage_operations
-            WHERE idempotency_key = $1 OR operation_id = $2
-            LIMIT 1 FOR UPDATE`,
-          [idempotencyKey, request.storage_operation_id ?? null],
-        );
         if (priorOperation.rows[0]) {
           const prior = priorOperation.rows[0];
           const snapshot = prior.target_snapshot ?? {};
