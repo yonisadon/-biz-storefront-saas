@@ -3713,7 +3713,7 @@ html.a11y-dark .brand-root[data-storefront-profile="default"] :is(
   color: #ffffff;
   border-color: #526987;
 }
-html.a11y-dark .brand-root[data-storefront-profile="default"] .storefront-card-service-duration {
+html.a11y-dark .brand-root[data-storefront-profile="default"] .storefront-items-list .storefront-card-service-duration {
   background-color: #0b1730;
   color: #ffffff;
   border-color: #93c5fd;
@@ -3737,7 +3737,7 @@ html.a11y-dark.a11y-contrast .brand-root[data-storefront-profile="default"] :is(
   color: #ffffff;
   border-color: #ffffff;
 }
-html.a11y-dark.a11y-contrast .brand-root[data-storefront-profile="default"] .storefront-card-service-duration {
+html.a11y-dark.a11y-contrast .brand-root[data-storefront-profile="default"] .storefront-items-list .storefront-card-service-duration {
   background-color: #050d1c;
   color: #ffffff;
   border-color: #ffffff;
@@ -3750,16 +3750,4 @@ html.a11y-dark .brand-root[data-storefront-profile="default"] .business-title {
   color: #ffffff;
 }
 
-/* Keep the service-duration chip on a dark surface with white text in both
-   dark variants, independent of the tenant's secondary color. */
-html.a11y-dark .brand-root[data-storefront-profile="default"] .storefront-items-list .storefront-card-service-duration {
-  background-color: #0b1730;
-  color: #ffffff;
-  border-color: #93c5fd;
-}
-html.a11y-dark.a11y-contrast .brand-root[data-storefront-profile="default"] .storefront-items-list .storefront-card-service-duration {
-  background-color: #050d1c;
-  color: #ffffff;
-  border-color: #ffffff;
-}
 
