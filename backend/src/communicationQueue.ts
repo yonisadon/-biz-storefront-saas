@@ -2432,20 +2432,8 @@ async function prepareCommunicationDispatch(
     }
 
     const eligibility = await queryRegistryWithRetry(
-      `SELECT COALESCE(e.enabled, false) AS entitled,
-              app.is_tenant_subscription_accessible(b.id) AS subscription_accessible,
-              (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END
-                           FROM public.platform_communication_plan_limits l
-                          WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = $2), 0)
-               + COALESCE((SELECT sum(a.quantity_delta)
-                             FROM public.platform_business_communication_allowances a
-                            WHERE a.tenant_id = b.id AND a.channel = $2
-                              AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)
-              ) AS effective_limit
-         FROM public.businesses b
-         LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
-         LEFT JOIN public.platform_channel_entitlements e ON e.tenant_id = b.id AND e.channel = $2
-        WHERE b.id = $1`,
+      'SELECT entitled, subscription_accessible, effective_limit ' +
+        'FROM app.get_tenant_channel_communication_access($1, $2)',
       [job.tenant_id, job.channel],
     );
     if (eligibility.rows[0]?.entitled !== true || eligibility.rows[0]?.subscription_accessible !== true) {
