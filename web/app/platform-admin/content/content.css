@@ -11,9 +11,6 @@
 .bac-primary:hover { color: #102947; background: rgb(23 54 93 / 5%); }
 .bac-secondary { color: #45536c; background: transparent; border: 1px solid #dce2ed; }
 .bac-primary:disabled,.bac-secondary:disabled { opacity: .55; cursor: not-allowed; }
-.bac-alert { margin: 0 0 17px; padding: 12px 15px; border-radius: 9px; font-size: 13px; line-height: 1.7; }
-.bac-error { color: #9c2f36; background: #fff0f0; border: 1px solid #f2d2d4; }
-.bac-success { color: #1c6d5b; background: #ecf8f3; border: 1px solid #d2eee2; }
 .bac-section { margin-top: 19px; padding: 27px; border: 1px solid #e5eaf2; border-radius: 15px; background: #fff; box-shadow: 0 8px 25px rgb(29 43 77 / 4%); }
 .bac-section-heading { display: flex; align-items: start; justify-content: space-between; gap: 20px; margin-bottom: 23px; }
 .bac-section-heading > div > span { color: #56657b; font: 700 10px "Rubik","Heebo",sans-serif; letter-spacing: .08em; }
