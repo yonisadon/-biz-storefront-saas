@@ -788,6 +788,6 @@
 > הסעיף מתעד ענף עבודה נפרד בלבד ואינו משנה את תיאור ההתנהגות שב־`main` או מאשר הפעלה ב־Production.
 
 - PR #168 נשאר Draft/open/unmerged. מימוש Shared/Dedicated, רישום שרתים, ניתוב, provisioning, מחיקה והתאוששות מתועדים ב־`docs/SHARED_STORAGE_MVP_IMPLEMENTATION.md` וב־`docs/BUSINESS_DELETION_LIFECYCLE.md` בענף `implementation/shared-storage-mvp`.
-- בדיקות CI למחזור חיי provisioning/deletion עברו על קוד SHA `6b89203e13d0adcd9dc4d78c4e5b8f1efc07563f`: Backend Build/unit tests (run `53038188350`) ו־Business provisioning/deletion integration (run `53038188354`). זו סגירת אימות הקוד של המחיקות, לא אישור למחיקה אמיתית.
+- לאחר סנכרון `main`, כל 12 בדיקות ה־PR עברו על head `3f85e284ced43841684d8d3fbd0dd05901884e20`, כולל Backend, Web, נגישות, Shared RLS, Registry migration 047 ומחזור חיי provisioning/deletion (run `53040545002`). זו סגירת אימות הקוד של המחיקות, לא אישור למחיקה אמיתית.
 - נותרו בדיקות Staging עם S3 אמיתי וגיבוי/Restore מאומתים, אימות זמינות וסודות לכל שרת, השלמת בדיקות הענף לאחר סנכרון `main`, והשלמת יתר שערי Shared storage.
 - לא בוצעו מיגרציות חיות, שינוי שיוך של עסק קיים, פעולות Production/Staging או שליחת הודעות אמיתיות. אין למזג או לפרוס ללא אישור נפרד.
