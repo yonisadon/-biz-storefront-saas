@@ -3557,3 +3557,63 @@ html.a11y-dark.a11y-contrast body .brand-root [data-appointment-calendar="true"]
 html.a11y-contrast:not(.a11y-dark) .brand-root :is(button, a)[class~="bg-primary"] {
   color: #ffffff !important;
 }
+
+
+/* Shared dark-mode controls: language switchers and the global accessibility
+   toolbar are mounted across multiple app shells, so style their own surfaces
+   rather than relying on utility-class remapping. */
+html.a11y-dark body :is(.storefront-language-switcher, .platform-language-switcher) {
+  color: #ffffff;
+  background: #152844;
+  border-color: #93c5fd;
+}
+html.a11y-dark body :is(.storefront-language-switcher, .platform-language-switcher) > span {
+  color: #ffffff;
+}
+html.a11y-dark body :is(.storefront-language-switcher, .platform-language-switcher) select {
+  color: #ffffff;
+  background-color: #152844;
+}
+html.a11y-dark body :is(.storefront-language-switcher, .platform-language-switcher) select option {
+  color: #ffffff;
+  background: #0b1730;
+}
+html.a11y-dark body .storefront-accessibility-toolbar > button[data-accessibility-toolbar-trigger="true"] {
+  color: #ffffff !important;
+  background: #152844 !important;
+  border-color: #93c5fd !important;
+}
+html.a11y-dark body .storefront-accessibility-toolbar > section[role="dialog"] {
+  color: #ffffff;
+  background: #0b1730;
+  border-color: #93c5fd;
+}
+html.a11y-dark body .storefront-accessibility-toolbar > section[role="dialog"] > div:first-child {
+  color: #ffffff;
+  background: #152844;
+  border-color: #526987;
+}
+html.a11y-dark body .storefront-accessibility-toolbar > section[role="dialog"] :is(button, p, h2, span, a) {
+  color: #ffffff;
+}
+html.a11y-dark body .storefront-accessibility-toolbar > section[role="dialog"] button:not([aria-pressed="true"]) {
+  background: #152844;
+  border-color: #93c5fd;
+}
+html.a11y-dark body .storefront-accessibility-toolbar > section[role="dialog"] button[aria-pressed="true"] {
+  color: #ffffff;
+  background: #1e3353;
+  border-color: #93c5fd;
+}
+html.a11y-dark body .storefront-accessibility-toolbar > section[role="dialog"] a {
+  text-decoration: underline;
+}
+html.a11y-dark.a11y-contrast body :is(.storefront-language-switcher, .platform-language-switcher),
+html.a11y-dark.a11y-contrast body .storefront-accessibility-toolbar > button[data-accessibility-toolbar-trigger="true"],
+html.a11y-dark.a11y-contrast body .storefront-accessibility-toolbar > section[role="dialog"],
+html.a11y-dark.a11y-contrast body .storefront-accessibility-toolbar > section[role="dialog"] button {
+  border-color: #ffffff;
+}
+html.a11y-dark.a11y-contrast body .storefront-accessibility-toolbar > section[role="dialog"] {
+  outline: 1px solid #ffffff;
+}
