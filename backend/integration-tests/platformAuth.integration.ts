@@ -1234,6 +1234,8 @@ test('platform account lifecycle and independent marketing consents', async () =
           encryptCustomerPii: encryptReminderCustomerPii,
           decryptCustomerPii: decryptReminderCustomerPii,
         } = await import('../src/customerPiiCrypto');
+        const { normalizeILPhone: normalizeReminderPhone } = await import('../src/util');
+        const { buildAppointmentSms: buildReminderSms } = await import('../src/smsTemplates');
         // Keep the test appointment beyond the maximum supported lead time so it is scheduled, not immediately due.
         const reminderStart = new Date(Date.now() + 8 * 60 * 60 * 1000);
         const reminderAppointmentId = await withTenant(provisioned!.id, async (db) => {
@@ -1291,10 +1293,17 @@ test('platform account lifecycle and independent marketing consents', async () =
           assert.equal(reminderAppointmentState.rows[0]?.outside_max_lead, true);
           assert.equal(reminderAppointmentState.rows[0]?.reminder_enabled, true);
           assert.equal(reminderAppointmentState.rows[0]?.channel, 'sms');
-          assert.equal(decryptReminderCustomerPii(
+          const reminderPhone = decryptReminderCustomerPii(
             provisioned!.id, 'appointments', 'customer_phone',
             reminderAppointmentState.rows[0]?.customer_phone_encrypted,
-          ), '+972501234567');
+          );
+          assert.equal(reminderPhone, '+972501234567');
+          assert.equal(normalizeReminderPhone(reminderPhone!), '+972501234567');
+          const reminderSms = buildReminderSms('appointment_reminder', {
+            language: 'ru', businessName: 'Integration Business', serviceName: 'Reminder integration',
+            localDate: '31/12/2026', localTime: '20:00',
+          });
+          assert.ok(Number.isInteger(reminderSms.length.units) && reminderSms.length.units > 0);
           assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), true);
           assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), false,
             'retries for the same appointment start must not create duplicate reminder Outbox rows');
