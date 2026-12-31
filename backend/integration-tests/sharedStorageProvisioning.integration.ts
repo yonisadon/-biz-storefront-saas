@@ -831,6 +831,629 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       'CREATE FUNCTION public.test_bump_shared_wakeup_generation() RETURNS trigger LANGUAGE plpgsql AS $function$ ' +
       'BEGIN UPDATE public.platform_communication_relay_wakeups SET generation = generation + 1 ' +
       'WHERE tenant_id = NEW.tenant_id; RETURN NEW; END $function
+    try {
+      await pool.query(
+        "CREATE TRIGGER test_bump_shared_wakeup_generation AFTER INSERT ON public.platform_communication_dispatch_queue " +
+        "FOR EACH ROW WHEN (NEW.tenant_id = '" + fenceTenantId + "'::uuid) " +
+        'EXECUTE FUNCTION public.test_bump_shared_wakeup_generation()',
+      );
+      const fenced = await runCommunicationRelayWakeups({ skipProviderDispatch: true });
+      assert.equal(fenced.failures, 0);
+      assert.equal(fenced.messagesRelayed, 1);
+      const retained = await pool.query(
+        'SELECT generation, locked_by, available_at <= now() AS due FROM public.platform_communication_relay_wakeups WHERE tenant_id = $1',
+        [fenceTenantId],
+      );
+      assert.equal(retained.rowCount, 1, 'a newer generation must survive completion of the claimed generation');
+      assert.equal(BigInt(retained.rows[0].generation), BigInt(originalGeneration.rows[0].generation) + 1n);
+      assert.equal(retained.rows[0].locked_by, null);
+      assert.equal(retained.rows[0].due, true);
+    } finally {
+      await pool.query('DROP TRIGGER IF EXISTS test_bump_shared_wakeup_generation ON public.platform_communication_dispatch_queue');
+      await pool.query('DROP FUNCTION IF EXISTS public.test_bump_shared_wakeup_generation()');
+    }
+    const drainedGeneration = await runCommunicationRelayWakeups({ skipProviderDispatch: true });
+    assert.equal(drainedGeneration.failures, 0);
+    assert.equal(drainedGeneration.messagesRelayed, 0, 'reprocessing a newer generation must not duplicate the relay');
+    const clearedGeneration = await pool.query(
+      'SELECT tenant_id FROM public.platform_communication_relay_wakeups WHERE tenant_id = $1', [fenceTenantId],
+    );
+    assert.equal(clearedGeneration.rowCount, 0);
+    await runCommunicationWorker({ skipProviderDispatch: true });
+    const fencedOutbox = await withTenant(fenceTenantId, async (db) => db.query(
+      'SELECT status, provider_status FROM public.communication_outbox WHERE id = $1', [fenceCommunicationId],
+    ));
+    assert.equal(fencedOutbox.rows[0]?.status, 'ready_for_provider');
+    assert.equal(fencedOutbox.rows[0]?.provider_status, null);
+    sharedCommunicationIdsForCleanup.push(fenceCommunicationId);
+
+    const cleanupQueueRows = await pool.query(
+      `SELECT id
+         FROM public.platform_communication_dispatch_queue
+        WHERE communication_id = ANY($1::uuid[])
+          AND status = 'completed' AND provider_status IS NULL`,
+      [sharedCommunicationIdsForCleanup],
+    );
+    assert.equal(cleanupQueueRows.rowCount, sharedCommunicationIdsForCleanup.length,
+      'each provider-free Shared communication, including Wakeup-recovered messages, must have one completed central queue row before cleanup');
+    const releasedForTestCleanup = await expireStaleProviderReadyMessages(
+      10, cleanupQueueRows.rows.map((row: { id: string }) => row.id), 'provider_ready_expired',
+    );
+    assert.equal(releasedForTestCleanup, sharedCommunicationIdsForCleanup.length,
+      'provider-free Worker/Wakeup preparation must be explicitly expired and its reservations released before deletion');
+    const deletionRequest = await app.inject({
+      method: 'POST',
+      url: `/api/admin/businesses/${sharedBusiness.id}/deletion-request`,
+      headers,
+    });
+    assert.equal(deletionRequest.statusCode, 201, deletionRequest.body);
+    const deletionRequestId = deletionRequest.json().request.id as string;
+    const approved = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/deletion-requests/${deletionRequestId}/review`,
+      headers,
+      payload: { decision: 'approve', note: 'Shared storage integration test' },
+    });
+    assert.equal(approved.statusCode, 200, approved.body);
+
+    // First inject a real Shared row-cleanup failure. The whole tenant cleanup
+    // transaction must roll back, leaving the business and its rows recoverable.
+    const sharedFailureDbUrl = new URL(databaseUrl!);
+    sharedFailureDbUrl.pathname = '/btime_shared';
+    const sharedFailureDb = new pg.Client({ connectionString: sharedFailureDbUrl.toString() });
+    await sharedFailureDb.connect();
+    try {
+      await sharedFailureDb.query('DROP TABLE IF EXISTS public.integration_delete_guard CASCADE');
+      await sharedFailureDb.query('DROP FUNCTION IF EXISTS public.integration_fail_shared_delete()');
+      await sharedFailureDb.query(`CREATE TABLE public.integration_delete_guard (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL
+      )`);
+      await sharedFailureDb.query(`CREATE FUNCTION public.integration_fail_shared_delete()
+        RETURNS trigger LANGUAGE plpgsql AS $function$
+        BEGIN RAISE EXCEPTION 'integration_shared_delete_blocked' USING ERRCODE = 'P0001'; END
+        $function$`);
+      await sharedFailureDb.query(`CREATE TRIGGER integration_fail_shared_delete
+        BEFORE DELETE ON public.integration_delete_guard
+        FOR EACH ROW EXECUTE FUNCTION public.integration_fail_shared_delete()`);
+      await sharedFailureDb.query(
+        'INSERT INTO public.integration_delete_guard (tenant_id) VALUES ($1)',
+        [sharedBusiness.id],
+      );
+
+      const failedSharedCleanup = await app.inject({
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+        headers,
+        payload: { backupVerified: true, backupReference: 'shared-cleanup-failure-backup-001' },
+      });
+      assert.equal(failedSharedCleanup.statusCode, 500, failedSharedCleanup.body);
+      assert.equal((await sharedFailureDb.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1', [sharedBusiness.id],
+      )).rowCount, 1, 'a failed Shared cleanup transaction must preserve the tenant anchor');
+      assert.equal((await sharedFailureDb.query(
+        'SELECT 1 FROM public.integration_delete_guard WHERE tenant_id = $1', [sharedBusiness.id],
+      )).rowCount, 1, 'a failed Shared cleanup transaction must roll back earlier row deletions');
+      const failedSharedOperation = await pool.query(
+        `SELECT o.status, o.target_snapshot
+           FROM app.storage_operations o
+           JOIN public.business_deletion_requests r ON r.storage_operation_id = o.operation_id
+          WHERE r.id = $1`,
+        [deletionRequestId],
+      );
+      assert.equal(failedSharedOperation.rows[0]?.status, 'failed');
+      assert.ok(Array.isArray(failedSharedOperation.rows[0]?.target_snapshot?.media_manifest));
+
+      const savedTargetSchema = await pool.query(
+        'SELECT schema_version FROM app.storage_targets WHERE target_id = $1',
+        [target.target_id],
+      );
+      const originalTargetSchemaVersion = savedTargetSchema.rows[0]?.schema_version as string;
+      await pool.query(
+        'UPDATE app.storage_targets SET schema_version = $2 WHERE target_id = $1',
+        [target.target_id, 'integration-mismatched-schema'],
+      );
+      const rejectedTargetDriftRetry = await app.inject({
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+        headers,
+        payload: { backupVerified: true, backupReference: 'shared-target-drift-backup-001' },
+      });
+      assert.equal(rejectedTargetDriftRetry.statusCode, 409, rejectedTargetDriftRetry.body);
+      assert.equal(rejectedTargetDriftRetry.json().error, 'storage_deletion_operation_mismatch',
+        'a retry must not follow a changed target/schema mapping even when the new mapping is ready');
+      await pool.query(
+        'UPDATE app.storage_targets SET schema_version = $2 WHERE target_id = $1',
+        [target.target_id, originalTargetSchemaVersion],
+      );
+
+      // Simulate an operator disabling both normal routing and the target after
+      // the first attempt. A retry may use only its exact persisted snapshot.
+      await pool.query('UPDATE app.storage_servers SET enabled = false WHERE server_id = $1', ['primary']);
+      await pool.query(
+        `UPDATE app.storage_targets
+            SET lifecycle_state = 'disabled', readiness_verified_at = NULL
+          WHERE target_id = $1`,
+        [target.target_id],
+      );
+      await sharedFailureDb.query('DROP TRIGGER integration_fail_shared_delete ON public.integration_delete_guard');
+
+      const deleted = await app.inject({
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+        headers,
+        payload: { backupVerified: true, backupReference: 'shared-storage-backup-integration-001' },
+      });
+      assert.equal(deleted.statusCode, 200, deleted.body);
+      assert.match(deleted.json().message, /Shared/);
+    } finally {
+      await sharedFailureDb.query('DROP TRIGGER IF EXISTS integration_fail_shared_delete ON public.integration_delete_guard').catch(() => {});
+      await sharedFailureDb.query('DROP TABLE IF EXISTS public.integration_delete_guard CASCADE').catch(() => {});
+      await sharedFailureDb.query('DROP FUNCTION IF EXISTS public.integration_fail_shared_delete()').catch(() => {});
+      await sharedFailureDb.end();
+      await pool.query(
+        `UPDATE app.storage_targets
+            SET lifecycle_state = 'ready', readiness_verified_at = now()
+          WHERE target_id = $1`,
+        [target.target_id],
+      ).catch(() => {});
+      await pool.query('UPDATE app.storage_servers SET enabled = true WHERE server_id = $1', ['primary']).catch(() => {});
+    }
+
+    const sharedBusinessAfterDelete = await pool.query(
+      'SELECT 1 FROM public.businesses WHERE id = $1',
+      [sharedBusiness.id],
+    );
+    assert.equal(sharedBusinessAfterDelete.rowCount, 0);
+    const deletedAssignment = await pool.query(
+      'SELECT 1 FROM app.tenant_storage_assignments WHERE tenant_id = $1',
+      [sharedBusiness.id],
+    );
+    assert.equal(deletedAssignment.rowCount, 0);
+    const deletionLedger = await pool.query(
+      `SELECT o.status, o.operation_type, r.status AS request_status
+         FROM app.storage_operations o
+         JOIN public.business_deletion_requests r ON r.storage_operation_id = o.operation_id
+        WHERE r.id = $1`,
+      [deletionRequestId],
+    );
+    assert.equal(deletionLedger.rows[0]?.status, 'succeeded');
+    assert.equal(deletionLedger.rows[0]?.operation_type, 'delete');
+    assert.equal(deletionLedger.rows[0]?.request_status, 'completed');
+
+    const sharedDbAfterDelete = new pg.Client({ connectionString: sharedDbUrl.toString() });
+    await sharedDbAfterDelete.connect();
+    try {
+      const deletedRow = await sharedDbAfterDelete.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1',
+        [sharedBusiness.id],
+      );
+      assert.equal(deletedRow.rowCount, 0);
+      const preservedRow = await sharedDbAfterDelete.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1',
+        [inheritedBusiness.id],
+      );
+      assert.equal(preservedRow.rowCount, 1, 'deleting one Shared business must preserve other businesses');
+    } finally {
+      await sharedDbAfterDelete.end();
+    }
+    const sharedTargetStillReady = await pool.query(
+      'SELECT lifecycle_state, readiness_verified_at FROM app.storage_targets WHERE target_id = $1',
+      [target.target_id],
+    );
+    assert.equal(sharedTargetStillReady.rows[0]?.lifecycle_state, 'ready');
+    assert.ok(sharedTargetStillReady.rows[0]?.readiness_verified_at);
+
+    // Exercise the boundary after Shared tenant rows have been committed away
+    // but the Registry finalization transaction fails. Retry must use the same
+    // snapshot and finish without requiring the deleted tenant anchor.
+    const finalizationSlug = `shared-finalize-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    const finalizationCreated = await app.inject({
+      method: 'POST',
+      url: '/api/admin/businesses',
+      headers,
+      payload: {
+        name: 'Shared Finalization Retry Integration',
+        slug: finalizationSlug,
+        storage_mode: 'shared',
+        storage_server_id: 'primary',
+      },
+    });
+    assert.equal(finalizationCreated.statusCode, 201, finalizationCreated.body);
+    const finalizationBusiness = finalizationCreated.json();
+    const finalizationRequest = await app.inject({
+      method: 'POST',
+      url: `/api/admin/businesses/${finalizationBusiness.id}/deletion-request`,
+      headers,
+    });
+    assert.equal(finalizationRequest.statusCode, 201, finalizationRequest.body);
+    const finalizationRequestId = finalizationRequest.json().request.id as string;
+    const finalizationApproval = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/deletion-requests/${finalizationRequestId}/review`,
+      headers,
+      payload: { decision: 'approve', note: 'Shared Registry finalization retry test' },
+    });
+    assert.equal(finalizationApproval.statusCode, 200, finalizationApproval.body);
+
+    await pool.query('DROP TRIGGER IF EXISTS integration_fail_registry_business_delete ON public.businesses');
+    await pool.query('DROP FUNCTION IF EXISTS public.integration_fail_registry_business_delete()');
+    await pool.query(`CREATE FUNCTION public.integration_fail_registry_business_delete()
+      RETURNS trigger LANGUAGE plpgsql AS $function$
+      BEGIN
+        IF OLD.id = '${finalizationBusiness.id}'::uuid THEN
+          RAISE EXCEPTION 'integration_registry_finalize_blocked' USING ERRCODE = 'P0001';
+        END IF;
+        RETURN OLD;
+      END
+      $function$`);
+    await pool.query(`CREATE TRIGGER integration_fail_registry_business_delete
+      BEFORE DELETE ON public.businesses
+      FOR EACH ROW EXECUTE FUNCTION public.integration_fail_registry_business_delete()`);
+    try {
+      const failedFinalization = await app.inject({
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${finalizationRequestId}/execute`,
+        headers,
+        payload: { backupVerified: true, backupReference: 'shared-finalize-backup-001' },
+      });
+      assert.equal(failedFinalization.statusCode, 500, failedFinalization.body);
+      const sharedAfterFinalizationFailure = new pg.Client({ connectionString: sharedDbUrl.toString() });
+      await sharedAfterFinalizationFailure.connect();
+      try {
+        assert.equal((await sharedAfterFinalizationFailure.query(
+          'SELECT 1 FROM public.businesses WHERE id = $1', [finalizationBusiness.id],
+        )).rowCount, 0, 'Shared tenant rows must already be removed before Registry finalization');
+      } finally {
+        await sharedAfterFinalizationFailure.end();
+      }
+      assert.equal((await pool.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1', [finalizationBusiness.id],
+      )).rowCount, 1, 'Registry business must remain when finalization rolls back');
+      assert.equal((await pool.query(
+        'SELECT 1 FROM app.tenant_storage_assignments WHERE tenant_id = $1', [finalizationBusiness.id],
+      )).rowCount, 1, 'storage assignment must remain available for a safe retry');
+    } finally {
+      await pool.query('DROP TRIGGER IF EXISTS integration_fail_registry_business_delete ON public.businesses').catch(() => {});
+      await pool.query('DROP FUNCTION IF EXISTS public.integration_fail_registry_business_delete()').catch(() => {});
+    }
+
+    const completedFinalizationRetry = await app.inject({
+      method: 'POST',
+      url: `/api/admin/deletion-requests/${finalizationRequestId}/execute`,
+      headers,
+      payload: { backupVerified: true, backupReference: 'shared-finalize-backup-retry-001' },
+    });
+    assert.equal(completedFinalizationRetry.statusCode, 200, completedFinalizationRetry.body);
+    assert.equal((await pool.query(
+      'SELECT 1 FROM public.businesses WHERE id = $1', [finalizationBusiness.id],
+    )).rowCount, 0);
+    const finalizationLedger = await pool.query(
+      `SELECT o.status, r.status AS request_status
+         FROM app.storage_operations o
+         JOIN public.business_deletion_requests r ON r.storage_operation_id = o.operation_id
+        WHERE r.id = $1`,
+      [finalizationRequestId],
+    );
+    assert.equal(finalizationLedger.rows[0]?.status, 'succeeded');
+    assert.equal(finalizationLedger.rows[0]?.request_status, 'completed');
+  } finally {
+    await app.close();
+    await Promise.all([pool.end(), secondaryPool.end()]);
+  }
+});
+,
+    );
+    try {
+      await pool.query(
+        "CREATE TRIGGER test_bump_shared_wakeup_generation AFTER INSERT ON public.platform_communication_dispatch_queue " +
+        "FOR EACH ROW WHEN (NEW.tenant_id = '" + fenceTenantId + "'::uuid) " +
+        'EXECUTE FUNCTION public.test_bump_shared_wakeup_generation()',
+      );
+      const fenced = await runCommunicationRelayWakeups({ skipProviderDispatch: true });
+      assert.equal(fenced.failures, 0);
+      assert.equal(fenced.messagesRelayed, 1);
+      const retained = await pool.query(
+        'SELECT generation, locked_by, available_at <= now() AS due FROM public.platform_communication_relay_wakeups WHERE tenant_id = $1',
+        [fenceTenantId],
+      );
+      assert.equal(retained.rowCount, 1, 'a newer generation must survive completion of the claimed generation');
+      assert.equal(BigInt(retained.rows[0].generation), BigInt(originalGeneration.rows[0].generation) + 1n);
+      assert.equal(retained.rows[0].locked_by, null);
+      assert.equal(retained.rows[0].due, true);
+    } finally {
+      await pool.query('DROP TRIGGER IF EXISTS test_bump_shared_wakeup_generation ON public.platform_communication_dispatch_queue');
+      await pool.query('DROP FUNCTION IF EXISTS public.test_bump_shared_wakeup_generation()');
+    }
+    const drainedGeneration = await runCommunicationRelayWakeups({ skipProviderDispatch: true });
+    assert.equal(drainedGeneration.failures, 0);
+    assert.equal(drainedGeneration.messagesRelayed, 0, 'reprocessing a newer generation must not duplicate the relay');
+    const clearedGeneration = await pool.query(
+      'SELECT tenant_id FROM public.platform_communication_relay_wakeups WHERE tenant_id = $1', [fenceTenantId],
+    );
+    assert.equal(clearedGeneration.rowCount, 0);
+    await runCommunicationWorker({ skipProviderDispatch: true });
+    const fencedOutbox = await withTenant(fenceTenantId, async (db) => db.query(
+      'SELECT status, provider_status FROM public.communication_outbox WHERE id = $1', [fenceCommunicationId],
+    ));
+    assert.equal(fencedOutbox.rows[0]?.status, 'ready_for_provider');
+    assert.equal(fencedOutbox.rows[0]?.provider_status, null);
+    sharedCommunicationIdsForCleanup.push(fenceCommunicationId);
+
+    const cleanupQueueRows = await pool.query(
+      `SELECT id
+         FROM public.platform_communication_dispatch_queue
+        WHERE communication_id = ANY($1::uuid[])
+          AND status = 'completed' AND provider_status IS NULL`,
+      [sharedCommunicationIdsForCleanup],
+    );
+    assert.equal(cleanupQueueRows.rowCount, sharedCommunicationIdsForCleanup.length,
+      'each provider-free Shared communication, including Wakeup-recovered messages, must have one completed central queue row before cleanup');
+    const releasedForTestCleanup = await expireStaleProviderReadyMessages(
+      10, cleanupQueueRows.rows.map((row: { id: string }) => row.id), 'provider_ready_expired',
+    );
+    assert.equal(releasedForTestCleanup, sharedCommunicationIdsForCleanup.length,
+      'provider-free Worker/Wakeup preparation must be explicitly expired and its reservations released before deletion');
+    const deletionRequest = await app.inject({
+      method: 'POST',
+      url: `/api/admin/businesses/${sharedBusiness.id}/deletion-request`,
+      headers,
+    });
+    assert.equal(deletionRequest.statusCode, 201, deletionRequest.body);
+    const deletionRequestId = deletionRequest.json().request.id as string;
+    const approved = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/deletion-requests/${deletionRequestId}/review`,
+      headers,
+      payload: { decision: 'approve', note: 'Shared storage integration test' },
+    });
+    assert.equal(approved.statusCode, 200, approved.body);
+
+    // First inject a real Shared row-cleanup failure. The whole tenant cleanup
+    // transaction must roll back, leaving the business and its rows recoverable.
+    const sharedFailureDbUrl = new URL(databaseUrl!);
+    sharedFailureDbUrl.pathname = '/btime_shared';
+    const sharedFailureDb = new pg.Client({ connectionString: sharedFailureDbUrl.toString() });
+    await sharedFailureDb.connect();
+    try {
+      await sharedFailureDb.query('DROP TABLE IF EXISTS public.integration_delete_guard CASCADE');
+      await sharedFailureDb.query('DROP FUNCTION IF EXISTS public.integration_fail_shared_delete()');
+      await sharedFailureDb.query(`CREATE TABLE public.integration_delete_guard (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL
+      )`);
+      await sharedFailureDb.query(`CREATE FUNCTION public.integration_fail_shared_delete()
+        RETURNS trigger LANGUAGE plpgsql AS $function$
+        BEGIN RAISE EXCEPTION 'integration_shared_delete_blocked' USING ERRCODE = 'P0001'; END
+        $function$`);
+      await sharedFailureDb.query(`CREATE TRIGGER integration_fail_shared_delete
+        BEFORE DELETE ON public.integration_delete_guard
+        FOR EACH ROW EXECUTE FUNCTION public.integration_fail_shared_delete()`);
+      await sharedFailureDb.query(
+        'INSERT INTO public.integration_delete_guard (tenant_id) VALUES ($1)',
+        [sharedBusiness.id],
+      );
+
+      const failedSharedCleanup = await app.inject({
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+        headers,
+        payload: { backupVerified: true, backupReference: 'shared-cleanup-failure-backup-001' },
+      });
+      assert.equal(failedSharedCleanup.statusCode, 500, failedSharedCleanup.body);
+      assert.equal((await sharedFailureDb.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1', [sharedBusiness.id],
+      )).rowCount, 1, 'a failed Shared cleanup transaction must preserve the tenant anchor');
+      assert.equal((await sharedFailureDb.query(
+        'SELECT 1 FROM public.integration_delete_guard WHERE tenant_id = $1', [sharedBusiness.id],
+      )).rowCount, 1, 'a failed Shared cleanup transaction must roll back earlier row deletions');
+      const failedSharedOperation = await pool.query(
+        `SELECT o.status, o.target_snapshot
+           FROM app.storage_operations o
+           JOIN public.business_deletion_requests r ON r.storage_operation_id = o.operation_id
+          WHERE r.id = $1`,
+        [deletionRequestId],
+      );
+      assert.equal(failedSharedOperation.rows[0]?.status, 'failed');
+      assert.ok(Array.isArray(failedSharedOperation.rows[0]?.target_snapshot?.media_manifest));
+
+      const savedTargetSchema = await pool.query(
+        'SELECT schema_version FROM app.storage_targets WHERE target_id = $1',
+        [target.target_id],
+      );
+      const originalTargetSchemaVersion = savedTargetSchema.rows[0]?.schema_version as string;
+      await pool.query(
+        'UPDATE app.storage_targets SET schema_version = $2 WHERE target_id = $1',
+        [target.target_id, 'integration-mismatched-schema'],
+      );
+      const rejectedTargetDriftRetry = await app.inject({
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+        headers,
+        payload: { backupVerified: true, backupReference: 'shared-target-drift-backup-001' },
+      });
+      assert.equal(rejectedTargetDriftRetry.statusCode, 409, rejectedTargetDriftRetry.body);
+      assert.equal(rejectedTargetDriftRetry.json().error, 'storage_deletion_operation_mismatch',
+        'a retry must not follow a changed target/schema mapping even when the new mapping is ready');
+      await pool.query(
+        'UPDATE app.storage_targets SET schema_version = $2 WHERE target_id = $1',
+        [target.target_id, originalTargetSchemaVersion],
+      );
+
+      // Simulate an operator disabling both normal routing and the target after
+      // the first attempt. A retry may use only its exact persisted snapshot.
+      await pool.query('UPDATE app.storage_servers SET enabled = false WHERE server_id = $1', ['primary']);
+      await pool.query(
+        `UPDATE app.storage_targets
+            SET lifecycle_state = 'disabled', readiness_verified_at = NULL
+          WHERE target_id = $1`,
+        [target.target_id],
+      );
+      await sharedFailureDb.query('DROP TRIGGER integration_fail_shared_delete ON public.integration_delete_guard');
+
+      const deleted = await app.inject({
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+        headers,
+        payload: { backupVerified: true, backupReference: 'shared-storage-backup-integration-001' },
+      });
+      assert.equal(deleted.statusCode, 200, deleted.body);
+      assert.match(deleted.json().message, /Shared/);
+    } finally {
+      await sharedFailureDb.query('DROP TRIGGER IF EXISTS integration_fail_shared_delete ON public.integration_delete_guard').catch(() => {});
+      await sharedFailureDb.query('DROP TABLE IF EXISTS public.integration_delete_guard CASCADE').catch(() => {});
+      await sharedFailureDb.query('DROP FUNCTION IF EXISTS public.integration_fail_shared_delete()').catch(() => {});
+      await sharedFailureDb.end();
+      await pool.query(
+        `UPDATE app.storage_targets
+            SET lifecycle_state = 'ready', readiness_verified_at = now()
+          WHERE target_id = $1`,
+        [target.target_id],
+      ).catch(() => {});
+      await pool.query('UPDATE app.storage_servers SET enabled = true WHERE server_id = $1', ['primary']).catch(() => {});
+    }
+
+    const sharedBusinessAfterDelete = await pool.query(
+      'SELECT 1 FROM public.businesses WHERE id = $1',
+      [sharedBusiness.id],
+    );
+    assert.equal(sharedBusinessAfterDelete.rowCount, 0);
+    const deletedAssignment = await pool.query(
+      'SELECT 1 FROM app.tenant_storage_assignments WHERE tenant_id = $1',
+      [sharedBusiness.id],
+    );
+    assert.equal(deletedAssignment.rowCount, 0);
+    const deletionLedger = await pool.query(
+      `SELECT o.status, o.operation_type, r.status AS request_status
+         FROM app.storage_operations o
+         JOIN public.business_deletion_requests r ON r.storage_operation_id = o.operation_id
+        WHERE r.id = $1`,
+      [deletionRequestId],
+    );
+    assert.equal(deletionLedger.rows[0]?.status, 'succeeded');
+    assert.equal(deletionLedger.rows[0]?.operation_type, 'delete');
+    assert.equal(deletionLedger.rows[0]?.request_status, 'completed');
+
+    const sharedDbAfterDelete = new pg.Client({ connectionString: sharedDbUrl.toString() });
+    await sharedDbAfterDelete.connect();
+    try {
+      const deletedRow = await sharedDbAfterDelete.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1',
+        [sharedBusiness.id],
+      );
+      assert.equal(deletedRow.rowCount, 0);
+      const preservedRow = await sharedDbAfterDelete.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1',
+        [inheritedBusiness.id],
+      );
+      assert.equal(preservedRow.rowCount, 1, 'deleting one Shared business must preserve other businesses');
+    } finally {
+      await sharedDbAfterDelete.end();
+    }
+    const sharedTargetStillReady = await pool.query(
+      'SELECT lifecycle_state, readiness_verified_at FROM app.storage_targets WHERE target_id = $1',
+      [target.target_id],
+    );
+    assert.equal(sharedTargetStillReady.rows[0]?.lifecycle_state, 'ready');
+    assert.ok(sharedTargetStillReady.rows[0]?.readiness_verified_at);
+
+    // Exercise the boundary after Shared tenant rows have been committed away
+    // but the Registry finalization transaction fails. Retry must use the same
+    // snapshot and finish without requiring the deleted tenant anchor.
+    const finalizationSlug = `shared-finalize-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    const finalizationCreated = await app.inject({
+      method: 'POST',
+      url: '/api/admin/businesses',
+      headers,
+      payload: {
+        name: 'Shared Finalization Retry Integration',
+        slug: finalizationSlug,
+        storage_mode: 'shared',
+        storage_server_id: 'primary',
+      },
+    });
+    assert.equal(finalizationCreated.statusCode, 201, finalizationCreated.body);
+    const finalizationBusiness = finalizationCreated.json();
+    const finalizationRequest = await app.inject({
+      method: 'POST',
+      url: `/api/admin/businesses/${finalizationBusiness.id}/deletion-request`,
+      headers,
+    });
+    assert.equal(finalizationRequest.statusCode, 201, finalizationRequest.body);
+    const finalizationRequestId = finalizationRequest.json().request.id as string;
+    const finalizationApproval = await app.inject({
+      method: 'PATCH',
+      url: `/api/admin/deletion-requests/${finalizationRequestId}/review`,
+      headers,
+      payload: { decision: 'approve', note: 'Shared Registry finalization retry test' },
+    });
+    assert.equal(finalizationApproval.statusCode, 200, finalizationApproval.body);
+
+    await pool.query('DROP TRIGGER IF EXISTS integration_fail_registry_business_delete ON public.businesses');
+    await pool.query('DROP FUNCTION IF EXISTS public.integration_fail_registry_business_delete()');
+    await pool.query(`CREATE FUNCTION public.integration_fail_registry_business_delete()
+      RETURNS trigger LANGUAGE plpgsql AS $function$
+      BEGIN
+        IF OLD.id = '${finalizationBusiness.id}'::uuid THEN
+          RAISE EXCEPTION 'integration_registry_finalize_blocked' USING ERRCODE = 'P0001';
+        END IF;
+        RETURN OLD;
+      END
+      $function$`);
+    await pool.query(`CREATE TRIGGER integration_fail_registry_business_delete
+      BEFORE DELETE ON public.businesses
+      FOR EACH ROW EXECUTE FUNCTION public.integration_fail_registry_business_delete()`);
+    try {
+      const failedFinalization = await app.inject({
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${finalizationRequestId}/execute`,
+        headers,
+        payload: { backupVerified: true, backupReference: 'shared-finalize-backup-001' },
+      });
+      assert.equal(failedFinalization.statusCode, 500, failedFinalization.body);
+      const sharedAfterFinalizationFailure = new pg.Client({ connectionString: sharedDbUrl.toString() });
+      await sharedAfterFinalizationFailure.connect();
+      try {
+        assert.equal((await sharedAfterFinalizationFailure.query(
+          'SELECT 1 FROM public.businesses WHERE id = $1', [finalizationBusiness.id],
+        )).rowCount, 0, 'Shared tenant rows must already be removed before Registry finalization');
+      } finally {
+        await sharedAfterFinalizationFailure.end();
+      }
+      assert.equal((await pool.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1', [finalizationBusiness.id],
+      )).rowCount, 1, 'Registry business must remain when finalization rolls back');
+      assert.equal((await pool.query(
+        'SELECT 1 FROM app.tenant_storage_assignments WHERE tenant_id = $1', [finalizationBusiness.id],
+      )).rowCount, 1, 'storage assignment must remain available for a safe retry');
+    } finally {
+      await pool.query('DROP TRIGGER IF EXISTS integration_fail_registry_business_delete ON public.businesses').catch(() => {});
+      await pool.query('DROP FUNCTION IF EXISTS public.integration_fail_registry_business_delete()').catch(() => {});
+    }
+
+    const completedFinalizationRetry = await app.inject({
+      method: 'POST',
+      url: `/api/admin/deletion-requests/${finalizationRequestId}/execute`,
+      headers,
+      payload: { backupVerified: true, backupReference: 'shared-finalize-backup-retry-001' },
+    });
+    assert.equal(completedFinalizationRetry.statusCode, 200, completedFinalizationRetry.body);
+    assert.equal((await pool.query(
+      'SELECT 1 FROM public.businesses WHERE id = $1', [finalizationBusiness.id],
+    )).rowCount, 0);
+    const finalizationLedger = await pool.query(
+      `SELECT o.status, r.status AS request_status
+         FROM app.storage_operations o
+         JOIN public.business_deletion_requests r ON r.storage_operation_id = o.operation_id
+        WHERE r.id = $1`,
+      [finalizationRequestId],
+    );
+    assert.equal(finalizationLedger.rows[0]?.status, 'succeeded');
+    assert.equal(finalizationLedger.rows[0]?.request_status, 'completed');
+  } finally {
+    await app.close();
+    await Promise.all([pool.end(), secondaryPool.end()]);
+  }
+});
+,
     );
     try {
       await pool.query(
