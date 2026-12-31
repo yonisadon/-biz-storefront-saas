@@ -247,7 +247,7 @@ export async function reserveProviderInventoryWithClient(
         WHERE e.tenant_id = $1 AND e.communication_id = $2 AND e.event_type = 'reserve'
         ORDER BY e.created_at DESC, e.id DESC
         LIMIT 1
-        FOR UPDATE OF e, a`,
+        FOR UPDATE OF a`,
       [input.tenantId, input.communicationId],
     );
     const priorReservation = prior.rows[0] as {
