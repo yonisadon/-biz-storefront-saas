@@ -3648,9 +3648,9 @@ html.a11y-dark body .storefront-accessibility-toolbar > section[role="dialog"] b
   border-color: #93c5fd;
 }
 html.a11y-dark body .storefront-accessibility-toolbar > section[role="dialog"] button[aria-pressed="true"] {
-  color: #ffffff;
-  background: #1e3353;
-  border-color: #93c5fd;
+  color: var(--a11y-action-foreground) !important;
+  background: var(--a11y-action-background) !important;
+  border-color: var(--a11y-action-border) !important;
 }
 html.a11y-dark body .storefront-accessibility-toolbar > section[role="dialog"] a {
   text-decoration: underline;
@@ -3663,6 +3663,24 @@ html.a11y-dark.a11y-contrast body .storefront-accessibility-toolbar > section[ro
 }
 html.a11y-dark.a11y-contrast body .storefront-accessibility-toolbar > section[role="dialog"] {
   outline: 1px solid #ffffff;
+}
+
+/* Keep selected accessibility options visibly selected in both dark variants.
+   These rules come after the generic dialog button colors above. */
+html.a11y-dark body .storefront-accessibility-toolbar > section[role="dialog"] button[aria-pressed="true"] {
+  color: #0b1730 !important;
+  background-color: #93c5fd !important;
+  border-color: #93c5fd !important;
+}
+html.a11y-dark.a11y-contrast body .storefront-accessibility-toolbar > section[role="dialog"] button[aria-pressed="true"] {
+  color: #050d1c !important;
+  background-color: #bfdbfe !important;
+  border-color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast .brand-root[data-storefront-profile="default"] {
+  background-color: #050d1c !important;
+  background-image: none !important;
+  color: #ffffff !important;
 }
 
 /* Customer storefront dark surfaces — keep this override inside the customer
