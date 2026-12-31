@@ -392,7 +392,7 @@ export async function settleProviderInventoryReservationWithClient(
           )
         ORDER BY r.created_at DESC, r.id DESC
         LIMIT 1
-        FOR UPDATE OF r`,
+        `,
       [input.accountId, input.tenantId, input.communicationId],
     );
     if (!activeReservation.rowCount || Number(activeReservation.rows[0].units) !== units) {
