@@ -551,3 +551,10 @@ Use the Preview URL above. Test only presentation and navigation; do not create 
 - Removed 64 dark-only CSS rules from the previous 738-line accessibility section. The remaining rules in that section are high-contrast behavior and the explicitly retained calendar-specific rules; no calendar behavior or availability colors were changed.
 - Removed the temporary `.storefront-order-bar-action` class and its dedicated CSS color overrides. Restored the sticky action's normal tenant-primary styling; the shared dark-mode button treatment now provides its dark appearance without a component-specific patch.
 - No booking logic, appointment availability, business data, or tenant settings changed. No CI was run, no merge was performed, and Production was not deployed. A fresh Preview build and manual visual acceptance are still required.
+
+### 2026-12-31 — fix for dark + high-contrast mode
+
+- Root cause: the light high-contrast selectors used `html.a11y-contrast` and continued matching when `a11y-dark` was also active. Several of those rules used `!important` and forced light backgrounds/black text after combined-mode styles, producing white-on-white or otherwise conflicting text/surface combinations.
+- Scoped light-only high-contrast selectors in `globals.css` and `marketing.css` to `html.a11y-contrast:not(.a11y-dark)`. They now apply only when high contrast is enabled without dark mode.
+- Kept the explicit `html.a11y-dark.a11y-contrast` palette and component rules as the sole combined-mode contract, and explicitly retained high-contrast link underlines in that combined state.
+- No calendar rules or booking behavior changed. Normal mode and each accessibility mode independently are intended to remain unchanged; combined mode requires a fresh Preview and visual acceptance across storefront, seller admin, and platform admin.
