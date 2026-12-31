@@ -632,32 +632,14 @@
 }
 
 
-/* Marketing component-owned accessibility colors: keep these after all marketing defaults. */
+/* Marketing actions share the global dark-mode action palette. */
 html.a11y-dark body .btime-marketing .bm-header a.bm-login,
 html.a11y-dark body .btime-marketing .bm-hero-actions a.bm-button {
-  color: #0b1730;
-  background-color: #ffffff;
-  border-color: #ffffff;
+  color: var(--a11y-action-foreground);
+  background-color: var(--a11y-action-background);
+  border-color: var(--a11y-action-border);
 }
 html.a11y-dark body .btime-marketing .bm-header a.bm-login span,
-html.a11y-dark body .btime-marketing .bm-hero-actions a.bm-button span { color: #0b1730; }
-html.a11y-contrast:not(.a11y-dark) body .btime-marketing .bm-header a.bm-login,
-html.a11y-contrast:not(.a11y-dark) body .btime-marketing .bm-hero-actions a.bm-button {
-  color: #ffffff !important;
-  background-color: #17365d !important;
-  border-color: #000000 !important;
+html.a11y-dark body .btime-marketing .bm-hero-actions a.bm-button span {
+  color: var(--a11y-action-foreground);
 }
-html.a11y-contrast:not(.a11y-dark) body .btime-marketing .bm-header a.bm-login span,
-html.a11y-contrast:not(.a11y-dark) body .btime-marketing .bm-hero-actions a.bm-button span { color: #ffffff !important; }
-html.a11y-contrast:not(.a11y-dark) body .btime-marketing .bm-contact-legal,
-html.a11y-contrast:not(.a11y-dark) body .btime-marketing .bm-nav a { color: #003b73 !important; }
-html.a11y-dark.a11y-contrast body .btime-marketing .bm-header a.bm-login,
-html.a11y-dark.a11y-contrast body .btime-marketing .bm-hero-actions a.bm-button {
-  color: #050d1c !important;
-  background-color: #bfdbfe !important;
-  border-color: #ffffff !important;
-}
-html.a11y-dark.a11y-contrast body .btime-marketing .bm-header a.bm-login span,
-html.a11y-dark.a11y-contrast body .btime-marketing .bm-hero-actions a.bm-button span { color: #050d1c !important; }
-html.a11y-dark.a11y-contrast body .btime-marketing .bm-contact-legal,
-html.a11y-dark.a11y-contrast body .btime-marketing .bm-nav a { color: #ffffff !important; }
