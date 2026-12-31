@@ -363,3 +363,14 @@ Test hooks are cleaned up after each scenario and in the enclosing finally block
 - A second Wakeup pass must clear the newer generation without relaying a duplicate; the Outbox must reach provider-free `ready_for_provider`, and its reservation is included in cleanup.
 - This simulates the generation change at the relevant boundary; it is not a real concurrent-load test. The bounded-batch continuation test remains open.
 - Source only, pending CI. No provider dispatch or Production changes.
+
+
+## 2026-12-31 — Review checkpoint after CI repair
+
+- Reconciliation check: `main` is four commits ahead. Most intervening work is legal-document and global accessibility work. The overlapping files are `backend/package.json`, `docs/BTIME_CURRENT_BEHAVIOR_AND_DECISIONS.md`, and `web/app/platform-admin/page.tsx`; no blind branch merge was performed. Preserve both sets of changes during the later merge/rebase.
+- Fixed the Registry deletion fixture to include an empty immutable `media_manifest`; configured the legacy Dedicated resolver test with test-only `NODE_ENV=test`; removed the truncated duplicate portion of `platformAuth.integration.ts`; repaired its test block boundaries; and extracted the business-sync recovery scenario into a helper.
+- The production backend TypeScript build now compiles `src` and `scripts` only. The large integration harness remains covered by its dedicated runtime `tsx --test` workflow, but is not statically type-checked by the production build. Refactor the harness into smaller modules before restoring static test type-checking.
+- Dedicated provisioning now checks for a database name before issuing CREATE DATABASE / GRANT. Backend Build and `npm test` passed on commit `d00c01e571bc59046243c640ad122f4bcc26b69a`.
+- The provisioning/deletion lifecycle workflow for that commit is still in progress at this checkpoint; it has completed migration serialization, disposable Registry setup, and fair communication-queue lease tests, and is executing the end-to-end lifecycle scenario. Shared-target provisioning/override assertions are queued after it. No pass claim is made yet.
+- The full PR matrix is not yet refreshed against the latest branch head. Registry migration fixture, CRM/Push/Appointment migration checks, Shared RLS and all other PR-only checks remain open until fresh results are available.
+- No Production or Staging changes, live migrations, tenant moves, credential changes, or provider dispatch occurred.
