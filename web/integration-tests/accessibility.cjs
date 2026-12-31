@@ -367,6 +367,7 @@ const routes = [
 
             if (route === '/biz/a11y-demo') {
               const storefrontDarkColors = await page.evaluate(() => {
+                document.querySelector('.brand-root[data-storefront-profile="default"]')?.setAttribute('data-business-title-color', 'black');
                 const title = document.querySelector('.brand-root[data-storefront-profile="default"] .business-title');
                 const duration = document.querySelector('.brand-root[data-storefront-profile="default"] .storefront-card-service-duration');
                 const read = (element) => element ? {
@@ -470,6 +471,7 @@ const routes = [
 
             if (route === '/biz/a11y-demo') {
               const combinedStorefrontColors = await page.evaluate(() => {
+                document.querySelector('.brand-root[data-storefront-profile="default"]')?.setAttribute('data-business-title-color', 'black');
                 const title = document.querySelector('.brand-root[data-storefront-profile="default"] .business-title');
                 const duration = document.querySelector('.brand-root[data-storefront-profile="default"] .storefront-card-service-duration');
                 return {
