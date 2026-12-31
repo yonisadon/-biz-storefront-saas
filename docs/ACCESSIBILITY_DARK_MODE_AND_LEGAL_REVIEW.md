@@ -663,3 +663,14 @@ This is a source-level correction only. A successful build and Preview visual ve
 - The follow-up CI run confirmed the selected accessibility toolbar states now use the intended colors, but found that the combined dark+high-contrast canvas was explicitly set only for the customer storefront profile. Seller/manage tenant roots also use `.brand-root`, and correctly need the same global accessibility canvas.
 - Added a narrowly scoped `html.a11y-dark.a11y-contrast .brand-root` canvas rule (dark background, no tenant gradient, white text). The marketing homepage is not inside `.brand-root` and remains outside this rule.
 - The new run is required before treating the combined-mode check as passed. The Preview already built from the previous code commit is not the final version and must not be used for acceptance.
+
+### 2026-12-31 — customer storefront title and service-duration contrast
+
+Following the user's visual retest, two narrowly scoped customer-storefront adjustments were made:
+
+- **Business title:** a tenant may explicitly choose black for the business name in normal appearance. That branding choice remains unchanged in light/normal mode. While dark appearance is active, the customer storefront title is forced to white so the title remains readable without requiring high contrast to be enabled.
+- **Service duration:** the service-duration chip inside service cards now explicitly uses the shared dark surface and white text in dark appearance, independent of the tenant's secondary brand color. Dark + high contrast keeps the same dark treatment and strengthens the border to white.
+
+Both selectors are scoped to `.brand-root[data-storefront-profile="default"]`; they do not target the marketing/platform homepage or seller/admin shell. No tenant branding data is modified. No booking logic, service duration values, calendar styling, or layout changed.
+
+Added computed-style regression assertions to the customer storefront accessibility integration test for dark-only and dark + high-contrast modes. The assertions check the title foreground and service-duration foreground/background when those elements exist in the fixture. Light-mode preservation remains covered by the existing accessibility mode reversibility checks; manual visual retest is still required before acceptance. No merge or Production deployment was performed.
