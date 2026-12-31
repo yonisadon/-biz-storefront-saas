@@ -894,14 +894,85 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     });
     assert.equal(approved.statusCode, 200, approved.body);
 
-    const deleted = await app.inject({
-      method: 'POST',
-      url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
-      headers,
-      payload: { backupVerified: true, backupReference: 'shared-storage-backup-integration-001' },
-    });
-    assert.equal(deleted.statusCode, 200, deleted.body);
-    assert.match(deleted.json().message, /Shared/);
+    // First inject a real Shared row-cleanup failure. The whole tenant cleanup
+    // transaction must roll back, leaving the business and its rows recoverable.
+    const sharedDbUrl = new URL(databaseUrl!);
+    sharedDbUrl.pathname = '/btime_shared';
+    const sharedDb = new pg.Client({ connectionString: sharedDbUrl.toString() });
+    await sharedDb.connect();
+    try {
+      await sharedDb.query('DROP TABLE IF EXISTS public.integration_delete_guard CASCADE');
+      await sharedDb.query('DROP FUNCTION IF EXISTS public.integration_fail_shared_delete()');
+      await sharedDb.query(`CREATE TABLE public.integration_delete_guard (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL
+      )`);
+      await sharedDb.query(`CREATE FUNCTION public.integration_fail_shared_delete()
+        RETURNS trigger LANGUAGE plpgsql AS $
+        BEGIN RAISE EXCEPTION 'integration_shared_delete_blocked' USING ERRCODE = 'P0001'; END
+        $`);
+      await sharedDb.query(`CREATE TRIGGER integration_fail_shared_delete
+        BEFORE DELETE ON public.integration_delete_guard
+        FOR EACH ROW EXECUTE FUNCTION public.integration_fail_shared_delete()`);
+      await sharedDb.query(
+        'INSERT INTO public.integration_delete_guard (tenant_id) VALUES ($1)',
+        [sharedBusiness.id],
+      );
+
+      const failedSharedCleanup = await app.inject({
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+        headers,
+        payload: { backupVerified: true, backupReference: 'shared-cleanup-failure-backup-001' },
+      });
+      assert.equal(failedSharedCleanup.statusCode, 500, failedSharedCleanup.body);
+      assert.equal((await sharedDb.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1', [sharedBusiness.id],
+      )).rowCount, 1, 'a failed Shared cleanup transaction must preserve the tenant anchor');
+      assert.equal((await sharedDb.query(
+        'SELECT 1 FROM public.integration_delete_guard WHERE tenant_id = $1', [sharedBusiness.id],
+      )).rowCount, 1, 'a failed Shared cleanup transaction must roll back earlier row deletions');
+      const failedSharedOperation = await pool.query(
+        `SELECT o.status, o.target_snapshot
+           FROM app.storage_operations o
+           JOIN public.business_deletion_requests r ON r.storage_operation_id = o.operation_id
+          WHERE r.id = $1`,
+        [deletionRequestId],
+      );
+      assert.equal(failedSharedOperation.rows[0]?.status, 'failed');
+      assert.ok(Array.isArray(failedSharedOperation.rows[0]?.target_snapshot?.media_manifest));
+
+      // Simulate an operator disabling both normal routing and the target after
+      // the first attempt. A retry may use only its exact persisted snapshot.
+      await pool.query('UPDATE app.storage_servers SET enabled = false WHERE server_id = $1', ['primary']);
+      await pool.query(
+        `UPDATE app.storage_targets
+            SET lifecycle_state = 'disabled', readiness_verified_at = NULL
+          WHERE target_id = $1`,
+        [target.target_id],
+      );
+      await sharedDb.query('DROP TRIGGER integration_fail_shared_delete ON public.integration_delete_guard');
+
+      const deleted = await app.inject({
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+        headers,
+        payload: { backupVerified: true, backupReference: 'shared-storage-backup-integration-001' },
+      });
+      assert.equal(deleted.statusCode, 200, deleted.body);
+      assert.match(deleted.json().message, /Shared/);
+    } finally {
+      await sharedDb.query('DROP TRIGGER IF EXISTS integration_fail_shared_delete ON public.integration_delete_guard').catch(() => {});
+      await sharedDb.query('DROP TABLE IF EXISTS public.integration_delete_guard CASCADE').catch(() => {});
+      await sharedDb.query('DROP FUNCTION IF EXISTS public.integration_fail_shared_delete()').catch(() => {});
+      await sharedDb.end();
+      await pool.query(
+        `UPDATE app.storage_targets
+            SET lifecycle_state = 'ready', readiness_verified_at = now()
+          WHERE target_id = $1`,
+        [target.target_id],
+      ).catch(() => {});
+      await pool.query('UPDATE app.storage_servers SET enabled = true WHERE server_id = $1', ['primary']).catch(() => {});
+    }
 
     const sharedBusinessAfterDelete = await pool.query(
       'SELECT 1 FROM public.businesses WHERE id = $1',
