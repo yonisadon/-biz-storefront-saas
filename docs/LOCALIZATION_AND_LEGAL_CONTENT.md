@@ -192,6 +192,16 @@ The automated checks cannot verify the actual translations currently saved in th
 - A read-only comparison against the reviewed Git release at commit `ee594c5c04b14c773b72785f65b5e0e9316978cb` found title/body differences in all nine Registry document/language combinations. The live content is therefore published but not yet synchronized with the canonical Git source; the intended release version is `2026-12-30`.
 - No production Registry write or automated sync was performed. Reconcile the nine records before considering the legal release complete.
 
+### Production read-only verification — 2026-12-31
+
+- Re-read the live legal API for Hebrew, English, and Russian and compared all nine title/body pairs against the canonical Git Markdown sources in PR #173.
+- Registry version is `2026-12-29-sms-v1` in all three languages.
+- All nine titles differ: the Registry currently uses longer, more descriptive titles than the canonical Git headings.
+- Body wording matches across all nine documents after normalizing the existing representation differences (the Registry's update-date line, list bullets/numbering, and whitespace). No substantive body wording discrepancy was found in this comparison.
+- No Registry write, release-version change, sync, or publication was performed. The earlier 2026-12-30 comparison reflects the prior Git snapshot and is historical; this 2026-12-31 read is the current comparison for PR #173.
+- Any decision to align the nine Registry titles with Git is a separate content decision. Do not run the non-dry-run sync merely to change titles without reviewing the intended displayed titles first.
+
+
 
 ## 2026-12-29 — השלמת עדכון שלושת המסמכים המשפטיים (HE / EN / RU)
 
