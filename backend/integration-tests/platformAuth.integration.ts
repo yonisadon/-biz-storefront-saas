@@ -4389,7 +4389,6 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.equal(domainCopies[0].rows[0].is_verified, false);
         assert.equal(domainCopies[1].rows[0].is_verified, false);
 
-);
         await syncTenantDb.query('CREATE TRIGGER integration_fail_domain_delete BEFORE DELETE ON public.business_domains FOR EACH ROW EXECUTE FUNCTION public.integration_fail_domain_delete()');
         const failedDomainDelete = await app.inject({
           method: 'DELETE',
