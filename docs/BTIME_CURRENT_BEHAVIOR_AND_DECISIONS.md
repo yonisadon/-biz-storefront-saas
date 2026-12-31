@@ -587,7 +587,7 @@
 
 ### 2026-12-29 — Accessibility follow-up (PR 169)
 - Customer screenshot showed a square language-select focus ring on the production URL. The earlier fix was not visually verified there. Updated branch styling to keep keyboard focus on the rounded wrapper and suppress native select appearance; verify on Android and with keyboard on preview before merge.
-- Added an opt-in dark appearance preference to the storefront accessibility toolbar, persisted with other preferences and reset by reset-all. High contrast remains a separate setting. Verify actual contrast, all customer dialogs and controls, and interaction with existing tenant palettes on preview; not yet certified.
+- **Historical scope superseded 2026-12-30:** dark appearance and high contrast are global preferences for every BTime route, not storefront-only settings. They use one shared BTime semantic palette; tenant colors return when accessibility modes are disabled. Actual contrast and full browser validation remain pending.
 - Pending: full page-by-page accessibility and notification end-to-end verification, mobile visual review and CI. No production merge approved by this entry.
 
 ### 2026-12-29 — Customer language picker: Android focus correction
@@ -602,7 +602,7 @@
 - Pending visual verification on customer storefront, business management, platform home and all legal documents at desktop/mobile; keyboard focus and language change tests; check contrast on marketing colors and admin screens; CI. Do not merge until verified.
 
 ### 2026-12-29 — Cross-route accessibility and customer header alignment follow-up
-- User reported that dark appearance was still absent on business workspace/legal document pages and the accessibility toolbar was missing on legal pages. Root layout mounts GlobalAccessibilityToolbar for platform routes and intentionally omits it only under /biz/ (customer storefronts mount their tenant-themed toolbar locally). Reinforced this ownership rule and expanded global dark CSS to platform/legal/workspace surfaces, shared Tailwind backgrounds/text/borders and form controls. Verify the visible toolbar and actual toggle on /platform-legal and business workspace routes in preview.
+- **היסטורי — הארכיטקטורה בוטלה ב-2026-12-30:** באותה עת ה-root layout הסתיר את GlobalAccessibilityToolbar תחת `/biz/` והאתר נועד להציג סרגל מקומי. הארכיטקטורה הפעילה היא מופע יחיד של `GlobalAccessibilityToolbar` בכל route, כולל `/biz/`; אין סרגל storefront נפרד. כל העדפות הנגישות וה-dark mode גלובליות.
 - Customer storefront business name and optional description were centered because the identity header explicitly used text-center/mx-auto. Changed both to text-start and removed centering margins; also removed mobile theme overrides that forced flat/creative headers back to center. In RTL this aligns to the right reading edge; in LTR it aligns to the left.
 - No merge. Pending preview visual verification, accessibility and notification checks, and CI.
 
@@ -623,9 +623,7 @@
 
 
 ### 2026-12-29 — תיקון סרגל נגישות בדף מסמכי העסק
-- בבדיקת כל מסלולי הדפים נמצא חריג ממשי: ה-layout הראשי מציג את סרגל הנגישות בכל מסלולי הפלטפורמה, ובכוונה מסתיר אותו תחת `/biz/` כי דף העסק הציבורי מציג סרגל מותאם לעסק. עם זאת, דף המסמכים של העסק (`/biz/[slug]/legal`) לא הציג סרגל מקומי כלל.
-- נוסף `StorefrontAccessibilityToolbar` לדף המסמכים של העסק, בתוך `StorefrontLanguageProvider`, כך שהסרגל משתמש בשפה הפעילה של דף העסק ובאותן העדפות נגישות שמורות, לרבות תצוגה כהה.
-- קישור הצהרת הנגישות מתוך הסרגל מפנה למקטע הצהרת הנגישות במסמכי אותו עסק.
+- **הערה היסטורית — בוטלה ב-2026-12-30:** בעבר ה-layout הסתיר את סרגל הפלטפורמה תחת `/biz/` ותוכנן wrapper נפרד לאתר העסק. הארכיטקטורה הפעילה היא מופע יחיד של `GlobalAccessibilityToolbar` ב-root layout בכל route, ללא toolbar ייעודי נוסף ל-storefront. ה-host/path משמשים לבחירת קישור הצהרת הנגישות בלבד.
 - דף המסמכים של הפלטפורמה (`/platform-legal`) כבר נמצא תחת ה-layout הראשי ולכן מקבל את `GlobalAccessibilityToolbar`; לא נוסף לו מופע כפול.
 - מסלולי תור מקוצרים (`/t/...` ו-`/biz/.../appointment/...`) מבצעים redirect לדף העסק, שבו הסרגל המקומי כבר מוצג. אזור ניהול העסק ושאר מסלולי הפלטפורמה נשארים תחת הסרגל הגלובלי.
 - שינוי זה אינו משנה את רכיב הסרגל, את מנגנון שמירת ההעדפות, את היקף אפשרות התצוגה הכהה, או API/DB/לוגיקה עסקית.
@@ -693,7 +691,7 @@
 ### 2026-12-30 — בדיקת שילוב 169+170 בעקבות בדיקת Preview
 
 - הושוותה גרסת `integration/169-170` לראש ענף PR169 (`fix/ui-display-waitlist-validation`). כל שינויי המוצר/העיצוב של PR169 נמצאים בענף המשולב; שלושת ה-commits החסרים מענף PR169 נוגעים רק ל-`web/integration-tests/accessibility.cjs` (עדכוני selectors לבדיקת הנגישות), ולא לקוד UI או CSS.
-- בדף מסמכי העסק `/biz/[slug]/legal` קיים `StorefrontAccessibilityToolbar` מקומי בתוך `StorefrontLanguageProvider`. בדף המסמכים של הפלטפורמה `/platform-legal` הסרגל מגיע מ-`GlobalAccessibilityToolbar` ב-root layout. `GlobalAccessibilityToolbar` מסתיר את עצמו תחת `/biz/` כדי למנוע כפילות, ולכן נוכחות הסרגל המקומי בדף מסמכי העסק היא תנאי הכרחי.
+- **הערה היסטורית — בוטלה ב-2026-12-30:** בעבר דף מסמכי העסק הציג `StorefrontAccessibilityToolbar` מקומי וה-root toolbar הוסתר תחת `/biz/`. כיום כל הדפים מקבלים את אותו `GlobalAccessibilityToolbar` מה-root layout; אין wrapper או toolbar מקומי נוסף.
 - בדיקת Playwright/axe האחרונה על PR172 עברה את בדיקות נוכחות סרגל הנגישות ואת הפעלת/כיבוי התצוגה הכהה במסלולי המסמכים שנבדקו, והמשיכה עד למסך ניהול העסק. היא נכשלה בהמשך בהמתנה לכפתור `button[aria-controls="seller-navigation-menu"]` במסך הניהול. לכן כשל ה-CI הנוכחי אינו מצביע על כשל בסרגל או בדפי המסמכים; עם זאת, בדיקת DOM אינה תחליף לאימות חזותי של הצבעים והמסגרות.
 - בורר השפה של הפלטפורמה והבורר של דף העסק משתמשים במעטפות נפרדות (`.platform-language-switcher` ו-`.storefront-language-switcher`) עם CSS משותף למסגרת מעוגלת ולמיקוד מקלדת. בדיקת הכיסוי הקיימת בודקת בפירוט את בורר דף העסק; חסרה בדיקה חזותית/אוטומטית מקבילה של המסגרת בבורר הפלטפורמה בדף הבית.
 - בוצעה סקירה של כלל הפריסה: בדסקטופ זהות העסק והגלריה נמצאות בשתי עמודות, כאשר זהות העסק משמאל בעברית ומימין באנגלית/רוסית; במובייל זהות העסק מעל הגלריה. תיעוד `BTIME_DESIGN_SYSTEM_SPEC.md` הכיל ניסוחים היסטוריים סותרים, והובהר בו שהכלל הנוכחי גובר עליהם. עדכון המסמך ב-commit `498af128d78233c95b8f26d0372acf52909694c8`.
@@ -722,7 +720,7 @@
 
 - Storefront language selector: removed the auto-centering margin from the pill and changed its full-width row alignment to inline-start. Expected physical placement is right in Hebrew/RTL and left in English/Russian/LTR, on mobile and desktop. Rounded pill and keyboard focus behavior are retained.
 - Carousel: user confirmed the horizontal card movement is intentional because the selected storefront catalog layout is a carousel. No carousel behavior or card sizing was changed as part of this pass.
-- Dark appearance: added targeted contrast rules for the public marketing page (including headings, copy, links, feature cards, announcement, and primary actions) and storefront identity/service cards/prices. Photographs and brand artwork are not inverted. This is a targeted CSS pass, not a claim that every possible page/component has already been visually verified.
+- **היסטורי — שלב ביניים:** נוספו תחילה כללי dark ממוקדים לשיווק ולכרטיסי storefront. בהמשך הוחלפו/הורחבו לשכבת semantic tokens גלובלית לכל דפי BTime. תמונות ויצירות מותג נשארות ללא היפוך; בדיקות ניגודיות ו-visual regression לכל הרכיבים עדיין נמשכות.
 - Accessibility smoke diagnosis: the latest PR run 52766728586 (HEAD 362a262e554cd63f2a5199e4347fac924d94d4ba) built the web app successfully, then failed in Playwright at accessibility.cjs line 375 because the storefront language select locator matched two elements and selectOption ran in strict mode. The test stopped at that point; the later seller navigation menu assertion was not reached in this run. The test now selects the first matching language control and adds assertions for its RTL/LTR side alignment. The management navigation selector is scoped under the seller dashboard and waits for the dashboard before checking the button; this still needs a fresh green CI run.
 - Current CI snapshot before these changes: Validate, web build/lint, backend build, CRM PostgreSQL checks, platform registry migration smoke test, and tenant push migration smoke test passed on 362a262e554cd63f2a5199e4347fac924d94d4ba; accessibility smoke failed as described above.
 - Files changed in this pass: web/components/StorefrontLanguageProvider.tsx, web/app/globals.css, web/integration-tests/accessibility.cjs, docs/BTIME_DESIGN_SYSTEM_SPEC.md, and this decision log.
@@ -734,7 +732,7 @@
 
 - The earlier storefront selector test was failing in strict mode because two responsive select elements matched. The test now scopes to the first control and checks its inline-start alignment in both LTR and RTL.
 - The seller dashboard's earlier apparent navigation failure was caused by a client exception in the accessibility test fixture: the mocked communication settings omitted the `preferences` object. `CommunicationSettingsPanel` reads `preferences.appointment_confirmation` and the test fixture now supplies the complete API response shape. On the latest completed run for SHA 358af91, the seller dashboard rendered and no seller-navigation timeout or browser exception remained; the run still failed on other accessibility assertions listed below.
-- Dark appearance CSS now removes light marketing gradients in dark mode and applies readable text/surface colors to the marketing homepage and storefront cards/prices. The user's carousel choice and horizontal carousel behavior were not changed.
+- **היסטורי — שלב ביניים:** הוסרו גרדיאנטים בהירים בדף השיווק ונוספו צבעי טקסט/משטח לכרטיסי storefront. בהמשך אוחד dark mode למערכת semantic tokens גלובלית. בחירת הקרוסלה והתנהגות הגלילה האופקית לא שונו.
 - Light-mode contrast follow-ups: darkened low-contrast marketing feature/footer copy and platform content-editor secondary labels; added a light-mode contrast override for secondary `text-ink` classes on business/storefront pages. The first attempt used over-escaped CSS selectors; corrected to valid single-escaped Tailwind class selectors in commit 85304b42e6a3bae2ed4d414e0831f50c2625c60d.
 - Homepage header: moved the login link before the language selector to match the existing accessibility smoke expectation. Escape dismissal now blurs the native platform language select; both keydown and keyup are handled because native select menus may keep focus after Escape.
 - Accessibility toolbar: removed redundant aria-label from the text-labelled close button and made the font-size button accessible names include their visible minus/plus glyphs.
@@ -769,3 +767,17 @@
 - The wrapper now anchors the pill to the physical left independently of page direction; the pill's own content direction follows the selected language.
 - The business title is explicitly centered on desktop and mobile. No change is intended to the business identity/gallery order or the seller-selected carousel.
 - These corrections are committed on `integration/169-170`; Preview must be rebuilt and visually verified before requesting user review. No merge or Production deployment.
+
+
+## 2026-12-30 — global accessibility architecture and cleanup correction
+
+- The active toolbar architecture is one GlobalAccessibilityToolbar mounted from web/app/layout.tsx for every route. No route suppresses it and no separate storefront wrapper is used.
+- StorefrontAccessibilityToolbar.tsx was verified to have no code references (search returned only the component file and historical documentation) and was deleted in PR #173. The customer storefront and legal routes already receive the root-mounted component.
+- Dark/high-contrast and all toolbar preferences are global. Tenant palette/fonts/themes/layout/gallery remain limited to customer-facing pages when preferences are off.
+- The canonical global CSS layer and actual cleanup are recorded in docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_REVIEW.md.
+
+
+### תיקון תיעוד היסטורי — סרגל גלובלי והיקף dark mode
+
+- סומנו במפורש כמידע היסטורי ומבוטל כל הפסקאות הישנות שטענו שה-root toolbar מוסתר תחת `/biz/` ושדפי העסק מציגים toolbar מקומי.
+- סומנו כשלבי ביניים כל תיאורי dark mode הישנים שהתייחסו רק לשיווק או לכרטיסי storefront. ההחלטה הפעילה: toolbar והעדפות נגישות גלובליים; dark/high-contrast משתמשים באותה פלטת BTime בכל route; מיתוג tenant נשאר רק בתצוגת הלקוח כאשר מצבי הנגישות כבויים.

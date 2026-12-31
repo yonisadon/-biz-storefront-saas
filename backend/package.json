@@ -12,6 +12,7 @@
     "migrate-tenant-schemas": "tsx --env-file=.env scripts/migrate-tenant-schemas.ts",
     "backfill-customer-pii-indexes": "tsx --env-file=.env scripts/backfill-customer-pii-indexes.ts",
     "test": "tsx --test tests/*.test.ts",
+    "test:legal-documents": "tsx --test tests/legalDocumentsSync.test.ts",
     "migrate-tenant-schemas:deploy": "tsx scripts/migrate-tenant-schemas.ts --apply",
     "cleanup-expired-crm": "tsx scripts/cleanup-expired-crm.ts",
     "process-push-outbox": "tsx scripts/process-push-outbox.ts",
@@ -26,7 +27,8 @@
     "test:crm-integration": "tsx --test integration-tests/crmLeadsQuery.integration.ts",
     "test:business-activity-integration": "tsx --test integration-tests/businessActivity.integration.ts",
     "sync:legal-documents": "tsx --env-file=.env scripts/sync-legal-documents.ts",
-    "sync:legal-documents:check": "tsx scripts/sync-legal-documents.ts --dry-run"
+    "sync:legal-documents:check": "tsx scripts/sync-legal-documents.ts --dry-run",
+    "sync:legal-documents:compare": "tsx scripts/sync-legal-documents.ts --compare-registry"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.0",

@@ -1,4 +1,4 @@
-# Accessibility Statement – BTime
+# Accessibility Statement of BTime and Business Websites
 
 **Last updated: 29.12.2026**
 

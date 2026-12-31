@@ -1,4 +1,4 @@
-# Terms of Use – BTime
+# Terms of Use for the BTime Platform and Business Websites
 
 **Last updated: 29 December 2026**
 

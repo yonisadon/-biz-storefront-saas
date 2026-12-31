@@ -6,7 +6,7 @@
 
 **סטטוס:** מסמך מרכזי מאוחד — בסיס מחייב להמשך רענון העיצוב.  
 **תחולה:** כלל מוצר BTime, כל סוגי העסקים, כל המשתמשים, כל השפות וכל גדלי המסך.  
-**ענף עבודה מתועד:** `fix/ui-display-waitlist-validation` (PR #169; ממתין לאימות בדיקות ואינו ממוזג).  
+**ענף עבודה מתועד:** `fix/accessibility-dark-mode-and-legal-review` (PR #173; מסמך בלבד, ממתין לאישור ואינו ממוזג).  
 **גבול שינוי:** עיצוב ותצוגה בלבד, אלא אם אושרה בנפרד דרישה פונקציונלית.
 
 ---
@@ -555,8 +555,8 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - אין להסתמך על hover בלבד.
 - אזורי מגע נוחים.
 - תמיכה ב-`prefers-reduced-motion`.
-- **חובה לשמר סרגל נגישות בכל דפי האתר**: בכל מסלול ציבורי, דף לקוח, דף עסק, אזור ניהול, מסכי חשבון, מסכים משפטיים ומסכי מנהל הפלטפורמה חייב להיות סרגל נגישות פעיל ונגיש. אין להסתיר אותו בגלל layout, route group או חריג CSS. כאשר קיימים layouts נפרדים (פלטפורמה/אתר עסק), כל אחד חייב לטעון את מופע הסרגל המתאים — ללא כפילות וללא מסלול שנשאר ללא סרגל.
-- אפשרות התצוגה הכהה היא יכולת קיימת של סרגל הנגישות וחייבת להישאר זמינה בכל אותם אזורים, בשפה המתאימה ובתאימות למבנה/צבעי המסך. אין להתייחס אליה כתכונה חדשה או לצמצם את היקף הופעתה.
+- **הכלל המחייב:** סרגל הנגישות מופיע בכל הדפים הקיימים בפלטפורמת BTime, לרבות אתר לקוח, Dashboard בעל העסק, חשבון, auth, Platform Admin ודפי BTime משפטיים. אין להסתירו לפי route או host.
+- **הכלל המחייב:** מצב כהה וניגודיות גבוהה זמינים דרך הסרגל בכל הדפים ומשתמשים במערכת צבעים סמנטית אחידה של BTime. הם אינם מותאמים אישית לפי פלטת tenant. במצב רגיל, כל אזור חוזר לעיצוב המקורי שלו.
 - בדיקת קבלה מחייבת: מעבר על כלל קבוצות המסלולים, כולל דפי מסמכים משפטיים של הפלטפורמה ושל העסק, במובייל ובדסקטופ; לוודא שהסרגל מוצג, נפתח, שכל אפשרויותיו זמינות, שהתצוגה הכהה נדלקת ונכבית, ושהעדפות נשמרות. בדיקות אוטומטיות הן בסיס בלבד ויש להשלים בדיקה ידנית.
 
 ---
@@ -809,8 +809,8 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 ### 2026-12-29 — כלל מחייב: סרגל נגישות ותצוגה כהה בכל דפי BTime
 
-- סרגל הנגישות הוא רכיב קיים וחובה בכל דפי האתר והמסלולים, ללא חריגים מכוונים לפי סוג דף או layout. כאשר דף משתמש ב-layout פלטפורמה, הוא מקבל את הסרגל הגלובלי; כאשר דף משתמש ב-layout storefront נפרד, הוא מקבל את הסרגל המקומי המתאים. אסור שמסלול כלשהו יישאר ללא סרגל, ואסור להוסיף מופע כפול.
-- אפשרות התצוגה הכהה היא חלק מסרגל הנגישות הקיים וחייבת להיות זמינה בכל המסלולים שבהם הסרגל מוצג. יש לוודא שהפעלתה מכסה גם אזורי תוכן ייעודיים (כרטיסים, טפסים, מסמכים משפטיים, אזור ניהול) ולא משאירה ניגודיות פגומה.
+- **החלטה פעילה ומאושרת:** סרגל הנגישות מוצג בכל דפי BTime. אין להסתיר אותו לפי סוג מסך, route או host.
+- **החלטה פעילה ומאושרת:** מצב כהה חל בכל דפי BTime, עם צבעים סמנטיים אחידים. הוא אינו משתמש בפלטת tenant במצב כהה.
 - הדרישה חלה על עברית, אנגלית ורוסית, ועל מובייל ודסקטופ. שינוי CSS, layout או routing חייב לכלול בדיקת regression של נוכחות הסרגל והתצוגה הכהה בכל קבוצות המסלולים.
 - אין להסיר, להסתיר, לצמצם או להחליף את הסרגל/התצוגה הכהה במסגרת תיקון עיצוב אחר ללא אישור מפורש של בעל המוצר.
 - בענף `fix/ui-display-waitlist-validation` בוצע תיקון כיסוי לדף מסמכי העסק והורחבה בדיקת Playwright/axe למסלול זה. בדיקות ה-CI עדיין לא הושלמו, ולכן התיעוד מתאר מימוש ובדיקות שנוספו — לא אישור שהדרישה עברה אימות מלא.
@@ -821,19 +821,19 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - בדסקטופ: זהות העסק והגלריה מוצגות זו לצד זו. בעברית (RTL) זהות העסק משמאל והגלריה מימין; באנגלית וברוסית (LTR) זהות העסק מימין והגלריה משמאל.
 - במובייל: זהות העסק מופיעה מעל הגלריה.
 - בורר השפה נשאר בתוך מעטפת מעוגלת; מסגרת המקלדת מוצגת על המעטפת בלבד, ולא על select מרובע. סגירת תפריט במגע לא משאירה מסגרת focus.
-- סרגל הנגישות ותצוגה כהה הם רכיבים מחייבים בכל דף, כולל דפי המסמכים. מצב כהה חייב לשנות את התצוגה בלי לשנות תוכן, מבנה, פעולות או מיתוג עסקי במצב רגיל.
+- **היסטורי — נוסח שגוי שתוקן ב-2026-12-30:** הסרגל ומצב כהה אינם מוגבלים לדפי לקוח; הם חלים בכל דפי BTime.
 - ההבהרה הזו גוברת על ניסוחים סותרים בסעיפי יומן ההחלטות ההיסטוריים.
 
-## 2026-12-30 — Unified accessibility toolbar and language selector
+## 2026-12-30 — החלטה היסטורית שהוחלפה: Unified accessibility toolbar and language selector
 
-- A single root-mounted accessibility toolbar is mandatory across every application route and host: platform pages, business storefronts, business legal pages, and platform legal pages.
-- Do not conditionally suppress the toolbar based on host headers or route prefixes, and do not mount separate page-level toolbar instances. All routes use the same `AccessibilityToolbar` component and the same complete option set.
+- **Current approved rule:** the toolbar is mandatory across every existing BTime application route, including storefront, seller dashboard, account, authentication, platform admin, and legal pages.
+- **Current approved rule:** do not suppress the toolbar based on route or host. Keep one shared, consistent toolbar instance across all routes; avoid duplicate instances.
 - Preserve every current accessibility option, including font scaling, dark appearance, contrast, link highlighting, line spacing, readable font, keyboard-focus highlighting, reduced motion, reset, and the accessibility statement link.
 - The active toolbar language follows the active platform/storefront language (Hebrew, English, Russian). Storefront language changes must publish the active document language so the root-mounted toolbar updates immediately.
 - The accessibility statement link resolves to the current site's legal/accessibility document, including custom storefront domains.
 - Accessibility preferences continue to use the existing `a11y-prefs` storage key and must remain applied during route navigation.
 - The platform language selector must retain the same rounded pill appearance as the selector in the main BTime marketing header. The native select must not display an independent square focus frame; keyboard focus is shown on the rounded wrapper, while touch dismissal must not leave a focus frame.
-- These requirements add to the existing global dark-appearance rules; dark mode must remain available on every route and must not alter normal-mode layout or branding.
+- **Current approved rule:** dark appearance is available across all BTime routes. Scope it to the active page/application surface and map both tenant and BTime surfaces to the same semantic dark tokens.
 
 
 ## 2026-12-30 — Language selector alignment and dark appearance contrast
@@ -841,7 +841,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - On business storefront pages, the language selector is aligned to the inline-start side of the content row instead of being centered. This means the right side in Hebrew (RTL) and the left side in English/Russian (LTR), on both mobile and desktop.
 - Keep the existing rounded pill, accessible full-size native select target, and keyboard-only visible focus ring on the rounded wrapper. Do not introduce a square native focus frame.
 - The selected catalog presentation remains unchanged. When the business chooses the carousel layout, horizontal scrolling of service/product cards is intentional and must be preserved; verify that each card can be reached without causing page-level horizontal overflow.
-- Dark appearance must preserve content visibility and readable contrast on the public marketing homepage and storefront pages, including headings, body copy, navigation links, service names/prices, cards, borders, and controls. Preserve photographs and brand artwork without automatic color inversion.
+- **היסטורי — מבוטל ב-2026-12-30:** dark mode הוגבל בעבר ל-storefront. ההחלטה הפעילה מחילה dark mode גלובלי על כל דפי BTime, כולל marketing וממשקי BTime. יש לשמר תמונות ויצירות מותג ללא היפוך.
 - Dark appearance is a user preference only: it must not alter business data, page structure, selected storefront layout, or normal/light appearance.
 
 
@@ -849,7 +849,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 - Keep the storefront language pill aligned to the side, not centered: inline-start means right in Hebrew/RTL and left in English/Russian/LTR. The rounded homepage pill treatment remains unchanged.
 - The platform homepage header keeps the login action before the language selector. The language select must not retain a visible focus state after touch/native-menu dismissal; keyboard focus must remain visible.
-- Accessibility toolbar close and text-size controls must have accessible names that include their visible labels. The shared toolbar remains the only toolbar instance on every route.
+- Accessibility toolbar close and text-size controls must have accessible names that include their visible labels. The shared toolbar remains a single consistent instance across all BTime routes.
 - Feedback notifications must restore focus to the control that triggered the latest notification, including when a success toast is replaced by an error toast.
 - Secondary text in light mode must meet WCAG AA contrast; dark appearance must also preserve readable text and visible surfaces. Preserve brand images and the user's selected carousel layout.
 
@@ -858,7 +858,7 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 
 - The storefront language selector is positioned at the physical left edge of the centered content container in Hebrew, English, and Russian, on mobile and desktop. Its row uses an explicit LTR layout so RTL page direction does not move it to the business-name side.
 - The business name, description, hero, gallery, and selected carousel layout retain their existing placement and direction. Only the language selector row is repositioned.
-- Dark appearance must also handle fixed dark text utility classes (black/neutral/zinc/stone), pale neutral surfaces, storefront body copy, marketing copy, form controls, and disabled controls. Preserve brand imagery and photographs; do not invert assets.
+- **היסטורי — מבוטל ב-2026-12-30:** dark appearance הוגבל בעבר ל-root של אתר הלקוח. כעת הוא חל בכל דפי BTime, לרבות marketing, auth, account, seller dashboard ו-Platform Admin. יש לשמר תמונות ויצירות מותג ללא היפוך.
 - These CSS rules improve common cases but do not replace visual review of each page and component in the Preview.
 
 
@@ -868,3 +868,954 @@ BTime היא פלטפורמה רב-לשונית ורב-עסקית לניהול �
 - The storefront language selector alone is anchored to the physical left edge on desktop and mobile.
 - The selector's outer positioning wrapper uses LTR only for physical-left anchoring; the pill content itself follows the active language direction (Hebrew RTL, English/Russian LTR), so its visible label and selected language are not reversed.
 - Preserve the existing hero/gallery composition, selected carousel layout, and all business content placement.
+
+---
+
+## 2026-12-30 — מיפוי וניקוי מערכת העיצוב: יומן התקדמות מחייב
+
+**ענף עבודה:** `fix/accessibility-dark-mode-and-legal-review`  
+**סטטוס:** שלב מיפוי ראשוני בלבד. לא בוצע בשלב זה ניקוי או מחיקה של כללי עיצוב. אין Merge או פריסה לייצור.
+
+### החלטת עבודה ומתודולוגיה
+- עובדים תחילה במיפוי רוחבי של שכבות העיצוב והקשרים ביניהן, ולא בתיקון נקודתי של כל בעיה מיד עם גילויה.
+- בכל מעבר עבודה מעדכנים סעיף זה במסמך המקור, עם תאריך, קבצים/אזורים שנבדקו, ממצאים, החלטות, שינויים שבוצעו, בדיקות ותוצאה.
+- מסמך זה נשאר מקור האמת היחיד למערכת העיצוב. אין לפתוח מסמך Design System מקביל.
+- לאחר השלמת מיפוי של תחום מוגדר, מתקנים את שורש הבעיה ומאחדים הגדרות קיימות במקום להוסיף שכבת CSS נוספת בסוף הקובץ.
+- אין להסיר כלל לפני שמזהים את מקורו, את הרכיבים שהוא משפיע עליהם, את העיצוב התקין שאמור להישאר ואת התנהגות המצבים (רגיל, hover, focus, active, disabled, loading).
+- שומרים על עיצובים תקינים והגדרות עסק קיימות. אין לבצע redesign או לשנות פונקציונליות כחלק מניקוי CSS.
+- מצב כהה ונגישות נשארים פעילים. מצב כהה הוא שכבת נגישות זמנית ואחידה בכל הפלטפורמה; הוא אינו משנה את הגדרות המיתוג השמורות, אך בזמן הפעלתו משתמש ב-semantic tokens אחידים של BTime גם בתוך storefront. בכיבוי חוזרים לצבעי העסק.
+- כללי עיצוב של הפלטפורמה, ממשק ניהול העסק ועמוד הלקוח חייבים להיות מופרדים ומוגדרים לפי תחום אחריות ברור.
+
+### ממצאים ראשוניים — `web/app/globals.css`
+1. אזור פרטי העסק `.storefront-contact-zone` מקבל מספר הגדרות לאורך הקובץ:
+   - שורות 2635–2673: מסגרת/רקע/רדיוס ופרטי טיפוגרפיה.
+   - שורות 2698–2705: ביטול חלק מההגדרות באמצעות `!important`.
+   - שורות 2821–2840: הגדרת full-bleed נוספת ורקע דרך `::before`.
+   - שורות 2943–2990: הגדרה מאוחרת נוספת המשנה שוב רוחב, padding, גבולות, רקע ופסאודו-אלמנט.
+   - **החלטה:** אין למחוק את אחת הקבוצות לפני בדיקת ה-JSX והצילום/התנהגות הרצויים. יש לקבוע הגדרה קנונית אחת ולשמר את התוצאה המאושרת.
+2. כפתורי `.storefront-card-action` מקבלים כללים בכמה אזורים, לרבות כלל כללי שקוף (סביב 710), כלל לכרטיסי שירות עם רקע מלא (סביב 1567), כלל לכרטיסי הקטלוג (סביב 1875) ותיקון מאוחר לשקיפות (סביב 2505). יש לבדוק גם את ההבדל בין כפתור בחירת שירות לקישור WhatsApp לפני איחוד.
+3. מצב ניגודיות גבוהה משנה ישירות את משתני המותג תחת `html.a11y-contrast .brand-root` (סביב 91–98). יש לבדוק האם מצב הנגישות אמור להגדיל ניגודיות בלי להחליף את זהות המותג או את בחירות העסק.
+4. מצב כהה גלובלי משתמש בבוררים רחבים לפי שמות Tailwind כגון `[class*="bg-white"]` ו-`[class*="text-gray-900"]` (סביב 3387–3419). הם עלולים להשפיע גם על רכיבים שבהם הצבע הקבוע הוא בחירה עיצובית מכוונת.
+5. כלל מצב כהה מאוחר משנה את `--brand-primary` לערך קבוע `#e5c18b` (סביב 3712–3722). זה עלול להחליף את צבע המותג שבחר העסק. נדרש לתכנן הפרדה בין משתני מותג לבין משתני משטח/טקסט מותאמי מצב כהה.
+6. תג משך השירות מוגדר סביב שורה 3110 ושוב סביב 3699, כולל צבעים קבועים ומאפייני תצוגה שחלקם חופפים. נדרש לאחד את הגדרות הרכיב תוך שמירת קריאות בכל מצב.
+
+### תיעוד היסטוריית תיקונים — ממצא מאומת ראשוני
+- ב-PR #173 נוספו 49 שורות CSS חדשות לסוף `web/app/globals.css` (הקומיט הראשוני `7b86cc5d375a486f952161880877ce2ca77e16a5`), במקום לאחד תחילה את כללי מצב הכהה והגדרות תג משך השירות שכבר היו בקובץ.
+- לאחר מכן, בקומיט `15ae54e6ab2b08116247f8dd9a730b20a81ccfca`, שונתה שורה בתוך אותו מקטע חדש כדי להחזיר את צבע המחיר למותג. זה מאמת שבאותו תיקון נוצרה שכבת CSS חדשה, ולא בוצע ניקוי של המבנה הקיים.
+- הסבר תהליכי ראשוני: הטיפול התמקד בסימפטום המקומי (קריאות תג משך השירות/מצב כהה) ולא התחיל ממיפוי cascade, בעלות משתני הצבע והכללים הקיימים. זה מסביר את אופן היווצרות התוספת ב-PR #173; עדיין נדרשת בדיקת היסטוריה רחבה יותר כדי לייחס את כל השכבות הישנות לקומיטים ולסיבות המקוריות שלהן.
+- **פעולה נדרשת:** לפני שינוי הקוד ב-PR #173, לבדוק אם ניתן להחליף את התוספות החדשות במימוש מאוחד לאחר מיפוי מלא. אין להסיר או לשנות אותן ללא בדיקות השפעה.
+
+### שלבי המיפוי שנותרו
+- [ ] מיפוי משתני צבע: מקור, הגדרה, שימוש והיררכיה בין פלטפורמה, ניהול עסק ו-storefront.
+- [ ] מיפוי ארבעת/כל ערכות העיצוב העסקיות, פלטות, גופנים, פריסות שירותים/מוצרים וגלריה.
+- [ ] מיפוי מצב כהה, ניגודיות גבוהה ושאר העדפות הנגישות, כולל תחולתן בכל סוגי המסכים.
+- [ ] מיפוי RTL/LTR ומיקומי רכיבים תלויי שפה.
+- [ ] מיפוי רכיבי כרטיס/כפתור והמצבים האינטראקטיביים שלהם, כולל כפתורים בתוך כרטיסים.
+- [ ] איתור כללים כפולים/סותרים ומעקב אחר מקורותיהם בהיסטוריית Git.
+- [ ] הגדרת מטריצת בדיקות לכל שילובי העיצוב והמצבים לפני ניקוי.
+- [ ] לאחר המיפוי: איחוד קוד, הסרת כללים שאומתו כמיותרים, בדיקות build/lint ובדיקות חזותיות. אין להצהיר על השלמה לפני בדיקה בפועל.
+
+### כלל דיווח בכל מעבר
+כל עדכון עתידי ביומן יכלול: תאריך; תחום וקבצים שנבדקו; ממצאים עם מיקומי קוד; החלטה (להשאיר/לאחד/להחליף/להסיר/ממתין); שינוי שבוצע בפועל; בדיקות ותוצאות; חסמים והשלב הבא. ממצא שטרם אומת יסומן במפורש כראשוני ולא כעובדה סופית.
+
+
+### 2026-12-30 — מיפוי מקור הצבעים והפרדת תחומי אחריות
+
+**תחום שנבדק:** מקור משתני צבע, פלטות עסק, ממשק ניהול עסק, אתר לקוח, מצב כהה/ניגודיות, ושכבת Providers גלובלית.  
+**קבצים שנבדקו:** `web/app/globals.css`, `web/lib/theme.ts`, `web/lib/palettes.ts`, `web/components/manage/DesignPanel.tsx`, `web/components/PalettePicker.tsx`, `web/components/StorefrontDesignPicker.tsx`, `web/app/biz/[slug]/page.tsx`, `web/components/manage/Dashboard.tsx`, `web/components/AccessibilityToolbar.tsx`, `web/components/GlobalAccessibilityToolbar.tsx`, `web/components/PlatformLanguageProvider.tsx`, `web/components/StorefrontLanguageProvider.tsx`, `web/app/layout.tsx`.
+
+#### ממצאים מאומתים — מקור הצבעים וההיררכיה
+
+1. **ברירת המחדל של הפלטפורמה** נמצאת ב-`web/app/globals.css` בתוך `:root` (שורות 10–21 בקובץ הנבדק): Navy `#17365d`, משני `#edf3fa`, Accent `#b48a55`, רקע לבן, טקסט `#1f2937`, וכן משתני surface/border/focus. מיפוי Tailwind v4 ב-`@theme inline` (שורות 23–34) מפנה למשתנים האלה. זהו מקור הבסיס של הפלטפורמה.
+2. **ממשק ניהול העסק** עטוף ב-`.brand-root[data-seller-dashboard="true"]` ב-`web/components/manage/Dashboard.tsx` (סביב שורות 291–294). החרגת `[data-seller-dashboard="true"]` מכלל ברירת המחדל של storefront ב-`globals.css` (סביב 2481–2489) משאירה את ממשק הניהול על משתני הפלטפורמה, ולא מחילה עליו את הפלטה הטבעית של אתר הלקוח. זו הפרדה נכונה שיש לשמר.
+3. **אתר הלקוח** מקבל `style={themeVars(data.branding?.colors)}` על `.brand-root` ב-`web/app/biz/[slug]/page.tsx`. כלל fallback ב-`globals.css` (סביב 2481–2489) קובע פלטה טבעית רק כאשר אין ערכי inline חזקים יותר; הערכים השמורים של העסק גוברים עליה.
+4. `web/lib/theme.ts` מייצר משתני `--brand-*` מערכי HEX תקינים בלבד, ומחשב `--brand-primary-fg` אוטומטית לפי בהירות צבע ה-primary. אין בו כרגע בדיקת ניגודיות מלאה לכל צירופי הטקסט/רקע, אלא בחירת foreground בסיסית ל-primary בלבד.
+5. **שש פלטות העסק הקיימות** מוגדרות ב-`web/lib/palettes.ts`: `lavender`, `rose`, `natural`, `luxury`, `blue`, `minimal`. כל פלטה מכילה primary/secondary/accent/background/text. אין לשנות או לצמצם את האפשרויות כחלק מניקוי CSS ללא החלטה נפרדת.
+6. `DesignPanel` שומר את בחירת הפלטה ואת העדפות העיצוב לתוך `config.branding` (סביב שורות 35–41 ו-49–64): פלטה, גופן, צבע שם העסק, theme, פריסת גלריה, פריסת מוצרים ופריסת שירותים. הלקוח טוען את ערכי branding מאותו מקור ומעביר את הצבעים ל-`themeVars`.
+7. בחירות הפריסה נשמרות בנפרד למוצרים ולשירותים; הגלריה שומרת `hero_gallery_layout`; הגופן נשמר כ-`font_style` (modern/rounded/elegant/warm); ה-theme נשמר כ-`storefront_theme` (soft/flat/editorial/creative). אלו העדפות עסקיות עצמאיות שיש לשמר.
+8. שכבת הניהול משתמשת בשפת הפלטפורמה דרך `PlatformLanguageProvider`; אתר הלקוח משתמש ב-`StorefrontLanguageProvider` עם שפת ברירת מחדל עסקית והעדפה שמורה לדפדפן. שניהם מעדכנים את `document.documentElement.lang/dir` בהקשר שלהם. אין לערבב את מנגנוני השפה או לשנות את הפריסה העסקית בעת ניקוי צבעים.
+
+#### ממצאים מאומתים — נגישות ומצב כהה
+
+1. `web/app/layout.tsx` מציב מופע יחיד של `GlobalAccessibilityToolbar` בכל האפליקציה, בתוך `PlatformLanguageProvider`. אין להסירו או ליצור מופע נוסף.
+2. `AccessibilityToolbar` שומר את ההעדפות תחת `a11y-prefs` ומחיל מחלקות על `document.documentElement`, כולל `a11y-dark` ו-`a11y-contrast`. מצב כהה הוא העדפת משתמש קיימת ומתמשכת; חובה להשאירו.
+3. ניגודיות גבוהה מחליפה כיום ישירות את משתני המותג בתוך `html.a11y-contrast .brand-root` (שורות 91–99): primary ל-`#003f3a`, accent ל-`#ffbf00`, רקע לבן וטקסט שחור. זה משפר ניגודיות בחלק מהתרחישים, אך משנה גם את זהות צבעי העסק. **החלטה עקרונית:** בהמשך יש להפריד בין צבעי מותג לבין צבעי נגישות/טקסט/משטח; אין למחוק את מצב הניגודיות, אך יש לבדוק כיצד לשמור על צבעי מותג היכן שניתן תוך הבטחת ניגודיות.
+4. מצב כהה מוגדר במספר מקטעים נפרדים ב-`globals.css`, כולל כללים כלליים, כללים ל-`.brand-root`, כללים ספציפיים לכרטיסים/כותרות/מחירים, ולבסוף מקטע מאוחר סביב 3712–3740. יש חפיפה ודריסות; אין עדיין מימוש קנוני יחיד.
+5. מצב כהה משנה כרגע משתני משטח/טקסט וגם את `--brand-primary` לערך קבוע `#e5c18b` (סביב 3712–3722), ובמקטעים מוקדמים יותר קובע גם את צבע כותרת העסק והמחיר לזהב (סביב 3617–3635). המשמעות: בחירת primary של העסק אינה נשמרת בהכרח במצב כהה. יש לתכנן הפרדה בין משתני brand identity לבין semantic surface/text tokens של מצב כהה.
+6. כללים גלובליים לפי תתי-מחרוזות של Tailwind (למשל `[class*="bg-white"]`, `[class*="text-gray-900"]`, `[class*="bg-surface"]`) עשויים לדרוס רכיבים עם צבעים מכוונים, כולל כפתורים בתוך כרטיסים. נדרש מיפוי רכיב-רכיב לפני צמצום הכללים.
+7. מצב כהה חל על כל `.brand-root`, לרבות dashboard, בעוד חלק מהחריגים והכללים מתייחסים ספציפית ל-storefront. יש לוודא במטריצת הבדיקות שכל התאמות storefront אינן משנות את עיצוב הפלטפורמה/ניהול העסק.
+
+#### סיכון תאימות שזוהה — זיהוי פלטה לפי primary בלבד
+
+`paletteIdForColors` ב-`web/lib/palettes.ts` מזהה פלטה רק לפי התאמה של ערך primary לאחת משש הפלטות, ואם אין התאמה מחזיר `natural`. ב-`DesignPanel` (סביב שורה 35) הערך הזה מאותחל כבחירה הנוכחית; שמירה (סביב שורה 57) כותבת מחדש את כל חמשת צבעי הפלטה לפי הפלטה שנבחרה. לכן, אם קיימת תצורת עסק ותיקה/מותאמת אישית עם primary שאינו תואם בדיוק לאחת משש הפלטות, פתיחת מסך העיצוב ושמירה עלולות להחליף את כל צבעי העסק לפלטה הטבעית גם אם המשתמש לא התכוון לשנות צבעים.  
+**סטטוס:** סיכון קוד מאומת, אך טרם נבדקו נתוני כל העסקים בפועל. לפני שינוי נדרש לבדוק אם קיימות תצורות branding שאינן תואמות לפלטות המובנות ולהחליט אם לשמר צבעים מותאמים או להציג בחירה מפורשת.
+
+#### החלטות להמשך — לא בוצע שינוי קוד במעבר זה
+
+- להשאיר את `:root` כמקור פלטת הפלטפורמה, ואת `.brand-root[data-seller-dashboard="true"]` מחוץ ל-fallback של פלטת storefront.
+- להשאיר את שש פלטות העסק ואת אפשרויות הגופן/theme/layout/גלריה הקיימות.
+- להגדיר בעתיד שכבת semantic tokens נפרדת למצב בהיר/כהה (surface/text/border/focus) שאינה מחליפה אוטומטית את משתני זהות המותג של העסק.
+- להחליף בהמשך בוררים רחבים לפי שמות Tailwind בכללים תחומים לפי רכיבים/תפקידים, לאחר מיפוי המצבים והבדיקות.
+- לבדוק את סיכון `paletteIdForColors` מול נתוני העסק לפני שינוי מסך העיצוב או מודל הפלטות.
+
+#### סטטוס המעבר
+
+- **בוצע:** מיפוי מקור צבעי הפלטפורמה, מקור פלטות העסק, מסלול העברת צבעים לאתר הלקוח, מסך עיצוב העסק, מנגנון השפה, מקור העדפות הנגישות ומוקדי דריסת מצב כהה/ניגודיות.
+- **לא בוצע:** שינוי CSS, שינוי פלטות, שינוי שמירת הגדרות, שינוי התנהגות נגישות, או ניקוי כללים.
+- **בדיקות:** קריאת קוד ומעקב אחר מסלול הנתונים בלבד; לא בוצעו build, lint או בדיקות חזותיות במעבר זה.
+- **השלב הבא:** מיפוי מלא של רכיבי בחירת עיצוב העסק והשפעת theme/font/layout/gallery בפועל על JSX/CSS, כולל איתור שימושים בפועל למשתני המותג. לאחר מכן מיפוי dark/contrast לפי סוגי מסכים ומעבר לכפתורים/כרטיסים.
+
+
+### 2026-12-30 — מיפוי מימוש בפועל של גופנים, themes, פריסות ופרופילי עסק
+
+**תחום שנבדק:** מעבר מבחירות מסך העיצוב אל attributes ב-DOM, רכיבי React וכללי CSS בפועל.  
+**קבצים:** `web/components/manage/DesignPanel.tsx`, `web/components/StorefrontDesignPicker.tsx`, `web/components/PalettePicker.tsx`, `web/app/biz/[slug]/page.tsx`, `web/components/OrderSection.tsx`, `web/components/StorefrontCatalogItem.tsx`, `web/app/globals.css`, `web/lib/types.ts`, `backend/src/routes/admin.ts`, `backend/tests/storefrontThemeConfig.test.ts`.
+
+#### בחירות עסקיות ומיפוי ל-DOM/CSS
+
+1. **גופנים:** ארבע אפשרויות נשמרות ב-`font_style`: `modern`, `rounded`, `elegant`, `warm`. ה-root של אתר הלקוח מקבל `data-font-style`; CSS סביב שורות 145–157 ב-`globals.css` מחיל Heebo / Rubik / Assistant לפי הבחירה, ומגדיר וריאציות לכותרות. מצב נגישות `a11y-readable-font` מחליף במכוון את הגופן ל-Arial; זהו override של העדפת נגישות, לא שינוי של הגדרת העסק השמורה.
+2. **ארבעה themes:** `soft`, `flat`, `editorial`, `creative` נשמרים ב-`storefront_theme` ומועברים ל-`data-storefront-theme`. CSS סביב שורות 191–228 מגדיר הבדלים ברדיוסים, גבולות, רקעים, צללים וטיפוגרפיית כותרות/מחיר. מדובר בשינויי הצגה בלבד, ללא שינוי בנתוני השירותים/המוצרים או בפעולות שלהם.
+3. **פריסות שירותים ומוצרים:** `OrderSection` בוחר בנפרד `productLayout` או `serviceLayout`, ומעביר אותם ל-`data-layout` על `.storefront-items-list` (סביב שורות 769–790). CSS סביב שורות 230–250 מממש list/grid/carousel/luxury_catalog. מצב carousel משתמש ב-flex, overflow-x ו-scroll-snap; יש לשמר גלילה אופקית מכוונת זו ולוודא שאינה יוצרת overflow ברמת העמוד.
+4. **ערכי legacy:** ה-types והשרת עדיין מקבלים גם `gallery` ו-`grid` עבור פריסת פריטים, אבל מסך העיצוב מציע רק cards/list/carousel/luxury_catalog. ב-`page.tsx` ערכי legacy `grid` ו-`gallery` מנורמלים ל-`cards` לפני הצגה. אין להסיר תמיכה/נרמול בלי בדיקת נתונים קיימים ומדיניות תאימות.
+5. **פריסת גלריה:** נשמרת בנפרד כ-`hero_gallery_layout` עם `slider` או `thumbnails`, ומועברת ל-`StorefrontGallery`. יש להבחין בין בחירת אופן הצגת הגלריה לבין פריסת רשימת השירותים והמוצרים.
+6. **תצוגות מקדימות:** `StorefrontDesignPicker` מציג preview סטטי ל-four themes. ה-preview אינו הוכחה לכך שכל שילובי פלטה/גופן/פריסה נראים תקינים בפועל; בדיקות חזותיות צריכות להשתמש באתר לקוח אמיתי ובנתונים מייצגים.
+7. **בדיקות שרת:** `backend/tests/storefrontThemeConfig.test.ts` בודק קבלה של themes, layouts ו-gallery layouts. בדיקה זו מאמתת schema/config validation בלבד ואינה מאמתת שה-frontend מציג את כל המצבים נכון.
+
+#### ממצא משמעותי — פרופיל העסק אינו מוזרם ל-root
+
+- `web/lib/types.ts` כולל `storefront_profile` עם ערכים כגון `nails`, `hair_salon`, `beauty_institute`, `treatment_professional`, `proposal_planning`, `jewelry`, `gifts_cosmetics` ו-`other`.
+- ב-`web/app/biz/[slug]/page.tsx` ה-root מוגדר כרגע עם `data-storefront-profile="default"` קבוע (סביב שורה 154), ולא עם ערך הפרופיל שהתקבל מנתוני העסק.
+- ב-`globals.css` קיימים למעלה ממאה מופעים של selectors התלויים ב-`data-storefront-profile`, עבור hair_salon, jewelry, beauty_institute, treatment_professional, proposal_planning ו-gifts_cosmetics (מתחילים סביב שורה 833 ונמשכים בהמשך הקובץ).
+- **מסקנה מאומתת ברמת הקוד:** במסלול storefront זה, selectors אלה לא יופעלו כל עוד ה-attribute נשאר קבוע על `default`. לא קבענו עדיין אם זו תקלה, החלטת מוצר זמנית או אם מסלול אחר מיישם את הפרופיל. יש לבדוק את מקור הערך העסקי ואת התנהגות העסקים הקיימים לפני תיקון.
+- **החלטה:** לא לשנות כרגע את ה-attribute ולא למחוק את CSS הפרופילים. יש לשמר את המימוש הקיים עד שנאמת אילו פרופילים נדרשים ומה התוצאה המאושרת לכל אחד.
+
+#### החלטות והשלכות לניקוי העתידי
+
+- לשמר את ארבעת הגופנים, ארבעת ה-themes, שתי אפשרויות הגלריה וארבע פריסות הפריטים הזמינות במסך העיצוב.
+- לאחד CSS רק לאחר הפרדה בין כללים כלליים של כרטיסים לבין וריאנטים מכוונים של theme/layout/profile.
+- להוסיף למטריצת בדיקות את כל שילובי theme × font × product/service layout × gallery layout, לפחות בדגימות מייצגות של desktop/mobile, RTL/LTR ומצב בהיר/כהה.
+- לבדוק בנפרד את ה-legacy values ואת מיפוי פרופיל העסק לפני כל שינוי בנתונים או ב-selectors.
+- לא לשנות את מסך העיצוב, ה-API או התצורה השמורה כחלק מניקוי CSS בלבד.
+
+#### סטטוס המעבר
+
+- **בוצע:** מיפוי מסלול שמירת העדפות העיצוב, העברתן ל-root/רכיבי storefront, כללי CSS המרכזיים, תמיכת legacy ברמת התצורה, ובדיקות schema.
+- **ממצא פתוח:** פרופיל העסק קיים ב-types אך ה-root מציג `default` קבוע; נדרש בירור מוצרי/נתונים לפני תיקון.
+- **לא בוצע:** שינוי קוד, שינוי נתונים, מחיקת selectors או בדיקות חזותיות.
+- **בדיקות:** סקירת קוד בלבד; לא הורצו build/lint/בדיקות דפדפן.
+- **השלב הבא:** מיפוי מצבי נגישות ומצב כהה לפי סוגי עמודים ורכיבים, כולל בדיקת CSS רחב מול כפתורים, כרטיסים, disabled/focus/hover, והפרדה בין צבע מותג לצבעי משטח/טקסט.
+
+
+### 2026-12-30 — מיפוי מצב כהה, נגישות וכפתורי פעולה בכרטיסים
+
+**תחום שנבדק:** החלת העדפות נגישות, CSS מצב כהה, בדיקות אוטומטיות, היררכיית פעולות בכרטיסי שירות/מוצר והסיכון לדריסת צבעי כפתורים.  
+**קבצים:** `web/components/AccessibilityToolbar.tsx`, `web/components/GlobalAccessibilityToolbar.tsx`, `web/app/layout.tsx`, `web/app/globals.css`, `web/components/StorefrontCatalogItem.tsx`, `web/components/OrderSection.tsx`, `web/integration-tests/accessibility.cjs`.
+
+#### מנגנון ההעדפות — מה קיים ועובד ברמת הקוד
+
+1. `GlobalAccessibilityToolbar` נטען פעם אחת ב-root layout, מזהה את שפת המסמך דרך MutationObserver ומתרגם את כלי הנגישות לעברית/אנגלית/רוסית.
+2. `AccessibilityToolbar` שומר את ההעדפות במפתח `a11y-prefs`, טוען אותן בעת mount ומחיל מחלקות על `document.documentElement`. מצב כהה הוא אפשרות נפרדת מניגודיות גבוהה, ושניהם נשמרים. אין להסיר או לאחד ביניהם.
+3. קיימות העדפות נוספות: גודל טקסט, הדגשת קישורים, ריווח, גופן קריא, הדגשת focus והפחתת תנועה. ניקוי CSS חייב לשמר את כולן ואת פעולת Reset.
+4. `html.a11y-readable-font` מחליף גופן בתוך `.brand-root` ל-Arial; `html.a11y-reduce-motion` מפחית אנימציות ומעברים; `html.a11y-focus` מחזק את טבעת המיקוד. אלו התאמות משתמש שיש לשמר.
+
+#### מצב כהה — ממצאי cascade
+
+1. נמצאו **76 שורות CSS שמכילות selectors של `html.a11y-dark`**, הפרושות על פני כמה מקטעים בקובץ `globals.css` (בעיקר 3389–3487, 3578–3683, 3712–3740). אלה אינן 76 כללים עצמאיים בהכרח, אך הן מצביעות על מספר שכבות התאמה נפרדות.
+2. יש לפחות שתי קבוצות גלובליות חופפות שמטפלות ברקע/טקסט/גבולות לפי שמות מחלקות Tailwind, ובנוסף קבוצות ייעודיות ל-`.brand-root`, ל-marketing, ל-language selector, ל-seller dashboard ולכרטיסי storefront.
+3. חלק מהכללים משתמשים ב-`!important` ובבוררים רחבים כגון `[class*="bg-white"]`, `[class*="text-gray-900"]`, `[class*="text-ink"]` ו-`[class*="min-h-screen"]`. הם עלולים לשנות צבע של רכיב לפי שם utility ולא לפי תפקידו בפועל.
+4. מצב כהה מגדיר צבעים קבועים ל-business title ולמחיר (זהב), משנה רקעים של כרטיסים, ומשנה את משתני `--brand-*` במקטעים שונים. לכן קיימת דריסה של זהות המותג לצד דריסת משטחים/טקסט. אין לאחד את הכללים לפני מיפוי חריגים עסקיים ופלטפורמיים.
+5. יש חריגים מפורשים לכרטיסי dashboard עם gradients, לכותרת dashboard, ל-marketing ול-selector. החריגים מעידים שחלק מהרכיבים לא מסתדרים עם כלל הרקע הכללי ודורשים טיפול פרטני. יש לשמר את המראה המאושר שלהם ולא להחליף אותם בכלל גורף.
+6. **החלטה:** בעת refactor יש להפריד semantic tokens של מצב כהה (רקע עמוד, משטח כרטיס, טקסט ראשי/משני, גבול, placeholder, disabled, focus) ממשתני זהות העסק (primary/accent/צבע כותרת/צבע מחיר). כל צבע מותג יישאר צבע מותג, אלא אם יש צורך מוכח בהתאמת foreground כדי לעמוד בניגודיות.
+
+#### כפתורי פעולות בכרטיס — ההיררכיה הנדרשת
+
+1. `StorefrontCatalogItem.tsx` מציג שני סוגי פעולות שונים:
+   - `storefront-card-select-action`: בחירת שירות/מוצר, פעולה ראשית.
+   - `storefront-card-whatsapp-action`: פתיחת פרטי העסק ב-WhatsApp, פעולה משנית.
+   - לאחר בחירה, מוצג QuantityStepper עם כפתורי +/−.
+2. CSS סביב שורות 710–716 קובע לכל `.storefront-card-action` בסיס שקוף, ללא border ובצבע primary. בהמשך קיימים כללים לכפתורי שירות (סביב 1567), לכל פעולות כרטיסי הקטלוג (סביב 1875), תיקון שקוף מאוחר (סביב 2505), כלל נוסף שמחזיר שקיפות/מסיר מסגרת (סביב 2728), ולבסוף הבחנה מפורשת בין select ל-WhatsApp (סביב 3251–3263).
+3. הכלל המאוחר סביב 3251 מחזיר לכפתור בחירה רקע primary וטקסט primary-fg, בעוד WhatsApp מקבל מסגרת/טקסט ירוקים ורקע שקוף. זהו הבדל סמנטי מכוון שיש לשמר.
+4. **מסקנה:** קיימת שכבת cascade מרובת תיקונים, אך לא כל הכפילויות הן כפילות אמיתית: חלק מהן משנות את היררכיית הפעולות או מתקנות וריאנט ספציפי. אין למחוק את כללי 1567/1875/2505/2728/3251 כקבוצה. צריך לקבוע כלל בסיס אחד, ואז וריאנטים ברורים לפי `select` / `whatsapp` / מצב נבחר / disabled / hover / focus.
+5. בדארק מוד יש כללים כלליים לרכיבי button/link, אך לא נמצא עדיין מיפוי מלא של foreground/background computed לכל מצבי כפתורי הבחירה, WhatsApp וה-stepper בכל שש הפלטות. לכן אין כרגע הוכחה שכל טקסט הכפתור קריא בכל מצב.
+
+#### פער בכיסוי הבדיקות האוטומטיות
+
+1. `web/integration-tests/accessibility.cjs` בודק ב-21 routes ובשני גדלי viewport שה-toolbar קיים, שמתג dark מוצג, שמחלקת `a11y-dark` מתווספת ומוסרת. זה כיסוי טוב לנוכחות ולהפעלה הבסיסית.
+2. באותו תרחיש מצב כהה מנוטרל לפני המשך בדיקות Axe; בדיקת Axe הכללית אינה מבטיחה בדיקת ניגודיות במצב כהה.
+3. לא נמצאה בבדיקה זו השוואה של computed styles או contrast ratios עבור כפתורי בחירה, WhatsApp, כרטיסי מוצר/שירות, כותרת עסק, מחיר ותג משך שירות במצב כהה.
+4. לא נמצאה בדיקה מקבילה שמפעילה `a11y-contrast` ומוודאת את השפעתה על צבעי המותג והקריאות.
+5. **החלטה:** לפני אישור ניקוי CSS נדרשת הרחבת בדיקות: להפעיל dark/contrast, למדוד צבעי foreground/background בפועל, לבדוק כפתורים בכל המצבים, ולוודא שהצבעים העסקיים והפריסה נשמרים. בדיקת Axe צריכה להתבצע גם כשהמצבים האלה פעילים, ולא רק לאחר החזרתם למצב רגיל.
+
+#### סטטוס המעבר
+
+- **בוצע:** מיפוי מנגנון שמירת העדפות, root toolbar, קבוצות dark-mode CSS, היררכיית פעולות בכרטיסים ופערי בדיקות.
+- **לא בוצע:** שינוי CSS/JS, שינוי התנהגות מצב כהה/ניגודיות, שינוי כפתורים, או הרצת בדיקות.
+- **בדיקות:** קריאת קוד בלבד. לא הורצו Playwright/Axe, build או בדיקה חזותית.
+- **השלב הבא:** מיפוי RTL/LTR ומיקומי רכיבים יחד עם כללי הכרטיסים/גלריה/פרטי עסק, ואז בניית מטריצת בדיקות ומעבר מסכם על כללי CSS כפולים והיסטוריית Git לפני refactor.
+
+
+### 2026-12-30 — מיפוי RTL/LTR, מיקום שפה, גלריה והרכב עמוד הלקוח
+
+**תחום שנבדק:** הפרדת כיוון מסמך/תוכן, מיקום בורר השפה, הרכב identity/gallery, התנהגות גלריה וגלילה, ואזור פרטי העסק.  
+**קבצים:** `web/components/StorefrontLanguageProvider.tsx`, `web/components/StorefrontPageComposition.tsx`, `web/components/StorefrontGallery.tsx`, `web/app/biz/[slug]/page.tsx`, `web/app/globals.css`.
+
+#### כיוון שפה ומיקום בורר
+
+1. `StorefrontLanguageProvider` מנהל את שפת הלקוח בנפרד משפת הפלטפורמה, טוען בחירה קודמת לפי slug או ברירת מחדל של העסק, ומעדכן את `document.documentElement.lang/dir`.
+2. בורר השפה עצמו עטוף ב-`div dir="ltr"` עם `justify-start`, בעוד ה-label הפנימי מקבל את הכיוון של השפה הפעילה. כך מיקום הבורר נשאר בצד הפיזי השמאלי, אבל תוכן הכפתור נשאר RTL בעברית ו-LTR באנגלית/רוסית.
+3. CSS משותף לבורר השפה קיים סביב 3346–3385; מצב כהה מטפל בו גם במקטעים נוספים. יש לשמר את ההפרדה בין מיקום פיזי לבין כיוון תוכן, ואת focus ring המעוגל. אין להחזיר outline מרובע ל-select.
+4. שינוי כיוון המסמך משפיע על רכיבים רבים; אין להשתמש ב-`dir="ltr"` על כל אזור storefront כדי להזיז רכיב בודד. יש להשאיר LTR מקומי רק במעטפת שמטרתה מיקום פיזי, כמו בורר השפה.
+
+#### הרכב עמוד הלקוח
+
+1. `StorefrontPageComposition` הוא רכיב ההרכב המשותף לכל קטגוריות העסק. סדר ה-DOM במצב לקוח רגיל הוא identity, גלריה, שירותים, קטלוג, פרטי קשר, ביקורות ו-footer.
+2. ב-desktop, `.storefront-universal-intro-layout` משתמש ב-grid; CSS מציב identity בעמודה השנייה וגלריה בראשונה, בהתאם לכיוון RTL/LTR. ב-mobile הוא עובר ל-flex column ושומר על סדר DOM. יש לשמר את הקומפוזיציה המאושרת ולא לשנות את סדר התוכן תוך כדי refactor.
+3. מצב customer-management מציג את אזור השירותים/ניהול ללא קומפוזיציית identity/gallery הרגילה; יש לבדוק אותו בנפרד ולא להניח שכל דפי `/biz` משתמשים באותו מבנה.
+
+#### גלריה ופריסות אופקיות
+
+1. `StorefrontGallery` מגביל את מספר התמונות לשבע, שומר hero image נבחר, ותומך ב-`slider` וב-`thumbnails`. הוא מתאים את כיוון swipe לפי RTL/LTR; אין להפוך תמונות או לשנות כיוון swipe כחלק מניקוי צבעים.
+2. בחירת thumbnails מציגה פס תמונות אופקי; slider מציג אינדיקטורים. התמונות עצמן משתמשות ב-`object-contain`, ולא אמורות לעבור היפוך צבע במצב כהה.
+3. פריסת carousel של השירותים/מוצרים היא גלילה אופקית מכוונת עם scroll-snap. יש להבדיל אותה מגלילה אופקית של thumbnails ומגלילה אנכית רגילה של העמוד.
+4. בדיקות קיימות מאמתות חלק ממיקום בורר השפה וממבנה intro ב-desktop/mobile, אך אין בכך כיסוי מלא לכל שילובי השפה, theme, gallery, item layout ומצב כהה.
+
+#### אזור פרטי העסק וכללי CSS חוזרים
+
+1. `.storefront-contact-zone` מופיע 25 פעמים בקובץ `globals.css`, עם קבוצות עיקריות שכבר תועדו במעבר הראשון סביב 2635–2673, 2698–2705, 2821–2840, 2943–2990, ועוד שימושים/חריגים בהמשך. מספר ההופעות אינו שווה למספר הגדרות מלאות; חלקן selectors פנימיים, פסאודו-אלמנטים או media rules.
+2. `.storefront-universal-hero-copy` מופיע 39 פעמים ו-`.storefront-gallery-wrap` 34 פעמים. זה מחייב מיפוי לפי תפקיד/רכיב ולא מחיקה על בסיס ספירת מופעים בלבד.
+3. **החלטה:** להשאיר את אזור פרטי העסק, מבנה identity/gallery והעיצוב הקיים ללא שינוי עד שמסיימים לשרטט את כל המצבים והחריגים. באיחוד העתידי יש להגדיר בעלות ברורה על layout בסיסי, וריאנטים של theme, וריאנטים של profile, ו-media queries.
+
+#### סטטוס המעבר
+
+- **בוצע:** מיפוי provider של שפת הלקוח, DOM composition, מיקום בורר השפה, כיווני גלריה/swipe, carousel, ומספר מופעים של אזורי CSS חוזרים.
+- **לא בוצע:** שינוי CSS/JS, שינוי מיקום או סדר רכיבים, שינוי גלריה או פרטי עסק.
+- **בדיקות:** קריאת קוד וספירת selectors בלבד; לא הורצו בדיקות דפדפן ולא בוצעה בדיקה חזותית.
+- **השלב הבא:** לסכם את ממצאי המיפוי, לאתר היסטוריית מקור לכללי CSS החוזרים (blame/commits), ואז להגדיר תוכנית איחוד עם רשימת כללים: להשאיר, לאחד, להחליף או להסיר — לפני ביצוע refactor.
+
+
+### 2026-12-30 — בדיקת היסטוריית Git ראשונית ומצב PR
+
+#### מקורות היסטוריים שאומתו
+
+1. **PR #156 / commit `3383a42541efe788ca83b9b393a74541597d086f`:** נוספה הבחנה מפורשת בין פעולת בחירת שירות/מוצר ראשית לבין קישור WhatsApp משני, כולל classes נפרדים `storefront-card-select-action` ו-`storefront-card-whatsapp-action` וכללי צבע/רקע שונים. לכן אין להתייחס לכללי הכפתורים המאוחרים כאל כפילות חסרת משמעות; חלקם משמרים היררכיית פעולה מכוונת.
+2. באותו commit נוספו גם התאמות לכפתור ההזמנה ול-dialog, וכן שינויים בהרכב storefront. יש לבדוק את כללי ה-dialog בנפרד ממחלקות כרטיסי הקטלוג.
+3. **commit `541b44e8c0bf03db86bced0640303ce4af4a707b`:** שינה את מיקום הגלריה מ-`storefront-gallery-after-services` ל-`storefront-gallery-after-identity`. זה מאמת שסדר identity → gallery הוא תוצאה של תיקון מכוון, ויש לשמרו.
+4. **PR #158 / commit `71ff6ba15880cfc22a81d09c6659cc15b11bd2ed`:** נמצאו שינויים היסטוריים בצבעי פעולות מותג, כולל שימוש ב-`--brand-primary-fg` וב-`--brand-primary`. נדרש להמשיך לעקוב אחר המקור המדויק של כל כלל CSS פעיל לפני איחוד.
+5. **commit `161ca2866f2e8a1e3269e3bc9db5de4c35b82452`:** החזיר את משגר הנגישות הצף הקומפקטי. זהו חלק מהיסטוריית UX מכוונת; אין לשנות את מיקומו/צורתו במסגרת ניקוי צבעים ללא דרישה מפורשת.
+6. בדיקת הקומיטים היא ראשונית ולא מהווה blame מלא לכל אחד מ-3,741 שורות `globals.css`. עדיין נדרש מיפוי לפי מקטעי CSS ספציפיים וקומיטים שיצרו/שינו אותם. לא הוסק מקור של כלל בלי diff תומך.
+
+#### מצב PR #173 לאחר עדכוני התיעוד
+
+- PR #173 נשאר פתוח ובמצב **Draft**; לא מוזג.
+- **סטטוס היסטורי — עודכן בהמשך:** באותו שלב ה-PR כלל בעיקר תיקון dark לכרטיסי storefront ותיעוד. מאז נוספו שכבת semantic tokens גלובלית, תיקוני ניגודיות לרכיבים, בדיקות axe למספר מצבי תצוגה ובדיקות reflow. נגישות מלאה עדיין אינה מוכרזת עד שכל בדיקות ה-CI והסקירה החזותית יושלמו.
+- ה-head שאומת בעת הבדיקה: `ae998544420ff260f42e142ecfb6d595a8162236` (לפני עדכון יומן היסטוריית Git זה).
+- לא בוצעו merge, deploy, Registry write או שינוי נתוני Production.
+- אין לראות במיפוי הנוכחי אישור למיזוג PR #173. תחילה יש להשלים את המיפוי, לתקן את שורשי ה-CSS, להרחיב בדיקות dark/contrast, ולאמת Preview.
+
+#### סטטוס כולל של שלב המיפוי
+
+- [x] מקור משתני צבע: פלטפורמה, ניהול עסק ו-storefront.
+- [x] פלטות, גופנים, themes ופריסות עסקיות — מסלול שמירה והצגה.
+- [x] מנגנון נגישות ומצב כהה — כולל פערי בדיקות.
+- [x] RTL/LTR, בורר שפה, גלריה והרכב עמוד לקוח.
+- [x] זיהוי נקודות cascade חוזרות בכרטיסים, פעולות ואזור פרטי העסק.
+- [ ] blame/היסטוריית Git מלאה לכל מקטעי CSS החשודים.
+- [ ] מטריצת בדיקות מלאה עם מדידות contrast/computed styles במצב רגיל, כהה וניגודיות גבוהה.
+- [ ] סיכום החלטות סופי לכל כלל: להשאיר / לאחד / להחליף / להסיר / להמתין.
+- [ ] רק לאחר אישור המיפוי: ביצוע refactor ובדיקות build/lint/browser.
+
+
+### 2026-12-30 — השלמת סעיף 1: מקור ה-CSS והיסטוריית ההחלטות (Git provenance)
+
+**היקף:** מעקב אחר היסטוריית הקובץ `web/app/globals.css` והקומיטים שיצרו/שינו את אזורי ה-CSS שסומנו במיפוי. המעקב התמקד במקטעים החשודים, ולא בכל שורת CSS בקובץ.
+
+#### הבהרת גבולות הפלטה — החלטת מוצר מחייבת
+
+- צבעי הפלטפורמה של BTime חלים על האתר הציבורי של BTime ועל ממשק ניהול העסק.
+- הפלטה שבעל העסק בוחר חלה על **האתר הציבורי של אותו עסק בלבד**. היא אינה משנה את ממשק הניהול, את הפלטפורמה או עסקים אחרים.
+- מימוש הבסיס תומך בהפרדה זו: משתני ברירת המחדל נמצאים ב-`:root`; משתני העסק מוזרקים ל-`.brand-root` של storefront הציבורי דרך `themeVars(data.branding?.colors)`.
+- **החלטה מאוחרת שסגרה את הנקודה:** דפי legal ציבוריים של העסק הם חלק מחוויית הלקוח ולכן מקבלים את פלטת העסק. הסרגל והעדפות הנגישות עדיין גלובליים וחלים גם עליהם.
+- ממשק ניהול העסק משתמש ב-`.brand-root[data-seller-dashboard="true"]` אך אינו מקבל את צבעי העסק דרך `themeVars`; לכן הוא נשאר בעיצוב הפלטפורמה. זהו גבול שיש לשמר.
+
+#### היסטוריית משתני המותג והפלטה
+
+1. **2026-10-14 — `d4bf253e1d1f366d1f3530612eff6822064e5e9c`:** נוצרה שכבת `--brand-*` משותפת במקום ערכי צבע נפרדים, עם הערה מפורשת שמשתני tenant מוזרקים ל-`.brand-root` כדי ש-Tailwind aliases ישתמשו בפלטה הפעילה. באותו שינוי הוסרו משתני dark mode אוטומטיים לפי `prefers-color-scheme`; מצב בהיר מוגדר כברירת מחדל.
+2. **2026-12-10 — `1cd43a5b033564e796e158ec792b371e086bcf28`:** ברירות המחדל של הפלטפורמה הוחלפו ל-Navy של BTime (`#17365d`) ולפלטת פלטפורמה ניטרלית. ההערה בקוד קובעת במפורש ש-storefront של tenant דורס את הערכים רק בתוך `.brand-root`. אותו commit הוסיף גם עיצוב ל-seller dashboard הנשען על משתני ברירת המחדל של הפלטפורמה, ולא על פלטת עסק.
+3. מכאן שההפרדה platform-vs-business אינה רעיון חדש של הסקירה; היא החלטת ארכיטקטורה קיימת בקוד ובקומיט המקורי. הבעיה שהתגלתה היא שכללי dark/contrast גלובליים מאוחרים חוצים את הגבול הזה.
+
+#### מקור אזור פרטי העסק — `.storefront-contact-zone`
+
+- היסטוריית הקובץ מצביעה על `1cd43a5b033564e796e158ec792b371e086bcf28` (BTime full-site frontend redesign, 2026-12-10) כמקור לקבוצת ההגדרות החוזרות שנמצאת כיום סביב 2635–3012.
+- בתוך אותו שינוי נוספו ברצף כמה כיווני עיצוב סותרים:
+  1. מסגרת/רקע/רדיוס לאזור פרטי העסק.
+  2. reset שמסיר מסגרת, רדיוס וצל.
+  3. גרסת full-bleed עם pseudo-element ורקע המבוסס על secondary.
+  4. גרסה מאוחרת יותר של אזור full-width עם קווים עליונים/תחתונים ורקע שקוף, שמסתירה את ה-pseudo-element.
+- ה-comments באותו patch מתארים את המעברים כ-"Mobile-first corrections", "Business details are a distinct full-bleed section" ו-"Business information: full-width editorial section". כלומר מדובר באיטרציות עיצוב שנשמרו יחד ב-cascade, ולא בשמונה רכיבים עצמאיים.
+- **שורש הבעיה מאומת:** מספר גרסאות של אותו אזור נשארו בקובץ זו אחר זו, תוך שימוש חוזר ב-`!important`. לא ניתן להחליט איזו גרסה היא הסופית רק לפי ספירת selectors; צריך להשוות לתוצאה החזותית המאושרת ולמבנה JSX הנוכחי.
+- **החלטה לסעיף 2:** לבנות הגדרה קנונית אחת לאזור, עם וריאנטים מוגדרים רק אם נדרש בפועל (למשל mobile/desktop או theme). לא להסיר את כללי המיקום/רוחב לפני בדיקת ה-layout המאושר.
+
+#### מקור פעולות הכרטיסים — `.storefront-card-action`
+
+1. **2026-11-11 — `1aea7b9d18af6225ed5da68705d00fa8e3f27b9b`:** נוספה לראשונה שכבת "Quiet storefront actions": גובה מינימלי 44px, רקע שקוף, border עדין וטקסט כהה; hover מקבל tint של primary.
+2. **2026-11-11 — `20e7da6bb639927a1cde383f5496ad63d6f4690a`:** שונתה אותה שכבה: הוסר border, צבע הטקסט הפך ל-primary, וה-hover קיבל underline. זהו שינוי מכוון בשפה החזותית, לא כלל נוסף שצריך להחזיר אוטומטית.
+3. **2026-11-16 — `10bc2b4077b470ca519ff57f87342a28d0dfbc2c`:** כללים שהיו תחומים לפרופיל nails הוכללו ל-storefront המשותף, כולל פעולות שירות. זו נקודת הרחבה משמעותית של תחולת selectors.
+4. **2026-12-10 — `1cd43a5b033564e796e158ec792b371e086bcf28`:** נוספו overrides נוספים ל-actions בתוך `.storefront-universal-content`, כולל `!important`, ששומרים על מראה שקוף/שקט.
+5. **2026-12-19 — `3383a42541efe788ca83b9b393a74541597d086f`:** הוגדרה מחדש היררכיית הפעולות: בחירת פריט היא primary מלא; WhatsApp הוא secondary ירוק ושקוף. אלה classes נפרדים: `storefront-card-select-action` ו-`storefront-card-whatsapp-action`.
+6. **מסקנה:** חלק מההגדרות החוזרות משקפות שינויים היסטוריים אמיתיים בהיררכיית הפעולות. אין לאחד את כל הכפתורים לכלל אחד. בסעיף 2 יש להגדיר base אחד, ואז variants מפורשים לפי סוג פעולה ומצבי hover/focus/selected/disabled, תוך שמירה על ההבדל בין Select ל-WhatsApp.
+
+#### מקור נגישות, ניגודיות ומצב כהה
+
+1. **2026-10-23 — `9aa09e9ee1af456096bb92bbafe138d12132f088`:** הוחלף מימוש נגישות בסיסי במנגנון העדפות נפרד ומתמשך. באותו commit `html.a11y-contrast .brand-root` החליף ישירות את `--brand-background`, `--brand-text`, `--brand-primary`, `--brand-secondary` ו-`--brand-accent`. כלומר דריסת זהות צבעי העסק במצב ניגודיות קיימת מאז מימוש זה, ולא נוצרה רק ב-PR הנוכחי.
+2. **2026-11-01 — `61e36bdf8df539e675bdaabeb8327e8a14368048`:** נוספו טבעות focus דו-גוניות, טיפול ברכיבי social בעלי צבע קבוע ובדיקות נגישות. זהו תיקון ממוקד לרכיבים קבועי-צבע, ויש לשמר את מטרתו.
+3. **2026-12-30 — `cf6bad1d210dccaffdb286306e15529c26b1abba` (מיזוג PR #172):** נוספו 419 שורות CSS ונמחקו 12. ה-patch הוסיף ברצף:
+   - קבוצת dark mode כללית לפי תתי-מחרוזות של Tailwind.
+   - קבוצת dark mode כללית נוספת עם selectors חופפים, כולל `bg-surface`, `text-ink` ו-`border-ink`.
+   - קבוצת `.brand-root` שמשנה surface/text.
+   - חריגים ייעודיים ל-seller cards ול-header.
+   - מקטע נוסף של dark-mode contrast pass שמשנה את צבע business title והמחיר לזהב קבוע.
+   - מקטע נוסף בסוף שמרחיב כיסוי לצבעי טקסט/רקע נוספים ול-disabled controls.
+4. **ממצא היסטורי:** כמה שכבות dark-mode כלליות נוספו ברצף עם selectors חופפים ו-`!important`. ההשפעה הגלובלית של dark mode על platform ו-storefront היא החלטת מוצר מאושרת, לא תקלה; הבעיה הייתה חוסר אחידות במיפוי הצבעים ובחריגים. השכבות החופפות אוחדו בהמשך ל-semantic tokens משותפים.
+5. **PR #173:** הוסיף עוד override ממוקד למשך שירות במצב בהיר/כהה; commit `7b86cc5d375a486f952161880877ce2ca77e16a5` הוסיף את הבלוק הראשוני, ו-`15ae54e6ab2b08116247f8dd9a730b20a81ccfca` צמצם selector כדי לא לדרוס את accent של המחיר. זו דוגמה נוספת לתיקון נקודתי שנעשה לפני איחוד cascade כולל.
+6. **החלטה מעודכנת:** במצב רגיל, צבעי הפלטפורמה נשארים בפלטפורמה ובממשק הניהול, וצבעי העסק נשארים באתר הלקוח. כאשר dark mode או high contrast פעילים, אותה פלטת BTime סמנטית חלה על כל האזורים, כולל storefront; כאשר המצבים כבויים, המיתוג הרגיל של העסק חוזר. אין להחיל tenant palette על dashboard ואין להשתמש בזהב קבוע כתחליף ל-token.
+
+#### סטטוס סעיף 1 — היסטוריית מקור לכל מוקדי ה-CSS שסומנו
+
+| מוקד | מקור/קומיטים מאומתים | מסקנה |
+|---|---|---|
+| משתני פלטפורמה ו-tenant | `d4bf253`, `1cd43a5` | הפרדה ארכיטקטונית מקורית ונכונה; לשמר |
+| `.storefront-contact-zone` | `1cd43a5` | כמה איטרציות סותרות נשמרו יחד; לאחד בהמשך |
+| `.storefront-card-action` | `1aea7b9`, `20e7da6`, `10bc2b4`, `1cd43a5`, `3383a42` | היסטוריית עיצוב והיררכיית פעולות; base + variants |
+| ניגודיות גבוהה | `9aa09e9`, `61e36bd` | דריסת brand variables קיימת; להפריד semantic contrast מ-brand identity |
+| Dark mode כללי | `cf6bad1` | שכבות רחבות וחופפות נוספו יחד; לאחד למנגנון תחום |
+| משך שירות | `7b86cc5`, `15ae54e` | תיקון נקודתי מאוחר; לשלב בכלל duration קנוני |
+
+**הגבלת המעקב:** GitHub REST לא סיפק blame-line-by-line דרך כלי החיבור הזמין. במקום לטעון ל-blame מלא, נעשה מעקב אחר היסטוריית commits של `globals.css` וקריאת ה-patches של הקומיטים הרלוונטיים. המקורות לעיל מאמתים את מקור המקטעים המרכזיים שסומנו; אין כאן טענה שכל selector בכל 3,741 השורות קיבל blame מלא.
+
+**סעיף 1 — הושלם עבור מוקדי ה-CSS שסומנו בסקירה.** אין צורך לבצע עוד מיפוי היסטורי לפני מעבר לסעיף 2, למעט החלטת המשתמש לגבי היקף פלטת העסק בדף legal הציבורי.
+
+
+### 2026-12-30 — הכרעת מוצר: תחולת פלטת העסק ומצב כהה
+
+החלטה זו משלימה וסוגרת את נקודת האימות הפתוחה בסעיף היסטוריית ה-Git לעיל, וגוברת על הניסוח המצומצם הקודם שלפיו פלטת העסק חלה רק על עמוד ה-storefront הראשי.
+
+#### 1. תחולת פלטת העסק — כל מסכי הלקוח של אותו עסק
+
+- פלטת הצבעים, הגופן והמיתוג שהעסק בחר חלים על **כל הממשק הציבורי/לקוח השייך לאותו עסק**, ולא רק על עמוד הבית של העסק.
+- התחולה כוללת, בין היתר: עמוד העסק, קטלוג ושירותים, דפי מסמכים משפטיים, מסמכים אחרים וקישורים אישיים ללקוח כגון צפייה/ניהול של תור.
+- כל דף לקוח חייב לקבל את זהות המותג של העסק שאליו הוא שייך, גם כאשר הלקוח נכנס אליו מקישור ישיר ולא דרך עמוד העסק.
+- המיתוג מבודד לפי tenant: פלטת עסק אחד אינה משפיעה על עסק אחר.
+- פלטת העסק אינה חלה על ממשק בעל העסק/ה-dashboard, על הסופר־אדמין או על ממשק הפלטפורמה BTime.
+- יש למפות את כל נתיבי הלקוח וה-layouts המשותפים כדי לוודא שהמיתוג מועבר אליהם באופן עקבי. אין להניח שעטיפת `.brand-root` בעמוד הראשי מכסה אוטומטית דפים עצמאיים, מסמכים או קישורי תור.
+
+#### 2. מצב כהה — ערכת נגישות אחידה וזמנית לכל דפי BTime
+
+- הפעלת מצב כהה מחליפה באופן זמני את צבעי המשטחים והטקסט בכל דפי BTime בערכת dark-mode סמנטית ואחידה, המותאמת לקריאות ולניגודיות. אין palette נפרדת לפי tenant.
+- הערכה אינה תלויה בפלטת העסק שנבחרה: בכל אחת משש הפלטות העסקיות, מצב כהה מספק רקעים כהים, טקסט בהיר, גבולות ומצבי focus/disabled קריאים, וצבעי הדגשה שנבדקו לניגודיות.
+- הערכה חלה על כל מסכי הלקוח של אותו עסק — לרבות עמוד העסק, מסמכים וקישורי ניהול תור — ולא על מסך יחיד בלבד.
+- כאשר מצב כהה כבוי, חוזרים לפלטת העסק השמורה ללא שינוי או כתיבה מחדש של הגדרות המיתוג.
+- מצב כהה הוא העדפת נגישות של המשתמש, לא שינוי בהגדרת העסק או הפלטפורמה. יש לשמר את מנגנון ההעדפות הקיים ואת אופן האיפוס/ההתמדה שלו כפי שמוגדר במימוש, ולא לשנותם כחלק מהגדרת הצבעים.
+- אין להשתמש בצבע קבוע יחיד (למשל זהב) במקום צבעי הדגשה בכל העסקים. יש להגדיר tokens סמנטיים ל-dark mode ולבדוק אותם מול כל רכיבי הממשק ומצבי האינטראקציה.
+
+#### 3. ממשק הפלטפורמה והניהול — שפה אחידה של BTime
+
+- האתר הכללי של BTime, מסכי התחברות/הרשמה, ממשק ניהול העסק והסופר־אדמין משתמשים בשפה העיצובית של BTime: כחול, כחול כהה, לבן וניטרליים קריאים.
+- בחירת פלטת עסק אינה משנה את ממשקי הניהול או את האתר הכללי.
+- מצב כהה/נגישות בפלטפורמה, ככל שנתמך במסכים אלה, צריך להתאים את המשטחים והטקסט של BTime באופן סמנטי ונגיש; הוא אינו הופך את מסכי הפלטפורמה לפלטת tenant.
+
+#### 4. כללי מימוש ובדיקות לסעיף 2
+
+- למפות את כל routes הציבוריים של tenant, כולל מסמכים וקישורי תור, ולזהות היכן מוזרקים tokens של העסק והיכן הם חסרים.
+- להגדיר גבול משותף וברור ל-tenant customer UI, בלי להחיל את ה-tokens על dashboard או super-admin.
+- להגדיר שכבת tokens נפרדת למצב כהה, שיכולה להחליף רק את תפקידי הצבע המתאימים בלי לשנות את הגדרות המיתוג השמורות.
+- לבדוק כל שש הפלטות במצב רגיל ובמצב כהה, בכל סוגי הדפים הרלוונטיים; למדוד contrast בפועל (WCAG 4.5:1 לטקסט רגיל ו-3:1 לטקסט גדול/רכיבי ממשק רלוונטיים).
+- לבדוק טקסט רגיל/משני, כותרות, מחירים, משכי שירות, כפתורים ראשיים ומשניים, WhatsApp, קישורים, גבולות, focus, hover, selected, disabled, הודעות, dialogs, מסמכים וקישורי תור.
+- לוודא שכיבוי מצב כהה מחזיר בדיוק את צבעי העסק המקוריים ושאין שינוי בנתוני העסק.
+- לוודא שאין זליגה בין tenants ושאין שינוי בממשקי ניהול/סופר־אדמין כתוצאה מהפעלת פלטת העסק.
+
+**סטטוס:** נקודת ההכרעה לגבי דף legal נסגרה: דף legal וכל דף לקוח ציבורי אחר של העסק מקבלים את פלטת אותו עסק. מיפוי routes והגדרת dark tokens נשארים חלק מתוכנית סעיף 2. לא בוצע שינוי CSS או קוד יישומי במסגרת החלטה זו.
+
+
+### 2026-12-30 — סעיף 2: מיפוי ראשון של נתיבי לקוח ו-CSS לקראת תוכנית האיחוד
+
+**היקף:** בדיקת routes ציבוריים תחת `web/app/biz/[slug]`, מעטפות React שמזריקות את צבעי העסק, מנגנון נגישות גלובלי, וקטעי CSS מרכזיים. זהו מיפוי ותכנון בלבד; לא נערך שינוי בקוד היישומי.
+
+#### א. מפת נתיבי לקוח — ממצאים מאומתים
+
+| נתיב/תהליך | מימוש נוכחי | ממצא והנחיית איחוד |
+|---|---|---|
+| `/biz/[slug]` — עמוד העסק | `web/app/biz/[slug]/page.tsx`, סביב שורה 154 | `themeVars(data.branding?.colors)` מוזרק ל-`.brand-root`; זהו מקור המיתוג הראשי. |
+| `/biz/[slug]?manage=...` — ניהול תור לקוח | אותו page.tsx, סביב שורות 113 ו-154; `CustomerAppointmentManager` מוצג בתוך `servicesSlot` | ניהול התור מוצג בתוך אותה מעטפת עסקית ומקבל את פלטת העסק. יש לוודא שכל רכיבי הניהול הפנימיים משתמשים ב-tokens סמנטיים ולא בצבעים קשיחים. |
+| `/biz/[slug]/appointment/[token]` | `web/app/biz/[slug]/appointment/[token]/page.tsx` | הנתיב מאמת את מבנה ה-token ומפנה ל-`/biz/[slug]?manage=...`; לכן הוא יורש את אותה מעטפת ואת פלטת העסק. |
+| `/biz/[slug]/legal` — מסמכים משפטיים | `web/app/biz/[slug]/legal/page.tsx`, סביב שורה 50 | מזריק `themeVars(biz.branding?.colors)` ל-`.brand-root`; תואם להחלטת המוצר. |
+| `/biz/[slug]/legal/[doc]` — קישור מסמך ישיר/legacy | `web/app/biz/[slug]/legal/[doc]/page.tsx` | לאחר בדיקת סוג המסמך מפנה ל-`/biz/[slug]/legal#...`; יורש את פלטת העסק. |
+| שאר נתיבי tenant | עץ הנתיבים תחת `web/app/biz/[slug]` | בסריקה הנוכחית נמצאו routes של storefront, appointment, legal ו-manifest. manifest אינו מסך לקוח. יש להמשיך ולבדוק קישורים ונתיבי rewrite/host לפני הכרזה על כיסוי מלא. |
+
+**מסקנה:** שלושת מסכי הלקוח שנבדקו (storefront, ניהול תור, legal) כבר משתמשים בפלטת העסק במעטפות שלהם. עיקר עבודת ההמשך היא להבטיח כיסוי עקבי של רכיבים פנימיים ושל dark mode בכל הנתיבים, ולבדוק שאין נתיבי לקוח נוספים מחוץ לעץ זה.
+
+#### ב. מנגנון נגישות — התנהגות קיימת מול החלטת המוצר
+
+- `web/app/layout.tsx` טוען את `GlobalAccessibilityToolbar` ברמת RootLayout, כך שה-toolbar זמין גלובלית ולא רק בעמוד העסק.
+- `GlobalAccessibilityToolbar` מזהה נתיבי `/biz/` ומפנה להצהרת הנגישות של אותו עסק.
+- `web/components/AccessibilityToolbar.tsx` משתמש במפתח `a11y-prefs` ב-`localStorage`. בעת טעינת האפליקציה הוא טוען את ההעדפות הקודמות, ובעת שינוי הוא שומר אותן.
+- לכן, **המצב הנוכחי אינו זמני במובן של איפוס אוטומטי ביציאה מהעמוד/האתר**. יש לקבל החלטת מוצר מפורשת אם להשאיר את ההתמדה, או לשנות ל-session-only/איפוס בעת יציאה. אין לשנות זאת כחלק מ-CSS בלבד.
+- `apply()` מחיל את ההעדפות על `document.documentElement`, ולכן dark mode הוא שכבה ברמת המסמך. זה מאפשר תחולה רוחבית, אך מחייב tokens/כללים סמנטיים כדי למנוע selectors גורפים שמשנים רכיבים לא מתאימים.
+- `themeVars()` ב-`web/lib/theme.ts` מזריק צבעים מותרים כ-CSS variables ומחשב `--brand-primary-fg` לפי צבע ה-primary. זהו בסיס מתאים לשמירת פלטת העסק; dark mode צריך להיות שכבה נפרדת ולא לכתוב בחזרה את נתוני המיתוג.
+
+#### ג. תוכנית איחוד CSS ראשונית — החלטה לכל מוקד
+
+| מוקד ומיקום נוכחי | החלטה מוצעת | מה נשמר ומה משתנה | בדיקות נדרשות |
+|---|---|---|---|
+| Tokens בסיסיים ו-`.brand-root` (סביב 75–190) | **להשאיר ולחדד** | לשמר את הפרדת platform/tenant ואת נגזרות muted/border/focus. להגדיר במפורש tokens סמנטיים עבור surface, text, border, primary action ו-focus. לא לשנות את צבעי העסק השמורים. | שש פלטות; טקסט/משטחים/קישורים/כפתורים; בדיקת computed styles. |
+| `html.a11y-contrast .brand-root` (סביב 91–100) | **להשאיר בנפרד ולבדוק** | ניגודיות גבוהה היא אפשרות נגישות נפרדת מ-dark mode. אין לערבב בין שני המצבים או למחוק אחד מהם במסגרת איחוד dark. | שילובי dark+contrast, contrast-only, והחזרה למצב רגיל. |
+| `.storefront-contact-zone` (סביב 2635–2672, 2698–2722, 2821–2838, 2943–3012) | **לאחד** | כמה גרסאות סותרות: boxed, reset, full-bleed עם pseudo-element, ואז editorial שקוף עם גבולות עליונים/תחתונים. לשמר את התוצאה המאושרת של full-width editorial ואת התאמות mobile, אך להגדיר base יחיד ו-media variant ברור. אין למחוק לפני השוואה חזותית. | mobile/desktop, RTL/LTR, עסק עם/בלי שעות/כתובת/קשר, שש פלטות ו-dark. |
+| `.storefront-card-action` וכללי universal overrides (סביב 168, 581, 670–744, 1567, 1875–1886, 2505–2511, 2728–2734, 2814, 3044, 3251–3260) | **לאחד ל-base + variants** | לשמר את ההבחנה בין select ראשי, WhatsApp משני, פעולות כמות ופעולות אחרות. להסיר חזרות רק לאחר מיפוי class/DOM לכל פעולה. להחליף !important נקודתי בכלל סמנטי כאשר אפשר. | כל סוג פעולה ב-default/hover/focus/selected/disabled, במובייל ובדסקטופ. |
+| קבוצות `html.a11y-dark` (3389–3479, 3578–3683, 3712–3738) | **לאחד למערכת tokens כהה קנונית גלובלית** | קיימות קבוצות כלליות חופפות, overrides ל-`.brand-root`, חריגים ל-dashboard/marketing, שכבת contrast pass וכללי text/background נוספים. לאחד ל-dark semantic system אחד החל בכל routes של BTime, עם מיפוי עקבי לרכיבי platform ולרכיבי tenant. | כל routes, שש פלטות במצב רגיל, רכיבים קבועי צבע, focus/hover/disabled, dialogs/forms. |
+| `.storefront-card-service-duration` (3110, 3699, 3729, 3738) | **לאחד** | לשמר תג משך ברור ונפרד ממחיר; להסיר הגדרות חוזרות של צבעים בין light/dark לאחר הגדרת tokens. אין לדרוס את צבע המחיר או primary של העסק. | שירותים עם/בלי משך, כל פלטה, dark/light, טקסט ארוך. |
+| `.business-title` ו-`.storefront-card-price` במצב כהה (סביב 3640–3669) | **להחליף** | להסיר זהב קבוע; להשתמש ב-token הדגשה כהה נגיש, תוך שמירה על היררכיה וקריאות. | כל שש פלטות; כותרת שחורה שנבחרה במפורש; מחירים; ניגודיות. |
+| `data-storefront-profile="default"` בעמוד העסק | **דורש אימות נפרד** | המימוש מעביר ערך literal `default`, בעוד CSS כולל selectors לפרופילים. אין לתקן לפני בדיקת מקור הפרופיל, נתוני עסקים קיימים ותוצאה עסקית רצויה. | עסקים קיימים מכל הקטגוריות, בדיקת נתוני backend וה-picker. |
+
+#### ד. עקרונות טכניים מחייבים לאיחוד
+
+1. להפריד שלוש שכבות: **BTime platform**, **tenant customer brand**, ו-**accessibility appearance override**. שכבת נגישות יכולה להחליף תפקידי צבע בתצוגה, אך אינה משנה את הגדרות המיתוג השמורות.
+2. Dark mode יהיה אחיד בכל דפי BTime מבחינת פלטת BTime, רמת הכהות והקריאות. יש להשתמש באותם semantic roles וערכי BTime בכל המערכת; המיפוי יכול להתאים למבנה של רכיב platform או storefront, אך אינו יוצר פלטה נפרדת ל-tenant. צבעי tenant חוזרים רק כאשר מצבי הנגישות כבויים.
+3. כל הטקסט חייב להישאר קריא על המשטח בפועל. אין להסתמך על selectors לפי substring של Tailwind כפתרון עיקרי; יש לעבור ל-tokens/classes סמנטיים. חריגים לרכיבים עם צבע/רקע קבוע יתועדו במפורש.
+4. צבעי תמונות, לוגו ויצירות מותג אינם עוברים היפוך צבע אוטומטי.
+5. אין לשנות layout, DOM order, התנהגות תורים, קישורים, נתונים או זרימות עסקיות במסגרת איחוד CSS.
+6. אין לבצע refactor לפני השלמת מיפוי רכיבי הפעולה והמסכים המושפעים, ולפני שיש תוכנית בדיקות לכל מצבי התצוגה.
+
+**סטטוס סעיף 2:** מיפוי ראשוני בוצע עבור נתיבי הלקוח, מנגנון הנגישות וחמשת מוקדי CSS העיקריים. טרם בוצע שינוי CSS/JS. הוחלט להשאיר בינתיים את שמירת העדפות הנגישות הקיימת ב-localStorage גם לאחר סגירת האתר. יש להשלים מיפוי רכיבי הפעולה והבדיקות לפני refactor.
+
+### 2026-12-30 — החלטה: התמדה של העדפות נגישות
+
+- אושר להשאיר את המימוש הקיים ללא שינוי: העדפות סרגל הנגישות נשמרות ב-localStorage במפתח `a11y-prefs` גם לאחר סגירת האתר ופתיחתו מחדש.
+- כפתור האיפוס הקיים מחזיר לברירת המחדל. ההעדפות מקומיות לדפדפן ול-origin, ללא סנכרון בין מכשירים.
+- אין לשנות את מנגנון השמירה במסגרת איחוד ה-CSS. פלטת העסק נשמרת בנפרד ואינה משתנה עקב הפעלת נגישות.
+- יש לבדוק ולתעד את תחולת ההעדפות בין נתיבים באותו origin לפני שינוי עתידי; לא אושר שינוי בהיקף השמירה.
+- המשך: השלמת מיפוי רכיבי הפעולה, הנתיבים והבדיקות לפני ביצוע refactor.
+
+### 2026-12-30 — סעיף 2: מיפוי רכיבי לקוח, סבב ראשון
+
+| רכיב | מוקד תצוגה | הנחיה להמשך |
+|---|---|---|
+| `StorefrontPageComposition` | מעטפת hero, גלריה ותוכן; מסלול ניהול תור נפרד | לשמר סדר DOM ופריסות קיימות, ללא שינוי מבני במסגרת איחוד צבעים. |
+| `web/app/biz/[slug]/page.tsx` | כותרת עסק, תיאור, קישור קשר, כרטיסי שירותים/מוצרים, footer | כרטיסי השירותים והמוצרים משתמשים ב-bg-white וב-border-ink; כותרת וקישור קשר דורשים בדיקת צבעים בכל מצב. לשמר את פלטת העסק במצב רגיל. |
+| `OrderSection` | חיפוש, רשימת פריטים, פס בחירה צף, dialog להזמנה | למפות בנפרד שדות, פעולות ראשיות/משניות, מצבי disabled/focus, הודעות שגיאה ופס צף. ה-dialog משתמש ב-bg-surface; שדה החיפוש ב-bg-white. לשמר הבחנה בין בחירה ל-WhatsApp. |
+| `CustomerAppointmentManager` | כרטיס תור, סיכום, לוח שנה, בחירת שעה, פעולות | כרטיס משתמש ב-bg-white, סיכום ב-bg-surface, וכותרת BTime בצבע קשיח. קיימים גם hover כחול/אפור והודעות סטטוס בגוונים קבועים. למפות כל מצב לפני החלפה ב-tokens; לא לשנות תהליך תור. |
+| `StorefrontContactLinks` | WhatsApp, Instagram, Facebook, טלפון ודוא"ל | כפתורי רשתות כוללים צבעי מותג קבועים; להבחין בין צבע אייקון מותג לבין משטח/מסגרת. לבדוק ניגודיות ומיקוד גם במצב כהה. |
+| `StorefrontReviews` | כרטיס ביקורות, דירוג כוכבים, טופס | כרטיס ושדות משתמשים ב-bg-white; כוכבים ב-amber. לשמר משמעות דירוג ולבדוק ניגודיות, שדות ופעולות בכל מצב. |
+
+**המשך מיפוי:** להשלים רכיבי פריטים ופעולות בתוך OrderSection, רכיבי Hours וגלריה, דף legal ורכיבי ניהול רלוונטיים. למפות מצבי אינטראקציה, חריגי צבע ומבחני רגרסיה לפני שינוי CSS. הרשימה היא מיפוי ראשוני בלבד; לא בוצע refactor.
+
+### 2026-12-30 — סעיף 2: גלריה, שעות פעילות ומסמכים
+
+מיפוי סטטי של הקוד, ללא שינוי יישומי וללא בדיקת דפדפן בפועל:
+
+| רכיב | ממצא | טיפול מתוכנן |
+|---|---|---|
+| `StorefrontGallery` | שתי תצוגות: thumbnails ו-slider; רקע slate קבוע עם dark:bg-slate-800; כיתוב לבן על גרדיאנט כהה מעל התמונה; בחירה ומיקוד בפקדי הגלריה | לשמר תמונות ללא היפוך, כיתוב קריא, גלילה/מגע ו-reduced motion. לבדוק רקע, סימון תמונה פעילה, focus וניגודיות בשתי התצוגות. |
+| `Hours` | מצב embedded לעומת כרטיס עצמאי; פרטי שעות בתוך details/summary; תגי סטטוס ירוק ואפור קבועים | לשמר פתיחה וסגירה, מבנה רשימה והבדל embedded; לבדוק קריאות תגי סטטוס, קישור וגבול במצב כהה וניגודיות גבוהה. |
+| `web/app/biz/[slug]/legal/page.tsx` | מעטפת brand-root עם צבעי העסק; header ומסמכים על bg-white; קישורי עוגן, טקסט משני והודעת חוסר הצהרת נגישות בגוון amber | לבדוק כל מסמך, ניווט עוגנים, חזרה לעסק, skip link, הודעת אזהרה ותוכן עסקי ארוך. לשמר פלטת העסק במצב רגיל. |
+| `AccessibilityToolbar` | כפתור צף, חלונית, כפתורי בחירה, הגדלת טקסט, איפוס וקישור להצהרה; צבעים סמנטיים לצד גבולות | לשמר התנהגות ושמירת העדפות קיימת; לבדוק focus, מצב פעיל, disabled, גלילה, מובייל ו-RTL/LTR. |
+| `CustomerAppointmentManager` | כפתורי פעולה משתמשים גם ב-text-white, צבע BTime קשיח, הודעות ביטול amber, אישור ביטול אדום, hover כחול/אפור | לבדוק ניגודיות של צבע טקסט על primary לכל פלטה; לשמר משמעות ביטול/אזהרה ולאחד תפקידי צבע בלי לשנות זרימת תור. |
+| `OrderSection` | dialog, פס הזמנה צף, חיפוש והודעות הצלחה/שגיאה/ללא שעות בצבעי green/red/amber | למפות את כל מצבי ההזמנה וההמתנה, כולל focus לאחר סגירה, שדות ופעולות disabled. לשמר משמעות סטטוס והבחנה בין פעולות. |
+
+#### בדיקות רגרסיה נדרשות לפני איחוד CSS
+
+- שש פלטות עסק במצב רגיל, כהה, ניגודיות גבוהה ושילוב כהה+ניגודיות; חזרה למצב רגיל משחזרת את הפלטה.
+- מובייל ודסקטופ, עברית ואנגלית, גלריית slider/thumbnails, שעות מורחבות/מכווצות, מסמכים עם ובלי תוספת עסקית.
+- תור קיים, תור מבוטל, תור בעבר, שינוי שעה, אישור ביטול; הזמנה, המתנה, שגיאה, הצלחה, אין שעות; ללא שינוי בלוגיקה.
+- מדידת contrast בפועל על רקע מחושב, focus מקלדת, hover, selected, disabled, dialog וגלילה. אין להסיק תקינות רק מהימצאות class.
+- לשמור צבעי מותג של אייקונים ותמונות במידת האפשר; לבדוק קריאות ולא להחיל היפוך גורף.
+- לאמת גם מסכי פלטפורמה וניהול בנפרד, ללא החלת פלטת עסק עליהם.
+
+**סטטוס:** מיפוי סטטי של רכיבים אלה הושלם ברמה ראשונית. עדיין נדרש מיפוי מלא של פעולות הכרטיסים בתוך OrderSection ושל רכיבי ניהול, ובדיקת נתיבי host/rewrite. לא בוצע refactor, לא הורצו בדיקות חזותיות ולא בוצע merge.
+
+### 2026-12-30 — סעיף 2: כרטיסי קטלוג ותמונות
+
+- `OrderSection` מעביר את תצוגת הפריט ל-`StorefrontCatalogItem`; פעולת בחירה וכמות מנוהלת על ידי הקורא. אין לשנות את זרימת ההזמנה במסגרת איחוד העיצוב.
+- בכרטיס המשותף קיימים כפתור בחירה ראשי, קישור WhatsApp משני, בקר כמות, מחיר, תג משך שירות, פרטי תיאור ופרטים נוספים ב-details/summary. יש לבדוק כל אחד במצבי רגיל, בחירה, focus, hover ו-disabled ובכל פריסת קטלוג.
+- הכרטיס משתמש ב-bg-white; תג המשך ב-bg-secondary/30; הכפתורים משתמשים במחלקות storefront-card-select-action ו-storefront-card-whatsapp-action. יש לשמר את ההבדל בין הפעולות ולבחון את הצבעים מול הרקע בפועל.
+- `StorefrontItemImage` כולל תמונת פריט, תמונות ממוזערות ו-dialog להגדלה עם ניווט מקלדת ומגע. ה-dialog משתמש ברקע כהה מכוון ובטקסט לבן; יש לשמר את צבעי התמונה ואת הניגודיות של הפקדים, ולא להחיל עליו היפוך תמונה גורף.
+- יש לבדוק גם פריט ללא תמונה, תיאור ארוך, מחיר מול העסק, שירות עם משך, פרטים מורחבים, תמונות מרובות וסגירת dialog וחזרת focus.
+
+**סטטוס:** מיפוי סטטי בלבד; טרם בוצעו שינויי CSS/JS או בדיקות חזותיות. המשך: מיפוי ממשקי ניהול ונתיבי host/rewrite, ואז השלמת תוכנית בדיקות לפני refactor.
+
+
+### 2026-12-30 — סעיף 3: גבולות ממשקי ניהול וניתוב
+
+- `web/app/layout.tsx` עוטף את כל הדפים ב-PlatformLanguageProvider וב-GlobalAccessibilityToolbar. הדגל isStorefrontHost נקבע לפי x-original-host; לכן יש לבדוק גם כניסה דרך נתיב עסק בדומיין הפלטפורמה וגם דרך דומיין עסק.
+- `web/app/manage/[token]/page.tsx` מציג את Dashboard של בעל העסק. הנתיב אינו דף ניהול התור של הלקוח. הממשק כולל לשוניות עבודה יומית, תוכן האתר והגדרות; הוא משתמש ב-brand-root ובמחלקות כלליות. יש לבודד אותו מפלטת העסק בעת שינויי CSS, בלי לשנות את התנהגות הלשוניות.
+- `web/components/manage/DesignPanel.tsx` הוא מסך בחירת עיצוב האתר: הפלטה, ערכת העיצוב, פריסות וגופן נשמרים בהגדרות העסק. יש להבחין בין תצוגת בורר העיצוב בממשק הניהול לבין החלת הבחירה באתר הלקוח. אין לשנות שמירה או ברירות מחדל במסגרת תיקון תצוגה.
+- `web/app/account/page.tsx` טוען AccountDashboard ו-account.css; `web/app/platform-admin/page.tsx` משתמש ב-btime-admin-home ובצבעי slate/blue. אלה ממשקי פלטפורמה ולא אתר לקוח. נדרש מעבר על CSS ייעודי ועל פקדים משותפים לפני שינוי כללי.
+- `web/app/manage/[token]/page.tsx` ו-`web/app/t/[slug]/[token]/page.tsx` הם מסלולים שונים: האחרון מפנה ל-/biz/[slug]?manage=... עבור ניהול תור לקוח. גם /biz/[slug]/appointment שייך למסלול הלקוח.
+- `web/middleware.ts` מסווג host פלטפורמה מול host אחר; דומיין שאינו פלטפורמה משוכתב ל-/biz/_site... עם x-original-host. `web/lib/host-routing.ts` משמש לסיווג בצד השרת; layout של platform-admin בודק isPlatform. אין לשנות ניתוב כחלק מתיקון עיצוב. יש לבדוק דומיין עסק מאומת, דומיין פלטפורמה, קישור ניהול בעל עסק וקישור ניהול תור.
+- רשימת PLATFORM_HOSTS ו-VERCEL_URL לצד ברירות המחדל מופיעה בשני קובצי הניתוב. אין להסיק מהשם של דומיין בלבד מהו הסיווג בפועל בסביבה.
+
+**פתוח להחלטה משותפת:** אם יימצא ממשק שבו לא ברור האם צבע עסק או צבע פלטפורמה אמור לשלוט, יש להציג את המסך, המצב והחלופות לפני שינוי. אין לבצע שינוי התנהגות או החלטת עיצוב חדשה ללא אישור.
+**סטטוס:** מיפוי ראשוני של גבולות המסלולים בלבד. נדרש להשלים סקירת רכיבי הניהול וה-CSS המשותף, כולל השפעת סרגל הנגישות בממשקי ניהול, לפני תוכנית תיקון סופית. לא בוצע שינוי קוד אפליקטיבי.
+
+### המשך סעיף 3 — השפעה רוחבית של נגישות
+- GlobalAccessibilityToolbar מותקן ב-root layout, כאח של children, ולא בהכרח בתוך brand-root. לכן אין להניח שירש את משתני פלטת העסק; יש לבדוק בפועל את צבעי הכפתור והחלונית.
+- הסרגל בוחר קישור להצהרת נגישות לפי host ונתיב. שפה מסונכרנת מ-lang של המסמך. יש לבדוק קישור בדומיין עסק ובנתיב /biz/ וכן בממשקי הפלטפורמה.
+- Dashboard של בעל העסק משתמש בעצמו ב-brand-root עם data-seller-dashboard=true. ב-CSS קיימות הבחנות בינו לבין storefront, אך גם כללים רחבים של html.a11y-dark ושל html.a11y-contrast. יש לבדוק השפעה על ניהול, חשבון, סופר אדמין ושיווק בנפרד; לא להניח שהחרגה אחת מספיקה.
+- הסרגל כולל כפתור צף וחלונית לא-מודאלית, שינוי גודל טקסט, כהה, ניגודיות, קישורים, ריווח, גופן, focus והפחתת תנועה. יש לבדוק פתיחה/סגירה, איפוס, מקלדת, מיקום מול פס הזמנה וגלילה במובייל.
+- נמצאו כללי CSS רוחביים רבים עם !important וסלקטורים לפי שמות מחלקות. שינוי נקודתי עלול להשפיע גם על ממשקי פלטפורמה; יש למפות סדר קדימות והיקף לפני החלפה.
+- החלטה קיימת: העדפות נגישות נשמרות מקומית גם לאחר יציאה, עם אפשרות איפוס; לא משנים התנהגות זו כעת.
+
+**כלל עבודה מחייב:** כל מצב מורכב או פתוח יוצג לבעל הפרויקט עם הבעיה, החלופות וההשפעה; אין לקבל החלטת מוצר או עיצוב עצמאית. ממשיכים בתיעוד ובמיפוי בלבד עד אישור תוכנית התיקון.
+
+
+### 2026-12-30 — מיפוי מסכי ניהול, חשבון וממשקי פלטפורמה; כללי תחולה מחייבים
+
+הסקירה בוצעה בקריאת קוד סטטית בענף `fix/accessibility-dark-mode-and-legal-review`. היא אינה בדיקת דפדפן ואינה הוכחה שכל מצב חזותי תקין. לא שונה קוד אפליקטיבי.
+
+#### א. חוק מקור אמת — מי שולט בכל שכבת עיצוב
+
+הכללים הבאים הם החלטות מוצר מחייבות, ולא הצעות:
+
+1. **אתר לקוחות של עסק (Tenant Customer Experience):** העסק הוא בעל השליטה בעיצוב האתר שלו. בחירותיו נשמרות בהגדרות המיתוג ומשפיעות בעקביות על כל מסכי הלקוח של אותו עסק, לרבות דף העסק, הקטלוג/מוצרים/שירותים, גלריה, מסכים משפטיים וניהול תור לקוח כאשר הם מוצגים כחלק מחוויית הלקוח.
+2. הגדרות העסק כוללות את פלטת הצבעים, גופן, ערכת תצוגה, צבע כותרת העסק, פריסת מוצרים בנפרד מפריסת שירותים, פריסת גלריה, תמונת Hero, סדר ותוכן הגלריה ותוכן העסק. אין להחיל בחירה של עסק אחד על עסק אחר.
+3. **מצב נגישות הוא שכבה מעל עיצוב העסק, ולא עריכת מיתוג:** הפעלה/כיבוי של נגישות אינה משנה את הערכים השמורים של העסק. כאשר המצב כבוי, האתר חוזר בדיוק לבחירות העסק.
+4. **כהה וניגודיות גבוהה אחידים בכל אתרי הלקוחות:** הם משתמשים במערכת צבעים סמנטית אחידה של BTime, ולא בגוון כהה שונה לכל פלטת עסק. אין להכניס צבעי זהב או צבעי מותג של עסק כתחליף לצבעי הטקסט/הפעולה במצב כהה. יש לשמר צבעי תמונות ותוכן חזותי, וכן צבעים סמנטיים כשיש להם משמעות (הצלחה/שגיאה/אזהרה) בכפוף לניגודיות.
+5. **סרגל הנגישות גלובלי:** הוא מופיע בכל דפי BTime, וכל אפשרויות הנגישות משפיעות על הדף הפעיל — לקוח, ניהול עסק, חשבון, auth ומנהל פלטפורמה.
+6. **הפרדת מיתוג:** ממשקי BTime הפנימיים נשארים בשפת העיצוב של BTime (Navy/ניטרלי), ואינם מקבלים את פלטת העסק. סרגל הנגישות כן מוצג בהם.
+7. **הפרדה בין תצוגה לפונקציונליות:** פלטה, theme, פריסה, גופן, גלריה ונגישות משנים הצגה בלבד. הם אינם משנים נתונים, הרשאות, פעולות, זמינות, תורים, פניות, הזמנות, תקשורת או תהליכי API.
+
+#### ב. טבלת תחולה — מסך מול הגדרות
+
+| מסך/אזור | פלטת העסק והגדרות עיצוב העסק | סרגל והעדפות נגישות גלובליים | צבעי BTime |
+|---|---|---|---|
+| דף עסק ציבורי `/biz/[slug]` או דומיין עסק | כן — כל ההגדרות שנבחרו לעסק | כן — כהה/ניגודיות/טקסט/ריווח/קישורים/focus/הפחתת תנועה | לא במקום מיתוג העסק |
+| קטלוג, מוצרים ושירותים | כן — כולל פריסה נפרדת למוצרים ולשירותים | כן | לא במקום מיתוג העסק |
+| גלריית עסק | כן — slider או thumbnails, תמונת Hero וסדר התמונות | כן; אין להפוך/לצבוע מחדש תמונות | לא במקום מיתוג העסק |
+| מסמכים משפטיים של העסק | כן, כאשר מוצגים כחלק מאתר העסק | כן | לא במקום מיתוג העסק |
+| ניהול תור של לקוח | כן, ככל שמוצג כחלק ממסלול לקוח של אותו עסק | כן | לא במקום מיתוג העסק |
+| Dashboard של בעל העסק `/manage/[token]` | לא | לא | כן |
+| Account `/account` | לא | לא | כן |
+| Login/Register/Forgot password | לא | כן — סרגל נגישות גלובלי | כן |
+| Platform Admin וכלי ניהול פנימיים | לא; בחירת עיצוב לעסק בטופס יצירת עסק היא הגדרה שנשמרת לאותו עסק בלבד | לא | כן |
+| דף BTime הציבורי/שיווקי ומסמכי BTime | לא | לא — מחוץ לחוויית לקוח של עסק | כן |
+
+הערה: כאשר מנהל פלטפורמה יוצר עסק ובוחר עבורו פלטה/פריסה, הבחירה נשמרת כערכי העסק. היא אינה צובעת את מסך מנהל הפלטפורמה עצמו.
+
+#### ג. מיפוי Dashboard של בעל העסק
+
+מקור ניווט: `web/components/manage/Dashboard.tsx`. שלוש קבוצות הניווט:
+
+| קבוצה | לשוניות | תפקיד ומאפייני תצוגה שנסקרו |
+|---|---|---|
+| עבודה יומית | Calendar, Leads, Waitlist, Reviews | מסכי עבודה תפעוליים. יש לשמור צבעי סטטוס ומשמעותם, טפסים, פעולות אישור/דחייה/ביטול, pagination וחיפוש. אינם אתר הלקוח ואינם מקבלים פלטת עסק. |
+| תוכן האתר | Products, Gallery | עריכת תוכן שיוצג באתר הלקוח. בחירת פריסה/תמונות כאן משפיעה על אתר הלקוח בלבד; ממשק העריכה עצמו נשאר BTime. |
+| הגדרות העסק | Hours, Business, Design, Legal, Push | עריכת שעות, פרטי עסק, עיצוב אתר הלקוח, מסמכים משפטיים והעדפות Push. מסך Design שומר הגדרות storefront; שאר ממשק הניהול נשאר BTime. |
+
+פרטי רכיבים:
+
+- `CalendarPanel.tsx`: לוח יום/חודש, סיכום יום, תורים, יצירת תור ידנית, חסימות, בחירת שירות/שעה ופעולות. קיימים משטחי white/gray לצד tokens primary/ink; יש לשמר סטטוסי תור, משך שירות, buffer, זמינות והפעולות ללא שינוי. אין להחיל עליו פלטת tenant; סרגל הנגישות ומצביו הגלובליים כן חלים עליו.
+- `LeadsPanel.tsx`: חיפוש, סינון סטטוס, בחירה מרובה, ייצוא, כרטיסי פנייה, אישור/דחייה, טלפון/WhatsApp, פרטי תור/המתנה והערות. צבעי סטטוס/ערוץ הם סמנטיים; לבדוק ניגודיות אך לא למחוק משמעות.
+- `WaitlistPanel.tsx`: סינון, pagination, כרטיסי בקשה, סטטוס, יצירת תור מתוך בקשה, קישור ניהול ומחיקה. ירוק/אדום/primary מייצגים הצלחה/שגיאה/פעולה; יש לשמר.
+- `ReviewsPanel.tsx`: הצגה/הסתרה/מחיקה של ביקורות, דירוג כוכבים ומצב פרסום. Amber לכוכבים/הדגשת סטטוס הוא סמנטי; אין להחזיר כפתור דיווח שהוסר בהחלטה קודמת.
+- `ProductsPanel.tsx`: רשימת פריטים, חיפוש/סינון/מיון, עריכה/יצירה, סוג מוצר/שירות, תיאור, פרטים נוספים, מחיר/מחיר מול העסק, תמונות ומחיקה. הממשק נשאר BTime; הנתונים והפריטים שנשמרים מוצגים באתר לפי בחירות העיצוב של העסק.
+- `GalleryPanel.tsx`: העלאת תמונות, מגבלת 7 תמונות, סדר, בחירת Hero, בחירת אייקון, alt text ומחיקה. הפעולות מעדכנות את התוכן/ההגדרות של אתר הלקוח, אך מסך הניהול עצמו אינו מקבל את עיצוב העסק. יש לשמר סדר ותמונות, ולא למחוק תמונה נבחרת לפני טיפול עקבי בהעדפת Hero/Icon.
+- `HoursPanel.tsx`: שעות פתיחה, ימים סגורים וטווחי שעות מרובים. אין לשנות משמעות נתונים או זמינות.
+- `BusinessPanel.tsx`: שם, טלפון, WhatsApp, דוא"ל, רשתות, כתובת, שפת storefront, תיאור, הצגת ביקורות, הודעת עסק, תבנית WhatsApp, הגדרות מוצר/שירות. קיים fallback לפלטת natural כאשר אין צבעים; יש לאמת מול ברירות המחדל של DesignPanel ולא ליצור ברירות מחדל סותרות.
+- `DesignPanel.tsx`: בחירת שש פלטות, ארבעה גופנים, ארבע ערכות theme, פריסת גלריה slider/thumbnails, פריסת מוצרים ופריסת שירותים בנפרד מתוך cards/list/carousel/luxury_catalog, וצבע כותרת העסק. שמירה מעדכנת `branding`. ברירת המחדל בקוד: natural, soft, slider, cards/cards. אין לשנות ברירות מחדל או נרמול בלי החלטה מפורשת.
+- `LegalPanel.tsx`: עריכת מסמכים משפטיים של העסק, תצוגת טקסט/תוכן ושמירה. הממשק הניהולי נשאר בעיצוב BTime ומקבל נגישות גלובלית; מסמך ציבורי שמוצג ללקוח מקבל את פלטת העסק, ובשני המקרים סרגל הנגישות הגלובלי זמין.
+- `PushSettingsPanel.tsx`: הפעלת Push לבעל העסק/לקוחות והגדרות מכשיר/הרשאות. הודעות unavailable/permission הן מצב תפעולי; אין לשנות הרשאות או שליחת Push במסגרת תיקון עיצוב.
+- `CommunicationSettingsPanel.tsx`: העדפות SMS/תזכורות, מכסות, סטטוסים וזמני תזכורת. זהו מסך ניהול עסקי ולא מסך לקוח; צבעי יתרה/אזהרה/שגיאה הם סמנטיים.
+- `GoogleCalendarPanel.tsx` ו-`CalendarTimeline.tsx`: רכיבי לוח/סנכרון; נשארים בממשק ניהול BTime.
+
+#### ד. מסכי מנהל הפלטפורמה
+
+מקורות שנמצאו:
+
+- `web/app/platform-admin/page.tsx`: דף כניסה לניהול הפלטפורמה, קישור לשיתוף דף BTime הראשי, פתיחת לוח הבקרה, רשימת עסקים, יצירה/עריכה/סטטוס/מנויים ופעולות ניהול. טופס יצירת עסק כולל בורר פלטה, theme, פריסות וגלריה; אלה ערכי branding של העסק שנוצר, לא צבעי ה-Platform Admin.
+- `web/app/platform-admin/admin.css`: שכבת עיצוב ייעודית ל-`.btime-admin-home`, עם Navy/blue/slate ורקעים ניטרליים. היא scoped למסך זה, אך יש לבדוק selectors מול מצב כהה גלובלי.
+- `/platform-admin/content`: ניהול תוכן ותקשורת, הודעות, מדיה, קהלים/נמענים והיסטוריה. משתמש ב-`content.css` ובמחלקות bac-* עם צבעי BTime וסטטוסים.
+- `/platform-admin/channels`: הגדרות/הרשאות ערוצי תקשורת.
+- `/platform-admin/retention`: מדיניות שמירת נתונים.
+- `/platform-admin/communication-inventory`: מלאי תקשורת, רכישות/יתרות/צריכה ומעקב.
+- `/platform-admin/communication-queue`: תור תקשורת, סטטוסים, חיפוש ובקרת טיפול.
+- נמצאו גם נתיבים `/platform-admin/channels`, `/platform-admin/content`, `/platform-admin/retention`, `/platform-admin/communication-inventory`, `/platform-admin/communication-queue`. יש לסקור כל אחד ברמת מצבי loading/empty/error/active/disabled וה-CSS שלו לפני איחוד עיצוב גלובלי. אין לשנות לוגיקת ניהול/תקשורת.
+
+#### ה. חשבון, הרשמה והתחברות
+
+- `AccountDashboard.tsx` מציג פרטי משתמש, התראות BTime, יצירת עסק לבעל חשבון ללא עסק, העדפות דיוור, פרטי עסק/מנוי, קישור קבוע לניהול, שחזור/שיוך קישור, בקשת ביטול/מחיקה, תמיכה וקישורים משפטיים. זהו מסך BTime ולא storefront. יש לשמור הודעות סטטוס ופעולות קיימות.
+- `account.css` מעצב את אזור החשבון לפי `main:has(nav[aria-label="מסמכי BTime"])`, עם רקע gradient בהיר, צבעי Navy, משטחים לבנים וכפתורים מותאמים. selector מבוסס `:has` וצריך להיבדק בתמיכת דפדפנים/היקף, אך אין להסירו בלי חלופה.
+- `AccountAuthForm.tsx` משמש Login/Register; כולל שדות email/password, הצגת סיסמה, אימות משפטי ב-registration, טקסטי שגיאה/טעינה וניווט לפי role. עיצובו Tailwind slate/blue. יש לשמר הפרדה בין הרשמת בעל עסק לבין יצירת עסק בסופר אדמין.
+- `ForgotPasswordForm.tsx` ומסכי login/register/forgot-password הם ממשקי BTime. סרגל הנגישות הגלובלי ומצביו חלים בהם; אין להחיל עליהם branding של tenant.
+- קישור/הצהרת נגישות של BTime במסכי החשבון נשארים קישורים למסמכי BTime, לא למסמכי עסק.
+
+#### ו. מצב נגישות בפועל — פערים מול ההחלטה
+
+ממצא קוד קריטי: `GlobalAccessibilityToolbar` מורכב ב-root layout ונשלח לו `isStorefrontHost`; הוא מחשב את קישור ההצהרה לפי host ונתיב, אך עצם הצגתו אינה מוגבלת במסמך הרכיב למסלולי storefront בלבד. `AccessibilityToolbar` מוסיף classes על `html` כגון `a11y-dark`, `a11y-contrast`, `a11y-font-* ` ועוד.
+
+ממצא קוד קריטי נוסף: `globals.css` מכיל קבוצות dark כלליות המשתמשות ב-`html.a11y-dark body` וב-selectors רחבים, לצד overrides ל-`.brand-root`, marketing ו-seller dashboard. עצם ההשפעה על מסכי BTime הפנימיים אינה שגיאה — היא נדרשת לפי ההחלטה הגלובלית. הבעיה היא חוסר אחידות, overrides חופפים וצבעי זהב/חריגים שאינם מבוססים על semantic tokens. יש לאחד את כל הדפים למערכת dark אחידה, תוך מיפוי משטחי BTime ומשטחי tenant.
+
+**הכלל הנדרש לתיקון עתידי:**
+- סרגל הנגישות מוצג בכל המסלולים הקיימים; אין להוסיף תנאי host/path שמסתיר אותו ב-/manage, /account, /login, /register, /platform-admin, marketing או מסמכי BTime.
+- מצב dark/contrast/typography/spacing/links/focus/reduced-motion יחול על כל הדפים. יש להגדיר scope בטוח שמכסה את משטח התוכן הפעיל בלי לשבור רכיבים קבועים, dialogs או portals.
+- מצב dark יהיה אחיד בין עסקים: semantic tokens קבועים של BTime עבור רקע, משטח, טקסט, גבול, פעולה ומיקוד. אין להחזיר צבע זהב קבוע. בעת כיבוי dark/contrast חוזרים לצבעי העסק שנשמרו.
+- העדפות מקומיות ב-`localStorage` תחת `a11y-prefs` נשארות כפי שהוחלט; אין לשנות שמירה/איפוס כעת. יש לוודא שלא מוחלת העדפה על מסך BTime פנימי רק מפני שהוא חולק אותו origin.
+- יש לבדוק את ה-toolbar עצמו: הוא מחוץ ל-`.brand-root` ברמת root, ולכן יש לוודא שהוא מקבל palette כהה/ניגודיות קבועה של BTime ולא משתנה לפי צבעי עסק.
+
+#### ז. מפת קוד: להשאיר, לאחד, להחליף או להסיר
+
+הטבלה היא מפת החלטות לתיקון עתידי — **אין להסיר קוד בשלב התיעוד**:
+
+| אזור/קוד | פעולה עקרונית | תנאי לפני הסרה |
+|---|---|---|
+| `--brand-*` ו-`.brand-root` | להשאיר כבסיס מיתוג tenant | לשמור את הזרקת המשתנים ואת הפרדת platform/customer; לא לשנות את הערכים השמורים |
+| `data-storefront-theme`, `data-font-style`, `data-layout` | להשאיר | לאחד selectors כפולים רק אחרי הוכחת כיסוי לכל ארבעת themes וכל הפריסות |
+| `product_layout`, `service_layout`, `hero_gallery_layout` | להשאיר ולשמר נפרדות | אין למזג שדות או לשנות ערכים קיימים; legacy normalization נבדק בנפרד |
+| CSS dark הכללי על `html.a11y-dark body` | לא להסיר את התחולה הגלובלית; לאחד ל-semantic tokens אחידים | לשמר השפעה בכל routes, כולל מסכי BTime פנימיים; לצמצם כפילויות רק לאחר בדיקות רכיב/route |
+| קבוצות dark החוזרות (כ-3387–3479, 3578–3683, 3712–3738) | **נוקו ב-commit bc2a0cb** | הוסרו 232 שורות מהקבוצות החופפות והוחלפו בשכבת semantic tokens קנונית; נדרשת עדיין בדיקת visual regression |
+| צבעי gold קשיחים ב-dark עבור `.business-title` ו-`.storefront-card-price` | **הוסרו ב-commit bc2a0cb** | הוחלפו ב-`--brand-primary` האחיד בזמן dark mode; צבעי העסק נשמרים במצב רגיל |
+| CSS dark ל-`.seller-dashboard-header`, `.seller-public-link-card`, `.seller-onboarding-card` | לשמר את תחולת dark הגלובלית ולבדוק/לאחד עם tokens סמנטיים | לא להסיר dark מה-Dashboard; אין להחיל עליו tenant branding |
+| `account.css`, `admin.css`, `content.css` | להשאיר כעיצובי BTime נפרדים; לבדוק selectors | אין להסיר עד שהוחלפה כל התנהגות ייחודית ונבדקו responsive, טפסים וסטטוסים |
+| צבעי סטטוס (success/error/warning), דירוגים, צבעי רשתות חברתיות | להשאיר סמנטיים/מותגיים | ניתן לשנות רק לאחר בדיקת ניגודיות והסכמה מפורשת; לא להחליף בצבע tenant או dark כללי ללא הבחנה |
+| hard-coded white/gray/blue בתוך מסכי seller/admin | לסווג לפי תפקיד, לא למחוק אוטומטית | להחליף רק כאשר הם פוגעים בעקביות BTime או בנגישות; לוודא שלא מדובר בסטטוס/פעולה/תוכן |
+| selectors ישנים/חופפים ב-`.storefront-contact-zone` ו-`.storefront-card-action` | לאחד base + variants | רק לאחר DOM mapping לכל הפעולות ותיעוד איזו גרסה מנצחת בפועל בכל breakpoint/theme |
+| `data-storefront-profile="default"` | להשאיר עד אימות | לא להסיר selectors של פרופיל לפני אימות שימוש, נתונים קיימים ומקור הערך |
+
+#### ח. חוק מחייב לניהול קוד ישן/לא רלוונטי
+
+לא מוחקים קוד רק כי הוא נראה ישן, כפול או לא בשימוש. כל מועמד להסרה חייב לקבל רשומת Change/Rationalization הכוללת:
+1. נתיב קובץ ושם selector/function/component מדויק.
+2. הוכחה שהוא אינו בשימוש או שהוא סותר כלל שאושר.
+3. איזה קוד/מנגנון מחליף אותו, או מדוע אין לו תחליף.
+4. אילו routes, themes, layouts, states ו-breakpoints הושפעו.
+5. האם מדובר בקוד תצוגה בלבד או שיש לו השפעה פונקציונלית.
+6. בדיקות לפני/אחרי ותוצאה; אם לא ניתן להריץ בדיקה, לציין במפורש.
+7. אישור בעל המוצר לפני הסרה אם קיימת השפעה על התנהגות או החלטת מוצר.
+8. הסרה קטנה ומבודדת, לא מחיקה גורפת של בלוק CSS על סמך מספרי שורות.
+
+**סדר עבודה לפני מימוש:** (1) להשלים את מפת כל המסכים/נתיבים וה-CSS, (2) להשלים טבלת מצבים ומטריצת בדיקות, (3) להציג לבעל המוצר את רשימת הפערים והסרות המוצעות, (4) לקבל אישור, (5) לבצע שינוי קטן ומבוקר, (6) להריץ בדיקות, (7) לעדכן מסמך זה ואת PR. אין merge/deploy ללא אישור נפרד.
+
+**סטטוס הסבב:** הושלם מיפוי סטטי של רכיבי storefront שכבר פורטו בסעיפים הקודמים, Dashboard של בעל העסק, אזור החשבון, מסכי auth, ודפי Platform Admin הראשיים ותתי-המסלולים שזוהו. נותר להשלים מעבר שיטתי על כללי CSS רוחביים/כפילויות והוכחת route scope, וכן להכין מטריצת בדיקות מלאה. לא בוצעו שינויי קוד מוצר, לא הוסרו selectors ולא בוצעו בדיקות דפדפן/ניגודיות בפועל.
+
+
+### 2026-12-30 — השלמת מעבר CSS רוחבי ומטריצת אימות
+
+#### א. ממצאי CSS רוחביים מדידים
+
+בוצעה ספירה סטטית של `web/app/globals.css` בענף הנוכחי (3,741 שורות):
+
+- 835 כללי selector שזוהו בסריקה טקסטואלית.
+- 388 הופעות של `!important`.
+- selectors שחוזרים במספר בלוקים: `.brand-root .storefront-universal-content` (11), `.brand-root .storefront-hero-actions` (8), `.brand-root .storefront-contact-zone` (8), `.brand-root .storefront-card` (7), `.brand-root .storefront-universal-hero` (6), `.brand-root .storefront-universal-hero-media` (6), `.brand-root #contact-section` (5), `.brand-root .storefront-items-list` (4), `.brand-root .storefront-items-list[data-layout="carousel"]` (4), `.brand-root .storefront-card-action` (3) ומספר selectors נוספים.
+- אזור `.storefront-contact-zone` מוגדר שוב ושוב בטווחים 2635–2672, 2698–2722, 2821–2838, 2943–3012. קיימות גרסאות boxed/reset/full-bleed/pseudo-element/editorial. אין להסיר אף אחת עד שמזהים את הגרסה המנצחת בפועל לכל theme ו-breakpoint.
+- פעולות `.storefront-card-action` מקבלות כללים חוזרים בטווחים 168, 581, 670–744, 1567, 1875–1886, 2505–2511, 2728–2734, 2814, 3044, 3251–3260. יש להפריד במפורש בין select, WhatsApp, כמות ופעולות אחרות.
+- יש קבוצות `a11y-dark` שונות בטווחים 3387–3479, 3578–3683, 3712–3738. הן כוללות selectors כלליים ל-body ולרכיבים, overrides ל-brand-root, חריגי seller dashboard, שכבת contrast/readability, צבעי זהב, וכללים נוספים לרכיבים.
+- המספרים הם כלי איתור בלבד: selector שחוזר אינו בהכרח dead code. לעיתים הבלוקים הם media query, theme variant או תיקון מכוון. אין למחוק לפי ספירה בלבד.
+
+#### ב. ממצא ניתוב וסרגל נגישות
+
+`web/app/layout.tsx` מרנדר את `GlobalAccessibilityToolbar` תמיד לצד `children`, בכל route של האפליקציה. הוא מעביר `isStorefrontHost` על סמך קיום `x-original-host`; בתוך הרכיב נעשה שימוש בנתיב בעיקר לבחירת קישור הצהרת נגישות. אין תנאי שמונע את רינדור הסרגל ב-`/manage`, `/account`, `/login`, `/register` או `/platform-admin`.
+
+מסקנה: אין לצמצם את הצגת הסרגל לפי host או path. יש לאמת שכל המסלולים הקיימים מקבלים מופע יחיד של הסרגל, כולל דומיין עסק, `/biz`, `/manage`, `/account`, auth ו-Platform Admin.
+
+בנוסף, `AccessibilityToolbar` מוסיף classes ל-`html`, ו-CSS משתמש בהם כדי להחיל העדפות. מאחר שההעדפות גלובליות, יש להבטיח שהן חלות באופן עקבי על כל המסכים, גם במעבר route, ולא משאירות רכיבים פנימיים/portals מחוץ לתחולה. יש לשמר את ההתמדה המקומית שכבר אושרה.
+
+#### ג. חלוקת CSS לשכבות — מצב יעד
+
+| שכבה | root/scope נדרש | מה מותר לה לשנות |
+|---|---|---|
+| BTime platform | מסכי שיווק, auth, account, seller dashboard, platform admin | צבעי BTime, משטחים, טקסט, controls וסטטוסים פנימיים |
+| Tenant brand | root ייעודי של חוויית לקוח עסקית | צבעים, גופן, theme, פריסות, גלריה ורכיבי storefront לפי הגדרות העסק |
+| Global accessibility preferences | בכל דפי BTime | dark/contrast/text-size/spacing/links/focus/reduced-motion חלים בכל routes; tenant branding נשאר מוגבל ל-customer pages וחוזר כשההעדפה כבויה |
+| Semantic status | רכיבים בכל מסך לפי משמעותם | success/error/warning/info ודירוגים; חייבים להישאר קריאים בכל שכבה |
+
+כלל חשוב: dark mode מגדיר semantic roles אחידים לכל דפי BTime, אך אין פירושו שכל רכיב חייב להיות אותו צבע. יש להשתמש ב-role סמנטי אחיד (רקע עמוד, surface, טקסט ראשי/משני, גבול, פעולה, focus), עם מיפוי עקבי לרכיבי platform ו-tenant. צבעי status יישארו מובחנים.
+
+#### ד. מטריצת בדיקות מחייבת לפני הסרת קוד
+
+| ממד | ערכים שיש לכסות |
+|---|---|
+| סוג מסלול | דומיין עסק; `/biz/[slug]`; legal עסק; appointment/customer management; seller `/manage/[token]`; account; login/register/forgot/reset/verify; platform admin; marketing; platform legal |
+| זהות עסק | כל שש הפלטות: lavender, rose, natural, luxury, blue, minimal |
+| theme | soft, flat, editorial, creative |
+| פריסת מוצרים | cards, list, carousel, luxury_catalog |
+| פריסת שירותים | cards, list, carousel, luxury_catalog (בנפרד ממוצרים) |
+| גלריה | slider, thumbnails; 0 תמונות, תמונה אחת, מספר תמונות, Hero שנבחר, מחיקת Hero |
+| שפה וכיוון | עברית RTL, אנגלית LTR, רוסית LTR |
+| מסך | מובייל קטן 320px, מובייל 360–430px, טאבלט, דסקטופ |
+| נגישות | רגיל, dark, contrast, dark+contrast, כל אחד עם שינוי טקסט/ריווח/קישורים/focus/reduced motion |
+| מצב רכיב | default, hover, focus-visible, selected, disabled, loading, empty, error, success, long content |
+| אינטראקציה | מקלדת בלבד, מגע, פתיחה/סגירה dialog, חזרת focus, scroll, קישור חיצוני, טופס ושמירה |
+
+#### ה. תנאי קבלה (Definition of Done) למסמך ולתיקון עתידי
+
+1. כל route סווג כ-platform, seller, או customer storefront; אין route לא מסווג.
+2. סרגל הנגישות מוצג בכל route קיים, לרבות domain rewrite וגם `/biz`, seller, account, auth ו-platform admin.
+3. מצב כהה/ניגודיות אינם משנים שום מסך BTime פנימי.
+4. כל עסק רואה את הפלטה/פריסות/גופן/theme/גלריה שהוא שמר בכל מסכי הלקוח הרלוונטיים.
+5. dark/contrast אחידים בין עסקים, והכיבוי מחזיר את הגדרות העסק ללא שינוי.
+6. אין צבעי זהב קשיחים או overrides נקודתיים שאינם חלק ממערכת ה-semantic tokens המאושרת.
+7. צבעי status, social brand icons, תמונות ופעולות עסקיות נשמרים במשמעותם.
+8. כל selector שמוסר מופיע ברשומת הסרה לפי סעיף ח לעיל, עם הוכחת שימוש/אי-שימוש, חלופה, routes/tests ואישור נדרש.
+9. בדיקות ניגודיות מבוצעות בפועל על computed colors, לא רק על ערכי CSS מקוריים.
+10. אין שינוי API/DB/תוכן/פעולה עסקית, ואין merge/deploy בלי אישור.
+
+#### ו. מה הושלם ומה עדיין לא הוכח
+
+- הושלם מעבר סטטי על: מסכי storefront והלקוח, רכיבי קטלוג/גלריה/שעות/משפטי/תור, כל לשוניות Dashboard שזוהו, Account, Auth, דף Platform Admin הראשי ותתי-נתיבי התוכן/ערוצים/שמירה/מלאי/תור תקשורת, root layout, ו-CSS מרכזי.
+- הושלמה מפת כללי מוצר והפרדת שכבות, כולל פערים בין ההחלטות לבין המימוש הקיים.
+- נמצאו פערים ממשיים: סרגל גלובלי בכל route; CSS dark כללי על body; מספר קבוצות dark חופפות; צבעי זהב ב-dark; ריבוי selectors ל-contact/actions.
+- לא הוכח עדיין שכל תתי-מסכי Platform Admin עברו בדיקה פרטנית של כל מצב ופקד; הם זוהו וסווגו לפי ייעודם, ונדרש סבב פרטני על ה-CSS והאינטראקציות לפני שינוי.
+- לא בוצעה בדיקת דפדפן, צילום מסך, contrast measurement, או בדיקה אוטומטית. אין לטעון שהמימוש הנוכחי תקין חזותית או נגישותית.
+- לא הוסר קוד ולא שונה קוד מוצר. המסמך בלבד עודכן.
+
+**סטטוס:** המיפוי הסטטי העיקרי הושלם. לפני סגירת PR #173 כמסמך מוכן לאישור נותר לבצע אימות אחרון של רשימת routes/קובצי CSS תת-מסכים, לוודא שכל ההחלטות ההיסטוריות במסמך אינן סותרות את חוקי התחולה החדשים, ולעדכן את סטטוס PR/commit. כל refactor והסרת קוד נשארים מחוץ להיקף עד אישור מפורש.
+
+
+**הבהרת קדימות למסמך:** ההחלטה הפעילה היא שהסרגל והעדפות הנגישות זמינים בכל דפי BTime. כל ניסוח במסמך שמגביל אותם לאתרי לקוחות בלבד הוא שגוי ומבוטל. פלטת העסק עדיין מוגבלת לאתר הלקוחות של אותו עסק.
+
+
+### 2026-12-30 — השלמת מיפוי routes פנימיים ותתי-מסכי Platform Admin
+
+#### א. מסלולי auth ו-legal
+
+| Route | רכיב/עיצוב | תחולה |
+|---|---|---|
+| `/login` | `AccountAuthForm`, `auth.css` | BTime; סרגל נגישות גלובלי; ללא פלטת tenant |
+| `/register` | `AccountAuthForm`, `auth.css`; קבלת תנאים/פרטיות וגרסת מסמכים | BTime; סרגל נגישות גלובלי |
+| `/forgot-password` | `ForgotPasswordForm` | BTime; סרגל נגישות גלובלי |
+| `/reset-password` | `ResetPasswordClient` | BTime; סרגל נגישות גלובלי |
+| `/verify-email` | `VerifyEmailClient` | BTime; סרגל נגישות גלובלי |
+| `/platform-legal` | `PlatformLegalContent` | מסמכי BTime; סרגל נגישות גלובלי |
+| `/biz/[slug]/legal` | מסמכי העסק | אתר לקוח; פלטת העסק; סרגל והעדפות נגישות גלובליים |
+| `/biz/[slug]/appointment` ו-`/biz/[slug]?manage=...` | ניהול תור מצד הלקוח | אתר לקוח; פלטת העסק; סרגל והעדפות נגישות גלובליים |
+| `/manage/[token]` | Dashboard בעל העסק | BTime; סרגל נגישות גלובלי |
+
+`auth.css` מעצב את מסכי Login/Register ברקע gradient בהיר, כרטיס לבן, Navy ושדות עם focus כחול. הוא משתמש ב-selectors מבוססי `:has()`; יש לבדוק scope ותמיכה לפני שינוי, אך לא להסירו אוטומטית. `ForgotPasswordForm`, `ResetPasswordClient` ו-`VerifyEmailClient` דורשים בדיקת רכיבים נפרדת אם משנים עיצוב auth; עצם היעדר import של auth.css בדפים אלה אינו הוכחה שהעיצוב חסר או מיותר.
+
+#### ב. תתי-מסכי Platform Admin — פירוט נוסף
+
+- `/platform-admin/channels`: הגדרת ערוצים והרשאות לפי חבילה/עסק, מכסות חודשיות, זמינות, יתרות, סטטוסי Outbox/queue/provider, שגיאות וניסיונות retry. צבעי amber/rose/green הם חיוויי אזהרה/כשל/הצלחה; לשמור את המשמעות. מסך זה BTime בלבד.
+- `/platform-admin/retention`: מדיניות שמירת נתונים לפי חבילה וסוג רשומה/סטטוס, כולל ימים/הפעלה. משטחי white/slate, כפתורי Navy/blue, disabled states. אין לשנות מדיניות או ערכים במסגרת עיצוב.
+- `/platform-admin/content`: `content.css` ו-`bac-*`; תוכן ותקשורת, קהלים, תמונות/מדיה, היסטוריה, מסמכים/שפות ונמענים. צבעי error/success/warning נשארים סמנטיים.
+- `/platform-admin/communication-inventory`: ניהול מלאי תקשורת/יחידות ספק, יתרה, שימוש, פעולות add/consume ובקרה. נדרש לשמר הפרדה בין מלאי, quota, reserved/consumed/billed/refunded.
+- `/platform-admin/communication-queue`: תור מרכזי, סטטוסי עיבוד, שגיאות, חסימות, ביטולים ו-retry. אין לשנות state machine או פעולות worker בתיקון חזותי.
+- כל מסכי Platform Admin משתמשים בצבעי BTime (slate/navy/blue), אינם מקבלים branding של tenant, אך כן מקבלים סרגל נגישות גלובלי.
+
+#### ג. סיווג route מלא ברמת היישום
+
+החלוקה המחייבת היא:
+- **Customer:** דפי `/biz/[slug]`, דפי legal של עסק, appointment/customer management, וכן host עסקי שמנותב ל-`/biz/_site` דרך middleware.
+- **Seller:** `/manage/[token]` וכל Dashboard/לשוניותיו.
+- **Platform:** `/`, auth, account, platform legal, platform admin וכלי ניהול, API/מסכי מערכת שאינם storefront.
+
+הסרגל והעדפותיו מוצגים בכל route בלי קשר ל-host או ל-path. host+path עדיין רלוונטיים לסיווג המיתוג ולבחירת קישור הצהרת הנגישות בלבד. מסלול ניהול בעל עסק וקישור ניהול תור לקוח הם שני מסלולים נפרדים גם אם שניהם קשורים לאותו עסק.
+
+#### ד. סטטוס מסמך מול מצב PR
+
+PR #173 כולל שלושה קבצים: `docs/ACCESSIBILITY_DARK_MODE_AND_LEGAL_REVIEW.md`, `docs/BTIME_DESIGN_SYSTEM_SPEC.md`, ו-`web/app/globals.css`. כלומר, ה-PR הקיים **אינו documentation-only**: הוא כבר כולל שינוי CSS יישומי קודם בנושא dark mode ותג משך שירות. בסבב הנוכחי בוצעו commits למסמך בלבד; לא נוספו שינויים חדשים ל-`web/app/globals.css` או לקוד אפליקטיבי. יש להביא בחשבון את קובץ ה-CSS הקיים בעת סקירת ה-PR ואישורו.
+
+**הבהרה:** מסמך זה הוא מקור האמת לגבי החלטות העיצוב הפעילות. החלטות היסטוריות שמופיעות בסעיפים קודמים נשמרות לצורכי traceability בלבד כאשר הן סומנו כ"מבוטלות/הוחלפו". במקרה של סתירה, הכלל המאוחר מ-2026-12-30 גובר.
+
+
+**הערת ניקוי החלטות היסטוריות:** דרישות קודמות שהרחיבו dark appearance לדף השיווק, ל-auth, לחשבון או למסכי הניהול נשארות פעילות: מצב כהה וסרגל נגישות חלים בכל דפי BTime. רק פלטת העסק ופריסותיו מוגבלות לחוויית הלקוח של אותו עסק.
+
+
+### 2026-12-30 — סטטוס אימות לאחר עדכון המסמך
+
+- עדכון המסמך האחרון נמצא ב-commit `676e864207c97e676bf2633b64e7e9106e120c03`.
+- PR #173 נשאר פתוח כ-Draft ולא ממוזג.
+- בבדיקת GitHub Actions על commit זה, שלוש הריצות הבאות היו פעילות בזמן הבדיקה: `Web build and lint`, `BTime frontend accessibility smoke test`, `Validate`. אין עדיין תוצאה סופית ולכן אין לסמן אותן כעברו.
+- בדיקת CI אינה תחליף למעבר חזותי ידני, למדידת contrast בפועל או לאימות מסלולי host עסקי.
+- מסמך המיפוי עודכן; לא נעשתה הסרה של CSS/JS ולא נעשה שינוי נוסף בקוד המוצר.
+
+
+### 2026-12-30 — תיקון החלטת תחולת הנגישות לפי הבהרת בעל המוצר
+
+הניסוח הקודם שנוסף במסמך והגביל את סרגל הנגישות לאתרי לקוחות היה שגוי. הוא מתוקן כאן במפורש.
+
+#### החלטות מחייבות
+1. **סרגל הנגישות מוצג בכל הדפים הקיימים של BTime** — storefront, דומיין עסקי, seller dashboard, calendar/manage, account, login/register, forgot/reset password, verify email, platform admin, דפי BTime משפטיים ודפי שיווק.
+2. כל אפשרויות הסרגל זמינות בכל הדפים, והן משפיעות על הדף הפעיל. אין להסתיר או לכבות אפשרויות רק בגלל סוג route.
+3. **מצב כהה וניגודיות גבוהה אחידים בכל הפלטפורמה** מבחינת מערכת הצבעים הסמנטית. הם אינם נגזרים מפלטת עסק ואינם מייצרים dark palette נפרדת לכל tenant.
+4. במצב רגיל, אתר הלקוח חוזר לצבעי/גופן/ערכת/פריסת העסק שנשמרו. מסכי BTime הפנימיים חוזרים לעיצוב BTime. מצב נגישות אינו משנה את הגדרות המיתוג שנשמרו.
+5. פלטת העסק, גופן, theme, פריסות קטלוג/שירותים וגלריה ממשיכים לחול רק על חוויית הלקוח של העסק, ולא על Dashboard, Account או Platform Admin.
+6. יש לשמר מופע אחד עקבי של הסרגל בכל route. אין להוסיף סרגל נוסף ברמת דף אם כבר קיים מופע root משותף.
+
+#### נגישות כללית — דרישות בסיס שאינן תלויות בסרגל
+סרגל הנגישות אינו תחליף להנגשה תקינה של המוצר. כל דף וכל רכיב חייבים לעמוד בדרישות הבסיס גם כאשר כל האפשרויות בסרגל כבויות:
+- ניווט מלא במקלדת, סדר Tab הגיוני, ללא מלכודות מקלדת, ויכולת לצאת מכל dialog/popover.
+- focus-visible ברור ובעל ניגודיות מספקת לכל כפתור, קישור, שדה, לשונית ופקד.
+- מבנה סמנטי נכון: landmarks, headings בסדר הגיוני, buttons לפעולות ו-links לניווט, labels מחוברים לשדות.
+- שמות נגישים לפקדים ואייקונים; תמונות משמעותיות עם alt מתאים, ותמונות דקורטיביות מוסתרות מקוראי מסך.
+- הודעות שגיאה, הצלחה, טעינה ושינויי מצב נמסרות גם לקורא מסך (למשל aria-live/status כאשר מתאים), ולא באמצעות צבע בלבד.
+- ניגודיות טקסט/רקע ורכיבי UI עומדת ביעדי WCAG 2.2 AA המתאימים; מידע אינו מועבר באמצעות צבע בלבד.
+- הגדלת טקסט ו-zoom עד 200% לפחות, ללא חיתוך תוכן או אובדן פעולות; responsive ו-reflow ברוחב צר.
+- תמיכה ב-RTL/LTR, עברית/אנגלית/רוסית, ובשינויי שפה/כיוון בלי לפגוע בסדר קריאה.
+- אזורי מגע בגודל נוח, ריווח בין פעולות, ושימוש ללא hover בלבד.
+- תמיכה ב-`prefers-reduced-motion`, ללא אנימציות חיוניות/מהירות שאינן ניתנות להפחתה.
+- dialogs, lightbox, dropdowns ו-portals: העברת focus פנימה, מניעת בריחת focus כשנדרש, סגירה במקלדת והחזרת focus למפעיל.
+- אין להסתמך על placeholder כתחליף ל-label; לכל שדה יש תווית והנחיות/שגיאות ברורות.
+- בדיקה עם קורא מסך ומקלדת, ולא רק בדיקת CSS/אוטומציה.
+
+#### חוקי dark mode אחיד
+ה-dark mode משתמש באותם semantic roles בכל האזורים: page background, surface/card, primary text, secondary text, border/divider, interactive/action, focus ring, disabled, success, warning, error, info. הערכים צריכים להיות אחידים בין tenant storefront לבין מסכי BTime; אין להכניס צבעי זהב/tenant overrides כתחליף ל-token סמנטי. צבעי תמונות ותוכן מדיה נשמרים, וצבעי סטטוס נשארים מובחנים אך נבדקים לניגודיות.
+
+#### תכנית מימוש מעודכנת
+1. להשאיר את הרינדור הגלובלי של `GlobalAccessibilityToolbar`; לבדוק שאין כפילויות במסלולים או layouts.
+2. למפות את כל ה-classes וה-selectors שהסרגל מפעיל ולוודא שהשפעתם עקבית על כל סוגי הדפים.
+3. לאחד קבוצות dark/contrast חופפות ל-semantic tokens גלובליים, ולספק מיפוי לרכיבי BTime ולרכיבי tenant.
+4. להסיר רק overrides שסותרים את הכללים המאושרים (למשל צבעי זהב קשיחים במצב dark) לאחר בדיקת כל הרכיבים והמצבים.
+5. לבצע תיקוני נגישות בסיסיים לכל הרכיבים, גם ללא מצב נגישות פעיל.
+6. להריץ בדיקות route × מצב נגישות × RTL/LTR × breakpoint × keyboard/screen reader, ולתעד תוצאות לפני הסרה/איחוד של קוד.
+
+**הערת תחולה:** כל סעיף מוקדם במסמך שאומר שהסרגל או מצב כהה אינם חלים על Seller/Account/Auth/Platform Admin מבוטל. אין לפרש אותו כדרישה פעילה.
+
+### 2026-12-30 — סגירת מיפוי סתירות והיקף מימוש
+
+#### החלטת תחולה קנונית
+- GlobalAccessibilityToolbar מותקן פעם אחת ב-web/app/layout.tsx ולכן נגיש בכל route. הפרופ isStorefrontHost משמש לבחירת קישור הצהרת הנגישות בלבד; הוא אינו אמור לשמש להסתרת הסרגל או להגבלת העדפות.
+- כל העדפות הסרגל — גודל טקסט, ניגודיות, dark, הדגשת קישורים, ריווח, גופן קריא, focus והפחתת תנועה — חלות בכל דפי BTime. ההעדפות נשמרות ב-localStorage תחת a11y-prefs ואינן מתאפסות בעת ניווט.
+- פלטת/גופן/theme/layout/גלריית tenant חלים רק בדפי הלקוח של אותו עסק. במצב נגישות פעיל, שכבת הצבע הסמנטית האחידה של BTime גוברת זמנית; בכיבוי חוזרת תצוגת הבסיס המקורית.
+
+#### ממצאי קוד מאומתים — web/app/globals.css
+- גודל טקסט (a11y-font-*) מוגדר על html ולכן גלובלי.
+- dark mode אוחד ב-commit bc2a0cb לשכבת semantic tokens גלובלית אחת; כללי platform, tenant storefront, seller dashboard ו-marketing משתמשים באותם roles.
+- contrast, line spacing, readable font והדגשת קישורים מוגדרים בשכבה גלובלית החלה על כל body, ובכך נסגרה אי-ההתאמה הקודמת של scope .brand-root בלבד.
+- dark mode מגדיר אותם semantic roles ב-root וב-.brand-root; אין עוד primary זהוב ייעודי ל-tenant בזמן dark. צבעי מיתוג רגילים וסטטוסים נשמרים.
+- .brand-root :focus-visible כבר מקבל טבעת focus דו-גונית, וקיימים כללי prefers-reduced-motion. יש לאמת שהם חלים על כל הפקדים, כולל רכיבים שאינם תחת .brand-root, portals ודיאלוגים.
+- קיימים selectors חוזרים של storefront (למשל contact-zone, hero-actions, storefront-card, items-list). החזרות אינן הוכחה ל-dead code: חלקן מייצגות וריאציות layout/theme/mobile. אין למחוק אותן ללא מיפוי שימוש ובדיקות.
+
+#### גבולות ניקוי והסרה
+1. כללי ה-dark הגלובליים אוחדו; אין להחזיר קבוצות override מקבילות. כל הרחבה עתידית תשתמש ב-semantic roles הקיימים.
+2. ניתן להסיר רק declaration/selector שהוכח כלא בשימוש או כזה שהוחלף במלואו, לאחר חיפוש שימושים בקוד ובדיקת כל routes והמצבים הרלוונטיים.
+3. אין למחוק צבעי status, social-brand icons, תמונות, או הבדלים סמנטיים בין פעולות (למשל בחירת שירות לעומת WhatsApp).
+4. לכל הסרה עתידית יש לתעד קובץ, selector/declaration, סיבת הסרה, replacement, routes ומבחנים שעברו.
+
+#### סטטוס אימות
+- ב-commit 731298dc17f19371a34767511396d50661f67ff9 של PR #173, שלוש בדיקות GitHub Actions — Web build and lint, Validate, BTime frontend accessibility smoke test — הסתיימו בהצלחה.
+- הצלחת CI אינה מוכיחה ניגודיות בפועל או נגישות מלאה. עדיין נדרשים visual review בדפדפן במובייל/desktop, keyboard/screen reader, zoom/reflow, RTL/LTR, portals/dialogs, ובדיקת routes עסקיים דרך host rewrite.
+- השוואת תשעת title/body של מסמכי ה-Registry מול Git טרם הושלמה; אין לכתוב ל-Registry או לפרסם מסמכים במסגרת PR זה ללא אישור מפורש.
+- בוצעה הסרת CSS בפועל ב-commit bc2a0cb; פירוט המחיקות והתחליפים נמצא ב-ACCESSIBILITY_DARK_MODE_AND_LEGAL_REVIEW.md. בדיקות visual regression עדיין פתוחות.
+
+**סטטוס מיפוי:** הושלם ברמת החלטות תחולה, routes עיקריים, root toolbar, משפחות CSS עיקריות והפרדת tenant/platform. מיפוי פרטני של כל רכיב בכל מסך ובדיקות נגישות בפועל נשארים תנאי לפני הכרזה על השלמת המימוש.
+
+### 2026-12-30 — first global accessibility CSS implementation
+
+- Commit: 6c9959b6aecfc79374318f98708c445c8cfa7fb5 (includes the CSS implementation commit cc2be349ea2b2ba5f9d9532ff5c147b82a1a7113 and its documentation).
+- Added a final global preference layer in web/app/globals.css: readable font, line/word spacing, link emphasis, high contrast, dark semantic colors, and explicit combined dark+high-contrast behavior now apply beyond .brand-root.
+- Dark and high-contrast modes temporarily override tenant-root semantic variables with common BTime tokens. When preferences are disabled, tenant styling is restored because no stored tenant configuration is changed.
+- Legacy overlapping dark rules have not yet been deleted. This is intentional: first validate the final layer in all routes and modes, then consolidate/remove only selectors proven redundant.
+- General accessibility (keyboard/screen-reader semantics, focus handling, form errors, dialogs/portals, zoom/reflow, RTL/LTR, target sizes) is not certified by this CSS layer and still requires component-level audit.
+- CI for the latest commit was queued at the time of this note; do not mark it passed until the workflow results are completed.
+- The Production Registry legal content comparison is still outstanding and remains read-only until explicit approval.
+
+### 2026-12-30 — semantic dark token binding follow-up
+
+- Commit 42b35835740cfffa0f90283723ff0d84ed7b1ac4 maps legacy dark surface/text/border/form selectors, storefront/seller surfaces, and marketing surfaces to the shared BTime semantic roles.
+- This is an additive compatibility layer. Existing overlapping declarations remain until visual review proves which ones can safely be removed.
+- CI for the latest code commit is queued; Vercel has not yet produced a preview for that exact commit. No visual/browser validation is claimed.
+
+
+### 2026-12-30 — actual CSS deletion and consolidation
+
+- Commit bc2a0cb55e4b83de5b4900b7e524c6d2a995819f removed 315 lines and added 161 lines in web/app/globals.css (net -154 lines; file size 3,927 → 3,773 lines).
+- Deleted duplicate global dark-mode blocks, repeated marketing/storefront dark overrides, duplicate fixed-color readability/disabled-control rules, the obsolete charcoal/gold tenant dark palette, and old .brand-root-only preference declarations.
+- Replaced those blocks with one canonical platform-wide semantic layer for light high contrast, dark, and combined dark+high-contrast, plus explicit mappings for seller cards/dashboard, storefront cards/service duration, marketing, platform language selector, and form controls.
+- Preserved global text-size, keyboard focus, reduced motion, normal-mode tenant branding, light-mode secondary text, language-selector focus, status/feedback colors, social icons, photos, and unrelated storefront layout/theme selectors.
+- GitHub compare against parent b0f45bc2154587ec428de43d302c23b487d456bc confirms 1 changed file, 161 additions and 315 deletions. This proves actual code removal, not only a new override layer.
+- CI for the cleanup commit was queued when this entry was written. Browser visual checks and general component-level accessibility validation are still required before considering the cleanup fully verified.
+
+### 2026-12-30 — exact duplicate storefront rule removal
+
+- Follow-up commit d8196a1175d72d3a97e7d8c1339a2cda852150fa removed three exact duplicate rules: the jewelry product-card border rule and repeated display:contents declarations for jewelry/treatment-professional and beauty-institute intro layouts.
+- Static scan now finds zero exact duplicate selector groups with identical declaration bodies in globals.css. Repeated selectors with differing declarations remain because they may represent responsive/profile/theme/layout variants and are not automatically redundant.
+- The stylesheet is 3,763 lines after the cleanup. No claims of visual parity are made until route-by-route browser validation is complete.
+
+### 2026-12-30 — unused storefront toolbar wrapper removed
+
+- Deleted web/components/StorefrontAccessibilityToolbar.tsx in commit 9c5b36a92d27c2dfeff3e08f13aff62aaf4e4333 after repository code search found no import/use sites; the customer storefront and legal route already receive the one root-mounted GlobalAccessibilityToolbar.
+- This removes an unused duplicate wrapper rather than deleting the shared AccessibilityToolbar implementation. The single toolbar remains global across all routes.
+- Corrected the localization/legal and current-behavior documents so they no longer describe separate platform/storefront toolbar instances.
+
+### 2026-12-30 — global accessibility preference integration assertions
+
+- Commit 68f8ca98645ec011474d2546c0481ea792923936 extends the existing route-by-route Playwright accessibility test.
+- For every route at mobile and desktop sizes, the test now checks computed global dark, high-contrast, combined dark+high-contrast colors, readable font, line spacing, and reversible text scaling, in addition to toolbar presence and existing axe checks.
+- CI execution remains pending; the new assertions are not considered passed until the workflow completes.
+
+### Follow-up review — combined high-contrast tenant tokens
+
+- A deeper review found that `.brand-root` has tenant-local custom properties. The combined dark+high-contrast mode previously updated the global root but could leave tenant-local variables at ordinary dark values.
+- Commit 47034dbcc21d2847cd8c41edb06b8bfc70d01ebf explicitly applies the combined semantic palette to `.brand-root` as well as `html`.
+- Commit 6f8f010f1d331bb39e414ce97203d22521c5d8fb extends integration assertions to verify body and tenant-root computed background and semantic tokens in both light high-contrast and combined modes.
+- The new code has not yet passed its own CI run; the prior green run predates these commits.
+
+### Additional verified accessibility CSS simplification
+
+- Commit 00dce3081d5726b1c6649bcaf4d13f44713540e2 merged the repeated `html.a11y-spacing` selector blocks into one rule.
+- It also removed the lower-specificity `.brand-root` high-contrast focus override because the global high-contrast `:focus-visible` rule already has greater specificity and applies the same focus ring. The user-controlled keyboard-focus preference was left intact.
+- CSS is now 3,771 lines; this is a two-line net reduction from the previous 3,773-line version.
+
+### Smoke-test assertion correction
+
+- The first tenant-root assertion run reported a false failure because CSS `#fff` and `#ffffff` were compared as different strings. Computed background colors matched the expected light palette.
+- Commit c0861456acd1f7222dd7277d7ee84cffce153b83 accepts both equivalent CSS white hex forms. Runtime CSS was not changed by this test-only correction.
+
+### Unused accessibility translation removed
+
+- Commit 936972090d667aef044c4fdaebec28b7bba906c7 removed the unused `a11yCloseLabel` key from the Hebrew, English, and Russian global toolbar dictionaries after verifying that the toolbar consumes `a11yClose` for its visible close button and never references the extra key.
+
+### Follow-up selector audit — responsive storefront duplicates
+
+- A stricter second-pass scan found three repeated selector/declaration bodies that the first scan missed because it only flagged groups where all occurrences were identical.
+- Commit 2247232f4d4af38e11f2b6d1845e8164889b3a3b removes redundant repeated rules for the two-column grid at 640px, the two-column luxury catalog at 1024px, and the creative-theme mobile `transform: none` reset already covered by a later global rule.
+- CSS is now 3,768 lines. The stricter scan finds zero repeated declaration bodies for an identical selector; the remaining repeated selectors have differing bodies and require context-aware review.
+
+### Corrected global accessibility smoke test — passed
+
+- The corrected smoke test passed on commit `c0861456acd1f7222dd7277d7ee84cffce153b83`. GitHub Actions logs confirm the axe scan passed for all 21 BTime frontend routes at mobile and desktop widths.
+- This successful run includes the body and `.brand-root` semantic-token checks for light high contrast and combined dark+high-contrast. Latest follow-up CSS deduplication is being revalidated separately.
+
+### General accessibility — global OS reduced-motion baseline
+
+- The OS `prefers-reduced-motion` baseline previously applied generic duration reduction mainly within `.brand-root`. Commit 27fd5a888308e3c127c4c4f88a597b56eedf000e extends it to all `body` descendants and the root scrolling element, covering auth, account, marketing, seller and platform-admin routes as well as storefronts.
+- The toolbar reduce-motion preference now also disables smooth scrolling on `html` itself. Removed the old generic storefront-only and gallery-only reduced-motion rules made redundant by the global layer; retained specialized rules that suppress actual hover transforms.
+- Commit 75005e8b9f4a6910a6d4bf9e2a37565a283b7769 adds per-route mobile/desktop assertions for OS reduced-motion behavior. CI is pending.
+
+### General accessibility — 320px reflow check
+
+- Commit 80b184e998ae5a32730830b7e025e143f01a1590 extends the route-by-route Playwright matrix to 320px width and asserts no document-level horizontal overflow on all tested routes. Existing 390px mobile and 1280px desktop coverage remains.
+- Horizontal scrolling contained within widgets remains allowed. This is a 320 CSS-pixel reflow check, not a complete browser zoom certification. CI is pending.
+
+### Accessibility validation — contrast-mode axe scans
+
+- Commit 7040018c1fe7cb9ac2b2433fd70a1e58b6379f40 adds axe-core WCAG scans for dark, combined dark+high-contrast, and light high-contrast modes on every route at 390px.
+- Normal-mode axe remains on every route at 320px, 390px, and 1280px. CI is pending.
+
+### 320px language selector reflow correction
+
+- Commit 67075753ea9ac5c80563012533248ffc72cda85a adjusts the storefront language pill at widths up to 360px so its full control stays within the physical left half of the viewport. The change reduces only internal spacing and font size; labels, native select, keyboard focus treatment, and language behavior remain unchanged.
+- This correction was triggered by the new 320px reflow check. CI revalidation is pending.
+
+### Contrast-mode axe findings and semantic corrections
+
+- Axe scans of dark, combined, and light high-contrast modes revealed real contrast failures in auth/account, platform-admin, marketing, seller dashboard, and storefront routes.
+- Commit 59b1472d119644e9d4bc15d86d1ff8886609fa44 adds accessible mappings for muted neutral 500/600 text, blue links/utility text, green/emerald status text, active accessibility toolbar buttons, and marketing actions/links.
+- Commit 1db1857662883264cb688363f01f85445879a1f1 preserves the shared combined dark+high-contrast palette for marketing links and filled actions.
+- The failing axe report remains documented as a genuine issue; these fixes are pending fresh CI scans.
+
+### Follow-up axe findings — component-specific contrast overrides
+
+- Axe continued to flag page-specific marketing CSS, platform-admin content-editor fields, seller calendar controls, customer appointment cards, and tenant legal/footer links.
+- Commit a7083992138974c0b2f1ee00ce3caf05e5219637 maps those platform/seller/storefront surfaces and controls to the shared semantic palettes.
+- Commit 93e2fd5f4bf8cb7149bdcb9f32e8cdd674ae955b adds final overrides in `marketing.css` so page-level styles do not override global contrast preferences.
+- Fresh axe validation is pending; the previous failure is not waived.
+
+
+### Clarification — normal-mode brand separation vs global accessibility palette
+
+- Tenant branding remains limited to customer-facing business pages in normal mode. Seller dashboard and platform-admin pages use BTime platform branding.
+- This does not limit global accessibility modes: dark appearance and high contrast temporarily apply the same BTime semantic palette across every route, including customer storefronts. Disabling those modes restores the correct normal-mode branding for each area.
+
+### Combined contrast cascade precedence
+
+- Light-only high-contrast selectors were overriding some text and controls when dark mode was simultaneously active. Commit 11a87b3d0da8e849e6408140a6f661cd827efad0 adds explicit combined-state rules so dark BTime surfaces retain white text, blue links remain light blue, and semantic status hues stay distinguishable.
+- Commit 4c181c7bdd624e0edf7c0000d26739ffb05187ff adds computed-color assertions for active accessibility toolbar controls and the panel title in dark and combined modes. CI is pending.

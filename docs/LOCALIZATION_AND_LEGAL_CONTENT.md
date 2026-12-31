@@ -173,7 +173,7 @@ The automated checks cannot verify the actual translations currently saved in th
 
 - Platform legal documents are linked from the public platform footer, registration acceptance, and account navigation. Direct document anchors remain supported.
 - Business storefront legal documents are available at `/biz/[slug]/legal`; legacy per-document URLs redirect to the corresponding section.
-- The existing global accessibility toolbar remains mounted through the platform root layout on platform pages, including `/platform-legal`. Storefront routes intentionally suppress the platform toolbar and use the existing storefront toolbar. This also covers custom-domain rewrites: the root layout uses the middleware-provided `x-original-host` request header to avoid rendering a duplicate platform toolbar when the browser URL remains at the custom domain root. The storefront legal page now includes that same toolbar as well; no separate toolbar implementation is introduced.
+- The root layout mounts exactly one `GlobalAccessibilityToolbar` on every route, including customer storefront, customer legal/appointment pages, seller dashboard, account, auth, marketing, platform admin, and platform legal pages. There is no separate storefront toolbar instance. The host/path is used only to choose the correct accessibility-statement URL; the toolbar language follows the active document language. The middleware-provided `x-original-host` remains relevant for identifying custom-domain storefronts, not for hiding the toolbar.
 - The platform accessibility smoke test checks toolbar presence on every platform route at mobile and desktop viewport sizes, including direct legal-document anchors.
 - Storefront legal-page toolbar presence must also be checked in an environment with the business API available; the platform-only smoke test does not establish that runtime behavior.
 
@@ -191,6 +191,16 @@ The automated checks cannot verify the actual translations currently saved in th
 - The production legal API currently serves complete Hebrew, English and Russian document sets, all at live version `2026-12-29-sms-v1`.
 - A read-only comparison against the reviewed Git release at commit `ee594c5c04b14c773b72785f65b5e0e9316978cb` found title/body differences in all nine Registry document/language combinations. The live content is therefore published but not yet synchronized with the canonical Git source; the intended release version is `2026-12-30`.
 - No production Registry write or automated sync was performed. Reconcile the nine records before considering the legal release complete.
+
+### Production read-only verification — 2026-12-31
+
+- Re-read the live legal API for Hebrew, English, and Russian and compared all nine title/body pairs against the canonical Git Markdown sources in PR #173.
+- Registry version is `2026-12-29-sms-v1` in all three languages.
+- All nine titles differ: the Registry currently uses longer, more descriptive titles than the canonical Git headings.
+- Body wording matches across all nine documents after normalizing the existing representation differences (the Registry's update-date line, list bullets/numbering, and whitespace). No substantive body wording discrepancy was found in this comparison.
+- No Registry write, release-version change, sync, or publication was performed. The earlier 2026-12-30 comparison reflects the prior Git snapshot and is historical; this 2026-12-31 read is the current comparison for PR #173.
+- Any decision to align the nine Registry titles with Git is a separate content decision. Do not run the non-dry-run sync merely to change titles without reviewing the intended displayed titles first.
+
 
 
 ## 2026-12-29 — השלמת עדכון שלושת המסמכים המשפטיים (HE / EN / RU)
@@ -241,3 +251,22 @@ The automated checks cannot verify the actual translations currently saved in th
 - Web lint/build, Validate ו-CRM עברו בהרצה 52749718699 ואחיותיה. בדיקת הנגישות נכשלה עקב התאמה כפולה של role=alert עם Next route announcer. צומצמו שלוש בדיקות ההודעה לרכיב feedback בפועל. הרצה חדשה נדרשת לאישור סופי.
 - מיקום סרגל הנגישות המשפטי יושר עם PR 170; נדרש שילוב יתר הקבצים ובדיקת Preview משולבת. אין מיזוג או פריסה מאושרים.
 - נפתחה השוואת תוכן קריאה בלבד חדשה מול ה-API לכל שפה, כולל איתור תחילת וסוף ההבדלים; יש להשלים תוצאות לפני קביעה לגבי היקף השינויים. אין לדרוס תוכן בייצור.
+
+
+### Global accessibility toolbar correction — 2026-12-30
+
+The previous note describing separate platform/storefront toolbar behavior is superseded. The active architecture is one root-mounted toolbar for every route. The component wrapper StorefrontAccessibilityToolbar.tsx was found to have no code references and was deleted in PR #173; all pages use the same AccessibilityToolbar through GlobalAccessibilityToolbar. Do not reintroduce route-specific toolbar instances.
+
+### 2026-12-31 — Git legal heading alignment
+
+- Updated the H1 headings in all nine canonical Hebrew, English, and Russian legal Markdown files to the exact corresponding Registry titles confirmed by the user.
+- Only the first heading line changed in each file; legal body text and update-date lines remain unchanged.
+- This updates Git only. The Registry was not written to, synchronized, republished, or versioned. Earlier notes in this document describing the title mismatch are historical and refer to the state before this alignment.
+
+### 2026-12-31 — Read-only Git/Registry legal document comparison
+
+- Added `npm run sync:legal-documents:compare`, which reads the existing `public.platform_content` row for `legal_documents` and compares all nine Git title/body pairs against the Registry.
+- The comparison is strictly read-only: it issues a SELECT only, does not lock or update the row, does not publish content, and does not change the legal version.
+- Formatting-only differences are normalized (line endings, whitespace, Markdown heading/emphasis/list markers, mailto display text, and the three known update-date labels). Actual title or body wording differences fail the check and identify the document, language, and field.
+- Validate CI now runs the focused comparison unit tests and the live Registry comparison. It requires the GitHub Actions secret `LEGAL_REGISTRY_READONLY_DATABASE_URL`, configured with a least-privilege database account that can SELECT the legal Registry row only. Do not use a write-capable production credential for this check.
+- `npm run sync:legal-documents:check` remains the offline source-file validation and does not replace the live comparison.

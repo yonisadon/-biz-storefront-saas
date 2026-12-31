@@ -10,7 +10,36 @@
 .btime-admin-home input:not([type="checkbox"]),.btime-admin-home select { min-height: 43px; border-color: #dce2ed !important; border-radius: 8px !important; }
 .btime-admin-home button { border-radius: 9px; }
 .btime-admin-home button.bg-slate-900 { background: #3456d1 !important; }
-.btime-admin-home .btime-admin-nav { display: flex; flex-wrap: wrap; gap: 9px; }
-.btime-admin-home .btime-admin-nav a { min-height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border: 1px solid #dce2ed; border-radius: 8px; color: #3e53a7; background: #fff; font-size: 12px; font-weight: 700; text-decoration: none; }
-.btime-admin-home .btime-admin-nav a:hover { background: #f2f4ff; border-color: #c8d2f5; }
 @media(max-width:650px) { .btime-admin-home { padding: 25px 13px 45px !important; } .btime-admin-home > div > header { gap: 12px; } }
+
+
+/* Platform-admin home has its own fixed light gradient and cards. */
+html.a11y-dark .btime-admin-home {
+  color: #ffffff !important;
+  background: radial-gradient(ellipse at top left, #1e3353 0%, transparent 45%), #0b1730 !important;
+}
+html.a11y-dark .btime-admin-home :is(header h1, header p, section h2, section p, label) {
+  color: #ffffff !important;
+}
+html.a11y-dark .btime-admin-home section {
+  color: #ffffff !important;
+  background: #152844 !important;
+  border-color: #526987 !important;
+  box-shadow: none !important;
+}
+html.a11y-dark .btime-admin-home :is(input:not([type="checkbox"]), select, textarea) {
+  color: #ffffff !important;
+  background: #0b1730 !important;
+  border-color: #526987 !important;
+}
+html.a11y-dark .btime-admin-home button {
+  color: #ffffff !important;
+  background: #1e3353 !important;
+  border-color: #93c5fd !important;
+}
+html.a11y-dark.a11y-contrast .btime-admin-home section {
+  border-color: #ffffff !important;
+}
+html.a11y-dark.a11y-contrast .btime-admin-home :is(input, select, textarea) {
+  border-color: #ffffff !important;
+}

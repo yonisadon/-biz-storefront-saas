@@ -221,7 +221,7 @@ const routes = [
       contentType: 'application/json',
       body: JSON.stringify({ providers: [], accounts: [], recent_events: [], tenant_routes: [], businesses: [], monitoring: { manual_review_count: 0, unknown_due_count: 0, provider_status_due_count: 0 } }),
     }));
-    for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }, { width: 1280, height: 800 }]) {
       await page.setViewportSize(viewport);
       for (const route of routes) {
         activePath = route.split('?')[0];
@@ -230,6 +230,25 @@ const routes = [
           failures.push({ route, viewport, error: `page returned HTTP ${response?.status() ?? 'no response'}` });
           continue;
         }
+        const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
+        if (horizontalOverflow) failures.push({ route, viewport, error: 'The page must reflow without document-level horizontal scrolling at this viewport.' });
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        const systemReducedMotion = await page.evaluate(() => {
+          const target = document.querySelector('button, a, input, select, textarea') || document.body;
+          const toMilliseconds = (value) => {
+            const trimmed = value.trim();
+            const amount = Number.parseFloat(trimmed) || 0;
+            return trimmed.endsWith('ms') ? amount : amount * 1000;
+          };
+          const durations = getComputedStyle(target).transitionDuration.split(',').map(toMilliseconds);
+          return {
+            rootScrollBehavior: getComputedStyle(document.documentElement).scrollBehavior,
+            maxTransitionMs: Math.max(0, ...durations),
+          };
+        });
+        if (systemReducedMotion.rootScrollBehavior !== 'auto') failures.push({ route, viewport, error: 'The operating-system reduced-motion preference must disable smooth scrolling globally.' });
+        if (systemReducedMotion.maxTransitionMs > 0.01) failures.push({ route, viewport, error: `The operating-system reduced-motion preference must shorten transitions globally; computed duration was ${systemReducedMotion.maxTransitionMs}ms.` });
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
         if (route === '/biz/a11y-demo') {
           const introLayout = page.locator('.storefront-universal-intro-layout').first();
           const introDisplay = await introLayout.evaluate((element) => getComputedStyle(element).display);
@@ -322,11 +341,280 @@ const routes = [
             failures.push({ route, viewport, error: 'The accessibility toolbar must expose the dark appearance option on every route.' });
           } else {
             if (await darkToggle.getAttribute('aria-pressed') !== 'true') await darkToggle.click();
+            await page.waitForTimeout(250);
             const darkEnabled = await page.evaluate(() => document.documentElement.classList.contains('a11y-dark'));
             if (!darkEnabled) failures.push({ route, viewport, error: 'The dark appearance option must activate on every route.' });
+            const darkState = await page.evaluate(() => {
+              const activeToggle = document.querySelector('.storefront-accessibility-toolbar button[aria-pressed="true"]');
+              const style = activeToggle ? getComputedStyle(activeToggle) : null;
+              const root = document.querySelector('.brand-root');
+              const rootStyle = root ? getComputedStyle(root) : null;
+              return {
+                background: getComputedStyle(document.body).backgroundColor,
+                toggleForeground: style?.color ?? null,
+                toggleBackground: style?.backgroundColor ?? null,
+                tenantBackground: rootStyle?.getPropertyValue('--brand-background').trim() ?? null,
+                tenantText: rootStyle?.getPropertyValue('--brand-text').trim() ?? null,
+                tenantPrimary: rootStyle?.getPropertyValue('--brand-primary').trim() ?? null,
+              };
+            });
+            if (darkState.background !== 'rgb(11, 23, 48)') failures.push({ route, viewport, error: `Global dark mode must apply the shared BTime background on every route; computed body background was ${darkState.background}.` });
+            if (darkState.toggleForeground !== null && darkState.toggleForeground !== 'rgb(11, 23, 48)') failures.push({ route, viewport, error: `Active accessibility controls must use the dark-mode primary foreground; computed color was ${darkState.toggleForeground}.` });
+            if (darkState.toggleBackground !== null && darkState.toggleBackground !== 'rgb(147, 197, 253)') failures.push({ route, viewport, error: `Active accessibility controls must use the dark-mode primary background; computed color was ${darkState.toggleBackground}.` });
+            if (darkState.tenantBackground !== null && darkState.tenantBackground.toLowerCase() !== '#0b1730') failures.push({ route, viewport, error: `Dark mode must override inline tenant background tokens; computed token was ${darkState.tenantBackground}.` });
+            if (darkState.tenantText !== null && !['#fff', '#ffffff'].includes(darkState.tenantText.toLowerCase())) failures.push({ route, viewport, error: `Dark mode must override inline tenant text tokens; computed token was ${darkState.tenantText}.` });
+            if (darkState.tenantPrimary !== null && darkState.tenantPrimary.toLowerCase() !== '#93c5fd') failures.push({ route, viewport, error: `Dark mode must override inline tenant primary tokens; computed token was ${darkState.tenantPrimary}.` });
+
+            if (route === '/biz/a11y-demo') {
+              const storefrontDarkColors = await page.evaluate(() => {
+                document.querySelector('.brand-root[data-storefront-profile="default"]')?.setAttribute('data-business-title-color', 'black');
+                const title = document.querySelector('.brand-root[data-storefront-profile="default"] .business-title');
+                const duration = document.querySelector('.brand-root[data-storefront-profile="default"] .storefront-card-service-duration');
+                const read = (element) => element ? {
+                  color: getComputedStyle(element).color,
+                  background: getComputedStyle(element).backgroundColor,
+                  border: getComputedStyle(element).borderColor,
+                } : null;
+                return { title: read(title), duration: read(duration) };
+              });
+              if (storefrontDarkColors.title && storefrontDarkColors.title.color !== 'rgb(255, 255, 255)') {
+                failures.push({ route, viewport, error: `Business title must be white in dark appearance even when the tenant selected black; computed color was ${storefrontDarkColors.title.color}.` });
+              }
+              if (storefrontDarkColors.duration && (storefrontDarkColors.duration.color !== 'rgb(255, 255, 255)' || storefrontDarkColors.duration.background !== 'rgb(11, 23, 48)')) {
+                failures.push({ route, viewport, error: `Service-duration chip must use a dark surface and white text in dark appearance; computed styles: ${JSON.stringify(storefrontDarkColors.duration)}.` });
+              }
+            }
+            if (route === '/biz/a11y-demo' && viewport.width === 390) {
+              for (const [sectionId, label] of [['catalog-section', 'product'], ['services-section', 'service']]) {
+                const section = page.locator(`#${sectionId}`);
+                const selectItem = section.locator('.storefront-card-select-action').first();
+                if (await selectItem.count() && await selectItem.isVisible().catch(() => false)) {
+                  await selectItem.click();
+                  const orderBar = section.locator('.storefront-order-bar');
+                  const action = orderBar.locator('button').last();
+                  if (!(await orderBar.isVisible().catch(() => false))) {
+                    failures.push({ route, viewport, error: `The ${label} selection must display its sticky order bar in dark mode.` });
+                  } else {
+                    const actionState = await action.evaluate((element) => {
+                      const style = getComputedStyle(element);
+                      const text = (element.textContent || '').trim();
+                      const rgb = (value) => value.match(/[\\d.]+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0];
+                      const luminance = (value) => rgb(value).map((channel) => {
+                        const normalized = channel / 255;
+                        return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+                      }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+                      const foreground = luminance(style.color);
+                      const background = luminance(style.backgroundColor);
+                      return { text, color: style.color, background: style.backgroundColor, contrast: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05) };
+                    });
+                    if (!actionState.text) failures.push({ route, viewport, error: `The ${label} sticky order action must contain a visible text label.` });
+                    if (actionState.contrast < 4.5) failures.push({ route, viewport, error: `The ${label} sticky order action must meet 4.5:1 text contrast in dark mode; computed styles: ${JSON.stringify(actionState)}.` });
+                  }
+                  await orderBar.locator('button').first().click();
+                }
+              }
+            }
+            if (route === '/' && viewport.width === 390) {
+              const marketingAction = await page.locator('.bm-login').first().evaluate(element => {
+                const style = getComputedStyle(element);
+                const parent = getComputedStyle(element.parentElement);
+                return {
+                  color: style.color,
+                  background: style.backgroundColor,
+                  opacity: style.opacity,
+                  filter: style.filter,
+                  parentOpacity: parent.opacity,
+                  parentFilter: parent.filter,
+
+
+                };
+              });
+              if (marketingAction.color !== 'rgb(11, 23, 48)' || marketingAction.background !== 'rgb(147, 197, 253)') {
+                failures.push({ route, viewport, error: `Marketing login action must use the accessible dark palette; computed styles: ${JSON.stringify(marketingAction)}.` });
+              }
+            }
+            if (viewport.width === 390) {
+              const darkAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+              if (darkAxe.violations.length) failures.push({ route: route + ' [dark appearance]', viewport, violations: darkAxe.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
+            }
+
+            const contrastToggle = accessibilityPanel.getByRole('button').filter({ hasText: /ניגודיות גבוהה|High contrast|Высокая контрастность/ }).first();
+            await contrastToggle.click();
+            await page.waitForTimeout(250);
+            const combinedColors = await page.evaluate(() => {
+              const root = document.querySelector('.brand-root');
+              const style = root ? getComputedStyle(root) : null;
+              return {
+                body: getComputedStyle(document.body).backgroundColor,
+                tenantBackground: style?.backgroundColor ?? null,
+                tenantToken: style?.getPropertyValue('--brand-background').trim() ?? null,
+                tenantPrimary: style?.getPropertyValue('--brand-primary').trim() ?? null,
+              };
+            });
+            if (combinedColors.body !== 'rgb(5, 13, 28)') failures.push({ route, viewport, error: `Combined dark and high-contrast mode must use the shared high-contrast body palette; computed background was ${combinedColors.body}.` });
+            const combinedToolbarColors = await page.evaluate(() => {
+              const activeToggle = document.querySelector('.storefront-accessibility-toolbar button[aria-pressed="true"]');
+              const title = document.querySelector('#a11y-title');
+              const toggleStyle = activeToggle ? getComputedStyle(activeToggle) : null;
+              return {
+                toggleForeground: toggleStyle?.color ?? null,
+                toggleBackground: toggleStyle?.backgroundColor ?? null,
+                panelTitle: title ? getComputedStyle(title).color : null,
+              };
+            });
+            if (combinedToolbarColors.toggleForeground !== null && combinedToolbarColors.toggleForeground !== 'rgb(5, 13, 28)') failures.push({ route, viewport, error: `Combined mode active accessibility controls must use the combined primary foreground; computed color was ${combinedToolbarColors.toggleForeground}.` });
+            if (combinedToolbarColors.toggleBackground !== null && combinedToolbarColors.toggleBackground !== 'rgb(191, 219, 254)') failures.push({ route, viewport, error: `Combined mode active accessibility controls must use the combined primary background; computed color was ${combinedToolbarColors.toggleBackground}.` });
+            if (combinedToolbarColors.panelTitle !== null && combinedToolbarColors.panelTitle !== 'rgb(255, 255, 255)') failures.push({ route, viewport, error: `Combined mode accessibility panel title must remain white on the dark surface; computed color was ${combinedToolbarColors.panelTitle}.` });
+            if (combinedColors.tenantBackground !== null && combinedColors.tenantBackground !== 'rgb(5, 13, 28)') failures.push({ route, viewport, error: `Combined mode must apply the same high-contrast background inside .brand-root; computed background was ${combinedColors.tenantBackground}.` });
+            if (combinedColors.tenantToken !== null && combinedColors.tenantToken.toLowerCase() !== '#050d1c') failures.push({ route, viewport, error: `Combined mode must override tenant-local background tokens; computed token was ${combinedColors.tenantToken}.` });
+            if (combinedColors.tenantPrimary !== null && combinedColors.tenantPrimary.toLowerCase() !== '#bfdbfe') failures.push({ route, viewport, error: `Combined mode must use the shared BTime primary token inside .brand-root; computed token was ${combinedColors.tenantPrimary}.` });
+
+            if (route === '/biz/a11y-demo') {
+              const combinedStorefrontColors = await page.evaluate(() => {
+                document.querySelector('.brand-root[data-storefront-profile="default"]')?.setAttribute('data-business-title-color', 'black');
+                const title = document.querySelector('.brand-root[data-storefront-profile="default"] .business-title');
+                const duration = document.querySelector('.brand-root[data-storefront-profile="default"] .storefront-card-service-duration');
+                return {
+                  title: title ? getComputedStyle(title).color : null,
+                  duration: duration ? {
+                    color: getComputedStyle(duration).color,
+                    background: getComputedStyle(duration).backgroundColor,
+                  } : null,
+                };
+              });
+              if (combinedStorefrontColors.title && combinedStorefrontColors.title !== 'rgb(255, 255, 255)') {
+                failures.push({ route, viewport, error: `Business title must remain white in dark + high contrast; computed color was ${combinedStorefrontColors.title}.` });
+              }
+              if (combinedStorefrontColors.duration && (combinedStorefrontColors.duration.color !== 'rgb(255, 255, 255)' || combinedStorefrontColors.duration.background !== 'rgb(5, 13, 28)')) {
+                failures.push({ route, viewport, error: `Service-duration chip must retain a dark surface and white text in dark + high contrast; computed styles: ${JSON.stringify(combinedStorefrontColors.duration)}.` });
+              }
+            }
+            if (viewport.width === 390) {
+              const combinedAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+              if (combinedAxe.violations.length) {
+                const contrastDiagnostics = await page.evaluate(() => {
+                  const selectors = [
+                    '.bm-login', '.bm-button', '.bm-contact-legal',
+                    '[data-customer-appointment-manager="true"] .text-primary',
+                    '[data-customer-appointment-manager="true"] .mb-3 > p',
+                    '[data-customer-appointment-manager="true"] .py-1',
+                    '[data-customer-appointment-manager="true"] .hover\\:bg-blue-50',
+                    '[data-customer-appointment-manager="true"] .space-y-3.mt-4 > .text-ink\\/60',
+                    '[data-customer-appointment-manager="true"] .border-red-200',
+                    '.brand-root footer a.transition',
+                    '[data-seller-dashboard="true"] .seller-dashboard-tabs button',
+                  ];
+                  const matches = [];
+                  const readRules = (element) => {
+                    const found = [];
+                    const visit = (rules) => {
+                      if (!rules) return;
+                      for (const rule of Array.from(rules)) {
+                        if (rule.selectorText) {
+                          try {
+                            if (element.matches(rule.selectorText)) found.push({
+                              selector: rule.selectorText,
+                              color: rule.style.getPropertyValue('color'),
+                              colorPriority: rule.style.getPropertyPriority('color'),
+                              background: rule.style.getPropertyValue('background-color') || rule.style.getPropertyValue('background'),
+                              backgroundPriority: rule.style.getPropertyPriority('background-color') || rule.style.getPropertyPriority('background'),
+                            });
+                          } catch {}
+                        }
+                        if (rule.cssRules) visit(rule.cssRules);
+                      }
+                    };
+                    for (const sheet of Array.from(document.styleSheets)) { try { visit(sheet.cssRules); } catch {} }
+                    return found.slice(-18);
+                  };
+                  for (const selector of selectors) {
+                    for (const element of Array.from(document.querySelectorAll(selector)).slice(0, 3)) {
+                      const style = getComputedStyle(element);
+                      const parent = element.parentElement ? getComputedStyle(element.parentElement) : null;
+                      matches.push({
+                        selector, classes: element.className?.toString?.() ?? '',
+                        text: element.textContent?.trim?.().slice(0, 90) ?? '',
+                        color: style.color, background: style.backgroundColor,
+                        opacity: style.opacity, filter: style.filter,
+                        parentColor: parent?.color ?? null, parentBackground: parent?.backgroundColor ?? null,
+                        rules: readRules(element),
+                      });
+                    }
+                  }
+                  return matches;
+                });
+                failures.push({ route: route + ' [dark + high contrast] diagnostic', viewport, elements: contrastDiagnostics });
+                failures.push({ route: route + ' [dark + high contrast]', viewport, violations: combinedAxe.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
+              }
+            }
             await darkToggle.click();
-            const darkDisabled = await page.evaluate(() => !document.documentElement.classList.contains('a11y-dark'));
-            if (!darkDisabled) failures.push({ route, viewport, error: 'The dark appearance option must be reversible on every route.' });
+            await page.waitForTimeout(250);
+            const contrastOnlyColors = await page.evaluate(() => {
+              const root = document.querySelector('.brand-root');
+              const style = root ? getComputedStyle(root) : null;
+              return {
+                body: getComputedStyle(document.body).backgroundColor,
+                tenantBackground: style?.backgroundColor ?? null,
+                tenantToken: style?.getPropertyValue('--brand-background').trim() ?? null,
+                tenantPrimary: style?.getPropertyValue('--brand-primary').trim() ?? null,
+              };
+            });
+            if (contrastOnlyColors.body !== 'rgb(255, 255, 255)') failures.push({ route, viewport, error: `High contrast without dark mode must use the shared light body palette; computed background was ${contrastOnlyColors.body}.` });
+            if (contrastOnlyColors.tenantBackground !== null && contrastOnlyColors.tenantBackground !== 'rgb(255, 255, 255)') failures.push({ route, viewport, error: `Light high contrast must apply the same white background inside .brand-root; computed background was ${contrastOnlyColors.tenantBackground}.` });
+            if (contrastOnlyColors.tenantToken !== null && !['#fff', '#ffffff'].includes(contrastOnlyColors.tenantToken.toLowerCase())) failures.push({ route, viewport, error: `Light high contrast must override tenant-local background tokens; computed token was ${contrastOnlyColors.tenantToken}.` });
+            if (contrastOnlyColors.tenantPrimary !== null && contrastOnlyColors.tenantPrimary.toLowerCase() !== '#17365d') failures.push({ route, viewport, error: `Light high contrast must use the shared BTime primary token inside .brand-root; computed token was ${contrastOnlyColors.tenantPrimary}.` });
+            if (viewport.width === 390) {
+              const contrastAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+              if (contrastAxe.violations.length) {
+                const contrastDiagnostics = await page.evaluate(() => {
+                  const selectors = ['.bm-login', '.bm-button', '.bm-contact-legal', '.brand-root footer a.transition', '[data-customer-appointment-manager="true"] .text-primary', '[data-customer-appointment-manager="true"] .border-red-200', '[data-seller-dashboard="true"] .seller-dashboard-tabs button'];
+                  const output = [];
+                  const visitRules = (rules, element, found) => {
+                    if (!rules) return;
+                    for (const rule of Array.from(rules)) {
+                      if (rule.selectorText) { try { if (element.matches(rule.selectorText)) found.push({ selector: rule.selectorText, color: rule.style.getPropertyValue('color'), colorPriority: rule.style.getPropertyPriority('color'), background: rule.style.getPropertyValue('background-color') || rule.style.getPropertyValue('background'), backgroundPriority: rule.style.getPropertyPriority('background-color') || rule.style.getPropertyPriority('background') }); } catch {} }
+                      if (rule.cssRules) visitRules(rule.cssRules, element, found);
+                    }
+                  };
+                  for (const selector of selectors) for (const element of Array.from(document.querySelectorAll(selector)).slice(0, 3)) {
+                    const style = getComputedStyle(element), found = [];
+                    for (const sheet of Array.from(document.styleSheets)) { try { visitRules(sheet.cssRules, element, found); } catch {} }
+                    output.push({ selector, classes: element.className?.toString?.() ?? '', text: element.textContent?.trim?.().slice(0, 90) ?? '', color: style.color, background: style.backgroundColor, opacity: style.opacity, rules: found.slice(-18) });
+                  }
+                  return output;
+                });
+                failures.push({ route: route + ' [high contrast] diagnostic', viewport, elements: contrastDiagnostics });
+                failures.push({ route: route + ' [high contrast]', viewport, violations: contrastAxe.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
+              }
+            }
+            await contrastToggle.click();
+            const darkDisabled = await page.evaluate(() => !document.documentElement.classList.contains('a11y-dark') && !document.documentElement.classList.contains('a11y-contrast'));
+            if (!darkDisabled) failures.push({ route, viewport, error: 'Dark and high-contrast preferences must both be reversible on every route.' });
+
+            const readableFontToggle = accessibilityPanel.getByRole('button').filter({ hasText: /גופן קריא|Readable font|Удобный для чтения шрифт/ }).first();
+            await readableFontToggle.click();
+            const readableFont = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
+            if (!/^Arial/i.test(readableFont)) failures.push({ route, viewport, error: `Readable-font preference must apply globally; computed font was ${readableFont}.` });
+            await readableFontToggle.click();
+
+            const spacingToggle = accessibilityPanel.getByRole('button').filter({ hasText: /הגדלת רווח בין שורות|Increase line spacing|Увеличить межстрочный интервал/ }).first();
+            await spacingToggle.click();
+            const lineHeightRatio = await page.evaluate(() => {
+              const style = getComputedStyle(document.body);
+              return Number.parseFloat(style.lineHeight) / Number.parseFloat(style.fontSize);
+            });
+            if (lineHeightRatio < 1.8) failures.push({ route, viewport, error: `Line-spacing preference must apply globally; computed line-height ratio was ${lineHeightRatio}.` });
+            await spacingToggle.click();
+
+            const increaseText = accessibilityPanel.getByRole('button', { name: /הגדלת טקסט|Increase text size|Увеличить текст/ }).first();
+            const decreaseText = accessibilityPanel.getByRole('button', { name: /הקטנת טקסט|Decrease text size|Уменьшить текст/ }).first();
+            const fontSizeBefore = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
+            await increaseText.click();
+            const fontSizeAfter = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
+            if (fontSizeAfter <= fontSizeBefore) failures.push({ route, viewport, error: 'Text-size preference must increase the root font size on every route.' });
+            await decreaseText.click();
+            const fontSizeRestored = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
+            if (fontSizeRestored !== fontSizeBefore) failures.push({ route, viewport, error: 'Text-size preference must return to its previous size after reversing the change.' });
           }
           await accessibilityTrigger.click();
           await accessibilityPanel.waitFor({ state: 'hidden', timeout: 5000 });

@@ -1,6 +1,7 @@
 name: BTime frontend accessibility smoke test
 
 on:
+  workflow_dispatch:
   push:
     branches: ['fix/ui-display-waitlist-validation']
     paths:

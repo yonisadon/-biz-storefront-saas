@@ -872,7 +872,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
         )}
 
         {!done && !waitlistOpen && !waitlistDone && step === 'reserve' && needsAppointment && (
-          <fieldset className="mb-4 space-y-3 rounded-xl border border-ink/15 p-3">
+          <fieldset data-storefront-booking-calendar="true" className="mb-4 space-y-3 rounded-xl border border-ink/15 p-3">
             <legend className="px-1 text-sm font-semibold">{t('appointmentCoordination')}</legend>
             {hasAppointmentHours ? (
               <>
