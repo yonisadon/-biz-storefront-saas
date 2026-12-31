@@ -213,11 +213,13 @@ export async function provisionBusinessForOwner(
     operationId = operation.rows[0].operation_id;
 
     if (storageMode === 'dedicated') {
-      await databaseAdmin.query(`CREATE DATABASE ${quoteIdentifier(databaseName!)}`);
+      if (!databaseName) throw new Error('storage_provisioning_plan_incomplete');
+      await databaseAdmin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
     }
 
     tenantAdmin = await connectClientWithRetry(adminConnectionStringForTarget(storageServerId!, databaseName!, process.env));
     if (storageMode === 'dedicated') {
+      if (!databaseName) throw new Error('storage_provisioning_plan_incomplete');
       const schema = readFileSync(join(process.cwd(), 'migrations/tenant-schema.sql'), 'utf8');
       await tenantAdmin.query(schema);
       await configureTenantRuntimeRole(tenantAdmin, storageServerId!, process.env);
