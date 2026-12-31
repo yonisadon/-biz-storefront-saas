@@ -822,7 +822,7 @@ export default function OrderSection({ apiBase, items: initialItems, quoteLabel,
             </div>
           </div>
           <button ref={openerRef} type="button" onClick={openContinuation}
-            className="min-h-11 shrink-0 rounded-full border-0 bg-primary/10 px-4 py-2.5 text-sm font-medium text-primary transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:px-6">
+            className="storefront-order-bar-action min-h-11 shrink-0 rounded-full border-0 px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:px-6">
             {kind === 'product' ? t('continueToInquiry') : calendarEnabled ? t('appointmentBooking') : t('chooseCoordinationMethod')}
           </button>
         </div>
