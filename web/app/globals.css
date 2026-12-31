@@ -3312,9 +3312,12 @@ html.a11y-contrast:not(.a11y-dark) :focus-visible {
 /* Simplified dark appearance: one global palette; the normal appearance is unchanged. */
 html.a11y-dark {
   --brand-background: #0b1730;
-  --brand-text: #f8fafc;
-  --brand-primary: #93c5fd;
-  --brand-primary-fg: #0b1730;
+  --brand-text: #ffffff;
+  --brand-primary: #1e3353;
+  --brand-primary-fg: #ffffff;
+  --a11y-action-background: #1e3353;
+  --a11y-action-foreground: #ffffff;
+  --a11y-action-border: #93c5fd;
   --brand-secondary: #1e3353;
   --brand-accent: #bfdbfe;
   --brand-muted: #dbeafe;
@@ -3368,9 +3371,9 @@ html.a11y-dark body :is(input, textarea)::placeholder {
 }
 html.a11y-dark body button:not(:disabled):not([data-appointment-calendar="true"] button):not([data-seller-calendar-panel="true"] button),
 html.a11y-dark body button:disabled:not([data-appointment-calendar="true"] button):not([data-seller-calendar-panel="true"] button) {
-  color: #0b1730;
-  background-color: #ffffff;
-  border-color: #ffffff;
+  color: var(--a11y-action-foreground);
+  background-color: var(--a11y-action-background);
+  border-color: var(--a11y-action-border);
 }
 html.a11y-dark .storefront-accessibility-toolbar :is(button, section, h2, p, a) {
   border-color: var(--brand-border);
@@ -3380,8 +3383,8 @@ html.a11y-dark .storefront-accessibility-toolbar :is(button, section, h2, p, a) 
 html.a11y-dark.a11y-contrast {
   --brand-background: #050d1c;
   --brand-text: #ffffff;
-  --brand-primary: #ffffff;
-  --brand-primary-fg: #050d1c;
+  --brand-primary: #172b49;
+  --brand-primary-fg: #ffffff;
   --brand-secondary: #172b49;
   --brand-accent: #ffffff;
   --brand-muted: #ffffff;
@@ -3406,8 +3409,8 @@ html.a11y-dark.a11y-contrast body [class*="min-h-screen"] {
 html.a11y-dark.a11y-contrast .brand-root {
   --brand-background: #050d1c;
   --brand-text: #ffffff;
-  --brand-primary: #ffffff;
-  --brand-primary-fg: #050d1c;
+  --brand-primary: #172b49;
+  --brand-primary-fg: #ffffff;
   --brand-secondary: #172b49;
   --brand-accent: #ffffff;
   --brand-muted: #ffffff;
@@ -3429,9 +3432,9 @@ html.a11y-dark.a11y-contrast body a {
 }
 
 html.a11y-dark.a11y-contrast body :is(button, a)[class~="bg-primary"] {
-  color: var(--a11y-action-foreground);
-  background-color: var(--a11y-action-background);
-  border-color: var(--a11y-action-border);
+  color: var(--brand-primary-fg);
+  background-color: var(--brand-primary);
+  border-color: var(--brand-border);
 }
 
 html.a11y-dark.a11y-contrast :focus-visible {
