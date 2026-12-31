@@ -1368,44 +1368,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
   margin: 0;
   padding: 0;
 }
-.brand-root .nail-portfolio-view {
-  overflow: hidden;
-  border: 0;
-  border-radius: 0;
-  background: var(--atelier-muted);
-  box-shadow: none;
-}
-.brand-root .nail-portfolio-main {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: clamp(27rem, 48vw, 40rem);
-  overflow: hidden;
-  background: var(--atelier-muted);
-}
-.brand-root .nail-portfolio-main img {
-  object-fit: contain;
-  transition: opacity .35s ease;
-}
-.brand-root .nail-portfolio-main:hover img { opacity: .96; }
-.brand-root .nail-portfolio-thumbnails {
-  gap: .5rem;
-  padding: .75rem 0 0;
-  background: transparent;
-}
-.brand-root .nail-portfolio-thumb {
-  width: 4.25rem;
-  height: 4.25rem;
-  border: 1px solid var(--atelier-line);
-  border-radius: 0;
-}
-.brand-root .nail-portfolio-controls {
-  min-height: 3.25rem;
-  padding: .7rem .25rem 0;
-  background: transparent;
-  color: var(--brand-text);
-}
-.brand-root .nail-portfolio-autoplay { color: var(--brand-text); opacity: .72; }
 .brand-root #catalog-section,
 .brand-root #services-section {
   max-width: none;
@@ -1520,9 +1482,6 @@ html.a11y-contrast .brand-root [class*="text-[#1877F2]"] {
 .brand-root .storefront-items-list[data-kind="service"][data-layout="carousel"] > li { flex: 0 0 min(82%, 25rem); scroll-snap-align: start; }
 .brand-root .storefront-items-list[data-kind="service"][data-layout="luxury_catalog"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .brand-root .storefront-items-list[data-kind="service"][data-layout="luxury_catalog"] > li.storefront-card { border-bottom: 0; }
-.brand-root[data-storefront-theme="soft"] .nail-portfolio-view { border-radius: .75rem; }
-.brand-root[data-storefront-theme="creative"] .nail-portfolio-view { border-radius: 1.25rem; }
-.brand-root[data-storefront-theme="flat"] .nail-portfolio-view { border-radius: 0; }
 .brand-root[data-storefront-theme="editorial"] .storefront-hero h1,
 .brand-root[data-storefront-theme="editorial"] #catalog-section h2,
 .brand-root[data-storefront-theme="editorial"] #services-section h2 { font-family: "Frank Ruhl Libre", serif; font-weight: 500; }
