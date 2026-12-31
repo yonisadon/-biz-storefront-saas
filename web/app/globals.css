@@ -3374,8 +3374,14 @@ html.a11y-dark body :is(input, textarea)::placeholder {
 html.a11y-dark body a {
   color: #ffffff;
 }
-html.a11y-dark body button:not(:disabled):not([data-appointment-calendar="true"] button):not([data-seller-calendar-panel="true"] button),
-html.a11y-dark body button:disabled:not([data-appointment-calendar="true"] button):not([data-seller-calendar-panel="true"] button) {
+/* Only semantic filled actions receive the global action palette. Icon, tab,
+   carousel, disclosure, and transparent controls keep their component styling. */
+html.a11y-dark body :is(button, a)[class~="bg-primary"] {
+  color: var(--a11y-action-foreground);
+  background-color: var(--a11y-action-background);
+  border-color: var(--a11y-action-border);
+}
+html.a11y-dark .storefront-accessibility-toolbar button[aria-pressed="true"] {
   color: var(--a11y-action-foreground);
   background-color: var(--a11y-action-background);
   border-color: var(--a11y-action-border);
