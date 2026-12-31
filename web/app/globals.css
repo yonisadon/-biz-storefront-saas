@@ -3360,6 +3360,20 @@ html.a11y-dark body :is(
   background-color: var(--brand-surface);
   color: var(--brand-text);
 }
+/* Customer storefront status/notice panels use semantic pale Tailwind colors.
+   Give each a dark counterpart so the global white text remains readable. */
+html.a11y-dark body :is([class~="bg-green-50"], [class~="bg-emerald-50"]) {
+  background-color: #123524;
+  color: #ffffff;
+}
+html.a11y-dark body [class~="bg-red-50"] {
+  background-color: #451a1a;
+  color: #ffffff;
+}
+html.a11y-dark body :is([class~="bg-amber-50"], [class~="bg-yellow-50"]) {
+  background-color: #422006;
+  color: #ffffff;
+}
 html.a11y-dark body :is(h1, h2, h3, h4, h5, h6, p, span, li, dt, dd, label, small, strong, summary, figcaption, a, th, td, legend, blockquote, code, [class*="text-"]) {
   color: var(--brand-text);
 }
