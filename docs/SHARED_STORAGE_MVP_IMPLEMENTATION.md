@@ -3969,3 +3969,34 @@ These paths are source-inspected and target-aware, but the current CI additions 
 - A second Wakeup pass must clear the newer generation without relaying a duplicate; the Outbox must reach provider-free `ready_for_provider`, and its reservation is included in cleanup.
 - This simulates the generation change at the relevant boundary; it is not a real concurrent-load test. The bounded-batch continuation test remains open.
 - Source only, pending CI. No provider dispatch or Production changes.
+
+
+## 2026-12-31 — Branch reconciliation and CI correction checkpoint
+
+### Reconciliation with main
+- Compared `implementation/shared-storage-mvp` with the current `main`. Main is four commits ahead of the branch; most changes are legal-document release, accessibility and language-preference work and do not belong to the Shared-storage implementation.
+- Three files overlap and require deliberate preservation rather than a blind merge: `backend/package.json`, `docs/BTIME_CURRENT_BEHAVIOR_AND_DECISIONS.md`, and `web/app/platform-admin/page.tsx`. The branch has not been merged/rebased onto main yet. Reconcile these files after the current CI corrections, preserving both the new legal/accessibility work and the storage controls.
+- PR #168 remains Draft/open/unmerged. No Production action, tenant move, migration, assignment change or Staging setup was performed.
+
+### Corrections made on the branch
+- `backend/tests/fixtures/registry-storage-contract-assertions.sql`: the legacy deletion fixture now includes an empty `media_manifest` JSON array, satisfying Migration 046's immutable-manifest check without weakening the constraint.
+- `backend/tests/storageTargetResolver.test.ts`: the legacy Dedicated resolver test now explicitly runs with `NODE_ENV=test`, so it uses the test-only `app_runtime` credential path. No Production credential or environment variable was added.
+- `backend/integration-tests/platformAuth.integration.ts`: removed an accidentally concatenated, truncated duplicate copy of the integration source; repaired the business-sync/manual-deletion try/finally boundaries and a stray closing token; moved the business-sync recovery scenario into a separate helper to reduce the size of the single integration-test closure.
+- `backend/tsconfig.json`: the production TypeScript build now includes `src` and `scripts`, not `integration-tests`. The oversized integration harness caused TypeScript 5.5 flow analysis to overflow the compiler stack. Integration tests remain executed by their dedicated `tsx --test` GitHub Actions workflows; this means the production build no longer statically type-checks integration-test files. Follow-up: split the large lifecycle harness into smaller test modules and restore explicit static type-checking for integration tests where practical.
+- `backend/src/provisioning.ts`: Dedicated provisioning now explicitly rejects a missing database name before CREATE DATABASE / GRANT operations, satisfying strict TypeScript narrowing and making the runtime invariant explicit.
+
+### Verification at this checkpoint
+- Commit `d00c01e571bc59046243c640ad122f4bcc26b69a`: Backend build workflow completed successfully, including `npm run build` and `npm test`.
+- Business provisioning/deletion lifecycle integration workflow for the same commit was still running at the time this checkpoint was written; no pass claim is made until its final result is inspected.
+- The full PR workflow matrix (Registry migration, CRM PostgreSQL, Tenant Push, Appointment Buffer, Shared RLS, communication migration, Web build/lint, accessibility and Validate) still needs a fresh run after the remaining fixes and main reconciliation. The Registry fixture correction has not yet been accepted as passed by its dedicated workflow.
+- Earlier failing checks must be re-evaluated against the new source: the malformed integration file and its duplicated content are corrected; the Dedicated resolver fixture has a test-only runtime environment; the deletion fixture now satisfies the manifest constraint. Do not assume these are closed until the relevant workflows pass.
+
+### Remaining verification and release gates
+- Complete the current lifecycle integration run and the full PR workflow matrix.
+- Add/verify bounded-batch continuation for Relay/Wakeup; current generation-fencing and failure/backoff coverage does not prove draining more than one batch.
+- Add physical-secondary coverage for CRM cleanup, Google Calendar sync, Push Recovery, email/calendar/cleanup and other tenant-aware workers. A logical server ID is not evidence of a second PostgreSQL cluster.
+- Finish deletion failure-injection coverage: actual S3 partial removal/reconciliation, Registry-finalization failure after Shared row cleanup, concurrent owner changes, and recovery at each irreversible boundary.
+- Complete Super Admin list/detail/reconcile and multi-target recovery coverage.
+- Implement and review existing-business Move only as a separate copy/verify/cutover/rollback workflow; never by changing an assignment directly.
+- Build isolated Staging with independent secrets, Registry, Shared and Dedicated PostgreSQL targets, media bucket and disabled external integrations; run the documented acceptance matrix before any Production plan.
+- Production gates remain separately authorized: DB-role audit, read-only preflight on each existing tenant DB, backup/recovery plan and explicit approval for a controlled pilot. No such action is authorized by this checkpoint.
