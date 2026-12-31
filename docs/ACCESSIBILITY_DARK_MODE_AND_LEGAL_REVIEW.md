@@ -656,3 +656,10 @@ This is a source-level correction only. A successful build and Preview visual ve
 - Added an explicit dark+high-contrast background at the customer storefront root only; no marketing/platform homepage selector was broadened.
 - Adjusted the tenant text-token regression assertion to accept both equivalent CSS color notations `#fff` and `#ffffff`; this was a test normalization issue, not a visual color failure.
 - The failed run was not accepted as a pass. New CI is required after these follow-up changes; no Preview link is being represented as current until deployment is confirmed against the final branch head.
+
+
+### 2026-12-31 — second regression finding: seller tenant canvas
+
+- The follow-up CI run confirmed the selected accessibility toolbar states now use the intended colors, but found that the combined dark+high-contrast canvas was explicitly set only for the customer storefront profile. Seller/manage tenant roots also use `.brand-root`, and correctly need the same global accessibility canvas.
+- Added a narrowly scoped `html.a11y-dark.a11y-contrast .brand-root` canvas rule (dark background, no tenant gradient, white text). The marketing homepage is not inside `.brand-root` and remains outside this rule.
+- The new run is required before treating the combined-mode check as passed. The Preview already built from the previous code commit is not the final version and must not be used for acceptance.
