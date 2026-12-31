@@ -4549,6 +4549,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         }
       }
 
+      try {
       const legacyManagementToken = randomBytes(32).toString('base64url');
       const legacyManagementHash = createHash('sha256').update(legacyManagementToken, 'utf8').digest();
       await pool.query(
