@@ -4046,3 +4046,23 @@ html.a11y-dark.a11y-contrast .brand-root .storefront-order-bar > button:last-chi
 html.a11y-contrast .brand-root :is(button, a)[class~="bg-primary"] {
   color: #ffffff !important;
 }
+
+/* Dedicated sticky order action: keep its label readable independently of
+   the generic .transition and text-primary utilities used elsewhere. */
+.brand-root .storefront-order-bar .storefront-order-bar-action {
+  background-color: color-mix(in srgb, var(--brand-primary) 10%, transparent) !important;
+  color: var(--brand-primary) !important;
+  -webkit-text-fill-color: var(--brand-primary) !important;
+}
+html.a11y-dark .brand-root .storefront-order-bar .storefront-order-bar-action,
+html.a11y-dark.a11y-contrast .brand-root .storefront-order-bar .storefront-order-bar-action {
+  background-color: #93c5fd !important;
+  color: #0b1730 !important;
+  -webkit-text-fill-color: #0b1730 !important;
+  opacity: 1 !important;
+}
+html.a11y-contrast .brand-root .storefront-order-bar .storefront-order-bar-action {
+  background-color: #17365d !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
