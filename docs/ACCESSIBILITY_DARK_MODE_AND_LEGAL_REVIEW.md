@@ -1,9 +1,19 @@
 # Accessibility dark-mode and legal Registry follow-up
 
-**Status:** In progress — scope and static audit reconciled; implementation and visual/legal validation remain open  
+**Status:** Implementation substantially complete; current automated accessibility rerun is in progress; live legal Registry comparison is complete (read-only); manual keyboard acceptance and full dead-selector audit remain open  
 **Branch:** `fix/accessibility-dark-mode-and-legal-review`  
 **Base:** `main` at `cf6bad1d210dccaffdb286306e15529c26b1abba`  
 **Started:** 2026-12-30
+
+## Current verified checkpoint — 2026-12-31
+
+- The user manually checked the Preview on a phone and also used the browser's desktop-view mode; the visual layout was reported as acceptable. A physical desktop keyboard-only review is intentionally deferred until the user is at a computer.
+- Accessibility CI was re-enabled for manual dispatch in `.github/workflows/platform-accessibility.yml`. The first fresh run on code commit `5c80185d0ab3db4a2fab7ebfa850a54f8bc452b9` failed on serious color-contrast findings in two places: the public marketing actions in dark/high-contrast modes, and the platform-admin Channels page in dark/high-contrast modes.
+- Applied narrowly scoped fixes in `web/app/marketing.css`, `web/app/globals.css`, and `web/app/platform-admin/channels/page.tsx`. No booking/calendar behavior or normal/light-mode styles were changed. The new four-workflow PR run for code commit `eb7f5026eb678c137d148e8209ddcba16269955d` is currently running; do not record it as passed until the accessibility job completes.
+- Current read-only Production Registry comparison completed on 2026-12-31 through the public legal read endpoint. All three languages report Registry version `2026-12-29-sms-v1`. All nine Registry titles differ from the canonical Git titles; the Registry titles are more descriptive. After normalizing only the known representation differences (date line, list markers/numbering, and whitespace), all nine document bodies match the Git source wording. The Registry response includes a document-update date line that is not part of the normalized Git body. No Registry write, sync, version change, or publication was performed.
+- The branch is larger in net line count, not smaller: current PR diff is 19 files, 3,411 additions and 774 deletions (net +2,637). Code/test files alone are approximately 1,687 additions and 752 deletions (net +935); documentation contributes most of the remaining increase. The first CSS consolidation pass removed 315 legacy lines and introduced 161 replacements, but later accessibility fixes added further scoped rules.
+- The duplicate-rule audit found no exact duplicate selector + declaration-body pairs across the six reviewed application stylesheets. This does **not** prove that every selector is used: the repository-wide, reference-aware dead-selector audit remains open. Do not delete selectors solely because they repeat or look old; responsive/theme/runtime-generated usage must be traced first.
+- PR #173 remains Draft and unmerged. No Production deployment or data change was performed.
 
 ## Scope
 
@@ -13,7 +23,7 @@
 3. Compare the three BTime platform legal documents (Terms of Use, Privacy Policy, Accessibility Statement) in Hebrew, English, and Russian between canonical Git Markdown and the live Registry record.
 4. Separate title-only differences from body-content differences. A title-only difference may be accepted if the displayed meaning remains correct; body differences require reconciliation before publication.
 
-## Initial code findings
+## Initial code findings (historical snapshot; later checkpoints below supersede)
 
 - `GlobalAccessibilityToolbar` is mounted once from `web/app/layout.tsx`; `isStorefrontHost` is used to choose the accessibility-statement link, not to gate toolbar visibility.
 - Preferences are persisted under `a11y-prefs` and applied to the root `html` element. Persistence is intentional and must remain; do not reset preferences on navigation or reload.
@@ -46,8 +56,8 @@
 - Runtime content is read from the existing Registry record `public.platform_content` where `content_key = 'legal_documents'`.
 - Public read endpoint used by the application: `GET /api/auth/platform-legal?language={he|en|ru}`.
 - The sync script is `backend/scripts/sync-legal-documents.ts`; `npm run sync:legal-documents:check` validates all nine Git source documents without connecting to the Registry. The non-dry-run sync writes all nine title/body pairs and publishes all three languages as one release, so it must not be run until the live comparison and content reconciliation are complete.
-- Existing documentation records a prior read-only Production comparison against Git commit `ee594c5c04b14c773b72785f65b5e0e9316978cb`: Registry version `2026-12-29-sms-v1` was complete in all three languages, but title/body differences were found in all nine document-language combinations. This is a historical finding, not proof of the current Registry state.
-- A fresh authenticated read of the current Registry is still required. Compare each of the nine title/body pairs separately, classify each difference as title-only or body-content, and preserve the current Registry `defaultLanguage`.
+- The earlier comparison against Git commit `ee594c5c04b14c773b72785f65b5e0e9316978cb` is historical and is superseded by the fresh 2026-12-31 read-only comparison above.
+- Current result: nine title differences; no wording differences in the nine bodies after normalizing the documented date/formatting representation. Preserve the Registry's existing `defaultLanguage`; no write or sync is authorized by this audit.
 - Do not overwrite Registry content, run the sync script without `--dry-run`, change the release version, or publish content as part of this review until all body differences have been reconciled and explicitly approved.
 
 ## Completion gates
