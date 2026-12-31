@@ -550,10 +550,12 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
       );
       assert.equal(entitlement.rowCount, 1, 'Shared test business must have a platform SMS entitlement row');
       const subscription = await pool.query(
-        `UPDATE public.platform_subscriptions
-            SET status = 'active', current_period_ends_at = now() + interval '30 days'
-          WHERE tenant_id = $1
-          RETURNING tenant_id`,
+        `INSERT INTO public.platform_subscriptions
+           (tenant_id, status, plan_code, trial_started_at, trial_ends_at, current_period_ends_at)
+         VALUES ($1, 'active', 'standard', now(), now() + interval '30 days', now() + interval '30 days')
+         ON CONFLICT (tenant_id) DO UPDATE
+           SET status = 'active', current_period_ends_at = now() + interval '30 days'
+         RETURNING tenant_id`,
         [tenantId],
       );
       assert.equal(subscription.rowCount, 1, 'Shared test business must have an active subscription row');
