@@ -112,10 +112,12 @@ test('non-primary server without its Railway-side URL fails closed', () => {
 
 test('legacy mapping remains Dedicated on primary and validates tenant identity', () => {
   const resolved = resolveLegacyDedicatedStorage(tenantId, dedicatedName, {
+    NODE_ENV: 'test',
     APP_DATABASE_URL: 'postgresql://user:pass@primary.example:5432/registry',
   });
   assert.equal(resolved.cacheKey, `primary:${dedicatedName}`);
   assert.throws(() => resolveLegacyDedicatedStorage(tenantId, 'biz_other_tenant', {
+    NODE_ENV: 'test',
     APP_DATABASE_URL: 'postgresql://user:pass@primary.example:5432/registry',
   }), /mapping is invalid/);
 });
