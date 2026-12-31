@@ -5325,7 +5325,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         const frozenBeforeRetry = failedMediaOperation.rows[0]?.target_snapshot?.media_manifest;
         assert.deepEqual(
           [...(frozenBeforeRetry ?? [])].sort(),
-          [deletionMediaStorageKey, deletionMediaStorageKey.replace(/\\.jpg$/, '.og.jpg')].sort(),
+          [deletionMediaStorageKey, deletionMediaStorageKey.replace(/\.jpg$/, '.og.jpg')].sort(),
           'the immutable manifest must include the original media object and generated OG variant',
         );
 
@@ -5341,7 +5341,7 @@ test('platform account lifecycle and independent marketing consents', async () =
         assert.deepEqual(removedStorageBatches[1], removedStorageBatches[0],
           'retry must reuse the exact immutable object list, including objects partially removed before failure');
         assert.ok(mockRemovedStorageObjects.has(deletionMediaStorageKey));
-        assert.ok(mockRemovedStorageObjects.has(deletionMediaStorageKey.replace(/\\.jpg$/, '.og.jpg')));
+        assert.ok(mockRemovedStorageObjects.has(deletionMediaStorageKey.replace(/\.jpg$/, '.og.jpg')));
       } finally {
         globalThis.fetch = originalFetch;
       }
