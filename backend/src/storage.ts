@@ -38,7 +38,14 @@ function s3Storage(): Storage {
     responseChecksumValidation: 'WHEN_REQUIRED',
   });
 
-  return {
+  return createS3Storage(s3, Bucket);
+}
+
+export function createS3Storage(
+  s3: { send(command: any): Promise<any> },
+  Bucket: string,
+): Storage {
+
     async put(Key, Body, ContentType) {
       await s3.send(new PutObjectCommand({
         Bucket, Key, Body, ContentType,
@@ -66,7 +73,7 @@ function s3Storage(): Storage {
       }
     },
   };
-}
+
 
 function diskStorage(): Storage {
   const root = path.resolve(env.LOCAL_STORAGE_DIR);
