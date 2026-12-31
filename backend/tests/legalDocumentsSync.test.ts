@@ -4,7 +4,7 @@ import { compareLegalDocuments, normalizeLegalText } from "../scripts/legal-docu
 
 test("normalizes formatting-only differences without changing wording", () => {
   assert.equal(
-    normalizeLegalText("# Title\\n\\n**Last updated: 2026-12-31**\\n\\n1. First item\\n- **Second item**"),
+    normalizeLegalText("# Title\n\n**Last updated: 2026-12-31**\n\n1. First item\n- **Second item**"),
     "Title First item Second item",
   );
 });
@@ -29,12 +29,12 @@ test("reports title and body drift by document and language", () => {
 test("ignores update-date and list-formatting differences", () => {
   const source = {
     privacy_policy: {
-      en: { title: "Privacy Policy", body: "**Last updated: 2026-12-31**\\n\\n- One\\n- Two" },
+      en: { title: "Privacy Policy", body: "**Last updated: 2026-12-31**\n\n- One\n- Two" },
     },
   };
   const registry = {
     privacy_policy: {
-      en: { title: "Privacy Policy", body: "Last updated: 2026-12-29\\n1. One\\n2. Two" },
+      en: { title: "Privacy Policy", body: "Last updated: 2026-12-29\n1. One\n2. Two" },
     },
   };
   assert.deepEqual(compareLegalDocuments(source, registry), []);
