@@ -698,3 +698,10 @@ Added computed-style regression assertions to the customer storefront accessibil
 - Rescheduling calendar: replace the fixed white canvas with a dark navy surface; explicitly distinguish month navigation, available dates, disabled dates, hover and selected date. Selected date uses a bright surface with dark text for legibility.
 - Cancellation confirmation: use a dark red warning panel with white explanatory text; give the destructive confirm action a clear red surface and the “keep appointment” action a distinct dark-blue surface with a light border and white text. High-contrast mode strengthens panel and button borders.
 - No JSX, copy, appointment state transitions, API calls, or cancellation/rescheduling behavior changed. No accessibility tests were run, as requested.
+
+### 2026-12-31 — customer appointment page hierarchy and neutral cancel action
+
+- Reworked the active customer appointment-management view so the booked appointment summary remains the primary content. The rescheduling calendar and available time slots are now collapsed by default and appear only after the customer explicitly selects “Change appointment time”; the control exposes its expanded state and is associated with the rescheduling panel.
+- Placed the two customer actions together beneath the appointment details. The initial cancel action is neutral navy in dark appearance (and retains the existing light-mode treatment), rather than using a red warning treatment before the customer has chosen to cancel. The red warning remains reserved for the explicit cancellation-confirmation step.
+- Kept appointment data, availability fetching, update/cancel API requests, and status transitions unchanged. The rescheduling panel is closed after a successful time change. No seller dashboard, business calendar, booking flow, or storefront homepage changes.
+- Accessibility smoke tests were not run, per the user's earlier instruction. A fresh Preview visual review and a build/type check are still required; source changes alone do not establish visual acceptance.
