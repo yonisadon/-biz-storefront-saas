@@ -3360,7 +3360,7 @@ html.a11y-dark body :is(
   background-color: var(--brand-surface);
   color: var(--brand-text);
 }
-html.a11y-dark body :is(h1, h2, h3, h4, h5, h6, p, span, li, dt, dd, label, small, strong, summary, figcaption, a, th, td, legend, blockquote, code) {
+html.a11y-dark body :is(h1, h2, h3, h4, h5, h6, p, span, li, dt, dd, label, small, strong, summary, figcaption, a, th, td, legend, blockquote, code, [class*="text-"]) {
   color: var(--brand-text);
 }
 html.a11y-dark body :is(input, select, textarea) {
@@ -3428,7 +3428,7 @@ html.a11y-dark.a11y-contrast .brand-root {
   color: var(--brand-text);
 }
 
-html.a11y-dark.a11y-contrast body :is(h1, h2, h3, h4, h5, h6, p, span, li, dt, dd, label, small, strong, summary, figcaption) {
+html.a11y-dark.a11y-contrast body :is(h1, h2, h3, h4, h5, h6, p, span, li, dt, dd, label, small, strong, summary, figcaption, a, th, td, legend, blockquote, code, [class*="text-"]) {
   color: #ffffff;
 }
 
