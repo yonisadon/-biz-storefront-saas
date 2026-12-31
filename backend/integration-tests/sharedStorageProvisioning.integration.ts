@@ -244,7 +244,7 @@ test('Super Admin provisions Shared targets and preserves per-business storage o
     assert.equal(secondaryOwnerAssignment.rows[0]?.storage_mode, 'dedicated');
     assert.equal(secondaryOwnerAssignment.rows[0]?.server_id, 'secondary');
     assert.equal(secondaryOwnerAssignment.rows[0]?.lifecycle_state, 'ready');
-    const secondaryOwnerDatabase = await pool.query(
+    const secondaryOwnerDatabase = await secondaryPool.query(
       'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
       [secondaryOwnerAssignment.rows[0]?.database_name],
     );
